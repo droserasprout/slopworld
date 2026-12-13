@@ -66,8 +66,9 @@ impl Tmux {
             args.extend(["set-option", "-wF", "-t", &target, option, format, ";"]);
         }
         // Without -F: the title is stored as text, never expanded.
+        let title = super::literal(title);
         for (option, value) in [
-            ("@slopworld_title_mark", title),
+            ("@slopworld_title_mark", title.as_ref()),
             ("@slopworld_title_marked", "1"),
         ] {
             args.extend(["set-option", "-w", "-t", &target, option, value, ";"]);

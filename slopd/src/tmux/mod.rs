@@ -16,6 +16,7 @@ mod titles;
 pub use metadata::WorkerMetadata;
 pub(crate) use stream::{AttachTimeout, Client, PaneEvent, PaneOutput, Subscription};
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
@@ -170,6 +171,23 @@ fn window_target(name: &str) -> String {
 
 fn pane_target(name: &str) -> String {
     format!("={name}:.0")
+}
+
+/// An argument tmux reads as text. Its argv parser ends a command at an argument's
+/// trailing `;`, even after `--`, unless a backslash precedes it. Every argument that
+/// carries outside text (paths, commands, option values) goes through this.
+fn literal(value: &str) -> Cow<'_, str> {
+    match value.strip_suffix(';') {
+        Some(rest) => Cow::Owned(format!(r"{rest}\;")),
+        None => Cow::Borrowed(value),
+    }
+}
+
+/// A `-c` start directory for `new-session` and `respawn-pane`. tmux format-expands it,
+/// and a `#(...)` there runs a shell job on the tmux server, outside any sandbox; `##`,
+/// `#H` or `#{...}` change the path, and tmux then starts the pane in $HOME instead.
+fn start_directory(dir: &str) -> String {
+    literal(&dir.replace('#', "##")).into_owned()
 }
 
 impl Tmux {

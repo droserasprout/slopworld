@@ -141,6 +141,11 @@ async fn a_title_mark_goes_stale_at_the_next_title_tmux_sees() {
     tmux.mark_title(name, "#{pane_id}").await.unwrap();
     assert_eq!(title().await, "#{pane_id}");
 
+    // A trailing `;` would end the tmux command and drop from the stored mark.
+    emit("\x1b]2;# build;\x07").await;
+    tmux.mark_title(name, "# build;").await.unwrap();
+    assert_eq!(title().await, "# build;");
+
     emit("\x1b]0;\x07").await;
     tmux.mark_title(name, "").await.unwrap();
     assert_eq!(title().await, "");

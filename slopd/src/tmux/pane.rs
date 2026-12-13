@@ -3,7 +3,7 @@
 
 use anyhow::{Result, bail};
 
-use super::{Tmux, metadata, pane_target, window_target};
+use super::{Tmux, literal, metadata, pane_target, start_directory, window_target};
 
 impl Tmux {
     /// Create a detached session and return its tmux identity (`$N`), which names this
@@ -31,6 +31,8 @@ impl Tmux {
 
         let cols = cols.to_string();
         let rows = rows.to_string();
+        let dir = start_directory(dir);
+        let argv: Vec<_> = argv.iter().map(|arg| literal(arg)).collect();
         let mut args: Vec<&str> = vec![
             "new-session",
             "-P",
@@ -44,10 +46,10 @@ impl Tmux {
             "-y",
             &rows,
             "-c",
-            dir,
+            &dir,
         ];
         args.push("--");
-        args.extend(argv.iter().map(String::as_str));
+        args.extend(argv.iter().map(AsRef::as_ref));
         let created = self.run(&args).await?;
         let created = created.trim();
         if !created
@@ -100,8 +102,10 @@ impl Tmux {
         #[cfg(test)]
         self.faults.take_start_command()?;
         let target = pane_target(name);
-        let mut args = vec!["respawn-pane", "-k", "-t", &target, "-c", dir, "--"];
-        args.extend(argv.iter().map(String::as_str));
+        let dir = start_directory(dir);
+        let argv: Vec<_> = argv.iter().map(|arg| literal(arg)).collect();
+        let mut args = vec!["respawn-pane", "-k", "-t", &target, "-c", &dir, "--"];
+        args.extend(argv.iter().map(AsRef::as_ref));
         self.run(&args).await?;
         Ok(())
     }

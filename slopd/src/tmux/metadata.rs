@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result};
 
-use super::{Tmux, window_target};
+use super::{Tmux, literal, window_target};
 use crate::config::SessionCfg;
 use crate::session::State;
 
@@ -36,14 +36,6 @@ pub struct WorkerMetadata {
     pub task_id: String,
     pub durable: bool,
     pub state_id: Option<String>,
-}
-
-/// tmux ends a command at an argument's trailing `;` unless a backslash precedes it.
-fn literal(value: &str) -> String {
-    match value.strip_suffix(';') {
-        Some(rest) => format!(r"{rest}\;"),
-        None => value.to_owned(),
-    }
 }
 
 // Host shells and their recovery metadata.
@@ -345,7 +337,10 @@ impl Tmux {
     /// Set options in order in one tmux process; a failure skips the ones after it.
     async fn set_options(&self, name: &str, options: &[(&str, &str)]) -> Result<()> {
         let target = window_target(name);
-        let values: Vec<String> = options.iter().map(|(_, value)| literal(value)).collect();
+        let values: Vec<String> = options
+            .iter()
+            .map(|(_, value)| literal(value).into_owned())
+            .collect();
         let mut args = Vec::new();
         for ((option, _), value) in options.iter().zip(&values) {
             if !args.is_empty() {

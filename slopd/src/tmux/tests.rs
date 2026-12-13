@@ -1055,3 +1055,76 @@ async fn host_metadata_keeps_non_ascii_paths_without_a_utf8_locale() {
     let rows = tmux.current_host_metadata_all().await.unwrap();
     assert_eq!(rows["host"].path.as_deref(), Some(directory.as_str()));
 }
+
+/// Read the pane's start directory and arguments once its command has written them.
+async fn read_launch_report(path: &std::path::Path) -> Vec<String> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Ok(report) = std::fs::read_to_string(path)
+                && report.ends_with("end\n")
+            {
+                return report.lines().map(str::to_owned).collect();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the pane did not report its launch")
+}
+
+#[tokio::test]
+async fn start_directories_and_argv_reach_the_pane_without_tmux_syntax() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let root = std::fs::canonicalize(std::path::Path::new(&socket.path).parent().unwrap()).unwrap();
+    // tmux format-expands -c: `#(...)` would run a job on the server, outside any
+    // sandbox, and `##`, `#H` or `#{...}` would send the pane to $HOME instead.
+    let placeholder = root.join("w#(true)#H##{session_id}#;");
+    let started = root.join("h#");
+    for directory in [&placeholder, &started] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    let report = |name: &str| -> Vec<String> {
+        // A trailing `;` ends a tmux command even after `--`.
+        vec![
+            "sh".into(),
+            "-c".into(),
+            "{ pwd -P; printf '%s\\n' \"$@\"; echo end; } > \"$0\"; exec sleep 2147483647".into(),
+            root.join(name).to_str().unwrap().to_owned(),
+            "a;".into(),
+            "last;".into(),
+        ]
+    };
+    let tmux = super::Tmux::new(socket.path.clone());
+    tmux.spawn(
+        "paths",
+        placeholder.to_str().unwrap(),
+        80,
+        24,
+        &report("spawned"),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        read_launch_report(&root.join("spawned")).await,
+        [placeholder.to_str().unwrap(), "a;", "last;", "end"]
+    );
+
+    tmux.start_command("paths", started.to_str().unwrap(), &report("started"))
+        .await
+        .unwrap();
+    assert_eq!(
+        read_launch_report(&root.join("started")).await,
+        [started.to_str().unwrap(), "a;", "last;", "end"]
+    );
+}
+
+#[test]
+fn start_directories_escape_format_and_command_syntax() {
+    assert_eq!(super::start_directory("/w/plain"), "/w/plain");
+    assert_eq!(super::start_directory("/w/x#(id)"), "/w/x##(id)");
+    assert_eq!(super::start_directory("/w/fix##12#H"), "/w/fix####12##H");
+    assert_eq!(super::start_directory("/w/a#;"), r"/w/a##\;");
+    assert_eq!(super::literal("a;b"), "a;b");
+    assert_eq!(super::literal(";"), r"\;");
+}
