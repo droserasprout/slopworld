@@ -12,6 +12,7 @@ ci-rust: daemon-lint daemon-coverage
 [group('CI')]
 ci-tools: generate-check-protocol generate-check-api-docs tools-lint test-tools
 
-# Install the client's locked dependencies, then lint and unit-test it
+# Install the client's locked dependencies, check its generated bindings and About
+# inventory, then lint and unit-test it
 [group('CI')]
-ci-client: client-install client-lint client-test
+ci-client: client-install client-generate-check generate-check-client-attributions client-lint client-test

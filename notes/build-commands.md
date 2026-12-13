@@ -30,6 +30,11 @@ Ordinary builds consume committed generated files. Regeneration is explicit and
 writes only changed bytes. `generate-all` consumes reviewed locks and regenerates
 licenses last; dependency updates are separate. `tools/version/` owns shared product versions;
 Rust metadata watches HEAD and refs, never the index.
+Every committed generated file has a `--check` twin that CI and release gates run:
+`generate-check-protocol`, `generate-check-api-docs`, `generate-check-client-attributions`
+and `client-generate-check` (buf, so it runs in the Node client job).
+`just deps-audit` checks both Rust locks (cargo-deny, policy and reasoned ignores in
+`deny.toml`) and shipped npm packages; the advisories workflow runs it daily and on lock changes.
 
 Release gates recheck checkout identity and cleanliness after validation. Publication
 uses the exact verified package artifact without rebuilding or overwriting releases.
@@ -38,6 +43,9 @@ Preview bundles cannot publish. CI uses committed artwork; local releases regene
 New release runs cancel older runs for the same Git ref; different tags run independently.
 Sidecar publication also checks its tag against the workflow commit.
 
+Cargo reads `slopd/.cargo/config.toml` (bundled AWS-LC pin, lld) only when its working
+directory is under `slopd/`; every daemon build, including release containers and the
+image, runs cargo there.
 Keep Cargo targets separate per checkout; shared fingerprints can reuse another
 checkout's artifacts. Coverage retains instrumented dependencies while cleaning
 workspace artifacts. Configure compiler flags before CI cache setup, and let

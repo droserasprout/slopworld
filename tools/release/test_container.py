@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from tools import ROOT
 from tools.release import container
 
 
@@ -108,8 +109,17 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     assert f'SLOPWORLD_DIST={root}/dist/web' in environments
     assert f'{root}:{root}:ro' in invocation
     assert (f'{common}:{common}:ro' in invocation) == linked_worktree
+    script = invocation[invocation.index('-euc') + 1]
+    assert script.startswith(f'(cd {container.DAEMON_CRATE} && cargo build --release --locked); ')
     assert archive.name == published
     assert archive.read_bytes() == b'fixture archive'
+
+
+def test_native_compile_runs_where_the_daemon_cargo_config_is_found() -> None:
+    # Cargo discovers config from its working directory; a root-level build would skip
+    # slopd/.cargo/config.toml (the bundled AWS-LC pin and lld) in published packages.
+    assert (ROOT / container.DAEMON_CRATE / '.cargo/config.toml').is_file()
+    assert not (ROOT / '.cargo').exists()
 
 
 def test_engine_reads_the_container_and_its_arguments_as_shell_words(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,49 @@
+name: Dependency advisories
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'Cargo.lock'
+      - 'web/src-tauri/Cargo.lock'
+      - 'web/package-lock.json'
+      - 'deny.toml'
+      - 'just/dependency-graphs.just'
+      - '.github/workflows/audit.yml'
+  # Advisories are published without code changes; check the default branch daily.
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    name: RustSec and npm advisories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-build-tools
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      # cargo-deny reads both dependency graphs through cargo metadata.
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: false
+          build-warnings: ""
+
+      - name: Check Rust and npm locks against published advisories
+        run: just deps-audit

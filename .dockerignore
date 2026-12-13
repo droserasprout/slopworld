@@ -15,6 +15,8 @@ bench/ipc/rust/*
 !slopd/
 slopd/*
 !slopd/Cargo.toml
+!slopd/.cargo/
+!slopd/.cargo/config.toml
 !slopd/build.rs
 !slopd/build/
 !slopd/build/**

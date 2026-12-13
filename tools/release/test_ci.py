@@ -143,6 +143,27 @@ def test_failed_build_cannot_package(
             assert run.call_args.args[0][-1] == 'daemon-build'
 
 
+def test_amd64_build_checks_every_committed_generated_file(
+    tmp_path: Path, release: gates.Release, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('JUST_CMD', 'just')
+    with (
+        patch.object(ci, 'validate'),
+        patch.object(ci, 'run') as run,
+        patch.object(
+            publish,
+            'package_architecture',
+            side_effect=lambda output, revision, version, architecture: write_packages(output, version, architecture),
+        ),
+    ):
+        ci.build(tmp_path, release, 'amd64')
+    recipes = [recipe for call in run.call_args_list for recipe in call.args[0][3:]]
+    for check in ('generate-check-protocol', 'client-generate-check', 'generate-check-client-attributions'):
+        assert check in recipes
+    # The buf check runs the locked npm tools.
+    assert recipes.index('client-install') < recipes.index('client-generate-check')
+
+
 def write_packages(directory: Path, version: str, architecture: str) -> list[Path]:
     paths = [directory / name for name in publish.package_names(version, architecture)]
     for path in paths:

@@ -11,6 +11,22 @@ client-generate:
     cd {{client_dir}} && npm run --silent generate
     uv run --locked python -m tools.protocol.wire_contract
 
+# Check the committed protobuf bindings against shared/slopworld.proto without changing the checkout
+[group('client')]
+client-generate-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    generated=$(mktemp -d)
+    trap 'rm -rf "$generated"' EXIT
+    cd {{client_dir}}
+    # buf.gen.yaml writes under src/protocol/gen; -o roots that path in the scratch directory.
+    npm exec --no -- buf generate ../shared --template buf.gen.yaml --path ../shared/slopworld.proto -o "$generated"
+    # routes.ts is owned by the wire contract (generate-check-protocol).
+    if ! diff -ru --exclude=routes.ts src/protocol/gen "$generated/src/protocol/gen"; then
+        echo 'Client protobuf bindings are out of date. Run just client-generate.' >&2
+        exit 1
+    fi
+
 # Serve the client with a token-injecting daemon proxy (SLOPWORLD_* env selects the endpoint)
 [group('client')]
 client-dev:

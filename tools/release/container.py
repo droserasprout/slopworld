@@ -24,6 +24,9 @@ DESKTOP_PRODUCT = 'slopworld'
 DESKTOP_FORMATS = {'deb': 'debian', 'rpm': 'fedora', 'arch': 'arch'}
 
 # Engine subcommands that take extra arguments from the environment.
+# Cargo reads .cargo/config.toml from its working directory, not the manifest's, so the
+# daemon's env pins and linker flags apply only when cargo runs inside slopd/.
+DAEMON_CRATE = 'slopd'
 EXTRA_ARGUMENTS = {'build': 'CONTAINER_BUILD_ARGS', 'run': 'CONTAINER_RUN_ARGS'}
 
 
@@ -140,7 +143,7 @@ def compile_package(
         mounts.extend(['--volume', f'{common}:{common}:ro'])
     # Compile against the target distribution and architecture while the checkout stays read-only.
     binary_dir = '/build/target/release'
-    compile_command = 'cargo build --manifest-path slopd/Cargo.toml --release --locked; '
+    compile_command = f'(cd {DAEMON_CRATE} && cargo build --release --locked); '
     run(
         engine(
             'run',

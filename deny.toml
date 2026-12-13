@@ -1,0 +1,16 @@
+# Dependency advisory policy for both Rust locks: the workspace (slopd, slopctl) and the
+# desktop shell (web/src-tauri). Run with `just deps-audit`; only advisories are checked.
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
+[advisories]
+# Every ignore names the crate, why it cannot move yet, and what lifts it.
+ignore = [
+    # Workspace
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; slopd's font metadata reader still uses it until it moves to skrifa" },
+    # Desktop shell: Tauri pins gtk-rs 0.18 (GTK 3) with `=`; these lift when Tauri moves off GTK 3.
+    { id = "RUSTSEC-2024-0429", reason = "glib 0.18 unsound VariantStrIter; pinned by Tauri's GTK 3 stack" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; build-time only, through gtk3-macros/glib-macros 0.18" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; reached through Tauri's dependency tree" },
+]

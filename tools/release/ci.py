@@ -111,7 +111,13 @@ def build(output: Path, release: gates.Release, architecture: str) -> None:
     if architecture == 'amd64':
         just = [os.environ['JUST_CMD'], 'BUILD=release', f'VERSION={release.version}']
         for recipes in (
-            ('generate-check-protocol', 'docs-build'),
+            (
+                'client-install',
+                'generate-check-protocol',
+                'client-generate-check',
+                'generate-check-client-attributions',
+                'docs-build',
+            ),
             ('daemon-build',),
         ):
             run([*just, *recipes])

@@ -18,4 +18,19 @@ deps-update-desktop:
 [group('deps-update')]
 deps-update-client:
     cd web && npm exec --no -- ncu --upgrade --peer --reject '/^@tauri-apps\//'
-    cd web && npm install --no-audit --no-fund
+    cd web && npm install --no-fund
+
+# Check the Rust and npm locks against published security advisories (needs cargo-deny)
+[group('deps-update')]
+deps-audit: deps-audit-rust deps-audit-client
+
+# Check the workspace and desktop shell Rust locks against RustSec (policy in deny.toml)
+[group('deps-update')]
+deps-audit-rust:
+    cargo deny --manifest-path Cargo.toml check --config deny.toml advisories
+    cargo deny --manifest-path web/src-tauri/Cargo.toml check --config deny.toml advisories
+
+# Check the client's shipped npm packages against the npm advisory database
+[group('deps-update')]
+deps-audit-client:
+    cd web && npm audit --omit=dev

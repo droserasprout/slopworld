@@ -37,6 +37,11 @@ generate-client-attributions:
 generate-check-protocol:
     uv run --locked python -m tools.protocol.api_contract --check
 
+# Check the Settings About third-party inventory without changing the checkout
+[group('generate')]
+generate-check-client-attributions:
+    uv run --locked python -m tools.licenses.client_attributions --check
+
 # Check the generated API routes page without changing the checkout
 [group('generate')]
 generate-check-api-docs:

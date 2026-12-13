@@ -386,9 +386,9 @@
     },
     {
       "name": "foldhash",
-      "version": "0.1.5",
+      "version": "0.2.0",
       "license": "Zlib",
-      "url": "https://crates.io/crates/foldhash/0.1.5"
+      "url": "https://crates.io/crates/foldhash/0.2.0"
     },
     {
       "name": "form_urlencoded",
@@ -482,21 +482,15 @@
     },
     {
       "name": "hashbrown",
-      "version": "0.15.5",
-      "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/hashbrown/0.15.5"
-    },
-    {
-      "name": "hashbrown",
       "version": "0.17.2",
       "license": "MIT OR Apache-2.0",
       "url": "https://crates.io/crates/hashbrown/0.17.2"
     },
     {
       "name": "hashlink",
-      "version": "0.10.0",
+      "version": "0.12.3",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/hashlink/0.10.0"
+      "url": "https://crates.io/crates/hashlink/0.12.3"
     },
     {
       "name": "heck",
@@ -698,9 +692,9 @@
     },
     {
       "name": "libsqlite3-sys",
-      "version": "0.35.0",
+      "version": "0.41.0",
       "license": "MIT",
-      "url": "https://crates.io/crates/libsqlite3-sys/0.35.0"
+      "url": "https://crates.io/crates/libsqlite3-sys/0.41.0"
     },
     {
       "name": "linux-raw-sys",
@@ -974,9 +968,9 @@
     },
     {
       "name": "rusqlite",
-      "version": "0.37.0",
+      "version": "0.44.0",
       "license": "MIT",
-      "url": "https://crates.io/crates/rusqlite/0.37.0"
+      "url": "https://crates.io/crates/rusqlite/0.44.0"
     },
     {
       "name": "rustix",

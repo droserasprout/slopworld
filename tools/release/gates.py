@@ -62,7 +62,8 @@ def build(release: Release) -> None:
         ('generate-all',),
         ('lint',),
         ('test',),
-        ('generate-check-protocol', 'docs-build'),
+        # generate-all leaves the client protobuf bindings to client-generate (Node); check them.
+        ('generate-check-protocol', 'client-generate-check', 'docs-build'),
         ('build',),
     ):
         run([*command, *recipes])

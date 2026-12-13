@@ -23,12 +23,15 @@ FROM rust:1-trixie AS build
 WORKDIR /build/slopd
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libasound2-dev libdbus-1-dev \
+        lld \
         pkg-config \
         protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock /build/
 COPY bench/ipc/rust/Cargo.toml /build/bench/ipc/rust/
 COPY slopd/Cargo.toml ./
+# Cargo reads config from the working directory: the bundled AWS-LC pin and lld.
+COPY slopd/.cargo ./.cargo
 # Cargo parses every workspace member even when only the daemon is built.
 RUN mkdir -p /build/bench/ipc/rust/src && touch /build/bench/ipc/rust/src/main.rs
 RUN mkdir src \

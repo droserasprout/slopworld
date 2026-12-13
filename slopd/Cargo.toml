@@ -29,7 +29,7 @@ landlock = "0.4.7"
 nix = { version = "0.28", features = ["dir", "fs", "hostname", "inotify", "term", "user"] }
 percent-encoding = "2"
 rand = "0.8"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-ogg", "symphonia-vorbis"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

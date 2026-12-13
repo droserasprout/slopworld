@@ -304,12 +304,27 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
             [(call['cwd'], call['args'][:4]) for call in self.calls('npm')],
             [
                 (str(ROOT / 'web'), ['exec', '--no', '--', 'ncu']),
-                (str(ROOT / 'web'), ['install', '--no-audit', '--no-fund']),
+                (str(ROOT / 'web'), ['install', '--no-fund']),
             ],
         )
         uv = self.calls('uv')
         self.assertEqual(uv[0]['args'], ['lock', '--upgrade'])
         self.assertEqual(uv[-1]['args'][-1], 'tools.licenses.client_attributions')
+
+    def test_dependency_audit_covers_both_rust_locks_and_shipped_npm_packages(self) -> None:
+        self.run_recipe('deps-audit')
+        policy = ['check', '--config', 'deny.toml', 'advisories']
+        self.assertEqual(
+            [(call['cwd'], call['args']) for call in self.calls('cargo')],
+            [
+                (str(ROOT), ['deny', '--manifest-path', 'Cargo.toml', *policy]),
+                (str(ROOT), ['deny', '--manifest-path', 'web/src-tauri/Cargo.toml', *policy]),
+            ],
+        )
+        self.assertEqual(
+            [(call['cwd'], call['args']) for call in self.calls('npm')],
+            [(str(ROOT / 'web'), ['audit', '--omit=dev'])],
+        )
 
     def test_failed_relock_does_not_publish_new_notices(self) -> None:
         self.env['RECIPE_TEST_FAIL'] = 'cargo'

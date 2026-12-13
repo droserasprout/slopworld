@@ -351,10 +351,8 @@ fn ensure_board(tx: &Transaction<'_>, id: &str, name: &str, requested_prefix: &s
         "INSERT INTO boards(id,name,prefix) VALUES(?,?,?)",
         params![id, name, prefix],
     )?;
-    for (position, title) in ["Backlog", "Ready", "In progress", "Done"]
-        .iter()
-        .enumerate()
-    {
+    // SQLite integers are i64; rusqlite does not bind usize.
+    for (position, title) in (0_i64..).zip(["Backlog", "Ready", "In progress", "Done"]) {
         tx.execute(
             "INSERT INTO columns(id,board,position,name) VALUES(?,?,?,?)",
             params![uuid::Uuid::new_v4().to_string(), id, position, title],
