@@ -6542,3 +6542,4 @@ export type Heartbeat = Message<"slopworld.Heartbeat"> & {
  */
 export const HeartbeatSchema: GenMessage<Heartbeat> = /*@__PURE__*/
   messageDesc(file_slopworld, 173);
+

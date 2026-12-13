@@ -989,6 +989,9 @@ describe("Hub liveness", () => {
     const { transport, liveness, hub } = await connected();
     liveness.online();
     liveness.advance(5_000);
+    // A surviving idle socket gets a heartbeat within this grace; only then is silence proof.
+    expect(hub.status.get().kind).toBe("connected");
+    liveness.advance(20_000);
     expect(transport.sockets[0]!.closed).toBe(true);
     expect(hub.status.get()).toMatchObject({ kind: "offline", reason: "the network changed" });
   });
@@ -996,8 +999,9 @@ describe("Hub liveness", () => {
   it("keeps a socket that receives soon after the network comes back", async () => {
     const { transport, liveness, hub } = await connected();
     liveness.online();
+    liveness.advance(15_000);
     transport.sockets[0]!.handlers.message(heartbeat());
-    liveness.advance(5_000);
+    liveness.advance(15_000);
     expect(hub.status.get().kind).toBe("connected");
   });
 

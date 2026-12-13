@@ -65,8 +65,12 @@ const SILENCE_MS = 45_000;
 /** How often the watchdog looks. Silence must last two looks, so messages a frozen page
  * delivers late on waking still count. */
 const LIVENESS_TICK_MS = 5_000;
-/** After the network comes back, a socket that stays silent this long belongs to the old path. */
-const ONLINE_GRACE_MS = 2_000;
+/**
+ * After the network comes back, a socket that stays silent this long belongs to the old
+ * path: a live one carries at least a heartbeat (20 s) by then. Shorter would replace
+ * nearly every idle socket that survived the change.
+ */
+const ONLINE_GRACE_MS = 25_000;
 /** History captures the daemon queues per connection; it drops any beyond them. */
 const SCROLLS_IN_FLIGHT = 4;
 /**

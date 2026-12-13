@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Agents: Claude workers, errands and agents with an initial prompt no longer exit at start in a folder their profile had not trusted. The startup prompt used to answer the folder-trust question with "No, exit".
 - Agents: A startup prompt that had not been submitted when `slopd` stopped is delivered after the restart. A worker spawned just before a restart used to sit idle, and its task stayed queued.
 - Projects: A **Hide** path row no longer makes every worktree launch fail with a bare "No such file or directory". A relative hidden path follows the selected worktree; an absolute one inside the original checkout is refused with a hint to make it relative. A project mount whose source cannot be opened now names its row in the error.
+- Web: The client no longer drops its connection every minute behind a reverse proxy with an idle timeout, and it recovers by itself when the connection dies silently after a network change or sleep. The daemon now sends a heartbeat on a quiet connection and closes one whose client has gone silent, so system notifications reach the window that is still there.
+- Web: Agent, template, project, worktree and Spawn worker editors save after a reconnect, and their previews refresh by themselves. They used to fail with "Connection changed" until closed, losing the draft.
 
 ## [0.3.0] - 2026-12-06
 

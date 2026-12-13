@@ -451,10 +451,6 @@ impl CommandIntake {
             tokio::select! {
                 biased;
                 () = connection_closed(closing) => break,
-                () = tokio::time::sleep_until(silent_until) => {
-                    tracing::debug!("closing a socket that sent nothing for {RECEIVE_DEADLINE:?}");
-                    break;
-                }
                 invalidated = auth_invalidated(&mut self.auth_changes, cap) => {
                     if invalidated { break; }
                 }
@@ -490,6 +486,13 @@ impl CommandIntake {
                     // History replies carry their session and request identity. Keep
                     // their FIFO order, but never put panel switches or input behind them.
                     if !Box::pin(handle_client_msg_until(cm, m, cap, &self.tx, &self.subs, connection_closed(closing))).await { break; }
+                    // Time spent in a command is not the peer's silence: its frames wait in `rx`.
+                    silent_until = tokio::time::Instant::now() + RECEIVE_DEADLINE;
+                }
+                // Last, so frames that queued while another arm ran count before the deadline.
+                () = tokio::time::sleep_until(silent_until) => {
+                    tracing::debug!("closing a socket that sent nothing for {RECEIVE_DEADLINE:?}");
+                    break;
                 }
             }
         }

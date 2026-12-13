@@ -190,4 +190,13 @@ describe("latest request", () => {
     request.stop();
     expect(hub.listeners.size).toBe(0);
   });
+
+  it("keeps an answered input whose reply is undefined across a reconnect", async () => {
+    const { hub, request, replies, asked } = setup();
+    request.ask("a");
+    replies[0]!.resolve(undefined as unknown as string);
+    await settle();
+    hub.reconnect();
+    expect(asked).toEqual(["a"]);
+  });
 });

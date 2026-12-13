@@ -2986,8 +2986,12 @@ async fn an_idle_socket_gets_a_heartbeat_even_on_a_scoped_grant() {
         WsSubs::default(),
         scoped(&["a"], Level::Ro),
     );
-    // No timeout here: paused time jumps straight to the heartbeat.
-    let frame = socket.client.next().await.unwrap().unwrap();
+    // Paused time jumps straight to the heartbeat; the timeout only bounds a failure.
+    let frame = tokio::time::timeout(HEARTBEAT_IDLE * 2, socket.client.next())
+        .await
+        .expect("an idle socket gets a heartbeat")
+        .unwrap()
+        .unwrap();
     let tokio_tungstenite::tungstenite::Message::Binary(bytes) = frame else {
         panic!("expected binary event")
     };
@@ -3027,5 +3031,71 @@ async fn intake_closes_a_socket_that_sends_nothing_for_the_receive_deadline() {
     tokio::time::timeout(Duration::from_secs(2), driving)
         .await
         .expect("a silent peer's intake ends at the deadline")
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_that_waits_past_the_receive_deadline_does_not_close_a_live_socket() {
+    use crate::shared::wire::{self, client_message::Payload as C};
+    use futures::SinkExt;
+    use prost::Message as _;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    // An exclusive session operation holds the scoped Resize below in admission.
+    let mut hold = Box::pin(
+        manager
+            .sessions
+            .session_operation(std::future::pending::<()>()),
+    );
+    assert!(futures::poll!(hold.as_mut()).is_pending());
+    let cap = scoped(&["a"], Level::Rw);
+    let (socket, mut client, _server) = raw_socket_pair().await;
+    let (tx, rx) = socket.split();
+    let mut intake = CommandIntake {
+        tx: WsTx::new(
+            tx,
+            &manager,
+            &cap,
+            manager.config_authority.root_generation(),
+        ),
+        rx,
+        subs: WsSubs::default(),
+        auth_changes: manager.config_authority.auth_changes(),
+        scrolls: ScrollReplies::new(),
+        watcher: super::watch::FileWatcher::default(),
+    };
+    let (running, running_cap) = (manager.clone(), cap.clone());
+    let driving = tokio::spawn(async move {
+        let (_closed, mut closing) = tokio::sync::watch::channel(false);
+        intake.run(&running, &running_cap, &mut closing).await;
+    });
+    let frame = |payload| {
+        tokio_tungstenite::tungstenite::Message::Binary(
+            wire::ClientMessage {
+                payload: Some(payload),
+            }
+            .encode_to_vec(),
+        )
+    };
+    let resize = C::Resize(wire::ResizeReq {
+        name: Some("a".into()),
+        cols: Some(80),
+        rows: Some(24),
+    });
+    client.send(frame(resize)).await.unwrap();
+    // The peer keeps acknowledging while its command waits; the frame queues in intake.
+    client
+        .send(frame(C::Ack(wire::AckReq { messages: 0 })))
+        .await
+        .unwrap();
+    tokio::time::sleep(RECEIVE_DEADLINE + Duration::from_secs(10)).await;
+    drop(hold);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        !driving.is_finished(),
+        "frames that queued during a command count before the deadline"
+    );
+    tokio::time::timeout(RECEIVE_DEADLINE * 2, driving)
+        .await
+        .expect("a peer silent after the command still closes")
         .unwrap();
 }

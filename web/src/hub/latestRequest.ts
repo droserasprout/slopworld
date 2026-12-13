@@ -34,6 +34,8 @@ export class LatestRequest<I, T> {
   /** The input asked for last, while it is to be followed across reconnects. */
   #input: { readonly input: I } | null = null;
   #unsubscribe: (() => void) | null = null;
+  /** The input's reply is shown; it may itself be undefined. */
+  #answered = false;
 
   constructor(
     private readonly hub: Hub,
@@ -49,6 +51,7 @@ export class LatestRequest<I, T> {
   /** Ask for `input`, dropping the request in flight. Undefined asks nothing and shows `failure`, if any. */
   ask(input: I | undefined, failure: string | null = null): void {
     const request = this.#supersede();
+    this.#answered = false;
     this.value.set(undefined);
     this.error.set(failure);
     this.busy.set(input !== undefined && failure === null);
@@ -83,7 +86,7 @@ export class LatestRequest<I, T> {
   /** A reply already shown stays; a failed or unanswered input asks the new connection. */
   #reconnected(): void {
     const followed = this.#input;
-    if (followed && this.value.get() === undefined) this.ask(followed.input);
+    if (followed && !this.#answered) this.ask(followed.input);
   }
 
   async #attempt(request: number, input: I, tries: number): Promise<void> {
@@ -96,6 +99,7 @@ export class LatestRequest<I, T> {
       const result = await this.load(input);
       this.#requireConnection(generation);
       if (!current()) return;
+      this.#answered = true;
       this.value.set(result);
       this.busy.set(false);
     } catch (failure) {
