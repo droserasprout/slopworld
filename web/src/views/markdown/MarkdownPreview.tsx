@@ -48,7 +48,11 @@ export function MarkdownPreview(props: PreviewProps) {
     stopCode?.();
     root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
     drawTasks(root);
-    stopImages = loadImages(app, root, untrack(() => props.target));
+    stopImages = loadImages(
+      app,
+      root,
+      untrack(() => props.target),
+    );
     stopCode = highlightCode(root);
   });
 

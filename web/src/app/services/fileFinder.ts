@@ -44,7 +44,7 @@ export class FileFinder {
 
   constructor(
     private readonly hub: Pick<Hub, "call" | "capabilities">,
-    private readonly projects: Pick<ProjectsService, "selected" | "hasCurrentCatalog">,
+    private readonly projects: Pick<ProjectsService, "selected" | "acceptedGeneration" | "hasCurrentCatalog">,
     /** Whether hidden files count; Git-ignored ones never do. */
     private readonly hidden: () => boolean,
   ) {}

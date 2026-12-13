@@ -164,7 +164,12 @@ const loose = { ...scope, project: "", worktree: "" } as BrowseScope;
 
 function filesSetup(replies: Parameters<typeof fakeHub>[0] = {}) {
   const fake = fakeHub({ "POST run": () => ({ ok: true, session: "term" }), ...replies });
-  const projects = { scopes: new Value([]), current: (value: BrowseScope) => value } as unknown as ProjectsService;
+  const projects = {
+    scopes: new Value([]),
+    acceptedGeneration: new Value(0),
+    hasCurrentCatalog: () => true,
+    current: (value: BrowseScope) => value,
+  } as unknown as ProjectsService;
   return { ...fake, files: new FilesService(fake.hub, projects) };
 }
 

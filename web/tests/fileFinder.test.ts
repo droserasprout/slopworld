@@ -38,9 +38,11 @@ function setup(scopes: BrowseScope[], found: { findFiles: boolean } | null = { f
     });
   const finder = new FileFinder(
     { call, capabilities } as unknown as Hub,
-    { selected, hasCurrentCatalog: () => selected.get().length > 0 } as unknown as ConstructorParameters<
-      typeof FileFinder
-    >[1],
+    {
+      selected,
+      acceptedGeneration: new Value(0),
+      hasCurrentCatalog: () => selected.get().length > 0,
+    } as unknown as ConstructorParameters<typeof FileFinder>[1],
     () => true,
   );
   const ask = async (query: string) => {

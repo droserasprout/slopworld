@@ -61,6 +61,7 @@ class BrowseTransport implements Transport {
   root = "/repo";
   worktrees = ["main"];
   phase = "ready";
+  /** The main checkout's branch; other worktrees are on a branch named after them. */
   branch = "main";
   failMutation = false;
   failWorktreeList = false;
@@ -96,7 +97,7 @@ class BrowseTransport implements Transport {
               name: id,
               path: id === "main" ? this.root : this.root + "-" + id,
               phase: this.phase,
-              branch: this.branch,
+              branch: id === "main" ? this.branch : id,
             })),
           }),
         );
