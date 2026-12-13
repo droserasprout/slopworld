@@ -453,30 +453,101 @@ it("reconnects a live station that ends or drops, with backoff, instead of advan
     expect(src(made[1]!).get("stream")).toBe("128");
     expect(src(made[1]!).get("listener")).not.toBe(src(made[0]!).get("listener"));
     expect(jukebox.playback.get().phase).toBe("playing");
-    // A network error reconnects too; the budget runs out on a stream that keeps dropping.
+    // Thirty seconds of playback, with no user action, restores the budget: the next drop
+    // waits 1 s again, not 2 s.
+    await vi.advanceTimersByTimeAsync(30_000);
+    made[1]!.error = { code: 2 };
+    made[1]!.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toHaveLength(3);
+    // A stream that keeps dropping runs through the rest of the schedule, then gives up.
     for (const [index, delay] of [2000, 5000, 5000, 5000].entries()) {
-      made[index + 1]!.error = { code: 2 };
-      made[index + 1]!.dispatchEvent(new Event("error"));
+      made[index + 2]!.error = { code: 2 };
+      made[index + 2]!.dispatchEvent(new Event("error"));
       expect(jukebox.playback.get().phase).toBe("starting");
-      await vi.advanceTimersByTimeAsync(delay);
+      await vi.advanceTimersByTimeAsync(delay - 1);
       expect(made).toHaveLength(index + 3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(made).toHaveLength(index + 4);
     }
-    made[5]!.dispatchEvent(new Event("ended"));
+    made[6]!.dispatchEvent(new Event("ended"));
     expect(jukebox.playback.get().phase).toBe("error");
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(made).toHaveLength(6);
-    // A stable stretch of playback restores the budget.
-    jukebox.play();
-    await vi.advanceTimersByTimeAsync(30_000);
-    made[6]!.dispatchEvent(new Event("ended"));
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(made).toHaveLength(8);
+    expect(made).toHaveLength(7);
     // Pause cancels a pending reconnect.
+    jukebox.play();
+    await vi.advanceTimersByTimeAsync(0);
     made[7]!.error = { code: 2 };
     made[7]!.dispatchEvent(new Event("error"));
     jukebox.pause();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(made).toHaveLength(8);
+    hub.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps reconnecting while the relay refuses a stream that already played here", async () => {
+  const made: Decoder[] = [];
+  const gates: { resolve: (failure?: string) => void }[] = [];
+  const radio = new LocalPlayback(
+    () => {
+      const gate = deferred<string | undefined>();
+      gates.push(gate);
+      const decoder = new Decoder(
+        gate.promise.then((failure) => {
+          if (failure) throw new DOMException("Playback failed", failure);
+        }),
+      );
+      made.push(decoder);
+      return decoder as unknown as HTMLAudioElement;
+    },
+    async () => Response.json({ title: "" }),
+    () => `listener-${made.length}`,
+  );
+  const setup = await fixture(radio);
+  setup.daemon.push({
+    case: "jukebox",
+    value: fromBinary(JukeboxCatalogSchema, stations({ id: "radio", rates: [128, 64] })),
+  });
+  const { hub, jukebox } = setup;
+  jukebox.setOutput("local");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const stream = (decoder: Decoder) => new URL(decoder.src, "http://client").searchParams.get("stream");
+    jukebox.playStation("radio", "128");
+    gates[0]!.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(jukebox.playback.get().phase).toBe("playing");
+    made[0]!.error = { code: 2 };
+    made[0]!.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toHaveLength(2);
+    // The upstream is still down: the relay's 502 surfaces as code 4. That is not a format
+    // problem for a stream that played, so the schedule continues on the same stream.
+    made[1]!.error = { code: 4 };
+    made[1]!.dispatchEvent(new Event("error"));
+    expect(jukebox.playback.get().phase).toBe("starting");
+    expect(made).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(made).toHaveLength(3);
+    expect(stream(made[2]!)).toBe("128");
+    // A rejected play() on a reconnect attempt waits for the next one too.
+    gates[2]!.resolve("NotSupportedError");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(jukebox.playback.get().phase).toBe("starting");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(made).toHaveLength(4);
+    gates[3]!.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(jukebox.playback.get().phase).toBe("playing");
+    // A fresh play that cannot decode still falls back to the next rate at once.
+    jukebox.playStation("radio", "128");
+    made[4]!.error = { code: 4 };
+    made[4]!.dispatchEvent(new Event("error"));
+    expect(made).toHaveLength(6);
+    expect(stream(made[5]!)).toBe("64");
     hub.stop();
   } finally {
     vi.useRealTimers();

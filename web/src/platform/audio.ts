@@ -37,6 +37,7 @@ interface Attempt {
   readonly listener: string;
   timer?: ReturnType<typeof setTimeout>;
   stable?: ReturnType<typeof setTimeout>;
+  playing?: boolean;
 }
 
 export class LocalPlayback {
@@ -72,7 +73,13 @@ export class LocalPlayback {
     this.state.set({ phase: "idle" });
   }
 
-  #start(source: LocalMedia, [stream, ...fallbacks]: readonly string[], ended?: () => void): void {
+  /** `reconnecting`: this attempt replaces one that dropped, so the stream already decoded here. */
+  #start(
+    source: LocalMedia,
+    [stream, ...fallbacks]: readonly string[],
+    ended?: () => void,
+    reconnecting = false,
+  ): void {
     if (!stream) {
       this.state.set({ phase: "error", message: "This station has no playable streams." });
       return;
@@ -106,9 +113,12 @@ export class LocalPlayback {
       this.state.set({ phase: "starting" });
       this.#retry = setTimeout(() => {
         this.#retry = undefined;
-        this.#start(source, [stream, ...fallbacks], ended);
+        this.#start(source, [stream, ...fallbacks], ended, true);
       }, delay);
     };
+    // The relay answers 502 while the upstream is still down, which the element reports like an
+    // undecodable source. A stream that already played here is not a format problem: keep waiting.
+    const retrying = () => reconnecting && !run.playing;
     const unsupported = "This browser could not decode the selected station.";
     const options = { signal: run.cancel.signal };
     audio.addEventListener(
@@ -126,8 +136,9 @@ export class LocalPlayback {
           return;
         }
         const format = audio.error?.code === 3 || audio.error?.code === 4;
-        if (format) fail(unsupported, true);
-        else if (audio.error?.code === 2) reconnect("Radio stream unavailable. Press Play to retry.");
+        if (audio.error?.code === 2 || (format && retrying()))
+          reconnect("Radio stream unavailable. Press Play to retry.");
+        else if (format) fail(unsupported, true);
         else fail("Radio stream unavailable. Press Play to retry.");
       },
       options,
@@ -166,6 +177,7 @@ export class LocalPlayback {
     void audio.play().then(
       () => {
         if (this.#attempt !== run) return;
+        run.playing = true;
         this.state.set({ phase: "playing", title: "" });
         run.stable = setTimeout(() => {
           if (this.#attempt === run) this.#reconnects = 0;
@@ -178,6 +190,8 @@ export class LocalPlayback {
         if (name === "NotAllowedError") {
           this.#release();
           this.state.set({ phase: "gesture" });
+        } else if (retrying()) {
+          reconnect("Radio playback failed. Press Play to retry.");
         } else {
           const format = name === "NotSupportedError";
           fail(format ? unsupported : "Radio playback failed. Press Play to retry.", format);

@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Terminal: After a daemon restart, a terminal keeps the application's hidden cursor, cursor shape, scroll region, autowrap and insert mode. It used to show a blinking block cursor and scroll the whole screen until the application set them again.
 - Terminal: Deleting half of a wide character (CJK or emoji) blanks both halves. A delete at the start of a row could freeze the session's terminal in debug builds.
 - Web: Dragging a split divider resizes its terminals once, on release. Every column crossed used to resize and redraw them, and a pane closing during the drag could leave terminals unfitted.
+- Jukebox: Radio on this device reconnects after a dropped or stalled stream instead of stopping.
+- Jukebox: The server player closes its audio output about 15 seconds after it stops, so the sound card can sleep and other apps can use an exclusive device.
+- Jukebox: When an OST playlist on the server player runs out of playable tracks, the jukebox shows an error and Play starts it again. It used to show the old track as playing, with no sound, and Play did nothing.
 
 ## [0.3.0] - 2026-12-06
 
