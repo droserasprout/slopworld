@@ -26,6 +26,10 @@ fn name_taken(cfg: &Config, live: &HashMap<String, Live>, tmux: &[String], name:
         || tmux.iter().any(|listed| listed == name)
 }
 
+fn worker_running(row: &Live) -> bool {
+    row.state != State::Down || row.capture.reader_token.is_some()
+}
+
 impl SessionRuntime {
     pub(crate) async fn worker_registration_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.worker_spawn.lock().await
@@ -101,6 +105,22 @@ impl SessionRuntime {
             .iter()
             .cloned()
             .collect()
+    }
+
+    /// Workers holding a process, the count worker admission caps. A Down row with a
+    /// reader is a launch still inside its session operation.
+    pub(crate) async fn running_workers(&self) -> usize {
+        self.live
+            .read()
+            .await
+            .values()
+            .filter(|row| row.cfg.worker && worker_running(row))
+            .count()
+    }
+
+    /// Whether the named row holds a process; see [`Self::running_workers`].
+    pub(crate) async fn worker_running(&self, name: &str) -> bool {
+        self.live.read().await.get(name).is_some_and(worker_running)
     }
 
     /// Install a temporary worker while application retains the worker spawn guard.

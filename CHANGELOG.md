@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Workers: `daemon.workers.max_running` (**Settings > Agents > Workers**) caps running workers. A spawn over the cap returns its task at once and starts, oldest first, when a running worker exits; `slopctl worker queue` lists the waiting spawns, and `slopctl task show` says how many are ahead.
+
 ### Changed
 
 - Sandbox: Sandboxed Claude agents mark their project folder trusted in their app profile (`~/.claude.json`). Temporary projects share one entry for `/tmp/slopworld`.

@@ -285,6 +285,13 @@ http:
       methods: [POST]
       scope: scoped
       caller: true
+    worker_queue:
+      protobuf:
+        GET: [Empty, WorkerQueueReply]
+      path: "/api/workers/queue"
+      methods: [GET]
+      scope: scoped
+      caller: true
     file_action:
       protobuf:
         POST: [FileActionReq, OutputResult]

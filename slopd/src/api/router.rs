@@ -50,6 +50,7 @@ fn scoped_routes(m: App) -> Router<App> {
         .route(routes::SESSION_LABEL, put(set_label))
         .route(routes::SESSION_STATE_RESET, post(reset_state))
         .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
+        .route(routes::WORKER_QUEUE, get(worker_queue))
         .layer(middleware::from_fn_with_state(m, scoped_request))
 }
 

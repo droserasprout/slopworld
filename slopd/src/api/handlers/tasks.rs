@@ -40,7 +40,16 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             parent: worker.parent,
             durable: worker.durable,
         }),
+        worker_slot_ahead: None,
     }
+}
+
+/// A task view that says how many queued spawns start before its worker.
+fn task_view_queued(m: &App, task: crate::tasks::Task) -> wire::Task {
+    let ahead = m.services.worker_queue.ahead(&task.id);
+    let mut view = task_view(task);
+    view.worker_slot_ahead = ahead.map(|ahead| u32::try_from(ahead).unwrap_or(u32::MAX));
+    view
 }
 
 fn task_status_view(status: crate::tasks::Status) -> &'static str {
@@ -223,14 +232,65 @@ pub(crate) async fn spawn_worker(
             Some(SpawnRefused(status, message)) => err(*status, message),
             None => err(StatusCode::BAD_REQUEST, e),
         })?;
+    let mut task = task_view(worker.task);
+    task.worker_slot_ahead = worker
+        .queued_ahead
+        .map(|ahead| u32::try_from(ahead).unwrap_or(u32::MAX));
     Ok(Proto(wire::WorkerResult {
-        task: Some(task_view(worker.task)),
+        task: Some(task),
         worker: Some(wire::WorkerIdentity {
             name: worker.session.clone(),
             session: worker.session,
             parent: from,
             durable: q.durable,
         }),
+    }))
+}
+
+/// Spawns waiting for a worker slot. Root acting as host sees every project; an agent
+/// sees its own project's entries.
+pub(crate) async fn worker_queue(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    headers: HeaderMap,
+) -> ApiResult<wire::WorkerQueueReply> {
+    let caller = task_principal(&cap, &headers)?;
+    let project = if caller == crate::tasks::HOST && cap.may_create() {
+        None
+    } else {
+        Some(
+            Workers::new(&m)
+                .worker_project(&caller, "")
+                .await
+                .map_err(|error| err(StatusCode::BAD_REQUEST, error))?,
+        )
+    };
+    let max_running = m
+        .config_authority
+        .read_config()
+        .await
+        .daemon
+        .workers
+        .max_running;
+    Ok(Proto(wire::WorkerQueueReply {
+        workers: m
+            .services
+            .worker_queue
+            .snapshot()
+            .into_iter()
+            .filter(|entry| project.as_ref().is_none_or(|own| *own == entry.project))
+            .map(|entry| wire::QueuedWorker {
+                task: entry.task,
+                session: entry.session,
+                parent: entry.parent,
+                project: entry.project,
+                template: entry.template,
+                durable: entry.durable,
+                queued_ms: entry.queued_ms,
+            })
+            .collect(),
+        max_running,
+        running: u32::try_from(m.sessions.running_workers().await).unwrap_or(u32::MAX),
     }))
 }
 
@@ -282,7 +342,7 @@ pub(crate) async fn one_task(
     task.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map(|task| {
             Proto(wire::TaskResult {
-                task: Some(task_view(task)),
+                task: Some(task_view_queued(&m, task)),
             })
         })
         .ok_or_else(|| {

@@ -1,5 +1,7 @@
-//! Worker policy and checkout/task/session orchestration, including cancellation rollback.
+//! Worker policy and checkout/task/session orchestration, including cancellation rollback
+//! and admission under the running-worker cap (`worker_queue.rs` holds the waiting spawns).
 //! Session owns caller facts, identity reservation, registration and lifecycle guards.
+use super::worker_queue::{QueuedKey, QueuedStart};
 use super::worktrees::WorktreeRequest;
 use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
@@ -13,6 +15,8 @@ use std::sync::Arc;
 pub struct WorkerSpawn {
     pub task: crate::tasks::Task,
     pub session: String,
+    /// Set when the worker waits for a slot: queued spawns that start before it.
+    pub queued_ahead: Option<usize>,
 }
 
 struct WorkerCommitContext {
@@ -268,7 +272,7 @@ pub(crate) fn worker_session_from_template(
 /// A newly allocated checkout belongs to the request until worker startup commits it.
 /// On cancellation, a detached cleanup task removes it unless a failed durable session
 /// still references it. Existing checkouts never enter this guard.
-struct NewWorktree {
+pub(super) struct NewWorktree {
     worktrees: Worktrees,
     project: String,
     id: Option<String>,
@@ -298,7 +302,7 @@ impl NewWorktree {
             .await
     }
 
-    async fn rollback(&mut self) {
+    pub(super) async fn rollback(&mut self) {
         let Some(id) = self.id.take() else { return };
         if let Err(error) = self
             .worktrees
@@ -309,7 +313,7 @@ impl NewWorktree {
         }
     }
 
-    fn keep(&mut self) {
+    pub(super) fn keep(&mut self) {
         self.id = None;
     }
 }
@@ -416,14 +420,26 @@ impl Workers {
                             Ok(()) => manager.commit_worker(plan).await,
                             Err(error) => Err(error),
                         };
-                        if let Some(owned) = &mut allocated {
-                            if result.is_ok() {
-                                owned.keep();
-                            } else {
-                                owned.rollback().await;
+                        match result {
+                            Ok((spawn, None)) => {
+                                if let Some(owned) = &mut allocated {
+                                    owned.keep();
+                                }
+                                Ok(spawn)
+                            }
+                            // The queued start owns the new checkout until it starts or is dropped.
+                            Ok((spawn, Some(mut queued))) => {
+                                queued.worktree = allocated.take();
+                                manager.app.services.worker_queue.push_back(queued);
+                                Ok(spawn)
+                            }
+                            Err(error) => {
+                                if let Some(owned) = &mut allocated {
+                                    owned.rollback().await;
+                                }
+                                Err(error)
                             }
                         }
-                        result
                     }))
                     .await
             })
@@ -533,11 +549,11 @@ impl Workers {
         Worktrees::new(&self.app)
     }
 
-    /// Persist the task before registering and starting the session. Keep failed durable
-    /// sessions for diagnosis; their checkout reference prevents allocation rollback.
-    async fn commit_worker(&self, plan: SpawnPlan) -> Result<WorkerSpawn> {
+    /// Persist the task before registering the session, then start it or, at the cap,
+    /// return the queued start for the caller to enqueue with its checkout.
+    async fn commit_worker(&self, plan: SpawnPlan) -> Result<(WorkerSpawn, Option<QueuedStart>)> {
         let SpawnPlan {
-            request: _,
+            request,
             name,
             mut session,
             caller,
@@ -568,7 +584,7 @@ impl Workers {
                 body,
                 Some(crate::tasks::WorkerTask {
                     session: session.name.clone(),
-                    parent: caller,
+                    parent: caller.clone(),
                     durable,
                 }),
             )
@@ -585,10 +601,55 @@ impl Workers {
             return Err(error);
         }
 
+        // Admission: the worker guard and exclusive boundary keep the count and queue still.
+        let queue = &self.app.services.worker_queue;
+        let max_running = context.config.daemon.workers.max_running;
+        if !queue.admits(max_running, sessions.running_workers().await) {
+            let ahead = queue.len();
+            sessions.announce_sessions().await;
+            let queued = QueuedStart {
+                key: QueuedKey {
+                    task: task.id.clone(),
+                    session: session.name.clone(),
+                    identity: session.state_id.clone(),
+                },
+                parent: caller,
+                project: session.project.clone(),
+                template: request.template.trim().to_owned(),
+                durable,
+                queued_ms: crate::clock::unix_ms(),
+                request,
+                worktree: None,
+            };
+            return Ok((
+                WorkerSpawn {
+                    task,
+                    session: session.name,
+                    queued_ahead: Some(ahead),
+                },
+                Some(queued),
+            ));
+        }
+
+        self.launch(&session, durable, &context.config).await?;
+        Ok((
+            WorkerSpawn {
+                task,
+                session: session.name,
+                queued_ahead: None,
+            },
+            None,
+        ))
+    }
+
+    /// Start a registered worker and queue its prompt. Keep failed durable sessions for
+    /// diagnosis; their checkout reference prevents allocation rollback.
+    async fn launch(&self, session: &SessionCfg, durable: bool, config: &Config) -> Result<()> {
+        let sessions = &self.app.sessions;
         if let Err(error) = sessions.start(&session.name).await {
             sessions
                 .record_worker_failure(
-                    &session,
+                    session,
                     crate::session::WorkerFailureCause::StartFailed(format!("{error:#}")),
                 )
                 .await;
@@ -597,18 +658,14 @@ impl Workers {
             }
             return Err(error);
         }
-
         sessions.announce_sessions().await;
         sessions
             .queue_delivery(
                 &session.name,
-                context.config.daemon.instructions.worker_prompt.clone(),
+                config.daemon.instructions.worker_prompt.clone(),
             )
             .await;
-        Ok(WorkerSpawn {
-            task,
-            session: session.name,
-        })
+        Ok(())
     }
 
     pub(crate) async fn set_access(
@@ -686,6 +743,183 @@ impl Workers {
 #[cfg(test)]
 #[path = "workers_tests.rs"]
 pub(crate) mod tests;
+
+/// What the queue head needs, read without the session boundary and read again under it.
+enum Head {
+    /// Its task finished or was removed, or its session went away: drop the entry.
+    /// `ours` says the session is still the queued worker's own.
+    Gone {
+        ours: bool,
+    },
+    /// Someone started the session directly; the queue has nothing left to do.
+    Started,
+    Waiting(Box<SessionCfg>),
+    /// The task store could not answer; try again on a later tick.
+    Unknown,
+}
+
+/// Starting queued spawns. Maintenance calls `dispatch_queued` each tick while the queue
+/// is non-empty; a freed slot is noticed within a tick of the worker's exit.
+impl Workers {
+    pub(crate) async fn dispatch_queued(&self) {
+        let queue = self.app.services.worker_queue.clone();
+        let Some(_claim) = queue.claim_dispatch() else {
+            return;
+        };
+        // Check without the exclusive boundary first: a full queue must not take it every tick.
+        while let Some(key) = queue.front()
+            && self.head_actionable(&key).await
+        {
+            let workers = self.clone();
+            let progressed =
+                self.configuration()
+                    .session_request(self.app.sessions.owned_session_operation(Box::pin(
+                        async move { workers.dispatch_head(&key).await },
+                    )))
+                    .await;
+            if !progressed {
+                break;
+            }
+        }
+    }
+
+    async fn head_actionable(&self, key: &QueuedKey) -> bool {
+        match self.head(key).await {
+            Head::Gone { .. } | Head::Started => true,
+            Head::Waiting(_) => self.slot_free().await,
+            Head::Unknown => false,
+        }
+    }
+
+    async fn slot_free(&self) -> bool {
+        let max = self
+            .configuration()
+            .config()
+            .await
+            .daemon
+            .workers
+            .max_running;
+        max == 0 || self.app.sessions.running_workers().await < max as usize
+    }
+
+    async fn head(&self, key: &QueuedKey) -> Head {
+        let sessions = &self.app.sessions;
+        let Some(session) = sessions.session_cfg(&key.session).await else {
+            return Head::Gone { ours: false };
+        };
+        if session.state_id != key.identity || session.task_id != key.task {
+            return Head::Gone { ours: false };
+        }
+        if sessions.worker_running(&key.session).await {
+            return Head::Started;
+        }
+        match sessions.task_store().task_any_async(&key.task).await {
+            Ok(Some(task)) if task.status == crate::tasks::Status::Queued => {
+                Head::Waiting(Box::new(session))
+            }
+            Ok(_) => Head::Gone { ours: true },
+            Err(error) => {
+                tracing::warn!("queued worker {}: task unreadable: {error:#}", key.session);
+                Head::Unknown
+            }
+        }
+    }
+
+    /// Under the exclusive boundary and worker guard: drop, skip or start the head.
+    /// Returns whether the queue moved.
+    async fn dispatch_head(&self, key: &QueuedKey) -> bool {
+        let sessions = &self.app.sessions;
+        let _spawn = sessions.worker_registration_guard().await;
+        let queue = &self.app.services.worker_queue;
+        let head = self.head(key).await;
+        let session = match head {
+            Head::Unknown => return false,
+            Head::Waiting(_) if !self.slot_free().await => return false,
+            Head::Waiting(session) => *session,
+            Head::Gone { ours } => {
+                if let Some(entry) = queue.pop_front_if(key) {
+                    self.discard_queued(entry, ours).await;
+                }
+                return true;
+            }
+            Head::Started => {
+                if let Some(mut entry) = queue.pop_front_if(key)
+                    && let Some(mut tree) = entry.worktree.take()
+                {
+                    tree.keep();
+                }
+                return true;
+            }
+        };
+        let Some(mut entry) = queue.pop_front_if(key) else {
+            return true;
+        };
+        let config = self.configuration().config().await;
+        if let Err(error) = self.recheck_queued(&config, &entry, &session).await {
+            sessions
+                .record_worker_failure(
+                    &session,
+                    crate::session::WorkerFailureCause::StartFailed(format!(
+                        "queued worker could not start: {error:#}"
+                    )),
+                )
+                .await;
+            self.discard_queued(entry, true).await;
+            return true;
+        }
+        let started = self.launch(&session, entry.durable, &config).await;
+        if let Some(mut tree) = entry.worktree.take() {
+            if started.is_ok() {
+                tree.keep();
+            } else {
+                tree.rollback().await;
+            }
+        }
+        if let Err(error) = started {
+            tracing::warn!("queued worker {} failed to start: {error:#}", key.session);
+        }
+        true
+    }
+
+    /// The caller's authority may have changed while the spawn waited (compare `revalidate`).
+    async fn recheck_queued(
+        &self,
+        config: &Config,
+        entry: &QueuedStart,
+        session: &SessionCfg,
+    ) -> Result<()> {
+        let context = self.app.sessions.worker_caller(&entry.parent).await;
+        let templates = self.app.services.templates.list().await;
+        let current = prepare(config, &context, &templates, entry.request.clone())?;
+        anyhow::ensure!(
+            current.session.project == entry.project,
+            "Worker project changed."
+        );
+        let project = config
+            .project(&entry.project)
+            .context("Worker project disappeared.")?;
+        self.app
+            .sessions
+            .resolve_worktree(project, &session.worktree)
+            .await?;
+        Ok(())
+    }
+
+    /// A one-shot worker that never ran leaves no row behind. A durable one stays stopped
+    /// for diagnosis and keeps its checkout; a checkout nobody references is removed.
+    async fn discard_queued(&self, mut entry: QueuedStart, ours: bool) {
+        if ours && !entry.durable {
+            self.app.sessions.forget(&entry.key.session).await;
+        }
+        if let Some(mut tree) = entry.worktree.take() {
+            if ours && entry.durable {
+                tree.keep();
+            } else {
+                tree.rollback().await;
+            }
+        }
+    }
+}
 
 impl Workers {
     /// Register the task-owned session while the application retains its spawn guard.

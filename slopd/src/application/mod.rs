@@ -13,6 +13,7 @@ pub(crate) mod browser_sessions;
 pub(crate) mod catalogs;
 pub(crate) mod client_preferences;
 pub(crate) mod file_actions;
+pub(crate) mod worker_queue;
 pub(crate) mod worker_tasks;
 pub(crate) mod workers;
 pub(crate) mod worktrees;
@@ -58,6 +59,8 @@ pub(crate) struct Services {
     usage_viewers: tokio::sync::watch::Sender<usize>,
     events: EventPublisher,
     pub(crate) notifications: notifications::Notifications,
+    /// Spawns waiting for a slot under `daemon.workers.max_running`.
+    pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
 }
 
 impl Services {
@@ -112,6 +115,7 @@ impl Services {
             music: crate::music::Music::new(tmux),
             usage: RwLock::new(Default::default()),
             usage_viewers: tokio::sync::watch::Sender::new(0),
+            worker_queue: Arc::default(),
         }
     }
 

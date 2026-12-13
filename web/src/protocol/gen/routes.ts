@@ -84,6 +84,7 @@ import {
   UsageSnapshotSchema,
   WhereIsReplySchema,
   WorkerFollowupReqSchema,
+  WorkerQueueReplySchema,
   WorkerResultSchema,
   WorktreeSchema,
   WorktreeBaseSchema,
@@ -330,6 +331,12 @@ export const routes = {
     scope: "scoped",
     caller: true,
     POST: [SpawnWorkerReqSchema, WorkerResultSchema],
+  },
+  workerQueue: {
+    path: "/api/workers/queue",
+    scope: "scoped",
+    caller: true,
+    GET: [EmptySchema, WorkerQueueReplySchema],
   },
   fileAction: {
     path: "/api/file-action",

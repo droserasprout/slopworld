@@ -108,6 +108,7 @@ enum ResponseKind {
     TimerPreview,
     UsageSnapshot,
     WhereIsReply,
+    WorkerQueueReply,
     WorkerResult,
     Worktree,
     WorktreeBase,
@@ -187,6 +188,7 @@ const ROUTES: &[Route] = &[
         Resp::WorktreeBase,
     ),
     ("POST /api/workers", Req::SpawnWorkerReq, Resp::WorkerResult),
+    ("GET /api/workers/queue", Req::Empty, Resp::WorkerQueueReply),
     (
         "POST /api/file-action",
         Req::FileActionReq,
@@ -475,6 +477,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             Ok(serde_json::to_value(wire::UsageSnapshot::decode(value)?)?)
         }
         ResponseKind::WhereIsReply => Ok(serde_json::to_value(wire::WhereIsReply::decode(value)?)?),
+        ResponseKind::WorkerQueueReply => Ok(serde_json::to_value(
+            wire::WorkerQueueReply::decode(value)?,
+        )?),
         ResponseKind::WorkerResult => Ok(serde_json::to_value(wire::WorkerResult::decode(value)?)?),
         ResponseKind::Worktree => Ok(serde_json::to_value(wire::Worktree::decode(value)?)?),
         ResponseKind::WorktreeBase => Ok(serde_json::to_value(wire::WorktreeBase::decode(value)?)?),
@@ -621,6 +626,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::TimerPreview => encode_wire::<wire::TimerPreview>(value),
         ResponseKind::UsageSnapshot => encode_wire::<wire::UsageSnapshot>(value),
         ResponseKind::WhereIsReply => encode_wire::<wire::WhereIsReply>(value),
+        ResponseKind::WorkerQueueReply => encode_wire::<wire::WorkerQueueReply>(value),
         ResponseKind::WorkerResult => encode_wire::<wire::WorkerResult>(value),
         ResponseKind::Worktree => encode_wire::<wire::Worktree>(value),
         ResponseKind::WorktreeBase => encode_wire::<wire::WorktreeBase>(value),

@@ -14,6 +14,7 @@ message Daemon {
   Instructions instructions = 14;
   AudioOutputSettings audio_output = 20;
   NotificationSettings notifications = 21;
+  WorkerAdmission workers = 22;
   reserved 16;
   reserved "planner";
   reserved 15, 17, 18, 19;
@@ -23,6 +24,11 @@ message Daemon {
 
 message Instructions {
   string worker_prompt = 1;
+}
+
+message WorkerAdmission {
+  // Most workers running at once; 0: no limit. Spawns beyond it wait for a slot.
+  uint32 max_running = 1;
 }
 
 message NotificationSettings {
@@ -487,6 +493,8 @@ message Task {
   uint64 updated_ms = 9;
   optional WorkerTask worker = 10;
   repeated TaskUpdate history = 11;
+  // Present while a spawned worker waits for a worker slot: queued spawns that start first.
+  optional uint32 worker_slot_ahead = 12;
   reserved 7;
   reserved "summary";
 }
@@ -889,6 +897,24 @@ message WorkerIdentity {
   string session = 2;
   string parent = 3;
   bool durable = 4;
+}
+
+// Spawns waiting for a worker slot, oldest first, with the daemon's running-worker cap.
+message WorkerQueueReply {
+  repeated QueuedWorker workers = 1;
+  // 0: no limit.
+  uint32 max_running = 2;
+  uint32 running = 3;
+}
+
+message QueuedWorker {
+  string task = 1;
+  string session = 2;
+  string parent = 3;
+  string project = 4;
+  string template = 5;
+  bool durable = 6;
+  uint64 queued_ms = 7;
 }
 
 message PathResult {

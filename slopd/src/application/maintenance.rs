@@ -98,6 +98,11 @@ impl Services {
     ) {
         self.reload_if_due(sessions, configuration).await;
         sessions.retick().await;
+        // Its own task: starting a worker can take longer than a tick.
+        if !self.worker_queue.is_empty() {
+            let workers = super::workers::Workers::new(app);
+            tokio::spawn(async move { workers.dispatch_queued().await });
+        }
         match self.timers.tick(sessions, app).await {
             Ok(true) => self.announce_library(&*configuration.config().await).await,
             Ok(false) => {}

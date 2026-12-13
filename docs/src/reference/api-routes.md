@@ -155,6 +155,7 @@ See [Authorization](api.md#authorization).
 | `POST` | `/api/tasks/cancel` | `scoped` | `RemoveTasksReq` | `TaskBatchResult` |
 | `POST` | `/api/tasks/remove` | `scoped` | `RemoveTasksReq` | `TaskBatchResult` |
 | `POST` | `/api/workers` | `scoped` | `SpawnWorkerReq` | `WorkerResult` |
+| `GET` | `/api/workers/queue` | `scoped` | `Empty` | `WorkerQueueReply` |
 
 ## Agent templates
 

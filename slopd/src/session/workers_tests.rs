@@ -1119,3 +1119,179 @@ async fn remove_and_rename_refuse_a_checkout_that_a_spawn_is_allocating() {
     manager.stop(&spawned.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+async fn capped_worker_fixture(max_running: u32) -> (Arc<SessionRuntime>, PathBuf, Workers) {
+    let (manager, root) = worker_runtime_fixture().await;
+    manager
+        .config_authority
+        .write()
+        .await
+        .daemon
+        .workers
+        .max_running = max_running;
+    let workers = Workers::new(&crate::application::Application::from_runtime(&manager));
+    (manager, root, workers)
+}
+
+async fn task_status(manager: &Arc<SessionRuntime>, id: &str) -> crate::tasks::Status {
+    manager
+        .task_store()
+        .task_any_async(id)
+        .await
+        .unwrap()
+        .unwrap()
+        .status
+}
+
+#[tokio::test]
+async fn spawns_over_the_cap_wait_and_start_oldest_first_when_a_slot_frees() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let queue = manager.application.worker_queue.clone();
+    let request = || worker_request(false, WorkerCheckout::Existing(String::new()));
+
+    let first = workers.create_worker(request()).await.unwrap();
+    assert_eq!(first.queued_ahead, None);
+    assert!(manager.tmux.exists(&first.session).await);
+
+    let second = workers.create_worker(request()).await.unwrap();
+    let third = workers.create_worker(request()).await.unwrap();
+    assert_eq!(second.queued_ahead, Some(0));
+    assert_eq!(third.queued_ahead, Some(1));
+    for queued in [&second, &third] {
+        // Session and task exist; only the process waits.
+        assert!(!manager.tmux.exists(&queued.session).await);
+        assert_eq!(
+            manager.session_cfg(&queued.session).await.unwrap().task_id,
+            queued.task.id
+        );
+        assert_eq!(
+            task_status(&manager, &queued.task.id).await,
+            crate::tasks::Status::Queued
+        );
+    }
+    assert_eq!(queue.ahead(&third.task.id), Some(1));
+
+    // A full slot leaves the queue alone.
+    workers.dispatch_queued().await;
+    assert!(!manager.tmux.exists(&second.session).await);
+    assert_eq!(queue.len(), 2);
+
+    manager.stop(&first.session).await.unwrap();
+    workers.dispatch_queued().await;
+    assert!(manager.tmux.exists(&second.session).await);
+    assert!(!manager.tmux.exists(&third.session).await);
+    assert_eq!(queue.ahead(&second.task.id), None);
+    assert_eq!(queue.ahead(&third.task.id), Some(0));
+    assert_eq!(manager.running_workers().await, 1);
+
+    manager.stop(&second.session).await.unwrap();
+    workers.dispatch_queued().await;
+    assert!(manager.tmux.exists(&third.session).await);
+    assert!(queue.is_empty());
+    manager.stop(&third.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn cancelled_queued_spawn_is_dropped_without_starting_or_holding_its_checkout() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let queue = manager.application.worker_queue.clone();
+    let running = workers
+        .create_worker(worker_request(
+            false,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers
+        .create_worker(worker_request(false, new_worker_checkout()))
+        .await
+        .unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    let checkout = manager.worktree_records().worktrees[0].clone();
+    assert!(Path::new(&checkout.path).is_dir());
+
+    manager
+        .task_store()
+        .cancel_tasks_async(
+            crate::tasks::HOST,
+            crate::tasks::HOST,
+            std::slice::from_ref(&queued.task.id),
+            true,
+        )
+        .await
+        .unwrap();
+    // A cancelled head needs no slot: it leaves even while the cap is full.
+    workers.dispatch_queued().await;
+    assert!(queue.is_empty());
+    assert!(!manager.tmux.exists(&queued.session).await);
+    assert!(manager.session_cfg(&queued.session).await.is_none());
+    assert_eq!(
+        task_status(&manager, &queued.task.id).await,
+        crate::tasks::Status::Canceled
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while Path::new(&checkout.path).exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the queued spawn's new checkout is removed");
+    manager.stop(&running.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn queued_spawn_rechecks_authority_when_its_slot_frees() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let running = workers
+        .create_worker(worker_request(
+            true,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers
+        .create_worker(worker_request(
+            true,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    // The template the spawn named is gone by the time a slot frees.
+    manager
+        .application
+        .templates
+        .store_for_test()
+        .write()
+        .await
+        .templates
+        .clear();
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.application.worker_queue.is_empty());
+    assert!(!manager.tmux.exists(&queued.session).await);
+    let task = manager
+        .task_store()
+        .task_any_async(&queued.task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.status, crate::tasks::Status::Failed);
+    let note = task.note.unwrap_or_default();
+    assert!(note.contains("queued worker could not start"), "{note}");
+    // A durable worker stays for diagnosis, like any failed start.
+    assert!(manager.config().await.session(&queued.session).is_some());
+    std::fs::remove_dir_all(root).unwrap();
+}

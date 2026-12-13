@@ -50,6 +50,7 @@ pub(crate) mod routes {
     pub(crate) const WORKTREE_PREVIEW: &str = "/api/worktrees/preview";
     pub(crate) const WORKTREE: &str = "/api/worktrees/:id";
     pub(crate) const WORKERS: &str = "/api/workers";
+    pub(crate) const WORKER_QUEUE: &str = "/api/workers/queue";
     pub(crate) const FILE_ACTION: &str = "/api/file-action";
     pub(crate) const OPEN_APPS: &str = "/api/open-apps";
     pub(crate) const STATE: &str = "/api/state";

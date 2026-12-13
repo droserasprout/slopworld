@@ -205,6 +205,15 @@ Persistent workers remain as stopped sessions that you can inspect.
 A worker exit, stop, removal, or startup failure marks its unfinished task as failed.
 To retry, create a new task or manually launch the persistent worker.
 
+`daemon.workers.max_running` (**Settings > Agents > Workers**) caps how many workers run at
+once across the daemon; 0, the default, means no limit. A spawn over the cap still returns its
+task ID: the session and task exist, and the task stays `queued` with
+`waiting for a worker slot (N ahead)` until a running worker exits. Queued spawns start oldest
+first, after the daemon rechecks the caller's current permission to spawn them; a refusal fails
+the task. `slopctl worker queue` lists the waiting spawns (agents see their own project's).
+`task cancel ID` drops a queued spawn. The queue does not survive a daemon restart: startup
+recovery fails the tasks of workers that never started.
+
 Create a normal agent with `slopctl agent create NAME --project PROJECT --template TEMPLATE`.
 This command uses the same template catalog.
 Add `--start` to launch the agent immediately, or run `slopctl agent start NAME` later.

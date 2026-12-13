@@ -19,6 +19,21 @@ would run as shell code. See
 
 Board assignments and worker links are independent of spawning.
 
+## Admission
+
+`daemon.workers.max_running` caps workers holding a process (a running pane, or a launch
+with a reader), counted daemon-wide by `SessionRuntime::running_workers`. Commit decides
+admission under the worker guard and exclusive boundary, after the task and session exist:
+over the cap, or with anyone already queued, the spawn returns with its task `queued` and
+its entry joins `application/worker_queue.rs`, which also owns the new checkout until start.
+Maintenance runs `Workers::dispatch_queued` each tick while the queue is non-empty; it
+checks the head without the boundary first, so a full queue does not take it every tick.
+Under the boundary it rechecks the head's session identity, task status and the caller's
+current policy (`prepare`, as revalidation does) before starting it. A cancelled or removed
+head is dropped without a slot (one-shot rows forgotten, checkout removed); a refusal fails
+the task. The queue is in memory only: recovery after a restart fails queued workers' tasks
+because their panes never existed.
+
 ## Startup and recovery
 
 Tasks persist before startup. `session/worker_failures.rs` owns failure policy;

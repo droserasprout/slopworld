@@ -142,6 +142,11 @@ enum WorkerCommand {
         after_help = "Options end before TASK. Use -- before task text beginning with an option.\nWorkers are durable by default; --one-shot removes the session on exit.\nCreate checkouts with worktree create, then select one with --worktree.\nScoped callers may use only templates allowed by worker policy."
     )]
     Spawn(SpawnOptions),
+    /// List spawns waiting for a worker slot, oldest first
+    #[command(
+        after_help = "daemon.workers.max_running caps running workers; 0 means no limit.\nA spawn over the cap is queued: its task stays queued until a slot frees.\nCancel a queued spawn with task cancel ID. Agents see their own project's queue."
+    )]
+    Queue,
 }
 
 #[derive(Debug, Args)]
@@ -390,6 +395,7 @@ impl CliCommand {
                 body: args.task.join(" "),
                 worktree: args.worktree.unwrap_or_default(),
             }),
+            Self::Worker(WorkerCommand::Queue) => RemoteCommand::WorkerQueue,
             Self::Agent(AgentCommand::Action(action)) => RemoteCommand::AgentAction(action),
             Self::Project(args) => RemoteCommand::Project(args),
             Self::Board(args) => RemoteCommand::Board(args),

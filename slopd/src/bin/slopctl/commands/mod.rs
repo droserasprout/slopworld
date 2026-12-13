@@ -45,6 +45,7 @@ pub(crate) enum RemoteCommand {
         body: String,
     },
     Spawn(SpawnArgs),
+    WorkerQueue,
     Templates {
         project: Option<String>,
     },
@@ -113,6 +114,7 @@ impl RemoteCommand {
                 task::run_delegate(endpoint, session, json_output, &to, &body, card.as_deref())
             }
             Self::Spawn(args) => worker::run_spawn(endpoint, session, json_output, &args),
+            Self::WorkerQueue => worker::run_queue(endpoint, session, json_output),
             Self::Templates { project } => {
                 templates::run_templates(endpoint, session, json_output, project.as_deref())
             }

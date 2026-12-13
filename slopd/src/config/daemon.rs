@@ -46,6 +46,9 @@ pub struct Daemon {
     /// Instructions delivered to newly spawned workers.
     #[serde(default)]
     pub instructions: InstructionsCfg,
+    /// Admission for task-owned workers.
+    #[serde(default)]
+    pub workers: WorkersCfg,
 
     /// Which agent and task events notify, and where they appear.
     #[serde(default)]
@@ -119,6 +122,15 @@ impl NotifyChannels {
     pub fn any(self) -> bool {
         self.in_app || self.os
     }
+}
+
+/// Admission for task-owned workers (`application/worker_queue.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkersCfg {
+    /// Most workers running at once across the daemon; 0 means no limit. Spawns beyond
+    /// it wait in a queue and start, oldest first, when a running worker exits.
+    #[serde(default)]
+    pub max_running: u32,
 }
 
 /// Settings for the prompt delivered to a new task worker.
@@ -196,6 +208,7 @@ impl Default for Daemon {
             claude_credentials: String::new(),
             openai_credentials: String::new(),
             instructions: InstructionsCfg::default(),
+            workers: WorkersCfg::default(),
             audio_output: AudioOutputSettings::default(),
             notifications: NotificationSettings::default(),
         }
@@ -252,6 +265,7 @@ impl std::fmt::Debug for Daemon {
             .field("openai_credentials", &self.openai_credentials)
             .field("audio_output", &self.audio_output)
             .field("instructions", &self.instructions)
+            .field("workers", &self.workers)
             .field("notifications", &self.notifications)
             .finish()
     }
