@@ -3,6 +3,7 @@ use crate::application::worktrees::Worktrees;
 const TREE: &str = "1111111111111111";
 const PROJECT: &str = "2222222222222222";
 const SIBLING: &str = "3333333333333333";
+const LEADING: &str = "4444444444444444";
 #[tokio::test]
 async fn allocation_record_failure_removes_only_newly_created_directories() {
     let manager = crate::session::test_manager(Config {
@@ -187,15 +188,29 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
     std::fs::create_dir(&checkout).unwrap();
     manager
         .save_worktrees(&Store {
-            worktrees: vec![Worktree {
-                id: TREE.into(),
-                name: "external".into(),
-                repository: "/tmp/.git".into(),
-                project_id: project.id.clone(),
-                path: checkout.to_string_lossy().into_owned(),
-                phase: crate::worktrees::WorktreePhase::Ready,
-                ..Default::default()
-            }],
+            worktrees: vec![
+                Worktree {
+                    id: LEADING.into(),
+                    name: "leading".into(),
+                    repository: "/tmp/.git".into(),
+                    project_id: project.id.clone(),
+                    path: checkout
+                        .with_file_name("leading")
+                        .to_string_lossy()
+                        .into_owned(),
+                    phase: crate::worktrees::WorktreePhase::Ready,
+                    ..Default::default()
+                },
+                Worktree {
+                    id: TREE.into(),
+                    name: "external".into(),
+                    repository: "/tmp/.git".into(),
+                    project_id: project.id.clone(),
+                    path: checkout.to_string_lossy().into_owned(),
+                    phase: crate::worktrees::WorktreePhase::Ready,
+                    ..Default::default()
+                },
+            ],
         })
         .await
         .unwrap();
@@ -220,7 +235,7 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
             .expect("the worktree gate was held across the checkout deletion"),
     );
     assert_eq!(
-        manager.worktree_records().worktrees[0].phase,
+        manager.worktree_records().worktrees[1].phase,
         crate::worktrees::WorktreePhase::Removing
     );
     let second = worktrees
@@ -231,23 +246,24 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
         format!("{second:#}").contains("already being removed"),
         "{second:#}"
     );
-    // Another record lands ahead of the claimed one: the retirement finds it by identity.
+    // The catalog changes while the checkout is deleted: the record ahead of the claimed one
+    // retires and another is appended, so the claimed record moves. The retirement finds it
+    // by identity. (The store keeps retained records in order, so nothing can be inserted
+    // ahead of it.)
     let mut store = manager.worktree_records();
-    store.worktrees.insert(
-        0,
-        Worktree {
-            id: SIBLING.into(),
-            name: "sibling".into(),
-            repository: "/tmp/.git".into(),
-            project_id: project.id.clone(),
-            path: checkout
-                .with_file_name("sibling")
-                .to_string_lossy()
-                .into_owned(),
-            phase: crate::worktrees::WorktreePhase::Ready,
-            ..Default::default()
-        },
-    );
+    store.worktrees.retain(|tree| tree.id != LEADING);
+    store.worktrees.push(Worktree {
+        id: SIBLING.into(),
+        name: "sibling".into(),
+        repository: "/tmp/.git".into(),
+        project_id: project.id.clone(),
+        path: checkout
+            .with_file_name("sibling")
+            .to_string_lossy()
+            .into_owned(),
+        phase: crate::worktrees::WorktreePhase::Ready,
+        ..Default::default()
+    });
     manager.save_worktrees(&store).await.unwrap();
 
     release.notify_one();
