@@ -1322,8 +1322,9 @@ async fn a_finished_task_frees_its_slot_while_the_worker_keeps_running() {
 
     manager
         .task_store()
+        // Task authority is the recipient's identity, not its session name.
         .update_task_async(
-            &running.session,
+            &running.task.to_id,
             &running.session,
             &running.task.id,
             crate::tasks::Status::Done,
