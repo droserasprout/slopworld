@@ -1258,9 +1258,11 @@ async fn hidden_paths_follow_the_selected_worktree_and_refuse_absolute_original_
         mode: MountMode::Ro,
     });
     let err = manager.resolve_worktree(&missing, &w.id).await.unwrap_err();
+    let message = err.to_string();
     assert!(
-        format!("{err:#}").contains("/nonexistent/slopworld-source -> /opt/missing"),
-        "{err:#}"
+        message.contains("/nonexistent/slopworld-source -> /opt/missing")
+            && message.contains("No such file or directory"),
+        "{message}"
     );
 
     std::fs::remove_file(&hidden).unwrap();

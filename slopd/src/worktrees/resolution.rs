@@ -1,7 +1,7 @@
 //! Verify checkout identity and mount isolation; recognize completed interrupted allocations.
 use super::{Store, Worktree, WorktreePhase, git};
 use crate::config::{Config, ProjectCfg, expand};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use std::path::Path;
 /// Turn a caller's checkout selector into a worktree ID: an ID wins, then the one
 /// worktree of this project with that name. Unknown selectors pass through so `resolve`
@@ -91,7 +91,15 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
         }
         let source = std::path::PathBuf::from(expand(&mount.from))
             .canonicalize()
-            .with_context(|| format!("Project mount {} -> {}", mount.from, mount.to))?;
+            // The cause goes into the message itself: API errors render with
+            // `to_string()`, which drops anyhow context chains.
+            .map_err(|e| {
+                anyhow!(
+                    "Project mount {} -> {}: cannot open the source: {e}",
+                    mount.from,
+                    mount.to
+                )
+            })?;
         let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
         if source.starts_with(&original)
             || original.starts_with(&source)
