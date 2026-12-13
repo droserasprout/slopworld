@@ -58,9 +58,9 @@ pub(super) fn push_access(a: &mut Vec<String>, bind: &BindContext<'_>) {
         access::push(a, rule, bind.empty_file);
     }
     if bind.network == NetworkMode::Host
-        && let Some((src, target)) = bind.resolv
+        && let Some(resolver) = bind.resolv
     {
-        push_args(a, &["--ro-bind", src, target]);
+        push_resolver(a, resolver);
     }
 }
 
@@ -146,9 +146,9 @@ pub(super) fn push_private_binds(
     // In private network mode, mount the resolver last at this target.
     // Preset or project mounts under /etc must not restore a resolver that uses host loopback.
     if bind.network == NetworkMode::Private
-        && let Some((src, target)) = bind.resolv
+        && let Some(resolver) = bind.resolv
     {
-        push_args(a, &["--ro-bind", src, target]);
+        push_resolver(a, resolver);
     }
     Ok(())
 }
@@ -232,13 +232,40 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     d
 }
 
+/// Directories that hold only a resolver service's own files. A generated resolver bound
+/// into one of them gets a tmpfs over the directory first, so the service's atomic rewrite
+/// (temp file + rename) lands in a directory the sandbox no longer sees. A single-file bind
+/// on the host file would be detached by that rename in every running sandbox (SW-257).
+/// Any other parent (`/etc`, `/run`) cannot be covered and keeps the file bind.
+const RESOLVER_DIRS: &[&str] = &[
+    "/run/systemd/resolve",
+    "/run/NetworkManager",
+    "/run/resolvconf",
+];
+
+/// The resolver file a launch mounts, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ResolverBind {
+    pub(super) source: String,
+    pub(super) target: String,
+    /// A resolver-owned directory replaced by an empty tmpfs before the bind.
+    pub(super) cover: Option<String>,
+}
+
+pub(super) fn push_resolver(a: &mut Vec<String>, resolver: &ResolverBind) {
+    if let Some(cover) = &resolver.cover {
+        push_args(a, &["--tmpfs", cover]);
+    }
+    push_args(a, &["--ro-bind", &resolver.source, &resolver.target]);
+}
+
 /// The host's `/etc/resolv.conf` often points to a file in `/run`, which the sandbox does not mount.
 /// Use the systemd-resolved stub when available so split-DNS routing works.
 pub(super) fn resolver_bind(
     network: NetworkMode,
     dns: &DnsConfig,
     state_id: &str,
-) -> Option<(String, String)> {
+) -> Option<ResolverBind> {
     resolver_bind_to(network, dns, state_id, resolver_target())
 }
 
@@ -247,37 +274,42 @@ pub(super) fn resolver_bind_to(
     dns: &DnsConfig,
     state_id: &str,
     target: Option<String>,
-) -> Option<(String, String)> {
+) -> Option<ResolverBind> {
     let target = target.unwrap_or_else(|| "/etc/resolv.conf".into());
-    if network == NetworkMode::Host {
-        Some(match dns {
-            DnsConfig::Resolved => {
-                let stub = "/run/systemd/resolve/stub-resolv.conf";
-                let src = if Path::new(stub).exists() {
-                    stub.to_string()
-                } else {
-                    target.clone()
-                };
-                (src, target)
-            }
-            DnsConfig::Servers { .. } => (
-                private_resolver_path(state_id)
-                    .ok()?
-                    .to_string_lossy()
-                    .into_owned(),
-                target,
-            ),
+    let generated = || {
+        let source = private_resolver_path(state_id)
+            .ok()?
+            .to_string_lossy()
+            .into_owned();
+        let cover = Path::new(&target)
+            .parent()
+            .and_then(Path::to_str)
+            .filter(|parent| RESOLVER_DIRS.contains(parent))
+            .map(str::to_owned);
+        Some(ResolverBind {
+            source,
+            target: target.clone(),
+            cover,
         })
-    } else if network == NetworkMode::Private {
-        Some((
-            private_resolver_path(state_id)
-                .ok()?
-                .to_string_lossy()
-                .into_owned(),
-            target,
-        ))
-    } else {
-        None
+    };
+    match (network, dns) {
+        // The host's own stub: nothing generated to protect, and covering the directory
+        // would hide resolved's varlink socket from nss-resolve in host mode.
+        (NetworkMode::Host, DnsConfig::Resolved) => {
+            let stub = "/run/systemd/resolve/stub-resolv.conf";
+            let source = if Path::new(stub).exists() {
+                stub.to_string()
+            } else {
+                target.clone()
+            };
+            Some(ResolverBind {
+                source,
+                target,
+                cover: None,
+            })
+        }
+        (NetworkMode::Host, DnsConfig::Servers { .. }) | (NetworkMode::Private, _) => generated(),
+        _ => None,
     }
 }
 

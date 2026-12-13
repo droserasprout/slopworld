@@ -216,7 +216,12 @@ impl LaunchPlan {
     /// Configured private mounts do not expose this file to the guest.
     pub(crate) async fn save(&self, session: &SessionCfg) -> Result<()> {
         let dir = super::state_dir(session)?;
-        self.save_at(&dir.join("launch-plan.json")).await
+        self.save_at(&dir.join("launch-plan.json")).await?;
+        // Every launch replaces the pins too: an earlier launch's would report lapses
+        // against binds this sandbox never made.
+        let args: Vec<String> = self.bwrap.iter().chain(&self.mounts).cloned().collect();
+        let pins = tokio::task::spawn_blocking(move || super::pins::from_args(&args)).await?;
+        super::pins::save(session, pins).await
     }
 
     /// Not synced: every launch writes it again.

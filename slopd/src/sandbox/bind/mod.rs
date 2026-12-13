@@ -123,7 +123,7 @@ struct BindContext<'a> {
     /// A daemon-owned empty file bound over hidden files.
     empty_file: &'a str,
     network: NetworkMode,
-    resolv: Option<&'a (String, String)>,
+    resolv: Option<&'a mounts::ResolverBind>,
     tmux: bool,
     daemon_config: bool,
     /// The launch's desktop snapshot: every preset path expands with it.

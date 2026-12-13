@@ -1213,9 +1213,79 @@ fn explicit_host_dns_supports_regular_and_symlinked_resolver_layouts() {
         let target = layout.clone().unwrap_or_else(|| "/etc/resolv.conf".into());
         assert_eq!(
             mounts::resolver_bind_to(NetworkMode::Host, &dns, &state_id, layout),
-            Some((source.clone(), target))
+            Some(mounts::ResolverBind {
+                source: source.clone(),
+                target,
+                cover: None,
+            })
         );
     }
+}
+
+/// systemd-resolved replaces its resolv.conf by rename on every DNS change, which detaches
+/// a bind on that file in every running sandbox. The generated resolver must sit in a tmpfs
+/// over the service's directory, never on the host file itself (SW-257).
+#[test]
+fn generated_resolver_covers_a_service_owned_directory() {
+    let state_id = uuid::Uuid::new_v4().to_string();
+    let servers = DnsConfig::Servers {
+        servers: vec!["1.1.1.1".parse().unwrap()],
+    };
+    let source = private_resolver_path(&state_id)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    for target in [
+        "/run/systemd/resolve/stub-resolv.conf",
+        "/run/systemd/resolve/resolv.conf",
+        "/run/NetworkManager/resolv.conf",
+    ] {
+        for (network, dns) in [
+            (NetworkMode::Private, &DnsConfig::Resolved),
+            (NetworkMode::Private, &servers),
+            (NetworkMode::Host, &servers),
+        ] {
+            let bind = mounts::resolver_bind_to(network, dns, &state_id, Some(target.into()))
+                .expect("a generated resolver");
+            assert_eq!(bind.source, source);
+            assert_eq!(bind.target, target);
+            assert_eq!(
+                bind.cover.as_deref(),
+                std::path::Path::new(target)
+                    .parent()
+                    .and_then(std::path::Path::to_str),
+                "{network:?} resolver on {target} must cover its directory"
+            );
+            let mut args = Vec::new();
+            mounts::push_resolver(&mut args, &bind);
+            let tmpfs = args.iter().position(|arg| arg == "--tmpfs");
+            let file = args.iter().position(|arg| arg == "--ro-bind");
+            assert!(
+                tmpfs.is_some() && tmpfs < file,
+                "the directory tmpfs must precede the file bind: {args:?}"
+            );
+        }
+    }
+    // Directories shared with everything else are never covered.
+    for target in ["/etc/resolv.conf", "/run/resolv.conf"] {
+        let bind = mounts::resolver_bind_to(
+            NetworkMode::Private,
+            &DnsConfig::Resolved,
+            &state_id,
+            Some(target.into()),
+        )
+        .unwrap();
+        assert_eq!(bind.cover, None, "{target}");
+    }
+    // The host's own stub keeps resolved's directory (and its varlink socket) visible.
+    let host = mounts::resolver_bind_to(
+        NetworkMode::Host,
+        &DnsConfig::Resolved,
+        &state_id,
+        Some("/run/systemd/resolve/stub-resolv.conf".into()),
+    )
+    .unwrap();
+    assert_eq!(host.cover, None);
 }
 
 #[test]

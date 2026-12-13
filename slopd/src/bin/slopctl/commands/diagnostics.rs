@@ -121,6 +121,15 @@ fn render_sandbox(v: &Value) -> String {
         v["comparison"].as_str().unwrap_or("unknown")
     )
     .expect("writing to a String cannot fail");
+    // The host replaced these files since launch; their binds no longer hold in the sandbox.
+    for path in v["lapsed"].as_array().into_iter().flatten() {
+        writeln!(
+            out,
+            "lapsed    {} (replaced on the host; restart the agent to bind it again)",
+            path.as_str().unwrap_or("?")
+        )
+        .expect("writing to a String cannot fail");
+    }
     if let Some(processes) = live["processes"].as_array() {
         for process in processes {
             let pid = process["pid"].as_u64().unwrap_or(0);

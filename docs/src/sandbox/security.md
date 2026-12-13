@@ -24,6 +24,13 @@ or to the project's [hidden paths](../workspace/project-mounts.md#hidden-paths).
 Rules resolve when the agent starts: a hidden path created later stays visible
 until the agent restarts. See [Global preset and composition](sandbox-presets.md#global-preset-and-composition).
 
+A rule on a single file (`~/.gitconfig`, `~/.bashrc`, `~/.git-credentials`) and a
+profile or shared file (`~/.claude.json`) hold only until the host replaces that
+file. `git config --global`, many editors and Claude Code save by writing a new
+file and renaming it over the old one; running agents then see the host file
+as it is, writable. Directory rules are not affected. `slopctl sandbox inspect
+NAME` lists such files as `lapsed`; restart the agent to apply its rules again.
+
 Each agent has its own process namespace, so it cannot read other agents' tokens
 from `/proc`. Hiding the session bus keeps agents from asking systemd or the
 secret service to run commands outside the sandbox; the Desktop services switch

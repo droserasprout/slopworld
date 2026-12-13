@@ -128,6 +128,17 @@ fn sandbox_plan_and_processes_keep_argument_boundaries_and_escape_control_text()
 }
 
 #[test]
+fn sandbox_lists_lapsed_file_binds_after_the_comparison() {
+    assert_eq!(
+        render_sandbox(&json!({
+            "session": "agent", "plan": null, "live": {"status": "live"},
+            "comparison": "matches", "lapsed": ["/home/u/.gitconfig"]
+        })),
+        "session   agent\nplan      no saved sandbox launch\nlive      live\ncompare   matches\nlapsed    /home/u/.gitconfig (replaced on the host; restart the agent to bind it again)\n"
+    );
+}
+
+#[test]
 fn human_sandbox_inspection_fetches_encoded_session_and_propagates_refusal() {
     use crate::tests::http_fixture::serve;
     for success in [false, true] {

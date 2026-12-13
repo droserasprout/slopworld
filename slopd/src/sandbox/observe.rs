@@ -35,12 +35,13 @@ pub(crate) async fn inspect_session(
             "plan": Value::Null,
             "live": { "status": "not-applicable", "processes": [] },
             "comparison": "not-applicable",
+            "lapsed": [],
         }));
     }
 
-    let session = session.clone();
+    let owned = session.clone();
     let saved =
-        tokio::task::spawn_blocking(move || super::plan::read_for_inspection(&session)).await??;
+        tokio::task::spawn_blocking(move || super::plan::read_for_inspection(&owned)).await??;
     let command = saved.as_ref().and_then(|plan| plan.executable.as_deref());
     let plan = saved.as_ref().map(|plan| &plan.view);
     let scope = plan.and_then(expected_scope);
@@ -104,12 +105,21 @@ pub(crate) async fn inspect_session(
         }
     };
 
+    // Only a running sandbox still holds its binds; a stopped one has nothing to lapse.
+    let lapsed = if exists {
+        let session = session.clone();
+        tokio::task::spawn_blocking(move || super::pins::lapsed(&session)).await??
+    } else {
+        Vec::new()
+    };
+
     Ok(json!({
         "session": name,
         "host": false,
         "plan": plan,
         "live": live,
         "comparison": comparison,
+        "lapsed": lapsed,
     }))
 }
 

@@ -254,6 +254,8 @@ Use `slopctl sandbox inspect NAME` to view the saved sanitized launch plan and,
 when available, the live process tree. The saved plan remains available after
 process exit or daemon restart; it records intended settings, not successful startup.
 Host shells have no sandbox plan. Live comparison is best-effort and may be unavailable.
+For a running agent it also lists `lapsed` files: single files the sandbox binds
+that the host has since replaced, so their rule no longer applies until a restart.
 
 ```sh
 slopctl status                                      # caller, endpoint, reachability/version, pending tasks

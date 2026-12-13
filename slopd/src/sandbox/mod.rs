@@ -9,6 +9,7 @@ pub(crate) mod images;
 mod network;
 mod observe;
 mod paths;
+mod pins;
 mod plan;
 mod seed;
 pub(crate) use seed::copy_tree;

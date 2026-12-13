@@ -50,6 +50,16 @@ descendant paths, and project mount sources, still use the strict `refused` guar
 After protection come capabilities (which deliberately reveal daemon files for the
 debug preset), private and shared binds, the private-network resolver, image
 imports and a fresh `/proc`. Managed cache destinations cannot nest.
+
+Dentry rule: a mount on a single host file is detached in every sandbox when the host
+renames over (or unlinks) that file, and a bind whose source is renamed over keeps the
+old inode. So never bind a daemon-generated file onto a file a host service rewrites:
+the generated resolver gets a tmpfs over a resolver-owned directory
+(`/run/systemd/resolve`, `/run/NetworkManager`, `/run/resolvconf`) first; a target
+directly in `/etc` cannot be covered and keeps the file bind. `$HOME` file rules,
+profile and shared files and the debug config binds cannot use a parent directory, so
+`sandbox/pins.rs` records each file bind's source and host mount-point inode at
+launch and `sandbox inspect` lists changed ones as `lapsed` (SW-468 D7 b).
 Invalid project roots or selected presets stop launch rather than changing the
 workspace. Expanded preset paths must be absolute and literal (no wildcards), because
 validation and Bubblewrap use different working directories.
