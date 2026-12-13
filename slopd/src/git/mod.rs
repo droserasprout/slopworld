@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+pub(crate) mod checkout_watches;
 mod exec;
 pub(crate) mod mutation;
 mod parent;

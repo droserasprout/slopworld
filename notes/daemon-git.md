@@ -37,10 +37,13 @@ a commit mid-hook. The worktree gate is held only while the checkout is resolved
 
 `git/watch.rs` follows a checkout so the Git tab reads status only after a change. It
 watches every folder status would look into, asking `check-ignore` which to skip, plus
-`HEAD`, the index, refs and the shared folder of a linked worktree.
+`HEAD`, the index, refs and the shared folder of a linked worktree; that folder's index is
+the main worktree's, so writes to it stay silent. `git/checkout_watches.rs` keeps one watch
+per checkout path for the whole daemon, shared by every socket that asks for it.
 Anything that can change the set of folders (ignore rules, a nested `.git`, queue
 overflow) walks the checkout again. Constant writes ask
 `check-ignore` at most every two seconds; an index change asks again about the skipped
 folders, which may hold tracked files now. Unwatched checkouts stay polled: more than 10,000
-folders, or no watches left in the kernel. Its randomized test compares reading on
+folders, or no watches left in the kernel. Those two failures cost a walk, so the watch
+tries again only ten minutes later (doubling), or at once when the root is replaced. Its randomized test compares reading on
 reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it.

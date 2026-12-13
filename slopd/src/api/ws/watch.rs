@@ -5,13 +5,13 @@ use super::{WsTx, send};
 use crate::application::{Event, EventMessage};
 use crate::credentials::Cap;
 use crate::files::watch::{FileWatches, Report};
-use crate::git::watch::{CheckoutChange, watch};
+use crate::git::checkout_watches::{CheckoutWatches, Subscription};
+use crate::git::watch::CheckoutChange;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 use std::time::Duration;
 use tokio::io::{Interest, unix::AsyncFd};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
@@ -21,7 +21,7 @@ const SETTLE: Duration = Duration::from_millis(250);
 const INTERVAL: Duration = Duration::from_secs(2);
 
 /// Watched checkouts per client; the rest stay polled. Each takes an inotify instance, of
-/// which the kernel may allow a user only 128.
+/// which the kernel may allow a user only 128, shared with every client watching it.
 const CHECKOUTS: usize = 16;
 
 pub(super) struct WatchRequest {
@@ -102,22 +102,16 @@ impl Armed {
     }
 }
 
-/// One checkout's watch task and what asks it to look again.
+/// This socket's hold on one checkout's watch.
 struct Checkout {
-    /// Tells this task's changes from those of an earlier one for the same path.
+    /// Tells this subscription's changes from those of an earlier one for the same path.
     id: u64,
-    retry: Arc<Notify>,
-    task: JoinHandle<()>,
+    subscription: Subscription,
 }
 
-impl Drop for Checkout {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-/// The watched checkouts of one socket.
+/// The checkouts one socket watches, through the daemon's shared watches.
 struct Checkouts {
+    watches: &'static CheckoutWatches,
     live: HashMap<String, Checkout>,
     started: u64,
     changes: mpsc::UnboundedSender<(String, u64, CheckoutChange)>,
@@ -125,8 +119,12 @@ struct Checkouts {
 }
 
 impl Checkouts {
-    fn new(changes: mpsc::UnboundedSender<(String, u64, CheckoutChange)>) -> Self {
+    fn new(
+        watches: &'static CheckoutWatches,
+        changes: mpsc::UnboundedSender<(String, u64, CheckoutChange)>,
+    ) -> Self {
         Self {
+            watches,
             live: HashMap::new(),
             started: 0,
             changes,
@@ -150,25 +148,15 @@ impl Checkouts {
         }
         for path in wanted {
             if let Some(checkout) = self.live.get(&path) {
-                checkout.retry.notify_one();
+                checkout.subscription.retry();
                 continue;
             }
             self.started += 1;
             let id = self.started;
-            let retry = Arc::new(Notify::new());
             let (changes, key) = (self.changes.clone(), path.clone());
             let report = move |change| drop(changes.send((key.clone(), id, change)));
-            let watching = watch(PathBuf::from(&path), Arc::clone(&retry), report.clone());
-            let task = tokio::spawn(async move {
-                // A panicking watch stops reporting; say so, or the client trusts it forever.
-                if futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(watching))
-                    .await
-                    .is_err()
-                {
-                    report(CheckoutChange::Lost);
-                }
-            });
-            self.live.insert(path, Checkout { id, retry, task });
+            let subscription = self.watches.subscribe(Path::new(&path), report);
+            self.live.insert(path, Checkout { id, subscription });
         }
     }
 
@@ -204,7 +192,7 @@ async fn report_changes(
     let events =
         unsafe { AsyncFd::register_with_interest(watches.descriptor(), Interest::READABLE) }?;
     let (changes, mut checkout_changes) = mpsc::unbounded_channel();
-    let mut checkouts = Checkouts::new(changes);
+    let mut checkouts = Checkouts::new(crate::git::checkout_watches::shared(), changes);
     let mut due: Option<Instant> = None;
     let mut quiet_until = Instant::now();
     loop {

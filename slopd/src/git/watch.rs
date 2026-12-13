@@ -19,7 +19,11 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// Folders per checkout; a larger one stays polled.
-const LIMIT: usize = 10_000;
+const LIMIT: usize = if cfg!(test) { 100 } else { 10_000 };
+/// A checkout too large to watch is walked again only this long after its last walk, or
+/// once its root is replaced; clients ask again every minute. Doubles up to `MAX_BACKOFF`.
+const BACKOFF: Duration = Duration::from_secs(10 * 60);
+const MAX_BACKOFF: Duration = Duration::from_secs(80 * 60);
 /// Events of one save or build step are read together.
 const BATCH: Duration = Duration::from_millis(100);
 /// Walking the checkout again costs about a status read.
@@ -57,11 +61,13 @@ pub(crate) enum CheckoutChange {
 /// watched or whose root was replaced.
 pub(crate) async fn watch(root: PathBuf, retry: Arc<Notify>, report: impl Fn(CheckoutChange)) {
     let mut armed = false;
+    let mut backoff = BACKOFF;
     loop {
         match Watch::arm(&root).await {
             Ok(mut watch) => {
                 let started = Instant::now();
                 armed = true;
+                backoff = BACKOFF;
                 report(CheckoutChange::Armed);
                 if let Err(error) = watch.follow(&retry, &report).await {
                     tracing::debug!(root = %root.display(), %error, "checkout watch restarts");
@@ -74,8 +80,43 @@ pub(crate) async fn watch(root: PathBuf, retry: Arc<Notify>, report: impl Fn(Che
                 if std::mem::take(&mut armed) {
                     report(CheckoutChange::Lost);
                 }
-                retry.notified().await;
+                if error.downcast_ref::<TooLarge>().is_some() {
+                    wait_out(&root, &retry, backoff).await;
+                    backoff = (backoff * 2).min(MAX_BACKOFF);
+                } else {
+                    retry.notified().await;
+                }
             }
+        }
+    }
+}
+
+/// Arming failed after walking much of the checkout, and soon would again.
+#[derive(Debug)]
+enum TooLarge {
+    Folders,
+    KernelLimit,
+}
+
+impl std::fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Folders => write!(f, "the checkout has more than {LIMIT} folders"),
+            Self::KernelLimit => write!(f, "the kernel's watch limit is reached"),
+        }
+    }
+}
+
+impl std::error::Error for TooLarge {}
+
+/// Wait for a retry past `backoff`, or for one that finds the root replaced.
+async fn wait_out(root: &Path, retry: &Notify, backoff: Duration) {
+    let walked = identity(root).await;
+    let until = Instant::now() + backoff;
+    loop {
+        retry.notified().await;
+        if Instant::now() >= until || identity(root).await != walked {
+            return;
         }
     }
 }
@@ -86,8 +127,11 @@ enum Role {
     Tree,
     /// A repository inside this one: status shows it as one row.
     Nested,
-    /// The repository's own folder, or the one its linked worktrees share.
+    /// The repository's own folder, with the index this checkout reads.
     Metadata,
+    /// The folder a linked worktree shares with the others, and `info`. Its index is the
+    /// main worktree's, which this checkout's status never reads.
+    Common,
     Refs,
 }
 
@@ -169,9 +213,12 @@ impl Watch {
             folders: HashMap::new(),
             skipped: HashSet::new(),
         };
-        for folder in [git_dir, common, &common.join("info")] {
-            watch.add(folder, Role::Metadata)?;
+        watch.add(git_dir, Role::Metadata)?;
+        // In the main worktree they are one folder, with this checkout's index.
+        if common != git_dir {
+            watch.add(common, Role::Common)?;
         }
+        watch.add(&common.join("info"), Role::Common)?;
         watch.grow_refs(&common.join("refs/heads"))?;
         watch.grow_refs(&common.join("reftable"))?;
         Ok(watch)
@@ -295,7 +342,9 @@ impl Watch {
                 | AddWatchFlags::IN_MOVE_SELF
                 | AddWatchFlags::IN_UNMOUNT;
             // Folders below are handled by what their parent reports.
-            if event.mask.intersects(gone) && (folder == self.root || role == Role::Metadata) {
+            if event.mask.intersects(gone)
+                && (folder == self.root || matches!(role, Role::Metadata | Role::Common))
+            {
                 batch.restart = true;
             }
             if event.mask.contains(AddWatchFlags::IN_IGNORED) {
@@ -306,10 +355,13 @@ impl Watch {
         let path = folder.join(name);
         let is_folder = event.mask.contains(AddWatchFlags::IN_ISDIR);
         match role {
-            Role::Metadata => {
+            Role::Metadata | Role::Common => {
                 batch.restart |= name == "exclude" && folder.ends_with("info");
-                batch.index |= name == "index";
-                batch.metadata |= ["HEAD", "index", "packed-refs"].iter().any(|n| name == *n);
+                let index = role == Role::Metadata && name == "index";
+                batch.index |= index;
+                // The shared HEAD and packed refs hold the main worktree's branch, which the
+                // parent comparison may follow.
+                batch.metadata |= index || name == "HEAD" || name == "packed-refs";
             }
             Role::Refs => {
                 if is_folder && event.mask.intersects(APPEARED) {
@@ -361,6 +413,10 @@ impl Watch {
     /// Watch these folders and all that Git would look into below them.
     async fn grow(&mut self, mut level: Vec<PathBuf>) -> Result<()> {
         while !level.is_empty() {
+            // Before watching: one wide level could take far more than the limit.
+            if self.folders.len() + level.len() > LIMIT {
+                return Err(TooLarge::Folders.into());
+            }
             let inotify = Arc::clone(&self.inotify);
             let root = self.root.clone();
             let (watched, below) =
@@ -370,9 +426,6 @@ impl Watch {
                     .into_iter()
                     .map(|(wd, folder, role)| (wd, (folder, role))),
             );
-            if self.folders.len() > LIMIT {
-                bail!("the checkout has more than {LIMIT} folders");
-            }
             // With the slash, as for events.
             let candidates: HashSet<PathBuf> = below.iter().map(|path| path.join("")).collect();
             let ignored = self.ignored(&candidates).await.unwrap_or_default();
@@ -508,7 +561,8 @@ fn add_watch(inotify: &Inotify, folder: &Path) -> Result<Option<WatchDescriptor>
     match inotify.add_watch(folder, MASK) {
         Ok(wd) => Ok(Some(wd)),
         Err(Errno::ENOENT | Errno::ENOTDIR | Errno::EACCES) => Ok(None),
-        Err(error) => Err(error).context("the kernel's watch limit is reached"),
+        Err(Errno::ENOSPC) => Err(TooLarge::KernelLimit.into()),
+        Err(error) => Err(error).context("the folder cannot be watched"),
     }
 }
 

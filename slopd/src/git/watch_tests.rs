@@ -374,6 +374,28 @@ async fn a_checkout_replaced_through_its_parent_is_noticed_on_request() {
 }
 
 #[tokio::test]
+async fn a_checkout_too_large_to_watch_is_not_walked_again_on_each_request() {
+    let (dir, root) = repository();
+    for i in 0..=LIMIT {
+        fs::create_dir_all(root.join("wide").join(i.to_string())).unwrap();
+    }
+    let mut follower = Follower::new(&root);
+    assert_eq!(follower.settle().await, []);
+    // Small enough now, but only a later walk would find out.
+    fs::remove_dir_all(root.join("wide")).unwrap();
+    for _ in 0..3 {
+        follower.retry.notify_one();
+        assert_eq!(follower.settle().await, []);
+    }
+    // A replaced root is walked at once.
+    fs::rename(&root, dir.path().join("away")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(git(&root, &["init", "-q"]));
+    follower.retry.notify_one();
+    assert_eq!(follower.next().await, Some(CheckoutChange::Armed));
+}
+
+#[tokio::test]
 async fn a_folder_outside_any_repository_is_not_watched() {
     let dir = tempfile::tempdir().unwrap();
     let mut follower = Follower::new(dir.path());
@@ -408,6 +430,29 @@ async fn refs_moved_from_elsewhere_are_reported() {
         &main,
         &["update-ref", "refs/heads/deep/linked", "main~1"]
     ));
+    assert!(!follower.settle().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_linked_worktree_ignores_the_main_worktrees_index() {
+    let (_dir, main) = repository();
+    fs::create_dir(main.join("build")).unwrap();
+    let linked = main.parent().unwrap().join("linked");
+    let path = linked.to_str().unwrap();
+    assert!(git(&main, &["worktree", "add", "-q", "-b", "linked", path]));
+    // An ignored folder makes an index change cost a check-ignore as well.
+    fs::create_dir(linked.join("build")).unwrap();
+    let mut follower = Follower::armed(&linked).await;
+    status(&linked).await;
+    follower.settle().await;
+    fs::write(main.join("f1"), "staged in main\n").unwrap();
+    assert!(git(&main, &["add", "f1"]));
+    assert!(git(&main, &["update-index", "--refresh"]));
+    assert_eq!(follower.settle().await, []);
+    // Its own index still counts.
+    fs::write(linked.join("f1"), "staged here\n").unwrap();
+    follower.settle().await;
+    assert!(git(&linked, &["add", "f1"]));
     assert!(!follower.settle().await.is_empty());
 }
 
