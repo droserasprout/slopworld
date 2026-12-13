@@ -296,11 +296,20 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
     let columns = added["columns"].as_array().unwrap();
     let backlog = columns[0]["id"].as_str().unwrap();
     let review = columns[4]["id"].as_str().unwrap();
-    let added = board(
-        &daemon,
-        &["add-card", "--board", "Repo", backlog, "Check", "protocol"],
+    let add = format!(
+        "add-card --board Repo {backlog} Check protocol --description Steps --label wire --priority high"
     );
+    let added = board(&daemon, &add.split(' ').collect::<Vec<_>>());
     assert_eq!(added["title"], "Check protocol");
+    // The details land with the card in the same edit.
+    assert_eq!(
+        (&added["description"], &added["labels"], &added["priority"]),
+        (
+            &serde_json::json!("Steps"),
+            &serde_json::json!(["wire"]),
+            &serde_json::json!("high")
+        )
+    );
     let card = added["id"].as_str().unwrap();
     let key = added["key"].as_str().unwrap();
     board(&daemon, &["assign", key, "reviewer"]);

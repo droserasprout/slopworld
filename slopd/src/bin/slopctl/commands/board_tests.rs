@@ -383,3 +383,82 @@ fn archive_posts_cards_or_a_column_and_restore_finds_archived_cards() {
     let words: Vec<String> = ["board", "show", "--since", "7d"].map(str::to_owned).into();
     parse_command(&words).unwrap_err();
 }
+
+/// Column TODO before the edit holds SW-42 and SW-43; after it, another writer's SW-44
+/// landed before ours, SW-45.
+fn concurrent_add(created: &str) -> BoardCatalog {
+    let mut after = catalog();
+    let cards = &mut after.boards[0].columns[0].cards;
+    for (id, key) in [("u44", "SW-44"), ("u45", "SW-45")] {
+        cards.push(BoardCard {
+            id: id.into(),
+            key: key.into(),
+            ..Default::default()
+        });
+    }
+    after.created = created.into();
+    after
+}
+
+#[test]
+fn add_card_reports_the_card_the_daemon_created_not_a_concurrent_one() {
+    let before = catalog();
+    let after = concurrent_add("u45");
+    let (_, column, card) = new_card(&before, &after, "b1", "c-todo", true).unwrap();
+    assert_eq!((column.id.as_str(), card.key.as_str()), ("c-todo", "SW-45"));
+    // A daemon that names no card leaves a guess; two unknown cards make it ambiguous.
+    let error = new_card(&before, &concurrent_add(""), "b1", "c-todo", false).unwrap_err();
+    assert!(
+        error.contains("SW-44, SW-45") && error.contains("board show"),
+        "{error}"
+    );
+    let mut alone = concurrent_add("");
+    alone.boards[0].columns[0].cards.remove(2);
+    let (_, _, card) = new_card(&before, &alone, "b1", "c-todo", false).unwrap();
+    assert_eq!(card.key, "SW-45");
+    // It also dropped any details, which must not pass silently.
+    let error = new_card(&before, &alone, "b1", "c-todo", true).unwrap_err();
+    assert!(
+        error.contains("SW-45") && error.contains("too old"),
+        "{error}"
+    );
+}
+
+#[test]
+fn add_card_sends_its_details_in_the_same_edit() {
+    let reply = serde_json::to_string(&concurrent_add("u45")).unwrap();
+    let [body] = posted_replying(
+        "board add-card todo New card --description Steps --label bug --label cli \
+         --priority high --assign me --link card:SW-42 --link task:t1",
+        1,
+        &reply,
+    )
+    .try_into()
+    .unwrap();
+    assert_eq!(
+        (
+            &body["text"],
+            &body["description"],
+            &body["labels"],
+            &body["priority"],
+            &body["assignee"],
+        ),
+        (
+            &json!("New card"),
+            &json!("Steps"),
+            &json!(["bug", "cli"]),
+            &json!("high"),
+            &json!("agent")
+        )
+    );
+    assert_eq!(
+        body["links"],
+        json!([{"kind":"card","target":"SW-42"},{"kind":"task","target":"t1"}])
+    );
+    let RemoteCommand::Board(BoardArgs::Layout(LayoutArgs::AddCard { details, .. })) =
+        command("board add-card todo X --link nocolon")
+    else {
+        panic!("expected add-card")
+    };
+    assert!(details.fields("agent").unwrap_err().contains("KIND:TARGET"));
+}

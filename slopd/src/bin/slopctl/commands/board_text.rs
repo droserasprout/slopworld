@@ -156,6 +156,21 @@ pub(super) fn card_summary(
     }
 }
 
+/// A new card's key alone on the first line, so a caller can take it without parsing.
+pub(super) fn new_card(
+    board: &ProjectBoard,
+    column: &BoardColumn,
+    card: &BoardCard,
+    json_output: bool,
+) {
+    if json_output {
+        print_json(&card_json(board, column, card));
+    } else {
+        outln!("{}", card.key);
+        outln!("{}  {}", column.name, card_traits(card));
+    }
+}
+
 pub(super) fn card(
     board: &ProjectBoard,
     column: &BoardColumn,

@@ -36,8 +36,11 @@ progress NOTE` and end with `slopctl task finish RESULT` or `slopctl task fail R
 items (`board check-add`) and tick them as they land (`board check`). Link the worktree, \
 related cards and tasks as soon as they exist. Comment only what a later reader needs: \
 decisions, findings that change the plan, what was left out; no narration, no restating the \
-diff. A finding outside the card's scope is a new card. Blocked or needing a decision: \
-comment the question and move the card to the board's blocked column; do not guess.
+diff. A finding outside the card's scope is a new card: file it in one call, \
+`slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL \
+--link card:KEY`, and take its key from the first line printed; never guess the next key. \
+Blocked or needing a decision: comment the question and move the card to the board's \
+blocked column; do not guess.
 
 Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
 ";

@@ -1401,6 +1401,8 @@ message BoardCatalog {
   bool can_admin = 3;
   string revision = 4;
   bool unchanged = 5;
+  // The ID of the card an add-card edit created; empty for every other reply.
+  string created = 6;
 }
 message ProjectBoard {
   string id = 1;
@@ -1491,4 +1493,11 @@ message BoardEdit {
   string prefix = 10;
   // Image bytes for attach; kind is the MIME type and text the file name.
   bytes data = 11;
+  // add-card only: the new card's details, set in the same transaction. Every
+  // other action refuses them.
+  string description = 12;
+  repeated string labels = 13;
+  string priority = 14;
+  string assignee = 15;
+  repeated BoardLink links = 16;
 }

@@ -235,6 +235,8 @@ pub(crate) enum LayoutArgs {
         before: Option<String>,
         #[command(flatten)]
         board: BoardOpt,
+        #[command(flatten)]
+        details: NewCardDetails,
     },
     /// Append a column, or insert it before another column
     AddColumn {
@@ -273,10 +275,76 @@ pub(crate) enum LayoutArgs {
     },
 }
 
+/// What `add-card` sets on the new card in the same edit, so no follow-up call has to
+/// name the card by key.
+#[derive(Debug, Default, PartialEq, Eq, clap::Args)]
+pub(crate) struct NewCardDetails {
+    /// The description
+    #[arg(long, conflicts_with = "description_file")]
+    description: Option<String>,
+    /// Read the description from a file, or from stdin with -
+    #[arg(long, value_name = "PATH")]
+    description_file: Option<std::path::PathBuf>,
+    /// A label; repeat for more
+    #[arg(long = "label", value_name = "NAME")]
+    labels: Vec<String>,
+    /// The priority
+    #[arg(long, value_parser = ["low", "medium", "high", "urgent"])]
+    priority: Option<String>,
+    /// The assignee; "me" is the calling session
+    #[arg(long, value_name = "NAME")]
+    assign: Option<String>,
+    /// A resource to attach, as KIND:TARGET (card:SW-42, task:ID); repeat for more
+    #[arg(long = "link", value_name = "KIND:TARGET")]
+    links: Vec<String>,
+}
+
+impl NewCardDetails {
+    /// The edit's detail fields, with the description read and links split.
+    fn fields(self, session: &str) -> Result<Value, String> {
+        let description = match (self.description, self.description_file) {
+            (Some(text), _) => text,
+            (None, Some(path)) if path.as_os_str() == "-" => {
+                std::io::read_to_string(std::io::stdin()).map_err(|e| format!("stdin: {e}"))?
+            }
+            (None, Some(path)) => {
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            (None, None) => String::new(),
+        };
+        let links = self
+            .links
+            .iter()
+            .map(|link| match link.split_once(':') {
+                Some((kind, target)) if !kind.is_empty() && !target.is_empty() => {
+                    Ok(json!({"kind":kind,"target":target}))
+                }
+                _ => Err(format!("--link {link}: use KIND:TARGET, e.g. card:SW-42")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let assignee = match self.assign.as_deref() {
+            Some("me") => session.to_owned(),
+            other => other.unwrap_or_default().to_owned(),
+        };
+        Ok(json!({"description":description,"labels":self.labels,
+            "priority":self.priority.unwrap_or_default(),"assignee":assignee,"links":links}))
+    }
+
+    fn is_set(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
 /// What a successful edit prints: the card it touched, or the whole board.
 enum Shows {
     Card(String),
-    NewCard { board: String, column: String },
+    /// The card the daemon reports as created. `details` says the edit carried details,
+    /// which a daemon that does not report the card may have dropped.
+    NewCard {
+        board: String,
+        column: String,
+        details: bool,
+    },
     Removed(String),
     Archived(Vec<String>),
     Board(String),
@@ -368,7 +436,7 @@ pub(super) fn run(
                 Shows::Card(card.id.clone()),
             )
         }
-        Layout(args) => layout_edit(&catalog, args)?,
+        Layout(args) => layout_edit(&catalog, session, args)?,
         Attachment { .. } => return Err("attachment saves without a catalog read".into()),
         DeleteArchive { board, confirm } => {
             let board = find_board(&catalog, Some(&board), true)?;
@@ -516,7 +584,11 @@ fn attachment_edit(catalog: &BoardCatalog, args: AttachmentArgs) -> Result<(Valu
     }
 }
 
-fn layout_edit(catalog: &BoardCatalog, args: LayoutArgs) -> Result<(Value, Shows), String> {
+fn layout_edit(
+    catalog: &BoardCatalog,
+    session: &str,
+    args: LayoutArgs,
+) -> Result<(Value, Shows), String> {
     use LayoutArgs::*;
     let (AddCard { board, .. }
     | AddColumn { board, .. }
@@ -533,20 +605,26 @@ fn layout_edit(catalog: &BoardCatalog, args: LayoutArgs) -> Result<(Value, Shows
             column,
             title,
             before: b,
+            details,
             ..
         } => {
             let column = find_column(board, &column)?;
             let before = b
                 .map(|card| card_on(board, &card).map(|card| card.id.clone()))
                 .transpose()?;
-            (
-                json!({"action":"add-card","board":board.id,"column":column.id,
-                    "text":title.join(" "),"before":before.unwrap_or_default()}),
-                Shows::NewCard {
-                    board: board.id.clone(),
-                    column: column.id.clone(),
-                },
-            )
+            let shows = Shows::NewCard {
+                board: board.id.clone(),
+                column: column.id.clone(),
+                details: details.is_set(),
+            };
+            let mut body = json!({"action":"add-card","board":board.id,"column":column.id,
+                "text":title.join(" "),"before":before.unwrap_or_default()});
+            if let (Some(body), Value::Object(fields)) =
+                (body.as_object_mut(), details.fields(session)?)
+            {
+                body.extend(fields);
+            }
+            (body, shows)
         }
         AddColumn {
             name, before: b, ..
@@ -644,16 +722,13 @@ fn report(
             let (board, column, card) = located(&id)?;
             board_text::card_summary(board, column, card, json_output);
         }
-        Shows::NewCard { board, column } => {
-            let known: std::collections::HashSet<&str> = locate(before, |_| true)
-                .into_iter()
-                .map(|(_, _, card)| card.id.as_str())
-                .collect();
-            let (board, column, card) = locate(after, |card| !known.contains(card.id.as_str()))
-                .into_iter()
-                .find(|(b, c, _)| b.id == board && c.id == column)
-                .ok_or("the new card is not visible")?;
-            board_text::card_summary(board, column, card, json_output);
+        Shows::NewCard {
+            board,
+            column,
+            details,
+        } => {
+            let (board, column, card) = new_card(before, after, &board, &column, details)?;
+            board_text::new_card(board, column, card, json_output);
         }
         Shows::Removed(key) => {
             if json_output {
@@ -686,6 +761,52 @@ fn report(
         }
     }
     Ok(())
+}
+
+/// The card an add-card created: the one the daemon names. A daemon that names none
+/// predates details and reported IDs, so the card is the only one in the column the
+/// earlier read did not show, and details are refused because it dropped them.
+fn new_card<'a>(
+    before: &BoardCatalog,
+    after: &'a BoardCatalog,
+    board: &str,
+    column: &str,
+    details: bool,
+) -> Result<(&'a ProjectBoard, &'a BoardColumn, &'a BoardCard), String> {
+    if !after.created.is_empty() {
+        return locate(after, |card| card.id == after.created)
+            .into_iter()
+            .next()
+            .ok_or_else(|| "the new card is not visible".to_owned());
+    }
+    let known: std::collections::HashSet<&str> = locate(before, |_| true)
+        .into_iter()
+        .map(|(_, _, card)| card.id.as_str())
+        .collect();
+    let unknown: Vec<_> = locate(after, |card| !known.contains(card.id.as_str()))
+        .into_iter()
+        .filter(|(b, c, _)| b.id == board && c.id == column)
+        .collect();
+    let keys = || {
+        unknown
+            .iter()
+            .map(|(_, _, card)| card.key.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match unknown.as_slice() {
+        [(_, _, card)] if details => Err(format!(
+            "added {} without its details: the daemon is too old for them; set them with \
+             describe, label, priority, assign and link",
+            card.key
+        )),
+        [found] => Ok(*found),
+        [] => Err("the new card is not visible".into()),
+        _ => Err(format!(
+            "added a card, but {} also appeared in the column; run `board show` to find yours",
+            keys()
+        )),
+    }
 }
 
 pub(super) fn fetch(

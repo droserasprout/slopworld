@@ -754,3 +754,139 @@ async fn saves_use_a_write_ahead_log_that_survives_reopening() {
     let reopened = Store::new(path).run(projects, None).await.unwrap();
     assert_eq!(reopened.boards.len(), 1);
 }
+
+/// Two writers append to one column: each reply names the caller's own card, even though
+/// the other card sits before it in the column.
+#[tokio::test]
+async fn add_card_reply_names_the_created_card_and_sets_its_details_in_one_edit() {
+    let path = std::env::temp_dir().join(format!("boards-{}.sqlite3", uuid::Uuid::new_v4()));
+    let store = Store::new(path.clone());
+    let projects = vec![("root".into(), "Root".into())];
+    let catalog = enable_project_boards(&store, &projects).await;
+    let backlog = catalog.boards[0].columns[0].id.clone();
+    let add = |text: &str| BoardEdit {
+        action: "add-card".into(),
+        board: "root".into(),
+        column: backlog.clone(),
+        text: text.into(),
+        ..Default::default()
+    };
+    let other = store
+        .run(projects.clone(), Some((add("Other"), "b".into())))
+        .await
+        .unwrap();
+    let mine = store
+        .run(
+            projects.clone(),
+            Some((
+                BoardEdit {
+                    description: "Steps".into(),
+                    labels: vec!["bug".into(), "cli".into()],
+                    priority: "high".into(),
+                    assignee: "a".into(),
+                    links: vec![wire::BoardLink {
+                        kind: "card".into(),
+                        target: "ROOT-1".into(),
+                    }],
+                    ..add("Mine")
+                },
+                "a".into(),
+            )),
+        )
+        .await
+        .unwrap();
+    let cards = &mine.boards[0].columns[0].cards;
+    assert_eq!(cards[0].id, other.created);
+    assert_eq!(cards[1].id, mine.created);
+    let card = &cards[1];
+    assert_eq!(
+        (
+            card.title.as_str(),
+            card.description.as_str(),
+            card.labels.clone(),
+            card.priority.as_str(),
+            card.assignee.as_str(),
+        ),
+        (
+            "Mine",
+            "Steps",
+            vec!["bug".into(), "cli".into()],
+            "high",
+            "a"
+        )
+    );
+    assert_eq!(
+        (card.links[0].kind.as_str(), card.links[0].target.as_str()),
+        ("card", "ROOT-1")
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+/// A bad detail refuses the whole create, and only add-card takes details.
+#[tokio::test]
+async fn add_card_details_are_validated_with_the_create() {
+    let path = std::env::temp_dir().join(format!("boards-{}.sqlite3", uuid::Uuid::new_v4()));
+    let store = Store::new(path.clone());
+    let projects = vec![("root".into(), "Root".into())];
+    let catalog = enable_project_boards(&store, &projects).await;
+    let backlog = catalog.boards[0].columns[0].id.clone();
+    let add = |text: &str| BoardEdit {
+        action: "add-card".into(),
+        board: "root".into(),
+        column: backlog.clone(),
+        text: text.into(),
+        ..Default::default()
+    };
+    let mine = store
+        .run(projects.clone(), Some((add("Mine"), "a".into())))
+        .await
+        .unwrap();
+    let error = store
+        .run(
+            projects.clone(),
+            Some((
+                BoardEdit {
+                    priority: "soon".into(),
+                    ..add("Refused")
+                },
+                "a".into(),
+            )),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("priority"), "{error}");
+    // Details belong to add-card only, and other replies name no created card.
+    let error = store
+        .run(
+            projects.clone(),
+            Some((
+                BoardEdit {
+                    action: "title".into(),
+                    card: mine.created.clone(),
+                    labels: vec!["bug".into()],
+                    ..add("Renamed")
+                },
+                "a".into(),
+            )),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("add-card"), "{error}");
+    let titled = store
+        .run(
+            projects.clone(),
+            Some((
+                BoardEdit {
+                    action: "title".into(),
+                    card: mine.created.clone(),
+                    ..add("Renamed")
+                },
+                "a".into(),
+            )),
+        )
+        .await
+        .unwrap();
+    assert!(titled.created.is_empty());
+    assert_eq!(titled.boards[0].columns[0].cards.len(), 1);
+    std::fs::remove_file(path).unwrap();
+}

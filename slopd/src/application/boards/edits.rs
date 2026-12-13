@@ -12,8 +12,13 @@ fn required(value: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+/// Apply one edit; answers the ID of the card an add-card created.
+pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<Option<String>> {
     let action = Action::parse(&e.action)?;
+    ensure!(
+        action == Action::AddCard || !has_details(e),
+        "only add-card takes a description, labels, priority, assignee or links"
+    );
     let archived: bool = tx
         .query_row(
             "SELECT archived FROM boards WHERE id=? AND archived!=2",
@@ -27,7 +32,7 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
             "deleting an archived board requires explicit confirmation"
         );
         tx.execute("DELETE FROM boards WHERE id=?", [&e.board])?;
-        return Ok(());
+        return Ok(None);
     }
     ensure!(!archived, "board is archived");
     let mut resolved = e.clone();
@@ -75,11 +80,11 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
+        Action::AddCard => return add_card(tx, e, author).map(Some),
         Action::RenameColumn
         | Action::MoveColumn
         | Action::RemoveColumn
         | Action::ArchiveColumn
-        | Action::AddCard
         | Action::MoveCard => edit_column(tx, action, e, author)?,
         Action::ArchiveCard => archive(tx, "cards.id=?1", &e.card, author)?,
         Action::RestoreCard => restore(tx, e, author)?,
@@ -88,7 +93,59 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
         }
         _ => edit_card(tx, action, e, author)?,
     }
-    Ok(())
+    Ok(None)
+}
+
+fn has_details(e: &BoardEdit) -> bool {
+    !e.description.is_empty()
+        || !e.labels.is_empty()
+        || !e.priority.is_empty()
+        || !e.assignee.is_empty()
+        || !e.links.is_empty()
+}
+
+/// Create the card, then set each detail through the edit that would set it later, so
+/// one call validates and records them the same way. Any refusal rolls the card back.
+fn add_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<String> {
+    ensure_column(tx, e)?;
+    required(&e.text, "card title")?;
+    let position = card_position(tx, e)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let number: i64 = tx.query_row(
+        "UPDATE board_counters SET issued=issued+1 WHERE owner=? RETURNING issued",
+        [&e.board],
+        |r| r.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO cards(id,col,position,title,public_key) SELECT ?,?,?,?,prefix || '-' || ? FROM boards WHERE id=?",
+        params![id, e.column, position, e.text, number, e.board],
+    )?;
+    column_activity(tx, &id, author, "Added to", &e.column)?;
+    let detail = |action: Action, kind: &str, text: &str| -> Result<()> {
+        let edit = BoardEdit {
+            card: id.clone(),
+            kind: kind.into(),
+            text: text.into(),
+            ..BoardEdit::default()
+        };
+        edit_card(tx, action, &edit, author)
+    };
+    if !e.description.is_empty() {
+        detail(Action::Describe, "", &e.description)?;
+    }
+    if !e.assignee.trim().is_empty() {
+        detail(Action::Assign, "", &e.assignee)?;
+    }
+    if !e.priority.is_empty() {
+        detail(Action::Priority, "", &e.priority)?;
+    }
+    for name in &e.labels {
+        detail(Action::Label, "", name)?;
+    }
+    for link in &e.links {
+        detail(Action::Link, &link.kind, &link.target)?;
+    }
+    Ok(id)
 }
 
 fn resolve_card(tx: &Transaction<'_>, board: &str, reference: &str) -> Result<String> {
@@ -152,13 +209,18 @@ fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
     column_activity(tx, &e.card, author, "Restored to", &column)
 }
 
-fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
+fn ensure_column(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM columns WHERE id=? AND board=?)",
         params![e.column, e.board],
         |r| r.get(0),
     )?;
     ensure!(exists, "destination column no longer belongs to this board");
+    Ok(())
+}
+
+fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
+    ensure_column(tx, e)?;
     match action {
         Action::RenameColumn => {
             required(&e.text, "column name")?;
@@ -204,21 +266,6 @@ fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str
                     params![position, e.column],
                 )?;
             }
-        }
-        Action::AddCard => {
-            required(&e.text, "card title")?;
-            let position = card_position(tx, e)?;
-            let id = uuid::Uuid::new_v4().to_string();
-            let number: i64 = tx.query_row(
-                "UPDATE board_counters SET issued=issued+1 WHERE owner=? RETURNING issued",
-                [&e.board],
-                |r| r.get(0),
-            )?;
-            tx.execute(
-                "INSERT INTO cards(id,col,position,title,public_key) SELECT ?,?,?,?,prefix || '-' || ? FROM boards WHERE id=?",
-                params![id, e.column, position, e.text, number, e.board],
-            )?;
-            column_activity(tx, &id, author, "Added to", &e.column)?;
         }
         Action::MoveCard => {
             let position = card_position(tx, e)?;

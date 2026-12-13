@@ -45,12 +45,14 @@ impl Store {
             Access::Read
         };
         self.transaction(projects, access, move |tx, revision| {
-            if let Some((edit, author)) = edit {
-                apply_board_edit(tx, edit, &author, live_project)?;
-            }
+            let created = match edit {
+                Some((edit, author)) => apply_board_edit(tx, edit, &author, live_project)?,
+                None => None,
+            };
             let revision = revision.current(tx)?;
             Ok(wire::BoardCatalog {
                 revision,
+                created: created.unwrap_or_default(),
                 ..snapshot::read(tx)?
             })
         })
@@ -291,7 +293,7 @@ fn apply_board_edit(
     edit: wire::BoardEdit,
     author: &str,
     live_project: bool,
-) -> Result<()> {
+) -> Result<Option<String>> {
     match Action::parse(&edit.action)? {
         Action::EnableBoard => {
             anyhow::ensure!(live_project, "project no longer exists");
@@ -313,9 +315,9 @@ fn apply_board_edit(
             anyhow::ensure!(live_project, "project no longer exists");
             tx.execute("UPDATE boards SET archived=2 WHERE id=?", [&edit.board])?;
         }
-        _ => edits::apply(tx, &edit, author)?,
+        _ => return edits::apply(tx, &edit, author),
     }
-    Ok(())
+    Ok(None)
 }
 
 fn ensure_board(tx: &Transaction<'_>, id: &str, name: &str, requested_prefix: &str) -> Result<()> {

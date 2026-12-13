@@ -34,12 +34,12 @@ pub(crate) async fn edit_board(
     Extension(cap): Extension<Cap>,
     Proto(edit): Proto<wire::BoardEdit>,
 ) -> ApiResult<wire::BoardCatalog> {
-    access(app, cap, Request::Edit(edit)).await
+    access(app, cap, Request::Edit(Box::new(edit))).await
 }
 
 enum Request {
     Read(BoardFilter),
-    Edit(wire::BoardEdit),
+    Edit(Box<wire::BoardEdit>),
 }
 
 async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCatalog> {
@@ -49,7 +49,7 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
             let projects =
                 crate::application::boards::identities(&*app.config_authority.read_config().await);
             let edit = match &request {
-                Request::Edit(edit) => Some(edit),
+                Request::Edit(edit) => Some(&**edit),
                 Request::Read(_) => None,
             };
             let scope = agent_scope(&app, &cap, &projects, edit).await?;
@@ -65,7 +65,7 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                 }
                 Request::Edit(edit) => {
                     let author = cap.principal().unwrap_or("host").to_owned();
-                    boards.run(projects, Some((edit, author))).await
+                    boards.run(projects, Some((*edit, author))).await
                 }
             }
             .map_err(|e| err(StatusCode::CONFLICT, format!("{e:#}")))?;
