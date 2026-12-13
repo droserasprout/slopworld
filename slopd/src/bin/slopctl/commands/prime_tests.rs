@@ -29,14 +29,14 @@ fn keys(cards: &[CardLine]) -> Vec<&str> {
 fn cards_list_task_links_first_then_open_assignments_on_active_boards() {
     let catalog = catalog();
     assert_eq!(
-        keys(&open_cards(&catalog, "agent", Some("t-7"))),
+        keys(&open_cards(&catalog, "agent", &["t-1", "t-7"])),
         ["SW-3", "SW-1"]
     );
     // Done columns and archived boards drop out; a card linked to the task stays.
-    assert_eq!(keys(&open_cards(&catalog, "agent", None)), ["SW-1"]);
-    assert!(open_cards(&catalog, "nobody", None).is_empty());
+    assert_eq!(keys(&open_cards(&catalog, "agent", &[])), ["SW-1"]);
+    assert!(open_cards(&catalog, "nobody", &[]).is_empty());
     assert_eq!(
-        open_cards(&catalog, "agent", None)[0].worktrees,
+        open_cards(&catalog, "agent", &[])[0].worktrees,
         ["wt-a".to_string()]
     );
 }
@@ -47,8 +47,8 @@ fn briefing_names_the_caller_task_cards_and_flow() {
     let text = render(&Briefing {
         session: "agent",
         project: Some("slopworld"),
-        task: Some(("t-7", Ok(task))),
-        cards: Ok(open_cards(&catalog(), "agent", Some("t-7"))),
+        tasks: Tasks::One("t-7".into(), Ok(task)),
+        cards: Ok(open_cards(&catalog(), "agent", &["t-7"])),
     });
     assert!(text.starts_with(
         "# SlopWorld briefing\nYou are the SlopWorld agent `agent` in project `slopworld`.\n"
@@ -67,7 +67,7 @@ fn briefing_without_task_or_cards_keeps_identity_and_flow_only() {
     let text = render(&Briefing {
         session: "agent",
         project: None,
-        task: None,
+        tasks: Tasks::None,
         cards: Ok(Vec::new()),
     });
     assert_eq!(
@@ -81,7 +81,7 @@ fn unreadable_sections_become_one_line_each() {
     let text = render(&Briefing {
         session: "agent",
         project: None,
-        task: Some(("t-7", Err("task not found".into()))),
+        tasks: Tasks::One("t-7".into(), Err("task not found".into())),
         cards: Err("board permission denied".into()),
     });
     assert!(text.contains("## Your task\nTask `t-7` could not be read: task not found\n"));
@@ -102,10 +102,10 @@ fn long_task_bodies_and_card_lists_are_cut_with_a_pointer() {
     let text = render(&Briefing {
         session: "agent",
         project: None,
-        task: Some((
-            "t-7",
+        tasks: Tasks::One(
+            "t-7".into(),
             Ok(json!({"from":"lead","status":"queued","body":body})),
-        )),
+        ),
         cards: Ok(cards),
     });
     assert!(text.contains(&format!(
@@ -115,6 +115,48 @@ fn long_task_bodies_and_card_lists_are_cut_with_a_pointer() {
     assert!(text.contains(&format!("- SW-{} (TODO)", CARD_LIMIT - 1)));
     assert!(!text.contains(&format!("- SW-{CARD_LIMIT} (TODO)")));
     assert!(text.contains("- 2 more; `slopctl board show --assignee me` lists all yours\n"));
+}
+
+#[test]
+fn several_open_tasks_are_listed_with_ids_and_the_id_rule() {
+    let text = render(&Briefing {
+        session: "agent",
+        project: None,
+        tasks: Tasks::Several(vec![
+            json!({"id":"t-9","from":"lead","status":"queued","body":"Second job.\nDetails."}),
+            json!({"id":"t-7","from":"lead","status":"working","body":"First job."}),
+        ]),
+        cards: Ok(Vec::new()),
+    });
+    assert!(text.contains(
+        "## Your tasks\n2 tasks are open; pass `--id ID` to `slopctl task show`, `accept`, \
+         `progress`, `finish` and `fail`.\n\
+         - `t-9` from `lead`, status queued: Second job.\n\
+         - `t-7` from `lead`, status working: First job.\n"
+    ));
+    assert!(!text.contains("## Your task\n"));
+}
+
+#[test]
+fn prime_shows_a_task_received_after_launch_instead_of_the_finished_launch_task() {
+    let (endpoint, server) = serve_sequence(vec![
+        (
+            "200 OK",
+            r#"{"tasks":[
+              {"id":"t-7","from":"lead","to":"agent","status":"done","body":"Old."},
+              {"id":"t-9","from":"lead","to":"agent","status":"queued","body":"New."}]}"#
+                .to_owned(),
+        ),
+        ("200 OK", CATALOG.to_owned()),
+    ]);
+    RemoteCommand::Prime {
+        task: Some("t-7".into()),
+    }
+    .run(&endpoint, "agent", true)
+    .unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(!requests.contains("GET /api/tasks/t-7"), "{requests}");
 }
 
 #[test]
@@ -130,6 +172,7 @@ fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
         }
     );
     let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", r#"{"tasks":[]}"#.to_owned()),
         ("404 Not Found", r#"{"error":"task not found"}"#.to_owned()),
         (
             "403 Forbidden",
@@ -138,6 +181,8 @@ fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
     ]);
     command.run(&endpoint, "agent", true).unwrap();
     let requests = server.join().unwrap().unwrap();
-    assert!(requests.starts_with("GET /api/tasks/t-7 "), "{requests}");
+    // With nothing open, the launch task from SLOPWORLD_TASK_ID is read.
+    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(requests.contains("GET /api/tasks/t-7 "), "{requests}");
     assert!(requests.contains("GET /api/boards "), "{requests}");
 }

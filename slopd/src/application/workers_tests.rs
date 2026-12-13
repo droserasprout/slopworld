@@ -369,6 +369,39 @@ async fn cancellation_during_allocation_rolls_back_checkout_and_registration() {
 }
 
 #[test]
+fn shell_templates_cannot_spawn_workers() {
+    // The worker prompt typed into a shell runs its backticked slopctl commands (SW-460).
+    use crate::config::ProjectCfg;
+    let cfg = Config {
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        ..Default::default()
+    };
+    let request = |template: &str| WorkerRequest {
+        name: String::new(),
+        caller: crate::tasks::HOST.into(),
+        project: "repo".into(),
+        template: template.into(),
+        body: "check the build".into(),
+        durable: true,
+        checkout: WorkerCheckout::Existing(String::new()),
+    };
+    let mut by_cmd = template("bash-line");
+    by_cmd.defaults.cmd = Some("bash".into());
+    let mut by_preset = template("bash-preset");
+    by_preset.defaults.cmd = None;
+    by_preset.defaults.command = Some("bash".into());
+    let templates = vec![by_cmd, by_preset, template("codex")];
+    for shell in ["bash-line", "bash-preset"] {
+        let error = prepare(&cfg, &Caller::Root, &templates, request(shell))
+            .err()
+            .unwrap_or_else(|| panic!("{shell} spawned a worker"))
+            .to_string();
+        assert!(error.contains("runs a shell"), "{error}");
+    }
+    prepare(&cfg, &Caller::Root, &templates, request("codex")).unwrap();
+}
+
+#[test]
 fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default() {
     use crate::config::{ProjectCfg, WorkerPolicy};
     let cfg = Config {

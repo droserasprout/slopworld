@@ -188,15 +188,19 @@ pub(crate) async fn followup(
         }
     };
     // Prepare under admission, then wait for readiness outside the boundary.
-    let target = Configuration::new(m)
+    let (target, launch_task) = Configuration::new(m)
         .session_request(async {
             validate_credentials()?;
             let name =
                 followup_target(m, cap, &principal(cap, requested_caller.as_deref())?, &id).await?;
-            m.sessions
+            // The task the recipient's SLOPWORLD_TASK_ID names, fixed at its launch.
+            let launch_task = m.sessions.session_cfg(&name).await.map(|s| s.task_id);
+            let target = m
+                .sessions
                 .prepare_followup(&name, &body)
                 .await
-                .map_err(|e| err(Failure::Invalid, e))
+                .map_err(|e| err(Failure::Invalid, e))?;
+            Ok((target, launch_task))
         })
         .await?;
     m.sessions
@@ -226,6 +230,9 @@ pub(crate) async fn followup(
                     };
                     let body = match &reopened {
                         Some(_) => reopened_followup_text(&body, &id),
+                        None if launch_task.as_deref() != Some(id.as_str()) => {
+                            other_task_followup_text(&body, &id)
+                        }
                         None => body,
                     };
                     let delivered = sessions.submit_followup(&target, &body).await;
@@ -256,6 +263,14 @@ pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
         "{body}\n\n(This follow-up reopened task {id}. Run `slopctl task accept --id {id}` \
          first, then report the result again with `slopctl task finish --id {id} \"result\"` \
          or `slopctl task fail --id {id} \"reason\"`.)"
+    )
+}
+
+/// A follow-up about a task other than the recipient's launch task names it, because
+/// the recipient's SLOPWORLD_TASK_ID does not.
+pub(crate) fn other_task_followup_text(body: &str, id: &str) -> String {
+    format!(
+        "{body}\n\n(This follow-up is about task {id}; pass `--id {id}` to slopctl task commands.)"
     )
 }
 

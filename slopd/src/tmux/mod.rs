@@ -357,16 +357,6 @@ impl Tmux {
         Ok(())
     }
 
-    pub async fn rename(&self, old: &str, new: &str) -> Result<()> {
-        #[cfg(test)]
-        self.faults.before_rename()?;
-        self.run(&["rename-session", "-t", &session_target(old), new])
-            .await?;
-        #[cfg(test)]
-        self.faults.after_rename().await;
-        Ok(())
-    }
-
     /// `-e` preserves SGR escape sequences.
     /// Capture tmux scrollback to restore history that the emulator loses during a daemon restart.
     pub async fn capture(&self, name: &str, history: u32) -> Result<Screen> {

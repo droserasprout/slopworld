@@ -12,7 +12,9 @@ spawn releases its name and removes its new checkout.
 Templates supply configuration copies. Workers receive fresh private
 identities and identity credentials; callers supply parent and task ownership. Root may use
 any registered project and template. Scoped callers stay in their own project and
-use templates allowed by their agent policy. Host terminals cannot own workers. See
+use templates allowed by their agent policy. Host terminals cannot own workers, and
+templates that run a shell (`Config::runs_shell`) cannot spawn them: the worker prompt
+would run as shell code. See
 [templates](daemon-agent-templates.md) and [grants](agent-grants.md).
 
 Board assignments and worker links are independent of spawning.

@@ -1,6 +1,6 @@
 use crate::cli::{Command, parse_command, parse_command_with_task_id};
 use crate::commands::{
-    InboxFilter, RemoteCommand, SpawnArgs, UpdateAction, run_agent_create, run_spawn,
+    InboxFilter, RemoteCommand, SpawnArgs, TaskRef, UpdateAction, run_agent_create, run_spawn,
     task_is_terminal, wait_for_task,
 };
 use crate::http::{Endpoint, request};
@@ -94,7 +94,7 @@ fn command_parser_builds_delegation_and_update_commands() {
         parse_command(&words("task finish --id task-7 shipped safely")),
         Ok(Command::Remote(RemoteCommand::Update {
             action: UpdateAction::Finish,
-            id: "task-7".to_string(),
+            id: "task-7".into(),
             note: Some("shipped safely".to_string()),
         }))
     );
@@ -215,12 +215,22 @@ fn task_commands_require_explicit_subcommands() {
 }
 
 #[test]
-fn task_commands_use_the_worker_task_id_when_id_is_omitted() {
+fn task_commands_resolve_the_current_task_when_id_is_omitted() {
     let task_id = Some("task-7");
+    let current = || TaskRef::Current {
+        launch: Some("task-7".into()),
+    };
     assert_eq!(
         parse_command_with_task_id(&words("task show"), task_id),
-        Ok(Command::Remote(RemoteCommand::Task {
-            id: "task-7".into()
+        Ok(Command::Remote(RemoteCommand::Task { id: current() }))
+    );
+    // Without a launch task the daemon's open tasks still decide.
+    assert_eq!(
+        parse_command_with_task_id(&words("task finish"), None),
+        Ok(Command::Remote(RemoteCommand::Update {
+            action: UpdateAction::Finish,
+            id: TaskRef::Current { launch: None },
+            note: None,
         }))
     );
     for command in ["task wait", "task cancel"] {
@@ -246,7 +256,7 @@ fn task_commands_use_the_worker_task_id_when_id_is_omitted() {
             parse_command_with_task_id(&words(command), task_id),
             Ok(Command::Remote(RemoteCommand::Update {
                 action,
-                id: "task-7".into(),
+                id: current(),
                 note: None,
             }))
         );
@@ -496,6 +506,21 @@ fn agent_create_posts_template_project_and_start_to_catalog_endpoint() {
     assert_eq!(body["name"], "worker");
     assert_eq!(body["project"], "repo");
     assert_eq!(body["start"], true);
+}
+
+#[test]
+fn task_prune_flag_names_the_participant_widening_the_daemon_applies() {
+    // `?all=true` widens prune to every participant's terminal tasks; it never
+    // selects unfinished tasks, so the flag must not promise that.
+    assert_eq!(
+        parse_command(&words("task prune --all-participants")),
+        Ok(Command::Remote(RemoteCommand::Prune { all: true }))
+    );
+    assert_eq!(
+        parse_command(&words("task prune")),
+        Ok(Command::Remote(RemoteCommand::Prune { all: false }))
+    );
+    parse_command(&words("task prune --include-active")).unwrap_err();
 }
 
 #[test]
@@ -1129,6 +1154,90 @@ fn construction_options_reject_flags_as_values_and_accept_inline_dash_values() {
     .unwrap();
 }
 
+/// A durable worker's launch task A is done; its parent then delegated B (SW-455).
+const MAILBOX: &str = r#"{"tasks":[
+  {"id":"A","from":"lead","to":"agent","status":"done","created_ms":1},
+  {"id":"B","from":"lead","to":"agent","status":"queued","created_ms":2},
+  {"id":"S","from":"agent","to":"helper","status":"queued","created_ms":3}]}"#;
+
+#[test]
+fn idless_updates_act_on_the_open_received_task_not_the_finished_launch_task() {
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
+        ("200 OK", MAILBOX.to_owned()),
+        (
+            "200 OK",
+            r#"{"task":{"id":"B","status":"done"}}"#.to_owned(),
+        ),
+    ]);
+    RemoteCommand::Update {
+        action: UpdateAction::Finish,
+        id: TaskRef::Current {
+            launch: Some("A".into()),
+        },
+        note: Some("B result".into()),
+    }
+    .run(&endpoint, "agent", true)
+    .unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(requests.contains("POST /api/tasks/B "), "{requests}");
+    assert!(!requests.contains("/api/tasks/A "), "{requests}");
+}
+
+#[test]
+fn idless_updates_fall_back_to_the_launch_task_or_refuse_to_choose() {
+    // Nothing open: the launch task, so a finished result can still be replaced.
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
+        (
+            "200 OK",
+            r#"{"tasks":[{"id":"A","from":"lead","to":"agent","status":"done"}]}"#.to_owned(),
+        ),
+        (
+            "200 OK",
+            r#"{"task":{"id":"A","status":"done"}}"#.to_owned(),
+        ),
+    ]);
+    RemoteCommand::Task {
+        id: TaskRef::Current {
+            launch: Some("A".into()),
+        },
+    }
+    .run(&endpoint, "agent", true)
+    .unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(requests.contains("GET /api/tasks/A "), "{requests}");
+
+    // Several open: the caller must pass --id; nothing is updated.
+    let (endpoint, server) = http_fixture::serve_sequence(vec![(
+        "200 OK",
+        MAILBOX.replace(r#""status":"done""#, r#""status":"working""#),
+    )]);
+    let error = RemoteCommand::Update {
+        action: UpdateAction::Finish,
+        id: TaskRef::Current {
+            launch: Some("A".into()),
+        },
+        note: None,
+    }
+    .run(&endpoint, "agent", true)
+    .unwrap_err();
+    server.join().unwrap().unwrap();
+    assert!(error.contains("2 open tasks"), "{error}");
+    assert!(error.contains("B (queued, from lead)"), "{error}");
+    assert!(error.contains("Pass --id ID"), "{error}");
+
+    // Nothing open and no launch task.
+    let (endpoint, server) =
+        http_fixture::serve_sequence(vec![("200 OK", r#"{"tasks":[]}"#.to_owned())]);
+    let error = RemoteCommand::Task {
+        id: TaskRef::Current { launch: None },
+    }
+    .run(&endpoint, "agent", true)
+    .unwrap_err();
+    server.join().unwrap().unwrap();
+    assert!(error.contains("no open task"), "{error}");
+}
+
 #[test]
 fn injected_task_updates_preserve_notes_and_allow_explicit_targeting() {
     for (verb, action) in [
@@ -1137,17 +1246,20 @@ fn injected_task_updates_preserve_notes_and_allow_explicit_targeting() {
         ("finish", UpdateAction::Finish),
         ("fail", UpdateAction::Fail),
     ] {
+        let current = || TaskRef::Current {
+            launch: Some("injected".into()),
+        };
         for (tail, id, note) in [
-            ("", "injected", None),
-            ("Reviewing", "injected", Some("Reviewing")),
-            ("Reviewing the code", "injected", Some("Reviewing the code")),
+            ("", current(), None),
+            ("Reviewing", current(), Some("Reviewing")),
+            ("Reviewing the code", current(), Some("Reviewing the code")),
             (
                 "--id other Reviewing the code",
-                "other",
+                "other".into(),
                 Some("Reviewing the code"),
             ),
-            ("--id=other", "other", None),
-            ("-- --help", "injected", Some("--help")),
+            ("--id=other", "other".into(), None),
+            ("-- --help", current(), Some("--help")),
         ] {
             // Build the action each time because it is an owned command value.
             let parsed = parse_command_with_task_id(
@@ -1341,7 +1453,9 @@ fn injected_notes_preserve_a_literal_leading_delimiter() {
         command,
         Command::Remote(RemoteCommand::Update {
             action: UpdateAction::Progress,
-            id: "injected".into(),
+            id: TaskRef::Current {
+                launch: Some("injected".into())
+            },
             note: Some("-- --help".into())
         })
     );

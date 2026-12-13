@@ -72,11 +72,14 @@ pub(crate) async fn list_spawnable_templates(
             .await
             .map(|s| s.workers)
             .unwrap_or_default();
+        let config = m.sessions.config().await;
         return reply(json!({
             "templates": m.services.templates.list()
                 .await
                 .into_iter()
                 .filter(|template| caller == crate::tasks::HOST || policy.allows(&template.name))
+                // Worker spawn refuses shell templates; do not offer them.
+                .filter(|template| !config.runs_shell(&template.instantiate(String::new(), project.clone())))
                 .collect::<Vec<_>>(),
             "project": project,
         }));

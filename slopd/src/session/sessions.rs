@@ -115,53 +115,6 @@ impl SessionRuntime {
             .unwrap_or(false)
     }
 
-    pub(crate) async fn recover_failed_tmux_rename(
-        &self,
-        old: &str,
-        new: &str,
-        persist_error: anyhow::Error,
-    ) -> Result<()> {
-        match self.tmux.rename(new, old).await {
-            Ok(()) => Err(anyhow!(
-                "Could not persist session rename {old} -> {new}: {persist_error:#}. Restored tmux to {old}."
-            )),
-            Err(rollback_error) => {
-                // Keep configuration and live state at the saved identity.
-                // A second failure requires manual recovery. Report observed tmux names without creating unsaved state.
-                let identity = self.tmux_identity(old, new).await;
-                tracing::error!(
-                    old,
-                    new,
-                    persist_error = %persist_error,
-                    rollback_error = %rollback_error,
-                    identity = %identity,
-                    "session rename recovery could not restore tmux"
-                );
-                Err(anyhow!(
-                    "Could not persist session rename {old} -> {new}: {persist_error:#}. \
-                     Could not restore tmux to {old}: {rollback_error:#}. \
-                     Actual tmux identity: {identity}. Manual recovery is required."
-                ))
-            }
-        }
-    }
-
-    async fn tmux_identity(&self, old: &str, new: &str) -> String {
-        match self.tmux.list_checked().await {
-            Ok(names) => {
-                let old_present = names.iter().any(|name| name == old);
-                let new_present = names.iter().any(|name| name == new);
-                match (old_present, new_present) {
-                    (true, false) => format!("original session {old} is present"),
-                    (false, true) => format!("renamed session {new} is present"),
-                    (true, true) => format!("both {old} and {new} are present"),
-                    (false, false) => format!("neither {old} nor {new} is present"),
-                }
-            }
-            Err(error) => format!("tmux identity is unavailable: {error:#}"),
-        }
-    }
-
     pub(crate) async fn readopt(self: &Arc<Self>, old: &str, new: &str) {
         // Rename already protects the old name. Protect the destination before
         // publishing its row so root resize cannot race replacement attachment.

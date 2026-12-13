@@ -214,7 +214,7 @@ fn project_directory_rejects_a_protected_ancestor() {
 
 #[tokio::test]
 async fn invalid_or_conflicting_renames_do_not_touch_tmux_or_config() {
-    let (manager, root, socket) = rename_fixture(true).await;
+    let (manager, root, socket) = rename_fixture(false).await;
     manager
         .configuration()
         .update_cfg(ConfigMutation::Agents, |cfg| {
@@ -244,7 +244,6 @@ async fn invalid_or_conflicting_renames_do_not_touch_tmux_or_config() {
         },
     ] {
         assert!(manager.edits().update("old", invalid).await.is_err());
-        assert!(manager.tmux.exists("old").await);
         assert!(!manager.tmux.exists("renamed").await);
         assert_eq!(manager.config().await.sessions[0].name, "old");
         assert_eq!(manager.config().await.sessions[1].name, "occupied");
@@ -255,123 +254,55 @@ async fn invalid_or_conflicting_renames_do_not_touch_tmux_or_config() {
 }
 
 #[tokio::test]
-async fn running_and_down_renames_preserve_private_state() {
-    for running in [false, true] {
-        let (manager, root, socket) = rename_fixture(running).await;
-        let state_id = manager.config().await.sessions[0].state_id.clone();
-        manager
-            .edits()
-            .update("old", replacement("renamed"))
-            .await
-            .unwrap();
+async fn stopped_rename_preserves_private_state() {
+    let (manager, root, socket) = rename_fixture(false).await;
+    let state_id = manager.config().await.sessions[0].state_id.clone();
+    manager
+        .edits()
+        .update("old", replacement("renamed"))
+        .await
+        .unwrap();
 
-        assert!(!manager.tmux.exists("old").await);
-        assert_eq!(manager.tmux.exists("renamed").await, running);
-        if running {
-            assert_rename_input(&manager, "renamed", "after-rename").await;
-        }
-        let cfg = manager.config().await;
-        assert_eq!(cfg.sessions[0].name, "renamed");
-        assert_eq!(cfg.sessions[0].state_id, state_id);
-        let saved = Config::load(manager.cfg_path()).await.unwrap();
-        assert_eq!(saved.sessions[0].name, "renamed");
-        assert_eq!(saved.sessions[0].state_id, state_id);
-        assert!(manager.live.read().await.contains_key("renamed"));
-        assert!(!manager.live.read().await.contains_key("old"));
-        // Clients key per-agent identity (generated faces) on the view's ID.
-        let views = manager.views().await;
-        assert!(!state_id.is_empty());
-        assert_eq!(views.len(), 1);
-        assert_eq!(
-            (views[0].name.as_str(), views[0].id.as_str()),
-            ("renamed", state_id.as_str())
-        );
-        cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
-    }
+    assert!(!manager.tmux.exists("old").await);
+    assert!(!manager.tmux.exists("renamed").await);
+    let cfg = manager.config().await;
+    assert_eq!(cfg.sessions[0].name, "renamed");
+    assert_eq!(cfg.sessions[0].state_id, state_id);
+    let saved = Config::load(manager.cfg_path()).await.unwrap();
+    assert_eq!(saved.sessions[0].name, "renamed");
+    assert_eq!(saved.sessions[0].state_id, state_id);
+    assert!(manager.live.read().await.contains_key("renamed"));
+    assert!(!manager.live.read().await.contains_key("old"));
+    // Clients key per-agent identity (generated faces) on the view's ID.
+    let views = manager.views().await;
+    assert!(!state_id.is_empty());
+    assert_eq!(views.len(), 1);
+    assert_eq!(
+        (views[0].name.as_str(), views[0].id.as_str()),
+        ("renamed", state_id.as_str())
+    );
+    cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
 }
 
 #[tokio::test]
-async fn persistence_failure_restores_tmux_or_reports_failed_rollback() {
-    for rollback_fails in [false, true] {
-        let (manager, root, socket) = rename_fixture(true).await;
-        let persisted = std::fs::read(manager.cfg_path()).unwrap();
-        let record = manager
-            .cfg_path()
-            .parent()
-            .unwrap()
-            .join("data/agents")
-            .join(format!(
-                "{}.toml",
-                manager.config().await.sessions[0].state_id
-            ));
-        let _fault = crate::paths::fail_writes(&record);
-        if rollback_fails {
-            manager.tmux.fail_rename_call_for_test(2);
-        }
-
-        let error = manager
-            .edits()
-            .update("old", replacement("renamed"))
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("Could not persist session rename"),
-            "{error}"
-        );
-        if rollback_fails {
-            assert!(error.contains("Could not restore tmux to old"), "{error}");
-            assert!(
-                error.contains("Actual tmux identity: renamed session renamed is present"),
-                "{error}"
-            );
-            assert!(error.contains("Manual recovery is required"), "{error}");
-        } else {
-            assert!(error.contains("Restored tmux to old"), "{error}");
-            assert_rename_input(&manager, "old", "after-rollback").await;
-        }
-        assert_eq!(manager.tmux.exists("old").await, !rollback_fails);
-        assert_eq!(manager.tmux.exists("renamed").await, rollback_fails);
-        assert_eq!(manager.config().await.sessions[0].name, "old");
-        assert!(manager.live.read().await.contains_key("old"));
-        assert_eq!(std::fs::read(manager.cfg_path()).unwrap(), persisted);
-        cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
-    }
-}
-
-#[tokio::test]
-async fn abandoning_update_cannot_skip_commit_or_rollback() {
+async fn running_rename_is_refused_and_keeps_the_launch_identity() {
+    // The process holds SLOPWORLD_SESSION and a launch credential for "old"; renaming
+    // would revoke that credential and strand its slopctl calls (SW-277).
     let (manager, root, socket) = rename_fixture(true).await;
-    let record = manager
-        .cfg_path()
-        .parent()
-        .unwrap()
-        .join("data/agents")
-        .join(format!(
-            "{}.toml",
-            manager.config().await.sessions[0].state_id
-        ));
-    let _fault = crate::paths::fail_writes(&record);
-    let (renamed, release) = manager.tmux.pause_after_rename_for_test();
-    let update = tokio::spawn({
-        let manager = manager.clone();
-        async move { manager.edits().update("old", replacement("renamed")).await }
-    });
-    renamed.notified().await;
-    update.abort();
-    release.notify_one();
-
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            if manager.tmux.exists("old").await && !manager.tmux.exists("renamed").await {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("detached update did not finish rollback");
+    let persisted = std::fs::read(manager.cfg_path()).unwrap();
+    let error = manager
+        .edits()
+        .update("old", replacement("renamed"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("stop old before renaming it"), "{error}");
+    assert!(manager.tmux.exists("old").await);
+    assert!(!manager.tmux.exists("renamed").await);
     assert_eq!(manager.config().await.sessions[0].name, "old");
+    assert!(manager.live.read().await.contains_key("old"));
+    assert_eq!(std::fs::read(manager.cfg_path()).unwrap(), persisted);
+    assert_rename_input(&manager, "old", "after-refusal").await;
     cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
 }
 
@@ -838,51 +769,6 @@ async fn config_reconcile_leaves_stopped_autostart_entries_down_until_daemon_sta
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap();
     assert!(started);
-}
-
-#[tokio::test]
-async fn record_backend_rename_rolls_back_tmux_after_request_cancellation_and_retries() {
-    let (manager, root, socket) = rename_fixture(true).await;
-    let binding = manager.workspace.configuration.records.binding.clone();
-    let id = manager.config().await.sessions[0].state_id.clone();
-    let path = binding.data.join("agents").join(format!("{id}.toml"));
-    let before = std::fs::read(&path).unwrap();
-    let root_before = std::fs::read(manager.cfg_path()).unwrap();
-    let fault = crate::paths::fail_writes(&path);
-    let (renamed, release) = manager.tmux.pause_after_rename_for_test();
-    let request = tokio::spawn({
-        let manager = manager.clone();
-        async move {
-            manager
-                .configuration()
-                .session_request(manager.edits().update("old", replacement("renamed")))
-                .await
-        }
-    });
-    tokio::time::timeout(Duration::from_secs(5), renamed.notified())
-        .await
-        .unwrap();
-    request.abort();
-    drop(request.await);
-    release.notify_one();
-    let boundary = tokio::time::timeout(Duration::from_secs(5), manager.session_boundary.write())
-        .await
-        .unwrap();
-    assert!(manager.tmux.exists("old").await);
-    assert!(!manager.tmux.exists("renamed").await);
-    assert_eq!(manager.config().await.sessions[0].name, "old");
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    drop(boundary);
-    drop(fault);
-    manager
-        .configuration()
-        .session_request(manager.edits().update("old", replacement("renamed")))
-        .await
-        .unwrap();
-    assert_eq!(manager.config().await.sessions[0].state_id, id);
-    assert!(manager.tmux.exists("renamed").await);
-    assert_eq!(std::fs::read(manager.cfg_path()).unwrap(), root_before);
-    cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
 }
 
 #[tokio::test]

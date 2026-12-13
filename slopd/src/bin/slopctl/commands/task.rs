@@ -29,6 +29,78 @@ impl UpdateAction {
         }
     }
 }
+/// The task an update or `show` acts on. Without `--id`, the caller's one open received
+/// task; a durable agent can receive tasks after launch, so SLOPWORLD_TASK_ID alone may
+/// name a finished task while a new one waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TaskRef {
+    Id(String),
+    /// With nothing open, the launch task from SLOPWORLD_TASK_ID, so a finished task's
+    /// result can still be replaced; with several open, the caller must choose.
+    Current {
+        launch: Option<String>,
+    },
+}
+
+impl From<&str> for TaskRef {
+    fn from(id: &str) -> Self {
+        Self::Id(id.to_owned())
+    }
+}
+
+impl From<String> for TaskRef {
+    fn from(id: String) -> Self {
+        Self::Id(id)
+    }
+}
+
+impl TaskRef {
+    pub(super) fn resolve(self, endpoint: &Endpoint, session: &str) -> Result<String, String> {
+        match self {
+            Self::Id(id) => Ok(id),
+            Self::Current { launch } => {
+                current_task(&open_received(endpoint, session)?, launch.as_deref())
+            }
+        }
+    }
+}
+
+/// Unfinished tasks addressed to the caller, newest first.
+pub(super) fn open_received(endpoint: &Endpoint, session: &str) -> Result<Vec<Value>, String> {
+    let v = request(endpoint, session, "GET", routes::TASKS, None)?;
+    let filter = InboxFilter {
+        received: true,
+        ..InboxFilter::default()
+    };
+    Ok(filter.apply(&v, session).into_iter().cloned().collect())
+}
+
+pub(super) fn current_task(open: &[Value], launch: Option<&str>) -> Result<String, String> {
+    match open {
+        [] => launch
+            .map(str::to_owned)
+            .ok_or_else(|| "You have no open task. Pass --id ID.".to_owned()),
+        [task] => task["id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "The open task has no ID.".to_owned()),
+        several => Err(format!(
+            "You have {} open tasks: {}. Pass --id ID.",
+            several.len(),
+            several
+                .iter()
+                .map(|task| format!(
+                    "{} ({}, from {})",
+                    task["id"].as_str().unwrap_or("?"),
+                    task["status"].as_str().unwrap_or("?"),
+                    task["from"].as_str().unwrap_or("?")
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 pub(super) fn run_delegate(
     endpoint: &Endpoint,
     session: &str,

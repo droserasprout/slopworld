@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Changed
 
 - Sandbox: Sandboxed Claude agents mark their project folder trusted in their app profile (`~/.claude.json`). Temporary projects share one entry for `/tmp/slopworld`.
+- Agents: A running agent can no longer be renamed; stop it first. The rename used to revoke the agent's credential, so `slopctl` inside it failed until a restart.
+- Workers: Templates that run a shell (`bash`, `zsh` and the like) can no longer spawn workers, and are left out of the spawnable template list.
+- CLI: `slopctl task prune --include-active` is now `--all-participants`. It never removed unfinished tasks; it removes every participant's finished tasks.
 
 ### Fixed
 
@@ -25,6 +28,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Jukebox: When an OST playlist on the server player runs out of playable tracks, the jukebox shows an error and Play starts it again. It used to show the old track as playing, with no sound, and Play did nothing.
 - Web: Shift+Tab from a dialog's first field wraps to its last button. It used to leave the dialog for the app behind it, where keys reached background controls.
 - Web: A touch long-press on a sidebar row or the top bar's context opens its menu on iPhone and iPad too. Without hover, the selected session and the current pane show their ⋯ button, and checkout headings and the selected file show their row buttons.
+- Tasks: `slopctl task show`, `accept`, `progress`, `finish` and `fail` without `--id`, and `slopctl prime`, use the caller's open task. A durable worker given a second task used to see only its first, finished one, and `task finish` replaced that task's result while the new task stayed queued. With several open tasks the commands list them and ask for `--id`.
+- Workers: A worker spawned from a shell template no longer runs the worker prompt's `slopctl` commands as shell code, which marked its task done and then failed within seconds.
 
 ## [0.3.0] - 2026-12-06
 

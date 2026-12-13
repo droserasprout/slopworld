@@ -25,7 +25,7 @@ pub(crate) use agent::run_agent_create;
 pub(crate) use config::ConfigArgs;
 pub(crate) use project::ProjectArgs;
 pub(crate) use task::task_id_from_env;
-pub(crate) use task::{InboxFilter, UpdateAction};
+pub(crate) use task::{InboxFilter, TaskRef, UpdateAction};
 #[cfg(test)]
 pub(crate) use task::{task_is_terminal, wait_for_task};
 pub(crate) use web::WebCommand;
@@ -65,14 +65,14 @@ pub(crate) enum RemoteCommand {
         filter: InboxFilter,
     },
     Task {
-        id: String,
+        id: TaskRef,
     },
     Wait {
         id: String,
     },
     Update {
         action: UpdateAction,
-        id: String,
+        id: TaskRef,
         note: Option<String>,
     },
     Followup {
@@ -141,16 +141,22 @@ impl RemoteCommand {
                 start,
             ),
             Self::Inbox { filter } => task::run_inbox(endpoint, session, json_output, &filter),
-            Self::Task { id } => task::run_task(endpoint, session, json_output, &id),
+            Self::Task { id } => {
+                let id = id.resolve(endpoint, session)?;
+                task::run_task(endpoint, session, json_output, &id)
+            }
             Self::Wait { id } => task::run_wait(endpoint, session, json_output, &id),
-            Self::Update { action, id, note } => task::run_update(
-                endpoint,
-                session,
-                json_output,
-                &action,
-                &id,
-                note.as_deref(),
-            ),
+            Self::Update { action, id, note } => {
+                let id = id.resolve(endpoint, session)?;
+                task::run_update(
+                    endpoint,
+                    session,
+                    json_output,
+                    &action,
+                    &id,
+                    note.as_deref(),
+                )
+            }
             Self::Followup { id, body } => {
                 task::run_followup(endpoint, session, json_output, &id, &body)
             }

@@ -499,26 +499,12 @@ fn parse_host_metadata(metadata: &str) -> Option<HostMetadata> {
 
 #[tokio::test]
 async fn pane_death_detaches_capture_but_retains_status_and_final_output() {
-    assert_pane_death_detaches_capture(false).await;
-}
-
-#[tokio::test]
-async fn renamed_pane_death_detaches_capture_but_retains_status_and_final_output() {
-    assert_pane_death_detaches_capture(true).await;
-}
-
-async fn assert_pane_death_detaches_capture(rename: bool) {
     use crate::tmux::Tmux;
     let root = crate::test_support::fixture("exit-capture");
     let tmux = Tmux::new(root.join("socket").to_string_lossy().into_owned());
     tmux.spawn_sleeping("worker", "2147483647").await.unwrap();
     tmux.retain_exit("worker").await.unwrap();
-    let name = if rename {
-        tmux.rename("worker", "renamed").await.unwrap();
-        "renamed"
-    } else {
-        "worker"
-    };
+    let name = "worker";
     let (mut client, master) = tmux.control_attach(name, 80, 24).unwrap();
     let drain = std::thread::spawn(move || {
         use std::io::Read;
@@ -1029,7 +1015,6 @@ async fn session_targets_never_fall_back_to_a_prefix_sibling() {
         .await
         .unwrap_err();
     tmux.resize("a", 100, 30).await.unwrap_err();
-    tmux.rename("a", "b").await.unwrap_err();
     tmux.kill("a").await.unwrap_err();
 
     assert_eq!(tmux.list_checked().await.unwrap(), vec!["a-2"]);

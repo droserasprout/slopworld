@@ -36,6 +36,10 @@ statuses are transient; it keeps waiting and re-reads the descriptor. On 401 it
 re-reads it for a bounded window, because the daemon publishes a rotated token before
 rewriting the descriptor. Refusals end it. `wait` and `cancel` never default to
 `SLOPWORLD_TASK_ID`, since a worker waiting on its own task would never finish.
+`SLOPWORLD_TASK_ID` is fixed at launch, but a durable agent can receive more tasks.
+Id-less `show` and updates, and `prime`, therefore resolve in slopctl to the caller's one
+open received task, use the launch task only when none is open, and refuse to choose
+between several.
 
 ## Cancellation
 

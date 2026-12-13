@@ -141,11 +141,7 @@ impl SessionRuntime {
                 run_id: live.run_id,
                 requires_codex_composer: executable.as_deref() == Some("codex"),
                 refuses_claude_dialogs: executable.as_deref() == Some("claude"),
-                requires_paste_mode: !live.role.is_host()
-                    && !crate::presets::table()
-                        .command(&cfg.command_name(&live.cfg))
-                        .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell)
-                    && !crate::sandbox::is_shell_command(&cfg.command_name(&live.cfg)),
+                requires_paste_mode: !live.role.is_host() && !cfg.runs_shell(&live.cfg),
             }
         })
     }

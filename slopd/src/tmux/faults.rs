@@ -2,24 +2,16 @@
 //! the point where tmux would run; tests arm them with the `*_for_test` setters.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{Result, bail};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::oneshot;
 
 use super::Tmux;
-
-#[derive(Default)]
-struct RenameControls {
-    calls: usize,
-    fail_call: usize,
-    pause: Option<(Arc<Notify>, Arc<Notify>)>,
-}
 
 /// Shared by every clone of one `Tmux`, as its other state is.
 #[derive(Default)]
 pub(super) struct TestFaults {
-    rename: Mutex<RenameControls>,
     start_command: AtomicBool,
     kill: AtomicBool,
     list: AtomicBool,
@@ -86,26 +78,6 @@ impl TestFaults {
     pub(super) fn next_attach_stalls(&self) -> bool {
         lock(&self.stalled_attach).is_some()
     }
-
-    /// Counts rename calls and fails the armed one.
-    pub(super) fn before_rename(&self) -> Result<()> {
-        let mut controls = lock(&self.rename);
-        controls.calls += 1;
-        let call = controls.calls;
-        if controls.fail_call == call {
-            bail!("injected tmux rename failure on call {call}");
-        }
-        Ok(())
-    }
-
-    /// Holds a finished rename until the test releases it.
-    pub(super) async fn after_rename(&self) {
-        let pause = lock(&self.rename).pause.take();
-        if let Some((started, release)) = pause {
-            started.notify_one();
-            release.notified().await;
-        }
-    }
 }
 
 impl Tmux {
@@ -134,16 +106,5 @@ impl Tmux {
 
     pub(crate) fn fail_next_attach_for_test(&self) {
         self.faults.attach.store(true, Ordering::SeqCst);
-    }
-
-    pub(crate) fn fail_rename_call_for_test(&self, call: usize) {
-        lock(&self.faults.rename).fail_call = call;
-    }
-
-    pub(crate) fn pause_after_rename_for_test(&self) -> (Arc<Notify>, Arc<Notify>) {
-        let started = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        lock(&self.faults.rename).pause = Some((started.clone(), release.clone()));
-        (started, release)
     }
 }

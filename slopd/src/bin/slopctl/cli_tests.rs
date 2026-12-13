@@ -61,7 +61,7 @@ fn task_text_keeps_global_options_and_help_literal() {
                         assert_eq!(body, expected)
                     }
                     Command::Remote(RemoteCommand::Update { id, note, .. }) if update => {
-                        assert_eq!(id, "task-7");
+                        assert_eq!(id, TaskRef::Id("task-7".into()));
                         assert_eq!(note.as_deref(), Some(expected));
                     }
                     other => panic!("unexpected command: {other:?}"),
@@ -78,17 +78,17 @@ fn task_update_positionals_are_always_notes() {
             .split_whitespace()
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        assert!(
-            parse_command_with_task_id(&args, None)
-                .unwrap_err()
-                .contains("--id ID")
-        );
         let Command::Remote(RemoteCommand::Update { id, note, .. }) =
             parse_command_with_task_id(&args, Some("injected")).unwrap()
         else {
             panic!()
         };
-        assert_eq!(id, "injected");
+        assert_eq!(
+            id,
+            TaskRef::Current {
+                launch: Some("injected".into())
+            }
+        );
         assert_eq!(note.as_deref(), Some("task-7 completed"));
 
         for injected in [None, Some("injected")] {
@@ -101,7 +101,7 @@ fn task_update_positionals_are_always_notes() {
             else {
                 panic!()
             };
-            assert_eq!(id, "explicit");
+            assert_eq!(id, TaskRef::Id("explicit".into()));
             assert_eq!(note.as_deref(), Some("completed"));
         }
     }

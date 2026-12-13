@@ -97,6 +97,28 @@ impl Config {
         }
     }
 
+    /// Whether the agent runs an interactive shell rather than an agent app: a shell
+    /// command preset, a shell by name, or a command line that is only a shell. Text
+    /// typed into a shell runs as commands, so prompts are never delivered to one.
+    pub fn runs_shell(&self, s: &SessionCfg) -> bool {
+        match s.command_selection() {
+            CommandSelection::Explicit(command) => {
+                let mut words = command.split_whitespace();
+                matches!(
+                    (words.next(), words.next()),
+                    (Some(program), None) if crate::shells::runs(program)
+                )
+            }
+            CommandSelection::Selected | CommandSelection::Default => {
+                let name = self.command_name(s);
+                match crate::presets::table().command(&name) {
+                    Some(preset) => preset.kind == crate::presets::CommandKind::Shell,
+                    None => crate::shells::runs(&name),
+                }
+            }
+        }
+    }
+
     /// Resolve global, command, then agent presets, deduplicated with dependencies first.
     pub fn sandbox_of(&self, s: &SessionCfg, _p: &ProjectCfg) -> Vec<String> {
         self.sandbox_in(s, &crate::presets::table())

@@ -226,6 +226,14 @@ pub(crate) fn prepare(
             template.name
         );
     }
+    // A shell cannot follow the task flow, and the worker prompt typed into it would run
+    // its backticked slopctl commands against the task.
+    if cfg.runs_shell(&session) {
+        bail!(
+            "Worker template {} runs a shell. Workers need an agent app.",
+            template.name
+        );
+    }
     crate::runtime::validate_limits(&session.limits)?;
     Ok(PreparedWorker {
         name: requested_name,

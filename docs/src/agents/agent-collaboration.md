@@ -15,7 +15,9 @@ This example creates a persistent worker so you can inspect its terminal afterwa
    in Library. See [Configuration and templates](configuring-agents.md#templates).
 2. If an agent will spawn workers, enable delegation and choose allowed templates
    in **Edit agent > Permissions**. The host can use any catalog template;
-   scoped agents can use only allowed templates in their own project.
+   scoped agents can use only allowed templates in their own project. Templates
+   that run a shell (`bash`, `zsh` and the like) cannot spawn workers: a shell
+   cannot follow the task flow.
 
 ### Assignment and reporting
 
@@ -75,7 +77,8 @@ changes what that worker can do, not what its parent can do.
 An agent with **Send follow-ups** permission for the recipient can send
 `slopctl task followup --id ID "Check the tests"` to wake a running interactive
 worker or an existing agent assigned a mailbox task. The daemon waits for readiness
-and submits the message verbatim. Task history and status stay unchanged. Follow-ups are rejected for canceled tasks, stopped workers, and shell
+and submits the message. When the task is not the one the recipient was launched
+with, the message ends with a line naming the task ID. Task history and status stay unchanged. Follow-ups are rejected for canceled tasks, stopped workers, and shell
 workers. Use a new worker when the process has exited.
 
 ### Cleanup and retries
@@ -124,8 +127,9 @@ agents. There are no manually issued session grants or `ro`/`rw` token scopes.
 Host terminals and administrative configuration remain root-only.
 
 Credentials survive daemon restarts while the same process and stable identity
-survive. Stop, exit, failed launch, rename, removal, or identity replacement revokes
-credentials. A fresh launch receives a new token. Credentials are stored privately
+survive. Stop, exit, failed launch, removal, or identity replacement revokes
+credentials. A fresh launch receives a new token. A running agent cannot be renamed;
+stop it first, because its process keeps the old name and token. Credentials are stored privately
 in `<DATA>/credentials.toml`.
 
 Agents need network reachability to the daemon API. `network = "none"` prevents

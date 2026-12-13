@@ -65,6 +65,11 @@ export function GeneralTab(props: {
 }) {
   const form = props.form;
   const { draft, patch, isTemplate } = form;
+  const sessions = useValue(useApp().hub.sessions);
+  // The daemon refuses renaming a running agent: its process keeps the old name's
+  // identity and credential until it restarts.
+  const running = () =>
+    form.editing && sessions().some(({ name, runtime }) => name === form.source?.name && runtime?.alive);
   const chooseProject = (project: string) => patch({ project, worktree: undefined });
   const commandOptions = (): SelectorOption<string>[] => {
     const option = (command: CommandPreset, label = command.name ?? "") => ({
@@ -103,8 +108,12 @@ export function GeneralTab(props: {
       <Show when={form.template && !isTemplate}>
         <Status>Template: {form.template?.name}. This agent copies its settings once.</Status>
       </Show>
-      <Field label={isTemplate ? "Template name" : "Name"} error={props.nameError}>
-        <TextInput value={draft().name} onInput={(name) => patch({ name })} />
+      <Field
+        label={isTemplate ? "Template name" : "Name"}
+        error={props.nameError}
+        hint={running() ? "Stop the agent to rename it." : undefined}
+      >
+        <TextInput value={draft().name} disabled={running()} onInput={(name) => patch({ name })} />
       </Field>
       <Show
         when={isTemplate}

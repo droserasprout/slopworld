@@ -3,7 +3,7 @@
 
 use super::commands::{
     AgentAction, BoardArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand, SpawnArgs,
-    UpdateAction, WebCommand, WorktreeArgs,
+    TaskRef, UpdateAction, WebCommand, WorktreeArgs,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -27,7 +27,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID supplies the current task ID.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID names the launch task; without --id, task show and updates act on your one open task, else on it.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -68,7 +68,7 @@ enum CliCommand {
     /// Manage project worktrees; mutations require worktree management permission
     #[command(subcommand)]
     Worktree(WorktreeArgs),
-    /// Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID
+    /// Manage delegated tasks; without an ID, show and updates act on your one open task
     #[command(subcommand)]
     Task(TaskCommand),
     /// List sessions visible to the caller, including host
@@ -77,7 +77,7 @@ enum CliCommand {
     Status,
     /// Print the agent briefing: identity, current task and cards, and the SlopWorld flow
     #[command(
-        after_help = "App presets run this as a session-start hook; its output becomes agent context.\nThe task comes from SLOPWORLD_TASK_ID. Unreadable sections become one line; it always exits 0 once connected."
+        after_help = "App presets run this as a session-start hook; its output becomes agent context.\nIt shows your open tasks, or with none open the launch task from SLOPWORLD_TASK_ID. Unreadable sections become one line; it always exits 0 once connected."
     )]
     Prime,
     /// Inspect sanitized sandbox launch plans and live process trees
@@ -86,7 +86,7 @@ enum CliCommand {
     /// Read or persist daemon settings (requires the root token)
     #[command(
         subcommand,
-        after_help = "KEY uses dotted paths; escape dots in map keys as ~1 and tildes as ~0.\nString settings take literal text; other types take JSON.\nOnly individual values under daemon, defaults and commands can be set.\nToken reads are redacted. Changing daemon.token invalidates the old token; reconnect saved peers.\nChanging daemon.bind takes effect after restarting the daemon."
+        after_help = "KEY uses dotted paths; escape dots in map keys as ~1 and tildes as ~0.\nString settings take literal text; other types take JSON.\nOnly individual values under daemon and defaults can be set.\nToken reads are redacted. Changing daemon.token invalidates the old token; reconnect saved peers.\nChanging daemon.bind takes effect after restarting the daemon."
     )]
     Config(ConfigArgs),
     /// Pair browsers and manage browser sessions (requires the root token)
@@ -221,7 +221,7 @@ enum TaskCommand {
     },
     /// List newest tasks first; terminal tasks are hidden unless --all or --status is used
     List(InboxFilter),
-    /// Show one task by its exact ID
+    /// Show one task by its exact ID; without one, your one open task
     Show { id: Option<String> },
     /// Wait for a terminal result; report changes and a 30-second heartbeat to stderr
     #[command(
@@ -241,19 +241,19 @@ enum TaskCommand {
     Followup(TaskUpdate),
     /// Cancel a task without stopping its worker; ID is required
     Cancel { id: Option<String> },
-    /// Remove one terminal task
+    /// Remove one terminal task (default: SLOPWORLD_TASK_ID); the root token also removes unfinished tasks
     Remove { id: Option<String> },
-    /// Remove terminal tasks sent or received by the caller
+    /// Remove terminal tasks sent or received by the caller; unfinished tasks always stay
     Prune {
-        /// Also remove active tasks (requires the root token)
+        /// Also remove every other participant's terminal tasks (requires the root token)
         #[arg(long)]
-        include_active: bool,
+        all_participants: bool,
     },
 }
 
 #[derive(Debug, Args)]
 struct TaskUpdate {
-    /// Task ID (default: SLOPWORLD_TASK_ID)
+    /// Task ID (default: your one open task, else SLOPWORLD_TASK_ID; follow-ups: SLOPWORLD_TASK_ID)
     #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     id: Option<String>,
     /// Note text, including all following words and flags
@@ -267,10 +267,7 @@ impl TaskUpdate {
         action: UpdateAction,
         injected: Option<&str>,
     ) -> Result<RemoteCommand, String> {
-        let id = self
-            .id
-            .or_else(|| injected.map(str::to_owned))
-            .ok_or("task update needs --id ID or SLOPWORLD_TASK_ID")?;
+        let id = current_or(self.id, injected);
         let note = (!self.note.is_empty()).then(|| self.note.join(" "));
         Ok(RemoteCommand::Update { action, id, note })
     }
@@ -478,7 +475,7 @@ impl TaskCommand {
             },
             Self::List(filter) => RemoteCommand::Inbox { filter },
             Self::Show { id: value } => RemoteCommand::Task {
-                id: id(value, "show")?,
+                id: current_or(value, injected),
             },
             Self::Wait { id: value } => RemoteCommand::Wait {
                 id: explicit(value, "wait")?,
@@ -486,8 +483,8 @@ impl TaskCommand {
             Self::Remove { id: value } => RemoteCommand::Remove {
                 id: id(value, "remove")?,
             },
-            Self::Prune { include_active } => RemoteCommand::Prune {
-                all: include_active,
+            Self::Prune { all_participants } => RemoteCommand::Prune {
+                all: all_participants,
             },
             Self::Accept(args) => return args.resolve(UpdateAction::Accept, injected),
             Self::Progress(args) => return args.resolve(UpdateAction::Progress, injected),
@@ -495,6 +492,16 @@ impl TaskCommand {
             Self::Fail(args) => return args.resolve(UpdateAction::Fail, injected),
         })
     }
+}
+
+/// An explicit ID, or the caller's current task resolved against the daemon at run time.
+fn current_or(id: Option<String>, injected: Option<&str>) -> TaskRef {
+    id.map_or_else(
+        || TaskRef::Current {
+            launch: injected.map(str::to_owned),
+        },
+        TaskRef::Id,
+    )
 }
 
 #[cfg(test)]

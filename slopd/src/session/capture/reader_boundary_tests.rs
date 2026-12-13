@@ -139,12 +139,11 @@ async fn failed_startup_attachment_cleans_up_under_the_existing_terminal_writer(
 enum Recovery {
     Adoption,
     Disconnect,
-    Rename,
 }
 
 #[tokio::test]
-async fn resize_waits_for_adoption_disconnect_and_rename_attachment() {
-    for recovery in [Recovery::Adoption, Recovery::Disconnect, Recovery::Rename] {
+async fn resize_waits_for_adoption_and_disconnect_attachment() {
+    for recovery in [Recovery::Adoption, Recovery::Disconnect] {
         let socket = crate::test_support::TmuxSocket::new();
         let session = SessionCfg {
             name: "target".into(),
@@ -156,11 +155,7 @@ async fn resize_waits_for_adoption_disconnect_and_rename_attachment() {
             ..Default::default()
         };
         let manager = crate::session::test_manager_with_socket(cfg.clone(), socket.path.clone());
-        let name = if matches!(recovery, Recovery::Rename) {
-            "old"
-        } else {
-            "target"
-        };
+        let name = "target";
         manager.tmux.spawn_sleeping(name, "60").await.unwrap();
         let token = Arc::new(());
         let mut row = Live::new(session);
@@ -185,11 +180,6 @@ async fn resize_waits_for_adoption_disconnect_and_rename_attachment() {
                 }
                 Recovery::Disconnect => {
                     manager.reader_ended("target".into(), token).await;
-                }
-                Recovery::Rename => {
-                    let _old = manager.terminal_boundary("old").write_owned().await;
-                    manager.tmux.rename("old", "target").await.unwrap();
-                    manager.readopt("old", "target").await;
                 }
             }
         });

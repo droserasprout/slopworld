@@ -102,8 +102,8 @@ impl SessionEdits {
     }
 
     pub(crate) async fn update(&self, name: &str, s: SessionCfg) -> Result<()> {
-        // After tmux accepts the new name, finish the transaction even if the caller cancels the HTTP request.
-        // This prevents tmux from retaining a name that was never saved.
+        // Finish the config commit and live-row readopt even if the caller cancels the HTTP
+        // request, so a rename never leaves the saved and live names apart.
         // Transfer the request's session boundary to the owned task; acquiring it
         // again in a bare spawned task would deadlock against the waiting request.
         let manager = self.clone();
@@ -130,7 +130,12 @@ impl SessionEdits {
             check_agent_name(&s.name)?;
         }
         let new_name = s.name.clone();
-        let tmux_running = renamed && self.sessions.tmux.exists(name).await;
+        // The running process keeps SLOPWORLD_SESSION and a launch credential bound to the
+        // old name, and the config commit revokes that credential; in-flight startup
+        // delivery also holds the old name. A rename therefore needs a restart.
+        if renamed && self.sessions.tmux.exists(name).await {
+            bail!("stop {name} before renaming it");
+        }
         if renamed {
             if self.sessions.tmux.exists(&new_name).await {
                 bail!("session {new_name} already exists in tmux");
@@ -200,17 +205,7 @@ impl SessionEdits {
             return Ok(());
         };
 
-        if tmux_running {
-            self.sessions.tmux.rename(name, &new_name).await?;
-            if let Err(error) = self.configuration.commit_prepared_cfg(prepared).await {
-                return self
-                    .sessions
-                    .recover_failed_tmux_rename(name, &new_name, error)
-                    .await;
-            }
-        } else {
-            self.configuration.commit_prepared_cfg(prepared).await?;
-        }
+        self.configuration.commit_prepared_cfg(prepared).await?;
 
         if renamed {
             self.sessions.readopt(name, &new_name).await;

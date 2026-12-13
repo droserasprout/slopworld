@@ -26,7 +26,7 @@ options take precedence where available. Build recipe settings belong to
 | `SLOPWORLD_DEBUG` | Daemon | Disabled | Enables performance and terminal-latency instrumentation with `1` or `true` (case-insensitive). |
 | `SLOPWORLD_PROJECT` | Session commands | Set by daemon | Project name supplied to agent and host-shell processes; the default for `slopctl --project` options. |
 | `SLOPWORLD_SESSION` | `slopctl` | `host` | Caller identity; supplied by the daemon to agent and host-shell processes. |
-| `SLOPWORLD_TASK_ID` | `slopctl` | Set for workers | Task ID used when a task command omits it. |
+| `SLOPWORLD_TASK_ID` | `slopctl` | Set for workers | The launch task. Task commands without an ID use it only when no other task is open; see [slopctl](slopctl.md). |
 
 [^paths]: Use absolute paths and the same roots for processes sharing an installation.
     The sidecar's compose file mounts the default roots; see

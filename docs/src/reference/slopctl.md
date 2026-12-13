@@ -94,22 +94,28 @@ sessions never reopen a task. Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; root can cancel any unfinished task; ordinary
 recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.
-Use `slopctl task remove ID` to remove a terminal task.
+Use `slopctl task remove ID` to remove a terminal task. With the root token, `remove`
+skips the terminal check and also removes an unfinished task.
 Use `slopctl task prune` to remove multiple terminal tasks. If a disk operation fails,
 completed removals remain committed. The result reports committed, failed, and
 unattempted task IDs; the command exits unsuccessfully. Retry to remove the remaining
 terminal tasks.
-`slopctl task prune --include-active` requires the root token.
-It also removes unfinished tasks.
+`slopctl task prune --all-participants` requires the root token.
+It also removes every other participant's terminal tasks, including results a parent
+has not read yet with `task wait`. Prune never removes unfinished tasks.
 CLI help lists the current filters and options.
 
-For `accept`, `progress`, `finish`, `fail`, and `followup`, select the task with `--id ID` or
-let `SLOPWORLD_TASK_ID` supply it. Positional words always become the note.
+For `show`, `accept`, `progress`, `finish`, and `fail`, select the task with `--id ID`
+(a positional ID for `show`), or omit it to act on your current task: the one unfinished
+task addressed to you. A durable agent can receive tasks after its launch, so this is
+not always the task `SLOPWORLD_TASK_ID` names. With no unfinished task, the command acts
+on `SLOPWORLD_TASK_ID`; with several, it refuses and lists them, and you must pass
+`--id ID`. `slopctl prime` lists the same tasks. Positional words always become the note.
 For example, `slopctl task progress Reviewing the code`
-updates the injected task, while `slopctl task progress --id other-task Reviewing the code`
-updates `other-task`. Without either source of task identity, the update fails.
-`show` and `remove` take a positional ID, which may be omitted when
-`SLOPWORLD_TASK_ID` is set. `wait` and `cancel` always need the ID returned by
+updates the current task, while `slopctl task progress --id other-task Reviewing the code`
+updates `other-task`. `followup` and `remove` default to `SLOPWORLD_TASK_ID`.
+A follow-up about a task other than the recipient's `SLOPWORLD_TASK_ID` ends with a
+line naming the task ID. `wait` and `cancel` always need the ID returned by
 `task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
 On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
 `finish` and `fail` can still replace the result. Only the recipient can change `done`
