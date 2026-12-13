@@ -174,8 +174,7 @@ impl Configuration {
         self.app
             .services
             .music
-            .configure_output(self.config().await.daemon.audio_output.clone())
-            .await;
+            .configure_output(self.config().await.daemon.audio_output.clone());
         self.app.sessions.sync_from_config().await;
         super::projects::publish(&self.app.config_authority, &self.app.services).await;
         self.app

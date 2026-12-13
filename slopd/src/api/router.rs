@@ -158,10 +158,8 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
         .route(routes::SPOTIFY_RELAY, get(radio::spotify))
         .route(routes::SPOTIFY_RELAY_TITLE, get(radio::spotify_title))
-        .route(routes::LIBRESPOT, post(librespot))
         .route(routes::AUDIO, get(audio))
         .route(routes::AUDIO_OUTPUTS, get(audio_outputs))
-        .route(routes::NCSPOT, post(ncspot))
         .route(routes::JUKEBOX, get(jukebox))
         .route(
             routes::JUKEBOX_PRESETS,
@@ -224,6 +222,10 @@ fn root_io_routes(m: App) -> Router<App> {
             post(git_patch).layer(middleware::from_fn(gzip_remote)),
         )
         .route(routes::JUKEBOX_RECOGNIZE, post(recognize_song))
+        // Opening a player takes `transition`, then the session boundary to launch or stop
+        // its terminal, like the WebSocket Audio path; holding the boundary first deadlocks.
+        .route(routes::NCSPOT, post(ncspot))
+        .route(routes::LIBRESPOT, post(librespot))
         .route(
             routes::CLIENT_PREFERENCES,
             get(get_client_preferences).put(put_client_preferences),

@@ -93,3 +93,65 @@ async fn spotify_open_propagates_failure_without_retaining_a_terminal() {
             .is_empty()
     );
 }
+
+/// A WebSocket audio Stop holds `transition` and then takes the session boundary to stop
+/// the player. A settings save holds the boundary and then configures audio output, so it
+/// must not wait on `transition` (SW-256).
+#[tokio::test]
+async fn settings_save_under_the_boundary_does_not_deadlock_with_player_stop() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(
+        crate::config::Config::default(),
+        socket.path.clone(),
+    );
+    let app = crate::application::Application::from_runtime(&manager);
+    let music = super::MusicOperations::new(&app);
+    let player = HostSessions::launch(&music, "ncspot", "sleep 60".into(), None, None)
+        .await
+        .unwrap();
+    manager.tmux.mark_ncspot(&player).await.unwrap();
+
+    // Settings save: holds the exclusive boundary, as require_root does, and lets the
+    // Stop below take `transition` before it reaches configure_output.
+    let (held, boundary_held) = tokio::sync::oneshot::channel();
+    let save = {
+        let app = app.clone();
+        tokio::spawn(async move {
+            app.sessions
+                .session_operation(async {
+                    held.send(()).unwrap();
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    crate::application::Configuration::new(&app)
+                        .patch_config(serde_json::json!({"daemon":{"token":"rotated"}}))
+                        .await
+                })
+                .await
+        })
+    };
+    boundary_held.await.unwrap();
+    // Player stop: takes `transition`, then waits on the boundary to stop the terminal.
+    let stop = {
+        let app = app.clone();
+        tokio::spawn(async move {
+            use crate::shared::wire::{AudioRequest, Empty, audio_request::Change};
+            let request = AudioRequest {
+                change: Some(Change::Stop(Empty::default())),
+                ..Default::default()
+            };
+            super::MusicOperations::new(&app)
+                .select_music(request.into())
+                .await
+        })
+    };
+    let (save, stop) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        (save.await.unwrap(), stop.await.unwrap())
+    })
+    .await
+    .expect("settings save and player stop deadlocked");
+    save.unwrap();
+    assert!(stop.is_none_or(|reply| reply.error.is_none()));
+    assert!(!manager.tmux.exists(&player).await);
+}

@@ -70,8 +70,10 @@ impl Music {
         &self.spotify_feed
     }
 
-    pub(crate) async fn configure_output(&self, settings: crate::config::AudioOutputSettings) {
-        let _transition = self.transition.lock().await;
+    /// Settings saves call this under the exclusive session boundary, while `select` holds
+    /// `transition` and then takes the boundary to launch or stop the player. So this must
+    /// not take `transition` (SW-256): the audio worker's FIFO queue already orders it.
+    pub(crate) fn configure_output(&self, settings: crate::config::AudioOutputSettings) {
         self.audio.configure_output(settings);
     }
 
