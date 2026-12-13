@@ -79,3 +79,39 @@ async fn subscribers_of_one_checkout_share_its_watch() {
     assert_eq!(next(&mut third_changes).await, Some(CheckoutChange::Armed));
     assert_eq!(watches.watched(), 1);
 }
+
+#[tokio::test]
+async fn a_checkout_too_large_to_watch_stays_unwalked_when_subscribed_again() {
+    let (dir, root) = repository();
+    for i in 0..=crate::git::watch::LIMIT {
+        fs::create_dir_all(root.join("wide").join(i.to_string())).unwrap();
+    }
+    let watches = CheckoutWatches::default();
+    let (first, _first_changes) = subscribe(&watches, &root);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !watches.backing_off(&root) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the walk fails as too large");
+    // A hidden page drops the checkout and asks again when shown.
+    drop(first);
+    assert_eq!(watches.watched(), 0);
+    // Small enough now, but only a later walk would find out.
+    fs::remove_dir_all(root.join("wide")).unwrap();
+    let (second, mut second_changes) = subscribe(&watches, &root);
+    second.retry();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_millis(500), second_changes.recv())
+            .await
+            .ok(),
+        None
+    );
+    // A replaced root is walked at once.
+    fs::rename(&root, dir.path().join("away")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(git(&root, &["init", "-q"]));
+    second.retry();
+    assert_eq!(next(&mut second_changes).await, Some(CheckoutChange::Armed));
+}

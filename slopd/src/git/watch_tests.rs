@@ -57,9 +57,14 @@ impl Follower {
     fn new(root: &Path) -> Self {
         let (sender, changes) = mpsc::unbounded_channel();
         let retry = Arc::new(Notify::new());
-        let task = tokio::spawn(watch(root.to_owned(), Arc::clone(&retry), move |change| {
-            sender.send(change).unwrap();
-        }));
+        let task = tokio::spawn(watch(
+            root.to_owned(),
+            Arc::clone(&retry),
+            Backoffs::default(),
+            move |change| {
+                sender.send(change).unwrap();
+            },
+        ));
         Self {
             task,
             changes,

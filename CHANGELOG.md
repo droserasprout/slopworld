@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Terminal: Deleting half of a wide character (CJK or emoji) blanks both halves. A delete at the start of a row could freeze the session's terminal in debug builds.
 - Web: Dragging a split divider resizes its terminals once, on release. Every column crossed used to resize and redraw them, and a pane closing during the drag could leave terminals unfitted.
 - Jukebox: Radio on this device reconnects after a dropped or stalled stream instead of stopping.
+- Git: A checkout too large to watch (more than 10,000 folders, or no inotify watches left) is walked again at most every ten minutes, doubling, instead of on every client request, tab switch and reconnect. Each walk briefly took watches from the user's shared pool, which editors and build watchers also use. Every connection now shares one watch per checkout, and a linked worktree no longer re-reads its status when the main worktree's index is written.
 - Jukebox: The server player closes its audio output about 15 seconds after it stops, so the sound card can sleep and other apps can use an exclusive device.
 - Jukebox: When an OST playlist on the server player runs out of playable tracks, the jukebox shows an error and Play starts it again. It used to show the old track as playing, with no sound, and Play did nothing.
 - Web: Shift+Tab from a dialog's first field wraps to its last button. It used to leave the dialog for the app behind it, where keys reached background controls.

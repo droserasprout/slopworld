@@ -24,8 +24,9 @@ watch but stay silent, and symlinked files. Renaming an ancestor sends a watched
 no event, so the client repeats its request every minute to resolve the paths again.
 Two more changes wait for the minute read: a listing hides a dangling symlink, so its
 target appearing elsewhere is unseen, and so is a collapsed folder losing its last entry.
-`git/watch.rs` follows [checkouts](daemon-git.md), one watch per checkout across sockets. The device preference `watchFiles`
-switches the client back to polling everything; `web/e2e/watching.spec.ts` compares both.
+`git/watch.rs` follows [checkouts](daemon-git.md), one watch per checkout across sockets.
+The device preference `watchFiles` switches the client back to polling everything;
+`web/e2e/watching.spec.ts` compares both.
 
 `files/find.rs` looks files up by name for the palette: one ripgrep listing per checkout
 and `hidden` setting, at most four walking at a time, ranked on a blocking thread.

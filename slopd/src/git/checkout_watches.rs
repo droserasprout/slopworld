@@ -1,8 +1,10 @@
 //! One watch per checkout for the whole daemon. `git/watch.rs` follows a checkout; this
 //! module starts it for the first subscriber, fans its reports out to every subscriber, and
-//! stops it with the last one. `api/ws/watch.rs` owns which checkouts a socket subscribes to.
+//! stops it with the last one. It also keeps each checkout's backoff from a failed walk,
+//! so a watch started again does not walk a too-large checkout at once. `api/ws/watch.rs`
+//! owns which checkouts a socket subscribes to.
 
-use super::watch::{CheckoutChange, watch};
+use super::watch::{Backoffs, CheckoutChange, watch};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -22,6 +24,9 @@ pub(crate) fn shared() -> &'static CheckoutWatches {
 #[derive(Default)]
 pub(crate) struct CheckoutWatches {
     live: Mutex<HashMap<PathBuf, Weak<Shared>>>,
+    /// Outlives the watches: clients drop every checkout when a page is hidden and on each
+    /// reconnect, and subscribe again moments later.
+    backoffs: Mutex<HashMap<PathBuf, Backoffs>>,
 }
 
 /// Who hears a checkout's reports, and whether it is watched now.
@@ -49,6 +54,17 @@ impl Fanout {
         }
         for subscriber in state.subscribers.values() {
             subscriber(change);
+        }
+    }
+
+    /// The watch panicked: report `Lost` and mark it ended under one lock, so a subscriber
+    /// joining meanwhile either hears `Lost` or starts another watch.
+    fn end(&self) {
+        let mut state = lock(&self.state);
+        state.armed = false;
+        state.ended = true;
+        for subscriber in state.subscribers.values() {
+            subscriber(CheckoutChange::Lost);
         }
     }
 }
@@ -90,7 +106,8 @@ impl CheckoutWatches {
     /// Hear `path`'s reports from now on. A watch that is already armed reports `Armed` to
     /// the new subscriber at once, so it reads the status once more.
     ///
-    /// Locks: `live`, then the checkout's fan-out state. Reports take only the latter.
+    /// Locks: `live`, then `backoffs` or the checkout's fan-out state. Reports take only
+    /// the latter.
     pub(crate) fn subscribe(
         &self,
         path: &Path,
@@ -105,7 +122,8 @@ impl CheckoutWatches {
         let shared = match running {
             Some(shared) => shared,
             None => {
-                let shared = Arc::new(start(path.to_owned()));
+                let backoff = self.backoff(path);
+                let shared = Arc::new(start(path.to_owned(), backoff));
                 live.insert(path.to_owned(), Arc::downgrade(&shared));
                 shared
             }
@@ -121,6 +139,20 @@ impl CheckoutWatches {
         Subscription { shared, id }
     }
 
+    /// `path`'s backoff, kept while a watch holds it or a backoff is pending.
+    fn backoff(&self, path: &Path) -> Backoffs {
+        let mut backoffs = lock(&self.backoffs);
+        backoffs.retain(|_, backoff| Arc::strong_count(backoff) > 1 || lock(backoff).is_some());
+        Arc::clone(backoffs.entry(path.to_owned()).or_default())
+    }
+
+    #[cfg(test)]
+    fn backing_off(&self, path: &Path) -> bool {
+        lock(&self.backoffs)
+            .get(path)
+            .is_some_and(|backoff| lock(backoff).is_some())
+    }
+
     #[cfg(test)]
     pub(crate) fn watched(&self) -> usize {
         lock(&self.live)
@@ -130,11 +162,11 @@ impl CheckoutWatches {
     }
 }
 
-fn start(path: PathBuf) -> Shared {
+fn start(path: PathBuf, backoff: Backoffs) -> Shared {
     let fanout = Arc::new(Fanout::default());
     let retry = Arc::new(Notify::new());
     let reports = Arc::clone(&fanout);
-    let watching = watch(path, Arc::clone(&retry), move |change| {
+    let watching = watch(path, Arc::clone(&retry), backoff, move |change| {
         reports.report(change)
     });
     let lost = Arc::clone(&fanout);
@@ -144,8 +176,7 @@ fn start(path: PathBuf) -> Shared {
             .await
             .is_err()
         {
-            lost.report(CheckoutChange::Lost);
-            lock(&lost.state).ended = true;
+            lost.end();
         }
     });
     Shared {

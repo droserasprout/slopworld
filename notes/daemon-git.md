@@ -44,6 +44,8 @@ Anything that can change the set of folders (ignore rules, a nested `.git`, queu
 overflow) walks the checkout again. Constant writes ask
 `check-ignore` at most every two seconds; an index change asks again about the skipped
 folders, which may hold tracked files now. Unwatched checkouts stay polled: more than 10,000
-folders, or no watches left in the kernel. Those two failures cost a walk, so the watch
-tries again only ten minutes later (doubling), or at once when the root is replaced. Its randomized test compares reading on
+folders, or no watches left in the kernel. Those two failures cost a walk, so the checkout
+is walked again only ten minutes later (doubling), or at once when the root is replaced.
+The registry keeps that backoff per path past the last subscriber: clients drop every
+checkout when a page is hidden and on reconnect. Its randomized test compares reading on
 reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it.

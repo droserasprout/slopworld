@@ -12,14 +12,14 @@ use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{Interest, unix::AsyncFd};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// Folders per checkout; a larger one stays polled.
-const LIMIT: usize = if cfg!(test) { 100 } else { 10_000 };
+pub(super) const LIMIT: usize = if cfg!(test) { 100 } else { 10_000 };
 /// A checkout too large to watch is walked again only this long after its last walk, or
 /// once its root is replaced; clients ask again every minute. Doubles up to `MAX_BACKOFF`.
 const BACKOFF: Duration = Duration::from_secs(10 * 60);
@@ -57,17 +57,42 @@ pub(crate) enum CheckoutChange {
     Lost,
 }
 
+/// Why a checkout is not walked again yet. Kept by `git/checkout_watches.rs` per path, so
+/// it outlives a watch stopped by its last subscriber and started again by the next.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Backoff {
+    /// The root as it was before the failed walk; a replaced root is walked at once.
+    identity: Option<(u64, u64)>,
+    until: Instant,
+    /// The wait after the next failed walk.
+    next: Duration,
+}
+
+/// A checkout's backoff, shared by the watches that follow it in turn.
+pub(crate) type Backoffs = Arc<Mutex<Option<Backoff>>>;
+
 /// Watch until dropped. `retry` asks to look again at a checkout that could not be
-/// watched or whose root was replaced.
-pub(crate) async fn watch(root: PathBuf, retry: Arc<Notify>, report: impl Fn(CheckoutChange)) {
+/// watched or whose root was replaced. A checkout too large to watch is not walked again
+/// until `backoff` passes, even by a watch started later with the same `backoff`.
+pub(crate) async fn watch(
+    root: PathBuf,
+    retry: Arc<Notify>,
+    backoff: Backoffs,
+    report: impl Fn(CheckoutChange),
+) {
     let mut armed = false;
-    let mut backoff = BACKOFF;
     loop {
+        let pending = *lock(&backoff);
+        if let Some(pending) = pending {
+            wait_out(&root, &retry, pending).await;
+        }
+        // Taken before the walk, so a root replaced during it still counts as replaced.
+        let walked = identity(&root).await;
         match Watch::arm(&root).await {
             Ok(mut watch) => {
                 let started = Instant::now();
                 armed = true;
-                backoff = BACKOFF;
+                *lock(&backoff) = None;
                 report(CheckoutChange::Armed);
                 if let Err(error) = watch.follow(&retry, &report).await {
                     tracing::debug!(root = %root.display(), %error, "checkout watch restarts");
@@ -81,8 +106,13 @@ pub(crate) async fn watch(root: PathBuf, retry: Arc<Notify>, report: impl Fn(Che
                     report(CheckoutChange::Lost);
                 }
                 if error.downcast_ref::<TooLarge>().is_some() {
-                    wait_out(&root, &retry, backoff).await;
-                    backoff = (backoff * 2).min(MAX_BACKOFF);
+                    let mut backoff = lock(&backoff);
+                    let wait = backoff.map_or(BACKOFF, |previous| previous.next);
+                    *backoff = Some(Backoff {
+                        identity: walked,
+                        until: Instant::now() + wait,
+                        next: (wait * 2).min(MAX_BACKOFF),
+                    });
                 } else {
                     retry.notified().await;
                 }
@@ -109,16 +139,22 @@ impl std::fmt::Display for TooLarge {
 
 impl std::error::Error for TooLarge {}
 
-/// Wait for a retry past `backoff`, or for one that finds the root replaced.
-async fn wait_out(root: &Path, retry: &Notify, backoff: Duration) {
-    let walked = identity(root).await;
-    let until = Instant::now() + backoff;
+/// Return once `backoff` has passed or the root was replaced: at once if so already,
+/// otherwise at the first retry that finds it so.
+async fn wait_out(root: &Path, retry: &Notify, backoff: Backoff) {
     loop {
-        retry.notified().await;
-        if Instant::now() >= until || identity(root).await != walked {
+        if Instant::now() >= backoff.until || identity(root).await != backoff.identity {
             return;
         }
+        retry.notified().await;
     }
+}
+
+/// Holders only copy a `Backoff` in or out, so a panic cannot leave it half-written.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// What a watched folder's entries mean.
