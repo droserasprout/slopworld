@@ -51,6 +51,9 @@ struct HistoryLine {
     open: bool,
     /// Rows at the store's width.
     rows: u32,
+    /// Columns used in the last row at the store's width, so an open line grows
+    /// without rewalking its cells.
+    col: u32,
 }
 
 impl History {
@@ -104,12 +107,14 @@ impl History {
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
-                line.push_cell(cell);
+                line.push_cell(cell, self.cols);
             }
         }
         line.open = wrapped;
-        line.shrink();
-        line.rows = line.row_count(self.cols);
+        // An open line keeps its spare capacity for the rows that continue it.
+        if !wrapped {
+            line.shrink();
+        }
         self.rows += line.rows as usize;
     }
 
@@ -122,7 +127,7 @@ impl History {
         self.cols = cols;
         self.rows = 0;
         for line in &mut self.lines {
-            line.rows = line.row_count(cols);
+            line.relayout(cols);
             self.rows += line.rows as usize;
         }
     }
@@ -191,12 +196,14 @@ impl Default for HistoryLine {
             wide: false,
             open: false,
             rows: 1,
+            col: 0,
         }
     }
 }
 
 impl HistoryLine {
-    fn push_cell(&mut self, cell: &Cell) {
+    /// Append a cell and place it in the layout at `cols`.
+    fn push_cell(&mut self, cell: &Cell, cols: usize) {
         let flags = cell.flags.difference(LAYOUT_FLAGS);
         let link = cell.hyperlink();
         let same_style = self.runs.last().is_some_and(|run| {
@@ -217,6 +224,48 @@ impl HistoryLine {
         self.wide |= flags.contains(Flags::WIDE_CHAR);
         self.text.push(cell.c);
         self.cells += 1;
+        let width = if flags.contains(Flags::WIDE_CHAR) {
+            2
+        } else {
+            1
+        };
+        self.place(width, cols);
+    }
+
+    /// Advance the layout by one cell of `width` columns. A cell that would cross the right
+    /// edge starts the next row, as the grid wraps it.
+    fn place(&mut self, width: u32, cols: usize) {
+        let cols = u32::try_from(cols).unwrap_or(u32::MAX);
+        if self.col > 0 && self.col + width > cols {
+            self.rows += 1;
+            self.col = 0;
+        }
+        self.col += width;
+    }
+
+    /// Recompute `rows` and `col` at a new width.
+    fn relayout(&mut self, cols: usize) {
+        if self.wide {
+            self.rows = 1;
+            self.col = 0;
+            let widths: Vec<u32> = self
+                .cells()
+                .map(|(_, _, run)| {
+                    if run.flags.contains(Flags::WIDE_CHAR) {
+                        2
+                    } else {
+                        1
+                    }
+                })
+                .collect();
+            for width in widths {
+                self.place(width, cols);
+            }
+        } else {
+            let cols = u32::try_from(cols).unwrap_or(u32::MAX);
+            self.rows = self.cells.div_ceil(cols).max(1);
+            self.col = self.cells - (self.rows - 1) * cols;
+        }
     }
 
     fn shrink(&mut self) {
@@ -257,15 +306,6 @@ impl HistoryLine {
         starts
     }
 
-    fn row_count(&self, cols: usize) -> u32 {
-        if self.wide {
-            u32::try_from(self.row_starts(cols).len()).unwrap_or(u32::MAX)
-        } else {
-            let cols = u32::try_from(cols).unwrap_or(u32::MAX);
-            self.cells.div_ceil(cols).max(1)
-        }
-    }
-
     /// The line's rows in `range` at `cols`, top first.
     fn render(&self, cols: usize, range: std::ops::Range<usize>) -> Vec<Vec<Slot>> {
         let starts = self.row_starts(cols);
@@ -299,9 +339,15 @@ impl HistoryLine {
         rows
     }
 
-    /// Drop the first `count` rows at `cols`; fewer than the line holds.
+    /// Drop the first `count` rows at `cols`; fewer than the line holds. The last row,
+    /// and so `col`, is unchanged.
     fn drop_rows(&mut self, count: usize, cols: usize) {
-        let Some(&start) = self.row_starts(cols).get(count) else {
+        let start = if self.wide {
+            self.row_starts(cols).get(count).copied()
+        } else {
+            u32::try_from(count * cols).ok()
+        };
+        let Some(start) = start.filter(|start| *start < self.cells) else {
             return;
         };
         let keep_run = self
@@ -317,11 +363,18 @@ impl HistoryLine {
         for (at, _) in &mut self.marks {
             *at -= start;
         }
-        self.text = self.text.chars().skip(start as usize).collect();
+        let bytes = self
+            .text
+            .char_indices()
+            .nth(start as usize)
+            .map_or(self.text.len(), |(at, _)| at);
+        self.text.drain(..bytes);
         self.cells -= start;
         self.rows = self
             .rows
             .saturating_sub(u32::try_from(count).unwrap_or(u32::MAX));
-        self.shrink();
+        if !self.open {
+            self.shrink();
+        }
     }
 }

@@ -240,7 +240,7 @@ impl SessionEmu {
     }
 
     fn feed_plain(&mut self, mut bytes: &[u8]) {
-        while let Some((chunk, rest)) = bytes.split_at_checked(chunk_end(bytes))
+        while let Some((chunk, rest)) = bytes.split_at_checked(chunk_end(bytes, self.cols))
             && !chunk.is_empty()
         {
             self.feed_chunk(chunk);
@@ -384,13 +384,20 @@ impl SessionEmu {
             return;
         }
         let history_before = self.history_lines();
-        // A width change reflows history. Move all of it to the store first, which wraps
-        // it lazily, so lines that straddled the boundary reflow whole, and narrowing
-        // cannot push reflowed rows past the grid's limit.
+        // Alacritty changes the height first, at the old width, pulling grid history down
+        // into a taller screen as tmux does; then it reflows the width over history and
+        // screen together, and widening merges rows the same way. Both need the grid's
+        // history in place, so it stays there. Narrowing can push up to a factor of
+        // `old / new` more rows into history: lift the limit for the reflow, so no row is
+        // dropped before the spill below moves the excess to the store.
         if cols != self.cols
-            && let Some(rows) = self.primary_history().filter(|rows| *rows > 0)
+            && let Some(grid_rows) = self.primary_history()
         {
-            self.spill_grid_history(rows, 0);
+            let factor = usize::from(self.cols).div_ceil(usize::from(cols.max(1)));
+            let reflowed = (grid_rows + usize::from(self.rows.max(rows))) * factor;
+            self.term
+                .grid_mut()
+                .update_history(reflowed + LIVE_HISTORY + SCROLL_HEADROOM);
         }
         self.cols = cols;
         self.rows = rows;
@@ -422,6 +429,11 @@ impl SessionEmu {
         // session meanwhile) would keep rows that no longer line up.
         self.scrolled.discard();
         self.trim_history();
+        if self.primary_history().is_some() {
+            self.term
+                .grid_mut()
+                .update_history(LIVE_HISTORY + SCROLL_HEADROOM);
+        }
     }
 
     pub fn render(&mut self) -> Frame {
@@ -467,8 +479,13 @@ impl SessionEmu {
         }
     }
 }
-/// The end of the next feed chunk: at most `FEED_CHUNK_ADVANCES` row-advancing bytes.
-fn chunk_end(bytes: &[u8]) -> usize {
+/// The end of the next feed chunk. A chunk grows history by at most one row per
+/// row-advancing byte plus one per `cols` bytes of autowrapped text (a byte fills at
+/// most one cell), so bounding both keeps the growth inside `SCROLL_HEADROOM`. A cut may
+/// split a UTF-8 sequence or an escape: the parser keeps partial state across chunks.
+fn chunk_end(bytes: &[u8], cols: u16) -> usize {
+    let max_bytes = (SCROLL_HEADROOM - FEED_CHUNK_ADVANCES - 1) * usize::from(cols.max(1));
+    let bytes = bytes.get(..max_bytes).unwrap_or(bytes);
     bytes
         .iter()
         .enumerate()

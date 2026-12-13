@@ -215,3 +215,93 @@ fn a_long_wrapped_line_reads_back_row_by_row() {
         assert_eq!(rows, expected, "offset {off}");
     }
 }
+
+#[test]
+fn a_long_unbroken_line_on_a_narrow_screen_keeps_every_row() {
+    // 20,000 cells at 20 columns is 1,000 rows without one line feed: more than the
+    // headroom, so the chunks must also be bounded by bytes.
+    let mut e = SessionEmu::new(20, 4);
+    let before = e.render().scrolled;
+    let text: String = (0..1_000usize)
+        .flat_map(|row| {
+            std::iter::repeat_n(char::from(b"abcdefghijklmnopqrstuvwxyz"[row % 26]), 20)
+        })
+        .collect();
+    e.feed(text.as_bytes());
+    e.feed(b"\r\n");
+    // 1,000 rows plus the cursor row, less the four on screen.
+    assert_eq!(e.history_lines(), 997);
+    assert_eq!(e.render().scrolled - before, 997);
+    let top = e.history_lines();
+    assert_eq!(
+        snapshot_rows(&mut e, top),
+        [
+            "a".repeat(20),
+            "b".repeat(20),
+            "c".repeat(20),
+            "d".repeat(20)
+        ]
+    );
+}
+
+#[test]
+fn a_wider_and_taller_screen_pulls_history_down() {
+    let mut e = SessionEmu::new(30, 5);
+    numbered(&mut e, 0, LIVE_HISTORY + 300);
+    let newest = LIVE_HISTORY + 299;
+    let history = e.history_lines();
+    e.resize(40, 10);
+    let frame = e.render();
+    let rows: Vec<String> = frame
+        .lines
+        .iter()
+        .map(|row| strip_sgr(row).trim_end().to_string())
+        .collect();
+    // Five rows came back from history, as tmux pulls them: the cursor stays at the bottom.
+    let expected: Vec<String> = (newest - 8..=newest)
+        .map(|n| format!("line-{n:05}"))
+        .chain([String::new()])
+        .collect();
+    assert_eq!(rows, expected);
+    assert_eq!(frame.cy, 9);
+    assert_eq!(e.history_lines(), history - 5);
+}
+
+#[test]
+fn a_wide_round_trip_leaves_no_wide_rows_in_the_grid() {
+    let mut e = SessionEmu::new(120, 34);
+    numbered(&mut e, 0, SCROLLBACK + 500);
+    e.resize(500, 200);
+    assert!(e.grid_history() <= LIVE_HISTORY);
+    e.resize(120, 34);
+    assert!(e.grid_history() <= LIVE_HISTORY);
+    assert_eq!(e.history_lines(), SCROLLBACK);
+    let top = e.history_lines();
+    let oldest = snapshot_rows(&mut e, top);
+    assert!(oldest[0].starts_with("line-"), "{oldest:?}");
+}
+
+#[test]
+fn narrowing_reflows_grid_history_without_dropping_rows() {
+    // Each line is ten rows at ten columns: the grid's 200 history rows become 2,000,
+    // past its usual limit.
+    let mut e = SessionEmu::new(120, 10);
+    for n in 0..400 {
+        e.feed(format!("L{n:03}{}\r\n", "-".repeat(96)).as_bytes());
+    }
+    e.resize(10, 10);
+    assert!(e.grid_history() <= LIVE_HISTORY);
+    // 400 lines of ten rows and the cursor row, less the ten on screen.
+    assert_eq!(e.history_lines(), 400 * 10 + 1 - 10);
+    let top = e.history_lines();
+    assert_eq!(snapshot_rows(&mut e, top)[0], "L000------");
+    // The row where the store and the grid met before the resize reads in order.
+    for n in [150usize, 199, 200, 201, 250] {
+        let off = top - n * 10;
+        assert_eq!(
+            snapshot_rows(&mut e, off)[0],
+            format!("L{n:03}------"),
+            "line {n}"
+        );
+    }
+}
