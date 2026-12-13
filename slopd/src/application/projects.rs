@@ -484,13 +484,15 @@ impl crate::application::projects::ProjectRuntime for Projects {
         &self,
         replacement: crate::application::projects::ProjectReplacement,
     ) -> Result<Option<crate::config::transactions::PreparedConfigChange>> {
+        // Saving a project, even unchanged, is the documented repair for its cache links.
+        let id = replacement.next.id.clone();
         self.configuration()
             .prepare_cfg_change(ConfigMutation::ProjectReferences, |cfg| {
                 replacement.apply(cfg)?;
                 Ok(((), true))
             })
             .await
-            .map(|((), prepared)| prepared)
+            .map(|((), prepared)| prepared.map(|prepared| prepared.relink(&id)))
     }
     async fn commit(
         &self,

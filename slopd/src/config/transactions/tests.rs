@@ -107,6 +107,17 @@ impl Fixture {
             .await?;
         self.owner.commit(&self.runtime, prepared.unwrap()).await
     }
+    /// Commit an identical project record as the user's explicit save of `project_id`.
+    pub(super) async fn save_project_unchanged(&self, project_id: &str) -> Result<()> {
+        let ((), prepared) = self
+            .owner
+            .prepare(&self.runtime, ConfigMutation::ProjectReferences, |_| {
+                Ok(((), true))
+            })
+            .await?;
+        let prepared = prepared.unwrap().relink(project_id);
+        self.owner.commit(&self.runtime, prepared).await
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {

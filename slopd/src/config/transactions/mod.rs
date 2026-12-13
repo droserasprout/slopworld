@@ -58,8 +58,20 @@ pub(crate) struct PreparedConfigChange {
     change: ConfigChange,
     disk: backend::PreparedDisk,
     worktrees: Option<crate::worktrees::Store>,
+    /// The project the user saved explicitly; its cache links are reconciled even when
+    /// its record is unchanged. Keyed by id, never by mutation kind: removals share
+    /// `ProjectReferences` and must not relink anything.
+    relink: Option<String>,
     // Prevent stale candidates, including across a tmux rename before commit.
     _persist: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl PreparedConfigChange {
+    /// Mark `project_id` as explicitly saved so commit reconciles its cache links.
+    pub(crate) fn relink(mut self, project_id: &str) -> Self {
+        self.relink = Some(project_id.to_owned());
+        self
+    }
 }
 
 pub(crate) enum SettingsEdit {
@@ -118,6 +130,7 @@ impl Transactions {
                 change,
                 disk,
                 worktrees: None,
+                relink: None,
                 _persist: persist,
             }),
         ))
@@ -153,6 +166,7 @@ impl Transactions {
             change,
             disk,
             worktrees,
+            relink,
             _persist,
         } = prepared;
         let old = runtime.snapshot().await;
@@ -162,11 +176,13 @@ impl Transactions {
         };
         // Blocking filesystem walk over changed projects only; the owned operation keeps
         // the persistence gate held. Commits that touch no project skip it entirely.
-        let links = if cache::links_affected(&old, &change.new) {
+        let links = if cache::links_affected(&old, &change.new, relink.as_deref()) {
             let new = change.new.clone();
-            tokio::task::spawn_blocking(move || cache::reconcile_store_links(&store, &old, &new))
-                .await
-                .context("cache link reconciliation stopped")??
+            tokio::task::spawn_blocking(move || {
+                cache::reconcile_store_links(&store, &old, &new, relink.as_deref())
+            })
+            .await
+            .context("cache link reconciliation stopped")??
         } else {
             cache::LinkChanges::default()
         };

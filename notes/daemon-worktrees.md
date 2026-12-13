@@ -36,9 +36,12 @@ with checkouts. Interrupted allocation accepts only verified cache links as untr
 changes and checks Git root/common directory. Conflicting paths need recovery, never
 replacement. Checkout deletion leaves cache data intact. `sandbox/cache.rs` reports
 new links for rollback; `config/transactions/cache.rs` reconciles them only for
-projects whose directory or relative cache mounts change, and skips a missing main
-checkout. Other commits never touch links, so a drifted link in one project cannot veto
-unrelated edits; launch reports it instead.
+projects whose directory or relative cache mounts change, plus the project the user
+saved explicitly (`PreparedConfigChange::relink`, set by project update, keyed by id so
+removals never relink), and skips a missing main checkout. Saving a project, even
+unchanged, is the documented repair for its links. Other commits never touch links, so
+a drifted link in one project cannot veto unrelated edits; launch reports it instead.
+An occupied path still fails edits of its own project: that is the right owner.
 
 Removal checks cleanliness and retained branches with helper execution blocked, then
 removes only the selected checkout's files in the daemon. Cleanliness includes ignored

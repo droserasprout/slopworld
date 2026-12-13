@@ -74,6 +74,34 @@ async fn host_catalog_refresh_preserves_existing_non_host_identity() {
 }
 
 #[tokio::test]
+async fn catalog_refresh_keeps_a_running_shells_live_path_ahead_of_its_record() {
+    let cfg = Config {
+        host_terminals: vec![crate::config::HostTerminalCfg {
+            name: "shell".into(),
+            path: "/saved".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager(cfg.clone());
+    manager.upsert_host_terminals(&cfg).await;
+    {
+        let mut live = manager.live.write().await;
+        let shell = live.get_mut("shell").unwrap();
+        shell.state = State::Idle;
+        shell.host_path = "/moved".into();
+    }
+    // An unrelated commit (agent edit, worker spawn) resyncs the catalog.
+    manager.upsert_host_terminals(&cfg).await;
+    assert_eq!(manager.live.read().await["shell"].host_path, "/moved");
+
+    // A stopped shell restarts from its record.
+    manager.live.write().await.get_mut("shell").unwrap().state = State::Down;
+    manager.upsert_host_terminals(&cfg).await;
+    assert_eq!(manager.live.read().await["shell"].host_path, "/saved");
+}
+
+#[tokio::test]
 async fn configured_agent_never_inherits_a_former_host_row() {
     let session = SessionCfg::named("shell").with_state_id(crate::storage_id::draft_identity());
     let cfg = Config {

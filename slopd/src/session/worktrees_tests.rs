@@ -340,3 +340,37 @@ async fn assert_cache_allocation_recovery(
         .mounts
         .clear();
 }
+
+#[tokio::test]
+async fn host_shell_attachment_follows_the_live_path_ahead_of_its_saved_record() {
+    let cfg = Config {
+        host_terminals: vec![crate::config::HostTerminalCfg {
+            name: "shell".into(),
+            path: "/tmp/checkout/src".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager(cfg.clone());
+    let tree = Worktree {
+        id: TREE.into(),
+        path: "/tmp/checkout".into(),
+        ..Default::default()
+    };
+    manager.upsert_host_terminals(&cfg).await;
+    assert_eq!(manager.worktree_attachments(&tree).await, ["shell"]);
+
+    // The shell has left the worktree; its deferred save still names the old path.
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("shell")
+        .unwrap()
+        .host_path = "/tmp".into();
+    assert!(manager.worktree_attachments(&tree).await.is_empty());
+
+    // Without a live row the saved record still reserves the worktree.
+    manager.live.write().await.remove("shell");
+    assert_eq!(manager.worktree_attachments(&tree).await, ["shell"]);
+}

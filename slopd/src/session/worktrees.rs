@@ -58,7 +58,12 @@ impl SessionRuntime {
             .filter(|s| s.worktree == w.id)
             .map(|s| s.name.clone())
             .collect();
-        for host in &cfg.host_terminals {
+        // The saved path trails a running shell's `cd` by up to a minute; live state wins.
+        for host in cfg
+            .host_terminals
+            .iter()
+            .filter(|host| !live.get(&host.name).is_some_and(|l| l.role.is_host()))
+        {
             if Path::new(&host.path).starts_with(&w.path) {
                 users.push(host.name.clone());
             }

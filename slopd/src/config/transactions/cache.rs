@@ -46,14 +46,17 @@ impl LinkChanges {
     }
 }
 
+/// `relink` names a project the user saved explicitly: its links are reconciled even
+/// when its record is unchanged, because saving is the documented repair for drift.
 pub(super) fn reconcile_store_links(
     store: &Store,
     old: &Config,
     cfg: &Config,
+    relink: Option<&str>,
 ) -> Result<LinkChanges> {
     let mut changes = LinkChanges::default();
     let result = remove_obsolete_links(old, cfg, store, &mut changes.removed)
-        .and_then(|()| reconcile_project_links(old, cfg, store, &mut changes.added));
+        .and_then(|()| reconcile_project_links(old, cfg, store, relink, &mut changes.added));
     if let Err(error) = result {
         return Err(changes.rollback_error(error));
     }
@@ -111,22 +114,25 @@ fn remove_obsolete_links(
     Ok(())
 }
 
-/// True when `project` selects the same checkout and relative cache mounts as before, so
-/// its links need no work. Launch (`require_links`) and worktree creation own repairs of
-/// links that drift on disk; an unrelated commit must not fail on another project's cache.
-fn links_unchanged(old: &Config, project: &ProjectCfg) -> bool {
-    old.projects
-        .iter()
-        .find(|p| p.id == project.id && !p.id.is_empty())
-        .is_some_and(|previous| {
-            previous.dir == project.dir
-                && cache::relative_mounts(previous).eq(cache::relative_mounts(project))
-        })
+/// True when `project` selects the same checkout and relative cache mounts as before and
+/// was not saved explicitly, so its links need no work. Saving the project, launch
+/// (`require_links`) and worktree creation own repairs of links that drift on disk; an
+/// unrelated commit must not fail on another project's cache.
+fn links_unchanged(old: &Config, project: &ProjectCfg, relink: Option<&str>) -> bool {
+    relink != Some(project.id.as_str())
+        && old
+            .projects
+            .iter()
+            .find(|p| p.id == project.id && !p.id.is_empty())
+            .is_some_and(|previous| {
+                previous.dir == project.dir
+                    && cache::relative_mounts(previous).eq(cache::relative_mounts(project))
+            })
 }
 
 /// Whether a commit from `old` to `cfg` can add or remove any cache link.
 /// Agent, library and host-shell commits leave projects alone and skip the walk.
-pub(super) fn links_affected(old: &Config, cfg: &Config) -> bool {
+pub(super) fn links_affected(old: &Config, cfg: &Config, relink: Option<&str>) -> bool {
     old.projects.iter().any(|project| {
         let next = cfg
             .projects
@@ -134,7 +140,7 @@ pub(super) fn links_affected(old: &Config, cfg: &Config) -> bool {
             .find(|p| p.id == project.id && !p.id.is_empty());
         !obsolete_cache_mounts(project, next).is_empty()
     }) || cfg.projects.iter().any(|project| {
-        project.mounts.iter().any(is_relative_cache) && !links_unchanged(old, project)
+        project.mounts.iter().any(is_relative_cache) && !links_unchanged(old, project, relink)
     })
 }
 
@@ -142,10 +148,11 @@ fn reconcile_project_links(
     old: &Config,
     cfg: &Config,
     store: &Store,
+    relink: Option<&str>,
     added: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<()> {
     for project in &cfg.projects {
-        if !project.mounts.iter().any(is_relative_cache) || links_unchanged(old, project) {
+        if !project.mounts.iter().any(is_relative_cache) || links_unchanged(old, project, relink) {
             continue;
         }
         let main = PathBuf::from(expand(&project.dir));

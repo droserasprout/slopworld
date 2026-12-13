@@ -429,15 +429,8 @@ async fn polled_paths_save_at_most_once_per_interval_and_settle_on_the_last() {
     );
 
     // Once the window has passed, the next poll saves where the shell settled.
-    let past = std::time::Instant::now()
-        .checked_sub(HOST_PATH_SAVE_INTERVAL)
-        .unwrap();
-    manager
-        .host_metadata
-        .saved
-        .lock()
-        .unwrap()
-        .insert("shell".into(), past);
+    // Forgetting the last save stands in for waiting; no Instant arithmetic near boot.
+    manager.host_metadata.saved.lock().unwrap().remove("shell");
     manager
         .apply_host_metadata(target(), shell_metadata("/third", "/bin/bash"))
         .await;

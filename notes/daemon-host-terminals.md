@@ -12,7 +12,10 @@ identity before applying observations. Failed saves leave accepted records uncha
 later observations retry even if the live path already matches. Polled paths save at
 most once per `HOST_PATH_SAVE_INTERVAL` per shell (each save is a full configuration
 commit); live state and tmux follow every `cd`, and the record trails by up to that
-interval. Launch and adoption save at once.
+interval. Launch and adoption save at once. Because the record can be stale, a
+running shell's live path wins wherever both exist: worktree attachment checks use it,
+and catalog resyncs on unrelated commits keep it (the record only places a stopped
+shell). A `cd` still inside the window is lost if tmux dies before the next poll.
 
 Tmux metadata recovers surviving shells after daemon replacement. Session views
 group host shells under configured projects. A surviving pane can retain a

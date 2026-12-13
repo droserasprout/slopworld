@@ -24,17 +24,17 @@ async fn cache_configuration_removes_only_owned_links() {
         projects: vec![project],
         ..Default::default()
     };
-    reconcile_store_links(&Store::default(), &Config::default(), &configured).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &configured, None).unwrap();
     let link = checkout.join("target");
     let source = temp.join("shared");
     assert_eq!(std::fs::read_link(&link).unwrap(), source);
     let mut changed = configured.clone();
     changed.projects[0].mounts.clear();
-    reconcile_store_links(&Store::default(), &configured, &changed).unwrap();
+    reconcile_store_links(&Store::default(), &configured, &changed, None).unwrap();
     std::fs::symlink_metadata(&link).unwrap_err();
     assert!(source.is_dir());
     std::os::unix::fs::symlink(temp.join("different"), &link).unwrap();
-    reconcile_store_links(&Store::default(), &configured, &changed).unwrap_err();
+    reconcile_store_links(&Store::default(), &configured, &changed, None).unwrap_err();
     assert_eq!(std::fs::read_link(&link).unwrap(), temp.join("different"));
 }
 
@@ -60,12 +60,12 @@ async fn failed_reconciliation_restores_removed_links() {
         }],
         ..Default::default()
     };
-    reconcile_store_links(&Store::default(), &Config::default(), &configured).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &configured, None).unwrap();
 
     let mut changed = configured.clone();
     changed.projects[0].mounts[0].to = "occupied".into();
     std::fs::write(checkout.join("occupied"), "keep this file").unwrap();
-    reconcile_store_links(&Store::default(), &configured, &changed).unwrap_err();
+    reconcile_store_links(&Store::default(), &configured, &changed, None).unwrap_err();
 
     assert_eq!(
         std::fs::read_link(checkout.join("old-target")).unwrap(),
@@ -98,14 +98,14 @@ async fn later_mount_failure_removes_earlier_additions_and_restores_removals() {
         }],
         ..Default::default()
     };
-    reconcile_store_links(&Store::default(), &Config::default(), &old).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &old, None).unwrap();
     let mut next = old.clone();
     next.projects[0].mounts[0].to = "new".into();
     let mut conflict = next.projects[0].mounts[0].clone();
     conflict.to = "occupied".into();
     next.projects[0].mounts.push(conflict);
     std::fs::write(checkout.join("occupied"), "preserve").unwrap();
-    reconcile_store_links(&Store::default(), &old, &next).unwrap_err();
+    reconcile_store_links(&Store::default(), &old, &next, None).unwrap_err();
     assert_eq!(
         std::fs::read_link(checkout.join("old")).unwrap(),
         temp.join("source")
@@ -140,7 +140,7 @@ async fn config_save_failure_rolls_back_added_and_removed_links() {
     };
     let manager = super::super::tests::Fixture::new(old.clone());
     let old = manager.config().await;
-    reconcile_store_links(&Store::default(), &Config::default(), &old).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &old, None).unwrap();
     let _fault = crate::paths::fail_writes(
         &manager
             .cfg_path
@@ -230,7 +230,7 @@ async fn agent_commit_ignores_an_occupied_cache_path_in_an_unchanged_project() {
         ..Default::default()
     });
     let old = manager.config().await;
-    reconcile_store_links(&Store::default(), &Config::default(), &old).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &old, None).unwrap();
     // `rm -rf node_modules && npm i` replaces the link with a real directory.
     std::fs::remove_file(checkout.join("node_modules")).unwrap();
     std::fs::create_dir(checkout.join("node_modules")).unwrap();
@@ -264,18 +264,18 @@ async fn commits_that_keep_projects_skip_the_link_walk() {
     agents
         .sessions
         .push(crate::config::SessionCfg::named("agent"));
-    assert!(!links_affected(&old, &agents));
+    assert!(!links_affected(&old, &agents, None));
     // The checkout was never linked, so an unchanged project proves nothing is touched.
-    reconcile_store_links(&Store::default(), &old, &agents).unwrap();
+    reconcile_store_links(&Store::default(), &old, &agents, None).unwrap();
     std::fs::symlink_metadata(checkout.join("node_modules")).unwrap_err();
 
     let mut moved = old.clone();
     moved.projects[0].mounts[0].from = temp.join("other").to_string_lossy().into_owned();
-    assert!(links_affected(&old, &moved));
-    assert!(links_affected(&Config::default(), &old));
+    assert!(links_affected(&old, &moved, None));
+    assert!(links_affected(&Config::default(), &old, None));
     let mut dropped = old.clone();
     dropped.projects.clear();
-    assert!(links_affected(&old, &dropped));
+    assert!(links_affected(&old, &dropped, None));
 }
 
 #[tokio::test]
@@ -288,6 +288,44 @@ async fn missing_main_checkout_does_not_fail_link_reconciliation() {
         projects: vec![cache_project(&temp, &checkout)],
         ..Default::default()
     };
-    reconcile_store_links(&Store::default(), &Config::default(), &cfg).unwrap();
+    reconcile_store_links(&Store::default(), &Config::default(), &cfg, None).unwrap();
     assert!(!checkout.exists());
+}
+
+#[tokio::test]
+async fn saving_an_unchanged_project_repairs_its_links_only() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    let other = temp.join("other");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let mut neighbour = cache_project(&temp.join("neighbour"), &other);
+    neighbour.name = "other".into();
+    let saved = cache_project(&temp, &checkout);
+    let id = saved.id.clone();
+    let manager = super::super::tests::Fixture::new(Config {
+        projects: vec![saved, neighbour],
+        ..Default::default()
+    });
+    let old = manager.config().await;
+    reconcile_store_links(&Store::default(), &Config::default(), &old, None).unwrap();
+    // `git clean -fdx` drops the link here; the neighbour's path is occupied.
+    std::fs::remove_file(checkout.join("node_modules")).unwrap();
+    std::fs::remove_file(other.join("node_modules")).unwrap();
+    std::fs::create_dir(other.join("node_modules")).unwrap();
+
+    manager.save_project_unchanged(&id).await.unwrap();
+    assert_eq!(
+        std::fs::read_link(checkout.join("node_modules")).unwrap(),
+        temp.join("source")
+    );
+    assert!(
+        std::fs::symlink_metadata(other.join("node_modules"))
+            .unwrap()
+            .is_dir()
+    );
+    assert!(links_affected(&old, &old, Some(&id)));
+    assert!(!links_affected(&old, &old, Some("removed-project")));
 }

@@ -154,7 +154,11 @@ impl SessionRuntime {
                 session.state_id.clone_from(&l.cfg.state_id);
                 l.cfg = session;
                 l.role = SessionRole::HostShell;
-                l.host_path = path;
+                // A running shell's live path leads its deferred save; the record only
+                // decides where a stopped shell starts.
+                if l.state == State::Down || l.host_path.is_empty() {
+                    l.host_path = path;
+                }
                 continue;
             }
 
