@@ -112,6 +112,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
             if family not in {
                 'root_routes',
                 'root_io_routes',
+                'root_preview_routes',
                 'followup_routes',
                 'worker_routes',
                 'scoped_routes',
@@ -120,7 +121,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'snapshot_routes',
             }:
                 raise ValueError(f'unknown API route family: {family}')
-            scope = 'root-only' if family in {'root_routes', 'root_io_routes'} else 'scoped'
+            scope = 'root-only' if family in {'root_routes', 'root_io_routes', 'root_preview_routes'} else 'scoped'
             for method_match in method_pattern.finditer(body):
                 routes.append(
                     Route(

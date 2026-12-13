@@ -272,6 +272,7 @@ async fn only_root_may_delete_external_files_or_force_a_removal() {
         remove_worktree(
             State(manager.clone()),
             Extension(cap),
+            None,
             headers,
             Path("missing".into()),
             Query(RemoveWorktreeQuery {

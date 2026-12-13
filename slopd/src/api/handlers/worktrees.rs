@@ -89,56 +89,53 @@ pub(crate) async fn create_worktree(
                 .map_err(|e| err(StatusCode::BAD_REQUEST, e))
         })
         .await?;
-    let admit = {
-        let (m, cap) = (m.clone(), cap.clone());
-        move || {
-            let (m, cap) = (m.clone(), cap.clone());
-            async move {
-                anyhow::ensure!(
-                    m.config_authority.still_admits(&cap, generation)
-                        && m.sessions.manage_worktrees_ok(&cap).await,
-                    "Worktree management is denied."
-                );
-                Ok(())
-            }
-        }
-    };
+    let admit = manage_admission(&m, &cap, generation);
     let worktree = Box::pin(Worktrees::new(&m).create_admitted_worktree(q, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(worktree_reply(worktree)))
 }
 
+/// Like creation: admission takes the shared boundary briefly, the removal claims its
+/// record under the exclusive one and deletes the checkout with no boundary held.
 pub(crate) async fn remove_worktree(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     headers: HeaderMap,
     Path(selector): Path<String>,
     Query(q): Query<RemoveWorktreeQuery>,
 ) -> ApiResult {
-    require_manage(&m, &cap).await?;
-    // Registration of external checkouts is root-only; so is deleting their files,
-    // and discarding uncommitted or unmerged work anywhere.
-    if (q.delete_files || q.force) && !cap.may_create() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can delete external checkout files or force a removal.",
-        ));
-    }
+    let generation = generation.map(|g| g.0.0);
     let options = RemovalOptions {
         delete_files: q.delete_files,
         delete_branch: q.delete_branch,
         force: q.force,
     };
     let caller = worktree_principal(&cap, &headers)?;
-    let project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
-        .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-
+    let project = crate::application::Configuration::new(&m)
+        .session_read_request(async {
+            if !m.config_authority.still_admits(&cap, generation) {
+                return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+            }
+            require_manage(&m, &cap).await?;
+            // Registration of external checkouts is root-only; so is deleting their files,
+            // and discarding uncommitted or unmerged work anywhere.
+            if (q.delete_files || q.force) && !cap.may_create() {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "Only the root token can delete external checkout files or force a removal.",
+                ));
+            }
+            Workers::new(&m)
+                .worker_project(&caller, &q.project)
+                .await
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+        })
+        .await?;
+    let admit = manage_admission(&m, &cap, generation);
     super::ack_result(
-        Worktrees::new(&m)
-            .remove_selected_worktree(project, selector, options)
+        Box::pin(Worktrees::new(&m).remove_selected_worktree(project, selector, options, admit))
             .await,
     )
 }
@@ -217,6 +214,26 @@ fn worktree_reply(worktree: crate::worktrees::Worktree) -> wire::Worktree {
 #[cfg(test)]
 #[path = "worktrees_tests.rs"]
 mod tests;
+
+/// Rechecked under the session boundary right before a worktree record changes.
+fn manage_admission(
+    m: &App,
+    cap: &Cap,
+    generation: Option<u64>,
+) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
+    let (m, cap) = (m.clone(), cap.clone());
+    move || {
+        let (m, cap) = (m.clone(), cap.clone());
+        Box::pin(async move {
+            anyhow::ensure!(
+                m.config_authority.still_admits(&cap, generation)
+                    && m.sessions.manage_worktrees_ok(&cap).await,
+                "Worktree management is denied."
+            );
+            Ok(())
+        })
+    }
+}
 
 async fn require_manage(m: &App, cap: &Cap) -> Result<(), crate::api::protobuf::ApiError> {
     if m.sessions.manage_worktrees_ok(cap).await {

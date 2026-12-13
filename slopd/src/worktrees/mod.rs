@@ -412,8 +412,9 @@ pub(crate) async fn remove_tree(w: &Worktree, force: bool) -> Result<()> {
     );
     // Recursive removal does not follow directory symlinks, including cache links.
     // No repository-selected code runs during this narrowly owned deletion.
-    // The application's owned operation awaits this worker while retaining both
-    // lifecycle and worktree mutation guards, even after requester cancellation.
+    // The application's owned operation awaits this worker with no session boundary or
+    // worktree gate held, even after requester cancellation; the durable `Removing`
+    // record keeps sessions and other worktree operations off the checkout meanwhile.
     let checkout = checkout.to_path_buf();
     let parent = parent.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<()> {

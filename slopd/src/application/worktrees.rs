@@ -112,10 +112,17 @@ impl<'a> Coordinator<'a> {
         Ok(result)
     }
 
-    async fn remove(&self, project: &str, selector: &str, options: RemovalOptions) -> Result<()> {
+    /// Under the exclusive boundary and catalog guard: no session may attach to the
+    /// checkout once its `Removing` record is durable, and no other worktree operation
+    /// selects it, so Git checks and deletion can then run with neither held.
+    async fn claim_removal(&self, project: &str, selector: &str) -> Result<WorktreeRemoval> {
         let mut removal = self.prepare_worktree_removal(project, selector).await?;
         removal.record_intent(self.runtime).await?;
-        let result = remove_worktree_checkout(&removal.project, &removal.worktree, options).await;
+        Ok(removal)
+    }
+
+    /// Under the catalog guard: retire or restore the `Removing` record, then publish.
+    async fn publish_removal(&self, removal: WorktreeRemoval, result: Result<()>) -> Result<()> {
         let finished = removal.finish(self.runtime, result).await;
         self.runtime.publish_projects().await;
         finished
@@ -344,6 +351,9 @@ impl<'a> Coordinator<'a> {
         if worktree.phase == WorktreePhase::Allocating {
             bail!("Worktree {id} is still being created.");
         }
+        if worktree.phase == WorktreePhase::Removing {
+            bail!("Worktree {id} is already being removed.");
+        }
         if worktree.phase == WorktreePhase::Relocating {
             bail!(
                 "Repair the interrupted relocation before removing this worktree: {}",
@@ -402,8 +412,9 @@ impl<'a> Coordinator<'a> {
         Ok(())
     }
 }
-/// The catalog mutation guard keeps this selected record and its index stable.
-/// Retain the original record while the catalog stores the removal intent.
+/// The selected record and the catalog it was read from. `index` is valid only under the
+/// catalog guard that read `store`; `finish` rereads both, because other worktrees may
+/// change while the checkout is deleted with no guard held.
 struct WorktreeRemoval {
     project: ProjectCfg,
     worktree: Worktree,
@@ -425,6 +436,19 @@ impl WorktreeRemoval {
     }
 
     async fn finish(mut self, manager: &Worktrees, result: Result<()>) -> Result<()> {
+        // Only this removal changes a `Removing` record: other operations refuse it.
+        self.store = manager.worktree_records();
+        self.index = self
+            .store
+            .worktrees
+            .iter()
+            .position(|w| w.id == self.worktree.id && w.phase == WorktreePhase::Removing)
+            .ok_or_else(|| {
+                anyhow!(
+                    "worktree {} record changed during its removal",
+                    self.worktree.id
+                )
+            })?;
         match result {
             Ok(()) => {
                 self.store.worktrees.remove(self.index);
@@ -590,38 +614,54 @@ impl Worktrees {
 
     /// Remove by ID, keeping branches and external checkout files.
     pub(crate) async fn remove_worktree(&self, project: String, id: String) -> Result<()> {
-        self.remove_selected_worktree(project, id, RemovalOptions::default())
+        self.remove_selected_worktree(project, id, RemovalOptions::default(), || async { Ok(()) })
             .await
     }
 
     /// `selector` is an ID or a name unique in the project; `options` widen what is deleted.
-    pub(crate) async fn remove_selected_worktree(
+    /// Mirrors creation: claim the record under the exclusive boundary, run Git checks
+    /// and the recursive delete with no session boundary, then retire the record briefly
+    /// under the shared boundary. `admit` rechecks the requester before the claim.
+    /// Owned: once claimed, cancellation cannot strand a `Removing` record.
+    pub(crate) async fn remove_selected_worktree<A, F>(
         &self,
         project: String,
         selector: String,
         options: RemovalOptions,
-    ) -> Result<()> {
+        admit: A,
+    ) -> Result<()>
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
+        self.configuration().reload_if_changed().await;
         let manager = self.clone();
-        self.app
-            .sessions
-            .owned_session_operation(Box::pin(async move {
-                manager
-                    .remove_worktree_inner(&project, &selector, options)
-                    .await
-            }))
-            .await
-    }
-
-    async fn remove_worktree_inner(
-        &self,
-        project: &str,
-        selector: &str,
-        options: RemovalOptions,
-    ) -> Result<()> {
-        let _mutation = self.app.workspace.worktrees.mutation.lock().await;
-        Coordinator::new(self)
-            .remove(project, selector, options)
-            .await
+        Box::pin(self.app.sessions.owned_staged_operation(async move {
+            let coordinator = Coordinator::new(&manager);
+            // Exclusive: attachment checks must not race a session start in the checkout.
+            let removal = manager
+                .app
+                .sessions
+                .session_operation(async {
+                    admit().await?;
+                    let _lock = manager.app.workspace.worktrees.mutation.lock().await;
+                    coordinator.claim_removal(&project, &selector).await
+                })
+                .await?;
+            #[cfg(test)]
+            test_pause(&manager.app.sessions.worktree_removal_pause).await;
+            let result =
+                remove_worktree_checkout(&removal.project, &removal.worktree, options).await;
+            manager
+                .app
+                .sessions
+                .session_read_operation(async {
+                    let _lock = manager.app.workspace.worktrees.mutation.lock().await;
+                    coordinator.publish_removal(removal, result).await
+                })
+                .await
+        }))
+        .await
     }
 
     pub(crate) async fn recover_worktrees(&self) -> Result<()> {

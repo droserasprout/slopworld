@@ -22,6 +22,7 @@ pub(crate) fn router(m: App) -> Router {
         .merge(board_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
+        .merge(root_preview_routes(m.clone()))
         .merge(root_io_routes(m.clone()))
         .merge(followup_routes())
         .merge(worker_routes())
@@ -37,28 +38,23 @@ fn scoped_routes(m: App) -> Router<App> {
     // Scoped routes revalidate credentials and hold the session boundary through each request.
     Router::new()
         .route(routes::SESSION, delete(destroy))
-        .route(
-            routes::WORKTREE,
-            delete(remove_worktree).put(rename_worktree),
-        )
-        .route(routes::SESSION_CWD, get(cwd))
-        .route(routes::SESSION_SANDBOX, get(sandbox))
+        .route(routes::WORKTREE, put(rename_worktree))
         .route(routes::SESSION_START, post(start))
         .route(routes::SESSION_RESUME, post(resume))
         .route(routes::SESSION_STOP, post(stop))
         .route(routes::SESSION_RESTART, post(restart))
         .route(routes::SESSION_LABEL, put(set_label))
         .route(routes::SESSION_STATE_RESET, post(reset_state))
-        .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
-        .route(routes::WORKER_QUEUE, get(worker_queue))
         .layer(middleware::from_fn_with_state(m, scoped_request))
 }
 
-// Worker spawns and worktree creation take the boundary per stage, never across Git.
+// Worker spawns and worktree creation and removal take the boundary per stage, never
+// across Git or the checkout's recursive delete.
 fn worker_routes() -> Router<App> {
     Router::new()
         .route(routes::WORKERS, post(spawn_worker))
         .route(routes::WORKTREES, post(create_worktree))
+        .route(routes::WORKTREE, delete(remove_worktree))
 }
 
 fn snapshot_routes(m: App) -> Router<App> {
@@ -96,7 +92,23 @@ fn shared_routes(m: App) -> Router<App> {
         )
         .route(routes::WORKTREE_PREVIEW, post(preview_worktree))
         .route(routes::WORKTREES, get(list_worktrees))
+        // Reads of one session or catalog: a queued exclusive waiter would stall every
+        // later shared request behind a tmux query or a /proc walk.
+        .route(routes::SESSION_CWD, get(cwd))
+        .route(routes::SESSION_SANDBOX, get(sandbox))
+        .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
+        .route(routes::WORKER_QUEUE, get(worker_queue))
         .layer(middleware::from_fn_with_state(m, shared_request))
+}
+
+fn root_preview_routes(m: App) -> Router<App> {
+    // Root-only previews are POSTs only because they carry a form; they write nothing, so
+    // they share the boundary instead of taking it exclusively as root mutations do.
+    Router::new()
+        .route(routes::SETTINGS_PREVIEW, post(settings_preview))
+        .route(routes::PROJECT_PREVIEW, post(project_preview))
+        .route(routes::TIMER_PREVIEW, post(preview_timer))
+        .layer(middleware::from_fn_with_state(m, require_root_shared))
 }
 
 fn board_routes(m: App) -> Router<App> {
@@ -118,7 +130,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
         .route(routes::SESSION_CREATE, post(create))
         .route(routes::SESSION_UPDATE, put(update))
-        .route(routes::SETTINGS_PREVIEW, post(settings_preview))
         .route(routes::TEMPLATES, get(list_templates).post(save_template))
         .route(
             routes::TEMPLATE,
@@ -128,7 +139,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CAPABILITIES, get(capabilities))
         .route(routes::WHEREIS, get(whereis))
         .route(routes::PROJECTS, get(list_projects).post(create_project))
-        .route(routes::PROJECT_PREVIEW, post(project_preview))
         .route(
             routes::PROJECT,
             get(one_project).put(update_project).delete(destroy_project),
@@ -139,7 +149,6 @@ fn root_routes(m: App) -> Router<App> {
             put(update_library_item).delete(destroy_library_item),
         )
         .route(routes::LIBRARY_ITEM_RUN, post(run_library_item))
-        .route(routes::TIMER_PREVIEW, post(preview_timer))
         .route(routes::TIMER_RUN, post(run_timer))
         .route(routes::RUN, post(run))
         .route(routes::OPEN_APPS, get(open_apps))
@@ -322,6 +331,24 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
             .session_request(operation)
             .await
     }
+}
+
+/// Root admission under the shared session boundary, for `root_preview_routes`.
+async fn require_root_shared(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !cap.may_create() {
+        return err(
+            StatusCode::FORBIDDEN,
+            "Only the root token can access this route.",
+        )
+        .into_response();
+    }
+    // `bounded_request` rechecks root rotation under the boundary.
+    bounded_request(m, req, next, true).await
 }
 
 /// The default-deny half of the API: everything but the session read/drive routes is the client's.

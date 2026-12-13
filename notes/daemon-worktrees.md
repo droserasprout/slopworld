@@ -10,7 +10,11 @@ Acquire the session boundary, then `application/workspace.rs`'s worktree gate, t
 persistence. Creation runs Git with neither held: it records an `Allocating` record
 under the shared boundary and gate, runs `git worktree add` unguarded, then publishes
 under them again. That record claims the ID and path; removal, rename and attachment
-refuse it, and a second creation of the path is refused. Project edits/removal use
+refuse it, and a second creation of the path is refused. Removal mirrors it: under the
+exclusive boundary and gate it checks attachments and records `Removing`, runs Git checks
+and the recursive delete with neither held, then retires the record under the shared
+boundary and gate. Every other operation refuses a `Removing` record, so its retirement
+rereads the catalog rather than trusting a stored index. Project edits/removal use
 exclusive access. Never upgrade while holding the gate. Retain guards through cancellation and
 worker checkout rollback/handoff. Runtime reads use the accepted `WorktreeCatalog`,
 so failed saves and offline edits cannot change live decisions.

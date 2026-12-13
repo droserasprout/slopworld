@@ -75,6 +75,9 @@ pub struct SessionRuntime {
     pub(crate) worktree_allocation_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(test)]
+    pub(crate) worktree_removal_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(test)]
     pub(super) input_sink: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Input>>>,
     #[cfg(test)]
     pub(super) _test_directory: Option<tests::TestDirectory>,

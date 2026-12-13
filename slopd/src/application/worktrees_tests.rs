@@ -175,3 +175,68 @@ async fn removing_a_worktree_publishes_the_projects_catalog() {
     }
     assert!(published, "other clients keep the removed checkout");
 }
+
+#[tokio::test]
+async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
+    let project = ProjectCfg::at("repo", "/tmp").with_id(PROJECT);
+    let manager = crate::session::test_manager(Config {
+        projects: vec![project.clone()],
+        ..Default::default()
+    });
+    let checkout = manager.cfg_path().parent().unwrap().join("external");
+    std::fs::create_dir(&checkout).unwrap();
+    manager
+        .save_worktrees(&Store {
+            worktrees: vec![Worktree {
+                id: TREE.into(),
+                name: "external".into(),
+                repository: "/tmp/.git".into(),
+                project_id: project.id,
+                path: checkout.to_string_lossy().into_owned(),
+                phase: crate::worktrees::WorktreePhase::Ready,
+                ..Default::default()
+            }],
+        })
+        .await
+        .unwrap();
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *manager.worktree_removal_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let removal = tokio::spawn({
+        let worktrees = worktrees.clone();
+        async move { worktrees.remove_worktree("repo".into(), TREE.into()).await }
+    });
+    reached.notified().await;
+
+    // The checkout stage: the claim is durable and every guard is released.
+    let duration = std::time::Duration::from_secs(5);
+    tokio::time::timeout(duration, manager.session_operation(async {}))
+        .await
+        .expect("an exclusive session operation waited for the checkout deletion");
+    drop(
+        tokio::time::timeout(duration, manager.workspace.worktrees.mutation.lock())
+            .await
+            .expect("the worktree gate was held across the checkout deletion"),
+    );
+    assert_eq!(
+        manager.worktree_records().worktrees[0].phase,
+        crate::worktrees::WorktreePhase::Removing
+    );
+    let second = worktrees
+        .remove_worktree("repo".into(), TREE.into())
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{second:#}").contains("already being removed"),
+        "{second:#}"
+    );
+
+    release.notify_one();
+    tokio::time::timeout(duration, removal)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(manager.worktree_records().worktrees.is_empty());
+}

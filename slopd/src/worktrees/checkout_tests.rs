@@ -91,7 +91,9 @@ mod teardown {
 
         async fn remove(&self, selector: &str, options: RemovalOptions) -> Result<()> {
             self.worktrees()
-                .remove_selected_worktree("repo".into(), selector.into(), options)
+                .remove_selected_worktree("repo".into(), selector.into(), options, || async {
+                    Ok(())
+                })
                 .await
         }
 

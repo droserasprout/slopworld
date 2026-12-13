@@ -24,6 +24,7 @@ def test_unknown_route_family_fails() -> None:
     [
         ('root_routes', 'root-only'),
         ('root_io_routes', 'root-only'),
+        ('root_preview_routes', 'root-only'),
         ('scoped_routes', 'scoped'),
         ('followup_routes', 'scoped'),
         ('worker_routes', 'scoped'),

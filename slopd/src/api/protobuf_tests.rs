@@ -87,6 +87,58 @@ async fn shared_health_and_task_routes_continue_during_worktree_guard() {
 }
 
 #[tokio::test]
+async fn read_only_session_routes_and_root_previews_share_the_session_boundary() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    let (started, started_wait) = tokio::sync::oneshot::channel();
+    // A shared holder such as a worktree listing. An exclusive request would wait for it.
+    let reader = manager.sessions.session_read_operation(async {
+        started.send(()).unwrap();
+        wait.await.unwrap();
+    });
+    tokio::pin!(reader);
+    tokio::select! {
+        () = reader.as_mut() => panic!("read guard ended early"),
+        _ = started_wait => {},
+    }
+    let get = |path: &str| {
+        Request::get(path)
+            .header(crate::shared::protocol::SESSION_HEADER, "host")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let preview = |path: &str| {
+        Request::post(path)
+            .header(header::CONTENT_TYPE, CONTENT_TYPE)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for request in [
+        get("/api/sessions/missing/cwd"),
+        get("/api/sessions/missing/sandbox"),
+        get("/api/templates/spawnable"),
+        get("/api/workers/queue"),
+        preview("/api/settings/preview"),
+        preview("/api/projects/preview"),
+        preview("/api/timers/preview"),
+    ] {
+        let path = request.uri().to_string();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            app.clone().oneshot(request),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{path} waited for the exclusive session boundary"))
+        .unwrap();
+        assert_ne!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        assert_ne!(response.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    release.send(()).unwrap();
+    reader.await;
+}
+
+#[tokio::test]
 async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let app = crate::api::router(manager.clone()).layer(Extension(crate::credentials::Cap::Root));
