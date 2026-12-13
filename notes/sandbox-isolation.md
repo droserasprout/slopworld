@@ -103,19 +103,6 @@ the agent's UID; the cgroup namespace does not stop writes to other cgroups' con
 files (`cgroup.kill`). `/sys/fs/cgroup` is re-bound read-only right after the skeleton
 root and again after every overlay, so a preset binding `/sys` cannot undo it.
 
-`sandbox/repo_guard.rs` makes the paths that let the user's Git run code (hooks,
-`config`, `config.worktree`, the checkout's `.git` file, every `worktrees/*/commondir`
-and the `.git` files of sibling checkouts the agent can reach) read-only. It works on
-the resolved mount list: it guards only a path exposed writable at its own host path,
-so a user's hide/ro/foreign mount is never undone, and pins every plain directory
-between a guarded path and its mount root with a self-bind inserted right after that
-covering mount. Linux lets a directory holding mount points be renamed; a pinned
-ancestor is itself a mount point and cannot be. Own-checkout paths fail closed
-(links refuse the launch); sibling entries are skipped when odd and bound `-try`,
-because any agent can write `worktrees/` and slopd removes worker worktrees on the host.
-Pins make agent-side `git worktree prune/remove` of siblings fail with EBUSY. `config`
-is a file bind on a host dentry: a host-side Git rewrite detaches it until restart.
-
 Secrets never enter launch argv: tmux shows it as `pane_start_command` and
 `/proc/PID/cmdline` is world-readable. Argv sets only fixed variables (HOME, the
 SlopWorld identity, TERM). Passthroughs (`GH_TOKEN`, `PGPASSWORD`...), preset

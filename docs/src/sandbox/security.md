@@ -36,26 +36,8 @@ or the host network. Only private mode uses `pasta`. See
 ## What can reach host data
 
 Your home directory and project directories, including `.git`, are writable.
-Agents can commit, branch and rewrite history, or delete files by mistake.
+Agents can change Git configuration and install hooks, or delete files by mistake.
 Protect paths with read-only rows where appropriate, and keep backups.
-
-In the agent's project repository, the files that make your own Git run code are
-read-only: the `hooks/` directory, `config` and `config.worktree`, and for every
-linked worktree its `commondir` and, where the agent can reach the checkout, its
-`.git` pointer file. Otherwise a hook or config entry an agent wrote would run outside
-the sandbox the next time you use Git in that checkout. Agents therefore cannot
-install hooks (`pre-commit install`) or run `git config --local`, `git remote add` or
-`git push -u`, and `git checkout -b`/`git switch -c` from a remote branch creates the
-branch but fails to record its upstream; do those from a host shell. Agents also
-cannot remove or prune other worktrees (`git worktree remove`, `git worktree prune`);
-`slopctl worktree remove` does that on the host.
-SlopWorld creates an empty `hooks/` directory when a repository has none, and refuses
-to launch when one of these paths in the agent's own checkout is a symbolic link.
-Paths you hide or mount read-only in the project stay as you set them. When Git on
-the host rewrites `config`, the running agent can write it again until it restarts.
-Not covered: other repositories in your home directory or in extra mounts, nested
-repositories and submodules, hooks that `core.hooksPath` places inside the checkout,
-files `include.path` names, and worktrees added after the agent started.
 
 Shared credentials are writable host files when the selected preset includes the
 mount and the source exists. Refreshes and in-place writes reach other sandboxes

@@ -10,7 +10,6 @@ mod network;
 mod observe;
 mod paths;
 mod plan;
-mod repo_guard;
 mod seed;
 pub(crate) use seed::copy_tree;
 mod state;
@@ -56,9 +55,6 @@ pub(crate) struct ResolvedMount {
     pub host_dir: String,
     pub guest_dir: String,
     pub mode: MountMode,
-    /// Skipped when the source is gone at launch (`--bind-try`), for paths another
-    /// owner may remove between planning and the mount.
-    pub optional: bool,
 }
 
 /// Capture desktop readiness at each launch, before selecting sockets or forwarding variables.
@@ -186,13 +182,11 @@ fn resolve_mounts(
         // Tools can use this exact path for trust decisions, cache keys, and diagnostics.
         guest_dir: dir.to_owned(),
         mode: MountMode::Rw,
-        optional: false,
     }];
-    let git_metadata = crate::worktrees::validated_metadata_paths(
+    for metadata in crate::worktrees::validated_metadata_paths(
         Path::new(&dir),
         p.worktree_repository.as_deref(),
-    )?;
-    for metadata in &git_metadata {
+    )? {
         let metadata = metadata.to_string_lossy().into_owned();
         for private in presets.iter().flat_map(|preset| &preset.private) {
             let private = environment.expand(private);
@@ -204,7 +198,6 @@ fn resolve_mounts(
             host_dir: metadata.clone(),
             guest_dir: metadata,
             mode: MountMode::Rw,
-            optional: false,
         });
     }
     crate::config::validate_mount_paths(p)?;
@@ -260,7 +253,6 @@ fn resolve_mounts(
                 host_dir: source.clone(),
                 guest_dir: source,
                 mode: MountMode::Cache,
-                optional: false,
             });
         } else if Path::new(&target) == Path::new(&dir) {
             if let Some(mount) = mounts.first_mut() {
@@ -271,15 +263,10 @@ fn resolve_mounts(
                 host_dir: source,
                 guest_dir: target,
                 mode: m.mode,
-                optional: false,
             });
         }
     }
 
-    // After every project mount: the guard reads the resolved layout to decide what is
-    // writable at the host path, then pins and protects only that.
-    repo_guard::apply(&mut mounts, dir, &git_metadata)
-        .context("write-protect the repository's Git hooks and config")?;
     Ok(mounts)
 }
 
@@ -290,7 +277,6 @@ fn hidden_mount(p: &ProjectCfg, m: &crate::config::Mount) -> Option<ResolvedMoun
         host_dir: target.clone(),
         guest_dir: target,
         mode: MountMode::Hide,
-        optional: false,
     })
 }
 

@@ -162,14 +162,9 @@ pub(super) fn push_mounts(a: &mut Vec<String>, mounts: &[ResolvedMount], empty_f
 }
 
 fn push_mount(a: &mut Vec<String>, m: &ResolvedMount, empty_file: &str) {
-    let (ro, rw) = if m.optional {
-        ("--ro-bind-try", "--bind-try")
-    } else {
-        ("--ro-bind", "--bind")
-    };
     match m.mode {
-        MountMode::Ro => push_args(a, &[ro, &m.host_dir, &m.guest_dir]),
-        MountMode::Rw | MountMode::Cache => push_args(a, &[rw, &m.host_dir, &m.guest_dir]),
+        MountMode::Ro => push_args(a, &["--ro-bind", &m.host_dir, &m.guest_dir]),
+        MountMode::Rw | MountMode::Cache => push_args(a, &["--bind", &m.host_dir, &m.guest_dir]),
         MountMode::Hide if Path::new(&m.guest_dir).is_dir() => {
             push_args(a, &["--perms", "0700", "--tmpfs", &m.guest_dir]);
         }
