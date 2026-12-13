@@ -4509,7 +4509,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__task__subcmd__prune)
-            opts="-h --include-active --json --sidecar --endpoint --help"
+            opts="-h --all-participants --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

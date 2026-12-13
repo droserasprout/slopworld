@@ -98,17 +98,15 @@ impl Config {
     }
 
     /// Whether the agent runs an interactive shell rather than an agent app: a shell
-    /// command preset, a shell by name, or a command line that is only a shell. Text
-    /// typed into a shell runs as commands, so prompts are never delivered to one.
+    /// command preset, a shell by name, or a command line whose program is a shell
+    /// (`bash -l`), as follow-ups judge it. Text typed into a shell runs as commands, so
+    /// prompts are never delivered to one.
     pub fn runs_shell(&self, s: &SessionCfg) -> bool {
         match s.command_selection() {
-            CommandSelection::Explicit(command) => {
-                let mut words = command.split_whitespace();
-                matches!(
-                    (words.next(), words.next()),
-                    (Some(program), None) if crate::shells::runs(program)
-                )
-            }
+            CommandSelection::Explicit(command) => command
+                .split_whitespace()
+                .next()
+                .is_some_and(crate::shells::runs),
             CommandSelection::Selected | CommandSelection::Default => {
                 let name = self.command_name(s);
                 match crate::presets::table().command(&name) {

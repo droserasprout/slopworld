@@ -388,6 +388,30 @@ async fn stopped_or_missing_session_receives_no_prompt_or_enter() {
 }
 
 #[tokio::test]
+async fn queued_prompts_are_never_typed_into_a_shell() {
+    // A worker or errand prompt pasted into a shell runs its backticked commands (SW-460).
+    for cmd in ["bash", "bash -l", "/bin/zsh -i"] {
+        let (manager, mut rx) = delivery_fixture().await;
+        {
+            let mut live = manager.live.write().await;
+            let worker = live.get_mut("worker").unwrap();
+            worker.cfg.cmd = Some(cmd.into());
+            worker.state = State::Idle;
+        }
+        let target = manager.delivery_target("worker").await.unwrap();
+        assert!(!target.requires_paste_mode, "{cmd}");
+        manager
+            .queue_delivery("worker", "run `slopctl task finish`".into())
+            .await;
+        assert!(rx.try_recv().is_err(), "{cmd}");
+    }
+    // An agent app keeps paste mode.
+    let (manager, _rx) = delivery_fixture().await;
+    let target = manager.delivery_target("worker").await.unwrap();
+    assert!(target.requires_paste_mode);
+}
+
+#[tokio::test]
 async fn delayed_prompts_reject_restart_and_replacement_during_readiness() {
     for replace_identity in [false, true] {
         let (manager, mut rx) = delivery_fixture().await;
@@ -714,13 +738,16 @@ async fn followups_reject_shell_templates_hosts_and_control_sequences_before_que
         let worker = live.get_mut("worker").unwrap();
         worker.cfg.worker = true;
         worker.state = State::Idle;
+        // An explicit command line wins over the preset; clear it so `bash` runs.
+        worker.cfg.cmd = None;
         worker.cfg.command = "bash".into();
     }
     let error = manager
         .followup_delivery("worker", "hello\nrm -rf fake")
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("shell template"), "{error}");
+    // `bash` resolves to a shell executable, so the shell-worker check refuses first.
+    assert!(error.to_string().contains("shell workers"), "{error}");
     {
         let mut live = manager.live.write().await;
         let worker = live.get_mut("worker").unwrap();
@@ -797,6 +824,19 @@ async fn task_worker_delivery_fixture() -> (
                 durable: true,
             }),
         )
+        .await
+        .unwrap();
+    // The launch task is the saved one: it is what the worker's SLOPWORLD_TASK_ID names.
+    manager
+        .configuration()
+        .update_cfg(crate::config::transactions::ConfigMutation::Agents, |cfg| {
+            cfg.sessions
+                .iter_mut()
+                .find(|session| session.name == "worker")
+                .ok_or_else(|| anyhow::anyhow!("worker is missing"))?
+                .task_id = task.id.clone();
+            Ok(())
+        })
         .await
         .unwrap();
     manager
@@ -954,8 +994,16 @@ async fn assert_followup_delivery(worker: bool) {
     .await
     .unwrap();
     let received = std::fs::read(root.join("followup-received")).unwrap();
-    let expected = "\u{1b}[200~Check the tests λ\u{1b}[201~\r";
-    assert_eq!(received, expected.as_bytes());
+    // A worker's own launch task goes verbatim; a project agent has no launch task, so the
+    // message names the task it is about (SW-455).
+    let text = if worker {
+        "Check the tests λ".to_owned()
+    } else {
+        crate::application::worker_tasks::other_task_followup_text("Check the tests λ", &task.id)
+    };
+    assert!(text.contains(&task.id) != worker, "{text}");
+    let expected = format!("\u{1b}[200~{text}\u{1b}[201~\r");
+    assert_eq!(String::from_utf8_lossy(&received), expected);
     assert!(rx.try_recv().is_err());
 }
 

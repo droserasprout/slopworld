@@ -1122,7 +1122,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (accept)
 _arguments "${_arguments_options[@]}" : \
-'--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
+'--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1133,7 +1133,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (progress)
 _arguments "${_arguments_options[@]}" : \
-'--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
+'--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1144,7 +1144,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (finish)
 _arguments "${_arguments_options[@]}" : \
-'--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
+'--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1155,7 +1155,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (fail)
 _arguments "${_arguments_options[@]}" : \
-'--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
+'--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1166,7 +1166,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (followup)
 _arguments "${_arguments_options[@]}" : \
-'--id=[Task ID (default\: SLOPWORLD_TASK_ID)]:ID:_default' \
+'--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1198,7 +1198,7 @@ _arguments "${_arguments_options[@]}" : \
 (prune)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--include-active[Also remove active tasks (requires the root token)]' \
+'--all-participants[Also remove every other participant'\''s terminal tasks (requires the root token)]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -2117,7 +2117,7 @@ _slopctl_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
-'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
+'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
@@ -2762,7 +2762,7 @@ _slopctl__subcmd__help_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
-'task:Manage delegated tasks; show, remove and updates default to SLOPWORLD_TASK_ID' \
+'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
@@ -3140,7 +3140,7 @@ _slopctl__subcmd__help__subcmd__task_commands() {
     local commands; commands=(
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
-'show:Show one task by its exact ID' \
+'show:Show one task by its exact ID; without one, your one open task' \
 'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
@@ -3148,8 +3148,8 @@ _slopctl__subcmd__help__subcmd__task_commands() {
 'fail:Mark a task failed, with an optional reason' \
 'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
 'cancel:Cancel a task without stopping its worker; ID is required' \
-'remove:Remove one terminal task' \
-'prune:Remove terminal tasks sent or received by the caller' \
+'remove:Remove one terminal task (default\: SLOPWORLD_TASK_ID); the root token also removes unfinished tasks' \
+'prune:Remove terminal tasks sent or received by the caller; unfinished tasks always stay' \
     )
     _describe -t commands 'slopctl help task commands' commands "$@"
 }
@@ -3401,7 +3401,7 @@ _slopctl__subcmd__task_commands() {
     local commands; commands=(
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
-'show:Show one task by its exact ID' \
+'show:Show one task by its exact ID; without one, your one open task' \
 'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
@@ -3409,8 +3409,8 @@ _slopctl__subcmd__task_commands() {
 'fail:Mark a task failed, with an optional reason' \
 'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
 'cancel:Cancel a task without stopping its worker; ID is required' \
-'remove:Remove one terminal task' \
-'prune:Remove terminal tasks sent or received by the caller' \
+'remove:Remove one terminal task (default\: SLOPWORLD_TASK_ID); the root token also removes unfinished tasks' \
+'prune:Remove terminal tasks sent or received by the caller; unfinished tasks always stay' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl task commands' commands "$@"
@@ -3450,7 +3450,7 @@ _slopctl__subcmd__task__subcmd__help_commands() {
     local commands; commands=(
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
-'show:Show one task by its exact ID' \
+'show:Show one task by its exact ID; without one, your one open task' \
 'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
@@ -3458,8 +3458,8 @@ _slopctl__subcmd__task__subcmd__help_commands() {
 'fail:Mark a task failed, with an optional reason' \
 'followup:Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message' \
 'cancel:Cancel a task without stopping its worker; ID is required' \
-'remove:Remove one terminal task' \
-'prune:Remove terminal tasks sent or received by the caller' \
+'remove:Remove one terminal task (default\: SLOPWORLD_TASK_ID); the root token also removes unfinished tasks' \
+'prune:Remove terminal tasks sent or received by the caller; unfinished tasks always stay' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl task help commands' commands "$@"

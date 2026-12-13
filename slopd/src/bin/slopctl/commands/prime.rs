@@ -47,6 +47,8 @@ blocked column; do not guess.
 Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
 ";
 
+/// More open tasks than this end with a count and a pointer to `task list --received`.
+const TASK_LIMIT: usize = 8;
 /// One-line summaries of open tasks are cut here.
 const SUMMARY_LIMIT: usize = 120;
 
@@ -200,8 +202,16 @@ fn render(briefing: &Briefing<'_>) -> String {
                 tasks.len()
             )
             .expect("writing to a String cannot fail");
-            for task in tasks {
+            for task in tasks.iter().take(TASK_LIMIT) {
                 render_task_line(&mut out, task);
+            }
+            if tasks.len() > TASK_LIMIT {
+                writeln!(
+                    out,
+                    "- {} more; `slopctl task list --received` lists all yours",
+                    tasks.len() - TASK_LIMIT
+                )
+                .expect("writing to a String cannot fail");
             }
         }
         Tasks::Unreadable(error) => {

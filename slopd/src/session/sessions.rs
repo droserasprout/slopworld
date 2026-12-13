@@ -115,12 +115,10 @@ impl SessionRuntime {
             .unwrap_or(false)
     }
 
+    /// Move a stopped session's live row to its new name. Running agents cannot be
+    /// renamed (`session_edits`), so no reader or tmux pane follows the row.
     pub(crate) async fn readopt(self: &Arc<Self>, old: &str, new: &str) {
-        // Rename already protects the old name. Protect the destination before
-        // publishing its row so root resize cannot race replacement attachment.
-        let terminal = self.terminal_boundary(new).write_owned().await;
-        // The control reader attaches by tmux name. A rename requires a new capture and emulator.
-        let (running, reader) = {
+        let reader = {
             let mut live = self.live.write().await;
             let Some(mut l) = live.remove(old) else {
                 return;
@@ -129,19 +127,16 @@ impl SessionRuntime {
                 self.retire_watches(old);
             }
             let reader = take_reader_for_abort(&mut l);
-            // The input consumer captures its tmux target at startup.
-            // Drop its sender so the next key creates a consumer for the new name.
-            // Otherwise, later keys would target the old session name.
+            // Input consumers and captures are bound to the old tmux name.
             l.input.sender = None;
-            let running = l.capture.emu.take().is_some();
+            l.capture.emu = None;
             l.capture.reader_token = None;
             l.cfg.name = new.to_string();
             live.insert(new.to_string(), l);
-            (running, reader)
+            reader
         };
         finish_reader(reader);
-        // The cache is keyed by name. The frames under the old one describe a pane that is about to
-        // be re-captured against a fresh emulator.
+        // The scroll cache is keyed by name.
         self.forget_scroll(old);
         self.forget_scroll(new);
         if let Err(error) = self.activity_cache.rename(old, new) {
@@ -152,17 +147,6 @@ impl SessionRuntime {
                 %error,
                 "could not rename session activity cache"
             );
-        }
-        if running {
-            match self.spawn_reader_with_terminal(new, &terminal).await {
-                Ok(true) => {
-                    let m = self.clone();
-                    let name = new.to_string();
-                    tokio::spawn(async move { m.nudge_redraw(&name).await });
-                }
-                Ok(false) => {}
-                Err(error) => tracing::warn!("could not reattach reader for {new}: {error:#}"),
-            }
         }
     }
 }

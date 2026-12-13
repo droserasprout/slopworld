@@ -194,8 +194,9 @@ selects an existing checkout; omitting it uses the project's main checkout.
 checkouts by name, ID, or quoted name glob; see
 [Removal](../workspace/project-worktrees.md#remove-a-worktree).
 
-The worker receives its exact task ID in `SLOPWORLD_TASK_ID`, and `slopctl` uses it when a lifecycle
-command omits `ID`. Workers are persistent by default.
+The worker receives its launch task ID in `SLOPWORLD_TASK_ID`. A lifecycle command
+that omits `ID` acts on the caller's one open task, and on `SLOPWORLD_TASK_ID` only when
+none is open (see [Task commands](#task-commands)). Workers are persistent by default.
 Lifecycle permission lets an agent start, stop, restart, or resume the workers it covers,
 for example `slopctl agent stop NAME`.
 The daemon removes `--one-shot` worker sessions on exit or explicit stop.
@@ -216,7 +217,8 @@ manual removal.
 ## Agent briefing
 
 `slopctl prime` prints a short briefing for the calling agent: its name and
-project, its current task (from `SLOPWORLD_TASK_ID`), cards linked to that task or
+project, its open tasks (or, with none open, the launch task from
+`SLOPWORLD_TASK_ID`), cards linked to those tasks or
 assigned to it outside a Done column, and how SlopWorld expects worktrees,
 delegation, tasks, and the board to be used. The `briefing` feature of the Claude
 Code and Codex apps runs it at session start and after compaction, so agents read it

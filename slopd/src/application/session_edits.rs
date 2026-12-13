@@ -133,7 +133,8 @@ impl SessionEdits {
         // The running process keeps SLOPWORLD_SESSION and a launch credential bound to the
         // old name, and the config commit revokes that credential; in-flight startup
         // delivery also holds the old name. A rename therefore needs a restart.
-        if renamed && self.sessions.tmux.exists(name).await {
+        // Fail closed: an unreadable tmux server may still run the agent.
+        if renamed && self.sessions.tmux.exists_checked(name).await? {
             bail!("stop {name} before renaming it");
         }
         if renamed {

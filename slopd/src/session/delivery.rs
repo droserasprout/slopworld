@@ -270,7 +270,10 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn queue_delivery(self: &Arc<Self>, name: &str, text: String) {
-        if let Some(target) = self.delivery_target(name).await {
+        // As in `deliver_initial`: text pasted into a shell would run as commands.
+        if let Some(target) = self.delivery_target(name).await
+            && target.requires_paste_mode
+        {
             let manager = self.clone();
             tokio::spawn(async move { manager.deliver(&target, &text).await });
         }

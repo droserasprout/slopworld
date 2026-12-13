@@ -138,6 +138,22 @@ fn several_open_tasks_are_listed_with_ids_and_the_id_rule() {
 }
 
 #[test]
+fn long_open_task_lists_are_cut_with_a_pointer() {
+    let tasks = (0..TASK_LIMIT + 3)
+        .map(|n| json!({"id":format!("t-{n}"),"from":"lead","status":"queued","body":"Job."}))
+        .collect();
+    let text = render(&Briefing {
+        session: "agent",
+        project: None,
+        tasks: Tasks::Several(tasks),
+        cards: Ok(Vec::new()),
+    });
+    assert!(text.contains(&format!("- `t-{}` from", TASK_LIMIT - 1)));
+    assert!(!text.contains(&format!("- `t-{TASK_LIMIT}` from")));
+    assert!(text.contains("- 3 more; `slopctl task list --received` lists all yours\n"));
+}
+
+#[test]
 fn prime_shows_a_task_received_after_launch_instead_of_the_finished_launch_task() {
     let (endpoint, server) = serve_sequence(vec![
         (
