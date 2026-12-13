@@ -14,6 +14,7 @@ import { editInEditor, fileActionItems } from "../../views/files/FileMenu";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import { openCodeFile } from "../../views/readers/codePanes";
 import { HeadingRow, NoteRow, type RowAct, RowActions } from "../browse/BrowseRows";
+import { keyboardRows } from "../browse/keyboardRows";
 import type { SidebarTab } from "../registry";
 import { FoldAction } from "../TabAction";
 import "./search.css";
@@ -115,6 +116,7 @@ function SearchTab() {
             class="input"
             type="search"
             aria-label="Search files"
+            data-tab-focus=""
             spellcheck={false}
             onInput={(event) => search.update({ q: event.currentTarget.value })}
             onKeyDown={(event) => {
@@ -216,7 +218,7 @@ function Results() {
       : undefined;
 
   return (
-    <div class="browse-tree" role="tree">
+    <div class="browse-tree" role="tree" aria-label="Search results" ref={keyboardRows}>
       <Show when={note()}>
         <NoteRow>{note()}</NoteRow>
       </Show>
@@ -312,6 +314,8 @@ function FileMatches(props: { group: SearchGroup; path: string; matches: SearchM
       <div
         class="browse-row directory"
         role="treeitem"
+        tabindex="-1"
+        aria-level={props.depth + 1}
         aria-expanded={folds().has(key()) ? "false" : "true"}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
         title={`${props.path}\n${props.matches.length} matching lines\n\nClick to ${folds().has(key()) ? "unfold" : "fold"}.`}
@@ -347,6 +351,8 @@ function MatchRow(props: { target: FileTarget; match: SearchMatch; depth: number
     <div
       class="browse-row search-match"
       role="treeitem"
+      tabindex="-1"
+      aria-level={props.depth + 1}
       style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
       title={`${props.match.path}:${props.match.line}:${props.match.column}\n${props.match.text.trim()}`}
       onClick={() => open(app, props.target, line())}

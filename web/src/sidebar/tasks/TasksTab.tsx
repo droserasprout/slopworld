@@ -1,7 +1,7 @@
 //! Tasks sidebar tab: the host's durable task board. Rows stay
 //! compact; the full conversation and actions live in the task reader. Click opens a
 //! task, Ctrl+click toggles it, Shift+click selects a range, right-click acts on the
-//! selection.
+//! selection. Keys reach the rows through `browse/keyboardRows.ts`: Enter opens, the menu key acts.
 
 import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
@@ -13,6 +13,7 @@ import { fail } from "../../ui/kit/failure";
 import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { openTask, taskMenu } from "../../views/tasks/taskActions";
+import { keyboardRows } from "../browse/keyboardRows";
 import type { SidebarTab } from "../registry";
 import { TabAction } from "../TabAction";
 import {
@@ -229,13 +230,14 @@ function TasksTab() {
         }
       >
         <p class="tasks-header">{headerText(rows(), all().length, shownFilters().filtering, picked().ids.size)}</p>
-        <ul class="tasks-list" role="listbox" aria-multiselectable="true" aria-label="Tasks">
+        <ul class="tasks-list" role="listbox" aria-multiselectable="true" aria-label="Tasks" ref={keyboardRows}>
           <For each={rows().visible} keyed={(task) => task.id}>
             {(task) => {
               const state = () => taskStatus(task().status);
               return (
                 <li
                   role="option"
+                  tabindex="-1"
                   aria-selected={picked().has(task()) ? "true" : "false"}
                   class={["task-row", STATUS_CLASS[state()], { selected: picked().has(task()) }]}
                   onClick={(event) => click(event, task())}

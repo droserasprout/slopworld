@@ -43,6 +43,17 @@
 .task-row.selected {
   background: var(--surface-3);
 }
+.tasks-list,
+.task-row {
+  outline: none;
+}
+.tasks-list:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+/* Keyboard focus (keyboardRows.ts) marks the row as the Agents tree marks its cursor. */
+.task-row:focus-visible {
+  box-shadow: inset 2px 0 0 var(--focus-ring);
+}
 .task-line {
   display: flex;
   align-items: center;

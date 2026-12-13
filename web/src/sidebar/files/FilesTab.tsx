@@ -14,6 +14,7 @@ import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
 import { HeadingRow, NoteRow, useEmptyReason } from "../browse/BrowseRows";
 import { checkoutHeadings } from "../browse/checkouts";
 import { FileRowActions } from "../browse/FileRowActions";
+import { keyboardRows } from "../browse/keyboardRows";
 import type { SidebarTab } from "../registry";
 import { FoldAction, TabAction } from "../TabAction";
 import { fileIcon } from "./icons";
@@ -140,31 +141,34 @@ function FilesTab() {
       >
         {(root) => <StorageRoot scope={root} />}
       </Show>
-      <div class="browse-tree" role="tree">
-        <For each={storage() ? [] : headings()} keyed={(heading) => heading.key}>
-          {(heading) => (
-            <Show when={!heading().parentKey || !collapsed().has(heading().parentKey!)}>
-              <HeadingRow
-                label={heading().label}
-                depth={heading().depth}
-                tooltip={heading().path || heading().label}
-                mainCheckout={heading().mainCheckout}
-                collapsed={collapsed().has(heading().key)}
-                onToggle={() => files.folds.toggle(heading().key)}
-                onMenu={
-                  heading().scope
-                    ? (x, y) =>
-                        openMenu(x, y, fileMenu(app, { scope: heading().scope!, path: "" }, true, { heading: true }))
-                    : undefined
-                }
-              />
-              <Show when={heading().scope && !collapsed().has(heading().key)}>
-                <Directory target={{ scope: heading().scope!, path: "" }} depth={heading().depth + 1} />
+      {/* Hidden, not just empty, under a storage root: an empty tree would still be a Tab stop. */}
+      <Show when={!storage()}>
+        <div class="browse-tree" role="tree" aria-label="Files" ref={keyboardRows}>
+          <For each={headings()} keyed={(heading) => heading.key}>
+            {(heading) => (
+              <Show when={!heading().parentKey || !collapsed().has(heading().parentKey!)}>
+                <HeadingRow
+                  label={heading().label}
+                  depth={heading().depth}
+                  tooltip={heading().path || heading().label}
+                  mainCheckout={heading().mainCheckout}
+                  collapsed={collapsed().has(heading().key)}
+                  onToggle={() => files.folds.toggle(heading().key)}
+                  onMenu={
+                    heading().scope
+                      ? (x, y) =>
+                          openMenu(x, y, fileMenu(app, { scope: heading().scope!, path: "" }, true, { heading: true }))
+                      : undefined
+                  }
+                />
+                <Show when={heading().scope && !collapsed().has(heading().key)}>
+                  <Directory target={{ scope: heading().scope!, path: "" }} depth={heading().depth + 1} />
+                </Show>
               </Show>
-            </Show>
-          )}
-        </For>
-      </div>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }
@@ -178,7 +182,7 @@ function StorageRoot(props: { scope: BrowseScope }) {
   const collapsed = useValue(files.folds.collapsed);
   const back = () => projects.storageFocus.set(null);
   return (
-    <div class="browse-tree" role="tree">
+    <div class="browse-tree" role="tree" aria-label={props.scope.label} ref={keyboardRows}>
       <HeadingRow
         label={props.scope.label}
         depth={0}
@@ -224,6 +228,8 @@ function FileRow(props: {
       <div
         ref={row}
         role="treeitem"
+        tabindex="-1"
+        aria-level={props.depth + 1}
         aria-expanded={props.directory && !props.empty ? (isOpen() ? "true" : "false") : undefined}
         class={["browse-row", { directory: props.directory, ignored: props.ignored, selected: focused() }]}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}

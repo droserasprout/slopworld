@@ -45,6 +45,7 @@ import {
   useEmptyReason,
 } from "../browse/BrowseRows";
 import { type CheckoutHeading, checkoutHeadings } from "../browse/checkouts";
+import { keyboardRows } from "../browse/keyboardRows";
 import { fileIcon } from "../files/icons";
 import type { SidebarTab } from "../registry";
 import { FoldAction, TabAction } from "../TabAction";
@@ -131,7 +132,7 @@ function GitTab() {
       <Show when={!scopes().length}>
         <NoteRow>{emptyReason()}</NoteRow>
       </Show>
-      <div class="browse-tree" role="tree">
+      <div class="browse-tree" role="tree" aria-label="Git changes" ref={keyboardRows}>
         <For each={headings()} keyed={(heading) => heading.key}>
           {(heading) => (
             <Show when={!heading().parentKey || !headingFolds().has(heading().parentKey!)}>
@@ -270,7 +271,8 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
   );
 }
 
-function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
+/** `inSection`: below a Staged, Unstaged or Committed row, one tree level deeper than drawn. */
+function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSection?: boolean }) {
   const app = useApp();
   const git = app.services.git;
   const folds = useValue(git.nodes.collapsed);
@@ -289,6 +291,8 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
     <>
       <div
         role="treeitem"
+        tabindex="-1"
+        aria-level={props.depth + (props.inSection ? 2 : 1)}
         aria-expanded={expandable() ? (open() ? "true" : "false") : undefined}
         class={["browse-row", { directory: props.node.directory, section: props.node.section }]}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
@@ -330,7 +334,12 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number }) {
       <Show when={expandable() && open()}>
         <For each={props.node.kids}>
           {(kid) => (
-            <NodeRows repo={props.repo} node={kid} depth={props.node.section ? props.depth : props.depth + 1} />
+            <NodeRows
+              repo={props.repo}
+              node={kid}
+              depth={props.node.section ? props.depth : props.depth + 1}
+              inSection={props.inSection || props.node.section}
+            />
           )}
         </For>
       </Show>

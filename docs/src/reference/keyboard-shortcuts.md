@@ -41,6 +41,9 @@ the command palette or bind them in **Settings > Keyboard**.
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) | yes |
 | Alt+1..9, Alt+0 | Select a session by its position in the Agents tree: switch the focused terminal pane to it; 0 is tenth | yes |
 
+F2–F6 show or hide their view. A shown view takes keyboard focus: its list, or the
+query field for Search.
+
 Switching between sessions and open files with these Alt shortcuts returns to the
 last active item in that group. Press again to cycle. If that item is closed or
 filtered out, navigation starts at the first item (next) or last item (previous).
@@ -52,6 +55,11 @@ filtered out, navigation starts at the first item (next) or last item (previous)
 | Ctrl+sidebar key | Focus that sidebar view's last target, using its current binding. |
 | Up / Down, Home / End | Move the cursor in the Agents tree. |
 | Left / Right, Enter | Fold or unfold a project; Enter opens a session. |
+| Up / Down, Home / End | Move between rows of the focused Files, Git, Search results, Tasks or Library list. |
+| Left / Right | In those lists, fold or unfold a folder or heading; Left on a row goes to its parent. |
+| Enter / Shift+Enter | Do what a click on the row does / what a double-click does (keep a preview open). |
+| Menu key, Shift+F10 | Open the row's right-click menu. |
+| Tab | Reach the focused row's buttons (view, edit, diff, stage, discard). |
 | Escape | Leave the keyboard shortcuts view. |
 
 ## Agent (with agent selected)

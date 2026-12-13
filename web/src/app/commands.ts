@@ -269,7 +269,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       title: tab.title,
       category: "Focus",
       keys: tab.key ? [tab.key] : [],
-      run: () => workspace.showSidebarTab(tab.id),
+      run: () => workspace.toggleSidebarTabByKey(tab.id),
     });
   }
 

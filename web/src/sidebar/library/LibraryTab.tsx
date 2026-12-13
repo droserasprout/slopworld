@@ -15,6 +15,7 @@ import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { openRowMenu, primaryAction, secondaryAction } from "../../views/library/libraryActions";
 import { HeadingRow, NoteRow } from "../browse/BrowseRows";
+import { keyboardRows } from "../browse/keyboardRows";
 import { FilterSelection } from "../filterSelection";
 import type { SidebarTab } from "../registry";
 import { TabAction } from "../TabAction";
@@ -255,7 +256,15 @@ function LibraryTab() {
           </div>
         )}
       </Show>
-      <div class="library-list" ref={list} role="tree" aria-label="Library entries">
+      <div
+        class="library-list"
+        ref={(element) => {
+          list = element;
+          keyboardRows(element);
+        }}
+        role="tree"
+        aria-label="Library entries"
+      >
         <Show when={sections().length} fallback={<NoteRow>{empty()}</NoteRow>}>
           <For each={sections()} keyed={(section) => section.key}>
             {(section) => (
@@ -274,6 +283,8 @@ function LibraryTab() {
                       <div
                         class={["browse-row", "library-row", { selected: selected() === row().key }]}
                         role="treeitem"
+                        tabindex="-1"
+                        aria-level={2}
                         aria-selected={selected() === row().key ? "true" : "false"}
                         title={rowTooltip(row(), stamp)}
                         onClick={(event) => click(event, row())}

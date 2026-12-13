@@ -1,16 +1,18 @@
 //! Sidebar column: the always-on workspace tree on top, a draggable divider, the tab
 //! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
-//! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab pane; the
+//! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab pane and focus
+//! a shown tab's tree (Search: its query field); the
 //! palette's Toggle Sidebar hides the whole column. The tab row starts with the +
 //! (Add) button.
 //! On narrow screens the column floats over the workspace below the top bar, whose
 //! left-end button folds and unfolds it (`App`, `sidebar/floating.ts`).
 
 import { Dynamic } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
+import { focusTabContent } from "../sidebar/browse/keyboardRows";
 import { sidebarTab, sidebarTabs } from "../sidebar/registry";
 import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
 import { Icon } from "./kit/Icon";
@@ -94,6 +96,11 @@ export function Sidebar() {
     handle.addEventListener("pointerup", onUp);
     handle.addEventListener("pointercancel", onUp);
   };
+
+  onSettled(() =>
+    // The tab renders after the key that opened it; focus it on the next frame.
+    app.workspace.tabFocusRequest.subscribe(() => requestAnimationFrame(() => focusTabContent(column))),
+  );
 
   const addMenu = (event: MouseEvent) => {
     const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
+- Web: The Files, Git, Search results, Library and Tasks lists work from the keyboard. Arrows move between rows and fold folders, Enter does what a click does, Shift+Enter keeps a preview open, Shift+F10 or the Menu key opens the row's menu, and Tab reaches the row's buttons (stage, discard, view, edit). F2–F6 now move focus into the view they show.
 - Workers: `daemon.workers.max_running` (**Settings > Agents > Workers**) caps busy workers: running with their task open and not waiting on a worker they spawned. A spawn over the cap returns its task at once and starts, oldest first, when a slot frees; `slopctl worker queue` lists the waiting spawns, and `slopctl task show` says how many are ahead.
 - Tasks: `slopctl task list --sent` and `--received` show one side of your mailbox. The daemon's `GET /api/tasks?direction=sent|received` matches by identity, so a renamed agent still sees its tasks.
 - Board: `slopctl board title` and `board describe` take `--if-title TITLE` and change nothing when the card's title no longer matches.

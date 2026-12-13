@@ -70,12 +70,34 @@
   display: none;
   flex: none;
 }
-.browse-heading:hover .browse-hover,
-.browse-row:hover .browse-hover {
+/* Rows are focusable (keyboardRows.ts); the keyboard-focused row, or one whose button has
+   keyboard focus, shows its buttons as hover does. A clicked row does not. */
+.browse-tree,
+.library-list,
+.browse-heading,
+.browse-row {
+  outline: none;
+}
+.browse-tree:focus-visible,
+.library-list:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+.browse-heading:focus-visible,
+.browse-row:focus-visible {
+  background: var(--surface-2);
+  box-shadow: inset 2px 0 0 var(--focus-ring);
+}
+.browse-heading:is(:hover, :focus-visible, :has(:focus-visible)) .browse-hover,
+.browse-row:is(:hover, :focus-visible, :has(:focus-visible)) .browse-hover {
   display: flex;
 }
-.browse-row:hover .browse-tail.replaceable {
+.browse-row:is(:hover, :focus-visible, :has(:focus-visible)) .browse-tail.replaceable {
   display: none;
+}
+.browse-action:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+  color: var(--fg);
 }
 /* Without hover, headings (New file, New folder) and the selected row show their buttons. */
 @media (hover: none) {

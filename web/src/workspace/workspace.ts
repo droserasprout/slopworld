@@ -275,6 +275,18 @@ export class Workspace {
     this.#persist();
   }
 
+  /** Bumped when keyboard focus should move into the open sidebar tab (F2–F6). */
+  readonly tabFocusRequest = new Value(0);
+
+  /**
+   * F2–F6: show or hide the tab like its button, and focus it when shown. Only the key
+   * takes focus; a click on the button leaves the terminal focused.
+   */
+  toggleSidebarTabByKey(id: string): void {
+    this.showSidebarTab(id);
+    if (this.sidebarTabOpen.get()) this.tabFocusRequest.set(this.tabFocusRequest.get() + 1);
+  }
+
   /** Bumped when keyboard focus should move to the sidebar tree (F1). */
   readonly treeFocusRequest = new Value(0);
 

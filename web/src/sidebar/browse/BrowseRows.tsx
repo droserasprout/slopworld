@@ -1,5 +1,6 @@
 //! Row chrome shared by Files, Git and Search:
 //! checkout headings that fold, hover action buttons, and inline notes.
+//! Keys reach rows through `keyboardRows`; hover buttons also show for the keyboard-focused row.
 
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -32,7 +33,7 @@ const ROW_TIPS: Record<RowAct, string> = {
 const GROUP_ICONS: Record<GroupAct, IconSlot> = { diff: "diff", refresh: "refresh" };
 const GROUP_TIPS: Record<GroupAct, string> = { diff: "Show diff.", refresh: "Refresh." };
 
-/** Hover buttons; they replace the row tail while the row is hovered. */
+/** Hover buttons; they replace the row tail while the row is hovered or keyboard-focused. */
 export function RowActions(props: { acts: readonly RowAct[]; run: (act: RowAct) => void }) {
   const acts = () => ROW_ORDER.filter((act) => props.acts.includes(act));
   return (
@@ -96,6 +97,8 @@ export function HeadingRow(props: {
     <div
       class={["browse-heading", { nested: props.depth > 0 }]}
       role="treeitem"
+      tabindex="-1"
+      aria-level={props.depth + 1}
       aria-expanded={props.collapsed ? "false" : "true"}
       title={`${props.mainCheckout ? "Main checkout  " : ""}${props.tooltip}\n\nClick to ${props.collapsed ? "unfold" : "fold"}.`}
       onClick={() => props.onToggle()}

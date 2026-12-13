@@ -179,6 +179,19 @@ describe("workspace store persistence", () => {
     expect(set.mock.calls.at(-1)![2]).toEqual({ sidebarTab: "git", sidebarVisible: true, sidebarTabOpen: true });
   });
 
+  it("a tab key asks for focus when it shows the tab, a tab button never does", () => {
+    const workspace = new Workspace(() => true);
+    workspace.restore();
+    const requests = () => workspace.tabFocusRequest.get();
+    workspace.showSidebarTab("files");
+    expect(requests()).toBe(0);
+    workspace.toggleSidebarTabByKey("git");
+    expect([workspace.sidebarTab.get(), workspace.sidebarTabOpen.get(), requests()]).toEqual(["git", true, 1]);
+    // A second press hides the tab and asks for nothing.
+    workspace.toggleSidebarTabByKey("git");
+    expect([workspace.sidebarTabOpen.get(), requests()]).toEqual([false, 1]);
+  });
+
   it("open with reuseBy activates the existing pane instead of adding one", () => {
     const workspace = new Workspace(() => true);
     workspace.restore();
