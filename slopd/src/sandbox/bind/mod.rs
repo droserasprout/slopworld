@@ -200,6 +200,13 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     // PID namespace ownership is a launcher invariant, even for old template
     // snapshots that bind the host's /proc. Restore it after every overlay.
     mounts_args.extend(["--proc".into(), "/proc".into()]);
+    // Likewise the read-only cgroup tree: a preset that binds `/sys` writable must not
+    // bring back the control files the skeleton protected.
+    mounts_args.extend([
+        "--ro-bind-try".into(),
+        "/sys/fs/cgroup".into(),
+        "/sys/fs/cgroup".into(),
+    ]);
     let descriptor = mounts::push_env(
         &mut environment,
         EnvArgs {

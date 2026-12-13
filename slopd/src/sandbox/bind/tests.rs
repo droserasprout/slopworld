@@ -407,6 +407,11 @@ fn binds_come_after_the_skeleton() {
         Some(("--bind", "/tmp", "/tmp"))
     );
     assert!(effective_mount(&plan.mounts, "/dev").is_none());
+    // Re-applied after every overlay, so a preset binding `/sys` cannot undo it.
+    assert_eq!(
+        plan.mounts[plan.mounts.len() - 3..],
+        ["--ro-bind-try", "/sys/fs/cgroup", "/sys/fs/cgroup"]
+    );
     assert!(effective_mount(&plan.mounts, "/proc").is_none());
 }
 
@@ -1052,7 +1057,8 @@ fn mounting_the_primary_project_ro_overrides_its_mode() {
 
 /// SW-529: the user's Git runs hooks and config from the checkout's `.git` on the host.
 /// They are read-only in the sandbox, on top of every project mount, while the rest of
-/// `.git` stays writable; a read-only primary does not get a writable `.git` back.
+/// `.git` stays writable. The guard never undoes a project mount the user made: a hidden
+/// or read-only `.git`, or a hidden `.git/config`, stays as the user set it.
 #[test]
 fn git_hooks_and_config_are_read_only_over_a_writable_checkout() {
     use crate::config::{Mount, MountMode};
@@ -1063,23 +1069,43 @@ fn git_hooks_and_config_are_read_only_over_a_writable_checkout() {
     crate::test_support::run_git(&repo, &["init", "-q"]);
     let dir = repo.to_string_lossy().into_owned();
     let git = format!("{dir}/.git");
+    let head = format!("{git}/HEAD");
     let hooks = format!("{git}/hooks");
     let config = format!("{git}/config");
-    let mut p = ProjectCfg {
-        name: "p".into(),
-        dir: dir.clone(),
-        // A project mount over hooks does not restore write access to them.
-        mounts: vec![Mount {
-            from: root.to_string_lossy().into_owned(),
-            to: hooks.clone(),
-            mode: MountMode::Rw,
-        }],
-        ..Default::default()
+    let mount = |to: &str, mode| Mount {
+        // A hidden path takes no source.
+        from: if mode == MountMode::Hide {
+            String::new()
+        } else {
+            to.to_owned()
+        },
+        to: to.to_owned(),
+        mode,
     };
-    let s = SessionCfg::named("a").in_project("p");
-    let a = build_argv(&Config::default(), &s, &p).unwrap();
+    let argv = |mounts: Vec<Mount>| {
+        let p = ProjectCfg {
+            name: "p".into(),
+            dir: dir.clone(),
+            mounts,
+            ..Default::default()
+        };
+        build_argv(
+            &Config::default(),
+            &SessionCfg::named("a").in_project("p"),
+            &p,
+        )
+        .unwrap()
+    };
+    let pinned = |a: &[String]| {
+        a.windows(3)
+            .any(|w| w == ["--bind", git.as_str(), git.as_str()])
+    };
+    let guarded = |a: &[String], path: &str| a.windows(3).any(|w| w == ["--ro-bind", path, path]);
+
+    // A project mount writable over hooks does not restore write access to them.
+    let a = argv(vec![mount(&hooks, MountMode::Rw)]);
     assert_eq!(
-        effective_mount(&a, &format!("{git}/HEAD")),
+        effective_mount(&a, &head),
         Some(("--bind", git.as_str(), git.as_str()))
     );
     assert_eq!(
@@ -1090,18 +1116,48 @@ fn git_hooks_and_config_are_read_only_over_a_writable_checkout() {
         effective_mount(&a, &config),
         Some(("--ro-bind", config.as_str(), config.as_str()))
     );
-    assert!(at(&a, &dir) < at(&a, &hooks));
+    // The pin comes before project mounts, so they still apply over it.
+    let pin = a
+        .windows(3)
+        .position(|w| w == ["--bind", git.as_str(), git.as_str()]);
+    let user = a
+        .windows(3)
+        .position(|w| w == ["--bind", hooks.as_str(), hooks.as_str()]);
+    assert!(pin < user, "{a:?}");
 
-    p.mounts = vec![Mount {
-        from: dir.clone(),
-        to: dir.clone(),
-        mode: MountMode::Ro,
-    }];
-    let a = build_argv(&Config::default(), &s, &p).unwrap();
+    // Hidden `.git`: no pin and no host hooks or config brought back.
+    let a = argv(vec![mount(&git, MountMode::Hide)]);
+    assert!(
+        a.windows(4)
+            .any(|w| w == ["--perms", "0700", "--tmpfs", git.as_str()])
+    );
+    assert!(
+        !pinned(&a) && !guarded(&a, &hooks) && !guarded(&a, &config),
+        "{a:?}"
+    );
+
+    // Hidden `.git/config` (say, a remote URL with a token) stays the empty file.
+    let a = argv(vec![mount(&config, MountMode::Hide)]);
+    assert!(pinned(&a));
+    assert!(!guarded(&a, &config), "{a:?}");
+    assert_ne!(
+        effective_mount(&a, &config).map(|(_, source, _)| source),
+        Some(config.as_str())
+    );
+
+    // Read-only `.git` and a read-only primary stay read-only.
+    let a = argv(vec![mount(&git, MountMode::Ro)]);
     assert_eq!(
-        effective_mount(&a, &format!("{git}/HEAD")),
+        effective_mount(&a, &head),
+        Some(("--ro-bind", git.as_str(), git.as_str()))
+    );
+    assert!(!pinned(&a));
+    let a = argv(vec![mount(&dir, MountMode::Ro)]);
+    assert_eq!(
+        effective_mount(&a, &head),
         Some(("--ro-bind", dir.as_str(), dir.as_str()))
     );
+    assert!(!pinned(&a));
 }
 
 #[test]

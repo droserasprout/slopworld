@@ -148,6 +148,7 @@ fn other_projects_are_hidden_but_not_the_agents_own_directory() {
         host_dir: own.to_string_lossy().into_owned(),
         guest_dir: own.to_string_lossy().into_owned(),
         mode: crate::config::MountMode::Rw,
+        optional: false,
     }];
     let hidden = other_projects(&cfg, &mounts);
     assert!(hidden.contains(&t.0));

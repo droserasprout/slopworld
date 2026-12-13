@@ -56,6 +56,9 @@ pub(crate) struct ResolvedMount {
     pub host_dir: String,
     pub guest_dir: String,
     pub mode: MountMode,
+    /// Skipped when the source is gone at launch (`--bind-try`), for paths another
+    /// owner may remove between planning and the mount.
+    pub optional: bool,
 }
 
 /// Capture desktop readiness at each launch, before selecting sockets or forwarding variables.
@@ -183,6 +186,7 @@ fn resolve_mounts(
         // Tools can use this exact path for trust decisions, cache keys, and diagnostics.
         guest_dir: dir.to_owned(),
         mode: MountMode::Rw,
+        optional: false,
     }];
     let git_metadata = crate::worktrees::validated_metadata_paths(
         Path::new(&dir),
@@ -200,6 +204,7 @@ fn resolve_mounts(
             host_dir: metadata.clone(),
             guest_dir: metadata,
             mode: MountMode::Rw,
+            optional: false,
         });
     }
     crate::config::validate_mount_paths(p)?;
@@ -255,6 +260,7 @@ fn resolve_mounts(
                 host_dir: source.clone(),
                 guest_dir: source,
                 mode: MountMode::Cache,
+                optional: false,
             });
         } else if Path::new(&target) == Path::new(&dir) {
             if let Some(mount) = mounts.first_mut() {
@@ -265,36 +271,16 @@ fn resolve_mounts(
                 host_dir: source,
                 guest_dir: target,
                 mode: m.mode,
+                optional: false,
             });
         }
     }
 
-    // Last, so no project mount can restore write access to them.
-    push_repo_guard(&mut mounts, dir, &git_metadata)?;
-    Ok(mounts)
-}
-
-/// Write-protect the paths that make the user's own Git run code (`repo_guard`).
-/// A read-only or hidden primary checkout already covers a primary `.git`; linked
-/// metadata is always writable, so a linked checkout is always guarded.
-fn push_repo_guard(
-    mounts: &mut Vec<ResolvedMount>,
-    dir: &str,
-    git_metadata: &[std::path::PathBuf],
-) -> Result<()> {
-    let primary_writable = mounts.first().is_some_and(|m| m.mode == MountMode::Rw);
-    if !primary_writable && git_metadata.is_empty() {
-        return Ok(());
-    }
-    let guard = repo_guard::mounts(dir, git_metadata)
+    // After every project mount: the guard reads the resolved layout to decide what is
+    // writable at the host path, then pins and protects only that.
+    repo_guard::apply(&mut mounts, dir, &git_metadata)
         .context("write-protect the repository's Git hooks and config")?;
-    // Never widen a read-only primary: its `.git` pin is the only writable guard mount.
-    mounts.extend(
-        guard
-            .into_iter()
-            .filter(|m| primary_writable || m.mode == MountMode::Ro),
-    );
-    Ok(())
+    Ok(mounts)
 }
 
 /// Nothing to hide yet: a path created later stays visible until the agent restarts.
@@ -304,6 +290,7 @@ fn hidden_mount(p: &ProjectCfg, m: &crate::config::Mount) -> Option<ResolvedMoun
         host_dir: target.clone(),
         guest_dir: target,
         mode: MountMode::Hide,
+        optional: false,
     })
 }
 
