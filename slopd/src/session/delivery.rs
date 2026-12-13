@@ -65,6 +65,7 @@ pub(crate) struct DeliveryTarget {
     run_id: u64,
     requires_paste_mode: bool,
     requires_codex_composer: bool,
+    refuses_claude_dialogs: bool,
 }
 
 impl DeliveryTarget {
@@ -90,32 +91,67 @@ impl DeliveryTarget {
                     .get(usize::from(screen.cy))
                     .is_some_and(|line| strip_sgr(line).trim_start().starts_with('›'))
             });
-        paste_ready && composer_ready
+        // Claude enables paste under its folder-trust and onboarding choices too, and
+        // Enter there picks the default ("No, exit"). Wait for the dialog to be answered.
+        let dialog_free = !self.refuses_claude_dialogs
+            || !live.screen.as_ref().is_some_and(|screen| {
+                claude_dialog_shown(screen.lines.iter().map(|line| strip_sgr(line)))
+            });
+        paste_ready && composer_ready && dialog_free
     }
+}
+
+/// A Claude selection dialog: the folder-trust question, or any choice list whose last
+/// printed line is its confirmation footer. Transcript text sits above the composer, so
+/// matching the footer only on the last line keeps a quoted footer from blocking input.
+fn claude_dialog_shown(lines: impl Iterator<Item = String>) -> bool {
+    let mut last = String::new();
+    for line in lines {
+        if line.contains("Yes, I trust this folder")
+            || line.contains("Is this a project you created or one you trust")
+        {
+            return true;
+        }
+        if !line.trim().is_empty() {
+            last = line;
+        }
+    }
+    last.to_lowercase().contains("enter to confirm")
+}
+
+/// The agent executable's file name, as the template's command line names it.
+fn agent_executable(cfg: &Config, session: &SessionCfg) -> Option<String> {
+    crate::sandbox::shell_split(&cfg.command_of(session))
+        .ok()?
+        .into_iter()
+        .next()
+        .and_then(|exe| {
+            Path::new(&exe)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
 }
 
 impl SessionRuntime {
     /// Capture the destination before spawning, while the caller owns the session boundary.
     async fn delivery_target(&self, name: &str) -> Option<DeliveryTarget> {
         let cfg = self.config().await;
-        self.live.read().await.get(name).map(|live| DeliveryTarget {
-            name: name.to_string(),
-            identity: live.cfg.state_id.clone(),
-            run_id: live.run_id,
-            requires_codex_composer: !live.role.is_host()
-                && crate::sandbox::shell_split(&cfg.command_of(&live.cfg))
-                    .ok()
-                    .and_then(|argv| argv.into_iter().next())
-                    .is_some_and(|exe| {
-                        Path::new(&exe)
-                            .file_name()
-                            .is_some_and(|name| name == "codex")
-                    }),
-            requires_paste_mode: !live.role.is_host()
-                && !crate::presets::table()
-                    .command(&cfg.command_name(&live.cfg))
-                    .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell)
-                && !crate::sandbox::is_shell_command(&cfg.command_name(&live.cfg)),
+        self.live.read().await.get(name).map(|live| {
+            let executable = (!live.role.is_host())
+                .then(|| agent_executable(&cfg, &live.cfg))
+                .flatten();
+            DeliveryTarget {
+                name: name.to_string(),
+                identity: live.cfg.state_id.clone(),
+                run_id: live.run_id,
+                requires_codex_composer: executable.as_deref() == Some("codex"),
+                refuses_claude_dialogs: executable.as_deref() == Some("claude"),
+                requires_paste_mode: !live.role.is_host()
+                    && !crate::presets::table()
+                        .command(&cfg.command_name(&live.cfg))
+                        .is_some_and(|command| command.kind == crate::presets::CommandKind::Shell)
+                    && !crate::sandbox::is_shell_command(&cfg.command_name(&live.cfg)),
+            }
         })
     }
 
@@ -261,13 +297,83 @@ impl SessionRuntime {
         text: &str,
         deadline: tokio::time::Instant,
     ) {
-        if matches!(
-            self.submit_when_ready(target, DeliveryIntent::StartupPrompt(text), deadline)
-                .await,
-            Ready::Timeout
-        ) {
+        let recorded = self.record_startup_input(target, text).await;
+        self.deliver_recorded(target, text, deadline, recorded)
+            .await;
+    }
+
+    /// Startup text lives in this task until admitted. Record it with the pane, so a
+    /// daemon that stops first can resume it ([`Self::resume_startup_input`]).
+    async fn record_startup_input(&self, target: &DeliveryTarget, text: &str) -> Option<String> {
+        match self.tmux.set_startup_input(&target.name, text).await {
+            Ok(buffer) => Some(buffer),
+            Err(error) => {
+                tracing::warn!(session = %target.name, "startup input is not recoverable across a daemon restart: {error:#}");
+                None
+            }
+        }
+    }
+
+    /// Every outcome settles the record: admitted input is never replayed, and a timed-out
+    /// or ended run gets none. The paste/Enter gap after admission stays unrecorded.
+    async fn deliver_recorded(
+        self: &Arc<Self>,
+        target: &DeliveryTarget,
+        text: &str,
+        deadline: tokio::time::Instant,
+        recorded: Option<String>,
+    ) {
+        let outcome = self
+            .submit_when_ready(target, DeliveryIntent::StartupPrompt(text), deadline)
+            .await;
+        if let Some(buffer) = recorded {
+            self.tmux.clear_startup_input(&target.name, &buffer).await;
+        }
+        if matches!(outcome, Ready::Timeout) {
             tracing::warn!(session = %target.name, "startup input withheld: readiness timed out");
             self.fail_timed_out_delivery(target).await;
+        }
+    }
+
+    /// Startup only, after adoption and before requests: resume startup text a previous
+    /// daemon recorded for a surviving pane and never submitted, with a fresh deadline.
+    /// Buffers no live pane names are removed.
+    pub(crate) async fn resume_startup_input(self: &Arc<Self>) {
+        let names = self.live.read().await.keys().cloned().collect::<Vec<_>>();
+        let mut kept = std::collections::HashSet::new();
+        let mut complete = true;
+        for name in names {
+            let recorded = match self.tmux.startup_input(&name).await {
+                Ok(Some(recorded)) => recorded,
+                Ok(None) => continue,
+                Err(error) => {
+                    // Keep every buffer: this pane's record may be among them.
+                    complete = false;
+                    tracing::warn!(session = %name, "cannot read pending startup input: {error:#}");
+                    continue;
+                }
+            };
+            let (buffer, text) = recorded;
+            kept.insert(buffer.clone());
+            let Some(target) = self
+                .delivery_target(&name)
+                .await
+                .filter(|target| target.requires_paste_mode)
+            else {
+                self.tmux.clear_startup_input(&name, &buffer).await;
+                continue;
+            };
+            tracing::info!(session = %name, "resuming startup input interrupted by a daemon restart");
+            let manager = self.clone();
+            tokio::spawn(async move {
+                let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+                manager
+                    .deliver_recorded(&target, &text, deadline, Some(buffer))
+                    .await;
+            });
+        }
+        if complete && let Err(error) = self.tmux.prune_startup_buffers(&kept).await {
+            tracing::debug!("cannot prune startup input buffers: {error:#}");
         }
     }
 

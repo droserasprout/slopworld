@@ -199,6 +199,97 @@ pub(crate) fn prepare(
     Ok(())
 }
 
+/// Serializes the daemon's own read-modify-write of profile state files between launches.
+/// Running agents rewrite the same files without it; see [`trust_folder_in_state`].
+static STATE_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Launch only: mark the agent's folder trusted in its Claude profile. Claude otherwise stops
+/// at its folder-trust question, whose default answer exits, and startup input would answer
+/// it. The sandbox is the boundary here, as `sandbox::codex` says for Codex. A no-op without
+/// a Claude profile preset.
+pub(crate) fn trust_folder(
+    s: &crate::config::SessionCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+    folder: &str,
+) -> Result<()> {
+    let Some(preset) = presets
+        .iter()
+        .find(|preset| preset.name == "claude" && !preset.profile.is_empty())
+    else {
+        return Ok(());
+    };
+    let Some(host) = expanded(preset, environment)
+        .into_iter()
+        .find(|host| host.ends_with(".claude.json"))
+    else {
+        return Ok(());
+    };
+    let state = path_in(&dir("claude", name_of(s))?, &host)?;
+    trust_folder_in_state(&state, folder)
+}
+
+/// Set `projects[folder].hasTrustDialogAccepted` unless the folder or a parent is trusted.
+/// A running agent of the same profile may rewrite the file at any time: touch it only
+/// when trust is missing, write in place (its mount keeps this inode), and never replace
+/// state that does not parse.
+fn trust_folder_in_state(state: &Path, folder: &str) -> Result<()> {
+    let _writes = STATE_WRITES
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let text =
+        std::fs::read_to_string(state).with_context(|| format!("reading {}", state.display()))?;
+    let mut root: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", state.display()))?;
+    let root_map = root
+        .as_object_mut()
+        .with_context(|| format!("{} is not a JSON object", state.display()))?;
+    let projects = root_map
+        .entry("projects")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .with_context(|| format!("{} has malformed projects", state.display()))?;
+    let trusted = |path: &Path| {
+        path.to_str()
+            .and_then(|key| projects.get(key))
+            .and_then(|entry| entry.get("hasTrustDialogAccepted"))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+    };
+    if Path::new(folder).ancestors().any(trusted) {
+        return Ok(());
+    }
+    let entry = projects
+        .entry(folder)
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .with_context(|| format!("{} has a malformed entry for {folder}", state.display()))?;
+    // Claude reads these fields of a project entry without defaults.
+    for (key, empty) in [
+        ("allowedTools", serde_json::json!([])),
+        ("mcpContextUris", serde_json::json!([])),
+        ("mcpServers", serde_json::json!({})),
+        ("enabledMcpjsonServers", serde_json::json!([])),
+        ("disabledMcpjsonServers", serde_json::json!([])),
+        (
+            "hasClaudeMdExternalIncludesApproved",
+            serde_json::json!(false),
+        ),
+        (
+            "hasClaudeMdExternalIncludesWarningShown",
+            serde_json::json!(false),
+        ),
+    ] {
+        entry.entry(key).or_insert(empty);
+    }
+    entry.insert(
+        "hasTrustDialogAccepted".into(),
+        serde_json::Value::Bool(true),
+    );
+    let text = serde_json::to_string_pretty(&root)?;
+    std::fs::write(state, text).with_context(|| format!("writing {}", state.display()))
+}
+
 /// The sandbox sees the host's home, so bwrap would create a missing mount point there as an
 /// empty file, which the host CLI then reads as a corrupt `~/.claude.json`. Make it first, the
 /// way the CLI would: a JSON file as `{}`, others empty. An existing entry is never touched.

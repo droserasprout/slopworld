@@ -135,3 +135,53 @@ async fn a_failed_host_query_is_not_an_answer() {
     tmux.fail_next_option_query_for_test(HOST);
     tmux.is_host("shell").await.unwrap_err();
 }
+
+#[tokio::test]
+async fn startup_input_survives_with_its_pane_and_clears_once() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = Tmux::new(&socket.path);
+    tmux.spawn_sleeping("agent", "60").await.unwrap();
+    assert!(tmux.startup_input("agent").await.unwrap().is_none());
+    // Larger than one tmux command may carry, with text tmux must not reinterpret.
+    let text = format!(
+        "Run `slopctl task show`; then {}\nλ #{{x}} end;",
+        "x".repeat(40_000)
+    );
+    let buffer = tmux.set_startup_input("agent", &text).await.unwrap();
+    // A second client (a restarted daemon) reads the same text back.
+    let reader = Tmux::new(&socket.path);
+    assert_eq!(
+        reader.startup_input("agent").await.unwrap(),
+        Some((buffer.clone(), text))
+    );
+    reader.clear_startup_input("agent", &buffer).await;
+    assert!(reader.startup_input("agent").await.unwrap().is_none());
+    // Repeated cleanup, also after the pane ended, is harmless.
+    reader.clear_startup_input("agent", &buffer).await;
+    tmux.kill("agent").await.unwrap();
+    reader.clear_startup_input("agent", &buffer).await;
+}
+
+#[tokio::test]
+async fn startup_buffers_of_ended_panes_are_pruned_and_named_ones_kept() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = Tmux::new(&socket.path);
+    tmux.spawn_sleeping("kept", "60").await.unwrap();
+    tmux.spawn_sleeping("ended", "60").await.unwrap();
+    let kept = tmux.set_startup_input("kept", "keep me").await.unwrap();
+    let ended = tmux.set_startup_input("ended", "lost pane").await.unwrap();
+    tmux.kill("ended").await.unwrap();
+    tmux.run(&["set-buffer", "-b", "user-buffer", "mine"])
+        .await
+        .unwrap();
+    tmux.prune_startup_buffers(&[kept.clone()].into())
+        .await
+        .unwrap();
+    let buffers = tmux
+        .run(&["list-buffers", "-F", "#{buffer_name}"])
+        .await
+        .unwrap();
+    assert!(buffers.lines().any(|line| line == kept));
+    assert!(buffers.lines().any(|line| line == "user-buffer"));
+    assert!(!buffers.lines().any(|line| line == ended));
+}

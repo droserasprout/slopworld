@@ -29,7 +29,6 @@ async fn delivery_fixture_config(
     std::sync::Arc<SessionRuntime>,
     tokio::sync::mpsc::UnboundedReceiver<QueuedInput>,
 ) {
-    use crate::session::Live;
     let session = cfg
         .session("worker")
         .cloned()
@@ -39,13 +38,24 @@ async fn delivery_fixture_config(
             ..Default::default()
         });
     let manager = crate::session::test_manager(cfg);
+    let rx = install_agent_row(&manager, session, b"\x1b[?2004hready> ").await;
+    (manager, rx)
+}
+
+/// A live agent row named "worker" whose screen shows `screen`, with its input queue.
+async fn install_agent_row(
+    manager: &std::sync::Arc<SessionRuntime>,
+    session: SessionCfg,
+    screen: &[u8],
+) -> tokio::sync::mpsc::UnboundedReceiver<QueuedInput> {
+    use crate::session::Live;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let mut live = Live::new(session);
     live.role = SessionRole::Agent(AgentLifetime::Temporary);
     live.input.sender = Some(tx);
     manager.live.write().await.insert("worker".into(), live);
     let mut emu = crate::emu::SessionEmu::new(80, 24);
-    emu.feed(b"\x1b[?2004hready> ");
+    emu.feed(screen);
     manager.apply_frame("worker", emu.render()).await;
     manager
         .live
@@ -55,7 +65,61 @@ async fn delivery_fixture_config(
         .unwrap()
         .capture
         .emu = Some(std::sync::Arc::new(std::sync::Mutex::new(emu)));
-    (manager, rx)
+    rx
+}
+
+#[tokio::test]
+async fn startup_input_pending_when_the_daemon_stops_is_delivered_after_restart() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let worker = || SessionCfg {
+        name: "worker".into(),
+        cmd: Some("test-agent".into()),
+        ..Default::default()
+    };
+    let before = crate::session::test_manager_with_socket(Config::default(), &socket.path);
+    before.tmux.spawn_sleeping("worker", "60").await.unwrap();
+    // The agent is still starting: no paste mode yet, so the prompt waits in a task.
+    let mut lost = install_agent_row(&before, worker(), b"starting...").await;
+    let prompt = "You are a SlopWorld worker. Run `slopctl task show`;";
+    before.queue_delivery("worker", prompt.into()).await;
+    let recorded = async {
+        loop {
+            if let Some((_, text)) = before.tmux.startup_input("worker").await.unwrap() {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), recorded)
+            .await
+            .unwrap(),
+        prompt
+    );
+    assert!(lost.try_recv().is_err());
+
+    // A new daemon over the same tmux server adopts the pane, now at its composer.
+    let after = crate::session::test_manager_with_socket(Config::default(), &socket.path);
+    let mut rx = install_agent_row(&after, worker(), b"\x1b[?2004hready> ").await;
+    after.resume_startup_input().await;
+    assert_prompt_submission(&mut rx, prompt).await;
+    let settled = async {
+        while after.tmux.startup_input("worker").await.unwrap().is_some() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), settled)
+        .await
+        .unwrap();
+    // A further restart has nothing left to replay.
+    let again = crate::session::test_manager_with_socket(Config::default(), &socket.path);
+    let mut rx = install_agent_row(&again, worker(), b"\x1b[?2004hready> ").await;
+    again.resume_startup_input().await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        rx.try_recv().is_err(),
+        "submitted input must not be replayed"
+    );
 }
 
 async fn assert_prompt_submission(
@@ -152,6 +216,67 @@ async fn codex_startup_banner_with_paste_enabled_waits_for_the_composer() {
         );
         assert!(rx.try_recv().is_err());
     }
+}
+
+#[tokio::test]
+async fn claude_folder_trust_dialog_is_never_answered_by_startup_input() {
+    let (manager, mut rx) = delivery_fixture().await;
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("worker")
+        .unwrap()
+        .cfg
+        .cmd = Some("/usr/local/bin/claude --model opus".into());
+    let target = manager.delivery_target("worker").await.unwrap();
+    let emu = manager.live.read().await["worker"]
+        .capture
+        .emu
+        .clone()
+        .unwrap();
+    // Claude 2.1 enables bracketed paste under its trust dialog, whose default is "No, exit".
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed(
+            "\x1b[2J\x1b[H Accessing workspace:\r\n\r\n /tmp/slopworld/errand\r\n\r\n \
+             Quick safety check: Is this a project you created or one you trust?\r\n\r\n \
+             \u{276f} 1. Yes, I trust this folder\r\n   2. No, exit\r\n\r\n \
+             Enter to confirm \u{b7} Esc to cancel"
+                .as_bytes(),
+        );
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    assert_eq!(
+        manager
+            .wait_ready_until(
+                &target,
+                tokio::time::Instant::now() + Duration::from_millis(1200)
+            )
+            .await,
+        Ready::Timeout
+    );
+    assert_eq!(
+        manager
+            .admit_delivery(
+                &target,
+                DeliveryIntent::StartupPrompt("not into the dialog"),
+                tokio::time::Instant::now() + READY_TIMEOUT
+            )
+            .await,
+        Admission::Retry
+    );
+    assert!(rx.try_recv().is_err(), "the dialog must receive no input");
+    // Once the dialog is answered, the composer receives the prompt.
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed("\x1b[2J\x1b[H\u{276f} \r\n  ? for shortcuts".as_bytes());
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    manager.deliver(&target, "Read your task").await;
+    assert_prompt_submission(&mut rx, "Read your task").await;
 }
 
 #[tokio::test]

@@ -220,3 +220,39 @@ fn a_deeply_nested_raw_value_login_is_listed_by_path_without_overflowing_the_sta
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].account, credentials.to_string_lossy());
 }
+
+#[test]
+fn a_launch_folder_is_trusted_in_the_claude_state_without_losing_other_state() {
+    let root = crate::test_support::fixture("profile-trust");
+    let state = root.join(".claude.json");
+    write(
+        &state,
+        r#"{"hasCompletedOnboarding":true,"projects":{"/srv/other":{"allowedTools":["Bash"],"hasTrustDialogAccepted":false}}}"#,
+    );
+    trust_folder_in_state(&state, "/tmp/slopworld/errand").unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    assert_eq!(saved["hasCompletedOnboarding"], true);
+    assert_eq!(saved["projects"]["/srv/other"]["allowedTools"][0], "Bash");
+    let entry = &saved["projects"]["/tmp/slopworld/errand"];
+    assert_eq!(entry["hasTrustDialogAccepted"], true);
+    // Claude reads a project entry's lists without defaults.
+    assert!(entry["allowedTools"].as_array().unwrap().is_empty());
+    assert!(entry["mcpServers"].as_object().unwrap().is_empty());
+
+    // A trusted parent already covers a folder: leave the file as the agent wrote it.
+    write(
+        &state,
+        r#"{"projects":{"/home/me/git/app":{"hasTrustDialogAccepted":true}}}"#,
+    );
+    trust_folder_in_state(&state, "/home/me/git/app/.worktrees/fix").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&state).unwrap(),
+        r#"{"projects":{"/home/me/git/app":{"hasTrustDialogAccepted":true}}}"#
+    );
+
+    // Never rewrite state it cannot read: the agent may be mid-write.
+    write(&state, "{\"projects\":");
+    trust_folder_in_state(&state, "/tmp/x").unwrap_err();
+    assert_eq!(std::fs::read_to_string(&state).unwrap(), "{\"projects\":");
+}

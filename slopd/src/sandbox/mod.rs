@@ -90,6 +90,10 @@ fn prepare_launch_blocking(
 ) -> Result<LaunchPlan> {
     let presets = presets_with_environment(cfg, s, p, table, environment)?;
     network::prepare(cfg, s, p, &presets, environment)?;
+    // Delivery refuses to type into Claude's trust question; this keeps it from appearing.
+    if let Err(error) = crate::profiles::trust_folder(s, &presets, environment, &expand(&p.dir)) {
+        tracing::warn!(session = %s.name, "could not record folder trust in the Claude profile: {error:#}");
+    }
     let plan = build_plan(cfg, s, p, &presets, environment)?;
     prepare_empty_file(s)?;
     Ok(plan)

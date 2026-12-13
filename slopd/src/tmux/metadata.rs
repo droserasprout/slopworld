@@ -2,7 +2,7 @@
 //! the pane. Option names are read back from panes an older daemon launched: never rename
 //! one. `music` and `titles` own their own options.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::{Tmux, window_target};
 use crate::config::SessionCfg;
@@ -24,6 +24,8 @@ const WORKER_CONFIG: &str = "@slopworld-worker-config";
 const TEMPORARY_AGENT_CONFIG: &str = "@slopworld_temporary_agent_config";
 const AGENT_STATE: &str = "@slopworld_state_id";
 const IMAGE_MOUNT_STATE: &str = "@slopworld-image-state-v1";
+const STARTUP_INPUT: &str = "@slopworld_startup_input";
+const STARTUP_BUFFER_PREFIX: &str = "slopworld-startup-";
 
 #[derive(Debug, Clone)]
 pub struct WorkerMetadata {
@@ -222,6 +224,89 @@ impl Tmux {
 }
 
 // Option access.
+// Startup input not yet submitted. The text lives in a named buffer (no command-length
+// limit) and the pane option names it, so both end with the tmux server and a later run
+// of the same session never sees an earlier run's text.
+impl Tmux {
+    /// Record text a new process still has to receive. Returns the buffer naming it.
+    pub(crate) async fn set_startup_input(&self, name: &str, text: &str) -> Result<String> {
+        let buffer = format!("{STARTUP_BUFFER_PREFIX}{}", uuid::Uuid::new_v4().simple());
+        self.load_buffer(&buffer, text.as_bytes()).await?;
+        if let Err(error) = self.set_option(name, STARTUP_INPUT, &buffer).await {
+            drop(self.delete_buffer(&buffer).await);
+            return Err(error);
+        }
+        Ok(buffer)
+    }
+
+    /// The pending startup text of a pane, with the buffer that holds it.
+    pub(crate) async fn startup_input(&self, name: &str) -> Result<Option<(String, String)>> {
+        let Some(buffer) = self.query_option(name, STARTUP_INPUT).await? else {
+            return Ok(None);
+        };
+        if !buffer.starts_with(STARTUP_BUFFER_PREFIX) {
+            return Ok(None);
+        }
+        // A buffer deleted after the option was read means the input was settled.
+        match self.run(&["show-buffer", "-b", &buffer]).await {
+            Ok(text) => Ok(Some((buffer, text))),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Forget one recorded input. The pane may be gone; the buffer is removed regardless,
+    /// and the option only while it still names this buffer.
+    pub(crate) async fn clear_startup_input(&self, name: &str, buffer: &str) {
+        if self.option(name, STARTUP_INPUT).await.as_deref() == Some(buffer) {
+            drop(self.unset_option(name, STARTUP_INPUT).await);
+        }
+        drop(self.delete_buffer(buffer).await);
+    }
+
+    /// Startup buffers no pane names: their pane ended while no daemon was running.
+    pub(crate) async fn prune_startup_buffers(
+        &self,
+        keep: &std::collections::HashSet<String>,
+    ) -> Result<()> {
+        let names = self.run(&["list-buffers", "-F", "#{buffer_name}"]).await?;
+        for buffer in names.lines().map(str::trim) {
+            if buffer.starts_with(STARTUP_BUFFER_PREFIX) && !keep.contains(buffer) {
+                drop(self.delete_buffer(buffer).await);
+            }
+        }
+        Ok(())
+    }
+
+    async fn load_buffer(&self, buffer: &str, bytes: &[u8]) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let mut child = tokio::process::Command::new("tmux")
+            .args(self.socket_args())
+            .args(["load-buffer", "-b", buffer, "-"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // tmux reads until EOF: close stdin before waiting.
+        {
+            let mut stdin = child.stdin.take().context("load-buffer stdin")?;
+            stdin.write_all(bytes).await?;
+            stdin.shutdown().await?;
+        }
+        let out = child.wait_with_output().await?;
+        anyhow::ensure!(
+            out.status.success(),
+            "tmux load-buffer failed: {}",
+            crate::sandbox::sanitize_diagnostic(&String::from_utf8_lossy(&out.stderr))
+        );
+        Ok(())
+    }
+
+    async fn delete_buffer(&self, buffer: &str) -> Result<()> {
+        self.run(&["delete-buffer", "-b", buffer]).await?;
+        Ok(())
+    }
+}
+
 impl Tmux {
     /// Store a raw option, so tests can plant values the typed setters never write.
     #[cfg(test)]

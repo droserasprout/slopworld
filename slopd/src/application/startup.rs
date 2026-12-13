@@ -51,6 +51,7 @@ pub(crate) async fn start_sessions(
     }
     manager.sync_from_config_checked().await?;
     manager.recover_missing_worker_tasks().await?;
+    manager.resume_startup_input().await;
     manager.prune_stale_credentials().await;
     Ok(application)
 }

@@ -45,10 +45,17 @@ parent authority. Naming options belong to [slopctl](../docs/src/reference/slopc
 Workers are durable by default; one-shot workers disappear on exit. Neither autostarts
 nor auto-resumes, and parent deletion does not cascade. Checkout lifetime is
 [independent](daemon-worktrees.md). Configured prompts are delivered asynchronously
-through `session/delivery.rs`; timeout may withhold them.
+through `session/delivery.rs`; timeout may withhold them. Until admitted, startup text
+(worker prompt, errand text, initial Library Prompt) is also kept with the pane in a tmux
+buffer named by `@slopworld_startup_input`; daemon startup re-queues it for adopted panes.
+Auto-resume itself is not recorded, and the paste/Enter gap after admission is not covered.
 For direct Codex commands, `sandbox/codex.rs` supplies launch-only trust for the
 allocated project/worktree path so fresh private state does not block startup on
 the folder-trust dialog. Host configuration and templates are not edited.
+Claude has no launch-only form: every sandboxed launch with the Claude profile preset
+marks the project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`).
+Delivery also refuses to type into Claude's trust or selection dialogs, whose Enter
+default would exit; it times out instead.
 
 Recovery rejects a name reassigned to another identity and revokes credentials before
 adoption. Durable workers use saved configuration; one-shot workers use credential-free
