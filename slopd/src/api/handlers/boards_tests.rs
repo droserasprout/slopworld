@@ -97,9 +97,29 @@ fn scoped(name: &str) -> Cap {
     })
 }
 
+async fn save_worktree(app: &App, id: &str, name: &str) {
+    let tree = crate::worktrees::Worktree {
+        id: id.into(),
+        project_id: "0000000000000001".into(),
+        name: name.into(),
+        path: format!("/checkouts/{name}"),
+        repository: "/checkouts/repository".into(),
+        ..Default::default()
+    };
+    app.workspace
+        .configuration
+        .save_worktrees(&crate::worktrees::Store {
+            worktrees: vec![tree],
+        })
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
     let app = board_app().await;
+    // A worktree link names the checkout; the board stores the record's ID.
+    save_worktree(&app, "00000000000000aa", "project-boards").await;
     let agent = scoped("reviewer");
     let edit = |action: &str| json!({"action":action,"board":"0000000000000001"});
     let mut add = edit("add-column");
@@ -142,7 +162,7 @@ async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
     assert_eq!(&card["id"], id);
     assert_eq!(card["assignee"], "reviewer");
     assert_eq!(card["comments"][0]["author"], "reviewer");
-    assert_eq!(card["links"][0]["target"], "project-boards");
+    assert_eq!(card["links"][0]["target"], "00000000000000aa");
     let other = &committed["boards"][0];
     let cross = json!({"action":"move-card","board":other["id"],"column":other["columns"][0]["id"],"card":card["key"]});
     assert_eq!(

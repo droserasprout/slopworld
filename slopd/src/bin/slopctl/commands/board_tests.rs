@@ -276,11 +276,43 @@ fn text_output_lists_cards_by_column_with_their_traits() {
         "{text}"
     );
     assert!(text.contains("Done (0)"), "{text}");
-    let detail =
-        board_text::card_lines(board, &board.columns[0], &board.columns[0].cards[0], false);
+    let detail = board_text::card_lines(
+        &catalog,
+        board,
+        &board.columns[0],
+        &board.columns[0].cards[0],
+        false,
+    );
     assert!(detail.contains("board     SlopWorld / TODO"), "{detail}");
     assert!(detail.contains("was       OLD-7"), "{detail}");
     assert!(detail.contains("Checklist\n  [x] 3  schema"), "{detail}");
+}
+
+#[test]
+fn card_links_read_as_the_linked_cards_key_and_title() {
+    let mut catalog = catalog();
+    catalog.boards[0].columns[0].cards[0].links = ["u43", "u41", "gone", "t-1"]
+        .into_iter()
+        .zip(["card", "card", "card", "task"])
+        .map(|(target, kind)| crate::shared::wire::BoardLink {
+            kind: kind.into(),
+            target: target.into(),
+        })
+        .collect();
+    let board = &catalog.boards[0];
+    let detail = board_text::card_lines(
+        &catalog,
+        board,
+        &board.columns[0],
+        &board.columns[0].cards[0],
+        false,
+    );
+    assert!(
+        detail.contains(
+            "Links\n  card  SW-43  Then this\n  card  SW-41  Newer  (archived)\n  card  gone\n  task  t-1\n"
+        ),
+        "{detail}"
+    );
 }
 
 #[test]
@@ -338,7 +370,7 @@ fn archived_cards_list_newest_first_and_search_their_comments() {
     assert!(text.starts_with("SlopWorld  SW  archived (2)\n"), "{text}");
     assert!(text.contains("  SW-41  Done  20"), "{text}");
     let (column, card) = cards[1];
-    let detail = board_text::card_lines(board, column, card, false);
+    let detail = board_text::card_lines(&catalog, board, column, card, false);
     assert!(detail.contains("board     SlopWorld / Done"), "{detail}");
     assert!(detail.contains("archived  2023-11-1"), "{detail}");
 }

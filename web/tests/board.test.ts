@@ -201,7 +201,7 @@ describe("card links", () => {
     boards: [here, there],
     board: here,
     tasks: [task],
-    worktrees: [{ path: "/w/feature", project: "proj", label: "feature" }],
+    worktrees: [{ id: "wt-1", project: "proj", label: "feature" }],
   };
 
   it("resolves IDs exactly, unique keys anywhere, and shared keys on the owner's board", () => {
@@ -212,17 +212,29 @@ describe("card links", () => {
     expect(resolveCard([here, there], here, "nope")).toBeUndefined();
   });
 
+  it("resolves archived cards and former keys, and labels archived destinations", () => {
+    const gone = card("g", { key: "N-5", title: "Shipped", previousKeys: ["OLD-5"], archivedMs: 5n });
+    const archive = board("archive", { todo: [] });
+    archive.columns[0]!.archivedCards = [gone];
+    const boards = [here, archive];
+    expect(resolveCard(boards, here, "g")?.card.id).toBe("g");
+    expect(resolveCard(boards, here, "old-5")?.card.id).toBe("g");
+    const link = create(BoardLinkSchema, { kind: "card", target: "g" });
+    expect(linkLabel(link, { ...context, boards })).toBe("N-5 · Shipped (archived)");
+  });
+
   it("labels card, worktree and task links", () => {
     const link = (kind: string, target: string) => create(BoardLinkSchema, { kind, target });
     expect(linkLabel(link("card", "d"), context)).toBe("X-9 · Elsewhere");
-    expect(linkLabel(link("worktree", "/w/feature"), context)).toBe("feature");
+    expect(linkLabel(link("worktree", "wt-1"), context)).toBe("feature");
+    expect(linkLabel(link("worktree", "wt-gone"), context)).toBe("wt-gone");
     expect(linkLabel(link("task", "t1"), context)).toBe("Do the thing · working");
     expect(linkLabel(link("url", "https://x"), context)).toBe("https://x");
   });
 
-  it("stores a card link by ID and a picked worktree by path", () => {
+  it("stores a card link and a picked worktree by ID", () => {
     expect(storedTarget("card", "x-9", context)).toBe("d");
-    expect(storedTarget("worktree", "feature", context, context.worktrees[0])).toBe("/w/feature");
+    expect(storedTarget("worktree", "feature", context, context.worktrees[0])).toBe("wt-1");
     expect(storedTarget("worktree", "typed", context, context.worktrees[0])).toBe("typed");
   });
 
@@ -241,7 +253,7 @@ describe("card links", () => {
     expect(linkSuggestions("card", "", owner, context).map((choice) => choice.value)).not.toContain("a");
     expect(linkSuggestions("task", "thing", owner, context).map((choice) => choice.value)).toEqual(["t1"]);
     expect(linkSuggestions("worktree", "", owner, context)[0]).toEqual({
-      value: "/w/feature",
+      value: "wt-1",
       label: "proj / feature",
     });
     const many = board("many", { todo: Array.from({ length: 9 }, (_, i) => card(`m${i}`)) });
@@ -253,7 +265,7 @@ describe("card links", () => {
   it("fills a picked card by key when the key resolves back to it", () => {
     expect(suggestionText("card", { value: "d", label: "" }, context)).toBe("X-9");
     expect(suggestionText("card", { value: "c", label: "" }, context)).toBe("c");
-    expect(suggestionText("worktree", { value: "/w/feature", label: "" }, context)).toBe("feature");
+    expect(suggestionText("worktree", { value: "wt-1", label: "" }, context)).toBe("feature");
   });
 
   it("offers the standard kinds, then kinds other cards use", () => {

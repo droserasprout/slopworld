@@ -409,7 +409,7 @@ pub(super) fn run(
         }
         Card { card, activity } => {
             let (board, column, card) = find_card(&catalog, &card)?;
-            board_text::card(board, column, card, activity, json_output);
+            board_text::card(&catalog, board, column, card, activity, json_output);
             return Ok(());
         }
         Cards(args) => card_edit(&catalog, session, args)?,

@@ -85,7 +85,7 @@ export function CardWindow(props: {
     tasks: tasks() ?? [],
     worktrees: scopes()
       .filter((scope) => !projectName() || scope.project === projectName())
-      .map((scope): WorktreeTarget => ({ path: scope.root, project: scope.project, label: scope.label })),
+      .map((scope): WorktreeTarget => ({ id: scope.worktree, project: scope.project, label: scope.label })),
   }));
   // The feed holds list rows; the card's feed shows its tasks whole.
   const linkedTasks = useFullTasks(app, () =>
@@ -537,7 +537,7 @@ function LinkEditor(props: {
   };
   const choose = (choice: Choice) => {
     const value = suggestionText(kind(), choice, props.context);
-    setPicked(props.context.worktrees.find((tree) => tree.path === choice.value && kind() === "worktree"));
+    setPicked(props.context.worktrees.find((tree) => tree.id === choice.value && kind() === "worktree"));
     setText(value);
     field.value = value;
     field.focus();

@@ -193,12 +193,12 @@ export function archivedCards(board: ProjectBoard, search: string, assignee: str
     .sort((a, b) => Number(b.card.archivedMs - a.card.archivedMs));
 }
 
-/** A card by ID on the boards, or among the archived cards the catalog carries. */
 /** The given card IDs that are on `board`, in board order. */
 export function inBoardOrder(board: ProjectBoard, ids: ReadonlySet<string>): string[] {
   return board.columns.flatMap((column) => column.cards.flatMap((card) => (ids.has(card.id) ? [card.id] : [])));
 }
 
+/** A card by ID on the boards, or among the archived cards the catalog carries. */
 export function findCard(boards: readonly ProjectBoard[], id: string): CardRef | undefined {
   for (const board of boards) {
     for (const column of board.columns) {
@@ -209,30 +209,40 @@ export function findCard(boards: readonly ProjectBoard[], id: string): CardRef |
   return undefined;
 }
 
-/** Every card on every board. */
-function allCards(boards: readonly ProjectBoard[]): CardRef[] {
-  return boards.flatMap((board) => board.columns.flatMap((column) => column.cards.map((card) => ({ board, card }))));
+/** Every card on every board; with `archived`, the archived cards the catalog carries too. */
+function allCards(boards: readonly ProjectBoard[], archived = false): CardRef[] {
+  return boards.flatMap((board) =>
+    board.columns.flatMap((column) =>
+      [...column.cards, ...(archived ? column.archivedCards : [])].map((card) => ({ board, card })),
+    ),
+  );
 }
 
 /**
- * A card link target: links store card IDs; a typed key
- * resolves when it is unique, or to the card on the owner's board.
+ * A card link target: links store card IDs; a typed key, or a key the card had before
+ * its board was re-keyed, resolves when it is unique, or to the card on the owner's
+ * board. Archived cards resolve too, so their links keep their labels.
  */
 export function resolveCard(
   boards: readonly ProjectBoard[],
   owner: ProjectBoard | undefined,
   target: string,
 ): CardRef | undefined {
-  const cards = allCards(boards);
+  const cards = allCards(boards, true);
   const exact = cards.find(({ card }) => card.id === target);
   if (exact) return exact;
   const key = target.toLowerCase();
-  const matches = cards.filter(({ card }) => card.key.toLowerCase() === key);
-  return matches.length === 1 ? matches[0] : matches.find(({ board }) => board.id === owner?.id);
+  const pick = (matches: CardRef[]) =>
+    matches.length === 1 ? matches[0] : matches.find(({ board }) => board.id === owner?.id);
+  return (
+    pick(cards.filter(({ card }) => card.key.toLowerCase() === key)) ??
+    pick(cards.filter(({ card }) => card.previousKeys.some((previous) => previous.toLowerCase() === key)))
+  );
 }
 
+/** A checkout a worktree link may name. Links store its ID. */
 export interface WorktreeTarget {
-  readonly path: string;
+  readonly id: string;
   readonly project: string;
   readonly label: string;
 }
@@ -247,11 +257,14 @@ export interface LinkContext {
 /** How a link reads on the card: card key and title, worktree label, task summary. */
 export function linkLabel(link: BoardLink, context: LinkContext): string {
   if (link.kind === "card") {
-    const destination = resolveCard(context.boards, context.board, link.target);
-    if (destination) return `${destination.card.key} · ${destination.card.title}`;
+    const destination = resolveCard(context.boards, context.board, link.target)?.card;
+    if (destination) {
+      const archived = Number(destination.archivedMs) ? " (archived)" : "";
+      return `${destination.key} · ${destination.title}${archived}`;
+    }
   }
   if (link.kind === "worktree") {
-    return context.worktrees.find((tree) => tree.path === link.target)?.label ?? link.target;
+    return context.worktrees.find((tree) => tree.id === link.target)?.label ?? link.target;
   }
   if (link.kind === "task") {
     const task = context.tasks.find((each) => each.id === link.target);
@@ -266,11 +279,14 @@ export function linkKinds(board: ProjectBoard): string[] {
   return [...new Set([...LINK_KINDS, ...used])];
 }
 
-/** What a typed link target saves as: a resolved card's ID, a picked worktree's path, or the text. */
+/**
+ * What a typed link target saves as: a resolved card's ID, a picked worktree's ID, or the
+ * text, which the daemon resolves the same way (a worktree by ID, name or path).
+ */
 export function storedTarget(kind: string, typed: string, context: LinkContext, picked?: WorktreeTarget): string {
   const target = typed.trim();
   if (kind === "card") return resolveCard(context.boards, context.board, target)?.card.id ?? target;
-  if (kind === "worktree" && picked && picked.label === target) return picked.path;
+  if (kind === "worktree" && picked && picked.label === target) return picked.id;
   return target;
 }
 
@@ -311,7 +327,7 @@ export function linkSuggestions(kind: string, typed: string, card: BoardCard, co
     ];
   } else if (kind === "worktree") {
     candidates = [
-      ...context.worktrees.map((tree) => ({ value: tree.path, label: `${tree.project} / ${tree.label}` })),
+      ...context.worktrees.map((tree) => ({ value: tree.id, label: `${tree.project} / ${tree.label}` })),
       ...sameKind,
     ];
   } else {
@@ -338,7 +354,7 @@ export function suggestionText(kind: string, choice: Choice, context: LinkContex
     if (picked && resolveCard(context.boards, context.board, picked.key)?.card.id === picked.id) return picked.key;
   }
   if (kind === "worktree") {
-    const tree = context.worktrees.find((each) => each.path === choice.value);
+    const tree = context.worktrees.find((each) => each.id === choice.value);
     if (tree) return tree.label;
   }
   return choice.value;

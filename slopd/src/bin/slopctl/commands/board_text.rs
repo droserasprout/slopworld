@@ -1,7 +1,7 @@
 //! Board output: aligned text for people, the wire shapes with `--json`. `board`
 //! resolves references and edits; this module only renders what it resolved.
 use super::super::format::{age, print_json};
-use crate::shared::wire::{BoardCard, BoardCatalog, BoardColumn, ProjectBoard};
+use crate::shared::wire::{BoardCard, BoardCatalog, BoardColumn, BoardLink, ProjectBoard};
 use serde_json::{Value, json};
 
 pub(super) fn list(catalog: &BoardCatalog, json_output: bool) {
@@ -172,6 +172,7 @@ pub(super) fn new_card(
 }
 
 pub(super) fn card(
+    catalog: &BoardCatalog,
     board: &ProjectBoard,
     column: &BoardColumn,
     card: &BoardCard,
@@ -185,11 +186,13 @@ pub(super) fn card(
         }
         print_json(&value);
     } else {
-        out!("{}", card_lines(board, column, card, activity));
+        out!("{}", card_lines(catalog, board, column, card, activity));
     }
 }
 
+/// Card links name their destination by key and title; JSON keeps the stored ID.
 pub(super) fn card_lines(
+    catalog: &BoardCatalog,
     board: &ProjectBoard,
     column: &BoardColumn,
     card: &BoardCard,
@@ -225,7 +228,7 @@ pub(super) fn card_lines(
         format!("[{mark}] {}  {}", item.id, item.text)
     });
     section(&mut out, "Links", &card.links, |link| {
-        format!("{}  {}", link.kind, link.target)
+        format!("{}  {}", link.kind, link_target(catalog, link))
     });
     section(&mut out, "Pictures", &card.attachments, |picture| {
         format!(
@@ -247,6 +250,21 @@ pub(super) fn card_lines(
         });
     }
     out
+}
+
+/// A card link reads as the linked card's key and title, archived ones marked; the
+/// stored text stands when the catalog does not carry the card.
+fn link_target(catalog: &BoardCatalog, link: &BoardLink) -> String {
+    let linked = (link.kind == "card")
+        .then(|| super::board_resolve::locate(catalog, |card| card.id == link.target))
+        .and_then(|found| found.into_iter().next());
+    match linked {
+        Some((_, _, card)) if card.archived_ms != 0 => {
+            format!("{}  {}  (archived)", card.key, card.title)
+        }
+        Some((_, _, card)) => format!("{}  {}", card.key, card.title),
+        None => link.target.clone(),
+    }
 }
 
 fn section<T>(out: &mut String, title: &str, items: &[T], line: impl Fn(&T) -> String) {

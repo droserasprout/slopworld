@@ -12,8 +12,51 @@ fn required(value: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// Who makes an edit, and the worktrees of the edited board's project that a worktree
+/// link may name. Boards never read worktree records; the caller hands them in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Editor {
+    pub(crate) author: String,
+    pub(crate) worktrees: Vec<WorktreeTarget>,
+}
+
+// Tests name an editor by its author alone.
+#[cfg(test)]
+impl From<&str> for Editor {
+    fn from(author: &str) -> Self {
+        Self {
+            author: author.into(),
+            worktrees: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<String> for Editor {
+    fn from(author: String) -> Self {
+        Self {
+            author,
+            worktrees: Vec::new(),
+        }
+    }
+}
+
+/// A worktree a link may name by ID, name or checkout path. Links store the ID.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WorktreeTarget {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) path: String,
+}
+
 /// Apply one edit; answers the ID of the card an add-card created.
-pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<Option<String>> {
+pub(super) fn apply(
+    tx: &Transaction<'_>,
+    e: &BoardEdit,
+    editor: impl Into<Editor>,
+) -> Result<Option<String>> {
+    let editor = editor.into();
+    let author = editor.author.as_str();
     let action = Action::parse(&e.action)?;
     ensure!(
         action == Action::AddCard || !has_details(e),
@@ -87,7 +130,7 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
-        Action::AddCard => return add_card(tx, e, author).map(Some),
+        Action::AddCard => return add_card(tx, e, &editor).map(Some),
         Action::RenameColumn
         | Action::MoveColumn
         | Action::RemoveColumn
@@ -98,7 +141,7 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
         Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
             bail!("unknown board action")
         }
-        _ => edit_card(tx, action, e, author)?,
+        _ => edit_card(tx, action, e, &editor)?,
     }
     Ok(None)
 }
@@ -128,7 +171,8 @@ fn has_details(e: &BoardEdit) -> bool {
 
 /// Create the card, then set each detail through the edit that would set it later, so
 /// one call validates and records them the same way. Any refusal rolls the card back.
-fn add_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<String> {
+fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<String> {
+    let author = editor.author.as_str();
     ensure_column(tx, e)?;
     required(&e.text, "card title")?;
     let position = card_position(tx, e)?;
@@ -150,7 +194,7 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<String>
             text: text.into(),
             ..BoardEdit::default()
         };
-        edit_card(tx, action, &edit, author)
+        edit_card(tx, action, &edit, editor)
     };
     if !e.description.is_empty() {
         detail(Action::Describe, "", &e.description)?;
@@ -337,7 +381,8 @@ fn column_activity(
     Ok(())
 }
 
-fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
+fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Editor) -> Result<()> {
+    let author = editor.author.as_str();
     match action {
         Action::Title => {
             required(&e.text, "card title")?;
@@ -390,20 +435,7 @@ fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) 
                 params![e.card, author, e.text],
             )?;
         }
-        Action::Link => {
-            required(&e.kind, "resource kind")?;
-            required(&e.text, "resource target")?;
-            tx.execute(
-                "INSERT OR IGNORE INTO links(card,kind,target) VALUES(?,?,?)",
-                params![e.card, e.kind, e.text],
-            )?;
-        }
-        Action::Unlink => {
-            tx.execute(
-                "DELETE FROM links WHERE card=? AND kind=? AND target=?",
-                params![e.card, e.kind, e.text],
-            )?;
-        }
+        Action::Link | Action::Unlink => return edit_link(tx, action, e, editor),
         Action::RemoveCard => {
             tx.execute("DELETE FROM cards WHERE id=?", [&e.card])?;
         }
@@ -429,6 +461,143 @@ fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) 
         )?;
     }
     Ok(())
+}
+
+/// Attach or detach a link. Card and worktree targets resolve to one stored form, the
+/// card or worktree ID, so every writer stores and matches the same text. An unlink
+/// removes every form an older link may have stored; a link rewrites those to the ID.
+fn edit_link(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Editor) -> Result<()> {
+    required(&e.kind, "resource kind")?;
+    required(&e.text, "resource target")?;
+    let target = link_target(tx, e, &editor.worktrees, action == Action::Link)?;
+    // Card keys match without regard to case; other targets match exactly.
+    let delete = if e.kind == "card" {
+        "DELETE FROM links WHERE card=? AND kind=? AND target=? COLLATE NOCASE"
+    } else {
+        "DELETE FROM links WHERE card=? AND kind=? AND target=?"
+    };
+    let mut removed = 0;
+    for form in &target.forms {
+        if action == Action::Unlink || *form != target.stored {
+            removed += tx.execute(delete, params![e.card, e.kind, form])?;
+        }
+    }
+    let changed = if action == Action::Unlink {
+        ensure!(removed > 0, "not linked: {} {}", e.kind, e.text.trim());
+        true
+    } else {
+        let added = tx.execute(
+            "INSERT OR IGNORE INTO links(card,kind,target) VALUES(?,?,?)",
+            params![e.card, e.kind, target.stored],
+        )?;
+        // Rewriting an older form of the same link is no new attachment.
+        added > 0 && removed == 0
+    };
+    if changed && let Some(activity) = action.activity(&e.text) {
+        tx.execute(
+            "INSERT INTO card_activity(card,author,text,timestamp_ms) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
+            params![e.card, editor.author, activity],
+        )?;
+    }
+    Ok(())
+}
+
+/// What a link stores, and every form of the same target a link may hold.
+struct LinkTarget {
+    stored: String,
+    forms: Vec<String>,
+}
+
+impl LinkTarget {
+    fn verbatim(text: &str) -> Self {
+        Self {
+            stored: text.into(),
+            forms: vec![text.into()],
+        }
+    }
+}
+
+/// Resolve a link's target. A card resolves by ID, key or former key on any board; a
+/// worktree by ID, name or checkout path among the editor's worktrees. A new link must
+/// name a real target, and no card links to itself; an unlink of a target that no longer
+/// resolves matches the stored text as given. Other kinds store their text.
+fn link_target(
+    tx: &Transaction<'_>,
+    e: &BoardEdit,
+    worktrees: &[WorktreeTarget],
+    linking: bool,
+) -> Result<LinkTarget> {
+    let text = e.text.trim();
+    match e.kind.as_str() {
+        "card" => {
+            let Some(card) = linked_card(tx, text)? else {
+                ensure!(!linking, "no card {text}");
+                return Ok(LinkTarget::verbatim(text));
+            };
+            ensure!(!linking || card != e.card, "a card cannot link to itself");
+            let mut forms: Vec<String> = tx
+                .prepare_cached(
+                    "SELECT public_key FROM cards WHERE id=?1
+                     UNION ALL SELECT public_key FROM card_key_aliases WHERE card=?1",
+                )?
+                .query_map([&card], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            forms.push(card.clone());
+            Ok(LinkTarget {
+                stored: card,
+                forms,
+            })
+        }
+        "worktree" => {
+            let Some(tree) = linked_worktree(worktrees, text)? else {
+                ensure!(!linking, "no worktree {text} in this project");
+                return Ok(LinkTarget::verbatim(text));
+            };
+            Ok(LinkTarget {
+                stored: tree.id.clone(),
+                forms: vec![tree.id.clone(), tree.name.clone(), tree.path.clone()],
+            })
+        }
+        _ => Ok(LinkTarget::verbatim(&e.text)),
+    }
+}
+
+/// The card an ID, key or former key names on any board. Keys are unique across boards
+/// and match without regard to case, as prefixes do.
+fn linked_card(tx: &Transaction<'_>, reference: &str) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(tx
+        .query_row(
+            "SELECT id FROM cards WHERE id=?1 OR public_key=?1 COLLATE NOCASE
+             UNION ALL SELECT card FROM card_key_aliases WHERE public_key=?1 COLLATE NOCASE
+             LIMIT 1",
+            [reference],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// The worktree an ID, name or checkout path names. An ID wins; a name two worktrees
+/// share is refused rather than guessed.
+fn linked_worktree<'a>(
+    worktrees: &'a [WorktreeTarget],
+    reference: &str,
+) -> Result<Option<&'a WorktreeTarget>> {
+    if let Some(tree) = worktrees.iter().find(|tree| tree.id == reference) {
+        return Ok(Some(tree));
+    }
+    let mut named = worktrees.iter().filter(|tree| tree.name == reference);
+    if let (Some(tree), next) = (named.next(), named.next()) {
+        ensure!(
+            next.is_none(),
+            "several worktrees are named {reference}; use an ID"
+        );
+        return Ok(Some(tree));
+    }
+    let path = reference.trim_end_matches('/');
+    Ok(worktrees
+        .iter()
+        .find(|tree| !path.is_empty() && tree.path.trim_end_matches('/') == path))
 }
 
 /// Priority, labels and checklist items: card metadata that `edit_card` records as activity.

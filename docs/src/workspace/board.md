@@ -12,7 +12,7 @@ The **Feed** appears beside the card details, or below them on narrow screens. I
 
 Select a task under **Links** to open the feed fullscreen with task actions. Back returns to the card. Open the **Tasks** sidebar tab (**F5**) to browse all visible assignments, including tasks without a card. Select a task to read its feed. If several cards link to the task, use the card picker. A standalone task shows its own history. On the card, click **Spawn worker** to create a linked assignment. Admins can click **Delete card…** and confirm deletion.
 
-Edit the title or description and use **Save** beside the changed field. **Assigned to** applies your choice of user, agent, worker, or **Unassigned**. To attach another resource, click **+** under **Links**, choose a kind, then type a value or select a suggestion. Press Enter or **✓** to attach it. Worktree suggestions show registered checkouts by name, including idle ones. Selecting a name attaches its checkout path. Choose **card** to search visible cards by key or title. Click a saved card link to open its destination. Use **×** beside a link to detach it. The column dropdown moves the card within its board. Moving a card to Done leaves the linked assignments under their workers’ control. Close the popup with **×** or Escape to return to the same board position.
+Edit the title or description and use **Save** beside the changed field. **Assigned to** applies your choice of user, agent, worker, or **Unassigned**. To attach another resource, click **+** under **Links**, choose a kind, then type a value or select a suggestion. Press Enter or **✓** to attach it. Worktree suggestions show registered checkouts by name, including idle ones. Selecting a name attaches that worktree, and the link keeps its name when the worktree is renamed. Choose **card** to search visible cards by key or title. A link to an archived card stays readable and is marked archived. Click a saved card link to open its destination. Use **×** beside a link to detach it. The column dropdown moves the card within its board. Moving a card to Done leaves the linked assignments under their workers’ control. Close the popup with **×** or Escape to return to the same board position.
 
 Right-click a card on the board to act on it without opening it: move it to another list, change its assignee or priority, spawn a worker, archive it, or delete it. Read-only boards and archives offer only **Open card**.
 
@@ -30,7 +30,7 @@ A human can add a Review column and create a card. The agent can then run the fo
 slopctl board show --assignee me
 slopctl board card SW-42
 slopctl board assign SW-42
-slopctl board link SW-42 worktree /path/to/checkout
+slopctl board link SW-42 worktree WORKTREE
 slopctl task delegate --card SW-42 AGENT review the change
 slopctl worker spawn --card SW-42 --project PROJECT --template TEMPLATE review the change
 slopctl board comment SW-42 Ready for review

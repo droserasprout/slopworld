@@ -98,8 +98,16 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
         edit.action = action.into();
         edit.text = text.into();
         edit.kind = "worktree".into();
+        let editor = Editor {
+            author: "agent".into(),
+            worktrees: vec![WorktreeTarget {
+                id: "wt-1".into(),
+                name: "checkout".into(),
+                path: "/src/checkout".into(),
+            }],
+        };
         store
-            .run(projects.clone(), Some((edit.clone(), "agent".into())))
+            .run(projects.clone(), Some((edit.clone(), editor)))
             .await
             .unwrap();
     }
@@ -234,10 +242,13 @@ fn exact_insertion_and_repeated_link_removal_preserve_neighbors() {
     edits::apply(&tx, &edit, "agent").unwrap();
     edit.kind = "branch".into();
     edit.text = "main".into();
-    for action in ["link", "link", "unlink", "unlink"] {
+    for action in ["link", "link", "unlink"] {
         edit.action = action.into();
         edits::apply(&tx, &edit, "agent").unwrap();
     }
+    // A repeated unlink finds nothing to remove and says so.
+    let missing = edits::apply(&tx, &edit, "agent").unwrap_err();
+    assert_eq!(missing.to_string(), "not linked: branch main");
     edit.action = "rename-column".into();
     edit.text = "Review".into();
     edits::apply(&tx, &edit, "agent").unwrap();
@@ -868,9 +879,10 @@ async fn add_card_reply_names_the_created_card_and_sets_its_details_in_one_edit(
             "a"
         )
     );
+    // A card link stores the card's ID, whatever names it.
     assert_eq!(
         (card.links[0].kind.as_str(), card.links[0].target.as_str()),
-        ("card", "ROOT-1")
+        ("card", other.created.as_str())
     );
     std::fs::remove_file(path).unwrap();
 }

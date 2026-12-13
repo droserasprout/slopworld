@@ -3,7 +3,7 @@
 mod action;
 pub(crate) use action::Action;
 mod edits;
-pub(crate) use edits::ATTACHMENT_LIMIT;
+pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, WorktreeTarget};
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
@@ -38,7 +38,7 @@ impl Store {
     pub(crate) async fn run(
         &self,
         projects: Vec<(String, String)>,
-        edit: Option<(wire::BoardEdit, String)>,
+        edit: Option<(wire::BoardEdit, Editor)>,
     ) -> Result<wire::BoardCatalog> {
         let live_project = edit
             .as_ref()
@@ -49,7 +49,7 @@ impl Store {
             Access::Read
         };
         self.transaction(projects, access, move |tx, revision| {
-            let Some((edit, author)) = edit else {
+            let Some((edit, editor)) = edit else {
                 let revision = revision.current(tx)?;
                 return Ok(wire::BoardCatalog {
                     revision,
@@ -62,7 +62,7 @@ impl Store {
                 Ok(action) if action.targets_card() => edits::find_card(tx, &board, &edit.card)?,
                 _ => None,
             };
-            let created = apply_board_edit(tx, edit, &author, live_project)?;
+            let created = apply_board_edit(tx, edit, editor, live_project)?;
             let revision = revision.current(tx)?;
             let shown = match created.as_deref().or(card.as_deref()) {
                 Some(card) => Filter {
@@ -316,7 +316,7 @@ fn default_prefix(tx: &Transaction<'_>, name: &str) -> Result<String> {
 fn apply_board_edit(
     tx: &Transaction<'_>,
     edit: wire::BoardEdit,
-    author: &str,
+    editor: Editor,
     live_project: bool,
 ) -> Result<Option<String>> {
     match Action::parse(&edit.action)? {
@@ -332,7 +332,7 @@ fn apply_board_edit(
                         text: edit.prefix.clone(),
                         ..edit
                     },
-                    author,
+                    editor,
                 )?;
             }
         }
@@ -340,7 +340,7 @@ fn apply_board_edit(
             anyhow::ensure!(live_project, "project no longer exists");
             tx.execute("UPDATE boards SET archived=2 WHERE id=?", [&edit.board])?;
         }
-        _ => return edits::apply(tx, &edit, author),
+        _ => return edits::apply(tx, &edit, editor),
     }
     Ok(None)
 }
@@ -395,5 +395,7 @@ pub(crate) fn identities(cfg: &crate::config::Config) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod tests;

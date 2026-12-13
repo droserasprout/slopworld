@@ -1,7 +1,7 @@
 //! Shared, authenticated board operations. The session read lease stabilizes the
 //! project catalog through commit even when the caller disconnects.
 use super::{ApiResult, App, Cap, Proto, err, wire};
-use crate::application::boards::Action;
+use crate::application::boards::{Action, Editor, WorktreeTarget};
 use crate::config::{AgentPermissions, BoardAccess};
 use axum::{
     Extension,
@@ -46,8 +46,13 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
     app.sessions
         .clone()
         .owned_session_read_operation(async move {
-            let projects =
-                crate::application::boards::identities(&*app.config_authority.read_config().await);
+            let config = app.config_authority.read_config().await;
+            let projects = crate::application::boards::identities(&config);
+            let worktrees = match &request {
+                Request::Edit(edit) => link_worktrees(&app, &config, &edit.board),
+                Request::Read(_) => Vec::new(),
+            };
+            drop(config);
             let edit = match &request {
                 Request::Edit(edit) => Some(&**edit),
                 Request::Read(_) => None,
@@ -64,8 +69,11 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                         .await
                 }
                 Request::Edit(edit) => {
-                    let author = cap.principal().unwrap_or("host").to_owned();
-                    boards.run(projects, Some((*edit, author))).await
+                    let editor = Editor {
+                        author: cap.principal().unwrap_or("host").to_owned(),
+                        worktrees,
+                    };
+                    boards.run(projects, Some((*edit, editor))).await
                 }
             }
             .map_err(|e| err(StatusCode::CONFLICT, e))?;
@@ -84,6 +92,33 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
         })
         .await
 }
+/// The checkouts of a board's project, which a worktree link on it may name: the main
+/// checkout as `main`, as sessions and clients name it, then each worktree record.
+fn link_worktrees(app: &App, config: &crate::config::Config, board: &str) -> Vec<WorktreeTarget> {
+    let Some(project) = config
+        .projects
+        .iter()
+        .find(|project| !board.is_empty() && project.id == board)
+    else {
+        return Vec::new();
+    };
+    let main = WorktreeTarget {
+        id: "main".into(),
+        name: "main".into(),
+        path: crate::config::expand(&project.dir),
+    };
+    let records = app.workspace.configuration.records.worktrees().worktrees;
+    let trees = records
+        .into_iter()
+        .filter(|tree| tree.project_id == board)
+        .map(|tree| WorktreeTarget {
+            id: tree.id,
+            name: tree.name,
+            path: tree.path,
+        });
+    std::iter::once(main).chain(trees).collect()
+}
+
 /// Check an agent caller against the access an edit (or a read) needs and the edit's board.
 async fn agent_scope(
     app: &App,
