@@ -196,7 +196,7 @@ impl<'a> Coordinator<'a> {
         } else {
             q.name.clone()
         };
-        crate::config::project_name_component(&name).context("invalid worktree name")?;
+        crate::worktrees::check_name(&name)?;
         let managed = q.path.is_empty();
         if managed {
             crate::worktrees::validate_new_branch(&root, &name).await?;
@@ -475,7 +475,7 @@ impl Worktrees {
         id: String,
         name: String,
     ) -> Result<Worktree> {
-        crate::config::project_name_component(&name).context("invalid worktree name")?;
+        crate::worktrees::check_name(&name)?;
         let manager = self.clone();
         self.app
             .sessions

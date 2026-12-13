@@ -69,6 +69,25 @@ pub(crate) async fn git(path: &Path, args: &[&str]) -> Result<String> {
     git_command(path, args, &[]).await
 }
 
+/// Worktree names become directory names that sessions start in and, for managed
+/// worktrees, branch names. Keep them to letters, digits, spaces and `.` `_` `-` `+` `@`,
+/// so no name carries tmux format (`#`) or command (`;`) syntax, or shell syntax,
+/// into the commands that use its path. tmux arguments are escaped as well
+/// (`tmux::start_directory`); this is the second line of defense.
+pub(crate) fn check_name(name: &str) -> Result<()> {
+    crate::config::project_name_component(name).context("invalid worktree name")?;
+    if name.starts_with('-')
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-' | '+' | '@'))
+    {
+        bail!(
+            "invalid worktree name {name:?}: use letters, digits, spaces and . _ - + @, and do not start with -"
+        );
+    }
+    Ok(())
+}
+
 /// Check a new managed worktree branch before registering or creating its checkout.
 /// `allocate` still uses `update-ref` with an empty old value, so a branch created
 /// concurrently cannot be reused or overwritten after this preflight check.

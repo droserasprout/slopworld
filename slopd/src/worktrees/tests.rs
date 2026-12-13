@@ -1362,3 +1362,70 @@ fn selected_id_prefers_ids_then_a_unique_name_in_the_project() {
     }
     assert!(pick("twin").unwrap_err().to_string().contains("use an ID"));
 }
+
+#[test]
+fn worktree_names_refuse_tmux_and_shell_syntax() {
+    for name in ["feature-1", "fix 12", "v1.2_rc+3", "user@topic", "日本語"] {
+        check_name(name).unwrap();
+    }
+    for name in [
+        "x#(touch${IFS}pwned)",
+        "fix##12",
+        "proj#H",
+        "a;",
+        "a;b",
+        "$(id)",
+        "`id`",
+        "a|b",
+        "a&b",
+        "a>b",
+        "a'b",
+        "a\"b",
+        "a\\b",
+        "a{b}",
+        "-flag",
+        "a/b",
+        "..",
+        "",
+    ] {
+        check_name(name).unwrap_err();
+    }
+}
+
+#[tokio::test]
+async fn create_and_rename_refuse_names_with_tmux_format_syntax() {
+    use crate::application::worktrees::WorktreeRequest;
+    use crate::config::{Config, ProjectCfg};
+    let root = repo();
+    let mut cfg = Config::default();
+    cfg.projects.push(ProjectCfg {
+        name: "repo".into(),
+        dir: root.to_string_lossy().into_owned(),
+        ..Default::default()
+    });
+    let manager = crate::session::test_manager(cfg);
+    let worktrees = || Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let request = |name: &str| WorktreeRequest {
+        project: "repo".into(),
+        name: name.into(),
+        ..Default::default()
+    };
+    // git check-ref-format accepts this branch name.
+    Box::pin(worktrees().create_worktree(request("x#(touch${IFS}pwned)")))
+        .await
+        .unwrap_err();
+    let worktree = Box::pin(worktrees().create_worktree(request("plain")))
+        .await
+        .unwrap();
+    // Rename has no branch check, so spaces alone would pass.
+    worktrees()
+        .rename_worktree(
+            "repo".into(),
+            worktree.id.clone(),
+            "x #(touch pwned)".into(),
+        )
+        .await
+        .unwrap_err();
+    assert!(Path::new(&worktree.path).exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
