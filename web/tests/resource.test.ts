@@ -92,6 +92,40 @@ describe("Resource", () => {
     expect(reads.length).toBe(2);
   });
 
+  it("starts a new read at once when a publish superseded the one in flight", async () => {
+    const transport = new Socketed();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+    });
+    void resource.refresh();
+    // Queued behind the first read, then served by the read that replaces it.
+    const queued = resource.refresh();
+    resource.publish("published");
+    const fresh = resource.refresh();
+    await tick();
+    expect(reads.length).toBe(2);
+    reads[1]!.resolve("fresh");
+    await fresh;
+    expect(resource.value.get()).toBe("fresh");
+    let done = false;
+    void queued.then(() => (done = true));
+    await tick();
+    expect(done).toBe(false);
+    reads[0]!.resolve("superseded");
+    await queued;
+    expect(resource.value.get()).toBe("fresh");
+    expect(resource.loading.get()).toBe(false);
+    expect(reads.length).toBe(2);
+  });
+
   it("keeps the newest read when one from a replaced connection settles later", async () => {
     const manual = new ManualClock();
     const transport = new Socketed();

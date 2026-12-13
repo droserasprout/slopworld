@@ -514,7 +514,7 @@ describe("following checkouts", () => {
 });
 
 describe("Boards", () => {
-  it("reads the catalog again after an edit, and a pre-commit read that arrives late loses", async () => {
+  it("reads the catalog again after an edit, behind a pre-commit read still in flight", async () => {
     const old = deferred<Uint8Array>();
     const board = (name: string) =>
       toBinary(BoardCatalogSchema, create(BoardCatalogSchema, { boards: [{ id: "b", name }] }));
@@ -525,10 +525,17 @@ describe("Boards", () => {
     );
     const service = new BoardsService(hub);
     const stale = service.catalog.refresh();
-    await service.edit({ board: "b", action: "rename-column", column: "c", text: "After" });
-    expect(gets).toBe(2);
-    expect(service.catalog.value.get()?.boards[0]?.name).toBe("After");
+    const edit = service.edit({ board: "b", action: "rename-column", column: "c", text: "After" });
+    // The edit's read joins one trailing read that starts once the pre-commit read settles,
+    // so it was served after the commit and the pre-commit reply can never land last.
+    await new Promise((done) => setTimeout(done, 0));
+    expect(gets).toBe(1);
+    expect(service.busy.get()).toBe(true);
     old.resolve(board("Before"));
+    await edit;
+    expect(gets).toBe(2);
+    expect(service.busy.get()).toBe(false);
+    expect(service.catalog.value.get()?.boards[0]?.name).toBe("After");
     await stale;
     expect(service.catalog.value.get()?.boards[0]?.name).toBe("After");
     hub.stop();

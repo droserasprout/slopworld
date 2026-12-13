@@ -10,10 +10,12 @@
 //! - Refreshes coalesce: while a read is in flight on the current connection, further
 //!   `refresh()` calls (a burst of pushes, a mutation's own reload) share one trailing
 //!   read that starts when it settles, instead of starting one read each. Every caller
-//!   still gets a read that started after its call. Reads have no timeout, so a read
-//!   that hangs on a live connection holds back every later refresh on that connection
-//!   (pushes, mutation reloads, Reload buttons) until it settles or the connection is
-//!   replaced.
+//!   still gets a read that started after its call. A read that a `publish` already
+//!   superseded is never joined: its result is dropped, so the next refresh starts its
+//!   own read at once (a new search must not wait for the aborted one to settle). Reads
+//!   have no timeout, so a read that hangs on a live connection holds back every later
+//!   refresh on that connection (pushes, mutation reloads, Reload buttons) until it
+//!   settles, a `publish` supersedes it, or the connection is replaced.
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
 //! - A `snapshot` value arrives in the socket's first messages (the daemon's
@@ -45,9 +47,12 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
 /** A read on one connection, and the single trailing read queued behind it. */
 interface InFlight {
   generation: number;
+  revision: number;
   /** Settles when the read has published or been dropped. */
   run: Promise<void>;
   next: Promise<void> | null;
+  /** A newer read started after a `publish` dropped this one; it serves the queued callers. */
+  replaced: boolean;
 }
 
 export class Resource<T, C extends EventCase = EventCase> {
@@ -91,26 +96,31 @@ export class Resource<T, C extends EventCase = EventCase> {
     if (!this.hub.connected) return Promise.resolve();
     const generation = this.hub.generation;
     const current = this.#inflight;
-    if (current && current.generation === generation) {
+    if (current && current.generation === generation && current.revision === this.#revision) {
       // The read in flight may have been served before the caller's change: queue one
       // trailing read for every caller that arrives meanwhile.
       if (!current.next) {
         current.next = (async () => {
           await current.run;
-          // A replaced connection refreshes on its own connect.
+          // A replaced connection refreshes on its own connect, and a replacing read
+          // started after every caller queued here; `#settled` follows it.
+          if (current.replaced) return;
           if (this.hub.generation === current.generation) await this.refresh();
         })();
         this.#pending = current.next;
       }
       return this.#settled(current.next);
     }
+    if (current && current.generation === generation) current.replaced = true;
     const revision = ++this.#revision;
     this.loading.set(true);
     let settle!: () => void;
     const record: InFlight = {
       generation,
+      revision,
       run: new Promise<void>((resolve) => (settle = resolve)),
       next: null,
+      replaced: false,
     };
     this.#inflight = record;
     const run = (async () => {

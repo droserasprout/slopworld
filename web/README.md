@@ -53,7 +53,9 @@ plain browsers.
 - **Pushes invalidate, HTTP is authoritative.** List push kinds in
   `refreshOn`; use `applyPush` only when the push carries the full value.
   A refresh during a read in flight joins one trailing read, so a burst of pushes
-  costs at most two reads.
+  costs at most two reads. A read a `publish` superseded is never joined, so a
+  service that aborts its own read (Search) publishes first and its next refresh
+  starts at once.
 - **Services own state, views present it.** A view never calls a route for state
   that a service owns; mutations go through the service, which republishes.
 - **Persist stable IDs,** never labels or positions (views, tabs, themes, commands).
