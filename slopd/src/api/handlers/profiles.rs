@@ -18,11 +18,11 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| err(StatusCode::BAD_REQUEST, error))
 }
 
-/// Agents of `app` on profile `name` running now.
+/// Agents of `app` on profile `name` running now, temporary workers and errands included.
 async fn running(m: &App, app: &str, name: &str) -> Vec<String> {
     let cfg = m.sessions.config().await;
     let table = crate::presets::table();
-    let users = crate::profiles::users(&cfg, &table);
+    let users = crate::profiles::users(&cfg, &m.sessions.agent_owners().await, &table);
     m.sessions
         .views()
         .await
@@ -40,7 +40,7 @@ async fn running(m: &App, app: &str, name: &str) -> Vec<String> {
 pub(crate) async fn profiles(State(m): State<App>) -> ApiResult<wire::ProfilesReply> {
     let cfg = m.sessions.config().await;
     let table = crate::presets::table();
-    let users = crate::profiles::users(&cfg, &table);
+    let users = crate::profiles::users(&cfg, &m.sessions.agent_owners().await, &table);
     let alive: Vec<String> = m
         .sessions
         .views()
@@ -108,17 +108,24 @@ pub(crate) async fn delete_profile(
     State(m): State<App>,
     Path((app, name)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
-    let running = running(&m, &app, &name).await;
-    if !running.is_empty() {
-        return Err(err(
-            StatusCode::CONFLICT,
-            format!(
-                "Stop {} first: running on this profile.",
-                running.join(", ")
-            ),
-        ));
-    }
-    blocking(move || crate::profiles::delete(&app, &name)).await?;
+    // Agent start holds the session boundary while it mounts the profile, so checking and
+    // deleting under it means no agent starts on the profile in between.
+    let sessions = m.sessions.clone();
+    sessions
+        .owned_session_operation(async move {
+            let running = running(&m, &app, &name).await;
+            if !running.is_empty() {
+                return Err(err(
+                    StatusCode::CONFLICT,
+                    format!(
+                        "Stop {} first: running on this profile.",
+                        running.join(", ")
+                    ),
+                ));
+            }
+            blocking(move || crate::profiles::delete(&app, &name)).await
+        })
+        .await?;
     Ok(Proto(wire::Ack { ok: true }))
 }
 

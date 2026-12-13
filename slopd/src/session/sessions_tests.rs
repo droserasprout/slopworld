@@ -617,6 +617,18 @@ async fn failed_label_persistence_keeps_live_and_config_labels_unchanged() {
         Some("Original")
     );
 }
+
+/// The measured Storage inventory as the settings page asks for it.
+async fn inventory(manager: &SessionRuntime) -> Vec<crate::sandbox::StoredState> {
+    crate::application::stored_state::stored_states(
+        manager.config().await,
+        manager.agent_owners().await,
+        true,
+    )
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn remove_and_restore_roll_back_private_state_when_config_cannot_be_saved() {
     let Some(_) = crate::test_support::isolated() else {
@@ -647,22 +659,14 @@ async fn remove_and_restore_roll_back_private_state_when_config_cannot_be_saved(
     );
     assert!(manager.config().await.session("old").is_some());
     assert!(manager.live.read().await.contains_key("old"));
-    assert!(
-        !crate::application::stored_state::stored_states(manager.config().await, true)
-            .await
-            .unwrap()
-            .iter()
-            .any(|s| s.kind == "trash")
-    );
+    assert!(!inventory(&manager).await.iter().any(|s| s.kind == "trash"));
     drop(fault);
 
     edits.remove("old").await.unwrap();
     assert!(!private.exists());
     assert!(manager.config().await.session("old").is_none());
     assert!(!manager.live.read().await.contains_key("old"));
-    let entries = crate::application::stored_state::stored_states(manager.config().await, true)
-        .await
-        .unwrap();
+    let entries = inventory(&manager).await;
     let archived = entries.iter().find(|s| s.kind == "trash").unwrap();
     assert_eq!(archived.session.as_deref(), Some("old"));
     let fault = crate::paths::fail_writes(&record);
@@ -704,9 +708,7 @@ async fn remove_and_restore_roll_back_private_state_when_config_cannot_be_saved(
         manager.config().await.session("old").unwrap().state_id,
         session.state_id
     );
-    let entries = crate::application::stored_state::stored_states(manager.config().await, true)
-        .await
-        .unwrap();
+    let entries = inventory(&manager).await;
     let archived = entries.iter().find(|s| s.kind == "trash").unwrap();
     assert_eq!(
         edits.restore_stored_state(&archived.key).await.unwrap(),

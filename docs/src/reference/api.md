@@ -337,7 +337,8 @@ Root-only `GET /api/whereis` resolves executables against the daemon's PATH.
 
 Reset moves configured agents' private state to trash for at least 14 days.
 Root-only inventory lists active, orphan, and trash entries; only orphan and
-trash entries can be permanently deleted.
+trash entries can be permanently deleted. State of a running temporary worker or
+errand is active, listed under its name.
 
 `GET /api/state` measures sizes. With `?sizes=false`, it returns names, ownership,
 paths, and modification times without walking trees or purging expired trash;

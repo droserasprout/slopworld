@@ -1,5 +1,7 @@
 //! Live identity/reference capture for workspace reservation. The session boundary reserves the selected ID
 //! through task/config publication; private-state discovery runs without state locks.
+//! Also answers which agents own private state and app profiles: saved agents plus the
+//! temporary workers and errands that exist only in the live map.
 
 use super::*;
 use std::collections::HashSet;
@@ -34,6 +36,23 @@ impl SessionRuntime {
                 .context("private-state identity inventory failed")??,
         );
         self.identities.allocate_agent_identity(occupied)
+    }
+
+    /// Every agent that owns private state or mounts an app profile: the saved agents, then
+    /// the live ones config does not hold (temporary workers and errands). Callers that
+    /// delete what these own take it under the session boundary, which agent start holds.
+    pub(crate) async fn agent_owners(&self) -> Vec<SessionCfg> {
+        let mut owners = self.config().await.sessions.clone();
+        let saved: HashSet<String> = owners.iter().map(|s| s.name.clone()).collect();
+        owners.extend(
+            self.live
+                .read()
+                .await
+                .values()
+                .filter(|live| !live.role.is_host() && !saved.contains(&live.cfg.name))
+                .map(|live| live.cfg.clone()),
+        );
+        owners
     }
 }
 

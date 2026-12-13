@@ -50,6 +50,24 @@ fn an_empty_profile_has_every_path_and_no_login() {
 #[test]
 fn import_copies_configuration_but_never_logins_transcripts_or_databases() {
     let Some(home) = isolated_home() else { return };
+    import_skips_private_state(&home);
+}
+
+/// `never_import` is written against `$HOME` as given, while the copy resolves each source;
+/// a home reached through a link must still keep logins, transcripts and databases out.
+#[test]
+fn import_never_copies_logins_when_the_home_path_goes_through_a_link() {
+    let Some(root) = crate::test_support::isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("real-home")).unwrap();
+        std::os::unix::fs::symlink(root.join("real-home"), root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    }) else {
+        return;
+    };
+    import_skips_private_state(&root.join("home"));
+}
+
+fn import_skips_private_state(home: &Path) {
     write(&home.join(".claude/settings.json"), r#"{"model":"x"}"#);
     write(&home.join(".claude/skills/a/SKILL.md"), "skill");
     write(&home.join(".claude/.credentials.json"), "host login");

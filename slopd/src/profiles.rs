@@ -570,12 +570,14 @@ pub(crate) fn apps_of(
     out
 }
 
-/// The configured agents on each profile: `(app, profile, agent)`.
+/// The agents on each profile: `(app, profile, agent)`. `agents` are the profile owners,
+/// temporary workers and errands included (`SessionRuntime::agent_owners`).
 pub(crate) fn users(
     cfg: &crate::config::Config,
+    agents: &[crate::config::SessionCfg],
     table: &Table,
 ) -> Vec<(&'static str, String, String)> {
-    cfg.sessions
+    agents
         .iter()
         .flat_map(|s| {
             apps_of(cfg, s, table)

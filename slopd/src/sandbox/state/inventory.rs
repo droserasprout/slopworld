@@ -61,8 +61,9 @@ pub(crate) fn stored_entry(
 }
 
 /// Return the state inventory for the settings UI.
-/// State without a configured state ID is orphaned state. Listing never removes storage;
-/// application::stored_state coordinates concurrent measurement and explicit cleanup.
+/// `sessions` are the owning agents, temporary workers and errands included; state none of
+/// them claims is orphaned. Listing never removes storage; application::stored_state
+/// coordinates concurrent measurement and explicit cleanup.
 pub(crate) fn stored_states(sessions: &[SessionCfg], measure_sizes: bool) -> Vec<StoredState> {
     let root = state_root();
     let mut out = Vec::new();

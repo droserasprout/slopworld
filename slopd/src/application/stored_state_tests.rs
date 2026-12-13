@@ -85,9 +85,13 @@ async fn inventory_retains_expired_trash_for_both_size_modes() {
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "current state").unwrap();
 
-    let quick = stored_states(std::sync::Arc::new(cfg.clone()), false)
-        .await
-        .unwrap();
+    let quick = stored_states(
+        std::sync::Arc::new(cfg.clone()),
+        cfg.sessions.clone(),
+        false,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         quick.iter().filter(|entry| entry.kind == "trash").count(),
         2
@@ -97,7 +101,7 @@ async fn inventory_retains_expired_trash_for_both_size_modes() {
 
     // Inventory remains read-only, including repeated measured scans.
     for _ in 0..2 {
-        let measured = stored_states(std::sync::Arc::new(cfg.clone()), true)
+        let measured = stored_states(std::sync::Arc::new(cfg.clone()), cfg.sessions.clone(), true)
             .await
             .unwrap();
         assert_eq!(
@@ -166,6 +170,46 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     assert!(!private.exists());
 }
 
+/// A temporary worker or errand lives only in the live map, yet owns a private-state dir
+/// while it runs: it is listed as its own and cannot be deleted as orphaned.
+#[tokio::test]
+async fn a_running_temporary_worker_state_is_active_and_cannot_be_deleted_as_orphaned() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let application = crate::application::test_application(Config::default());
+    let worker = crate::config::SessionCfg::named("one-shot").with_state_id("fedcba9876543210");
+    application
+        .sessions
+        .register_temporary_worker(&worker)
+        .await;
+    let private = crate::sandbox::state_dir(&worker).unwrap();
+    std::fs::create_dir_all(&private).unwrap();
+    std::fs::write(private.join("memory"), "running").unwrap();
+
+    let entries = stored_states(
+        application.sessions.config().await,
+        application.sessions.agent_owners().await,
+        false,
+    )
+    .await
+    .unwrap();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.key == worker.state_id)
+        .unwrap();
+    assert_eq!(entry.kind, "active");
+    assert_eq!(entry.session.as_deref(), Some("one-shot"));
+
+    delete_stored_state(&application, root(&application), "orphan", &worker.state_id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        std::fs::read_to_string(private.join("memory")).unwrap(),
+        "running"
+    );
+}
+
 // Isolated test processes keep this one-shot blocking-worker gate local to a test.
 type CleanupPause = (
     std::sync::Arc<tokio::sync::Notify>,
@@ -232,11 +276,15 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
         );
         assert!(!archived.exists());
         assert!(
-            stored_states(std::sync::Arc::new(cfg.clone()), false)
-                .await
-                .unwrap()
-                .iter()
-                .all(|entry| entry.kind != "trash")
+            stored_states(
+                std::sync::Arc::new(cfg.clone()),
+                cfg.sessions.clone(),
+                false
+            )
+            .await
+            .unwrap()
+            .iter()
+            .all(|entry| entry.kind != "trash")
         );
         release.send(()).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), request)
@@ -280,9 +328,13 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
             let archived = trash.join("pending-reset");
             std::fs::rename(&private, &archived).unwrap();
             for sizes in [false, true, true] {
-                stored_states(std::sync::Arc::new(cfg.clone()), sizes)
-                    .await
-                    .unwrap();
+                stored_states(
+                    std::sync::Arc::new(cfg.clone()),
+                    cfg.sessions.clone(),
+                    sizes,
+                )
+                .await
+                .unwrap();
                 assert_eq!(
                     std::fs::read_to_string(archived.join("memory")).unwrap(),
                     "recover me"

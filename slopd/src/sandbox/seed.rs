@@ -118,13 +118,19 @@ fn copy_selected(
 /// time. Links are never followed on either side: source links are left out, and the
 /// destination is walked through directory handles opened without following, so a link the
 /// agent plants (`hooks -> ~/.config/autostart`) is replaced, never written through. Each
-/// file is written under a temporary name and renamed over the old entry. `skip` is left out.
+/// file is written under a temporary name and renamed over the old entry. `skip` is left out;
+/// it is resolved here the same way each source is, so a caller's lexical paths still match
+/// when an ancestor (a symlinked home, say) is a link.
 pub(crate) fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
+    let skip = skip
+        .iter()
+        .map(|path| crate::paths::normalize(path))
+        .collect::<Result<Vec<_>>>()?;
     if metadata(to)?.is_none() {
         std::fs::create_dir_all(to)?;
     }
     let root = open_dir(None, to)?;
-    copy_dir(from, &root, skip, 0)
+    copy_dir(from, &root, &skip, 0)
 }
 
 fn copy_dir(from: &Path, dir: &std::os::fd::OwnedFd, skip: &[PathBuf], depth: usize) -> Result<()> {

@@ -161,6 +161,7 @@ pub(crate) async fn stored_states(
 ) -> ApiResult<wire::StoredStates> {
     crate::application::stored_state::stored_states(
         m.config_authority.snapshot().await,
+        m.sessions.agent_owners().await,
         query.sizes,
     )
     .await

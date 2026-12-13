@@ -162,6 +162,14 @@ impl SessionRuntime {
         self.live.write().await.insert(session.name.clone(), live);
     }
 
+    /// Mark a registered worker as running without starting a process.
+    #[cfg(test)]
+    pub(crate) async fn mark_running_for_test(&self, name: &str) {
+        if let Some(live) = self.live.write().await.get_mut(name) {
+            live.state = State::Idle;
+        }
+    }
+
     /// Update an unsaved worker's access. The tmux snapshot is written only while the
     /// worker holds a process; a stopped or queued worker gets it at its next start, which
     /// writes the snapshot from the live row.

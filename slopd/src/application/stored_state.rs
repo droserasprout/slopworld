@@ -6,12 +6,15 @@ use crate::credentials::Cap;
 use anyhow::{Result, anyhow};
 use futures::{StreamExt, TryStreamExt, stream};
 
+/// `owners` are every agent that owns private state, temporary ones included
+/// (`SessionRuntime::agent_owners`), so a running worker's state is never listed as orphaned.
 pub(crate) async fn stored_states(
     cfg: std::sync::Arc<Config>,
+    owners: Vec<crate::config::SessionCfg>,
     measure_sizes: bool,
 ) -> Result<Vec<crate::sandbox::StoredState>> {
     let entries = tokio::task::spawn_blocking(move || {
-        let mut entries = crate::sandbox::stored_states(&cfg.sessions, false);
+        let mut entries = crate::sandbox::stored_states(&owners, false);
         entries.extend(crate::sandbox::cache::inventory(&cfg.projects, false));
         entries
     })
@@ -135,9 +138,10 @@ pub(crate) async fn delete_stored_state(
             requester.revalidate(&owner)?;
             configuration.reload_if_changed().await;
             // Snapshot ownership after acquiring the lifecycle boundary: a queued
-            // deletion must observe any agent creation that preceded its admission.
-            let cfg = configuration.config().await;
-            cleanup(move || crate::sandbox::detach_stored_state(&kind, &key, &cfg.sessions)).await
+            // deletion must observe any agent creation that preceded its admission,
+            // temporary workers and errands included.
+            let owners = owner.sessions.agent_owners().await;
+            cleanup(move || crate::sandbox::detach_stored_state(&kind, &key, &owners)).await
         })
         .await?;
     remove_detached(detached).await

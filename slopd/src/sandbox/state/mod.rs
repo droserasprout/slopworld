@@ -281,8 +281,9 @@ pub(crate) fn leftover_detachments() -> Result<Vec<Detached>> {
         .collect()
 }
 
-/// Detach one orphaned state directory or trash entry. The caller holds the session
-/// boundary, so ownership checked here cannot change before the rename.
+/// Detach one orphaned state directory or trash entry. `sessions` are every owning agent,
+/// temporary ones included; the caller holds the session boundary, so ownership checked
+/// here cannot change before the rename.
 pub(crate) fn detach_stored_state(
     kind: &str,
     key: &str,
@@ -302,7 +303,7 @@ pub(crate) fn detach_stored_state(
             .iter()
             .any(|s| state_dir(s).is_ok_and(|state| state == path))
     {
-        anyhow::bail!("private state is still owned by a configured agent");
+        anyhow::bail!("private state is still owned by an agent");
     }
     std::fs::symlink_metadata(&path).with_context(|| format!("reading {}", path.display()))?;
     detach([path])
