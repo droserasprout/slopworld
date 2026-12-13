@@ -6,7 +6,18 @@ use std::path::{Path, PathBuf};
 pub(super) fn generate() -> io::Result<()> {
     let out_dir = std::env::var_os("OUT_DIR")
         .ok_or_else(|| io::Error::other("Cargo did not provide OUT_DIR"))?;
-    let mut output = std::fs::File::create(PathBuf::from(out_dir).join("web_bundle.rs"))?;
+    let path = PathBuf::from(out_dir).join("web_bundle.rs");
+    let mut output = Vec::new();
+    entries(&mut output)?;
+    // Rewriting identical content would still bump the mtime that rustc's
+    // dep-info records for this `include!`, and recompile the package.
+    if std::fs::read(&path).ok().as_deref() != Some(output.as_slice()) {
+        std::fs::write(&path, output)?;
+    }
+    Ok(())
+}
+
+fn entries(output: &mut Vec<u8>) -> io::Result<()> {
     writeln!(output, "static EMBEDDED: &[(&str, &[u8])] = &[")?;
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         println!("cargo:rerun-if-env-changed=SLOPWORLD_DIST");
@@ -32,7 +43,7 @@ pub(super) fn generate() -> io::Result<()> {
                 );
             }
             let bundle = bundle.canonicalize()?;
-            write_entries(&bundle, &bundle, &mut output)?;
+            write_entries(&bundle, &bundle, output)?;
         }
     }
     writeln!(output, "];")

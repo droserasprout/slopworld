@@ -29,7 +29,10 @@ includes it.
 Ordinary builds consume committed generated files. Regeneration is explicit and
 writes only changed bytes. `generate-all` consumes reviewed locks and regenerates
 licenses last; dependency updates are separate. `tools/version/` owns shared product versions;
-Rust metadata watches HEAD and refs, never the index.
+Debug builds stamp `<package>-dev` and read no Git state, so commits do not rebuild
+slopd; release builds and `SLOPWORLD_BUILD_VERSION` stamp the real version. Release
+builds watch HEAD and refs, never the index, and never a missing path (Cargo reruns those
+on every build).
 Every committed generated file has a `--check` twin that CI and release gates run:
 `generate-check-protocol`, `generate-check-api-docs`, `generate-check-client-attributions`
 and `client-generate-check` (buf, so it runs in the Node client job).

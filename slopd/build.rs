@@ -5,6 +5,7 @@ mod version;
 mod web_bundle;
 
 use std::env;
+use std::path::PathBuf;
 use std::process::Command;
 
 fn main() -> std::io::Result<()> {
@@ -12,14 +13,21 @@ fn main() -> std::io::Result<()> {
     web_bundle::generate()?;
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/version.rs");
-    watch_git();
     println!("cargo:rerun-if-env-changed=SLOPWORLD_BUILD_VERSION");
 
     let fallback = env!("CARGO_PKG_VERSION");
-    let version = env::var("SLOPWORLD_BUILD_VERSION")
-        .ok()
-        .filter(|version| !version.trim().is_empty())
-        .unwrap_or_else(|| version_from_git(fallback));
+    let explicit = env::var("SLOPWORLD_BUILD_VERSION").ok();
+    let profile = env::var("PROFILE").unwrap_or_default();
+    // Only release builds read Git: a debug stamp that changed per commit would
+    // rebuild every slopd target after each commit or branch switch.
+    let version = match version::source(explicit.as_deref(), &profile) {
+        version::Source::Explicit(version) => version,
+        version::Source::Development => version::development(fallback),
+        version::Source::Git => {
+            watch_git();
+            version_from_git(fallback)
+        }
+    };
 
     println!("cargo:rustc-env=SLOPWORLD_VERSION={version}");
     Ok(())
@@ -27,20 +35,34 @@ fn main() -> std::io::Result<()> {
 
 // rev-parse resolves both ordinary repositories and linked-worktree metadata.
 // Version resolution uses commits and tags, not the index. Watching the index
-// would rebuild the binaries after staging or a Git status refresh.
+// would rebuild the binaries after staging or a Git status refresh. Every
+// watched path must exist: Cargo reruns the script on every build while a
+// `rerun-if-changed` path is missing.
 fn watch_git() {
     let repo = env!("CARGO_MANIFEST_DIR").to_string() + "/..";
-    let mut paths = vec!["HEAD".to_string(), "packed-refs".into(), "refs/tags".into()];
-    if let Some(active_ref) = git(&repo, &["symbolic-ref", "-q", "HEAD"]) {
-        paths.push(active_ref);
-    }
-    for path in paths {
-        if let Some(resolved) = git(
+    let git_path = |path: &str| {
+        git(
             &repo,
-            &["rev-parse", "--path-format=absolute", "--git-path", &path],
-        ) {
-            println!("cargo:rerun-if-changed={resolved}");
+            &["rev-parse", "--path-format=absolute", "--git-path", path],
+        )
+        .map(PathBuf::from)
+    };
+    for path in ["HEAD", "packed-refs", "refs/tags"] {
+        if let Some(resolved) = git_path(path).filter(|resolved| resolved.exists()) {
+            println!("cargo:rerun-if-changed={}", resolved.display());
         }
+    }
+    let common_dir = git(
+        &repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .map(PathBuf::from);
+    let active_ref = git(&repo, &["symbolic-ref", "-q", "HEAD"]);
+    if let (Some(common_dir), Some(active_ref)) = (common_dir, active_ref)
+        && let Some(resolved) = git_path(&active_ref)
+        && let Some(watched) = version::ref_watch_path(&common_dir, &resolved)
+    {
+        println!("cargo:rerun-if-changed={}", watched.display());
     }
 }
 
