@@ -195,3 +195,17 @@ fn changed_credentials_at_the_same_path_cannot_reuse_success_or_backoff() {
         );
     }
 }
+
+#[test]
+fn the_cache_name_keeps_the_sha256_identity_of_the_token_across_digest_crates() {
+    // Existing caches stay valid: the name carries the same lowercase SHA-256 hex as before
+    // the digest moved from ring to sha2 (`printf token | sha256sum`).
+    let mut creds = credentials(std::path::Path::new("/creds"));
+    creds.token = "token".into();
+    let (cache, _) = anthropic_cache_paths(&creds);
+    let name = cache.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        name.ends_with("-3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0.json"),
+        "{name}"
+    );
+}

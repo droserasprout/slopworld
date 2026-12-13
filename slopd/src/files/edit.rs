@@ -18,7 +18,7 @@ pub(crate) fn save(root: &Path, path: &Path, original: &str, text: &str) -> Resu
     let resolved = path.canonicalize()?;
     let (dir, name) = preview_scope::parent(root, &resolved)?;
     // Keep the directory fixed across staging, validation and rename. Serialize saves from other panes.
-    fs2::FileExt::lock_exclusive(&dir)?;
+    dir.lock()?;
     let directory = std::path::PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
     let destination = directory.join(name);
     let current = preview_scope::open(root, path)?;

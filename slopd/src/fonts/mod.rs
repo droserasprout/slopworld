@@ -22,7 +22,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use cache::Catalog;
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_FAMILIES: &[&str] = &[
@@ -90,7 +89,7 @@ impl Store {
             .truncate(false)
             .write(true)
             .open(self.root.join(".lock"))?;
-        FileExt::lock_exclusive(&disk)?;
+        disk.lock()?;
         Ok(disk)
     }
 

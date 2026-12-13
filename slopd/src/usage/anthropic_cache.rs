@@ -39,12 +39,8 @@ fn anthropic_cache_paths(creds: &AnthropicCreds) -> (PathBuf, PathBuf) {
     // Partition by access-token identity as well as path and endpoint. Rotation may
     // conservatively miss the cache, but an account switch cannot reuse data or backoff.
     // Only the SHA-256 digest enters the filename; credentials never enter cache bodies.
-    let identity = ring::digest::digest(&ring::digest::SHA256, creds.token.as_bytes());
-    let identity: String = identity
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let identity = <sha2::Sha256 as sha2::Digest>::digest(creds.token.as_bytes());
+    let identity: String = identity.iter().map(|byte| format!("{byte:02x}")).collect();
     let base = crate::paths::cache_root().join(format!(".anthropic-usage-{hash:016x}-{identity}"));
     (base.with_extension("json"), base.with_extension("lock"))
 }
