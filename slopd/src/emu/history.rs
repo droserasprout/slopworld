@@ -160,9 +160,11 @@ impl History {
             }
             let rows = line.rows as usize;
             if below + rows > skip {
-                // Row `r` of the line is `below + rows - 1 - r` rows above the newest.
+                // Row `r` of the line is `below + rows - 1 - r` rows above the newest, so
+                // the window `skip..end` covers the line's rows `first..=last`. Both are
+                // indexes into this line; `below + rows > skip` keeps `last` in range.
                 let first = (below + rows).saturating_sub(end);
-                let last = below + rows - 1 - skip.saturating_sub(below).min(rows - 1);
+                let last = rows - 1 - skip.saturating_sub(below);
                 out.extend(line.render(self.cols, first..last + 1).into_iter().rev());
             }
             below += rows;

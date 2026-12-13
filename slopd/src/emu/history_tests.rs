@@ -305,3 +305,55 @@ fn narrowing_reflows_grid_history_without_dropping_rows() {
         );
     }
 }
+
+/// One grid row of `text` at `cols`, its last cell marked as wrapping when `wraps`.
+fn grid_row(text: &str, cols: usize, wraps: bool) -> Vec<Cell> {
+    let mut row: Vec<Cell> = (0..cols).map(|_| Cell::default()).collect();
+    for (cell, c) in row.iter_mut().zip(text.chars()) {
+        cell.c = c;
+    }
+    if wraps && let Some(last) = row.last_mut() {
+        last.flags.insert(Flags::WRAPLINE);
+    }
+    row
+}
+
+fn stored_text(rows: &[Vec<Slot>]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            row.iter()
+                .filter_map(|slot| match slot {
+                    Slot::Ch(c, ..) => Some(*c),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn reading_part_of_a_wrapped_line_above_newer_lines_returns_only_the_rows_asked_for() {
+    let mut history = History::new(4);
+    for (text, wraps) in [
+        ("aaaa", true),
+        ("bbbb", true),
+        ("cccc", false),
+        ("dd", false),
+        ("ee", false),
+    ] {
+        history.push_row(&grid_row(text, 4, wraps));
+    }
+    assert_eq!(history.rows(), 5);
+    // The wrapped line sits two rows above the newest; every window over it is exact.
+    for skip in 0..5 {
+        for count in 1..=5 - skip {
+            let all = ["aaaa", "bbbb", "cccc", "dd", "ee"];
+            let expected = &all[5 - skip - count..5 - skip];
+            assert_eq!(
+                stored_text(&history.rows_from_bottom(skip, count)),
+                expected,
+                "skip {skip}, count {count}"
+            );
+        }
+    }
+}
