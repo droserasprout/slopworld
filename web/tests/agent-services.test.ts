@@ -321,7 +321,8 @@ describe("task and usage refresh", () => {
     const release = tasks.retain();
     await tasks.feed.refresh();
     const held = tasks.feed.value.get();
-    expect(reads.at(-1)).toBe("/api/tasks?all=true&summary=true");
+    // The retain's own read is in flight, so the refresh joins one trailing read behind it.
+    expect(reads).toEqual(["/api/tasks?all=true&summary=true", "/api/tasks?all=true&summary=true&since=boot-1"]);
     expect(held?.map(({ id }) => id)).toEqual(["a"]);
 
     await tasks.feed.refresh();

@@ -304,7 +304,8 @@ describe("launch catalog", () => {
     expect(last("PUT template")).toMatchObject({ params: { name: "new" }, body: { name: "renamed" } });
     await catalog.captureTemplate("agent", "copy");
     expect(last("POST templates")).toEqual({ body: { source: "agent", name: "copy" } });
-    expect(routes().filter((route) => route === "GET templates")).toHaveLength(4);
+    // The first load and the first save's reload share one read.
+    expect(routes().filter((route) => route === "GET templates")).toHaveLength(3);
   });
 
   it("does not claim success across a reconnect or offline", async () => {

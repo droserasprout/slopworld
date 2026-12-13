@@ -490,7 +490,7 @@ describe("following checkouts", () => {
       selected: new Value([scope]),
     } as unknown as ProjectsService;
     const service = new GitService(hub, projects, watches);
-    const after = async (ms: number) => {
+    const advance = async (ms: number) => {
       polls = 0;
       counts = 0;
       vi.setSystemTime(Date.now() + ms);
@@ -499,16 +499,16 @@ describe("following checkouts", () => {
       await settle();
       return { polls, counts };
     };
-    expect(await after(0)).toEqual({ polls: 1, counts: 1 });
-    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
-    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await advance(0)).toEqual({ polls: 1, counts: 1 });
+    expect(await advance(5_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await advance(5_001)).toEqual({ polls: 1, counts: 1 });
     // Three incomplete passes on one stamp: the partial counts stand until the stamp moves.
     expect(service.get(scope).countsComplete).toBe(false);
-    expect(await after(5_001)).toEqual({ polls: 0, counts: 0 });
-    expect(await after(55_000)).toEqual({ polls: 1, counts: 0 });
+    expect(await advance(5_001)).toEqual({ polls: 0, counts: 0 });
+    expect(await advance(55_000)).toEqual({ polls: 1, counts: 0 });
     stamp = "b";
-    expect(await after(60_001)).toEqual({ polls: 1, counts: 1 });
-    expect(await after(5_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await advance(60_001)).toEqual({ polls: 1, counts: 1 });
+    expect(await advance(5_001)).toEqual({ polls: 1, counts: 1 });
     hub.stop();
   });
 });
@@ -636,7 +636,8 @@ describe("Board polling", () => {
     const release = service.watch();
     await service.catalog.refresh();
     const held = service.catalog.value.get();
-    expect(reads.at(-1)).toBe("/api/boards");
+    // The watch's own read is in flight, so the refresh joins one trailing read behind it.
+    expect(reads.slice(0, 2)).toEqual(["/api/boards", "/api/boards?since=s-1"]);
     expect(held?.boards[0]?.name).toBe("First");
 
     await service.catalog.refresh();

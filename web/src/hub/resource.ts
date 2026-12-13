@@ -10,7 +10,10 @@
 //! - Refreshes coalesce: while a read is in flight on the current connection, further
 //!   `refresh()` calls (a burst of pushes, a mutation's own reload) share one trailing
 //!   read that starts when it settles, instead of starting one read each. Every caller
-//!   still gets a read that started after its call.
+//!   still gets a read that started after its call. Reads have no timeout, so a read
+//!   that hangs on a live connection holds back every later refresh on that connection
+//!   (pushes, mutation reloads, Reload buttons) until it settles or the connection is
+//!   replaced.
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
 //! - A `snapshot` value arrives in the socket's first messages (the daemon's
@@ -94,7 +97,8 @@ export class Resource<T, C extends EventCase = EventCase> {
       if (!current.next) {
         current.next = (async () => {
           await current.run;
-          await this.refresh();
+          // A replaced connection refreshes on its own connect.
+          if (this.hub.generation === current.generation) await this.refresh();
         })();
         this.#pending = current.next;
       }
@@ -121,7 +125,9 @@ export class Resource<T, C extends EventCase = EventCase> {
         this.error.set(describeError(error));
       } finally {
         if (this.#inflight === record) this.#inflight = null;
-        if (revision === this.#revision) this.loading.set(false);
+        // A queued trailing read keeps `loading` set instead of flickering it off and on.
+        const trailing = record.next !== null && this.hub.connected && generation === this.hub.generation;
+        if (revision === this.#revision && !trailing) this.loading.set(false);
         settle();
       }
     })();
