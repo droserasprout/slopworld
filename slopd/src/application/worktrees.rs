@@ -164,7 +164,11 @@ impl<'a> Coordinator<'a> {
         updated.name = name;
         updated.path = destination.to_string_lossy().into_owned();
         if old.path != updated.path {
-            if tokio::fs::symlink_metadata(&destination).await.is_ok() {
+            // A `Removing` record keeps Git's registration of its path after its files
+            // are gone, so the disk check alone could move a sibling onto it.
+            if store.worktrees.iter().any(|w| w.path == updated.path)
+                || tokio::fs::symlink_metadata(&destination).await.is_ok()
+            {
                 bail!("destination {} already exists", destination.display());
             }
             let mut relocations = crate::worktrees::relocation::Relocations::new(
@@ -650,8 +654,13 @@ impl Worktrees {
                 .await?;
             #[cfg(test)]
             test_pause(&manager.app.sessions.worktree_removal_pause).await;
-            let result =
-                remove_worktree_checkout(&removal.project, &removal.worktree, options).await;
+            let result = remove_worktree_checkout(
+                &removal.project,
+                &removal.worktree,
+                options,
+                &manager.app.workspace.worktrees.branch_deletion,
+            )
+            .await;
             manager
                 .app
                 .sessions

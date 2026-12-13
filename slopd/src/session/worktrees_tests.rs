@@ -36,6 +36,16 @@ async fn indexed_config_validation_keeps_worktree_ownership_and_running_move_che
     new.sessions[0].worktree = TREE.into();
     manager.validate_worktree_config(&old, &new).await.unwrap();
 
+    store.worktrees[0].phase = crate::worktrees::WorktreePhase::Removing;
+    manager.save_worktrees(&store).await.unwrap();
+    let error = manager
+        .validate_worktree_config(&old, &new)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("being removed"), "{error:#}");
+    store.worktrees[0].phase = crate::worktrees::WorktreePhase::Ready;
+    manager.save_worktrees(&store).await.unwrap();
+
     manager.tmux.spawn_sleeping("worker", "60").await.unwrap();
     let error = manager
         .validate_worktree_config(&old, &new)

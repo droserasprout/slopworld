@@ -178,10 +178,10 @@ pub(crate) fn validate_config(store: &Store, old: &Config, new: &Config) -> Resu
         .iter()
         .map(|w| w.project_id.as_str())
         .collect();
-    let worktrees: std::collections::HashSet<_> = store
+    let worktrees: HashMap<_, _> = store
         .worktrees
         .iter()
-        .map(|w| (w.project_id.as_str(), w.id.as_str()))
+        .map(|w| ((w.project_id.as_str(), w.id.as_str()), w.phase))
         .collect();
     let mut ids = std::collections::HashSet::new();
     for p in &new.projects {
@@ -210,8 +210,18 @@ pub(crate) fn validate_config(store: &Store, old: &Config, new: &Config) -> Resu
             let p = projects_by_name
                 .get(session.project.as_str())
                 .ok_or_else(|| anyhow!("unknown worktree project"))?;
-            if p.id.is_empty() || !worktrees.contains(&(p.id.as_str(), session.worktree.as_str())) {
-                bail!("session {} selects an unknown worktree", session.name);
+            let phase = (!p.id.is_empty())
+                .then(|| worktrees.get(&(p.id.as_str(), session.worktree.as_str())))
+                .flatten()
+                .ok_or_else(|| anyhow!("session {} selects an unknown worktree", session.name))?;
+            // Removal claims a record only with no session selecting it and runs its
+            // checkout stage outside the session boundary, so a raw config write must not
+            // attach a session in that window: the record retires under it.
+            if *phase == super::WorktreePhase::Removing {
+                bail!(
+                    "session {} selects a worktree that is being removed",
+                    session.name
+                );
             }
         }
     }

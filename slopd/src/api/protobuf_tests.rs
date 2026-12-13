@@ -138,6 +138,60 @@ async fn read_only_session_routes_and_root_previews_share_the_session_boundary()
     reader.await;
 }
 
+/// The scoped middleware holds the exclusive boundary for a whole request, so the
+/// worktree DELETE must not be scoped: its checkout stage would run under it.
+#[tokio::test]
+async fn worktree_removal_route_deletes_the_checkout_with_no_session_boundary_held() {
+    const TREE: &str = "1111111111111111";
+    let project = crate::config::ProjectCfg::at("repo", "/tmp").with_id("2222222222222222");
+    let runtime = crate::session::test_manager(crate::config::Config {
+        projects: vec![project.clone()],
+        ..Default::default()
+    });
+    let checkout = runtime.cfg_path().parent().unwrap().join("external");
+    std::fs::create_dir(&checkout).unwrap();
+    runtime
+        .save_worktrees(&crate::worktrees::Store {
+            worktrees: vec![crate::worktrees::Worktree {
+                id: TREE.into(),
+                name: "external".into(),
+                repository: "/tmp/.git".into(),
+                project_id: project.id,
+                path: checkout.to_string_lossy().into_owned(),
+                phase: crate::worktrees::WorktreePhase::Ready,
+                ..Default::default()
+            }],
+        })
+        .await
+        .unwrap();
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *runtime.worktree_removal_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let app = crate::api::router(crate::application::Application::from_runtime(&runtime))
+        .layer(Extension(crate::credentials::Cap::Root));
+    let request = Request::delete(format!("/api/worktrees/{TREE}?project=repo"))
+        .body(Body::empty())
+        .unwrap();
+    let removal = tokio::spawn(app.oneshot(request));
+    let duration = std::time::Duration::from_secs(5);
+    tokio::time::timeout(duration, reached.notified())
+        .await
+        .expect("the removal never reached its checkout stage");
+
+    tokio::time::timeout(duration, runtime.session_operation(async {}))
+        .await
+        .expect("the DELETE request held the exclusive boundary across the checkout stage");
+
+    release.notify_one();
+    let response = tokio::time::timeout(duration, removal)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(runtime.worktree_records().worktrees.is_empty());
+}
+
 #[tokio::test]
 async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
     let manager = crate::application::test_application(crate::config::Config::default());

@@ -297,6 +297,62 @@ mod teardown {
         assert!(fixture.branch_exists("detached").await);
     }
 
+    /// Removals run with no gate, so both pass the early retention check on each other's
+    /// branch. The recheck before deletion must leave the shared tip on one branch.
+    #[tokio::test]
+    async fn concurrent_branch_deletions_keep_a_shared_unmerged_tip_on_one_branch() {
+        let fixture = Teardown::new();
+        let first = fixture.managed("first").await;
+        let second = fixture.managed("second").await;
+        fixture.host_git(
+            Path::new(&first.path),
+            &["commit", "--quiet", "--allow-empty", "-m", "shared"],
+        );
+        fixture.host_git(
+            Path::new(&second.path),
+            &["merge", "--quiet", "--ff-only", "first"],
+        );
+
+        // Hold branch deletion until both checkouts are gone: each passed its early check.
+        let deletion = fixture
+            .manager
+            .workspace
+            .worktrees
+            .branch_deletion
+            .lock()
+            .await;
+        let release = async {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+            while Path::new(&first.path).exists() || Path::new(&second.path).exists() {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "both removals should delete their checkouts before branch deletion"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            drop(deletion);
+        };
+        let (first_result, second_result, ()) = tokio::join!(
+            fixture.remove("first", BRANCH),
+            fixture.remove("second", BRANCH),
+            release
+        );
+
+        let refused = match (first_result, second_result) {
+            (Ok(()), Err(error)) | (Err(error), Ok(())) => error,
+            other => panic!("exactly one branch deletion must be refused: {other:?}"),
+        };
+        assert!(
+            format!("{refused:#}").contains("branch was not deleted"),
+            "{refused:#}"
+        );
+        let kept = [
+            fixture.branch_exists("first").await,
+            fixture.branch_exists("second").await,
+        ];
+        assert_eq!(kept.iter().filter(|kept| **kept).count(), 1, "{kept:?}");
+    }
+
     #[tokio::test]
     async fn a_missing_checkout_still_gives_up_its_registration_and_branch() {
         let fixture = Teardown::new();

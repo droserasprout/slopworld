@@ -191,7 +191,7 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
                 id: TREE.into(),
                 name: "external".into(),
                 repository: "/tmp/.git".into(),
-                project_id: project.id,
+                project_id: project.id.clone(),
                 path: checkout.to_string_lossy().into_owned(),
                 phase: crate::worktrees::WorktreePhase::Ready,
                 ..Default::default()
@@ -231,6 +231,24 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
         format!("{second:#}").contains("already being removed"),
         "{second:#}"
     );
+    // Another record lands ahead of the claimed one: the retirement finds it by identity.
+    let mut store = manager.worktree_records();
+    store.worktrees.insert(
+        0,
+        Worktree {
+            id: SIBLING.into(),
+            name: "sibling".into(),
+            repository: "/tmp/.git".into(),
+            project_id: project.id.clone(),
+            path: checkout
+                .with_file_name("sibling")
+                .to_string_lossy()
+                .into_owned(),
+            phase: crate::worktrees::WorktreePhase::Ready,
+            ..Default::default()
+        },
+    );
+    manager.save_worktrees(&store).await.unwrap();
 
     release.notify_one();
     tokio::time::timeout(duration, removal)
@@ -238,5 +256,7 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(manager.worktree_records().worktrees.is_empty());
+    let remaining = manager.worktree_records().worktrees;
+    assert_eq!(remaining.len(), 1, "{remaining:?}");
+    assert_eq!(remaining[0].id, SIBLING);
 }

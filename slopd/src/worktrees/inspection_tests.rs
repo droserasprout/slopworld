@@ -13,6 +13,12 @@ async fn missing_checkout_does_not_erase_relocation_recovery_details() {
     assert!(branch.is_empty() && head.is_empty());
     assert_eq!(worktree.phase, WorktreePhase::Relocating);
     assert_eq!(worktree.error, "restore source from destination");
+    // A removal deletes the directory outside every guard; listing keeps it removing.
+    worktree.phase = WorktreePhase::Removing;
+    worktree.error.clear();
+    inspect(&mut worktree).await;
+    assert_eq!(worktree.phase, WorktreePhase::Removing);
+    assert!(worktree.error.is_empty());
     worktree.phase = WorktreePhase::Ready;
     inspect(&mut worktree).await;
     assert_eq!(worktree.phase, WorktreePhase::Error);

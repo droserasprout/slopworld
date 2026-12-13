@@ -20,6 +20,9 @@ pub(crate) struct Workspace {
 #[derive(Default)]
 pub(crate) struct WorktreeState {
     pub(crate) mutation: tokio::sync::Mutex<()>,
+    /// Removal-only: the branch retention recheck and its deletion, taken with no session
+    /// boundary or `mutation` held (see `remove_worktree_checkout`).
+    pub(crate) branch_deletion: tokio::sync::Mutex<()>,
     #[cfg(test)]
     pub(crate) relocation_pause: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
 }

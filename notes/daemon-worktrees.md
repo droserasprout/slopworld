@@ -13,7 +13,8 @@ under them again. That record claims the ID and path; removal, rename and attach
 refuse it, and a second creation of the path is refused. Removal mirrors it: under the
 exclusive boundary and gate it checks attachments and records `Removing`, runs Git checks
 and the recursive delete with neither held, then retires the record under the shared
-boundary and gate. Every other operation refuses a `Removing` record, so its retirement
+boundary and gate. Every other operation refuses a `Removing` record (config validation
+refuses a session that selects one; rename refuses any recorded path), so its retirement
 rereads the catalog rather than trusting a stored index. Project edits/removal use
 exclusive access. Never upgrade while holding the gate. Retain guards through cancellation and
 worker checkout rollback/handoff. Runtime reads use the accepted `WorktreeCatalog`,
@@ -57,9 +58,11 @@ failure after file deletion retains the record for missing-checkout recovery.
 
 `checkout::RemovalOptions` widens one removal: external files, the checked-out branch,
 and `force` (local files, a lock, commits no other local branch contains; never
-submodules). Every refusal precedes the first deletion. The branch comes from Git's
+submodules). Every refusal but one precedes the first deletion. The branch comes from Git's
 registration, so a missing checkout still yields it, and is deleted against the tip
-that was judged. The handler admits `force` and `delete_files` for root only.
+that was judged. Removals hold no gate, so two whose branches share an unmerged tip both
+pass the early retention check; the gate-free `branch_deletion` mutex rechecks retention
+next to `update-ref -d`, and the late refusal keeps the branch after the files are gone. The handler admits `force` and `delete_files` for root only.
 Selectors resolve as worker spawn's do: an ID, then a unique name. Globs and
 several targets are `slopctl` conveniences over single-worktree requests.
 

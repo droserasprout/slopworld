@@ -24,12 +24,16 @@ struct CheckedOutBranch {
     tip: String,
 }
 
-/// Every refusal precedes the first deletion. Stages: select the branch, check that
-/// its commits stay reachable, delete the files, retire the registration, delete the branch.
+/// Every refusal but one precedes the first deletion. Stages: select the branch, check
+/// that its commits stay reachable, delete the files, retire the registration, delete the
+/// branch. Removals run with no session boundary or worktree gate, so `branch_deletion`
+/// serializes the last stage: two removals whose branches share an unmerged tip each pass
+/// the early check on the other's branch, and the recheck under it refuses the second.
 pub(crate) async fn remove_worktree_checkout(
     project: &ProjectCfg,
     worktree: &Worktree,
     options: RemovalOptions,
+    branch_deletion: &tokio::sync::Mutex<()>,
 ) -> Result<()> {
     if !worktree.managed && !options.delete_files {
         // Unregister external checkouts without touching their files or Git registration.
@@ -68,9 +72,20 @@ pub(crate) async fn remove_worktree_checkout(
         forget_missing_worktree(worktree, options.force).await?;
     }
     if let Some(branch) = branch {
-        delete_branch(worktree, &branch)
-            .await
-            .context("The checkout was removed, but its branch was not deleted")?;
+        let _deletion = branch_deletion.lock().await;
+        async {
+            if !options.force {
+                ensure_retained(
+                    Path::new(&worktree.repository),
+                    &branch.tip,
+                    Some(&branch.reference),
+                )
+                .await?;
+            }
+            delete_branch(worktree, &branch).await
+        }
+        .await
+        .context("The checkout was removed, but its branch was not deleted")?;
     }
     Ok(())
 }

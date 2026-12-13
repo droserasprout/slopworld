@@ -123,6 +123,8 @@ pub(crate) async fn inspect(w: &mut Worktree) -> (String, String) {
     }
     if w.phase == WorktreePhase::Relocating {
         // The persisted error includes both source and destination; preserve it.
+    } else if w.phase == WorktreePhase::Removing {
+        // Its removal deletes the checkout outside every guard; the directory going is expected.
     } else if !path.is_dir() {
         w.phase = WorktreePhase::Error;
         w.error =
