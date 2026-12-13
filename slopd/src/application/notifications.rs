@@ -86,8 +86,9 @@ struct State {
 
 /// The connections able to raise system notifications, most recently focused last; the
 /// last one owns the OS channel. A client that cannot show them (no permission, a phone
-/// browser) never takes ownership, so it cannot swallow them for a capable one. With no
-/// capable connection every client may try.
+/// browser) never takes ownership, so it cannot swallow them for a capable one; one that
+/// reports losing the ability hands ownership down the list. With no capable connection
+/// every client may try.
 #[derive(Default)]
 struct OsOwner {
     capable: Vec<ConnectionId>,
@@ -106,14 +107,23 @@ impl OsOwner {
                 }
                 self.capable.push(connection);
             }
-            // Capable but never focused here: the fallback after every focused one leaves.
+            // Capable but never focused here: the owner when nobody holds it, otherwise
+            // the fallback once every focused one reports it can no longer notify.
             (true, false, None) => self.capable.insert(0, connection),
             (false, _, None) | (true, false, Some(_)) => {}
         }
     }
 
-    fn remove(&mut self, connection: ConnectionId) {
-        self.capable.retain(|&id| id != connection);
+    /// A departing owner clears the order, so every client may try again. Its client
+    /// usually comes back under a new id (suspend, network blip, daemon restart) and,
+    /// still blurred, reports as a capable unknown connection; handing ownership down
+    /// the list would give it to a stale tab elsewhere instead.
+    fn disconnected(&mut self, connection: ConnectionId) {
+        if self.capable.last() == Some(&connection) {
+            self.capable.clear();
+        } else {
+            self.capable.retain(|&id| id != connection);
+        }
     }
 
     fn delivers(&self, connection: ConnectionId) -> bool {
@@ -266,7 +276,7 @@ impl Notifications {
     }
 
     pub(crate) fn disconnected(&self, connection: ConnectionId) {
-        self.state().os_owner.remove(connection);
+        self.state().os_owner.disconnected(connection);
     }
 
     pub(crate) fn delivers_os(&self, connection: ConnectionId) -> bool {

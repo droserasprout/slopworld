@@ -79,7 +79,10 @@ pub fn allow_notifications(window: &tauri::WebviewWindow) {
             eprintln!("slopworld: system notifications unavailable: no web context");
             return;
         };
+        // The setup-time URL is the bundled page (or the dev server); say which origin was
+        // allowed, since a wrong one would leave the page at "default" without a trace.
         let origin = origin.as_str().to_owned();
+        eprintln!("slopworld: system notifications allowed for {origin}");
         let initialize = move |context: &webkit2gtk::WebContext| {
             let allowed = SecurityOrigin::for_uri(&origin);
             context.initialize_notification_permissions(&[&allowed], &[]);

@@ -216,18 +216,51 @@ fn an_owner_that_loses_permission_hands_ownership_back() {
 
     notifications.focus(c, true, false);
     assert!(notifications.delivers_os(a) && !notifications.delivers_os(c));
-
-    notifications.disconnected(a);
-    assert!(notifications.delivers_os(b) && !notifications.delivers_os(c));
-
-    // Disconnecting twice, or a connection never seen, changes nothing.
-    notifications.disconnected(a);
-    notifications.disconnected(ConnectionId::next());
-    assert!(notifications.delivers_os(b));
+    notifications.focus(a, false, false);
+    assert!(notifications.delivers_os(b) && !notifications.delivers_os(a));
 
     // With nobody able to notify, every client may try.
     notifications.focus(b, false, false);
     assert!(notifications.delivers_os(a) && notifications.delivers_os(c));
+}
+
+#[test]
+fn only_the_owner_leaving_releases_system_notifications() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let (a, b, c) = (
+        ConnectionId::next(),
+        ConnectionId::next(),
+        ConnectionId::next(),
+    );
+    notifications.focus(a, true, true);
+    notifications.focus(b, true, true);
+
+    // Another connection leaving, twice, or one never seen, changes nothing.
+    notifications.disconnected(a);
+    notifications.disconnected(a);
+    notifications.disconnected(c);
+    assert!(notifications.delivers_os(b) && !notifications.delivers_os(c));
+
+    notifications.disconnected(b);
+    assert!(notifications.delivers_os(c));
+}
+
+#[test]
+fn an_owner_that_reconnects_blurred_keeps_system_notifications_from_a_stale_tab() {
+    let notifications = Notifications::new(EventPublisher::new(4));
+    let (stale_tab, desktop) = (ConnectionId::next(), ConnectionId::next());
+    notifications.focus(stale_tab, true, true);
+    notifications.focus(stale_tab, false, true);
+    notifications.focus(desktop, true, true);
+    notifications.focus(desktop, false, true);
+
+    // Suspend, a network blip or a daemon restart: the owner's socket goes away and
+    // comes back under a new id, still blurred, repeating its last state.
+    notifications.disconnected(desktop);
+    assert!(notifications.delivers_os(stale_tab));
+    let resumed = ConnectionId::next();
+    notifications.focus(resumed, false, true);
+    assert!(notifications.delivers_os(resumed) && !notifications.delivers_os(stale_tab));
 }
 
 #[test]
