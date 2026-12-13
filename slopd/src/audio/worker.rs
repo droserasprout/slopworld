@@ -150,20 +150,55 @@ pub(super) fn run(
     };
 
     loop {
-        match rx.recv_timeout(HEALTH_POLL) {
-            Ok(message) => {
-                if !worker.handle(message) {
-                    break;
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+        // Block outright while nothing is timed, so an idle daemon takes no periodic wakeups.
+        let message = match worker.next_check(Instant::now()) {
+            Some(wait) => match rx.recv_timeout(wait) {
+                Ok(message) => Some(message),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(message) => Some(message),
+                Err(_) => break,
+            },
+        };
+        if let Some(message) = message
+            && !worker.handle(message)
+        {
+            break;
         }
         worker.check_output(Instant::now());
     }
 }
 
 impl AudioWorker {
+    /// How long the worker may wait for a command before `check_output` has work to do, or
+    /// `None` when only a command can change anything. A held output needs the health poll
+    /// (failure, underruns, idle release), an opening or playing source needs it for opener
+    /// and exhaustion checks, a backoff waits for its retry, and a pending recovery budget waits
+    /// for its stable-output reset.
+    fn next_check(&self, now: Instant) -> Option<Duration> {
+        if self.output.is_some()
+            || matches!(
+                self.source,
+                SourcePhase::Opening(_) | SourcePhase::Playing(..)
+            )
+        {
+            return Some(HEALTH_POLL);
+        }
+        let retry = self.source.retry().map(|retry| retry.at);
+        let stable = self
+            .recovery
+            .healthy_since
+            .filter(|_| self.recovery.recoveries > 0)
+            .map(|since| since + STABLE_OUTPUT);
+        retry
+            .into_iter()
+            .chain(stable)
+            .min()
+            .map(|at| at.saturating_duration_since(now))
+    }
+
     /// Output lifetime is independent of source generation. Retire the broken device even if
     /// stop/replacement has already changed the request; restart only the latest requested source.
     fn check_output(&mut self, now: Instant) {

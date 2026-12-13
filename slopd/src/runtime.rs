@@ -49,14 +49,18 @@ pub fn is_sidecar() -> bool {
     std::env::var("SLOPD_RUNTIME").is_ok_and(|value| value == SIDECAR)
 }
 
-pub fn capabilities(output_open: bool) -> Capabilities {
+/// The host audio probe is cached and runs off the runtime thread; an open shared output
+/// already proves playback works, so it skips the probe.
+pub async fn capabilities(output_open: bool) -> Capabilities {
     let sidecar = is_sidecar();
+    let audio_playback =
+        !sidecar && (output_open || crate::audio::host_output_available_cached().await);
     Capabilities {
         runtime: if sidecar { SIDECAR } else { "native" },
         hostname: hostname(),
         radio_relay: true,
         shared_audio_transport: true,
-        audio_playback: !sidecar && (output_open || crate::audio::host_output_available()),
+        audio_playback,
         ncspot: ncspot_available(),
         songrec: !sidecar && find_executable("songrec").is_some(),
         librespot: !sidecar && cfg!(target_os = "linux") && find_executable("librespot").is_some(),

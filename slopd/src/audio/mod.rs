@@ -14,7 +14,9 @@ pub(crate) mod m3u;
 pub(crate) mod ogg;
 mod output_source;
 mod playback;
-pub(crate) use playback::{host_output_available, output_devices, preferred_ids};
+pub(crate) use playback::{
+    host_output_available, host_output_available_cached, output_devices, preferred_ids,
+};
 mod queue;
 pub(crate) mod recognize;
 pub(crate) mod relay;
@@ -41,7 +43,12 @@ pub(crate) const OPEN: Duration = Duration::from_secs(10);
 // The body timeout triggers reconnection without limiting the total stream duration.
 pub(crate) const STREAM_IDLE: Duration = Duration::from_secs(30);
 pub(crate) const REOPEN_PAUSE: Duration = Duration::from_secs(2);
-pub(crate) const QUEUE_POLL: Duration = Duration::from_millis(5);
+/// A full ring frees one slot per chunk (4096 samples, ~46 ms at 44.1 kHz stereo) and holds
+/// seconds of audio, so the feeder retries about every half chunk; the cap keeps its
+/// cancel/generation check responsive.
+pub(crate) const RING_FULL_POLL: Duration = Duration::from_millis(20);
+/// Slice for the reconnect pause, so a new selection or cancel ends it promptly.
+const RETRY_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct AudioState {
@@ -265,7 +272,7 @@ fn wait_for_retry(
 ) -> bool {
     let mut left = pause;
     while !left.is_zero() {
-        let sleep = left.min(QUEUE_POLL);
+        let sleep = left.min(RETRY_POLL);
         std::thread::sleep(sleep);
         if generation != active.load(Ordering::SeqCst)
             || cancelled.is_some_and(|cancel| cancel.load(Ordering::Acquire))

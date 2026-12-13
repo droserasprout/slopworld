@@ -41,15 +41,15 @@ fn empty_screen() -> ScreenView {
     }
 }
 
-#[test]
+#[tokio::test]
 #[expect(clippy::too_many_lines, reason = "one case per event")]
-fn every_event_encodes_its_protobuf_payload() {
+async fn every_event_encodes_its_protobuf_payload() {
     let screen = empty_screen();
     // Exercise the production encoder, including its Serde-to-Protobuf projections.
     let events = [
         (
             Event::Capabilities {
-                capabilities: crate::runtime::capabilities(false),
+                capabilities: crate::runtime::capabilities(false).await,
             },
             "capabilities",
         ),

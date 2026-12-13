@@ -242,6 +242,49 @@ pub(crate) fn host_output_available() -> bool {
         .any(|device| supported_pcm(&pcm_id(&device)) && device.default_output_config().is_ok())
 }
 
+/// Reuse a host output probe this long. Connect and capability-request bursts (daemon restart,
+/// many tabs, agent sockets) then pay for one probe, and a plugged-in device or started sound
+/// server still shows up within the window.
+const HOST_PROBE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+static HOST_PROBE: HostProbeCache = HostProbeCache::new(HOST_PROBE_TTL);
+
+/// Cached [`host_output_available`] for capability snapshots. The probe opens PCMs (and may
+/// connect to the sound server), so it runs on a blocking thread, at most once per window.
+pub(crate) async fn host_output_available_cached() -> bool {
+    HOST_PROBE.get(host_output_available).await
+}
+
+/// One probe result with its time. The async lock is held across the blocking probe so
+/// concurrent callers at expiry wait for one probe instead of starting their own; nothing
+/// else is locked while it is held.
+pub(super) struct HostProbeCache {
+    ttl: std::time::Duration,
+    last: tokio::sync::Mutex<Option<(std::time::Instant, bool)>>,
+}
+
+impl HostProbeCache {
+    pub(super) const fn new(ttl: std::time::Duration) -> Self {
+        Self {
+            ttl,
+            last: tokio::sync::Mutex::const_new(None),
+        }
+    }
+
+    pub(super) async fn get(&self, probe: fn() -> bool) -> bool {
+        let mut last = self.last.lock().await;
+        if let Some((at, available)) = *last
+            && at.elapsed() < self.ttl
+        {
+            return available;
+        }
+        // A panicking probe reports no output, as a failed probe does.
+        let available = tokio::task::spawn_blocking(probe).await.unwrap_or(false);
+        *last = Some((std::time::Instant::now(), available));
+        available
+    }
+}
+
 /// Enumerate host PCM outputs without opening streams or changing routing.
 pub(crate) fn output_devices() -> Result<Vec<(String, String)>> {
     let host = cpal::default_host();

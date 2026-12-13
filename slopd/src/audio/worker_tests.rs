@@ -860,3 +860,35 @@ fn a_panicking_opener_still_reports_opened_so_the_source_leaves_opening() {
     let error = result.err().expect("the panic is reported as a failure");
     assert!(error.to_string().contains("failed unexpectedly"), "{error}");
 }
+
+#[test]
+fn idle_worker_blocks_and_timed_work_bounds_the_wait() {
+    let (mut worker, _rx, _) = recovering_worker();
+    let now = Instant::now();
+    assert_eq!(
+        worker.next_check(now),
+        Some(HEALTH_POLL),
+        "a held output is polled"
+    );
+
+    // The broken output is retired into a one-second backoff: wait exactly until the retry.
+    worker.check_output(now);
+    assert!(worker.output.is_none());
+    assert_eq!(worker.next_check(now), Some(Duration::from_secs(1)));
+    assert_eq!(
+        worker.next_check(now + Duration::from_secs(5)),
+        Some(Duration::ZERO)
+    );
+
+    // A pending recovery budget wakes for its stable-output reset.
+    worker.source = SourcePhase::Idle;
+    worker.recovery.recoveries = 1;
+    worker.recovery.healthy_since = Some(now);
+    assert_eq!(worker.next_check(now), Some(STABLE_OUTPUT));
+
+    // No output, no source and nothing pending: only a command can change anything.
+    worker.recovery.recoveries = 0;
+    assert_eq!(worker.next_check(now), None);
+    worker.recovery.healthy_since = None;
+    assert_eq!(worker.next_check(now), None);
+}

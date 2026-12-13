@@ -105,7 +105,9 @@ so the client can repeat its handoff after reconnecting.
 WebSocket audio decoding maps the Protobuf command directly into a music change and its reply metadata.
 Rejected commands pass through the same admission check before a caller receives an error.
 Browser server controls require both `audio_playback` and `shared_audio_transport`
-in the connection's capabilities. An older v2 peer can interpret an unknown
+in the connection's capabilities. With no shared output open, `audio_playback` comes from a
+host output probe cached for 30 s, so a newly attached device can take that long to appear.
+Scoped (agent) sockets never receive capabilities and do not compute them. An older v2 peer can interpret an unknown
 transport action as a volume-only write. Desktop volume and selection writes
 default to zero when the scalar is absent. Browser source selections explicitly
 set `keep_volume`. Play, pause and navigation always preserve gain.

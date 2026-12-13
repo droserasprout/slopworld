@@ -522,3 +522,35 @@ fn direct_pipewire_is_never_opened_even_when_explicit_or_default() {
     .unwrap_err();
     assert!(error.to_string().contains("no usable output device"));
 }
+
+#[tokio::test]
+async fn host_probe_runs_once_per_window_for_concurrent_callers() {
+    static PROBES: AtomicUsize = AtomicUsize::new(0);
+    fn probe() -> bool {
+        PROBES.fetch_add(1, Ordering::AcqRel);
+        true
+    }
+    let cache = HostProbeCache::new(Duration::from_secs(3600));
+    let results = futures::future::join_all((0..8).map(|_| cache.get(probe))).await;
+    assert!(results.into_iter().all(|available| available));
+    assert!(cache.get(probe).await);
+    assert_eq!(
+        PROBES.load(Ordering::Acquire),
+        1,
+        "a connect burst probes once"
+    );
+
+    static EXPIRED: AtomicUsize = AtomicUsize::new(0);
+    fn counted() -> bool {
+        EXPIRED.fetch_add(1, Ordering::AcqRel);
+        false
+    }
+    let expired = HostProbeCache::new(Duration::ZERO);
+    assert!(!expired.get(counted).await);
+    assert!(!expired.get(counted).await);
+    assert_eq!(
+        EXPIRED.load(Ordering::Acquire),
+        2,
+        "an expired result is probed again"
+    );
+}

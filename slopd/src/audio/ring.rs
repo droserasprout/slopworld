@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use super::QUEUE_POLL;
+use super::RING_FULL_POLL;
 
 const SPAN: usize = 8192;
 
@@ -38,7 +38,7 @@ pub(super) fn enqueue_chunk(
             }
             Err(SendError::Full) => {
                 queued.fetch_sub(len, Ordering::AcqRel);
-                std::thread::sleep(QUEUE_POLL);
+                std::thread::sleep(RING_FULL_POLL);
             }
         }
     }

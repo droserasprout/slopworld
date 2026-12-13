@@ -69,9 +69,9 @@ fn config_wire_values(values: &crate::config::Config) -> Result<serde_json::Valu
 }
 
 pub(crate) async fn capabilities(State(m): State<App>) -> ApiResult<wire::Capabilities> {
-    reply(json!(crate::runtime::capabilities(
-        m.services.music.output_device().is_some()
-    )))
+    reply(json!(
+        crate::runtime::capabilities(m.services.music.output_device().is_some()).await
+    ))
 }
 
 pub(crate) async fn whereis() -> ApiResult<wire::WhereIsReply> {

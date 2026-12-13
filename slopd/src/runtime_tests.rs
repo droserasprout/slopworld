@@ -59,18 +59,21 @@ fn sidecar_rejects_inner_resource_limits() {
     assert!(error.to_string().contains("limited-session"));
 }
 
-#[test]
-fn native_capabilities_keep_host_integrations() {
+#[tokio::test]
+async fn native_capabilities_keep_host_integrations() {
     let Some(_) = crate::test_support::isolated_with_env(|command, _| {
         command.env_remove("SLOPD_RUNTIME");
     }) else {
         return;
     };
-    let caps = capabilities(false);
+    let caps = capabilities(false).await;
     assert_eq!(caps.runtime, "native");
     assert!(caps.desktop_open && caps.per_session_limits && caps.radio_relay);
     assert_eq!(caps.hostname, hostname());
-    assert_eq!(caps.audio_playback, crate::audio::host_output_available());
+    assert_eq!(
+        caps.audio_playback,
+        crate::audio::host_output_available_cached().await
+    );
     assert!(!caps.host_network_is_container && !caps.host_terminals_are_container);
     assert_eq!(caps.ncspot, ncspot_available());
 }
@@ -92,14 +95,14 @@ fn non_unicode_runtime_is_rejected() {
     );
 }
 
-#[test]
-fn sidecar_advertises_relay_and_identity_without_host_playback() {
+#[tokio::test]
+async fn sidecar_advertises_relay_and_identity_without_host_playback() {
     let Some(_) = crate::test_support::isolated_with_env(|command, _| {
         command.env("SLOPD_RUNTIME", SIDECAR);
     }) else {
         return;
     };
-    let caps = capabilities(false);
+    let caps = capabilities(false).await;
     assert_eq!(caps.runtime, SIDECAR);
     assert!(caps.radio_relay && !caps.hostname.is_empty());
     assert!(!caps.audio_playback && !caps.ncspot);

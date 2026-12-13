@@ -56,14 +56,19 @@ pub(super) async fn scope_live_event(
 
 /// Seed state that may not broadcast again until it changes, using the live event scope filter.
 pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool {
-    if let Some(ev) = scope_live_event(
-        &m.sessions,
-        cap,
-        EventMessage::new(Event::Capabilities {
-            capabilities: crate::runtime::capabilities(m.services.music.output_device().is_some()),
-        }),
-    )
-    .await
+    // The scope filter drops capabilities for scoped (agent) sockets; skip building them there.
+    if cap.may_create()
+        && let Some(ev) = scope_live_event(
+            &m.sessions,
+            cap,
+            EventMessage::new(Event::Capabilities {
+                capabilities: crate::runtime::capabilities(
+                    m.services.music.output_device().is_some(),
+                )
+                .await,
+            }),
+        )
+        .await
         && send(tx, cap, &ev).await.is_err()
     {
         return false;
