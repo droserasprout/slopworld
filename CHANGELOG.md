@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Projects: A **Hide** path row no longer makes every worktree launch fail with a bare "No such file or directory". A relative hidden path follows the selected worktree; an absolute one inside the original checkout is refused with a hint to make it relative. A project mount whose source cannot be opened now names its row in the error.
 - Web: The client no longer drops its connection every minute behind a reverse proxy with an idle timeout, and it recovers by itself when the connection dies silently after a network change or sleep. The daemon now sends a heartbeat on a quiet connection and closes one whose client has gone silent, so system notifications reach the window that is still there.
 - Web: Agent, template, project, worktree and Spawn worker editors save after a reconnect, and their previews refresh by themselves. They used to fail with "Connection changed" until closed, losing the draft.
+- Terminal: After a daemon restart, a terminal keeps the application's hidden cursor, cursor shape, scroll region, autowrap and insert mode. It used to show a blinking block cursor and scroll the whole screen until the application set them again.
+- Terminal: Deleting half of a wide character (CJK or emoji) blanks both halves. A delete at the start of a row could freeze the session's terminal in debug builds.
+- Web: Dragging a split divider resizes its terminals once, on release. Every column crossed used to resize and redraw them, and a pane closing during the drag could leave terminals unfitted.
 
 ## [0.3.0] - 2026-12-06
 

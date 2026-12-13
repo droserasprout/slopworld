@@ -387,27 +387,25 @@ fn repair_wide_pairs(term: &mut Term<SideSink>) -> bool {
     let line = term.grid().cursor.point.line;
     let bg = term.grid().cursor.template.bg;
     let row = &mut term.grid_mut()[line][..];
-    let flags: Vec<Flags> = row.iter().map(|cell| cell.flags).collect();
-    let mut repaired = false;
-    for (column, cell) in row.iter_mut().enumerate() {
-        let orphan = if cell.flags.contains(Flags::WIDE_CHAR) {
-            !flags
-                .get(column + 1)
-                .is_some_and(|next| next.contains(Flags::WIDE_CHAR_SPACER))
-        } else if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            !column
-                .checked_sub(1)
-                .and_then(|previous| flags.get(previous))
-                .is_some_and(|previous| previous.contains(Flags::WIDE_CHAR))
-        } else {
-            false
-        };
-        if orphan {
+    let flags_at = |column: Option<usize>| column.and_then(|c| row.get(c)).map(|cell| cell.flags);
+    // Orphans are rare: collecting them allocates only when one exists.
+    let orphans: Vec<usize> = (0..row.len())
+        .filter(|&column| match flags_at(Some(column)) {
+            Some(flags) if flags.contains(Flags::WIDE_CHAR) => !flags_at(Some(column + 1))
+                .is_some_and(|next| next.contains(Flags::WIDE_CHAR_SPACER)),
+            Some(flags) if flags.contains(Flags::WIDE_CHAR_SPACER) => {
+                !flags_at(column.checked_sub(1))
+                    .is_some_and(|previous| previous.contains(Flags::WIDE_CHAR))
+            }
+            _ => false,
+        })
+        .collect();
+    for &column in &orphans {
+        if let Some(cell) = row.get_mut(column) {
             *cell = bg.into();
-            repaired = true;
         }
     }
-    repaired
+    !orphans.is_empty()
 }
 
 /// Turn a just-written narrow cell into a wide one when tmux's grapheme width

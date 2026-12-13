@@ -20,3 +20,4 @@ requests a repaint. These are separate from the accepted-size redraw restoration
 Mouse tracking and report encoding, cursor visibility and shape, the scroll region,
 origin, autowrap and insert mode are seeded from tmux even when the application does
 not repeat its mode settings during repaint (ncurses hides the cursor only once).
+Known gaps: blink set by `?12` with the default cursor shape, and the DECSC saved cursor.

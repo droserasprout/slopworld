@@ -85,22 +85,34 @@ function NodeView(props: { node: Accessor<LayoutNode> }) {
   );
 }
 
+// Its own owner so removing the handle mid-drag (either neighbouring pane closes) ends the drag.
+function SplitHandle(props: { onDown: (e: PointerEvent) => void; onRemoved: (handle: HTMLElement) => void }) {
+  let handle!: HTMLDivElement;
+  onCleanup(() => props.onRemoved(handle));
+  return <div ref={handle} class="split-handle" onPointerDown={(e) => props.onDown(e)} />;
+}
+
 function SplitView(props: { split: Accessor<Split> }) {
   const app = useApp();
   let container!: HTMLDivElement;
   // Sizes shown while a handle is dragged; the layout takes them on release only.
   const [preview, setPreview] = createSignal<readonly number[] | undefined>(undefined);
 
-  // Ends the drag in progress; set while a handle holds the pointer.
-  let endDrag: ((commit: boolean) => void) | undefined;
+  // The drag in progress: its handle and how to end it.
+  let drag: { handle: HTMLElement; end: (commit: boolean) => void } | undefined;
   // The split unmounts when a drag closes one of two panes; release the terminals.
-  onCleanup(() => endDrag?.(false));
+  onCleanup(() => drag?.end(false));
+  // A removed handle loses capture at the document, never at itself: end its drag here.
+  const handleRemoved = (handle: HTMLElement) => {
+    if (drag?.handle === handle) drag.end(false);
+  };
 
   const startDrag = (index: number, e: PointerEvent) => {
-    if (e.button !== 0 || endDrag) return;
+    if (e.button !== 0 || drag) return;
     e.preventDefault();
     const handle = e.currentTarget as HTMLElement;
-    handle.setPointerCapture(e.pointerId);
+    const pointer = e.pointerId;
+    handle.setPointerCapture(pointer);
     const split = props.split();
     const row = split.direction === "row";
     const box = container.getBoundingClientRect();
@@ -111,6 +123,7 @@ function SplitView(props: { split: Accessor<Split> }) {
     const min = Math.min(0.05, pair / 2);
     let latest: number[] | undefined;
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
       const delta = ((row ? ev.clientX : ev.clientY) - start) / total;
       const left = Math.max(min, Math.min(pair - min, initial[index]! + delta));
       const sizes = [...initial];
@@ -124,15 +137,17 @@ function SplitView(props: { split: Accessor<Split> }) {
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
       handle.removeEventListener("lostpointercapture", up);
-      endDrag = undefined;
+      drag = undefined;
       if (commit && latest) app.workspace.resize(split.id, latest);
       setPreview(undefined);
       // Terminals fit once, on release, as for the sidebar drag (SW-334).
       app.workspace.layoutDragging.set(false);
     };
-    // Lost capture without pointerup (the handle unmounted) ends the drag like a cancel.
-    const up = () => end(true);
-    endDrag = end;
+    // pointerup, pointercancel and lostpointercapture all keep the latest sizes.
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId === pointer) end(true);
+    };
+    drag = { handle, end };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
@@ -146,7 +161,7 @@ function SplitView(props: { split: Accessor<Split> }) {
         {(child, index) => (
           <>
             <Show when={index() > 0}>
-              <div class="split-handle" onPointerDown={(e) => startDrag(index() - 1, e)} />
+              <SplitHandle onDown={(e) => startDrag(index() - 1, e)} onRemoved={handleRemoved} />
             </Show>
             <div class="split-cell" style={{ flex: `${(preview() ?? props.split().sizes)[index()] ?? 1} 1 0` }}>
               <NodeView node={child} />
