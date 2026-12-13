@@ -87,3 +87,6 @@ Directory listings and search results are bounded. If the view reports truncatio
 the visible entries are only part of the result. Narrow the search query or select
 fewer checkouts. Use a [host shell](../terminals/host-shells.md) when you need a complete
 listing or a more specialized search.
+
+A match on a very long line, such as one in a minified bundle or a lockfile, is listed as
+"(line too long to preview)" with its file and line number; the search continues past it.

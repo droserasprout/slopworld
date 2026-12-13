@@ -398,3 +398,61 @@ async fn stdin_failure_terminates_and_reaps_without_waiting_for_timeout() {
     );
     fs::remove_file(marker).unwrap();
 }
+
+#[tokio::test]
+async fn graceful_timeout_sends_sigterm_before_the_kill() {
+    let directory = crate::test_support::fixture("process-graceful");
+    let mut command = Command::new("sh");
+    command.current_dir(&*directory).args([
+        "-c",
+        "trap 'echo cleaned > cleaned; exit 3' TERM; touch started; while :; do sleep 0.05; done",
+    ]);
+    let error = run_bounded_graceful(
+        &mut command,
+        Duration::from_millis(300),
+        Duration::from_secs(10),
+        CaptureLimits {
+            stdout: 8,
+            stderr: 8,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.downcast_ref::<TimedOut>().is_some());
+    assert!(directory.join("started").exists());
+    assert_eq!(
+        fs::read_to_string(directory.join("cleaned")).unwrap(),
+        "cleaned\n"
+    );
+}
+
+#[tokio::test]
+async fn graceful_timeout_kills_a_child_that_ignores_sigterm() {
+    let directory = crate::test_support::fixture("process-graceful-ignore");
+    let mut command = Command::new("sh");
+    command
+        .current_dir(&*directory)
+        .args(["-c", "trap '' TERM; echo $$ > pid; while :; do :; done"]);
+    let started = Instant::now();
+    let error = run_bounded_graceful(
+        &mut command,
+        Duration::from_millis(200),
+        Duration::from_millis(300),
+        CaptureLimits {
+            stdout: 8,
+            stderr: 8,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(error.downcast_ref::<TimedOut>().is_some());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let pid = fs::read_to_string(directory.join("pid")).unwrap();
+    let alive = StdCommand::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(!alive, "child ignoring SIGTERM survived the grace period");
+}

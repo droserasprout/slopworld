@@ -26,18 +26,33 @@ impl FileActions {
         let operation = request
             .operation
             .ok_or_else(|| anyhow!("missing Git operation"))?;
-        let _guard = self.workspace.worktrees.mutation.lock().await;
-        let cfg = config_for_action_scope(self, &request.project, &request.worktree, "").await?;
-        let project = cfg
-            .project(&request.project)
-            .ok_or_else(|| anyhow!("missing project"))?;
-        let directory = crate::config::expand(&project.dir);
-        crate::git::mutation::execute(
-            std::path::Path::new(&directory),
-            &request.expected_root,
-            operation,
-        )
+        // Resolve the checkout under the worktree gate so a relocation or removal cannot
+        // interleave with the lookup. Git itself runs outside it: a commit runs the
+        // repository's hooks for minutes, and every other worktree mutation would wait.
+        // Git's own index lock serializes mutations of one checkout; `execute` rechecks the
+        // repository root before running anything.
+        let directory = {
+            let _guard = self.workspace.worktrees.mutation.lock().await;
+            let cfg =
+                config_for_action_scope(self, &request.project, &request.worktree, "").await?;
+            let project = cfg
+                .project(&request.project)
+                .ok_or_else(|| anyhow!("missing project"))?;
+            crate::config::expand(&project.dir)
+        };
+        // A dropped request must not kill git mid-commit: hooks that stash or hold locks
+        // would leave the checkout half-done. The client sees the outcome on the next
+        // status refresh.
+        tokio::spawn(async move {
+            crate::git::mutation::execute(
+                std::path::Path::new(&directory),
+                &request.expected_root,
+                operation,
+            )
+            .await
+        })
         .await
+        .map_err(|error| anyhow!("Git mutation task failed: {error}"))?
     }
 
     pub(crate) async fn file_action(

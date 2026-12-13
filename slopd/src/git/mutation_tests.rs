@@ -94,3 +94,49 @@ async fn staging_an_unstaged_rename_stages_both_sides() {
         "R  old -> new"
     );
 }
+
+#[tokio::test]
+async fn commit_timeout_lets_hooks_clean_up_before_the_forced_kill() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = crate::test_support::fixture("mutation-hook");
+    let dir: &Path = &fixture;
+    let root = dir.to_str().unwrap();
+    run_git(dir, &["init", "-q"]);
+    run_git(dir, &["config", "commit.gpgSign", "false"]);
+    fs::write(dir.join("a"), "a").unwrap();
+    run_git(dir, &["add", "a"]);
+    let git_dir = dir.join(".git");
+    let hook = git_dir.join("hooks/pre-commit");
+    // A lint-staged-style hook: it restores state when asked to stop.
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\ntrap 'echo cleaned > \"{0}/cleaned\"; exit 1' TERM\ntouch \"{0}/started\"\nwhile :; do sleep 0.05; done\n",
+            git_dir.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let deadline = Deadline {
+        timeout: Duration::from_millis(500),
+        grace: Duration::from_secs(10),
+    };
+    let error = execute_within(dir, root, Operation::Commit("slow".into()), deadline)
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("did not finish"), "{error:#}");
+    assert!(git_dir.join("started").exists(), "the hook never ran");
+    assert!(git_dir.join("cleaned").exists(), "the hook got no SIGTERM");
+    assert!(!git_dir.join("index.lock").exists());
+    assert!(run_git(dir, &["rev-list", "--all"]).is_empty());
+}
+
+#[test]
+fn commits_outlast_slow_hooks() {
+    let commit = Deadline::for_operation(&Operation::Commit("m".into()));
+    assert!(commit.timeout >= Duration::from_secs(10 * 60));
+    let stage = Deadline::for_operation(&Operation::StageAll(Empty {}));
+    assert!(stage.timeout >= Duration::from_secs(60));
+}

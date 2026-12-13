@@ -25,9 +25,15 @@ new that the reply or its counts depend on must move the stamp, or clients keep 
 `git/patch.rs` serves the diff pane's bounded unified patch on a route outside the
 session boundary. Git failures carry its stderr to the pane. Untracked files must
 resolve inside the repository, and symlinks are diffed as links, never followed.
+Working-tree patches (`working`, `unstaged`) add untracked files with intent-to-add to
+a temporary copy of the index, so one diff covers them; the repository's index is
+never written.
 
 [Worktrees](daemon-worktrees.md) own checkout allocation/removal and metadata
 coordination. The Git UI (`web/src/sidebar/git/`, `web/src/views/git/`) owns presentation and interpreting partial replies. Root-only POST /api/git resolves the configured checkout and verifies the expected repository root. Rust owns stage, unstage, discard and commit arguments, rename sources and current status validation.
+Mutations run the repository's hooks, so they get minutes, not seconds; a timeout sends
+SIGTERM before SIGKILL. They run in their own task, so a dropped request never kills
+a commit mid-hook. The worktree gate is held only while the checkout is resolved.
 
 `git/watch.rs` follows a checkout so the Git tab reads status only after a change. It
 watches every folder status would look into, asking `check-ignore` which to skip, plus

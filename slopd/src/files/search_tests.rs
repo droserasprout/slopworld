@@ -1,6 +1,22 @@
 use super::*;
 use serde_json::json;
 
+fn current_file() -> CurrentFile {
+    CurrentFile {
+        path: String::new(),
+        included: true,
+    }
+}
+
+/// A match record over the record limit, as ripgrep writes for a minified line.
+fn long_match_record(line: u64) -> String {
+    json!({"type": "match", "data": {
+        "path": {"text": "long.js"}, "lines": {"text": format!("needle{}", "x".repeat(SEARCH_RECORD_LIMIT))},
+        "line_number": line, "absolute_offset": 0, "submatches": [{"start": 0}]
+    }})
+    .to_string()
+}
+
 fn match_record() -> String {
     json!({"type": "match", "data": {
         "path": {"text": "keep.txt"}, "lines": {"text": "needle"},
@@ -40,7 +56,11 @@ async fn early_scan_exits_stop_and_reap_the_child() {
     for (output, piped, truncated) in [
         ("invalid json".to_string(), true, None),
         (String::new(), false, None),
-        ("x".repeat(SEARCH_RECORD_LIMIT + 1), true, Some(true)),
+        (
+            format!("{}\n{matched}", long_match_record(1)),
+            true,
+            Some(true),
+        ),
         (format!("{matched}\n{matched}"), true, Some(true)),
     ] {
         // Emit the requested records, then stay alive with stdout open. Cleanup must
@@ -154,7 +174,7 @@ async fn daemon_ripgrep_config_cannot_hide_requested_matches() {
         .await
         .unwrap();
     assert!(output.status.success());
-    let mut included = true;
+    let mut included = current_file();
     let matches: Vec<_> = output
         .stdout
         .split(|byte| *byte == b'\n')
@@ -182,7 +202,7 @@ async fn search_record_reader_stops_at_its_byte_limit() {
     let mut oversized = tokio::io::BufReader::new(&b"12345\n"[..]);
     assert!(matches!(
         super::read_search_record(&mut oversized, 5).await.unwrap(),
-        Some(super::SearchRecord::TooLarge)
+        Some(super::SearchRecord::TooLarge(prefix)) if prefix.as_slice() == b"1234"
     ));
 
     let mut unterminated = tokio::io::BufReader::new(&b"12345"[..]);
@@ -190,13 +210,13 @@ async fn search_record_reader_stops_at_its_byte_limit() {
         super::read_search_record(&mut unterminated, 4)
             .await
             .unwrap(),
-        Some(super::SearchRecord::TooLarge)
+        Some(super::SearchRecord::TooLarge(_))
     ));
 }
 
 #[test]
 fn malformed_search_events_fail_instead_of_fabricating_matches() {
-    let mut included = true;
+    let mut included = current_file();
     for record in [
         json!({"type": "match", "data": {}}),
         json!({"type": "begin", "data": {"path": {"bytes": "invalid!"}}}),
@@ -232,4 +252,50 @@ fn search_preview_preserves_utf8_boundaries() {
 
     assert!(preview.contains("test"));
     std::str::from_utf8(preview.as_bytes()).unwrap();
+}
+
+#[tokio::test]
+async fn one_long_matching_line_does_not_end_the_search() {
+    let fixture = crate::test_support::fixture("search-long-line");
+    std::fs::write(
+        fixture.join("a.min.js"),
+        format!(
+            "first\n{} needle {}\n",
+            "x".repeat(100_000),
+            "y".repeat(100)
+        ),
+    )
+    .unwrap();
+    for i in 1..=30 {
+        std::fs::write(fixture.join(format!("f{i}.txt")), format!("needle {i}\n")).unwrap();
+    }
+    let result = search(
+        &fixture,
+        &SearchOptions {
+            q: "needle".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!result.truncated);
+    assert_eq!(result.matches.len(), 31);
+    let long = result
+        .matches
+        .iter()
+        .find(|row| row.path == "a.min.js")
+        .expect("the long line is listed");
+    assert_eq!((long.line, long.text.as_str()), (2, LONG_LINE_TEXT));
+}
+
+#[test]
+fn line_number_scan_finds_the_field_across_chunks_and_ignores_quoted_text() {
+    let record = br#"{"type":"match","data":{"path":{"text":"\"line_number\":9"},"lines":{"text":"x\"line_number\":7"},"line_number":12345,"absolute_offset":0}}"#;
+    for split in 0..record.len() {
+        let mut scan = LineNumberScan::default();
+        for chunk in record[..split].chunks(3).chain([&record[split..]]) {
+            scan.feed(chunk);
+        }
+        assert_eq!(scan.found, Some(12345), "split at {split}");
+    }
 }

@@ -9,11 +9,11 @@ See [Project worktrees](project-worktrees.md#browse-several-checkouts) for filte
 1. Wait for the agent to report completion. **Idle** only describes terminal activity.
 2. Open **Git** and expand the checkout. Its heading's context menu offers **Refresh**.
 3. Right-click a changed file and choose **Diff**. Use **Edit** for corrections.
-4. Review new, untracked files individually: **Diff all** does not include them.
 
 Expand **Staged** to review the index against HEAD or **Unstaged** to review
 working files against the index. A partially staged file appears in both sections.
-**Diff all** compares working files with HEAD. Open diffs do not refresh automatically. If an agent keeps editing, use the checkout's **Refresh** action
+**Diff all** compares working files with HEAD and includes new, untracked files that
+are not ignored; a folder's **Diff** includes the new files in it. Open diffs do not refresh automatically. If an agent keeps editing, use the checkout's **Refresh** action
 and choose **Diff** again before staging.
 
 Git actions run on the daemon host in the selected checkout.
@@ -36,8 +36,11 @@ Hover a file or folder for **Stage** or **Unstage**. On eligible unstaged files,
 the selected untracked file. Conflicts require explicit resolution.
 
 Only staged changes enter the commit. If you edit a file after staging it, stage
-it again to include the new edits. When a commit fails, read the reported error
-and resolve it in that checkout's host shell before retrying.
+it again to include the new edits. A commit runs the repository's hooks and may take
+up to 15 minutes; if it takes longer it is stopped, and the hooks get a few seconds
+to clean up first. Closing the page does not stop a running commit. When a commit
+fails, read the reported error, which includes the hooks' output, and resolve it in
+that checkout's host shell before retrying.
 
 ## Worktree integration and cleanup
 

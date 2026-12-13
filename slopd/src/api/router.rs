@@ -210,7 +210,13 @@ fn root_io_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
-        .route(routes::SAVE_TEXT, put(save_text))
+        // A save carries the editor's baseline and its new text, each up to the read limit.
+        .route(
+            routes::SAVE_TEXT,
+            put(save_text).layer(axum::extract::DefaultBodyLimit::max(
+                2 * crate::files::preview::READ_LIMIT_BYTES + 64 * 1024,
+            )),
+        )
         .route(
             routes::FILES,
             post(create_file).put(rename_file).delete(remove_file),

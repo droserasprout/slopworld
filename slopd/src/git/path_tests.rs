@@ -205,3 +205,53 @@ async fn browser_patches_explain_git_failures_and_stay_inside_the_repository() {
         .unwrap();
     assert!(!link.contains("+secret"), "{link}");
 }
+
+#[tokio::test]
+async fn working_and_unstaged_patches_include_new_files_without_touching_the_index() {
+    let repo = Repository::new();
+    // Before the first commit, with no index file yet.
+    std::fs::write(repo.0.join("first"), "first\n").unwrap();
+    let initial = patch::read(&repo.0, "working", &[], "").await.unwrap();
+    assert!(initial.contains("+first"), "{initial}");
+    repo.commit();
+
+    std::fs::write(repo.0.join("first"), "changed\n").unwrap();
+    std::fs::write(repo.0.join("[new]"), "new\n").unwrap();
+    std::fs::create_dir(repo.0.join("dir")).unwrap();
+    std::fs::write(repo.0.join("dir/a"), "a\n").unwrap();
+    std::fs::write(repo.0.join(".gitignore"), "ignored\n").unwrap();
+    std::fs::write(repo.0.join("ignored"), "ignored\n").unwrap();
+    // A symlinked directory is listed as one file; Git shows its target, not what it holds.
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret"), "secret\n").unwrap();
+    std::os::unix::fs::symlink(outside.path(), repo.0.join("escape")).unwrap();
+    let index = std::fs::read(repo.0.join(".git/index")).unwrap();
+
+    for mode in ["working", "unstaged"] {
+        let all = patch::read(&repo.0, mode, &[], "").await.unwrap();
+        for expected in [
+            "+changed",
+            "b/[new]",
+            "+new",
+            "b/dir/a",
+            "+a",
+            "b/.gitignore",
+        ] {
+            assert!(all.contains(expected), "{mode}: {expected} missing\n{all}");
+        }
+        assert!(!all.contains("b/ignored"), "{mode}\n{all}");
+        assert!(!all.contains("+secret"), "{mode}\n{all}");
+        let folder = patch::read(&repo.0, mode, &["dir".to_owned()], "")
+            .await
+            .unwrap();
+        assert!(
+            folder.contains("b/dir/a") && !folder.contains("first"),
+            "{folder}"
+        );
+    }
+    let staged = patch::read(&repo.0, "staged", &[], "").await.unwrap();
+    assert!(staged.is_empty(), "{staged}");
+    assert_eq!(std::fs::read(repo.0.join(".git/index")).unwrap(), index);
+    let status = crate::test_support::run_git(&repo.0, &["status", "--porcelain"]);
+    assert!(status.contains("?? dir/"), "{status}");
+}

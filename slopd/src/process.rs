@@ -56,6 +56,19 @@ pub(crate) async fn run_bounded_with_stdin(
     run_bounded_with_input(command, Some(input), timeout, limits).await
 }
 
+/// Like [`run_bounded`], but on timeout first send SIGTERM to the process group and give it
+/// `grace` to clean up (lock files, stashes) before SIGKILL. Dropping the future still kills
+/// at once; callers that must not be canceled run it in their own task.
+pub(crate) async fn run_bounded_graceful(
+    command: &mut Command,
+    timeout: Duration,
+    grace: Duration,
+    limits: CaptureLimits,
+) -> Result<BoundedOutput> {
+    let child = spawn_child(command, false)?;
+    capture_child_with_grace(child, None, timeout, Some(grace), limits).await
+}
+
 async fn run_bounded_with_input(
     command: &mut Command,
     input: Option<&[u8]>,
@@ -76,15 +89,20 @@ struct ChildGroup {
 impl ChildGroup {
     fn terminate(&mut self) {
         if let Some(group) = self.group.take() {
-            // SAFETY: the positive ID was obtained from our child, which starts its
-            // own process group. A negative PID signals only that process group.
-            let result = unsafe { nix::libc::kill(-group, nix::libc::SIGKILL) };
-            if result != 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(nix::libc::ESRCH) {
-                    tracing::warn!(%error, group, "could not terminate child process group");
-                }
-            }
+            signal_group(group, nix::libc::SIGKILL);
+        }
+    }
+}
+
+/// Signal a process group whose leader has not been reaped yet, so the ID is still ours.
+fn signal_group(group: i32, signal: nix::libc::c_int) {
+    // SAFETY: the positive ID was obtained from our child, which starts its
+    // own process group. A negative PID signals only that process group.
+    let result = unsafe { nix::libc::kill(-group, signal) };
+    if result != 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(nix::libc::ESRCH) {
+            tracing::warn!(%error, group, signal, "could not signal child process group");
         }
     }
 }
@@ -112,11 +130,23 @@ fn spawn_child(command: &mut Command, with_input: bool) -> Result<ChildGroup> {
 }
 
 async fn capture_child(
-    mut owned: ChildGroup,
+    owned: ChildGroup,
     input: Option<&[u8]>,
     timeout: Duration,
     limits: CaptureLimits,
 ) -> Result<BoundedOutput> {
+    capture_child_with_grace(owned, input, timeout, None, limits).await
+}
+
+/// `grace`: on timeout, SIGTERM the group and keep draining this long before SIGKILL.
+async fn capture_child_with_grace(
+    mut owned: ChildGroup,
+    input: Option<&[u8]>,
+    timeout: Duration,
+    grace: Option<Duration>,
+    limits: CaptureLimits,
+) -> Result<BoundedOutput> {
+    let group = owned.group;
     let child = &mut owned.child;
     let stdout = child.stdout.take().context("capturing stdout")?;
     let stderr = child.stderr.take().context("capturing stderr")?;
@@ -137,46 +167,59 @@ async fn capture_child(
         }
     };
 
-    let collected = tokio::time::timeout(timeout, async {
-        // Stop waiting as soon as any pipe fails; the outer owner terminates and reaps.
-        let (stdout, stderr, ()) = tokio::try_join!(
-            async {
-                read_bounded(stdout, limits.stdout)
-                    .await
-                    .map_err(anyhow::Error::from)
-            },
-            async {
-                read_bounded(stderr, limits.stderr)
-                    .await
-                    .map_err(anyhow::Error::from)
-            },
-            write_stdin,
-        )?;
-        // Do not reap the leader while descendants still hold the pipes. Keeping
-        // its PID reserved makes process-group cleanup safe even after it exits.
-        let status = child.wait().await?;
-        let (stdout, stdout_truncated) = stdout;
-        let (stderr, stderr_truncated) = stderr;
-        Ok::<_, anyhow::Error>(BoundedOutput {
-            status,
-            stdout,
-            stderr,
-            stdout_truncated,
-            stderr_truncated,
-        })
-    })
-    .await;
-
-    let result = match collected {
-        Ok(result) => result,
-        Err(_timeout) => Err(anyhow::Error::new(TimedOut)),
+    // `reaped`: the leader was waited for, so its group ID may already be reused.
+    let (result, reaped) = {
+        let collect = async {
+            // Stop waiting as soon as any pipe fails; the outer owner terminates and reaps.
+            let (stdout, stderr, ()) = tokio::try_join!(
+                async {
+                    read_bounded(stdout, limits.stdout)
+                        .await
+                        .map_err(anyhow::Error::from)
+                },
+                async {
+                    read_bounded(stderr, limits.stderr)
+                        .await
+                        .map_err(anyhow::Error::from)
+                },
+                write_stdin,
+            )?;
+            // Do not reap the leader while descendants still hold the pipes. Keeping
+            // its PID reserved makes process-group cleanup safe even after it exits.
+            let status = child.wait().await?;
+            let (stdout, stdout_truncated) = stdout;
+            let (stderr, stderr_truncated) = stderr;
+            Ok::<_, anyhow::Error>(BoundedOutput {
+                status,
+                stdout,
+                stderr,
+                stdout_truncated,
+                stderr_truncated,
+            })
+        };
+        tokio::pin!(collect);
+        match tokio::time::timeout(timeout, &mut collect).await {
+            Ok(result) => {
+                let reaped = result.is_ok();
+                (result, reaped)
+            }
+            Err(_timeout) => {
+                let mut reaped = false;
+                if let (Some(grace), Some(group)) = (grace, group) {
+                    // Let the child and its hooks release locks before the forced kill.
+                    signal_group(group, nix::libc::SIGTERM);
+                    reaped = matches!(tokio::time::timeout(grace, &mut collect).await, Ok(Ok(_)));
+                }
+                (Err(anyhow::Error::new(TimedOut)), reaped)
+            }
+        }
     };
-    if result.is_err() {
-        owned.terminate();
-        drop(owned.child.wait().await);
-    } else {
+    if reaped {
         // No await between reaping and disarming the now-reusable group identity.
         owned.group = None;
+    } else if result.is_err() {
+        owned.terminate();
+        drop(owned.child.wait().await);
     }
     result
 }

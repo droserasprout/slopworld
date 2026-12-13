@@ -45,6 +45,9 @@ pub(crate) const SEARCH_RECORD_LIMIT: usize = 64 * 1024;
 // Generated or minified files can produce sidebar rows with tens of thousands of characters.
 // Limit preview length. Center the preview near the first match when space permits.
 pub(crate) const SEARCH_TEXT_LIMIT: usize = 1_000;
+/// Shown in place of a matching line whose record exceeds [`SEARCH_RECORD_LIMIT`]. The row
+/// still names the file and line so it can be opened; the search goes on past it.
+pub(crate) const LONG_LINE_TEXT: &str = "(line too long to preview)";
 
 pub(crate) fn search_preview(text: &str, column: usize) -> String {
     let text = text.trim_end_matches(['\r', '\n']);
@@ -156,11 +159,12 @@ fn include_filter(pattern: &str) -> Result<Option<globset::GlobSet>, globset::Er
 
 enum SearchRecord {
     Line(Vec<u8>),
-    TooLarge,
+    /// The bytes read before the limit was reached; the rest of the record is still unread.
+    TooLarge(Vec<u8>),
 }
 
 /// Read one newline-delimited record without retaining more than `limit` bytes.
-/// An oversized record is left unread so the caller can stop its child immediately.
+/// The rest of an oversized record is left unread for the caller to drain.
 async fn read_search_record<R: AsyncBufRead + Unpin>(
     reader: &mut R,
     limit: usize,
@@ -179,7 +183,7 @@ async fn read_search_record<R: AsyncBufRead + Unpin>(
         let newline = available.iter().position(|byte| *byte == b'\n');
         let count = newline.map_or(available.len(), |index| index + 1);
         if record.len().saturating_add(count) > limit {
-            return Ok(Some(SearchRecord::TooLarge));
+            return Ok(Some(SearchRecord::TooLarge(record)));
         }
         let Some(chunk) = available.get(..count) else {
             return Err(std::io::Error::new(
@@ -200,16 +204,63 @@ async fn stop_search_child(child: &mut tokio::process::Child) {
     drop(child.wait().await);
 }
 
-/// Drain an oversized record from a file outside the include filter without
-/// allocating its matching line or reporting the selected results as truncated.
-async fn discard_search_record<R: AsyncBufRead + Unpin>(reader: &mut R) -> std::io::Result<()> {
+/// Drain the rest of an oversized record without allocating its matching line,
+/// passing each chunk to `scan`.
+async fn discard_search_record<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    scan: &mut LineNumberScan,
+) -> std::io::Result<()> {
     loop {
         let available = reader.fill_buf().await?;
         let newline = available.iter().position(|byte| *byte == b'\n');
         let count = newline.map_or(available.len(), |index| index + 1);
+        if let Some(chunk) = available.get(..count) {
+            scan.feed(chunk);
+        }
         reader.consume(count);
         if count == 0 || newline.is_some() {
             return Ok(());
+        }
+    }
+}
+
+/// Find a match record's `line_number` while it streams past in chunks.
+/// Inside a JSON string every quote is escaped, so the first unescaped
+/// `"line_number":` is the field itself, not text from the line or path.
+#[derive(Default)]
+struct LineNumberScan {
+    carry: Vec<u8>,
+    found: Option<u64>,
+}
+
+impl LineNumberScan {
+    const KEY: &'static [u8] = b"\"line_number\":";
+
+    fn feed(&mut self, chunk: &[u8]) {
+        if self.found.is_some() {
+            return;
+        }
+        let mut window = std::mem::take(&mut self.carry);
+        window.extend_from_slice(chunk);
+        let Some(at) = window
+            .windows(Self::KEY.len())
+            .position(|candidate| candidate == Self::KEY)
+        else {
+            // Keep a partial key that may continue in the next chunk.
+            let keep = window.len().saturating_sub(Self::KEY.len() - 1);
+            self.carry = window.split_off(keep);
+            return;
+        };
+        let digits = window.get(at + Self::KEY.len()..).unwrap_or_default();
+        let length = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+        if length == digits.len() {
+            // The number may continue in the next chunk.
+            self.carry = window.split_off(at);
+        } else {
+            self.found = digits
+                .get(..length)
+                .and_then(|digits| std::str::from_utf8(digits).ok())
+                .and_then(|digits| digits.parse().ok());
         }
     }
 }
@@ -302,19 +353,26 @@ enum Decoded {
     Other,
 }
 
+/// The file whose records ripgrep is currently emitting, from its `begin` record.
+struct CurrentFile {
+    path: String,
+    included: bool,
+}
+
 /// Decode events strictly: malformed matches must not become empty actionable paths.
 fn decode_event(
     record: &[u8],
     include: Option<&globset::GlobSet>,
-    included_file: &mut bool,
+    file: &mut CurrentFile,
 ) -> anyhow::Result<Decoded> {
     Ok(match serde_json::from_slice::<RgEvent>(record)? {
         RgEvent::Begin { data } => {
             let path = data.path.path()?;
-            *included_file = include.is_none_or(|filter| filter.is_match(path));
+            file.included = include.is_none_or(|filter| filter.is_match(&path));
+            file.path = path;
             Decoded::Other
         }
-        RgEvent::Match { data } if *included_file => Decoded::Match(data.into_match()?),
+        RgEvent::Match { data } if file.included => Decoded::Match(data.into_match()?),
         RgEvent::Summary {} => Decoded::Summary,
         _ => Decoded::Other,
     })
@@ -355,22 +413,32 @@ async fn collect_search_output(
         let mut reader = BufReader::new(stdout);
         let mut matches = Vec::new();
         let mut truncated = false;
-        let mut included_file = true;
+        let mut file = CurrentFile {
+            path: String::new(),
+            included: true,
+        };
 
         while let Some(record) = read_search_record(&mut reader, SEARCH_RECORD_LIMIT).await? {
-            let record = match record {
-                SearchRecord::Line(record) => record,
-                SearchRecord::TooLarge if !included_file => {
-                    discard_search_record(&mut reader).await?;
-                    continue;
-                }
-                SearchRecord::TooLarge => {
-                    // Return the useful prefix and mark the unprocessed search incomplete.
-                    truncated = true;
-                    break;
+            let decoded = match record {
+                SearchRecord::Line(record) => decode_event(&record, include, &mut file)?,
+                // A minified bundle or lockfile line: skip its text, keep searching, and
+                // list the line without a preview if its file is selected.
+                SearchRecord::TooLarge(prefix) => {
+                    let mut scan = LineNumberScan::default();
+                    scan.feed(&prefix);
+                    discard_search_record(&mut reader, &mut scan).await?;
+                    if !(file.included && prefix.starts_with(br#"{"type":"match""#)) {
+                        continue;
+                    }
+                    Decoded::Match(SearchMatch {
+                        path: file.path.clone(),
+                        line: scan.found.unwrap_or_default(),
+                        column: 1,
+                        text: LONG_LINE_TEXT.to_owned(),
+                    })
                 }
             };
-            let matched = match decode_event(&record, include, &mut included_file)? {
+            let matched = match decoded {
                 Decoded::Match(matched) => matched,
                 Decoded::Summary => {
                     complete = true;

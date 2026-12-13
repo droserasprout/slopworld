@@ -45,7 +45,42 @@ async fn selected(
     Ok(paths)
 }
 
+/// How long a mutation may run, and how long git and its hooks get to clean up after SIGTERM.
+/// Commits run the repository's hooks (linters, tests, signing), so they get minutes.
+#[derive(Clone, Copy, Debug)]
+struct Deadline {
+    timeout: Duration,
+    grace: Duration,
+}
+
+impl Deadline {
+    fn for_operation(operation: &Operation) -> Self {
+        let timeout = match operation {
+            Operation::Commit(_) => Duration::from_secs(15 * 60),
+            // `git add` and `git reset` walk the whole tree in large checkouts.
+            _ => Duration::from_secs(3 * 60),
+        };
+        Self {
+            timeout,
+            grace: Duration::from_secs(10),
+        }
+    }
+}
+
+/// Hook output reaches git's stderr; keep enough of it to explain a rejected commit.
+const STDERR_LIMIT: usize = 16 * 1024;
+
 pub(crate) async fn execute(dir: &Path, expected: &str, operation: Operation) -> Result<()> {
+    let deadline = Deadline::for_operation(&operation);
+    execute_within(dir, expected, operation, deadline).await
+}
+
+async fn execute_within(
+    dir: &Path,
+    expected: &str,
+    operation: Operation,
+    deadline: Deadline,
+) -> Result<()> {
     let root = super::toplevel(dir)
         .await?
         .context("checkout is not a repository")?;
@@ -114,19 +149,31 @@ pub(crate) async fn execute(dir: &Path, expected: &str, operation: Operation) ->
             cmd.arg("--").args(paths);
         }
     }
-    let out = crate::process::run_bounded(
+    let out = crate::process::run_bounded_graceful(
         &mut cmd,
-        Duration::from_secs(15),
+        deadline.timeout,
+        deadline.grace,
         crate::process::CaptureLimits {
             stdout: 4096,
-            stderr: 4096,
+            stderr: STDERR_LIMIT,
         },
     )
-    .await?;
+    .await
+    .map_err(|error| {
+        if error.is::<crate::process::TimedOut>() {
+            error.context(format!(
+                "Git did not finish within {} s; it was stopped",
+                deadline.timeout.as_secs()
+            ))
+        } else {
+            error
+        }
+    })?;
     ensure!(
         out.status.success(),
-        "Git failed: {}",
-        String::from_utf8_lossy(&out.stderr).trim()
+        "Git failed: {}{}",
+        String::from_utf8_lossy(&out.stderr).trim(),
+        if out.stderr_truncated { " …" } else { "" }
     );
     Ok(())
 }
