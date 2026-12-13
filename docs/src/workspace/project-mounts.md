@@ -41,7 +41,8 @@ With the same path in **From** and **To**, the row changes access in place: it
 protects a writable path, or makes a path inside a hidden or read-only one visible
 and writable.
 
-Other projects are hidden from a project's agents. **Add project** exposes
+Other projects are hidden from a project's agents, including worktrees added
+from an existing checkout elsewhere on disk. **Add project** exposes
 another project's directory at its original path. Its additional rows are not
 copied, and later directory changes do not update this row. Select **Remove** to
 remove a row.

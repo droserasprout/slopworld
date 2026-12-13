@@ -65,7 +65,7 @@ async fn launch(
     preset: &SandboxPreset,
 ) -> anyhow::Result<crate::sandbox::LaunchPlan> {
     let table = std::sync::Arc::new(crate::test_support::table_with([preset.clone()]));
-    crate::sandbox::prepare_launch_in(cfg, session, project, table).await
+    crate::sandbox::prepare_launch_in(cfg, session, project, table, Default::default()).await
 }
 
 fn exported(plan: &crate::sandbox::LaunchPlan, name: &str) -> Option<String> {
@@ -143,7 +143,15 @@ async fn late_desktop_login_refreshes_forwarding_and_mounts_without_restarting_d
     let presets =
         crate::sandbox::presets_with_environment(&cfg, &session, &project, &table, &snapshot)
             .unwrap();
-    let ready = crate::sandbox::build_plan(&cfg, &session, &project, &presets, &snapshot).unwrap();
+    let ready = crate::sandbox::build_plan(
+        &cfg,
+        &session,
+        &project,
+        &presets,
+        &crate::worktrees::Store::default(),
+        &snapshot,
+    )
+    .unwrap();
     assert_eq!(exported(&ready, "DISPLAY").as_deref(), Some(":77"));
     assert_eq!(exported(&ready, "XAUTHORITY").as_deref(), auth.to_str());
     assert!(

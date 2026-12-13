@@ -16,8 +16,9 @@ Agents see the whole host and can write anywhere your account can, except:
   profiles, other projects, and the user runtime directory with its session bus.
 - Protected paths, which are read-only: shell startup files, `~/.config`,
   `~/.local/bin`, and user services and desktop entries.
-- The daemon's configuration, records and every agent's private state, which no
-  preset or project setting can expose.
+- The daemon's configuration and its whole data directory (records, the board
+  database and every agent's private state), which no preset or project setting
+  can expose.
 
 A secret stored anywhere else is visible. Add its path to a preset's `hide` list
 or to the project's [hidden paths](../workspace/project-mounts.md#hidden-paths).

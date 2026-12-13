@@ -101,9 +101,24 @@ fn resolve(ordered: Vec<(PathBuf, Access)>) -> Vec<Rule> {
 
 /// Every configured project's checkout and worktrees, except the agent's own directory
 /// and anything inside it. Project mounts apply later and can re-expose one.
-pub(super) fn other_projects(cfg: &Config, mounts: &[ResolvedMount]) -> Vec<PathBuf> {
+///
+/// Registered worktrees come from the worktree store: a checkout added with "Add existing
+/// checkout" keeps its own path outside the project's managed worktree root, and its Git
+/// directory may lie outside the project directory too. Only other projects' worktrees
+/// are hidden this way; the agent's own project keeps its checkouts visible.
+pub(super) fn other_projects(
+    cfg: &Config,
+    worktrees: &crate::worktrees::Store,
+    own_project: &str,
+    mounts: &[ResolvedMount],
+) -> Vec<PathBuf> {
     let own = Path::new(mounts.first().map_or("/", |m| m.host_dir.as_str()));
     let mut out = Vec::new();
+    let mut hide = |path: PathBuf| {
+        if path.is_absolute() && !path.starts_with(own) && !out.contains(&path) {
+            out.push(path);
+        }
+    };
     for project in &cfg.projects {
         if project.temp {
             // Temporary projects live under /tmp, which the sandbox replaces.
@@ -113,14 +128,32 @@ pub(super) fn other_projects(cfg: &Config, mounts: &[ResolvedMount]) -> Vec<Path
         if checkout.is_empty() {
             continue;
         }
+        hide(PathBuf::from(&checkout));
+        hide(crate::worktrees::project_root(project));
+    }
+    for worktree in &worktrees.worktrees {
+        if !own_project.is_empty() && worktree.project_id == own_project {
+            continue;
+        }
+        // Temporary projects live under /tmp, which the sandbox replaces.
+        let temp = cfg
+            .projects
+            .iter()
+            .any(|project| project.id == worktree.project_id && project.temp);
+        if temp {
+            continue;
+        }
+        let relocated = worktree.relocation.as_ref().map(|r| r.destination.as_str());
         for path in [
-            PathBuf::from(&checkout),
-            crate::worktrees::project_root(project),
-        ] {
-            if !path.is_absolute() || path.starts_with(own) || out.contains(&path) {
-                continue;
-            }
-            out.push(path);
+            Some(worktree.path.as_str()),
+            Some(worktree.repository.as_str()),
+            relocated,
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|path| !path.is_empty())
+        {
+            hide(PathBuf::from(path));
         }
     }
     out

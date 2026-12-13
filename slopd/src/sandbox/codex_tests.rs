@@ -19,6 +19,7 @@ fn launch_trust_is_scoped_to_workers() {
             &session,
             &project,
             &[],
+            &crate::worktrees::Store::default(),
             &crate::desktop::Environment::inherited(),
         )
         .unwrap();

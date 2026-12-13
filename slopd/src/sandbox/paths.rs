@@ -56,6 +56,10 @@ pub(crate) fn refused_in_place(path: &str) -> Option<String> {
 }
 
 /// Daemon state no sandbox may see. The launch hides each path unconditionally.
+/// The data root is hidden as a whole, so the board database, stores and any file slopd
+/// adds there later stay out of reach; the named entries inside it come first only so a
+/// refusal names what a path would expose. Private copies, profiles and persistent /tmp
+/// are bound from their sources under it after this hide.
 pub(crate) fn protected_paths() -> Vec<(&'static str, PathBuf)> {
     vec![
         ("daemon configuration stores", crate::paths::config_root()),
@@ -82,6 +86,8 @@ pub(crate) fn protected_paths() -> Vec<(&'static str, PathBuf)> {
         ("the preset files", Table::dir()),
         ("session private state", state_root()),
         ("app profiles", crate::profiles::root()),
+        // Last: the named entries above give the more specific refusal.
+        ("daemon data", crate::paths::data_root()),
     ]
 }
 

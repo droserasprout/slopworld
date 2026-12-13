@@ -149,9 +149,85 @@ fn other_projects_are_hidden_but_not_the_agents_own_directory() {
         guest_dir: own.to_string_lossy().into_owned(),
         mode: crate::config::MountMode::Rw,
     }];
-    let hidden = other_projects(&cfg, &mounts);
+    let hidden = other_projects(&cfg, &Default::default(), "", &mounts);
     assert!(hidden.contains(&t.0));
     assert!(hidden.contains(&t.0.join("home")));
     assert!(hidden.contains(&t.0.join(".worktrees")));
     assert!(!hidden.iter().any(|path| path.starts_with(&own)));
+}
+
+#[test]
+fn the_daemon_data_root_is_hidden_as_a_whole() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    // Files slopd keeps beside the named records (the board database, stores) are not
+    // listed one by one: a whole-directory hide also survives a file renamed over.
+    let data = crate::paths::data_root();
+    std::fs::create_dir_all(data.join("agents")).unwrap();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("boards.sqlite3"), "").unwrap();
+    let data = std::fs::canonicalize(&data).unwrap();
+    let rules = protected();
+    assert!(
+        rules
+            .iter()
+            .any(|rule| rule.path == data && rule.access == Access::Hide && rule.dir),
+        "{rules:?}"
+    );
+    assert!(
+        !rules
+            .iter()
+            .any(|rule| rule.path != data && rule.path.starts_with(&data)),
+        "entries inside the hidden root need no placeholder: {rules:?}"
+    );
+    let boards = data.join("boards.sqlite3");
+    assert_eq!(
+        crate::sandbox::paths::refused(&boards.to_string_lossy()).as_deref(),
+        Some("daemon data")
+    );
+}
+
+#[test]
+fn other_projects_registered_external_worktrees_are_hidden() {
+    use crate::worktrees::{Store, Worktree};
+    let t = tree();
+    // Checkouts added with "Add existing checkout" live outside every project root.
+    let foreign = t.0.join("home/src/a-feature");
+    let foreign_git = t.0.join("home/repos/a.git");
+    let sibling = t.0.join("home/src/b-other");
+    let own = t.0.join("home/src/b-feature");
+    let mut a = ProjectCfg::at("a", t.0.join("home/a").to_string_lossy().into_owned());
+    a.id = "a".into();
+    let cfg = Config {
+        projects: vec![a],
+        ..Default::default()
+    };
+    let external = |project: &str, path: &Path, repository: &Path| Worktree {
+        project_id: project.into(),
+        path: path.to_string_lossy().into_owned(),
+        repository: repository.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let worktrees = Store {
+        worktrees: vec![
+            external("a", &foreign, &foreign_git),
+            external("b", &sibling, &own.join(".git")),
+            external("b", &own, &own.join(".git")),
+        ],
+    };
+    let mounts = [ResolvedMount {
+        host_dir: own.to_string_lossy().into_owned(),
+        guest_dir: own.to_string_lossy().into_owned(),
+        mode: crate::config::MountMode::Rw,
+    }];
+    let hidden = other_projects(&cfg, &worktrees, "b", &mounts);
+    assert!(hidden.contains(&foreign), "{hidden:?}");
+    assert!(hidden.contains(&foreign_git), "{hidden:?}");
+    // The agent's own project keeps its checkouts, wherever they live.
+    assert!(!hidden.contains(&sibling), "{hidden:?}");
+    assert!(
+        !hidden.iter().any(|path| path.starts_with(&own)),
+        "{hidden:?}"
+    );
 }

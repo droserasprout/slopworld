@@ -292,6 +292,7 @@ pub(crate) fn build_argv_in(
         s,
         p,
         &crate::sandbox::presets_for(cfg, s, p, table)?,
+        &crate::worktrees::Store::default(),
         &Environment::inherited(),
     )
     .map(|plan| plan.lower_resolved())

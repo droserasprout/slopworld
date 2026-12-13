@@ -35,7 +35,8 @@ still need private copies for OpenSSH ownership checks.
 Launch binds `/` writable, then a fresh `/proc`, `/dev` and `/tmp`. Preset `hide`,
 `ro`, `rw` and `dev` paths become rules resolved to real paths (a rule on a
 symlink applies to its target), and other projects' checkouts and worktree roots
-become hides. Missing paths are dropped. Rules
+become hides, together with other projects' registered worktree checkouts and Git
+directories from the worktree store (an added existing checkout lives anywhere). Missing paths are dropped. Rules
 sort by depth so the narrowest lands last; for one path the later preset wins
 (global and its `hide-*` lists, then the app's, then the session's). A hidden
 directory gets a 0700 tmpfs, a hidden file the session's `empty` file: `/dev/null`
@@ -43,7 +44,8 @@ fails with EACCES because the root bind is nodev. Resolution runs at plan time, 
 concurrent agent with write access can still race a symlink swap.
 Then project mounts (primary checkout, Git metadata, remaps, project hides), then
 persistent `/tmp` (reapplying rules and project mounts below it), then the
-`protected_paths` list hidden unconditionally, pruned of paths inside a hidden
+`protected_paths` list hidden unconditionally (the config root and the whole data
+root, so a new store under `<data>` needs no entry), pruned of paths inside a hidden
 directory so no placeholder names them. Preset paths may name an ancestor of a
 protected path in place (`~/.config`), since protection comes after; equal or
 descendant paths, and project mount sources, still use the strict `refused` guard.

@@ -50,9 +50,15 @@ async fn template_creation_uses_destination_project_mounts() {
     let project = cfg.project("extra").unwrap();
     let table = crate::presets::table();
     let presets = crate::sandbox::presets_for(&cfg, session, project, &table).unwrap();
-    let plan =
-        crate::sandbox::build_plan(&cfg, session, project, &presets, &Environment::inherited())
-            .unwrap();
+    let plan = crate::sandbox::build_plan(
+        &cfg,
+        session,
+        project,
+        &presets,
+        &crate::worktrees::Store::default(),
+        &Environment::inherited(),
+    )
+    .unwrap();
     assert!(plan.mounts.windows(3).any(|args| args
         == [
             "--ro-bind",

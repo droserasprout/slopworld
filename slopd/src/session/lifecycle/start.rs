@@ -138,15 +138,21 @@ impl SessionRuntime {
             )
         };
 
-        let planned = build_start_plan(&cfg, &session, &project, role.is_host())
-            .await
-            .and_then(|launch| {
-                let argv = match &launch {
-                    Some(plan) => plan.lower(),
-                    None => crate::sandbox::host_argv(&cfg, &session, &project)?,
-                };
-                Ok((launch, argv))
-            });
+        let planned = build_start_plan(
+            &cfg,
+            &session,
+            &project,
+            role.is_host(),
+            self.worktree_records(),
+        )
+        .await
+        .and_then(|launch| {
+            let argv = match &launch {
+                Some(plan) => plan.lower(),
+                None => crate::sandbox::host_argv(&cfg, &session, &project)?,
+            };
+            Ok((launch, argv))
+        });
         let (launch, argv) = match planned {
             Ok(planned) => planned,
             Err(error) => {
@@ -517,12 +523,13 @@ async fn build_start_plan(
     session: &SessionCfg,
     project: &ProjectCfg,
     host: bool,
+    worktrees: crate::worktrees::Store,
 ) -> Result<Option<LaunchPlan>> {
     if host {
         return Ok(None);
     }
 
-    let plan = crate::sandbox::prepare_launch(cfg, session, project).await?;
+    let plan = crate::sandbox::prepare_launch(cfg, session, project, worktrees).await?;
     Ok(Some(plan))
 }
 

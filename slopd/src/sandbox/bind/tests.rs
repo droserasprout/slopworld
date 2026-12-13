@@ -21,6 +21,7 @@ fn launch_plan_fixture() -> LaunchPlan {
         &s,
         &p,
         &crate::sandbox::presets_for(&cfg, &s, &p, &crate::presets::table()).unwrap(),
+        &crate::worktrees::Store::default(),
         &Environment::inherited(),
     )
     .expect("sandbox plan")
@@ -228,6 +229,7 @@ fn sandbox_preserves_daemon_identity_for_account_home_lookup() {
             &project,
             &crate::sandbox::presets_for(&cfg, &session, &project, &crate::presets::table())
                 .unwrap(),
+            &crate::worktrees::Store::default(),
             &Environment::inherited(),
         )
         .unwrap();
@@ -517,6 +519,7 @@ fn workers_never_get_host_control_binds() {
             &session,
             &project,
             &crate::sandbox::presets_for(&cfg, &session, &project, &table).unwrap(),
+            &crate::worktrees::Store::default(),
             &Environment::inherited(),
         )
         .unwrap()
@@ -559,6 +562,7 @@ async fn launch_argv_never_carries_the_agent_token() {
         &s,
         &p,
         &presets_for(&cfg, &s, &p, &crate::presets::table()).unwrap(),
+        &crate::worktrees::Store::default(),
         &host,
     )
     .unwrap();
@@ -1174,6 +1178,7 @@ fn persistent_tmp_preserves_preset_sockets_and_private_overlays() {
         &session,
         &project,
         &presets,
+        &crate::worktrees::Store::default(),
         &Environment::inherited(),
     )
     .unwrap();
@@ -1324,6 +1329,7 @@ fn workspace_and_persistent_tmp_do_not_hide_debug_sockets() {
         &session,
         &project,
         &crate::sandbox::presets_for(&cfg, &session, &project, &table).unwrap(),
+        &crate::worktrees::Store::default(),
         &Environment::inherited(),
     )
     .unwrap();
@@ -1429,6 +1435,7 @@ fn image_import_mount_is_private_read_only_and_wins_over_project_overlays() {
             &crate::presets::table(),
         )
         .unwrap(),
+        &crate::worktrees::Store::default(),
         &Environment::inherited(),
     )
     .unwrap();
@@ -1542,6 +1549,7 @@ fn unmappable_private_roots_fail_the_plan_instead_of_dropping_the_overlay() {
         presets: &[&preset],
         home: "/nonexistent-home",
         mounts: &[],
+        worktrees: &Default::default(),
         environment: &Environment::inherited(),
     }) else {
         panic!("an unmappable private root must fail the plan");

@@ -61,12 +61,15 @@ pub(crate) struct ResolvedMount {
 }
 
 /// Capture desktop readiness at each launch, before selecting sockets or forwarding variables.
+/// `worktrees` is the worktree store's snapshot: other projects' registered checkouts
+/// are hidden with their projects.
 pub(crate) async fn prepare_launch(
     cfg: &Config,
     s: &SessionCfg,
     p: &ProjectCfg,
+    worktrees: crate::worktrees::Store,
 ) -> Result<LaunchPlan> {
-    prepare_launch_in(cfg, s, p, crate::presets::table()).await
+    prepare_launch_in(cfg, s, p, crate::presets::table(), worktrees).await
 }
 
 /// [`prepare_launch`] with the preset catalog to resolve names in.
@@ -75,13 +78,16 @@ pub(crate) async fn prepare_launch_in(
     s: &SessionCfg,
     p: &ProjectCfg,
     table: std::sync::Arc<crate::presets::Table>,
+    worktrees: crate::worktrees::Store,
 ) -> Result<LaunchPlan> {
     let environment = crate::desktop::Environment::current().await;
     // Seeding copies host trees and paths are checked on disk: keep it off async workers.
     let (cfg, s, p) = (cfg.clone(), s.clone(), p.clone());
-    tokio::task::spawn_blocking(move || prepare_launch_blocking(&cfg, &s, &p, &table, &environment))
-        .await
-        .context("launch preparation task failed")?
+    tokio::task::spawn_blocking(move || {
+        prepare_launch_blocking(&cfg, &s, &p, &table, &worktrees, &environment)
+    })
+    .await
+    .context("launch preparation task failed")?
 }
 
 fn prepare_launch_blocking(
@@ -89,6 +95,7 @@ fn prepare_launch_blocking(
     s: &SessionCfg,
     p: &ProjectCfg,
     table: &crate::presets::Table,
+    worktrees: &crate::worktrees::Store,
     environment: &crate::desktop::Environment,
 ) -> Result<LaunchPlan> {
     let presets = presets_with_environment(cfg, s, p, table, environment)?;
@@ -97,7 +104,7 @@ fn prepare_launch_blocking(
     if let Err(error) = crate::profiles::trust_folder(s, &presets, environment, &expand(&p.dir)) {
         tracing::warn!(session = %s.name, "could not record folder trust in the Claude profile: {error:#}");
     }
-    let plan = build_plan(cfg, s, p, &presets, environment)?;
+    let plan = build_plan(cfg, s, p, &presets, worktrees, environment)?;
     prepare_empty_file(s)?;
     Ok(plan)
 }
@@ -109,6 +116,7 @@ pub(crate) fn build_plan(
     s: &SessionCfg,
     p: &ProjectCfg,
     presets: &[&SandboxPreset],
+    worktrees: &crate::worktrees::Store,
     environment: &crate::desktop::Environment,
 ) -> Result<LaunchPlan> {
     crate::config::validate_project_names(&cfg.projects)?;
@@ -142,6 +150,7 @@ pub(crate) fn build_plan(
         presets,
         home: &home,
         mounts: &mounts,
+        worktrees,
         environment,
     })
 }

@@ -114,6 +114,8 @@ pub(super) struct BuildArgs<'a> {
     pub(super) presets: &'a [&'a SandboxPreset],
     pub(super) home: &'a str,
     pub(super) mounts: &'a [ResolvedMount],
+    /// Registered worktrees of every project; other projects' ones are hidden.
+    pub(super) worktrees: &'a crate::worktrees::Store,
     pub(super) environment: &'a crate::desktop::Environment,
 }
 
@@ -144,14 +146,10 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         presets,
         home,
         mounts,
+        worktrees,
         environment: host_environment,
     } = args;
-    // Global presets come first, so a later preset's rule wins for the same path.
-    let ro = policy::paths(presets, |pr| &pr.ro, host_environment);
-    let mut rw = policy::paths(presets, |pr| &pr.rw, host_environment);
-    rw.extend(policy::paths(presets, |pr| &pr.cache, host_environment));
-    let dev = policy::paths(presets, |pr| &pr.dev, host_environment);
-    policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), host_environment)?;
+    let rules = access_rules(cfg, p, presets, worktrees, mounts, host_environment)?;
     // Host control: slopd's tmux server runs host commands and types into every pane, and
     // the config and endpoint files carry the root token. A worker can still be given
     // presets that ask for them (the SlopWorld control switch, inherited or global, or a
@@ -160,14 +158,6 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let tmux = host_control && presets.iter().any(|pr| pr.tmux);
     let daemon_config = host_control && presets.iter().any(|pr| pr.daemon_config);
 
-    let rules = access::rules(&access::Requested {
-        other_projects: &access::other_projects(cfg, mounts),
-        presets,
-        ro: &ro,
-        rw: &rw,
-        dev: &dev,
-        environment: host_environment,
-    });
     let empty_file = super::empty_file_path(s)?.to_string_lossy().into_owned();
 
     let resolv = mounts::resolver_bind(network, dns, &s.state_id);
@@ -248,6 +238,31 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         .filter(|secret| !secret.is_empty())
         .collect(),
     })
+}
+
+/// Resolve preset paths and other projects into access rules, narrowest last.
+fn access_rules(
+    cfg: &Config,
+    p: &ProjectCfg,
+    presets: &[&SandboxPreset],
+    worktrees: &crate::worktrees::Store,
+    mounts: &[ResolvedMount],
+    environment: &crate::desktop::Environment,
+) -> Result<Vec<access::Rule>> {
+    // Global presets come first, so a later preset's rule wins for the same path.
+    let ro = policy::paths(presets, |pr| &pr.ro, environment);
+    let mut rw = policy::paths(presets, |pr| &pr.rw, environment);
+    rw.extend(policy::paths(presets, |pr| &pr.cache, environment));
+    let dev = policy::paths(presets, |pr| &pr.dev, environment);
+    policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), environment)?;
+    Ok(access::rules(&access::Requested {
+        other_projects: &access::other_projects(cfg, worktrees, &p.id, mounts),
+        presets,
+        ro: &ro,
+        rw: &rw,
+        dev: &dev,
+        environment,
+    }))
 }
 
 /// Define the complete environment after all mounts.
