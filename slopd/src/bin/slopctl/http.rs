@@ -95,6 +95,9 @@ pub(crate) fn load_endpoint(
             "SLOPD_URL is set, but SLOPD_TOKEN is missing. Set it to a root or scoped token."
                 .to_string()
         })?;
+        if let Some(warning) = crate::cleartext::warning(&url) {
+            eprintln!("{warning}");
+        }
         return Ok(Endpoint {
             url,
             token,

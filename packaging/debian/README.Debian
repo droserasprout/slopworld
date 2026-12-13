@@ -23,6 +23,13 @@ As your normal user, enable the daemon:
   systemctl --user daemon-reload
   systemctl --user enable --now slopd.service
 
+The daemon and its agents run under your systemd user manager, which stops
+shortly after your last login session ends and starts only at your next login.
+On a headless or remote host, enable lingering once so they keep running and
+start at boot:
+
+  sudo loginctl enable-linger "$USER"
+
 After package upgrades, reload the user unit and restart the daemon as your
 normal user:
 

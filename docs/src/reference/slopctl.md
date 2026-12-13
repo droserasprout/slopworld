@@ -41,7 +41,7 @@ Read or change a setting on the selected running daemon with the root token:
 
 ```sh
 slopctl config get daemon.bind
-slopctl config set daemon.bind 192.168.1.10:7717
+slopctl config set daemon.bind 100.101.102.103:7717
 systemctl --user restart slopd.service
 ```
 

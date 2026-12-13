@@ -76,6 +76,7 @@ def test_install_restarts_only_when_needed(tmp_path: Path, monkeypatch: pytest.M
     with (
         patch.object(installer, 'needs_restart', return_value=restart),
         patch.object(installer, 'run', side_effect=install_only) as run,
+        patch.object(installer, 'linger_hint', return_value=None),
     ):
         installer.main()
     calls = [call.args[0] for call in run.call_args_list]

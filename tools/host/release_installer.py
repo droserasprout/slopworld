@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import platform
+import pwd
 import re
 import shlex
 import shutil
@@ -379,7 +380,23 @@ def main() -> None:
             install_packages(host, packages, explicit)
     remove_packages(host, plan.remove, explicit)
     print('Package changes completed. Service setup is a separate step.')
+    if 'slopd' in plan.install and (hint := linger_hint()):
+        print(hint)
     print('https://slopworld.space/installation/linux.html')
+
+
+def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None:
+    """Explain lingering when it is off; enabling it needs root and stays the user's choice."""
+    user = pwd.getpwuid(os.getuid()).pw_name
+    if (directory / user).exists():
+        return None
+    # slopd and its tmux servers are user services: logind stops the user manager
+    # shortly after the last session ends and does not start it at boot.
+    return (
+        'Lingering is off: slopd and its agents stop when you log out and start only at your next login.\n'
+        'On a headless or remote host, keep them running with:\n'
+        f'  sudo loginctl enable-linger {shlex.quote(user)}'
+    )
 
 
 def connect_piped_terminal() -> None:

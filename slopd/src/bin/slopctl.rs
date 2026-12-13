@@ -10,6 +10,8 @@ mod cli_completions;
 #[path = "../shared/cli_styles.rs"]
 mod cli_styles;
 
+#[path = "slopctl/cleartext.rs"]
+mod cleartext;
 #[path = "slopctl/cli.rs"]
 mod cli;
 #[path = "slopctl/commands/mod.rs"]

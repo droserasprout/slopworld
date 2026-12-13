@@ -16,6 +16,13 @@ startup failures. Service active status alone does not mean the listener is read
 If the endpoint descriptor is missing or stale, restarting the daemon recreates it.
 See [Sidecar mode](../installation/sidecar.md) for container lifecycle.
 
+## The daemon stops when I log out
+
+The daemon and its agents run under your systemd user manager, which stops seconds
+after your last login session ends. Enable lingering with
+`sudo loginctl enable-linger "$USER"` so it keeps running and starts at boot; see
+[Start the daemon](../installation/linux.md#start-the-daemon).
+
 ## The browser cannot pair
 
 Pairing codes last five minutes and work once; run `slopctl web pair` again for a

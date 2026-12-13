@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from tools import ROOT
+from tools.host.release_installer import linger_hint
 from tools.utils import log
 from tools.utils import run
 from tools.utils import run_main
@@ -77,6 +78,8 @@ def main() -> None:
         ['systemctl', '--user', '--no-pager', 'status', 'slopd.service'], capture_output=True, text=True, check=False
     )
     log('\n'.join(status.stdout.splitlines()[:3]))
+    if hint := linger_hint():
+        log(hint)
 
 
 if __name__ == '__main__':

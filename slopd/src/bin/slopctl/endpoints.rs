@@ -48,6 +48,9 @@ fn connect(
         url.or_else(|| saved.as_ref().map(|peer| peer.url.as_str()))
             .ok_or_else(|| format!("unknown peer {name}; supply its URL"))?,
     )?;
+    if let Some(warning) = crate::cleartext::warning(&url) {
+        eprintln!("{warning}");
+    }
     // Never send a saved key to a changed address.
     let token = saved
         .filter(|peer| normalize_url(&peer.url).ok().as_ref() == Some(&url))

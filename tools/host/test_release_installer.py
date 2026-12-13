@@ -474,3 +474,30 @@ def test_cli_install_never_prompts_for_sudo_or_package_input() -> None:
     run.assert_called_once_with(
         ['sudo', '-n', 'pacman', '-U', '/tmp/package', '--noconfirm'], check=True, stdin=subprocess.DEVNULL
     )
+
+
+def test_linger_hint_names_the_command_only_while_lingering_is_off(tmp_path: Path) -> None:
+    with patch('tools.host.release_installer.pwd.getpwuid') as user:
+        user.return_value.pw_name = 'ada'
+        hint = installer.linger_hint(tmp_path)
+        assert hint is not None
+        assert 'sudo loginctl enable-linger ada' in hint
+        (tmp_path / 'ada').touch()
+        assert installer.linger_hint(tmp_path) is None
+
+
+@pytest.mark.parametrize('components,shown', [(['slopd'], True), (['slopctl'], False)])
+def test_installing_the_daemon_explains_lingering(
+    components: list[str], shown: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with (
+        patch('tools.host.release_installer.sys.argv', ['install.py', '--install', *components, '--version', '1.2.3']),
+        patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
+        patch.object(installer, 'installed_versions', return_value={}),
+        patch.object(installer, 'fetch_packages', return_value=[]),
+        patch.object(installer, 'install_packages'),
+        patch.object(installer, 'remove_packages'),
+        patch.object(installer, 'linger_hint', return_value='LINGER HINT'),
+    ):
+        installer.main()
+    assert ('LINGER HINT' in capsys.readouterr().out) == shown

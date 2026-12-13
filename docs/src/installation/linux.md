@@ -177,6 +177,19 @@ systemctl --user daemon-reload
 systemctl --user enable --now slopd.service
 ```
 
+The daemon and every agent run under your systemd user manager. systemd stops it
+seconds after your last login session ends, desktop or SSH, and starts it again
+only at your next login. On a headless or remote host, or to keep agents working
+after you log out, enable lingering once so the user manager starts at boot and
+keeps running:
+
+```sh
+sudo loginctl enable-linger "$USER"
+```
+
+`loginctl show-user "$USER" --property=Linger` shows the setting. The installer
+prints this command when it installs `slopd` and lingering is off.
+
 The packaged service uses the systemd user manager's `PATH`, which does not
 include `~/.local/bin`. Agents launch only CLIs the daemon can find there, so
 install agent CLIs system-wide, or add their directory to the user manager's
@@ -218,28 +231,59 @@ connects to the daemon on the same machine through its endpoint descriptor, as
 ## Remote connection
 
 Install `slopd` and `slopctl` on the server, and `slopctl` on the client. The
-remote server runs `slopd` and your agents. This example uses SSH host `tank` and server IP `192.168.1.10`.
-Replace them with your server's hostname and reachable IP address.
+remote server runs `slopd` and your agents. This example uses SSH host `tank`.
+Replace it with your server's hostname.
 
-On the remote server, start the daemon and set its listener address:
+On the remote server, start the daemon and enable lingering, so it keeps running
+after you disconnect and starts when the server boots:
 
 ```sh
 # On remote server
 systemctl --user daemon-reload
 systemctl --user enable --now slopd.service
-
-slopctl config set daemon.bind 192.168.1.10:7717
-systemctl --user restart slopd.service
+sudo loginctl enable-linger "$USER"
 ```
+
+The daemon serves plain HTTP. Every request from `slopctl` and the desktop app
+carries its token, and the root token can run commands on the server, so reach the
+daemon through an encrypted transport:
+
+- **SSH tunnel.** The daemon keeps its default loopback address. Forward it to a
+  free local port, here 7719 (a local native daemon uses 7717, the sidecar 7718),
+  and keep the tunnel open while you use the remote daemon:
+
+  ```sh
+  ssh -N -L 7719:127.0.0.1:7717 tank
+  ```
+
+  The daemon's address for the client is then `http://127.0.0.1:7719`.
+
+- **Private overlay network**, such as Tailscale or WireGuard, which encrypts the
+  traffic itself. Bind the daemon to the server's overlay address, for example
+  `100.101.102.103`, then use `http://100.101.102.103:7717`:
+
+  ```sh
+  # On remote server
+  slopctl config set daemon.bind 100.101.102.103:7717
+  systemctl --user restart slopd.service
+  ```
+
+- **HTTPS reverse proxy.** See below for a daemon under a path.
+
+Binding the daemon to a LAN address such as `192.168.1.10` sends the token in
+cleartext to anyone who can watch that network, such as shared Wi-Fi or a
+compromised device. Do that only on a network you fully trust. `slopctl endpoint add`
+and `SLOPD_URL` warn about plain HTTP to another machine; loopback, local and
+Tailscale addresses are exempt.
 
 On the server, run `slopctl paths endpoint` to locate the endpoint descriptor.
 Read its `token` field and enter that value at the client’s hidden key prompt below.
 See [Paths and files](../reference/paths.md) if you use custom configuration roots.
 
-On the client, register the daemon:
+On the client, register the daemon at its address, here through the SSH tunnel:
 
 ```sh
-slopctl endpoint add tank http://192.168.1.10:7717
+slopctl endpoint add tank http://127.0.0.1:7719
 slopctl --endpoint tank status
 ```
 
@@ -261,15 +305,12 @@ connection that died on a network change recovers without a reload.
 ### Browser access
 
 Browsers pair only through a loopback address or the HTTPS address in
-`SLOPD_WEB_URL`. Pairing at `http://192.168.1.10:7717` is refused. Use one of these:
+`SLOPD_WEB_URL`. Pairing at a LAN or overlay address over plain HTTP, such as
+`http://100.101.102.103:7717`, is refused. Use one of these:
 
-- **SSH tunnel.** Forward the daemon's port to a free local one, then open
-  `http://127.0.0.1:7719`. Pick a port no local daemon uses (a native daemon has
-  7717, the sidecar 7718):
-
-  ```sh
-  ssh -N -L 7719:192.168.1.10:7717 tank
-  ```
+- **SSH tunnel.** With the tunnel from [Remote connection](#remote-connection)
+  running, open `http://127.0.0.1:7719`. For a daemon bound to another address,
+  forward that address instead, for example `ssh -N -L 7719:100.101.102.103:7717 tank`.
 
 - **HTTPS reverse proxy.** Set `SLOPD_WEB_URL` in the daemon's environment to the
   public address, for example `https://example.org/slopworld/`. The client may live
@@ -283,7 +324,9 @@ Then [pair](#open-the-client) with `slopctl --endpoint tank web pair`. With
 
 Install only `slopctl` on an administration machine or CI runner. Set `SLOPD_URL`
 and `SLOPD_TOKEN` for the remote daemon, then use commands such as `slopctl status`
-and `slopctl task wait ID`. No local daemon is required. Local log commands
+and `slopctl task wait ID`. Reach it through one of the encrypted transports in
+[Remote connection](#remote-connection); `slopctl` warns on each command when
+`SLOPD_URL` is plain HTTP to another machine. No local daemon is required. Local log commands
 still read that machine's logs.
 
 ## Next steps
