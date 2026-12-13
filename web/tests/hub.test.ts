@@ -488,6 +488,39 @@ describe("Hub row-delta baselines", () => {
   });
 });
 
+describe("Hub row-delta baseline pruning", () => {
+  it("forgets the baseline of an unshown session the catalog no longer lists", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    socket.handlers.message(pushSessions("s"));
+    hub.openTerminal("s").release();
+    socket.handlers.message(screenEvent("s", 1n, ["a"]));
+    socket.handlers.message(pushSessions("t"));
+    // No delta can follow a retired session; one that did would find no baseline.
+    socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
+    expect(socket.closed).toBe(true);
+  });
+
+  it("keeps the baseline of a subscribed terminal a stale catalog read omits", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const socket = transport.sockets[0]!;
+    void hub.refreshSessions();
+    const { feed } = hub.openTerminal("s");
+    socket.handlers.message(screenEvent("s", 1n, ["a"]));
+    transport.pendingHttp.at(-1)!(sessionsBytes("t"));
+    await tick();
+    socket.handlers.message(screenEvent("s", 2n, ["b"], 1n));
+    expect(socket.closed).toBe(false);
+    expect(feed.live.get()?.lines).toEqual(["b"]);
+  });
+});
+
 describe("Hub terminal visibility", () => {
   const subscriptions = (sent: Uint8Array[]) =>
     sent

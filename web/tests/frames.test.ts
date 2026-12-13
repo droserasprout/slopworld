@@ -31,6 +31,17 @@ describe("row deltas", () => {
     expect(() => new LiveDeltas().expand(screen({ name: "s", seq: 2n, baseSeq: 1n }))).toThrow(DeltaError);
   });
 
+  it("forgets the baselines that retain rejects and keeps the rest", () => {
+    const deltas = new LiveDeltas();
+    deltas.expand(screen({ name: "gone", seq: 1n, lines: ["a"] }));
+    deltas.expand(screen({ name: "kept", seq: 1n, lines: ["b"] }));
+    deltas.retain((name) => name === "kept");
+    expect(() => deltas.expand(screen({ name: "gone", seq: 2n, baseSeq: 1n, deltaRows: [], lines: [] }))).toThrow(
+      DeltaError,
+    );
+    expect(deltas.expand(screen({ name: "kept", seq: 2n, baseSeq: 1n, deltaRows: [], lines: [] }))).toEqual(["b"]);
+  });
+
   it("does not let history replies become baselines", () => {
     const deltas = new LiveDeltas();
     deltas.expand(screen({ name: "s", seq: 1n, lines: ["live"] }));

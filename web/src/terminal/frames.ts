@@ -84,6 +84,14 @@ export class LiveDeltas {
     this.#baselines.set(view.name, { seq: view.seq, lines });
     return lines;
   }
+
+  /**
+   * Forgets the baselines of names `keep` rejects. Only safe for names no delta can
+   * still target: the daemon starts every (re)subscription with a complete frame.
+   */
+  retain(keep: (name: string) => boolean): void {
+    for (const name of [...this.#baselines.keys()]) if (!keep(name)) this.#baselines.delete(name);
+  }
 }
 
 export function toFrame(view: ScreenView, lines: readonly string[], previous?: Frame): Frame {

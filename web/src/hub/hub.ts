@@ -490,6 +490,10 @@ export class Hub {
     // Kept screens and positions belong to listed sessions: a reused name opens blank.
     for (const name of [...this.#lastFrames.keys()]) if (!runs.has(name)) this.#lastFrames.delete(name);
     for (const name of [...this.#anchors.keys()]) if (!runs.has(name)) this.#anchors.delete(name);
+    // The daemon retires the delta baselines of deleted or renamed sessions, so no delta
+    // can follow for them. A subscribed name keeps its baseline: an HTTP catalog read can
+    // predate a session whose frames this socket already carries.
+    this.#live?.deltas.retain((name) => runs.has(name) || this.#active.has(name));
     this.sessions.set(sessions);
     this.sessionsKnown.set(true);
   }

@@ -240,6 +240,74 @@ async fn mouse_input_requires_reporting_and_repeats_at_least_once() {
 }
 
 #[tokio::test]
+async fn resize_asks_tmux_about_the_session_only_when_tmux_refuses() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(root) = crate::test_support::isolated_with_env(|command, root| {
+        command
+            .env("PATH", root.join("bin"))
+            .env("TMUX_TEST_LOG", root.join("commands"));
+    }) else {
+        return;
+    };
+    // tmux lists only `refusing`, which refuses every resize; `gone` has no tmux session.
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(
+        bin.join("tmux"),
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
+case "$*" in
+*list-sessions*) printf 'refusing\n';;
+*resize-window*refusing*) printf "can't resize" >&2; exit 1;;
+*resize-window*gone*) printf "can't find window: gone" >&2; exit 1;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(bin.join("tmux"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let log = root.join("commands");
+    let (manager, _) = queued_manager().await;
+    for name in ["refusing", "gone"] {
+        manager
+            .live
+            .write()
+            .await
+            .insert(name.into(), Live::new(SessionCfg::named(name)));
+    }
+    let commands = || {
+        let commands = std::fs::read_to_string(&log).unwrap_or_default();
+        std::fs::write(&log, "").unwrap();
+        commands
+            .lines()
+            .map(|line| {
+                let words: Vec<_> = line.split_whitespace().collect();
+                words[words.iter().position(|w| *w == "/dev/null").unwrap() + 1].to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let dimensions = async |name: &str| {
+        let live = manager.live.read().await;
+        (live[name].cols, live[name].rows)
+    };
+
+    // An accepted resize is one tmux round trip.
+    manager.resize("target", 100, 30).await.unwrap();
+    assert_eq!(commands(), ["resize-window"]);
+    assert_eq!(dimensions("target").await, (100, 30));
+
+    // A refusal for a listed session keeps the old dimensions for a retry.
+    let before = dimensions("refusing").await;
+    assert!(manager.resize("refusing", 100, 30).await.is_err());
+    assert_eq!(commands(), ["resize-window", "list-sessions"]);
+    assert_eq!(dimensions("refusing").await, before);
+
+    // A session tmux no longer runs still sizes its mirror.
+    manager.resize("gone", 100, 30).await.unwrap();
+    assert_eq!(commands(), ["resize-window", "list-sessions"]);
+    assert_eq!(dimensions("gone").await, (100, 30));
+}
+
+#[tokio::test]
 async fn stopped_session_resize_clamps_dimensions_and_updates_the_mirror() {
     use crate::shared::protocol::{
         TERMINAL_MAX_COLS, TERMINAL_MAX_ROWS, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS,

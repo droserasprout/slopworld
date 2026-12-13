@@ -262,9 +262,14 @@ impl SessionRuntime {
                 return Ok(());
             }
         }
-        // A rejected resize must leave the old dimensions so the request can be retried.
-        if self.tmux.exists(name).await {
-            self.tmux.resize(name, cols, rows).await?;
+        // Resize first and ask tmux about the session only when it refuses, so a drag step
+        // costs one tmux round trip. A refusal for a session tmux still lists must leave the
+        // old dimensions so the request can be retried; one without a tmux session (an
+        // exited run) still sizes the mirror.
+        if let Err(error) = self.tmux.resize(name, cols, rows).await
+            && self.tmux.exists(name).await
+        {
+            return Err(error);
         }
         // Publish, then size the mirror outside the live lock; renders and scrolls
         // wait for `sizing` to clear, so none pairs these dimensions with old rows.
