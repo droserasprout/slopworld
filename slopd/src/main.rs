@@ -330,6 +330,8 @@ async fn auth(
 ) -> Result<impl IntoResponse, StatusCode> {
     let root_generation = app.config_authority.root_generation();
     let presented = api::presented_token(req.headers());
+    // A renewed browser lease sends its cookie back with whatever the handler answers.
+    let mut renewal = None;
     let cap = if req.headers().contains_key(api::TOKEN_HEADER) {
         app.config_authority.resolve_cap(presented.as_deref()).await
     } else {
@@ -340,7 +342,10 @@ async fn auth(
             req.method(),
             req.uri().path(),
         )
-        .map(credentials::Cap::Browser)
+        .map(|admission| {
+            renewal = admission.renewal;
+            credentials::Cap::Browser(admission.lease)
+        })
     };
     match cap.filter(credentials::Cap::is_valid) {
         Some(cap) => {
@@ -352,7 +357,13 @@ async fn auth(
                     .insert(api::RootGeneration(root_generation));
             }
             req.extensions_mut().insert(cap);
-            Ok(next.run(req).await)
+            let mut response = next.run(req).await;
+            if let Some(cookie) = renewal {
+                response
+                    .headers_mut()
+                    .append(axum::http::header::SET_COOKIE, cookie);
+            }
+            Ok(response)
         }
         None => Err(StatusCode::UNAUTHORIZED),
     }

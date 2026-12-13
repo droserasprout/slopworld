@@ -11,7 +11,11 @@ use super::App;
 use crate::application::browser_sessions::{BrowserLease, PairingRefused, SESSION_TTL};
 use crate::shared::protocol::BROWSER_PROOF_HEADER;
 
+/// The session cookie's name, before its port suffix; see `cookie_name`.
 const COOKIE: &str = "slopworld_browser";
+/// Values of the session cookie tried per request. A page on a sibling port can plant
+/// same-name cookies with longer paths, which browsers list first.
+const MAX_COOKIE_VALUES: usize = 16;
 /// The public URL browsers open; it may carry a path when a proxy serves the client
 /// below one, such as `https://example.org/slopworld/`.
 const URL_ENV: &str = "SLOPD_WEB_URL";
@@ -48,7 +52,12 @@ async fn exchange(
             PairingRefused::Full => StatusCode::CONFLICT,
             PairingRefused::Rejected => StatusCode::UNAUTHORIZED,
         })?;
-    let cookie = session_cookie(&pairing.cookie, &origin, public_url().as_ref());
+    let cookie = session_cookie(
+        &cookie_name(&headers),
+        &pairing.cookie,
+        &origin,
+        public_url().as_ref(),
+    );
     let cookie = HeaderValue::from_str(&cookie)
         .map_err(|_invalid_cookie| StatusCode::INTERNAL_SERVER_ERROR)?;
     // The body is the proof: the pair page keeps it in its origin's storage, where no
@@ -66,8 +75,23 @@ async fn exchange(
     ))
 }
 
+/// Cookies are scoped by host name and path, never by port, so two daemons reached on one
+/// loopback host name (native and sidecar, or a tunnelled remote) would replace each
+/// other's cookie under a shared name. The port the browser connected to, as `Host` names
+/// it, tells them apart and is the same on the pairing request and every later one.
+fn cookie_name(headers: &HeaderMap) -> String {
+    let port = header_str(headers, header::HOST)
+        .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
+        .and_then(|authority| authority.port_u16());
+    match port {
+        Some(port) => format!("{COOKIE}_{port}"),
+        // A default port: a proxy names the daemon by host and path instead.
+        None => COOKIE.to_owned(),
+    }
+}
+
 /// Scoped to the public path when pairing came through it; see notes/protocol-wire.md.
-fn session_cookie(token: &str, origin: &Url, public: Option<&Url>) -> String {
+fn session_cookie(name: &str, token: &str, origin: &Url, public: Option<&Url>) -> String {
     let path = public
         .filter(|url| parse_origin(&url.origin().ascii_serialization()).as_ref() == Some(origin))
         .map_or("/", Url::path);
@@ -77,9 +101,16 @@ fn session_cookie(token: &str, origin: &Url, public: Option<&Url>) -> String {
         ""
     };
     format!(
-        "{COOKIE}={token}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+        "{name}={token}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
         SESSION_TTL.as_secs()
     )
+}
+
+/// A cookie-authenticated request: its lease, and the cookie to send back when the
+/// request renewed the lease.
+pub(crate) struct CookieAdmission {
+    pub(crate) lease: BrowserLease,
+    pub(crate) renewal: Option<HeaderValue>,
 }
 
 pub(crate) fn cookie_lease(
@@ -88,9 +119,12 @@ pub(crate) fn cookie_lease(
     headers: &HeaderMap,
     method: &Method,
     path: &str,
-) -> Option<BrowserLease> {
-    if !matches!(*method, Method::GET | Method::HEAD) {
-        browser_origin(headers)?;
+) -> Option<CookieAdmission> {
+    // The origin decides the renewed cookie's path, so only requests that carry one
+    // (every write and socket upgrade) renew the lease.
+    let origin = browser_origin(headers);
+    if !matches!(*method, Method::GET | Method::HEAD) && origin.is_none() {
+        return None;
     }
     if !fetched_by_client(headers, method, path) {
         return None;
@@ -101,16 +135,33 @@ pub(crate) fn cookie_lease(
     } else {
         Some(presented_proof(headers, path)?)
     };
-    let token = headers
+    let name = cookie_name(headers);
+    let tokens = headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|item| item.trim().split_once('='))
-        .find_map(|(name, value)| (name == COOKIE).then_some(value))?;
-    app.services
-        .browser_sessions
-        .resolve(generation, token, proof)
+        .filter(|(cookie, _)| *cookie == name)
+        .map(|(_, value)| value)
+        .take(MAX_COOKIE_VALUES);
+    let admission =
+        app.services
+            .browser_sessions
+            .admit(generation, tokens, proof, origin.is_some())?;
+    let renewal = admission.renewed.zip(origin).and_then(|(token, origin)| {
+        HeaderValue::from_str(&session_cookie(
+            &name,
+            &token,
+            &origin,
+            public_url().as_ref(),
+        ))
+        .ok()
+    });
+    Some(CookieAdmission {
+        lease: admission.lease,
+        renewal,
+    })
 }
 
 /// The origin-bound proof: a header on fetches, and on the socket a subprotocol named

@@ -820,6 +820,77 @@ async fn assert_cookie_needs_its_proof(
     }
 }
 
+/// Another daemon's cookie on this host name, or values a sibling port planted with a
+/// longer path (listed first), neither hide this daemon's cookie nor stand in for it.
+async fn assert_sibling_cookies_neither_shadow_nor_admit(
+    app: &axum::Router,
+    proven: impl Fn() -> Request<Body>,
+    cookie: &str,
+) {
+    use axum::http::header;
+    let (name, token) = cookie.split_once('=').unwrap();
+    assert!(name.starts_with("slopworld_browser_"), "{name}");
+    let with_cookies = |cookies: String| {
+        let mut request = proven();
+        request
+            .headers_mut()
+            .insert(header::COOKIE, cookies.parse().unwrap());
+        request
+    };
+    let shadowed = with_cookies(format!(
+        "{name}=planted; slopworld_browser_1=other; {cookie}; slopworld_browser={token}x"
+    ));
+    assert_eq!(
+        app.clone().oneshot(shadowed).await.unwrap().status(),
+        StatusCode::OK
+    );
+    // This daemon reads only its own name, even when the value is right.
+    let renamed = with_cookies(format!(
+        "slopworld_browser_1={token}; slopworld_browser={token}"
+    ));
+    assert_eq!(
+        app.clone().oneshot(renamed).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// A lease past half its TTL renews on a request that carries the origin, and the
+/// response re-issues the same cookie with a fresh lifetime.
+async fn assert_renewal_reissues_the_cookie(
+    app: &axum::Router,
+    browsers: &crate::application::browser_sessions::BrowserSessions,
+    origin: &str,
+    proven: impl Fn() -> Request<Body>,
+    cookie: &str,
+) {
+    use axum::http::header;
+    let ttl = crate::application::browser_sessions::SESSION_TTL;
+    let fresh = app.clone().oneshot(proven()).await.unwrap();
+    assert!(!fresh.headers().contains_key(header::SET_COOKIE));
+    browsers.age(ttl / 2 + std::time::Duration::from_secs(60));
+    // No origin, no path for the cookie: the lease is left as it is.
+    let unrenewed = app.clone().oneshot(proven()).await.unwrap();
+    assert_eq!(unrenewed.status(), StatusCode::OK);
+    assert!(!unrenewed.headers().contains_key(header::SET_COOKIE));
+    let mut request = proven();
+    request
+        .headers_mut()
+        .insert(header::ORIGIN, origin.parse().unwrap());
+    let renewed = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(renewed.status(), StatusCode::OK);
+    let set_cookie = renewed.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(
+        set_cookie.starts_with(&format!("{cookie}; Path=/;")),
+        "{set_cookie}"
+    );
+    assert!(
+        set_cookie.contains(&format!("Max-Age={}", ttl.as_secs())),
+        "{set_cookie}"
+    );
+    let again = app.clone().oneshot(proven()).await.unwrap();
+    assert!(!again.headers().contains_key(header::SET_COOKIE));
+}
+
 /// A browser's socket upgrade; the proof travels as a subprotocol.
 fn browser_upgrade(
     url: &str,
@@ -881,6 +952,7 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
 
     let cookie_get = |path: &str, destination: &str| {
         Request::get(path)
+            .header(header::HOST, address.to_string())
             .header(header::COOKIE, &cookie)
             .header(crate::shared::protocol::BROWSER_PROOF_HEADER, &proof)
             .header("sec-fetch-site", "same-origin")
@@ -895,6 +967,8 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         StatusCode::OK
     );
     assert_cookie_needs_its_proof(&app, health, &cookie).await;
+    assert_sibling_cookies_neither_shadow_nor_admit(&app, health, &cookie).await;
+    assert_renewal_reissues_the_cookie(&app, browsers, &origin, health, &cookie).await;
     for destination in ["image", "document"] {
         assert_eq!(
             app.clone()

@@ -61,14 +61,31 @@ fn a_public_url_may_name_a_path_and_admits_only_its_origin() {
 fn session_cookies_stay_below_the_configured_public_path() {
     let public = parse_public_url("https://example.org/slopworld").unwrap();
     let proxied = parse_origin("https://example.org").unwrap();
-    let cookie = session_cookie("t", &proxied, Some(&public));
+    let cookie = session_cookie("n", "t", &proxied, Some(&public));
     assert!(cookie.contains("; Path=/slopworld/;"), "{cookie}");
     assert!(cookie.ends_with("; Secure"), "{cookie}");
     let loopback = parse_origin("http://127.0.0.1:7717").unwrap();
-    let cookie = session_cookie("t", &loopback, Some(&public));
+    let cookie = session_cookie("n", "t", &loopback, Some(&public));
     assert!(cookie.contains("; Path=/;"), "{cookie}");
     assert!(!cookie.contains("Secure"), "{cookie}");
-    assert!(session_cookie("t", &loopback, None).contains("; Path=/;"));
+    assert!(session_cookie("n", "t", &loopback, None).contains("; Path=/;"));
+}
+
+#[test]
+fn daemons_on_one_host_name_name_their_cookies_by_port() {
+    let name = |host: Option<&'static str>| {
+        let mut headers = HeaderMap::new();
+        if let Some(host) = host {
+            headers.insert(header::HOST, HeaderValue::from_static(host));
+        }
+        cookie_name(&headers)
+    };
+    // Native, sidecar and a tunnelled remote share 127.0.0.1 but not a cookie.
+    assert_eq!(name(Some("127.0.0.1:7717")), "slopworld_browser_7717");
+    assert_eq!(name(Some("127.0.0.1:7718")), "slopworld_browser_7718");
+    assert_eq!(name(Some("[::1]:7717")), "slopworld_browser_7717");
+    assert_eq!(name(Some("example.org")), "slopworld_browser");
+    assert_eq!(name(None), "slopworld_browser");
 }
 
 fn fetch_headers(site: Option<&'static str>, dest: Option<&'static str>) -> HeaderMap {

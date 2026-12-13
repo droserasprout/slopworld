@@ -123,7 +123,12 @@ proxy from the daemon environment resolves targets itself and bypasses that chec
 Browser pairing exchanges a one-time code on the same origin for an HttpOnly
 cookie. Cookie sessions persist in `browser-sessions.json` (token hashes only) and
 survive restarts while the root token is unchanged; rotating it revokes them all.
-Leases expire by wall-clock time, so host suspend does not extend them. A revocation
+Leases expire by wall-clock time, so host suspend does not extend them. A lease
+slides: a request carrying a trusted `Origin` (every write and socket upgrade) renews a
+session past half its 30-day TTL and re-issues the cookie with a fresh `Max-Age` in
+the same response. Requests without `Origin` never renew, since the cookie's `Path`
+depends on the origin and the browser's copy must not expire before the lease. Live
+leases watch the session's expiry, so an open socket follows a renewal. A revocation
 the file cannot record answers 500, because a restart would restore the session.
 A full session table answers pairing with 409. The WebSocket checks Origin on
 browser upgrades and closes live sockets when their session expires or is revoked.
@@ -153,5 +158,11 @@ commands. Revoking it does not undo access already used. Two traps:
   `transport/browserProof.ts` sends it as `x-slop-browser-proof`, or on the socket as
   the subprotocol `x-slop-browser-proof.<proof>`. A client fetch outside the transport
   must use `clientHeaders()`. Clients still must not load loopback URLs as Markdown
-  images or other automatic subresources. Behind a proxy path, the cookie's `Path` is
+  images or other automatic subresources.
+- For the same reason, daemons on one host name (native on 7717, sidecar on 7718, a
+  tunnelled remote) would replace each other's cookie under a shared name. The name
+  carries the port from `Host` (`slopworld_browser_7717`; no suffix on a default port,
+  where a proxy path scopes it). A sibling port can still plant same-name cookies with
+  longer paths, which browsers list first, so `cookie_lease` tries up to 16 values of
+  its name before refusing. Behind a proxy path, the cookie's `Path` is
   the `SLOPD_WEB_URL` path.

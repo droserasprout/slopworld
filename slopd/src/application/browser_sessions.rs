@@ -4,6 +4,8 @@
 //! root token revokes every browser, also when the rotation happens while the daemon
 //! is down. Cookie transport and origin policy belong to `api/browser_auth.rs`.
 //! The per-request cookie check never writes the file; changes save on a blocking thread.
+//! A lease slides: a request that can carry a fresh cookie back renews a session past half
+//! its TTL, so only a browser left unused for `SESSION_TTL` has to pair again.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,6 +20,7 @@ use tokio::time::Instant;
 use crate::shared::wire;
 
 const CODE_TTL: Duration = Duration::from_secs(300);
+/// How long a session lives without being renewed; see `Expiry::renewable`.
 pub(crate) const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const MAX_CODES: usize = 64;
 const MAX_SESSIONS: usize = 128;
@@ -37,29 +40,74 @@ pub(crate) struct Pairing {
     pub(crate) proof: String,
 }
 
+/// When a session ends unless renewed.
+#[derive(Clone, Copy, Debug)]
+struct Expiry {
+    at: Instant,
+    /// Wall-clock expiry: the monotonic `at` stops while the host sleeps.
+    at_ms: u64,
+}
+
+impl Expiry {
+    fn fresh() -> Self {
+        Self {
+            at: Instant::now() + SESSION_TTL,
+            at_ms: crate::clock::unix_ms()
+                .saturating_add(u64::try_from(SESSION_TTL.as_millis()).unwrap_or(u64::MAX)),
+        }
+    }
+
+    fn live(self) -> bool {
+        Instant::now() < self.at && crate::clock::unix_ms() < self.at_ms
+    }
+
+    /// Past half its TTL. Renewing only then keeps the sessions file from being
+    /// rewritten on every request.
+    fn renewable(self) -> bool {
+        let half = u64::try_from((SESSION_TTL / 2).as_millis()).unwrap_or(u64::MAX);
+        self.at_ms.saturating_sub(crate::clock::unix_ms()) < half
+    }
+}
+
+/// A request's hold on a session. Every lease of a session watches the session's
+/// current expiry, so a renewal reaches open sockets and a revocation ends them.
 #[derive(Clone, Debug)]
 pub(crate) struct BrowserLease {
-    expires: Instant,
-    /// Wall-clock expiry: the monotonic `expires` stops while the host sleeps.
-    expires_ms: u64,
-    active: watch::Receiver<bool>,
+    /// `None` once the session is revoked, expired or dropped by a root rotation.
+    expiry: watch::Receiver<Option<Expiry>>,
 }
 
 impl BrowserLease {
     pub(crate) fn is_valid(&self) -> bool {
-        *self.active.borrow()
-            && self.active.has_changed().is_ok()
-            && Instant::now() < self.expires
-            && crate::clock::unix_ms() < self.expires_ms
+        // A dropped sender means the session is gone even if `None` was never sent.
+        self.expiry.has_changed().is_ok() && self.expiry.borrow().is_some_and(Expiry::live)
     }
 
     pub(crate) async fn invalidated(&self) {
-        let mut active = self.active.clone();
-        tokio::select! {
-            _ = active.wait_for(|active| !*active) => {}
-            () = tokio::time::sleep_until(self.expires) => {}
+        let mut expiry = self.expiry.clone();
+        loop {
+            let Some(current) = *expiry.borrow_and_update() else {
+                return;
+            };
+            tokio::select! {
+                changed = expiry.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = tokio::time::sleep_until(current.at) => return,
+            }
         }
     }
+}
+
+/// The session `BrowserSessions::admit` found for one of the presented tokens.
+#[derive(Debug)]
+pub(crate) struct Admission {
+    pub(crate) lease: BrowserLease,
+    /// The matching cookie token when this request renewed the session: the caller
+    /// re-issues the cookie with it, so the browser's copy lives as long as the lease.
+    pub(crate) renewed: Option<String>,
 }
 
 struct Session {
@@ -68,9 +116,36 @@ struct Session {
     root: String,
     /// Hash of the origin-bound proof issued with the cookie.
     proof: String,
-    expires: Instant,
-    expires_ms: u64,
-    active: watch::Sender<bool>,
+    expiry: Expiry,
+    /// Publishes `expiry` to the session's leases; `None` ends them.
+    leases: watch::Sender<Option<Expiry>>,
+}
+
+impl Session {
+    fn new(metadata: wire::BrowserSession, root: String, proof: String, expiry: Expiry) -> Self {
+        Self {
+            metadata,
+            root,
+            proof,
+            expiry,
+            leases: watch::Sender::new(Some(expiry)),
+        }
+    }
+
+    fn lease(&self) -> BrowserLease {
+        BrowserLease {
+            expiry: self.leases.subscribe(),
+        }
+    }
+
+    fn renew(&mut self) {
+        self.expiry = Expiry::fresh();
+        self.leases.send_replace(Some(self.expiry));
+    }
+
+    fn end(&self) {
+        self.leases.send_replace(None);
+    }
 }
 
 #[derive(Default)]
@@ -175,7 +250,7 @@ impl State {
         if generation > self.generation {
             let sessions = std::mem::take(&mut self.sessions);
             for session in sessions.values() {
-                session.active.send_replace(false);
+                session.end();
             }
             *self = Self {
                 generation,
@@ -184,12 +259,11 @@ impl State {
             };
         }
         let now = Instant::now();
-        let now_ms = crate::clock::unix_ms();
         self.codes.retain(|_, expiry| *expiry > now);
         self.sessions.retain(|_, session| {
-            let alive = session.expires > now && session.expires_ms > now_ms;
+            let alive = session.expiry.live();
             if !alive {
-                session.active.send_replace(false);
+                session.end();
             }
             alive
         });
@@ -207,7 +281,7 @@ impl State {
                 id: session.metadata.id.clone(),
                 label: session.metadata.label.clone(),
                 created_ms: session.metadata.created_ms,
-                expires_ms: session.expires_ms,
+                expires_ms: session.expiry.at_ms,
             })
             .collect();
         sessions.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
@@ -274,21 +348,18 @@ impl BrowserSessions {
                 if record.root_sha256 != root || record.expires_ms <= now_ms {
                     continue;
                 }
-                let (active, _) = watch::channel(true);
+                let expiry = Expiry {
+                    at: Instant::now() + Duration::from_millis(record.expires_ms - now_ms),
+                    at_ms: record.expires_ms,
+                };
+                let metadata = wire::BrowserSession {
+                    id: record.id,
+                    label: record.label,
+                    created_ms: record.created_ms,
+                };
                 state.sessions.insert(
                     record.token_sha256,
-                    Session {
-                        metadata: wire::BrowserSession {
-                            id: record.id,
-                            label: record.label,
-                            created_ms: record.created_ms,
-                        },
-                        root: record.root_sha256,
-                        proof: record.proof_sha256,
-                        expires: Instant::now() + Duration::from_millis(record.expires_ms - now_ms),
-                        expires_ms: record.expires_ms,
-                        active,
-                    },
+                    Session::new(metadata, record.root_sha256, record.proof_sha256, expiry),
                 );
             }
             if state.sessions.len() == total {
@@ -364,57 +435,70 @@ impl BrowserSessions {
             cookie: uuid::Uuid::new_v4().simple().to_string(),
             proof: uuid::Uuid::new_v4().simple().to_string(),
         };
-        let (active, _) = watch::channel(true);
+        let metadata = wire::BrowserSession {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            label: label
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(128)
+                .collect(),
+            created_ms: crate::clock::unix_ms(),
+        };
         state.sessions.insert(
             sha256_hex(&pairing.cookie),
-            Session {
-                proof: sha256_hex(&pairing.proof),
-                expires: Instant::now() + SESSION_TTL,
-                expires_ms: crate::clock::unix_ms()
-                    + u64::try_from(SESSION_TTL.as_millis()).unwrap_or(u64::MAX),
-                root: sha256_hex(root_token),
-                active,
-                metadata: wire::BrowserSession {
-                    id: uuid::Uuid::new_v4().simple().to_string(),
-                    label: label
-                        .chars()
-                        .filter(|ch| !ch.is_control())
-                        .take(128)
-                        .collect(),
-                    created_ms: crate::clock::unix_ms(),
-                },
-            },
+            Session::new(
+                metadata,
+                sha256_hex(root_token),
+                sha256_hex(&pairing.proof),
+                Expiry::fresh(),
+            ),
         );
         state.revision += 1;
         Ok(pairing)
     }
 
-    /// The lease of the session holding `token`. `proof` is `Some` where the caller
-    /// requires the origin-bound proof, and must then match the one issued with the cookie.
-    pub(crate) fn resolve(
+    /// The lease of the first session that holds one of `tokens`. A browser may send
+    /// several cookie values of one name (a sibling port can plant more), so each is tried.
+    /// `proof` is `Some` where the caller requires the origin-bound proof, and must then
+    /// match the one issued with the cookie. `renew` says the caller can re-issue the
+    /// cookie; only then is a session past half its TTL extended.
+    pub(crate) fn admit<'t>(
         &self,
         generation: u64,
-        token: &str,
+        tokens: impl IntoIterator<Item = &'t str>,
         proof: Option<&str>,
-    ) -> Option<BrowserLease> {
-        let (lease, persist) = {
+        renew: bool,
+    ) -> Option<Admission> {
+        let proof = proof.map(sha256_hex);
+        let (admission, persist) = {
             let mut state = self.state.lock().ok()?;
             let before = state.revision;
             state.refresh(generation)?;
-            let lease = state
-                .sessions
-                .get(&sha256_hex(token))
-                .filter(|session| proof.is_none_or(|proof| sha256_hex(proof) == session.proof))
-                .map(|session| BrowserLease {
-                    expires: session.expires,
-                    expires_ms: session.expires_ms,
-                    active: session.active.subscribe(),
+            let found = tokens.into_iter().find_map(|token| {
+                let key = sha256_hex(token);
+                state
+                    .sessions
+                    .get(&key)
+                    .filter(|session| proof.as_ref().is_none_or(|proof| *proof == session.proof))
+                    .map(|_| (key, token))
+            });
+            let admission = found.and_then(|(key, token)| {
+                let session = state.sessions.get_mut(&key)?;
+                let renewed = (renew && session.expiry.renewable()).then(|| {
+                    session.renew();
+                    token.to_owned()
                 });
-            (lease, self.plan_if_changed(&state, before))
+                let lease = session.lease();
+                if renewed.is_some() {
+                    state.revision += 1;
+                }
+                Some(Admission { lease, renewed })
+            });
+            (admission, self.plan_if_changed(&state, before))
         };
         // Every browser request comes through here, so it must not wait for the write.
         self.persist_detached(persist);
-        lease
+        admission
     }
 
     pub(crate) fn list(&self, generation: u64) -> Option<Vec<wire::BrowserSession>> {
@@ -451,7 +535,7 @@ impl BrowserSessions {
             let revoked = key
                 .and_then(|key| state.sessions.remove(&key))
                 .is_some_and(|session| {
-                    session.active.send_replace(false);
+                    session.end();
                     true
                 });
             if revoked {
@@ -464,6 +548,20 @@ impl BrowserSessions {
             (false, _) => Revocation::Missing,
             (true, true) => Revocation::Revoked,
             (true, false) => Revocation::Unsaved,
+        }
+    }
+
+    /// Moves every session's expiry `by` closer, as if that much time had passed.
+    #[cfg(test)]
+    pub(crate) fn age(&self, by: Duration) {
+        let by_ms = u64::try_from(by.as_millis()).unwrap();
+        let mut state = self.state.lock().unwrap();
+        for session in state.sessions.values_mut() {
+            session.expiry = Expiry {
+                at: session.expiry.at - by,
+                at_ms: session.expiry.at_ms - by_ms,
+            };
+            session.leases.send_replace(Some(session.expiry));
         }
     }
 

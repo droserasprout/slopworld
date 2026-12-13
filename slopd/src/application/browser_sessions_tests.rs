@@ -2,6 +2,18 @@ use super::*;
 
 const ROOT: &str = "root-token";
 
+impl BrowserSessions {
+    /// One token, never renewing: how most tests look a session up.
+    fn resolve(&self, generation: u64, token: &str, proof: Option<&str>) -> Option<BrowserLease> {
+        self.admit(generation, [token], proof, false)
+            .map(|admission| admission.lease)
+    }
+}
+
+fn expiry_ms(lease: &BrowserLease) -> u64 {
+    lease.expiry.borrow().unwrap().at_ms
+}
+
 #[tokio::test]
 async fn exchanging_a_code_once_and_revoking_the_session_invalidates_live_leases() {
     let store = BrowserSessions::default();
@@ -193,7 +205,7 @@ fn leases_expire_by_wall_clock_even_when_monotonic_time_lags() {
     let lease = store.resolve(1, &token.cookie, Some(&token.proof)).unwrap();
     let past = crate::clock::unix_ms() - 1;
     for session in store.state.lock().unwrap().sessions.values_mut() {
-        session.expires_ms = past;
+        session.expiry.at_ms = past;
     }
     assert!(
         store
@@ -288,4 +300,108 @@ fn a_cookie_without_its_proof_resolves_only_where_no_proof_is_required() {
             .is_none()
     );
     assert!(store.resolve(1, &paired.proof, None).is_none());
+}
+
+#[test]
+fn a_lease_past_half_its_ttl_renews_only_where_the_cookie_can_be_reissued() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("browser-sessions.json");
+    let store = BrowserSessions::new(path.clone());
+    let code = store.mint(0).unwrap();
+    let paired = store.exchange(0, ROOT, &code, "phone").unwrap();
+    let ttl_ms = u64::try_from(SESSION_TTL.as_millis()).unwrap();
+
+    // A fresh session is not renewed, so most requests never touch the file.
+    let fresh = store
+        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .unwrap();
+    assert!(fresh.renewed.is_none());
+
+    store.age(SESSION_TTL / 2 + Duration::from_secs(60));
+    let open = store
+        .resolve(0, &paired.cookie, Some(&paired.proof))
+        .unwrap();
+    let aged_ms = expiry_ms(&open);
+    assert!(aged_ms < crate::clock::unix_ms() + ttl_ms / 2);
+    // A request that cannot carry a cookie back must not outlive the browser's copy.
+    let unrenewed = store
+        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), false)
+        .unwrap();
+    assert!(unrenewed.renewed.is_none());
+    assert_eq!(expiry_ms(&unrenewed.lease), aged_ms);
+
+    let renewed = store
+        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .unwrap();
+    assert_eq!(renewed.renewed.as_deref(), Some(paired.cookie.as_str()));
+    let renewed_ms = expiry_ms(&renewed.lease);
+    assert!(renewed_ms + 60_000 >= crate::clock::unix_ms() + ttl_ms);
+    // Leases taken before the renewal follow it.
+    assert_eq!(expiry_ms(&open), renewed_ms);
+
+    // The renewal reaches the file, so a restart keeps it.
+    let stored: StoredSessions =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(stored.sessions[0].expires_ms, renewed_ms);
+}
+
+#[tokio::test]
+async fn an_open_socket_lease_outlives_its_first_expiry_once_renewed() {
+    let store = BrowserSessions::default();
+    let code = store.mint(1).unwrap();
+    let paired = store.exchange(1, ROOT, &code, "laptop").unwrap();
+    // A short deadline left: the monotonic one a socket waits on.
+    store.age(SESSION_TTL.saturating_sub(Duration::from_millis(300)));
+    let lease = store
+        .resolve(1, &paired.cookie, Some(&paired.proof))
+        .unwrap();
+    let watcher = lease.clone();
+    let ended = tokio::spawn(async move { watcher.invalidated().await });
+
+    tokio::task::yield_now().await;
+    store
+        .admit(1, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .unwrap()
+        .renewed
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(!ended.is_finished(), "the socket ended at the old expiry");
+    assert!(lease.is_valid());
+
+    let id = store.list(1).unwrap()[0].id.clone();
+    assert_eq!(store.revoke(1, &id), Revocation::Revoked);
+    tokio::time::timeout(Duration::from_secs(1), ended)
+        .await
+        .expect("revocation did not end the socket")
+        .unwrap();
+    assert!(!lease.is_valid());
+}
+
+#[test]
+fn every_presented_token_is_tried_against_its_own_proof() {
+    let store = BrowserSessions::default();
+    let paired = store
+        .exchange(1, ROOT, &store.mint(1).unwrap(), "phone")
+        .unwrap();
+    let other = store
+        .exchange(1, ROOT, &store.mint(1).unwrap(), "laptop")
+        .unwrap();
+    // Planted values listed first do not hide the real cookie.
+    let presented = ["planted", other.cookie.as_str(), paired.cookie.as_str()];
+    assert!(
+        store
+            .admit(1, presented, Some(&paired.proof), false)
+            .is_some()
+    );
+    assert!(store.admit(1, presented, Some("guess"), false).is_none());
+    assert!(
+        store
+            .admit(
+                1,
+                ["planted", other.cookie.as_str()],
+                Some(&paired.proof),
+                false
+            )
+            .is_none()
+    );
 }

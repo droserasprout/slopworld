@@ -202,7 +202,10 @@ slopctl web pair
 
 Open the printed link, or open the client and enter the six-digit code within five
 minutes. The browser keeps a session cookie; `slopctl web list` shows paired browsers
-and `slopctl web revoke ID` signs one out. **Settings > General > Paired devices**
+and `slopctl web revoke ID` signs one out. A pairing lasts 30 days and renews itself
+while the browser uses the client, so a browser in regular use stays paired. One left
+unused for 15 to 30 days, depending on when it last renewed, must pair again. Each daemon port pairs on its own: a browser can stay
+paired with a native daemon, the sidecar and a tunnelled remote at once. **Settings > General > Paired devices**
 shows the same list with a **Revoke** button. Pairing codes come only from `slopctl`.
 
 ### Desktop app
@@ -260,10 +263,12 @@ connection that died on a network change recovers without a reload.
 Browsers pair only through a loopback address or the HTTPS address in
 `SLOPD_WEB_URL`. Pairing at `http://192.168.1.10:7717` is refused. Use one of these:
 
-- **SSH tunnel.** Forward the daemon's port, then open `http://127.0.0.1:7717`:
+- **SSH tunnel.** Forward the daemon's port to a free local one, then open
+  `http://127.0.0.1:7719`. Pick a port no local daemon uses (a native daemon has
+  7717, the sidecar 7718):
 
   ```sh
-  ssh -N -L 7717:192.168.1.10:7717 tank
+  ssh -N -L 7719:192.168.1.10:7717 tank
   ```
 
 - **HTTPS reverse proxy.** Set `SLOPD_WEB_URL` in the daemon's environment to the
