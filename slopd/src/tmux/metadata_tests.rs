@@ -165,12 +165,21 @@ async fn startup_input_survives_with_its_pane_and_clears_once() {
 #[tokio::test]
 async fn startup_buffers_of_ended_panes_are_pruned_and_named_ones_kept() {
     let socket = crate::test_support::TmuxSocket::new();
+    // A previous daemon recorded both; the current one prunes at startup.
+    let previous = Tmux::new(&socket.path);
     let tmux = Tmux::new(&socket.path);
-    tmux.spawn_sleeping("kept", "60").await.unwrap();
-    tmux.spawn_sleeping("ended", "60").await.unwrap();
-    let kept = tmux.set_startup_input("kept", "keep me").await.unwrap();
-    let ended = tmux.set_startup_input("ended", "lost pane").await.unwrap();
-    tmux.kill("ended").await.unwrap();
+    previous.spawn_sleeping("kept", "60").await.unwrap();
+    previous.spawn_sleeping("ended", "60").await.unwrap();
+    let kept = previous.set_startup_input("kept", "keep me").await.unwrap();
+    let ended = previous
+        .set_startup_input("ended", "lost pane")
+        .await
+        .unwrap();
+    previous.kill("ended").await.unwrap();
+    // This daemon's own record: its delivery task clears it, even once the pane ended.
+    tmux.spawn_sleeping("own", "60").await.unwrap();
+    let own = tmux.set_startup_input("own", "in delivery").await.unwrap();
+    tmux.kill("own").await.unwrap();
     tmux.run(&["set-buffer", "-b", "user-buffer", "mine"])
         .await
         .unwrap();
@@ -183,5 +192,6 @@ async fn startup_buffers_of_ended_panes_are_pruned_and_named_ones_kept() {
         .unwrap();
     assert!(buffers.lines().any(|line| line == kept));
     assert!(buffers.lines().any(|line| line == "user-buffer"));
+    assert!(buffers.lines().any(|line| line == own));
     assert!(!buffers.lines().any(|line| line == ended));
 }
