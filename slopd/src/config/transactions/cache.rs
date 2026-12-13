@@ -53,7 +53,7 @@ pub(super) fn reconcile_store_links(
 ) -> Result<LinkChanges> {
     let mut changes = LinkChanges::default();
     let result = remove_obsolete_links(old, cfg, store, &mut changes.removed)
-        .and_then(|()| reconcile_project_links(cfg, store, &mut changes.added));
+        .and_then(|()| reconcile_project_links(old, cfg, store, &mut changes.added));
     if let Err(error) = result {
         return Err(changes.rollback_error(error));
     }
@@ -111,17 +111,47 @@ fn remove_obsolete_links(
     Ok(())
 }
 
+/// True when `project` selects the same checkout and relative cache mounts as before, so
+/// its links need no work. Launch (`require_links`) and worktree creation own repairs of
+/// links that drift on disk; an unrelated commit must not fail on another project's cache.
+fn links_unchanged(old: &Config, project: &ProjectCfg) -> bool {
+    old.projects
+        .iter()
+        .find(|p| p.id == project.id && !p.id.is_empty())
+        .is_some_and(|previous| {
+            previous.dir == project.dir
+                && cache::relative_mounts(previous).eq(cache::relative_mounts(project))
+        })
+}
+
+/// Whether a commit from `old` to `cfg` can add or remove any cache link.
+/// Agent, library and host-shell commits leave projects alone and skip the walk.
+pub(super) fn links_affected(old: &Config, cfg: &Config) -> bool {
+    old.projects.iter().any(|project| {
+        let next = cfg
+            .projects
+            .iter()
+            .find(|p| p.id == project.id && !p.id.is_empty());
+        !obsolete_cache_mounts(project, next).is_empty()
+    }) || cfg.projects.iter().any(|project| {
+        project.mounts.iter().any(is_relative_cache) && !links_unchanged(old, project)
+    })
+}
+
 fn reconcile_project_links(
+    old: &Config,
     cfg: &Config,
     store: &Store,
     added: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<()> {
     for project in &cfg.projects {
-        if !project.mounts.iter().any(is_relative_cache) {
+        if !project.mounts.iter().any(is_relative_cache) || links_unchanged(old, project) {
             continue;
         }
         let main = PathBuf::from(expand(&project.dir));
-        reconcile_checkout_links(project, &main, added)?;
+        if main.is_dir() {
+            reconcile_checkout_links(project, &main, added)?;
+        }
         for worktree in store
             .worktrees
             .iter()

@@ -68,3 +68,22 @@ fn debug_redacts_credentials() {
     assert!(debug.contains("[redacted]"));
     assert!(!debug.contains(&endpoint.token));
 }
+
+#[tokio::test]
+async fn an_unchanged_token_leaves_the_descriptor_unwritten() {
+    let root = std::env::temp_dir().join(format!(
+        "slopd-endpoint-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("local.toml");
+    // A hand-written layout that a rewrite would normalize.
+    let text = "# kept\nurl = \"http://127.0.0.1:7717\"\ntoken = \"same\"\n";
+    std::fs::write(&path, text).unwrap();
+
+    update_token(&path, "same").await.unwrap();
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -9,7 +9,10 @@ state; exit evidence goes to the daemon journal.
 configuration transactions. `session/host_metadata.rs` polls live directories and
 foreground processes. Inspect tmux outside the session boundary, then recheck run
 identity before applying observations. Failed saves leave accepted records unchanged;
-later observations retry even if the live path already matches.
+later observations retry even if the live path already matches. Polled paths save at
+most once per `HOST_PATH_SAVE_INTERVAL` per shell (each save is a full configuration
+commit); live state and tmux follow every `cd`, and the record trails by up to that
+interval. Launch and adoption save at once.
 
 Tmux metadata recovers surviving shells after daemon replacement. Session views
 group host shells under configured projects. A surviving pane can retain a

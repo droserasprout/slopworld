@@ -50,6 +50,10 @@ pub async fn update_token(path: &Path, token: &str) -> Result<()> {
         .with_context(|| format!("reading endpoint descriptor {}", path.display()))?;
     let mut endpoint: Endpoint = toml::from_str(&text)
         .with_context(|| format!("parsing endpoint descriptor {}", path.display()))?;
+    // Settings commits call this whatever they changed; an equal token needs no synced rewrite.
+    if endpoint.token == token {
+        return Ok(());
+    }
     endpoint.token = token.to_string();
     write_endpoint(path, &endpoint).await
 }

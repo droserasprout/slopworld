@@ -399,3 +399,55 @@ async fn unchanged_metadata_applies_without_waiting_for_the_session_boundary() {
     assert_eq!(manager.live.read().await["shell"].host_path, "/moved");
     assert_eq!(manager.config().await.host_terminals[0].path, "/moved");
 }
+
+#[tokio::test]
+async fn polled_paths_save_at_most_once_per_interval_and_settle_on_the_last() {
+    let manager = metadata_fixture().await;
+    let target = || vec![("shell".to_string(), 17)];
+    let saved = |manager: &Arc<SessionRuntime>| {
+        let manager = manager.clone();
+        async move { manager.config().await.host_terminals[0].path.clone() }
+    };
+    manager
+        .apply_host_metadata(target(), shell_metadata("/first", "/bin/bash"))
+        .await;
+    assert_eq!(saved(&manager).await, "/first");
+
+    // Navigation inside the window follows live state but commits nothing.
+    for path in ["/second", "/third"] {
+        manager
+            .apply_host_metadata(target(), shell_metadata(path, "/bin/bash"))
+            .await;
+        assert_eq!(manager.live.read().await["shell"].host_path, path);
+        assert_eq!(saved(&manager).await, "/first");
+    }
+    // A settled shell does not take the boundary again until the save is due.
+    assert!(
+        !manager
+            .host_metadata_differs("shell", 17, &shell_metadata("/third", "/bin/bash")["shell"])
+            .await
+    );
+
+    // Once the window has passed, the next poll saves where the shell settled.
+    let past = std::time::Instant::now()
+        .checked_sub(HOST_PATH_SAVE_INTERVAL)
+        .unwrap();
+    manager
+        .host_metadata
+        .saved
+        .lock()
+        .unwrap()
+        .insert("shell".into(), past);
+    manager
+        .apply_host_metadata(target(), shell_metadata("/third", "/bin/bash"))
+        .await;
+    assert_eq!(saved(&manager).await, "/third");
+    assert_eq!(
+        Config::load(manager.cfg_path())
+            .await
+            .unwrap()
+            .host_terminals[0]
+            .path,
+        "/third"
+    );
+}

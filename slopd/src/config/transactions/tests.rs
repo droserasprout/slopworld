@@ -571,3 +571,16 @@ async fn timer_catalog_create_edit_prompt_mutation_and_delete_persist() {
     assert_eq!(loaded[0].name, edited_prompt.name);
     assert_eq!(loaded[0].text, edited_prompt.text);
 }
+
+#[tokio::test]
+async fn commits_without_root_token_rotation_leave_the_endpoint_alone() {
+    let f = Fixture::new(agent_config());
+    f.update_cfg(ConfigMutation::Agents, |cfg| {
+        cfg.sessions[0].label = Some("renamed".into());
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(f.runtime.publications.load(Ordering::Acquire), 1);
+    assert!(f.runtime.endpoint.lock().unwrap().is_empty());
+}

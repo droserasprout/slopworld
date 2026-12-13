@@ -14,6 +14,11 @@ fn update_host_process(l: &mut Live, command: &str) -> bool {
     true
 }
 
+/// Minimum time between two polled path saves of one host shell. The saved path is only a
+/// restore hint: live state and tmux follow every `cd` at once, while the durable record
+/// (a full configuration commit under the session boundary) trails by at most this long.
+pub(super) const HOST_PATH_SAVE_INTERVAL: Duration = Duration::from_secs(60);
+
 /// Poll timing and the outstanding tmux metadata job.
 #[derive(Default)]
 pub(crate) struct HostMetadataPoll {
@@ -21,6 +26,26 @@ pub(crate) struct HostMetadataPoll {
     pub(super) checked: AtomicU64,
     // A slow listing must not overlap another or block activity classification.
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    // When each host shell's path was last saved. Never held across an await.
+    pub(super) saved: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+}
+
+impl HostMetadataPoll {
+    /// Whether a polled path for `name` may be saved now.
+    fn save_due(&self, name: &str) -> bool {
+        self.saved
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(name)
+            .is_none_or(|saved| saved.elapsed() >= HOST_PATH_SAVE_INTERVAL)
+    }
+
+    fn mark_saved(&self, name: &str) {
+        let mut saved = self.saved.lock().unwrap_or_else(|error| error.into_inner());
+        // Entries past the interval no longer defer anything; drop those of gone shells.
+        saved.retain(|_, at| at.elapsed() < HOST_PATH_SAVE_INTERVAL);
+        saved.insert(name.to_string(), std::time::Instant::now());
+    }
 }
 
 impl SessionRuntime {
@@ -72,6 +97,11 @@ impl SessionRuntime {
                 .unwrap_or(false)
         };
 
+        // Polls defer the save while a recent one is in the window; a later poll saves the
+        // path the shell has settled on. Launch and adoption save at once.
+        if run_id.is_some() && !self.host_metadata.save_due(name) {
+            return live_changed;
+        }
         let (project, cfg_changed) = match self.host_records.remember_path(self, name, path).await {
             Ok(saved) => (saved.project, saved.changed),
             Err(error) => {
@@ -79,6 +109,9 @@ impl SessionRuntime {
                 (None, false)
             }
         };
+        if cfg_changed {
+            self.host_metadata.mark_saved(name);
+        }
 
         if sync_tmux
             && (live_changed || cfg_changed)
@@ -154,9 +187,12 @@ impl SessionRuntime {
                 return true;
             }
         }
-        // A failed save leaves live state ahead of the record; retry it.
+        // A failed or deferred save leaves live state ahead of the record; save it once due.
         match path {
-            Some(path) => !self.host_records.saved_path_matches(name, path).await,
+            Some(path) => {
+                self.host_metadata.save_due(name)
+                    && !self.host_records.saved_path_matches(name, path).await
+            }
             None => false,
         }
     }

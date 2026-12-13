@@ -160,12 +160,16 @@ impl Transactions {
             Some(store) => store,
             None => runtime.worktrees(),
         };
-        // Blocking filesystem walk; the owned operation keeps the persistence gate held.
-        let new = change.new.clone();
-        let links =
+        // Blocking filesystem walk over changed projects only; the owned operation keeps
+        // the persistence gate held. Commits that touch no project skip it entirely.
+        let links = if cache::links_affected(&old, &change.new) {
+            let new = change.new.clone();
             tokio::task::spawn_blocking(move || cache::reconcile_store_links(&store, &old, &new))
                 .await
-                .context("cache link reconciliation stopped")??;
+                .context("cache link reconciliation stopped")??
+        } else {
+            cache::LinkChanges::default()
+        };
         if let Err(error) = disk.commit(&_persist).await {
             return Err(
                 tokio::task::spawn_blocking(move || links.rollback_error(error))
@@ -193,8 +197,13 @@ impl Transactions {
         // A rejected library may validate against the new config; examine it again.
         self.set_library_rejection(None);
         disk.publish();
+        // Only a root-token rotation changes the descriptor; skip its read and synced
+        // rewrite on ordinary agent, project, library and host-shell commits.
+        let root_token_changed = change.root_token_changed;
         let token = runtime.publish(change).await;
-        runtime.update_endpoint(&token).await;
+        if root_token_changed {
+            runtime.update_endpoint(&token).await;
+        }
         drop(_persist);
         // The mutation caller owns session reconciliation and announcements.
         Ok(())

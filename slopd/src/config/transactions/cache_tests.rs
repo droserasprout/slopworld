@@ -202,3 +202,92 @@ fn rollback_preserves_replaced_links_and_continues_after_cleanup_failures() {
         assert_eq!(std::fs::read(&occupied).unwrap(), b"preserve");
     }
 }
+
+fn cache_project(temp: &Path, checkout: &Path) -> ProjectCfg {
+    ProjectCfg {
+        id: crate::storage_id::draft_identity(),
+        name: "repo".into(),
+        dir: checkout.to_string_lossy().into_owned(),
+        mounts: vec![Mount {
+            from: temp.join("source").to_string_lossy().into_owned(),
+            to: "node_modules".into(),
+            mode: MountMode::Cache,
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn agent_commit_ignores_an_occupied_cache_path_in_an_unchanged_project() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let manager = super::super::tests::Fixture::new(Config {
+        projects: vec![cache_project(&temp, &checkout)],
+        sessions: vec![crate::config::SessionCfg::named("agent")],
+        ..Default::default()
+    });
+    let old = manager.config().await;
+    reconcile_store_links(&Store::default(), &Config::default(), &old).unwrap();
+    // `rm -rf node_modules && npm i` replaces the link with a real directory.
+    std::fs::remove_file(checkout.join("node_modules")).unwrap();
+    std::fs::create_dir(checkout.join("node_modules")).unwrap();
+
+    manager
+        .update_cfg(ConfigMutation::Agents, |cfg| {
+            cfg.sessions[0].label = Some("renamed".into());
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        std::fs::symlink_metadata(checkout.join("node_modules"))
+            .unwrap()
+            .is_dir()
+    );
+}
+
+#[tokio::test]
+async fn commits_that_keep_projects_skip_the_link_walk() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let old = Config {
+        projects: vec![cache_project(&temp, &checkout)],
+        ..Default::default()
+    };
+    let mut agents = old.clone();
+    agents
+        .sessions
+        .push(crate::config::SessionCfg::named("agent"));
+    assert!(!links_affected(&old, &agents));
+    // The checkout was never linked, so an unchanged project proves nothing is touched.
+    reconcile_store_links(&Store::default(), &old, &agents).unwrap();
+    std::fs::symlink_metadata(checkout.join("node_modules")).unwrap_err();
+
+    let mut moved = old.clone();
+    moved.projects[0].mounts[0].from = temp.join("other").to_string_lossy().into_owned();
+    assert!(links_affected(&old, &moved));
+    assert!(links_affected(&Config::default(), &old));
+    let mut dropped = old.clone();
+    dropped.projects.clear();
+    assert!(links_affected(&old, &dropped));
+}
+
+#[tokio::test]
+async fn missing_main_checkout_does_not_fail_link_reconciliation() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("gone");
+    let cfg = Config {
+        projects: vec![cache_project(&temp, &checkout)],
+        ..Default::default()
+    };
+    reconcile_store_links(&Store::default(), &Config::default(), &cfg).unwrap();
+    assert!(!checkout.exists());
+}
