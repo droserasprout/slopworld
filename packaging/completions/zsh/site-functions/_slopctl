@@ -355,6 +355,12 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--before=[Card to insert before]:BEFORE:_default' \
 '--board=[]:BOARD:_default' \
+'(--description-file)--description=[The description]:DESCRIPTION:_default' \
+'--description-file=[Read the description from a file, or from stdin with -]:PATH:_files' \
+'*--label=[A label; repeat for more]:NAME:_default' \
+'--priority=[The priority]:PRIORITY:(low medium high urgent)' \
+'--assign=[The assignee; "me" is the calling session]:NAME:_default' \
+'*--link=[A resource to attach, as KIND\:TARGET (card\:SW-42, task\:ID); repeat for more]:KIND:TARGET:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \

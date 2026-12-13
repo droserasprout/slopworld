@@ -193,6 +193,15 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l before -d 'Card to insert before' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description -d 'The description' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description-file -d 'Read the description from a file, or from stdin with -' -r -F
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l label -d 'A label; repeat for more' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l priority -d 'The priority' -r -f -a "low\t''
+medium\t''
+high\t''
+urgent\t''"
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l assign -d 'The assignee; "me" is the calling session' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l link -d 'A resource to attach, as KIND:TARGET (card:SW-42, task:ID); repeat for more' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l sidecar -d 'Select the sidecar endpoint and log sources'

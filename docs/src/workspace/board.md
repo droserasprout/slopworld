@@ -34,6 +34,7 @@ slopctl board link SW-42 worktree /path/to/checkout
 slopctl task delegate --card SW-42 AGENT review the change
 slopctl worker spawn --card SW-42 --project PROJECT --template TEMPLATE review the change
 slopctl board comment SW-42 Ready for review
+slopctl board add-card Backlog Follow-up found in review --description-file notes.md --label bug --link card:SW-42
 slopctl board move-card SW-42 Review
 ```
 
