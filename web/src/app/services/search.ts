@@ -32,6 +32,11 @@ export interface SearchGroup {
   error?: string;
 }
 
+/** The directories a search covers: checkout keys and roots, in order. */
+function searchedRoots(scopes: readonly BrowseScope[]): string {
+  return JSON.stringify(scopes.map(({ key, root }) => [key, root]));
+}
+
 export class SearchService {
   readonly draft = new Value<SearchDraft>({
     q: "",
@@ -48,6 +53,8 @@ export class SearchService {
   readonly results: Resource<SearchGroup[]>;
   /** Project, checkout and file headings. */
   readonly folds = new FoldState();
+  /** The checkouts the last refresh searched, as `searchedRoots` gives them. */
+  #roots = "";
 
   constructor(
     hub: Hub,
@@ -55,8 +62,13 @@ export class SearchService {
     private readonly files: Pick<FilesService, "listingOptions">,
   ) {
     this.results = new Resource(hub, { load: (hub) => this.#search(hub) });
-    // A reconnect refreshes projects first so old root descriptors cannot launch a request.
+    // A submitted search reruns when a searched directory changes, not on a branch or label
+    // change, and after every reconnect once the new catalog is accepted, so old root
+    // descriptors cannot launch a request.
     this.projects.selected.subscribe(() => {
+      if (this.submitted.get() && this.#roots !== searchedRoots(this.projects.selected.get())) this.refresh();
+    });
+    this.projects.acceptedGeneration.subscribe(() => {
       if (this.submitted.get()) this.refresh();
     });
   }
@@ -72,6 +84,7 @@ export class SearchService {
   }
 
   refresh(): void {
+    this.#roots = searchedRoots(this.projects.selected.get());
     this.results.publish([]);
     if (this.submitted.get() && this.projects.acceptedGeneration.get() === this.projects.hub.generation) {
       void this.results.refresh();

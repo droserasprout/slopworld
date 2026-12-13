@@ -63,7 +63,13 @@ export class FilesService {
     readonly watches = new FileWatches(hub),
   ) {
     this.listingOptions.subscribe(() => this.refresh());
-    this.projects.scopes.subscribe(() => this.refresh());
+    // A checkout change within a connection, and every newly accepted catalog: listings
+    // do not refresh on connect themselves, and must not read before the catalog is current.
+    const again = () => {
+      if (this.projects.hasCurrentCatalog()) this.refresh();
+    };
+    this.projects.scopes.subscribe(again);
+    this.projects.acceptedGeneration.subscribe(again);
   }
 
   /** Root Files at a storage folder; a reveal returns to the checkouts. */

@@ -61,6 +61,7 @@ class BrowseTransport implements Transport {
   root = "/repo";
   worktrees = ["main"];
   phase = "ready";
+  branch = "main";
   failMutation = false;
   failWorktreeList = false;
   failBrowse = false;
@@ -95,6 +96,7 @@ class BrowseTransport implements Transport {
               name: id,
               path: id === "main" ? this.root : this.root + "-" + id,
               phase: this.phase,
+              branch: this.branch,
             })),
           }),
         );
@@ -285,6 +287,48 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()[0]?.root).toBe("/moved");
     expect(transport.searchRequests.map((query) => query.get("path"))).toEqual(["/repo", "/moved"]);
     expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("new checkout");
+  });
+
+  it("keeps scopes, a submitted search and open listings through a catalog read with the same checkouts", async () => {
+    const { transport, hub, projects, search, files } = await setup();
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    const release = files.listing({ scope: projects.selected.get()[0]!, path: "" }).retain();
+    search.update({ q: "needle" });
+    search.submit();
+    await tick();
+    const scopes = projects.scopes.get();
+    const selected = projects.selected.get();
+    const known = projects.knownScopes.get();
+    const results = search.results.value.get();
+    const searches = transport.searchRequests.length;
+    const reads = transport.directories.length;
+
+    // A projects push after an unrelated worktree event reads the same catalog again.
+    await projects.catalog.refresh();
+    await tick();
+    expect(projects.scopes.get()).toBe(scopes);
+    expect(projects.selected.get()).toBe(selected);
+    expect(projects.knownScopes.get()).toBe(known);
+    expect(search.results.value.get()).toBe(results);
+    expect(transport.searchRequests).toHaveLength(searches);
+    expect(transport.directories).toHaveLength(reads);
+
+    // A branch switch changes the checkout but not the directories a search covers.
+    transport.branch = "topic";
+    await projects.catalog.refresh();
+    await tick();
+    expect(projects.selected.get()[0]?.branch).toBe("topic");
+    expect(projects.selected.get()[1]).toBe(selected[1]);
+    expect(search.results.value.get()).toBe(results);
+    expect(transport.searchRequests).toHaveLength(searches);
+
+    // A reconnect with the same checkouts still searches and lists again, once.
+    hub.reconnect("test");
+    for (let i = 0; i < 5; i++) await tick();
+    expect(transport.searchRequests).toHaveLength(searches + 2);
+    expect(transport.directories).toHaveLength(reads + 2);
+    release();
   });
 
   it("surfaces an unavailable checkout list and recovers on retry", async () => {

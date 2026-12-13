@@ -1,7 +1,7 @@
 //! Native Markdown reader over `sanitize.ts`. Checkout images load lazily through the
 //! daemon; no click in the document navigates the app.
 
-import { createEffect, onSettled } from "solid-js";
+import { createEffect, createMemo, onSettled, untrack } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
@@ -32,18 +32,25 @@ export function MarkdownPreview(props: PreviewProps) {
   let stopImages: (() => void) | undefined;
   let stopCode: (() => void) | undefined;
   // The document is rebuilt only when its text or place changes: a rebuild drops the
-  // reader's selection and scroll.
-  createEffect(
-    () => [props.text, props.target, props.target.scope.key, props.target.path] as const,
-    ([text, target]) => {
-      stopImages?.();
-      stopCode?.();
-      root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
-      drawTasks(root);
-      stopImages = loadImages(app, root, target);
-      stopCode = highlightCode(root);
-    },
+  // reader's selection and scroll, and reads every image again. A reload with the same
+  // text, a reconnect, or a catalog push that hands over a new target object is no change.
+  const shown = createMemo(
+    () => ({
+      text: props.text,
+      key: props.target.scope.key,
+      root: props.target.scope.root,
+      path: props.target.path,
+    }),
+    { equals: (a, b) => a.text === b.text && a.key === b.key && a.root === b.root && a.path === b.path },
   );
+  createEffect(shown, ({ text }) => {
+    stopImages?.();
+    stopCode?.();
+    root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
+    drawTasks(root);
+    stopImages = loadImages(app, root, untrack(() => props.target));
+    stopCode = highlightCode(root);
+  });
 
   function onClick(event: MouseEvent): void {
     const link = (event.target as Element | null)?.closest?.("a");

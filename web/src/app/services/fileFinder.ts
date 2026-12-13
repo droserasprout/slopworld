@@ -57,7 +57,12 @@ export class FileFinder {
   /** Ask again when the connection or the shown checkouts change; a release stops everything. */
   retain(): () => void {
     const again = () => this.ask(this.#query);
-    const releases = [this.hub.capabilities.subscribe(again), this.projects.selected.subscribe(again)];
+    const releases = [
+      this.hub.capabilities.subscribe(again),
+      this.projects.selected.subscribe(again),
+      // A reconnect with unchanged checkouts republishes no selection, only the generation.
+      this.projects.acceptedGeneration.subscribe(again),
+    ];
     return () => {
       for (const release of releases) release();
       this.stop();

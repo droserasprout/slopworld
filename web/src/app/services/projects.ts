@@ -42,6 +42,18 @@ function scopeKey(projectId: string, worktree: string): string {
   return JSON.stringify([projectId, worktree]);
 }
 
+/** The previous scope object when nothing about the checkout changed, else `next`. */
+function reuse(previous: ReadonlyMap<string, BrowseScope>, next: BrowseScope): BrowseScope {
+  const old = previous.get(next.key);
+  if (!old) return next;
+  for (const field of Object.keys(next) as (keyof BrowseScope)[]) if (old[field] !== next[field]) return next;
+  return old;
+}
+
+function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 export class ProjectsService {
   readonly catalog: Resource<ProjectEntry[]>;
   readonly acceptedGeneration = new Value(-1);
@@ -89,26 +101,34 @@ export class ProjectsService {
       },
     });
     this.catalog.value.subscribe((catalog) => {
+      // A read with the same checkouts keeps the same scope objects and publishes nothing,
+      // so every catalog push does not look like a checkout change to Files, Search and readers.
+      const previous = new Map(this.scopes.get().map((scope) => [scope.key, scope]));
       const scopes =
         catalog?.flatMap(({ project, worktrees }) => {
           if (!project.id || !project.name) return [];
           const ready = worktrees.filter(
             (tree) => tree.phase === "ready" && tree.path.startsWith("/") && tree.projectId === project.id,
           );
-          return ready.map((tree) => ({
-            key: scopeKey(project.id!, tree.id),
-            project: project.name!,
-            projectId: project.id!,
-            worktree: tree.id,
-            label: tree.id === "main" ? project.name! : `${project.name} / ${tree.name}`,
-            root: tree.path,
-            name: tree.id === "main" ? "Main checkout" : tree.name,
-            branch: tree.branch,
-          }));
+          return ready.map((tree) =>
+            reuse(previous, {
+              key: scopeKey(project.id!, tree.id),
+              project: project.name!,
+              projectId: project.id!,
+              worktree: tree.id,
+              label: tree.id === "main" ? project.name! : `${project.name} / ${tree.name}`,
+              root: tree.path,
+              name: tree.id === "main" ? "Main checkout" : tree.name,
+              branch: tree.branch,
+            }),
+          );
         }) ?? [];
-      this.acceptedGeneration.set(catalog ? this.hub.generation : -1);
-      this.scopes.set(scopes);
+      if (!sameItems(scopes, this.scopes.get())) this.scopes.set(scopes);
       this.#selectScopes();
+      // Published last: a listener of the accepted generation sees scopes that describe it.
+      // Reads that depend on the connection refresh on it, since an unchanged catalog
+      // republishes no scope after a reconnect.
+      this.acceptedGeneration.set(catalog ? this.hub.generation : -1);
     });
     this.catalog.retain();
     const known = () => {
@@ -169,10 +189,7 @@ export class ProjectsService {
 
   #selectScopes(): void {
     const selected = this.scopes.get().filter(({ projectId }) => this.passes(projectId));
-    const previous = this.selected.get();
-    if (selected.length !== previous.length || selected.some((scope, index) => scope !== previous[index])) {
-      this.selected.set(selected);
-    }
+    if (!sameItems(selected, this.selected.get())) this.selected.set(selected);
   }
 
   /** Why Files, Git and Search show no checkout. */
