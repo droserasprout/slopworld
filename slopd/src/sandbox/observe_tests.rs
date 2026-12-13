@@ -21,6 +21,14 @@ async fn host_inspection_bypasses_invalid_sandbox_identity() {
     assert_eq!(view["live"]["status"], "not-applicable");
     assert_eq!(view["live"]["processes"], json!([]));
     assert_eq!(view["comparison"], "not-applicable");
+    assert!(to_wire(&view).lapsed.is_empty());
+}
+
+/// The inspect handler replies with `wire::SandboxReport`, whose generated serde rejects
+/// unknown fields: every key the inspection emits must exist in the protobuf message.
+fn to_wire(view: &Value) -> crate::shared::wire::SandboxReport {
+    serde_json::from_value(view.clone())
+        .unwrap_or_else(|error| panic!("inspection does not fit the wire report: {error}\n{view}"))
 }
 
 #[tokio::test]
@@ -314,6 +322,7 @@ async fn saved_plan_remains_visible_after_the_pane_exits() {
     assert_eq!(view["plan"]["session"], "gone");
     assert_eq!(view["live"]["status"], "not-running");
     assert_eq!(view["comparison"], "unavailable");
+    assert_eq!(to_wire(&view).plan.unwrap().session, "gone");
 }
 
 #[test]
@@ -413,6 +422,28 @@ async fn live_inspection_redacts_arguments_and_becomes_unavailable_after_exit() 
     assert_eq!(view["comparison"], "compatible");
     assert!(!view["live"]["processes"].as_array().unwrap().is_empty());
     assert!(!view.to_string().contains("inspection-secret"));
+    assert!(to_wire(&view).lapsed.is_empty());
+
+    // A removed file reaches the wire report as a lapse.
+    let pins = directory.join("file-pins.json");
+    let removed = directory.join("removed").to_string_lossy().into_owned();
+    std::fs::write(
+        &pins,
+        serde_json::to_string(&json!([{ "path": removed, "dev": 1, "ino": 1 }])).unwrap(),
+    )
+    .unwrap();
+    let view = inspect_session(&tmux, &session.name, &session, false)
+        .await
+        .unwrap();
+    assert_eq!(to_wire(&view).lapsed, vec![removed]);
+
+    // Corrupt pins lose only the lapse list; the plan and live view stay inspectable.
+    std::fs::write(&pins, "{ not json").unwrap();
+    let view = inspect_session(&tmux, &session.name, &session, false)
+        .await
+        .unwrap();
+    assert_eq!(view["live"]["status"], "live");
+    assert!(to_wire(&view).lapsed.is_empty());
     assert!(
         std::process::Command::new("tmux")
             .args(["-S", &socket.path, "kill-session", "-t", &session.name])

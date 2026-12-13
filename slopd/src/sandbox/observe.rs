@@ -106,9 +106,15 @@ pub(crate) async fn inspect_session(
     };
 
     // Only a running sandbox still holds its binds; a stopped one has nothing to lapse.
+    // Unreadable pins only lose the lapse list: the plan and live view stay inspectable.
     let lapsed = if exists {
-        let session = session.clone();
-        tokio::task::spawn_blocking(move || super::pins::lapsed(&session)).await??
+        let owned = session.clone();
+        tokio::task::spawn_blocking(move || super::pins::lapsed(&owned))
+            .await?
+            .unwrap_or_else(|error| {
+                tracing::warn!("file pins of {name}: {error:#}");
+                Vec::new()
+            })
     } else {
         Vec::new()
     };

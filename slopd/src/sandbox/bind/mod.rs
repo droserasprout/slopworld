@@ -14,6 +14,8 @@ mod policy;
 #[cfg(test)]
 use policy::{paths, resolver_target, shared_binds};
 
+pub(super) use mounts::resolver_service_file;
+
 /// Host variables a sandbox never inherits: the launch sets them itself, they describe
 /// slopd's own service, shell or terminal, or they carry its credentials.
 const NOT_INHERITED: &[&str] = &[

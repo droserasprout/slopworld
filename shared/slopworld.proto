@@ -1192,6 +1192,8 @@ message SandboxReport {
   LaunchPlan plan = 3;
   LiveProcesses live = 4;
   string comparison = 5;
+  // Single-file binds the host replaced or removed since launch; empty for host sessions.
+  repeated string lapsed = 6;
 }
 
 message AudioRequest {

@@ -27,8 +27,10 @@ until the agent restarts. See [Global preset and composition](sandbox-presets.md
 A rule on a single file (`~/.gitconfig`, `~/.bashrc`, `~/.git-credentials`) and a
 profile or shared file (`~/.claude.json`) hold only until the host replaces that
 file. `git config --global`, many editors and Claude Code save by writing a new
-file and renaming it over the old one; running agents then see the host file
-as it is, writable. Directory rules are not affected. `slopctl sandbox inspect
+file and renaming it over the old one. When the file under a rule is replaced,
+running agents see the host file as it is, writable; when the source of a
+profile or shared file is replaced, they keep reading the old copy. Directory
+rules are not affected. `slopctl sandbox inspect
 NAME` lists such files as `lapsed`; restart the agent to apply its rules again.
 
 Each agent has its own process namespace, so it cannot read other agents' tokens

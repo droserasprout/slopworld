@@ -243,6 +243,13 @@ const RESOLVER_DIRS: &[&str] = &[
     "/run/resolvconf",
 ];
 
+/// A file in a resolver service's own directory, which that service replaces by rename.
+pub(crate) fn resolver_service_file(path: &Path) -> bool {
+    path.parent()
+        .and_then(Path::to_str)
+        .is_some_and(|parent| RESOLVER_DIRS.contains(&parent))
+}
+
 /// The resolver file a launch mounts, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ResolverBind {
@@ -281,11 +288,10 @@ pub(super) fn resolver_bind_to(
             .ok()?
             .to_string_lossy()
             .into_owned();
-        let cover = Path::new(&target)
-            .parent()
-            .and_then(Path::to_str)
-            .filter(|parent| RESOLVER_DIRS.contains(parent))
-            .map(str::to_owned);
+        let target_path = Path::new(&target);
+        let cover = resolver_service_file(target_path)
+            .then(|| target_path.parent()?.to_str().map(str::to_owned))
+            .flatten();
         Some(ResolverBind {
             source,
             target: target.clone(),

@@ -185,3 +185,16 @@ fn lapsed_reads_the_recorded_pins_and_tolerates_a_launch_without_any() {
     std::fs::rename(&temp, &replaced).unwrap();
     assert_eq!(lapsed(&session).unwrap(), vec![text(&replaced)]);
 }
+
+/// Host mode with resolved binds the host's own stub onto itself; resolved renames over it on
+/// every network change, and the detached mount shows the same host file. Never a lapse.
+#[test]
+fn the_hosts_own_resolver_is_never_pinned() {
+    let stub = "/run/systemd/resolve/stub-resolv.conf";
+    assert!(crate::sandbox::bind::resolver_service_file(Path::new(stub)));
+    assert!(!crate::sandbox::bind::resolver_service_file(Path::new(
+        "/etc/resolv.conf"
+    )));
+    let pins = from_args(&args(&["--bind", "/", "/", "--ro-bind", stub, stub]));
+    assert!(pins.is_empty(), "{pins:?}");
+}

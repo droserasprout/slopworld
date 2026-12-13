@@ -59,7 +59,10 @@ the generated resolver gets a tmpfs over a resolver-owned directory
 directly in `/etc` cannot be covered and keeps the file bind. `$HOME` file rules,
 profile and shared files and the debug config binds cannot use a parent directory, so
 `sandbox/pins.rs` records each file bind's source and host mount-point inode at
-launch and `sandbox inspect` lists changed ones as `lapsed` (SW-468 D7 b).
+launch and `sandbox inspect` lists changed ones as `lapsed` (SW-468 D7 b). The host's own resolver
+(a host-mode self-bind in a resolver-owned directory) is not pinned: its service rewrites it
+on every network change and the detached mount shows the same file.
+
 Invalid project roots or selected presets stop launch rather than changing the
 workspace. Expanded preset paths must be absolute and literal (no wildcards), because
 validation and Bubblewrap use different working directories.

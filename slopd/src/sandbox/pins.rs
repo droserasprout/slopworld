@@ -80,6 +80,10 @@ pub(crate) fn from_args<'a>(args: impl IntoIterator<Item = &'a String>) -> Vec<P
                         guest,
                         host: source,
                     });
+                } else if super::bind::resolver_service_file(&source) {
+                    // Host mode binds the host's own resolver, which its service rewrites by
+                    // rename on every network change. The detached mount then shows that
+                    // same host file, so a lapse would only be noise.
                 } else if let Some(pin) = Pin::of(&source) {
                     pins.push(pin);
                     if let Some(pin) = host_dentry(&layers, &guest).as_deref().and_then(Pin::of) {
