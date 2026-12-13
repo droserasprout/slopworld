@@ -109,9 +109,10 @@ pub(crate) async fn delete_profile(
     Path((app, name)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
     // Agent start holds the session boundary while it mounts the profile, so checking and
-    // deleting under it means no agent starts on the profile in between.
+    // detaching under it means no agent starts on the profile in between. The tree (which
+    // can be large) is removed after the boundary is released.
     let sessions = m.sessions.clone();
-    sessions
+    let detached = sessions
         .owned_session_operation(async move {
             let running = running(&m, &app, &name).await;
             if !running.is_empty() {
@@ -123,9 +124,16 @@ pub(crate) async fn delete_profile(
                     ),
                 ));
             }
-            blocking(move || crate::profiles::delete(&app, &name)).await
+            blocking(move || crate::profiles::detach(&app, &name)).await
         })
         .await?;
+    // A dropped request does not cancel the blocking removal.
+    blocking(move || {
+        #[cfg(test)]
+        tests::pause_removal();
+        detached.remove()
+    })
+    .await?;
     Ok(Proto(wire::Ack { ok: true }))
 }
 

@@ -140,7 +140,7 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
     // An agent naming no profile uses the default one.
     prepare(&SessionCfg::default(), &[claude], &environment).unwrap_err();
     prepare(&session, &[claude], &environment).unwrap();
-    delete("claude", "work").unwrap();
+    detach("claude", "work").unwrap().remove().unwrap();
     prepare(&session, &[claude], &environment).unwrap_err();
 }
 

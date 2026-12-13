@@ -120,12 +120,13 @@ fn copy_selected(
 /// agent plants (`hooks -> ~/.config/autostart`) is replaced, never written through. Each
 /// file is written under a temporary name and renamed over the old entry. `skip` is left out;
 /// it is resolved here the same way each source is, so a caller's lexical paths still match
-/// when an ancestor (a symlinked home, say) is a link.
+/// when an ancestor (a symlinked home, say) is a link. An entry that cannot be resolved (a
+/// dangling link) keeps its lexical path: copying never follows links, so it can only skip more.
 pub(crate) fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> Result<()> {
-    let skip = skip
+    let skip: Vec<PathBuf> = skip
         .iter()
-        .map(|path| crate::paths::normalize(path))
-        .collect::<Result<Vec<_>>>()?;
+        .map(|path| crate::paths::normalize(path).unwrap_or_else(|_| path.clone()))
+        .collect();
     if metadata(to)?.is_none() {
         std::fs::create_dir_all(to)?;
     }

@@ -149,3 +149,100 @@ async fn a_profile_a_running_temporary_worker_mounts_is_in_use_and_not_deleted()
     );
     assert!(crate::profiles::dir("codex", "work").unwrap().is_dir());
 }
+
+// Isolated test processes keep this one-shot blocking-worker gate local to a test.
+type RemovalPause = (
+    std::sync::Arc<tokio::sync::Notify>,
+    std::sync::mpsc::Receiver<()>,
+);
+static REMOVAL_PAUSE: std::sync::Mutex<Option<RemovalPause>> = std::sync::Mutex::new(None);
+
+pub(super) fn pause_removal() {
+    let pause = REMOVAL_PAUSE.lock().unwrap().take();
+    if let Some((reached, release)) = pause {
+        reached.notify_one();
+        release
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundary() {
+    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    }) else {
+        return;
+    };
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let table = crate::presets::table();
+    crate::profiles::create(&table, "codex", "work", false).unwrap();
+    let profile = crate::profiles::dir("codex", "work").unwrap();
+    std::fs::write(profile.join("history.jsonl"), "large tree").unwrap();
+    let app = crate::api::router(manager.clone()).layer(Extension(Cap::Root));
+
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let (release, receiver) = std::sync::mpsc::channel();
+    *REMOVAL_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
+    let request = tokio::spawn({
+        let app = app.clone();
+        async move { call(&app, "DELETE", "/api/profiles/codex/work", vec![]).await }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+        .await
+        .unwrap();
+
+    // Mid-removal: the boundary is free and the profile is already gone from the list.
+    drop(
+        manager
+            .sessions
+            .session_boundary_fixture()
+            .try_write()
+            .expect("removal must run outside the session boundary"),
+    );
+    assert!(!profile.exists());
+    assert!(
+        crate::profiles::list(&table)
+            .iter()
+            .all(|listed| listed.name != "work")
+    );
+    let parent = profile.parent().unwrap().to_path_buf();
+    assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 1);
+
+    release.send(()).unwrap();
+    let (status, _) = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
+}
+
+#[test]
+fn leftover_profile_detachments_are_found_for_the_startup_sweep() {
+    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    }) else {
+        return;
+    };
+    let table = crate::presets::table();
+    crate::profiles::create(&table, "codex", "kept", false).unwrap();
+    crate::profiles::create(&table, "codex", "crashed", false).unwrap();
+    // A delete a crash interrupted after the rename.
+    drop(crate::profiles::detach("codex", "crashed").unwrap());
+    let leftovers = crate::profiles::leftover_detachments();
+    assert_eq!(leftovers.len(), 1);
+    for leftover in leftovers {
+        leftover.remove().unwrap();
+    }
+    assert!(crate::profiles::leftover_detachments().is_empty());
+    let parent = crate::profiles::dir("codex", "kept").unwrap();
+    let names: Vec<_> = std::fs::read_dir(parent.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("kept")]);
+}

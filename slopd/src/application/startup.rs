@@ -37,6 +37,21 @@ pub(crate) async fn start_sessions(
         Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
         Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
     }
+    let profiles = crate::profiles::leftover_detachments();
+    if !profiles.is_empty() {
+        let removal = std::thread::Builder::new()
+            .name("slopd-profile-removal".into())
+            .spawn(move || {
+                for profile in profiles {
+                    if let Err(error) = profile.remove() {
+                        tracing::warn!("{error:#}");
+                    }
+                }
+            });
+        if let Err(error) = removal {
+            tracing::warn!("could not start removing deleted app profiles: {error}");
+        }
+    }
     // Expired trash leaves `.trash` before configured sessions are reconciled; the
     // trees themselves are deleted in the background like the leftovers above.
     match crate::sandbox::detach_expired_trash() {

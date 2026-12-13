@@ -529,11 +529,45 @@ fn merge_state(host: &Path, target: &Path, keys: &[&str]) -> Result<()> {
     std::fs::write(target, text).with_context(|| format!("writing {}", target.display()))
 }
 
-/// Delete a profile. Agents choosing it cannot start until it exists again.
-pub(crate) fn delete(app_name: &str, name: &str) -> Result<()> {
+/// Where a deleted profile waits for removal: a hidden sibling, so the rename stays on one
+/// filesystem and `list` (which skips names starting with '.') no longer shows it.
+const DETACHED: &str = ".deleting-";
+
+/// A profile renamed out of its name, still to be removed.
+#[must_use = "a detached profile stays on disk until removed or swept at the next start"]
+pub(crate) struct DetachedProfile(PathBuf);
+
+impl DetachedProfile {
+    /// Remove the tree, which can be large. Runs without the session boundary; a failure
+    /// leaves it for the startup sweep.
+    pub(crate) fn remove(self) -> Result<()> {
+        std::fs::remove_dir_all(&self.0).with_context(|| format!("deleting {}", self.0.display()))
+    }
+}
+
+/// Delete a profile, first step: rename it away. Agents choosing it cannot start until it
+/// exists again. The caller holds the session boundary, so no agent starts on it meanwhile.
+pub(crate) fn detach(app_name: &str, name: &str) -> Result<DetachedProfile> {
     let profile = dir(app_name, name)?;
     anyhow::ensure!(profile.is_dir(), "The profile {name:?} does not exist.");
-    std::fs::remove_dir_all(&profile).with_context(|| format!("deleting {}", profile.display()))
+    let detached = profile.with_file_name(format!("{DETACHED}{}", uuid::Uuid::new_v4()));
+    std::fs::rename(&profile, &detached)
+        .with_context(|| format!("deleting {}", profile.display()))?;
+    Ok(DetachedProfile(detached))
+}
+
+/// Deletions a previous run detached but did not finish. Startup only: a delete in
+/// progress may be removing any of these.
+pub(crate) fn leftover_detachments() -> Vec<DetachedProfile> {
+    let Ok(apps) = std::fs::read_dir(root()) else {
+        return Vec::new();
+    };
+    apps.flatten()
+        .filter_map(|app| std::fs::read_dir(app.path()).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(DETACHED))
+        .map(|entry| DetachedProfile(entry.path()))
+        .collect()
 }
 
 /// The apps with profiles an agent runs, by its resolved sandbox presets.
