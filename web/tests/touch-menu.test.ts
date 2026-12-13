@@ -87,7 +87,9 @@ describe("touch long-press menu", () => {
   it("drops a pending hold when the view scrolls or the browser's own menu came first", () => {
     const { clock, opened, press } = recogniser();
     press.down(1, "row", 0, 0);
+    expect(press.pending).toBe("row");
     press.cancel();
+    expect(press.pending).toBeNull();
     clock.advance(TOUCH_MENU_HOLD_MS);
     expect(opened).toEqual([]);
   });

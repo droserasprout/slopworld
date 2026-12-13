@@ -50,6 +50,11 @@ export class TouchMenuPress<T> {
     return this.#held;
   }
 
+  /** What the unfinished hold was pressed on, if one is pending. */
+  get pending(): T | null {
+    return this.#press?.target ?? null;
+  }
+
   /** A new press of any kind; `target` null when it is not one this recogniser handles. */
   down(id: number, target: T | null, x: number, y: number): void {
     this.reset();
@@ -122,7 +127,17 @@ export function installTouchMenus(): void {
   window.addEventListener("pointermove", (e) => press.move(e.pointerId, e.clientX, e.clientY), capture);
   window.addEventListener("pointerup", (e) => press.end(e.pointerId), capture);
   window.addEventListener("pointercancel", (e) => press.end(e.pointerId), capture);
-  window.addEventListener("scroll", () => press.cancel(), capture);
+  // Only a scroll that moves the pressed row (the page, or a list around it) ends the hold;
+  // a terminal or ticker scrolling elsewhere does not.
+  window.addEventListener(
+    "scroll",
+    (e) => {
+      const row = press.pending;
+      const scroller = e.target;
+      if (row && (scroller instanceof Document || (scroller instanceof Node && scroller.contains(row)))) press.cancel();
+    },
+    capture,
+  );
   // After a hold opened a menu, the same press must not also act as a tap (open the
   // session, fold the floating sidebar), open the native menu, or start a row drag.
   // Before it, a native menu (Android) or a drag that came first wins the press.

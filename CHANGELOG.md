@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Jukebox: Radio on this device reconnects after a dropped or stalled stream instead of stopping.
 - Jukebox: The server player closes its audio output about 15 seconds after it stops, so the sound card can sleep and other apps can use an exclusive device.
 - Jukebox: When an OST playlist on the server player runs out of playable tracks, the jukebox shows an error and Play starts it again. It used to show the old track as playing, with no sound, and Play did nothing.
+- Web: Shift+Tab from a dialog's first field wraps to its last button. It used to leave the dialog for the app behind it, where keys reached background controls.
+- Web: A touch long-press on a sidebar row or the top bar's context opens its menu on iPhone and iPad too. Without hover, the selected session and the current pane show their ⋯ button, and checkout headings and the selected file show their row buttons.
 
 ## [0.3.0] - 2026-12-06
 
