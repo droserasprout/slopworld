@@ -21,7 +21,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 static LISTINGS: Semaphore = Semaphore::const_new(4);
 /// How long a finished listing answers later pauses in the same typing. Short, because a
 /// file created meanwhile stays unlisted until then.
-const LISTING_TTL: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
+const LISTING_TTL: Duration = Duration::from_secs(5);
 
 /// One checkout's listing with or without hidden files.
 type ListingKey = (PathBuf, bool);
@@ -66,7 +66,7 @@ pub(crate) async fn find(
     }
     let limit = limit.unwrap_or(FIND_LIMIT).clamp(1, FIND_LIMIT);
 
-    let listing = cached_listing(dir, hidden).await?;
+    let listing = cached_listing(dir, hidden, LISTING_TTL).await?;
     let truncated = listing.truncated;
     // A large checkout takes milliseconds to rank, too long for an async thread.
     let mut found = tokio::task::spawn_blocking(move || rank(&listing.paths, &terms, limit))
@@ -77,15 +77,17 @@ pub(crate) async fn find(
 }
 
 /// The listing for `(dir, hidden)`: a fresh one from the cache, the one another request is
-/// reading, or a new walk. If the request that walks is dropped, a waiting one walks instead.
-async fn cached_listing(dir: &Path, hidden: bool) -> anyhow::Result<Arc<Listing>> {
+/// reading, or a new walk kept for `ttl`. If the request that walks is dropped, a waiting one
+/// walks instead; if every request is dropped mid-walk, the empty cell stays until the next
+/// request for that key walks into it.
+async fn cached_listing(dir: &Path, hidden: bool, ttl: Duration) -> anyhow::Result<Arc<Listing>> {
     let key = (dir.to_path_buf(), hidden);
     let cell = cache().entry(key.clone()).or_default().clone();
     let walked = cell
         .get_or_try_init(|| async {
             let _permit = LISTINGS.acquire().await?;
             let output = list(dir, hidden, LISTING_LIMIT).await?;
-            forget_later(key.clone(), cell.clone());
+            forget_later(key.clone(), cell.clone(), ttl);
             Ok::<_, anyhow::Error>(Arc::new(Listing {
                 paths: output.stdout,
                 truncated: output.stdout_truncated,
@@ -95,7 +97,8 @@ async fn cached_listing(dir: &Path, hidden: bool) -> anyhow::Result<Arc<Listing>
     match walked {
         Ok(listing) => Ok(listing.clone()),
         Err(error) => {
-            // Failures are not kept: the next request walks again.
+            // Failures are not kept: the next request walks again. Requests already waiting on
+            // this cell retry the walk one after another; a broken checkout fails fast.
             forget(&key, &cell);
             Err(error)
         }
@@ -108,10 +111,10 @@ fn cache() -> std::sync::MutexGuard<'static, HashMap<ListingKey, ListingCell>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Drop `cell` after [`LISTING_TTL`], unless a newer walk replaced it.
-fn forget_later(key: ListingKey, cell: ListingCell) {
+/// Drop `cell` after `ttl`, unless a newer walk replaced it.
+fn forget_later(key: ListingKey, cell: ListingCell, ttl: Duration) {
     tokio::spawn(async move {
-        tokio::time::sleep(LISTING_TTL).await;
+        tokio::time::sleep(ttl).await;
         forget(&key, &cell);
     });
 }

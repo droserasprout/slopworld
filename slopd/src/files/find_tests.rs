@@ -138,7 +138,7 @@ async fn empty_folders_find_nothing_and_bad_requests_fail() {
 }
 
 #[tokio::test]
-async fn typing_pauses_rank_one_shared_listing_until_it_expires() {
+async fn typing_pauses_rank_one_shared_listing() {
     let root = fixture("find-cached");
     write(&root, &["first.rs"]);
     let (one, two) = tokio::join!(
@@ -164,9 +164,21 @@ async fn typing_pauses_rank_one_shared_listing_until_it_expires() {
         find(&root, "second", true, None).await.unwrap().files.len(),
         1
     );
+}
 
-    tokio::time::sleep(LISTING_TTL + Duration::from_millis(200)).await;
+#[tokio::test]
+async fn an_expired_listing_is_dropped_and_walked_again() {
+    let root = fixture("find-expired");
+    write(&root, &["first.rs"]);
+    let ttl = Duration::from_millis(50);
+    let first = cached_listing(&root, false, ttl).await.unwrap();
+    write(&root, &["second.rs"]);
+    // Expiry is only checked after the timer must have fired, so load cannot make it flaky.
+    tokio::time::sleep(ttl * 4).await;
+    let key = (root.to_path_buf(), false);
     assert!(cache().get(&key).is_none(), "an expired listing is dropped");
+    let second = cached_listing(&root, false, ttl).await.unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
     assert_eq!(
         find(&root, "second", false, None)
             .await

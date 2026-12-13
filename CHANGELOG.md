@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Sandbox: Sandboxed Claude agents mark their project folder trusted in their app profile (`~/.claude.json`). Temporary projects share one entry for `/tmp/slopworld`.
 - Agents: A running agent can no longer be renamed; stop it first. The rename used to revoke the agent's credential, so `slopctl` inside it failed until a restart.
 - Workers: Templates that run a shell (`bash`, `zsh` and the like) can no longer spawn workers, and are left out of the spawnable template list.
+- Web: Opening a file by name answers later pauses in typing from the same listing for five seconds, so a file created within that window is found once it passes.
 - CLI: `slopctl task prune --include-active` is now `--all-participants`. It never removed unfinished tasks; it removes every participant's finished tasks.
 
 ### Fixed
