@@ -323,6 +323,24 @@ h1 {
 .perks dt { font-weight: 700; color: var(--accent); margin-bottom: 2px; }
 .perks dd { margin: 0; font-size: 15px; line-height: 1.5; color: var(--fg-muted); }
 
+/* Comparison: a sunken table under the same title bar as the perks. It scrolls sideways on
+   narrow pages, with the product names pinned. */
+.compare { max-width: var(--wrap); margin: 70px auto 0; padding: 0 24px; }
+.compare h3 { margin: 0; padding: 4px 10px; background: var(--title); color: #fff; font: 700 13px/1.4 var(--ui); letter-spacing: 0.04em; text-transform: uppercase; text-shadow: 1px 1px 0 rgb(0 0 0 / 0.6); }
+.compare-scroll { overflow-x: auto; border: 2px solid; border-color: var(--sunken); border-top: 0; background: var(--surface-1); }
+.compare table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 14px; line-height: 1.45; }
+.compare th, .compare td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.compare td + td, .compare th + td, .compare thead th + th { border-left: 1px solid var(--line); }
+.compare tbody tr:last-child > * { border-bottom: 0; }
+.compare thead th { font: 700 12px/1.3 var(--ui); letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-faint); background: var(--surface-2); }
+.compare tbody th { position: sticky; left: 0; background: var(--surface-1); color: var(--fg-bright); font-weight: 700; white-space: nowrap; }
+.compare thead th:first-child { position: sticky; left: 0; }
+.compare td { color: var(--fg-muted); }
+.compare tr.us > * { background: var(--surface-3); color: var(--fg); }
+.compare tr.us th { color: var(--accent); }
+.compare code { font-family: var(--mono); color: var(--cool); }
+.compare-note { margin: 10px 0 0; font-size: 13px; color: var(--fg-faint); max-width: 60em; }
+
 /* Install: left-aligned, with the mascot leaning in from the corner. */
 .install {
   max-width: var(--wrap);

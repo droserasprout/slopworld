@@ -172,6 +172,29 @@
   </dl>
 </section>
 
+<section class="compare" id="compare">
+  <h3>Other agent workspaces</h3>
+  <div class="compare-scroll" tabindex="0" role="region" aria-label="SlopWorld next to other agent workspaces">
+  <table>
+    <thead>
+      <tr><th scope="col"></th><th scope="col">Agent isolation</th><th scope="col">Agent shown as</th><th scope="col">Work tracked in</th><th scope="col">From a phone</th><th scope="col">Runs on</th><th scope="col">Licence</th><th scope="col">State</th></tr>
+    </thead>
+    <tbody>
+      <tr class="us"><th scope="row">SlopWorld</th><td>Bubblewrap sandbox per agent, private network</td><td>Its own TUI, any CLI</td><td>A board the agents drive with <code>slopctl</code></td><td>Any browser, over HTTPS you set up; no relay</td><td>Linux daemon; any browser</td><td>MIT</td><td>Beta, one maintainer</td></tr>
+      <tr><th scope="row">Herdr</th><td>None</td><td>Its own TUI, any CLI</td><td>Plugins only</td><td>Native apps over SSH</td><td>Linux, macOS, Windows (beta)</td><td>Apache-2.0</td><td>Very active</td></tr>
+      <tr><th scope="row">Corgi</th><td>None</td><td>Its own TUI, six CLIs</td><td>None</td><td>None; SSH from a terminal</td><td>Linux, macOS, WSL</td><td>MIT</td><td>Alpha, fast-moving</td></tr>
+      <tr><th scope="row">Claude Squad</th><td>Worktree only; auto-yes</td><td>Its own TUI, any CLI</td><td>None</td><td>None; SSH from a terminal</td><td>Linux, macOS</td><td>AGPL-3.0</td><td>Rare releases</td></tr>
+      <tr><th scope="row">Vibe Kanban</th><td>Worktree only</td><td>Chat, per-agent adapters</td><td>Kanban</td><td>Through a relay you host</td><td>Linux, macOS, Windows</td><td>Apache-2.0</td><td>Company closed Apr 2026; one community maintainer</td></tr>
+      <tr><th scope="row">Gas Town, Gas City</th><td>None by default</td><td>TUIs in tmux, in fixed roles</td><td>Beads issue graph, LLM supervisors</td><td>None; local dashboard</td><td>Linux, macOS</td><td>MIT</td><td>Town in maintenance; City active</td></tr>
+      <tr><th scope="row">Paseo</th><td>None per agent</td><td>Chat, through agent SDKs</td><td>None</td><td>Native apps; optional end-to-end relay</td><td>Linux, macOS, Windows</td><td>Apache-2.0</td><td>Very active</td></tr>
+      <tr><th scope="row">Orca</th><td>Worktree only; bypass flags</td><td>Its own TUI or chat</td><td>Worktree board</td><td>Native apps, relayed through Orca Cloud</td><td>Linux, macOS, Windows</td><td>MIT app, hosted cloud</td><td>Very active</td></tr>
+      <tr><th scope="row">Conductor</th><td>None locally</td><td>Chat, through the Claude Agent SDK</td><td>Workspace status</td><td>iOS app</td><td>macOS</td><td>Proprietary</td><td>Joined Meta Nov 2026</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="compare-note">From each project's code and docs, read 13 December 2026. SlopWorld's sandbox guards against an agent's mistakes, not against one working to escape (<a href="https://slopworld.space/sandbox/security.html">security model</a>). Names identify the products; none of them endorses SlopWorld.</p>
+</section>
+
 <section class="install" id="install">
   <img src="logo.webp" alt="" width="128" height="128">
   <div class="pitch">
