@@ -81,6 +81,34 @@ impl SessionEmu {
         grid
     }
 
+    /// The screen `off` rows above the live bottom, reaching past the grid's history into
+    /// the compact store. The grid stays at its live position.
+    pub(super) fn capture_stored_view(&self, off: usize) -> Vec<Vec<Slot>> {
+        let cols = self.cols as usize;
+        let rows = self.rows as usize;
+        let grid_history = self.grid_history();
+        // Rows above the newest stored row: `off` less the grid's history, minus one per row
+        // the screen shows below the store.
+        let stored_bottom = off - grid_history;
+        let stored = stored_bottom.min(rows);
+        let mut view = self
+            .history
+            .rows_from_bottom(stored_bottom - stored, stored);
+        // The grid rows below: its whole history, then the top of the screen.
+        let grid = self.term.grid();
+        let top = -(i32::try_from(grid_history).unwrap_or(i32::MAX));
+        let shown = i32::try_from(rows - stored).unwrap_or(i32::MAX);
+        for line in top..top + shown {
+            let row = &grid[Line(line)];
+            view.push(
+                (0..cols)
+                    .map(|col| slot_from_cell(&row[Column(col)]))
+                    .collect(),
+            );
+        }
+        view
+    }
+
     pub(super) fn render_frame(&mut self, hide_cursor: bool) -> Frame {
         let damage = match self.term.damage() {
             TermDamage::Full => Damage::Full,

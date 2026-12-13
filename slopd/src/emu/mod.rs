@@ -13,11 +13,13 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, CursorStyle, Processor};
 mod text;
 pub(crate) use text::{clean_title, strip_sgr};
 mod handler;
+mod history;
 mod mouse;
 mod render;
 mod serialize;
 mod titles;
 
+use history::History;
 pub use mouse::{MouseAction, MouseInput};
 use render::RenderCache;
 pub(crate) use render::{benchmark_content_hash, serialize_grid_rows};
@@ -125,6 +127,8 @@ pub struct SessionEmu {
     side: Arc<Mutex<Side>>,
     render_cache: RenderCache,
     history_extent_cache: Option<u32>,
+    /// Primary history older than the grid's `LIVE_HISTORY` rows.
+    history: History,
     scrolled: Scrolled,
     redraw_clear: bool,
     overflow_tail: Option<handler::OverflowTail>,
@@ -132,10 +136,17 @@ pub struct SessionEmu {
 
 /// Scrollback offered to clients, matching tmux's pane history.
 const SCROLLBACK: usize = crate::tmux::SCROLLBACK_LINES as usize;
-/// Rows the grid may hold above `SCROLLBACK` while one feed is parsed. Each feed
-/// is measured, then trimmed back to `SCROLLBACK`. Alacritty keeps up to 1000 spare
-/// rows allocated, so trimming within that never reallocates.
-const SCROLL_HEADROOM: usize = 1_000;
+/// History rows kept in the VT grid as full-width cells. Older rows move to the
+/// compact `History` after each feed. The grid can still pull these back when the
+/// screen grows taller, up to the largest client height.
+const LIVE_HISTORY: usize = crate::shared::protocol::TERMINAL_MAX_ROWS as usize;
+/// Rows the grid may hold above `LIVE_HISTORY` while one feed is parsed. Each feed
+/// is measured, then its oldest rows move out. Alacritty grows its row buffer in
+/// 1000-row steps, so keeping `LIVE_HISTORY + SCROLL_HEADROOM` under 1000 keeps one step.
+const SCROLL_HEADROOM: usize = 600;
+/// Most row-advancing bytes (LF, VT, FF, ESC) parsed between two measurements, so a
+/// burst scrolls fewer rows than the headroom holds.
+const FEED_CHUNK_ADVANCES: usize = 256;
 
 /// An exact, monotonic count of rows that scrolled into primary history.
 ///
@@ -156,7 +167,8 @@ pub fn history_retired(captured: u64, now: u64) -> bool {
 }
 
 impl Scrolled {
-    const UNMEASURED: u64 = (SCROLLBACK + SCROLL_HEADROOM + u16::MAX as usize) as u64;
+    const UNMEASURED: u64 =
+        (SCROLLBACK + LIVE_HISTORY + SCROLL_HEADROOM + u16::MAX as usize) as u64;
 
     /// Account for one parsed feed from the primary grid's history before and after.
     /// `None` is the alternate screen, which has no history of its own.
@@ -164,7 +176,7 @@ impl Scrolled {
         let grown = match (before, after) {
             _ if reset => Self::UNMEASURED,
             // The grid stopped growing: rows beyond the headroom were dropped uncounted.
-            (Some(_), Some(after)) if after >= SCROLLBACK + SCROLL_HEADROOM => Self::UNMEASURED,
+            (Some(_), Some(after)) if after >= LIVE_HISTORY + SCROLL_HEADROOM => Self::UNMEASURED,
             (Some(before), Some(after)) => after.saturating_sub(before) as u64,
             // Entering or leaving the alternate screen restarts client history anyway.
             _ => 0,
@@ -190,7 +202,7 @@ impl SessionEmu {
                 shape: CursorShape::Block,
                 blinking: true,
             },
-            scrolling_history: SCROLLBACK + SCROLL_HEADROOM,
+            scrolling_history: LIVE_HISTORY + SCROLL_HEADROOM,
             ..Config::default()
         };
         let side = Arc::new(Mutex::new(Side::default()));
@@ -204,6 +216,7 @@ impl SessionEmu {
             side,
             render_cache: RenderCache::new(),
             history_extent_cache: None,
+            history: History::new(cols as usize),
             scrolled: Scrolled::default(),
             redraw_clear: false,
             overflow_tail: None,
@@ -226,44 +239,78 @@ impl SessionEmu {
         std::mem::take(&mut self.redraw_clear)
     }
 
-    fn feed_plain(&mut self, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            let mut history_dirty = false;
-            let mut history_reset = false;
-            let before = self.primary_history();
-            self.parser.advance(
-                &mut handler::Mirror {
-                    term: &mut self.term,
-                    cache: &mut self.render_cache,
-                    history_dirty: &mut history_dirty,
-                    history_reset: &mut history_reset,
-                    redraw_clear: &mut self.redraw_clear,
-                    overflow_tail: &mut self.overflow_tail,
-                },
-                bytes,
-            );
-            self.scrolled
-                .feed(before, self.primary_history(), history_reset);
-            self.trim_history();
-            if history_dirty {
-                self.history_extent_cache = None;
-            }
+    fn feed_plain(&mut self, mut bytes: &[u8]) {
+        while let Some((chunk, rest)) = bytes.split_at_checked(chunk_end(bytes))
+            && !chunk.is_empty()
+        {
+            self.feed_chunk(chunk);
+            bytes = rest;
         }
     }
 
-    /// Primary-screen history rows; `None` while the alternate grid is active.
-    fn primary_history(&self) -> Option<usize> {
-        (!self.term.mode().contains(TermMode::ALT_SCREEN)).then(|| self.history_lines())
-    }
-
-    /// Drop the oldest rows beyond `SCROLLBACK`, restoring the headroom for the next feed.
-    fn trim_history(&mut self) {
-        if self.primary_history().is_some_and(|rows| rows > SCROLLBACK) {
-            let grid = self.term.grid_mut();
-            grid.update_history(SCROLLBACK);
-            grid.update_history(SCROLLBACK + SCROLL_HEADROOM);
+    fn feed_chunk(&mut self, bytes: &[u8]) {
+        let mut history_dirty = false;
+        let mut history_reset = false;
+        let mut history_cleared = false;
+        let before = self.primary_history();
+        self.parser.advance(
+            &mut handler::Mirror {
+                term: &mut self.term,
+                cache: &mut self.render_cache,
+                history_dirty: &mut history_dirty,
+                history_reset: &mut history_reset,
+                history_cleared: &mut history_cleared,
+                redraw_clear: &mut self.redraw_clear,
+                overflow_tail: &mut self.overflow_tail,
+            },
+            bytes,
+        );
+        self.scrolled
+            .feed(before, self.primary_history(), history_reset);
+        // Rows that scrolled after the clear are still in the grid; older ones are gone.
+        if history_cleared {
+            self.history.clear();
+        }
+        self.trim_history();
+        if history_dirty || history_cleared {
             self.history_extent_cache = None;
         }
+    }
+
+    /// Primary-screen history rows in the grid; `None` while the alternate grid is active.
+    fn primary_history(&self) -> Option<usize> {
+        (!self.term.mode().contains(TermMode::ALT_SCREEN)).then(|| self.grid_history())
+    }
+
+    /// Move grid history beyond `LIVE_HISTORY` into `history`, restoring the headroom for
+    /// the next feed, then hold the whole history at `SCROLLBACK`.
+    fn trim_history(&mut self) {
+        let Some(rows) = self.primary_history() else {
+            return;
+        };
+        if rows > LIVE_HISTORY {
+            self.spill_grid_history(rows, LIVE_HISTORY);
+        }
+        let before = self.history.rows();
+        self.history
+            .trim(SCROLLBACK.saturating_sub(rows.min(LIVE_HISTORY)));
+        if self.history.rows() != before {
+            self.history_extent_cache = None;
+        }
+    }
+
+    /// Move the oldest of the grid's `rows` history rows into `history`, keeping `keep`.
+    fn spill_grid_history(&mut self, rows: usize, keep: usize) {
+        // Oldest first: line `-rows` is the top of the grid's history.
+        let grid = self.term.grid();
+        for row in (keep + 1..=rows).rev() {
+            let line = Line(-(i32::try_from(row).unwrap_or(i32::MAX)));
+            self.history.push_row(&grid[line][..]);
+        }
+        let grid = self.term.grid_mut();
+        grid.update_history(keep);
+        grid.update_history(LIVE_HISTORY + SCROLL_HEADROOM);
+        self.history_extent_cache = None;
     }
 
     /// Take the latest clipboard write. Keep it until the caller requests it.
@@ -289,10 +336,18 @@ impl SessionEmu {
             .unwrap_or_default()
     }
 
-    fn history_lines(&self) -> usize {
+    /// History rows held by the active grid, full width.
+    fn grid_history(&self) -> usize {
         self.term
             .total_lines()
             .saturating_sub(self.term.screen_lines())
+    }
+
+    /// History rows above the active screen: the grid's plus, on the primary screen,
+    /// the compact store's.
+    fn history_lines(&self) -> usize {
+        self.primary_history()
+            .map_or(0, |grid| grid + self.history.rows())
     }
 
     fn history_extent(&mut self) -> u32 {
@@ -303,8 +358,14 @@ impl SessionEmu {
         // their first header (Codex uses a short DECSTBM region plus a leading LF).
         // Keep the VT grid intact, but don't offer that empty prefix as scrollback.
         // Blank separators after actual text and styled cells remain accessible.
+        if self.primary_history().is_some() && self.history.rows() > 0 {
+            // The store drops blank rows with nothing older, so its top is never padding.
+            let extent = u32::try_from(self.history_lines()).unwrap_or(u32::MAX);
+            self.history_extent_cache = Some(extent);
+            return extent;
+        }
         let blank = Cell::default();
-        let mut extent = self.history_lines();
+        let mut extent = self.grid_history();
         while extent > 0
             && (0..self.cols as usize).all(|col| {
                 self.term.grid()[Line(-(i32::try_from(extent).unwrap_or(i32::MAX)))][Column(col)]
@@ -323,6 +384,14 @@ impl SessionEmu {
             return;
         }
         let history_before = self.history_lines();
+        // A width change reflows history. Move all of it to the store first, which wraps
+        // it lazily, so lines that straddled the boundary reflow whole, and narrowing
+        // cannot push reflowed rows past the grid's limit.
+        if cols != self.cols
+            && let Some(rows) = self.primary_history().filter(|rows| *rows > 0)
+        {
+            self.spill_grid_history(rows, 0);
+        }
         self.cols = cols;
         self.rows = rows;
         self.render_cache.invalidate();
@@ -331,10 +400,11 @@ impl SessionEmu {
             cols: cols as usize,
             rows: rows as usize,
         });
+        self.history.set_cols(cols as usize);
         // A bottom-positioned prompt can push blank top padding into history on each
         // shrink, not just the first boot-size negotiation. Discard only an entirely
         // blank history created by this resize. Existing history and displaced text stay.
-        let history_after = self.history_lines();
+        let history_after = self.grid_history();
         let blank = Cell::default();
         if history_before == 0
             && history_after > 0
@@ -374,14 +444,20 @@ impl SessionEmu {
         // The protocol offset is u32, but the alacritty grid uses signed offsets.
         // Limit the offset to i32::MAX lines before conversion.
         let history = self.history_extent();
-        let off = i32::try_from(off.min(history)).unwrap_or(i32::MAX);
-        let cur = i32::try_from(self.term.grid().display_offset()).unwrap_or(i32::MAX);
-        self.term.scroll_display(Scroll::Delta(off - cur));
-        let achieved = u32::try_from(self.term.grid().display_offset()).unwrap_or(u32::MAX);
-        let grid = self.capture_visible_grid();
+        let off = off.min(history);
+        let (grid, achieved) = if off as usize > self.grid_history() {
+            (self.capture_stored_view(off as usize), off)
+        } else {
+            let off = i32::try_from(off).unwrap_or(i32::MAX);
+            let cur = i32::try_from(self.term.grid().display_offset()).unwrap_or(i32::MAX);
+            self.term.scroll_display(Scroll::Delta(off - cur));
+            let achieved = u32::try_from(self.term.grid().display_offset()).unwrap_or(u32::MAX);
+            let grid = self.capture_visible_grid();
+            self.term.scroll_display(Scroll::Bottom);
+            self.render_cache.invalidate();
+            (grid, achieved)
+        };
         let title = self.title();
-        self.term.scroll_display(Scroll::Bottom);
-        self.render_cache.invalidate();
         ScrollSnapshot {
             grid,
             off: achieved,
@@ -391,6 +467,16 @@ impl SessionEmu {
         }
     }
 }
+/// The end of the next feed chunk: at most `FEED_CHUNK_ADVANCES` row-advancing bytes.
+fn chunk_end(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| matches!(b, b'\n' | 0x0b | 0x0c | 0x1b))
+        .nth(FEED_CHUNK_ADVANCES)
+        .map_or(bytes.len(), |(i, _)| i)
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Slot {
     /// Never-touched cell: a default-attribute space.
@@ -407,5 +493,7 @@ pub(crate) enum Slot {
     ),
 }
 
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod tests;

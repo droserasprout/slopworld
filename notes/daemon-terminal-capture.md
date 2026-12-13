@@ -12,8 +12,12 @@ attachments remain live after requester cancellation.
 Tmux answers terminal queries; the mirror must not send duplicate replies to shell
 input. Screens may coalesce, but bytes and history replies stay complete. History
 replies carry `scrolled` from the same emulator state as their rows (`emu::Scrolled`);
-the grid holds headroom above the offered scrollback so each feed is measured, then
-trimmed. Clear and screen-mode changes
+feeds are parsed in chunks of few row advances, and the grid holds headroom above its
+live history so each chunk is measured. The VT grid keeps only `LIVE_HISTORY` rows as
+full-width cells; older primary rows move to `emu/history.rs` as text plus style runs,
+wrapped to the current width when read, so a session's cost follows its text rather
+than width × scrollback, and a width change spills the grid's history there so it
+reflows whole and leaves no wide rows behind. Clear and screen-mode changes
 invalidate history; scroll snapshots cannot consume bells. Titles and newly latched
 bells publish even without changed text. Scheduling consumes dirty state; rendering
 executes the selected action. OSC 52 publication validates the reader identity and hands off to subscribed clients

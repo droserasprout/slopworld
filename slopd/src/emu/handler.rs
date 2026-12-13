@@ -27,6 +27,8 @@ pub(super) struct Mirror<'a> {
     pub history_dirty: &'a mut bool,
     /// History was discarded rather than scrolled (ED 3, RIS, DECCOLM); see `Scrolled`.
     pub history_reset: &'a mut bool,
+    /// History was erased (ED 3, RIS), including rows already moved out of the grid.
+    pub history_cleared: &'a mut bool,
     pub redraw_clear: &'a mut bool,
     pub overflow_tail: &'a mut Option<OverflowTail>,
 }
@@ -69,6 +71,7 @@ impl Handler for Mirror<'_> {
             }
             ClearMode::Saved => {
                 *self.history_reset = true;
+                *self.history_cleared = true;
                 self.term.clear_screen(mode);
             }
             ClearMode::Below => self.term.clear_screen(mode),
@@ -141,6 +144,7 @@ impl Handler for Mirror<'_> {
     fn reset_state(&mut self) {
         *self.history_dirty = true;
         *self.history_reset = true;
+        *self.history_cleared = true;
         self.term.reset_state();
     }
     fn set_private_mode(&mut self, mode: PrivateMode) {

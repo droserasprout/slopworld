@@ -1146,10 +1146,13 @@ fn scrolled_jumps_when_history_is_discarded_or_a_burst_overflows() {
     e.feed(b"\x1b[3J");
     assert_eq!(e.render().scrolled - before, Scrolled::UNMEASURED);
 
+    // Feeds are measured in chunks of few row advances, but one advance can scroll a
+    // whole screen: ten of them on 200 rows outrun the headroom.
+    let mut e = SessionEmu::new(20, 200);
+    e.feed(b"a\r\n");
     let before = e.render().scrolled;
-    e.feed(&b"x\r\n".repeat(SCROLLBACK + SCROLL_HEADROOM + 10));
+    e.feed(&b"\x1b[200S".repeat(10));
     assert_eq!(e.render().scrolled - before, Scrolled::UNMEASURED);
-    assert_eq!(e.history_lines(), SCROLLBACK);
 }
 
 #[test]
