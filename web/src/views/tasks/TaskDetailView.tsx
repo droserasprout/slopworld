@@ -86,8 +86,9 @@ function TaskDetail(props: ViewProps) {
   const shown = useFullTasks(app, shownIds);
 
   const stamp = (timeMs: number) => (timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device));
-  const copyText = (current: Task) => {
-    const whole = shown().find((each) => each.id === current.id) ?? current;
+  // The feed row holds a cut body without notes, so Copy waits for the whole read.
+  const wholeOf = (current: Task) => shown().find((each) => each.id === current.id);
+  const copyText = (whole: Task) => {
     void writeClipboard(app.hub.transport.kind, "clipboard", dialogueText(whole, stamp)).catch((failure) =>
       fail("Copy task text", failure),
     );
@@ -158,7 +159,14 @@ function TaskDetail(props: ViewProps) {
                 )}
               </Show>
               <footer class="task-reader-foot">
-                <Button kind="plain" onClick={() => copyText(current())}>
+                <Button
+                  kind="plain"
+                  disabled={!wholeOf(current())}
+                  onClick={() => {
+                    const whole = wholeOf(current());
+                    if (whole) copyText(whole);
+                  }}
+                >
                   Copy task text
                 </Button>
                 <Show when={taskIncoming(current()) && !taskIsClosed(current())}>

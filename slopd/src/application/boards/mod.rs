@@ -34,6 +34,7 @@ impl Store {
     /// Apply an edit, or read every board without one. An edit's reply lists every
     /// visible board and column but only the cards it touched: the edited or created card,
     /// or the edited board's cards for a board edit. Readers that show more read again.
+    /// The reply shows live cards only, so archiving a card or column leaves it out.
     pub(crate) async fn run(
         &self,
         projects: Vec<(String, String)>,

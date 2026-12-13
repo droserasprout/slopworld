@@ -56,7 +56,8 @@ pub(crate) struct ListTasksQuery {
     /// A revision from an earlier complete list; an equal one answers `unchanged`.
     #[serde(default)]
     pub(crate) since: Option<String>,
-    /// List rows only: each body on one line and cut, without notes or histories.
+    /// With `all`, list rows only: each body on one line and cut, without notes or
+    /// histories. A mailbox is always whole.
     #[serde(default)]
     pub(crate) summary: bool,
 }

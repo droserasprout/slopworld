@@ -1322,7 +1322,7 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
             &mailbox_identity("bob"),
             "bob",
             &task.id,
-            crate::tasks::Status::Accepted,
+            crate::tasks::Status::Working,
             None,
         )
         .await

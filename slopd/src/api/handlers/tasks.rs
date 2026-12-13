@@ -312,14 +312,10 @@ pub(crate) async fn list_tasks(
     let (revision, tasks) = if q.all {
         store.all_tasks_since_async(q.since, q.summary).await
     } else {
-        store.tasks_for_async(&who).await.map(|tasks| {
-            let tasks = if q.summary {
-                tasks.iter().map(crate::tasks::Task::summary).collect()
-            } else {
-                tasks
-            };
-            (String::new(), Some(tasks))
-        })
+        store
+            .tasks_for_async(&who)
+            .await
+            .map(|tasks| (String::new(), Some(tasks)))
     }
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Proto(wire::TasksReply {
