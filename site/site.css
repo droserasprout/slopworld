@@ -306,22 +306,30 @@ h1 {
 .perks dt { font-weight: 600; color: var(--accent); margin-bottom: 2px; }
 .perks dd { margin: 0; font-size: 15px; line-height: 1.5; color: var(--fg-muted); }
 
-/* Comparison: a table in the same panel as the perks. It scrolls sideways on narrow pages,
-   with the product names pinned. */
-.compare { max-width: var(--wrap); margin: 70px auto 0; padding: 0 24px; }
+/* Comparison: products down the side, the four things SlopWorld puts together across the
+   top (and macOS, where it loses), each cell a mark with a short note. SlopWorld's row is lit.
+   It scrolls sideways on narrow pages, with the product names pinned. */
+.compare { max-width: var(--wrap); margin: 90px auto 0; padding: 0 24px; }
+.compare h2 { margin: 0 0 22px; max-width: 24em; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.2; font-weight: 700; color: var(--fg-bright); text-wrap: balance; }
 .compare-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); }
-.compare table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 14px; line-height: 1.45; }
-.compare th, .compare td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-.compare td + td, .compare th + td, .compare thead th + th { border-left: 1px solid var(--line); }
+.compare table { width: 100%; min-width: 860px; border-collapse: collapse; font-size: 14px; line-height: 1.4; }
+.compare th, .compare td { padding: 11px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .compare tbody tr:last-child > * { border-bottom: 0; }
-.compare thead th { font: 600 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); background: var(--surface-2); }
-.compare tbody th { position: sticky; left: 0; background: var(--surface-1); color: var(--fg-bright); font-weight: 700; white-space: nowrap; }
-.compare thead th:first-child { position: sticky; left: 0; }
-.compare td { color: var(--fg-muted); }
-.compare tr.us > * { background: var(--surface-3); color: var(--fg); }
-.compare tr.us th { color: var(--accent); }
-.compare code { font-family: var(--mono); color: var(--cool); }
-.compare-note { margin: 10px 0 0; font-size: 13px; color: var(--fg-faint); max-width: 60em; }
+.compare thead th { font: 600 11px/1.35 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); background: var(--surface-2); vertical-align: bottom; }
+.compare thead th + th { width: 17%; }
+.compare tbody th { position: sticky; left: 0; z-index: 1; background: var(--surface-1); color: var(--fg-bright); font-weight: 600; font-size: 16px; }
+.compare thead th:first-child { position: sticky; left: 0; z-index: 1; }
+.compare small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--fg-faint); }
+.compare .m { display: block; font-size: 20px; line-height: 1; font-weight: 700; }
+.compare .y { color: var(--green); }
+.compare .p { color: var(--accent-deep); }
+.compare .n { color: var(--line-strong); }
+.compare tr.us > * { background: #3a2a10; border-bottom-color: var(--accent-deep); }
+.compare tr.us th { color: var(--accent); font-size: 18px; }
+.compare tr.us .y { color: var(--accent); }
+.compare tr.us small { color: var(--fg-muted); }
+.compare code { font-family: var(--mono); font-size: 0.95em; color: inherit; }
+.compare-note { margin: 10px 0 0; font-size: 13px; color: var(--fg-faint); max-width: 62em; }
 
 /* Install: left-aligned, with the mascot leaning in from the corner. */
 .install {

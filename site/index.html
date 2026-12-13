@@ -174,25 +174,26 @@
 
 <section class="compare" id="compare">
   <h3>Other agent workspaces</h3>
+  <h2>A sandbox, the agent's own terminal, a board and a phone with no relay. The others have two at most.</h2>
   <div class="compare-scroll" tabindex="0" role="region" aria-label="SlopWorld next to other agent workspaces">
   <table>
     <thead>
-      <tr><th scope="col"></th><th scope="col">Agent isolation</th><th scope="col">Agent shown as</th><th scope="col">Work tracked in</th><th scope="col">From a phone</th><th scope="col">Runs on</th><th scope="col">Licence</th><th scope="col">State</th></tr>
+      <tr><th scope="col"></th><th scope="col">Sandbox per agent</th><th scope="col">The agent's own TUI, any CLI</th><th scope="col">A board the agents work on</th><th scope="col">Phone with no vendor relay</th><th scope="col">Daemon on macOS</th></tr>
     </thead>
     <tbody>
-      <tr class="us"><th scope="row">SlopWorld</th><td>Bubblewrap sandbox per agent, private network</td><td>Its own TUI, any CLI</td><td>A board the agents drive with <code>slopctl</code></td><td>Any browser, over HTTPS you set up; no relay</td><td>Linux daemon; any browser</td><td>MIT</td><td>Beta, one maintainer</td></tr>
-      <tr><th scope="row">Herdr</th><td>None</td><td>Its own TUI, any CLI</td><td>Plugins only</td><td>Native apps over SSH</td><td>Linux, macOS, Windows (beta)</td><td>Apache-2.0</td><td>Very active</td></tr>
-      <tr><th scope="row">Corgi</th><td>None</td><td>Its own TUI, six CLIs</td><td>None</td><td>None; SSH from a terminal</td><td>Linux, macOS, WSL</td><td>MIT</td><td>Alpha, fast-moving</td></tr>
-      <tr><th scope="row">Claude Squad</th><td>Worktree only; auto-yes</td><td>Its own TUI, any CLI</td><td>None</td><td>None; SSH from a terminal</td><td>Linux, macOS</td><td>AGPL-3.0</td><td>Rare releases</td></tr>
-      <tr><th scope="row">Vibe Kanban</th><td>Worktree only</td><td>Chat, per-agent adapters</td><td>Kanban</td><td>Through a relay you host</td><td>Linux, macOS, Windows</td><td>Apache-2.0</td><td>Company closed Apr 2026; one community maintainer</td></tr>
-      <tr><th scope="row">Gas Town, Gas City</th><td>None by default</td><td>TUIs in tmux, in fixed roles</td><td>Beads issue graph, LLM supervisors</td><td>None; local dashboard</td><td>Linux, macOS</td><td>MIT</td><td>Town in maintenance; City active</td></tr>
-      <tr><th scope="row">Paseo</th><td>None per agent</td><td>Chat, through agent SDKs</td><td>None</td><td>Native apps; optional end-to-end relay</td><td>Linux, macOS, Windows</td><td>Apache-2.0</td><td>Very active</td></tr>
-      <tr><th scope="row">Orca</th><td>Worktree only; bypass flags</td><td>Its own TUI or chat</td><td>Worktree board</td><td>Native apps, relayed through Orca Cloud</td><td>Linux, macOS, Windows</td><td>MIT app, hosted cloud</td><td>Very active</td></tr>
-      <tr><th scope="row">Conductor</th><td>None locally</td><td>Chat, through the Claude Agent SDK</td><td>Workspace status</td><td>iOS app</td><td>macOS</td><td>Proprietary</td><td>Joined Meta Nov 2026</td></tr>
+      <tr class="us"><th scope="row">SlopWorld<small>MIT · beta, one maintainer</small></th><td><b class="m y" aria-label="Yes">✓</b><small>Bubblewrap, private network</small></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m y" aria-label="Yes">✓</b><small>Cards, tasks, <code>slopctl</code></small></td><td><b class="m y" aria-label="Yes">✓</b><small>Any browser, HTTPS you set up</small></td><td><b class="m n" aria-label="No">—</b><small>Linux only; reach it from a Mac browser</small></td></tr>
+      <tr><th scope="row">Herdr<small>Apache-2.0 · very active</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Plugins</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Native apps over SSH</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Orca<small>MIT, hosted cloud · very active</small></th><td><b class="m n" aria-label="No">—</b><small>Bypass flags</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Or chat</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Worktree board</small></td><td><b class="m n" aria-label="No">—</b><small>Relayed through Orca Cloud</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Paseo<small>Apache-2.0 · very active</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through agent SDKs</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b><small>Optional end-to-end relay</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Corgi<small>MIT · alpha</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Six CLIs</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>SSH from a terminal</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Gas Town, Gas City<small>MIT · Town in maintenance</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Fixed roles</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Beads issue graph</small></td><td><b class="m n" aria-label="No">—</b><small>Local dashboard</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Vibe Kanban<small>Apache-2.0 · company closed Apr 2026</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through adapters</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Kanban you drive</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Relay you host</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Claude Squad<small>AGPL-3.0 · rare releases</small></th><td><b class="m n" aria-label="No">—</b><small>Auto-yes</small></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
+      <tr><th scope="row">Conductor<small>Proprietary · joined Meta Nov 2026</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through the Claude Agent SDK</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>iOS app</small></td><td><b class="m y" aria-label="Yes">✓</b><small>macOS only</small></td></tr>
     </tbody>
   </table>
   </div>
-  <p class="compare-note">From each project's code and docs, read 13 December 2026. SlopWorld's sandbox guards against an agent's mistakes, not against one working to escape (<a href="https://slopworld.space/sandbox/security.html">security model</a>). Names identify the products; none of them endorses SlopWorld.</p>
+  <p class="compare-note">✓ yes · ◐ partly · — no. From each project's code and docs, read 13 December 2026. SlopWorld's sandbox guards against an agent's mistakes, not against one working to escape (<a href="https://slopworld.space/sandbox/security.html">security model</a>). Names identify the products; none of them endorses SlopWorld.</p>
 </section>
 
 <section class="install" id="install">
