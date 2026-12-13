@@ -97,7 +97,12 @@ just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/d
 The proxy adds that endpoint's root token to every `/api`, `/media` and `/ws`
 request. CORS is off, and the proxy applies the daemon's cookie rule: it refuses
 cross-origin requests and anything but the client's own fetches, `<audio>` and font
-loads. Non-browser clients send none of those headers, so anything that reaches the
+loads. Vite's host check and connect middleware never see WebSocket upgrades, so the
+`/ws` proxy's `bypass` (`refuseUpgrade`) repeats both: the Host must be loopback, an IP
+address or listed in `SLOPWORLD_ALLOWED_HOSTS`, and a browser's Origin must match it.
+Without that, a DNS-rebound page would get a root socket. The proxy then strips the
+Origin, since the daemon trusts a token socket's Origin only from loopback or
+`SLOPD_WEB_URL`. Non-browser clients send none of those headers, so anything that reaches the
 port gets root: host-network agents on loopback, sandboxes and tailnet peers on any
 other bind or a `tailscale serve` front. Serve it only on loopback, and point it at a
 demo daemon when you share it.

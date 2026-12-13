@@ -10,10 +10,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import solid from "@solidjs/vite-plugin";
-import type { Plugin } from "vite";
+import type { Plugin, ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
 
-interface Endpoint {
+export interface Endpoint {
   url: string;
   token: string;
 }
@@ -92,6 +92,66 @@ export function refuseProxied(request: IncomingMessage, loopbackBind = isLoopbac
   return "request without the client's proof";
 }
 
+/** Host names the dev server answers, as Vite's own HTTP host check decides them. */
+function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
+  let name: string;
+  try {
+    name = new URL(`http://${host}`).hostname;
+  } catch {
+    return false;
+  }
+  if (/^\[.*\]$/.test(name) || /^\d+\.\d+\.\d+\.\d+$/.test(name)) return true;
+  if (name === "localhost" || name.endsWith(".localhost")) return true;
+  return allowedHosts.some(
+    (allowed) => allowed === name || (allowed.startsWith(".") && (allowed.slice(1) === name || name.endsWith(allowed))),
+  );
+}
+
+/**
+ * Admission for `/ws` upgrades. Vite's proxy handles them in the server's `upgrade` event,
+ * which runs neither its host check nor `daemonProxyGuard`; only the proxy's `bypass`
+ * sees them. Without this, a DNS-rebound page (its Origin matching its own Host) would
+ * get a root socket. Host names follow Vite's rule; a browser's Origin must be that Host.
+ */
+export function refuseUpgrade(request: IncomingMessage, allowedHosts: readonly string[]): string | undefined {
+  const host = header(request, "host");
+  if (host === undefined || !hostAllowed(host, allowedHosts)) return `socket for host ${JSON.stringify(host ?? "")}`;
+  const origin = header(request, "origin");
+  if (origin !== undefined && !sameHost(origin, request)) return "cross-origin socket";
+  return undefined;
+}
+
+const ALLOWED_HOSTS: readonly string[] = process.env.SLOPWORLD_ALLOWED_HOSTS?.split(",") ?? [];
+
+/** The daemon routes, each with the root token; `/ws` admits through `refuseUpgrade`. */
+export function daemonProxy(daemon: Endpoint, allowedHosts = ALLOWED_HOSTS): Record<string, ProxyOptions> {
+  return {
+    "/api": {
+      target: daemon.url,
+      headers: { "x-slop-token": daemon.token },
+    },
+    // The radio relay the browser plays directly (jukebox local output).
+    "/media": {
+      target: daemon.url,
+      headers: { "x-slop-token": daemon.token },
+    },
+    "/ws": {
+      target: daemon.url.replace(/^http/, "ws"),
+      ws: true,
+      // Vite answers `false` with a 404 and closes the socket.
+      bypass: (request) => (refuseUpgrade(request, allowedHosts) === undefined ? undefined : false),
+      configure: (proxy) => {
+        proxy.on("proxyReqWs", (request) => {
+          request.setHeader("x-slop-token", daemon.token);
+          // Admitted above. The daemon trusts a token socket's Origin only from loopback
+          // or SLOPD_WEB_URL, which a `tailscale serve` front is neither, so send none.
+          request.removeHeader("origin");
+        });
+      },
+    },
+  };
+}
+
 function guard(request: IncomingMessage, response: ServerResponse, next: () => void): void {
   const refused = refuseProxied(request);
   if (refused === undefined) {
@@ -133,7 +193,7 @@ export default defineConfig({
     // Loopback by default. Binding elsewhere exposes a token-injecting proxy, so only
     // bind to a trusted interface (e.g. the tailnet address) and name the allowed hosts.
     host: HOST,
-    allowedHosts: process.env.SLOPWORLD_ALLOWED_HOSTS?.split(",") ?? [],
+    allowedHosts: [...ALLOWED_HOSTS],
     port: Number(process.env.SLOPWORLD_PORT ?? 1420),
     strictPort: true,
     // Vite's default CORS lets any localhost page read proxied replies.
@@ -142,26 +202,7 @@ export default defineConfig({
     hmr: process.env.SLOPWORLD_HMR_CLIENT_PORT
       ? { clientPort: Number(process.env.SLOPWORLD_HMR_CLIENT_PORT) }
       : undefined,
-    proxy: daemon
-      ? {
-          "/api": {
-            target: daemon.url,
-            headers: { "x-slop-token": daemon.token },
-          },
-          // The radio relay the browser plays directly (jukebox local output).
-          "/media": {
-            target: daemon.url,
-            headers: { "x-slop-token": daemon.token },
-          },
-          "/ws": {
-            target: daemon.url.replace(/^http/, "ws"),
-            ws: true,
-            configure: (proxy) => {
-              proxy.on("proxyReqWs", (request) => request.setHeader("x-slop-token", daemon.token));
-            },
-          },
-        }
-      : undefined,
+    proxy: daemon ? daemonProxy(daemon) : undefined,
   },
   build: {
     target: "es2022",

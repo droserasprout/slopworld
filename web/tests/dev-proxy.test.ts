@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
-import config, { isLoopback, refuseProxied } from "../vite.config";
+import config, { daemonProxy, isLoopback, refuseProxied, refuseUpgrade } from "../vite.config";
 
 function request(url: string, headers: Record<string, string>): IncomingMessage {
   return { url, headers: { host: "127.0.0.1:1420", ...headers } } as unknown as IncomingMessage;
@@ -72,5 +72,59 @@ describe("dev proxy admission", () => {
     expect(
       refuseProxied(request("/media/radio", { "sec-fetch-site": "same-origin", "sec-fetch-dest": "image" })),
     ).toBeDefined();
+  });
+
+  describe("WebSocket upgrades, which skip Vite's host check and the guard middleware", () => {
+    const upgrade = (host: string | undefined, origin?: string) =>
+      ({
+        url: "/ws",
+        headers: { ...(host === undefined ? {} : { host }), ...(origin === undefined ? {} : { origin }) },
+      }) as unknown as IncomingMessage;
+
+    it("admits the client's own socket on loopback and allowed names, and native clients", () => {
+      expect(refuseUpgrade(upgrade("127.0.0.1:1420", "http://127.0.0.1:1420"), [])).toBeUndefined();
+      expect(refuseUpgrade(upgrade("localhost:1420", "http://localhost:1420"), [])).toBeUndefined();
+      expect(refuseUpgrade(upgrade("[::1]:1420", "http://[::1]:1420"), [])).toBeUndefined();
+      expect(refuseUpgrade(upgrade("100.64.0.1:1420", "http://100.64.0.1:1420"), [])).toBeUndefined();
+      expect(refuseUpgrade(upgrade("127.0.0.1:1420"), [])).toBeUndefined();
+      // A `tailscale serve` front: an HTTPS origin on a name listed in SLOPWORLD_ALLOWED_HOSTS.
+      const tailnet = ["box.tail1234.ts.net"];
+      expect(refuseUpgrade(upgrade("box.tail1234.ts.net", "https://box.tail1234.ts.net"), tailnet)).toBeUndefined();
+      expect(refuseUpgrade(upgrade("a.box.ts.net", "https://a.box.ts.net"), [".box.ts.net"])).toBeUndefined();
+    });
+
+    it("refuses a DNS-rebound name even when its page's Origin matches it", () => {
+      const host = "rebind.attacker.example:1420";
+      expect(refuseUpgrade(upgrade(host, `http://${host}`), [])).toBeDefined();
+      expect(refuseUpgrade(upgrade(host), [])).toBeDefined();
+      expect(refuseUpgrade(upgrade("evil.box.ts.net", "https://evil.box.ts.net"), ["box.ts.net"])).toBeDefined();
+      expect(refuseUpgrade(upgrade(undefined, "http://127.0.0.1:1420"), [])).toBeDefined();
+    });
+
+    it("refuses other origins on an allowed host", () => {
+      expect(refuseUpgrade(upgrade("127.0.0.1:1420", "http://localhost:3000"), [])).toBeDefined();
+      expect(refuseUpgrade(upgrade("127.0.0.1:1420", "null"), [])).toBeDefined();
+    });
+
+    it("guards the proxied socket with a bypass and forwards no Origin to the daemon", async () => {
+      const socket = daemonProxy({ url: "http://127.0.0.1:7718", token: "ROOT" }, [])["/ws"]!;
+      expect(socket.ws).toBe(true);
+      const bypass = (host: string, origin: string) =>
+        socket.bypass!(upgrade(host, origin), undefined, socket) as unknown as Promise<unknown> | unknown;
+      expect(await bypass("rebind.attacker.example:1420", "http://rebind.attacker.example:1420")).toBe(false);
+      expect(await bypass("127.0.0.1:1420", "http://127.0.0.1:1420")).toBeUndefined();
+
+      let onRequest: ((request: unknown) => void) | undefined;
+      socket.configure!(
+        { on: (_: string, listener: (request: unknown) => void) => (onRequest = listener) } as never,
+        socket,
+      );
+      const sent = new Map([["origin", "http://127.0.0.1:1420"]]);
+      onRequest!({
+        setHeader: (name: string, value: string) => sent.set(name, value),
+        removeHeader: (name: string) => sent.delete(name),
+      });
+      expect(Object.fromEntries(sent)).toEqual({ "x-slop-token": "ROOT" });
+    });
   });
 });

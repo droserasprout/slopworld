@@ -20,6 +20,28 @@ fn cookie_websockets_require_the_same_origin_and_native_clients_can_omit_it() {
 }
 
 #[test]
+fn token_websockets_refuse_a_rebound_host_whose_origin_matches_it() {
+    // DNS rebinding: the attacker's name resolves to loopback, so its page's Origin
+    // equals the Host header a token-injecting proxy forwards unchanged.
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::HOST,
+        HeaderValue::from_static("rebind.attacker.example:1420"),
+    );
+    assert!(ws_origin_allowed(&headers, false));
+    headers.insert(
+        header::ORIGIN,
+        HeaderValue::from_static("http://rebind.attacker.example:1420"),
+    );
+    assert!(!ws_origin_allowed(&headers, false));
+    headers.insert(
+        header::ORIGIN,
+        HeaderValue::from_static("https://rebind.attacker.example:1420"),
+    );
+    assert!(!ws_origin_allowed(&headers, false));
+}
+
+#[test]
 fn malformed_origins_cannot_match_a_loopback_authority() {
     for origin in [
         "null",

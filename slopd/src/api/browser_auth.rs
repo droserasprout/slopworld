@@ -244,16 +244,15 @@ fn legacy_proof(headers: &HeaderMap, method: &Method, path: &str) -> bool {
             .is_some_and(|origin| trusted_origin(&origin, headers))
 }
 
+/// Native token clients send no Origin. A token socket that does carry one came through
+/// a browser, so it needs the browser's trusted Origin: Origin equal to Host alone is what
+/// a DNS-rebound page presents through a token-injecting proxy. The dev proxy checks Host
+/// and Origin itself and strips the Origin (`web/vite.config.ts`).
 pub(super) fn ws_origin_allowed(headers: &HeaderMap, browser: bool) -> bool {
-    if browser {
-        return browser_origin(headers).is_some();
-    }
-    if !headers.contains_key(header::ORIGIN) {
+    if !browser && !headers.contains_key(header::ORIGIN) {
         return true;
     }
-    header_origin(headers).is_some_and(|origin| {
-        matches_authority(&origin, headers) || configured_origin().is_some_and(|url| url == origin)
-    })
+    browser_origin(headers).is_some()
 }
 
 fn browser_origin(headers: &HeaderMap) -> Option<Url> {

@@ -140,7 +140,11 @@ leases watch the session's expiry, so an open socket follows a renewal. A revoca
 the file cannot record answers 500, because a restart would restore the session.
 A full session table answers pairing with 409. The WebSocket checks Origin on
 browser upgrades and closes live sockets when their session expires or is revoked.
-Native clients continue to present the daemon token header. Browser session
+Native clients continue to present the daemon token header and send no Origin. A
+token socket that does send one needs the same trusted Origin as a browser (loopback
+http matching Host, or `SLOPD_WEB_URL`): Origin equal to Host alone is what a
+DNS-rebound page presents through a token-injecting proxy. The dev proxy therefore
+checks Host and Origin itself and forwards no Origin (`web/vite.config.ts`). Browser session
 administration requires that root token header.
 
 A browser session is root-equivalent: it can rewrite `daemon.token` and run host
