@@ -249,6 +249,12 @@ The clients send HTTP requests to `/slopd-demo/api/…` and open the WebSocket a
 `/slopd-demo/ws`. Configure the proxy to strip `/slopd-demo` when forwarding both
 routes to the daemon.
 
+The daemon sends a heartbeat on a WebSocket that has been quiet for 20 seconds, and
+the client answers it. Any proxy idle timeout above 30 seconds, such as nginx's
+default 60-second `proxy_read_timeout`, keeps the socket open. Both ends close a
+socket that has been silent for about 50 seconds and the client reconnects, so a
+connection that died on a network change recovers without a reload.
+
 ### Browser access
 
 Browsers pair only through a loopback address or the HTTPS address in

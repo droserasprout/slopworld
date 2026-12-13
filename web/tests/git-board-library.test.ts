@@ -14,6 +14,7 @@ import { LibraryService } from "../src/app/services/library";
 import type { BrowseScope, ProjectsService } from "../src/app/services/projects";
 import type { FileWatches } from "../src/hub/fileWatches";
 import { Hub } from "../src/hub/hub";
+import { ManualLiveness } from "../src/hub/liveness";
 import { Value } from "../src/hub/value";
 import { ManualVisibility } from "../src/platform/pageVisibility";
 import {
@@ -519,7 +520,7 @@ describe("Board polling", () => {
         return { send() {}, close() {} };
       },
     };
-    const hub = new Hub(transport, undefined, page);
+    const hub = new Hub(transport, undefined, page, new ManualLiveness());
     hub.start();
     await Promise.resolve();
     return { hub, reads, service: new BoardsService(hub) };
@@ -669,7 +670,7 @@ describe("Library", () => {
           return { send() {}, close() {} };
         },
       };
-      const hub = new Hub(transport, undefined, page);
+      const hub = new Hub(transport, undefined, page, new ManualLiveness());
       hub.start();
       await Promise.resolve();
       const service = new LibraryService(hub);

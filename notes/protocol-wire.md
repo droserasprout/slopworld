@@ -62,6 +62,12 @@ has handled (`AckReq`, a running count per socket), and the pump stops starting 
 meanwhile. Writes record their size before they go out, in wire order, so a count never
 names an unrecorded message. A socket that has not acknowledged yet is never paced (older
 clients); one that stops acknowledging for 15 s is closed.
+Liveness rides on the same acknowledgements, not on WebSocket Ping: browsers hide Pings,
+and the desktop bridge answers them only when it next writes. The pump sends a `Heartbeat`
+event after 20 s without another write, and intake closes a socket that has received
+nothing for 50 s, so a ghost peer gives up notification ownership, terminal sizes and
+watches. The hub replaces a socket that has received nothing for 45 s, judged at two
+looks 5 s apart so messages a waking page delivers late still count (`hub/liveness.ts`).
 Deleting or renaming a session retires its watch generation and wakes socket intake to release
 the subscription. A reused name requires a fresh subscription; stopping a retained
 session preserves its subscriptions.

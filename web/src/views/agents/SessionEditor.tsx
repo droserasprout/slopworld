@@ -151,7 +151,6 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
   const boardError = useValue(boards.catalog.error);
   const presetsError = useValue(launchCatalog.presets.error);
   const capabilities = useValue(app.hub.capabilities);
-  const generation = app.hub.generation;
   // The form owns its draft from here on; the loaded value seeds it once.
   const initial = untrack(() => props.initial);
   const kind = untrack(() => props.kind);
@@ -223,7 +222,8 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
   const reload = () =>
     void save.run(
       async () => {
-        requireConnection(app.hub, generation);
+        // Per run, not per form: the draft survives a reconnect and saves on the new connection.
+        const generation = requireConnection(app.hub);
         await launchCatalog.templates.refresh();
         requireConnection(app.hub, generation);
         const error = launchCatalog.templates.error.get();
@@ -246,7 +246,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
     event.preventDefault();
     if (!canSave()) return;
     void save.run(async () => {
-      requireConnection(app.hub, generation);
+      const generation = requireConnection(app.hub);
       const source = props.source;
       if (isWorker && source) {
         await sessions.savePermissions(source, {
@@ -276,7 +276,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
       "Reset private state",
       `Reset private state for '${source.name}'? This stops the agent. The old state stays recoverable for 14 days.`,
       async () => {
-        requireConnection(app.hub, generation);
+        requireConnection(app.hub);
         await sessions.resetState(source);
       },
     );
@@ -287,7 +287,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
       note: `Save agent-owned settings from the saved agent '${source.name}'. Project mounts stay contextual.`,
       validate: (name) => (name.trim() ? null : "Enter a template name."),
       submit: async (name) => {
-        requireConnection(app.hub, generation);
+        requireConnection(app.hub);
         await launchCatalog.captureTemplate(source.name, name.trim());
       },
     });
@@ -358,7 +358,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
           />
         </Match>
         <Match when={tab() === "preview"}>
-          <PreviewTab request={previewBody} generation={generation} />
+          <PreviewTab request={previewBody} />
         </Match>
       </Switch>
     </EditorForm>

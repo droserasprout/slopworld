@@ -31,6 +31,7 @@ pub(super) async fn scope_live_event(
         return Some(ev);
     }
     match ev.event() {
+        Event::Heartbeat => Some(ev),
         Event::Sessions { sessions: views } => {
             let mut filtered: Option<Vec<_>> = None;
             for (index, view) in views.iter().enumerate() {
@@ -330,7 +331,13 @@ async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum:
                 "client stopped acknowledging",
             ))
         })?;
-        match outbox.next(last_frames).await {
+        // `next` takes an item only when it returns, so giving up on it loses nothing.
+        let Ok(next) = tokio::time::timeout(super::HEARTBEAT_IDLE, outbox.next(last_frames)).await
+        else {
+            send(tx, cap, &EventMessage::new(Event::Heartbeat)).await?;
+            continue;
+        };
+        match next {
             Outgoing::Control(event) => send(tx, cap, &event).await?,
             Outgoing::Frames(frames) => {
                 for event in frames.into_values() {

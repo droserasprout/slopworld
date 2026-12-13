@@ -66,7 +66,8 @@ impl Event {
             | Self::ClientPreferencesChanged { .. }
             | Self::Notification { .. }
             | Self::Attention { .. }
-            | Self::FilesChanged { .. } => "websocket-event-bytes-other",
+            | Self::FilesChanged { .. }
+            | Self::Heartbeat => "websocket-event-bytes-other",
         }
     }
 
@@ -118,6 +119,7 @@ impl Event {
                         lost_checkouts: checkouts.lost.iter().cloned().collect(),
                     })
                 }
+                Self::Heartbeat => Payload::Heartbeat(wire::Heartbeat {}),
             }),
         })
     }

@@ -307,7 +307,7 @@ describe("launch catalog", () => {
     const catalog = createLaunchCatalog(fake.hub);
     await expect(catalog.copyPreset("app_presets", "a", "b")).rejects.toThrow("Connection changed");
     fake.disconnect();
-    await expect(catalog.importProfile("claude", "x")).rejects.toThrow("Connection changed");
+    await expect(catalog.importProfile("claude", "x")).rejects.toThrow("Not connected");
     expect(fake.routes()).not.toContain("POST profileImport");
   });
 });

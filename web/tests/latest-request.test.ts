@@ -34,7 +34,22 @@ function manualTimers() {
 }
 
 function setup(options: { delay?: number; retries?: number } = {}) {
-  const hub = { connected: true, generation: 1 } as { connected: boolean; generation: number };
+  const listeners = new Set<(generation: number) => void>();
+  const hub = {
+    connected: true,
+    generation: 1,
+    listeners,
+    onConnected(listener: (generation: number) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    /** A new socket, as `Hub.#connect` commits it. */
+    reconnect() {
+      hub.generation++;
+      hub.connected = true;
+      for (const listener of [...listeners]) listener(hub.generation);
+    },
+  };
   const replies: ReturnType<typeof deferred<string>>[] = [];
   const asked: string[] = [];
   const timers = manualTimers();
@@ -129,5 +144,50 @@ describe("latest request", () => {
     request.stop();
     expect(timers.pending.size).toBe(0);
     expect(state()).toEqual([undefined, false, "busy"]);
+  });
+
+  it("asks the new connection again for an input whose reply a reconnect lost", async () => {
+    const { hub, request, replies, asked, state } = setup();
+    request.ask("a");
+    hub.reconnect();
+    replies[0]!.resolve("stale");
+    replies[1]!.resolve("A");
+    await settle();
+    expect(asked).toEqual(["a", "a"]);
+    expect(state()).toEqual(["A", false, null]);
+  });
+
+  it("recovers a failed input on reconnect, as a form's preview must", async () => {
+    const { hub, request, replies, asked, state } = setup();
+    hub.connected = false;
+    request.ask("a");
+    await settle();
+    expect(state()).toEqual([undefined, false, "Not connected to the daemon."]);
+    expect(asked).toEqual([]);
+    hub.reconnect();
+    replies[0]!.resolve("A");
+    await settle();
+    expect(state()).toEqual(["A", false, null]);
+  });
+
+  it("keeps a reply already shown across a reconnect", async () => {
+    const { hub, request, replies, asked, state } = setup();
+    request.ask("a");
+    replies[0]!.resolve("A");
+    await settle();
+    hub.reconnect();
+    expect(asked).toEqual(["a"]);
+    expect(state()).toEqual(["A", false, null]);
+  });
+
+  it("follows reconnects only while it has an input", () => {
+    const { hub, request } = setup();
+    request.ask("a");
+    expect(hub.listeners.size).toBe(1);
+    request.ask(undefined);
+    expect(hub.listeners.size).toBe(0);
+    request.ask("b");
+    request.stop();
+    expect(hub.listeners.size).toBe(0);
   });
 });

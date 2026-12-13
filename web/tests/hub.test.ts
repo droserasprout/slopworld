@@ -1,6 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { Hub, type HubClock } from "../src/hub/hub";
+import { ManualLiveness } from "../src/hub/liveness";
 import { listenerErrors } from "../src/hub/value";
 import { ManualVisibility } from "../src/platform/pageVisibility";
 import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
@@ -939,5 +940,71 @@ describe("Hub connection failures", () => {
     const reopened = hub.openTerminal("agent");
     frame(1);
     expect(reopened.feed.historyOff).toBe(0);
+  });
+});
+
+describe("Hub liveness", () => {
+  const heartbeat = () => toBinary(EventSchema, create(EventSchema, { payload: { case: "heartbeat", value: {} } }));
+  const connected = async () => {
+    const transport = new FakeTransport();
+    const liveness = new ManualLiveness();
+    const hub = new Hub(transport, new FakeClock(), new ManualVisibility(), liveness);
+    hub.start();
+    await tick();
+    return { transport, liveness, hub };
+  };
+
+  it("replaces a socket that receives nothing, after two looks at its silence", async () => {
+    const { transport, liveness, hub } = await connected();
+    liveness.advance(46_000);
+    expect(hub.status.get().kind).toBe("connected");
+    liveness.advance(5_000);
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(hub.status.get()).toMatchObject({ kind: "offline", retryInMs: 0 });
+    expect(liveness.watching).toBe(0);
+  });
+
+  it("keeps a socket that the daemon's heartbeats keep alive", async () => {
+    const { transport, liveness, hub } = await connected();
+    for (let round = 0; round < 6; round++) {
+      liveness.advance(20_000);
+      transport.sockets[0]!.handlers.message(heartbeat());
+    }
+    liveness.advance(5_000);
+    liveness.advance(5_000);
+    expect(transport.sockets[0]!.closed).toBe(false);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("counts a message that a waking page delivers late", async () => {
+    const { transport, liveness, hub } = await connected();
+    // Asleep for a minute: the first look after waking only marks the silence.
+    liveness.advance(60_000);
+    transport.sockets[0]!.handlers.message(heartbeat());
+    liveness.advance(5_000);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("replaces a socket that stays silent after the network comes back", async () => {
+    const { transport, liveness, hub } = await connected();
+    liveness.online();
+    liveness.advance(5_000);
+    expect(transport.sockets[0]!.closed).toBe(true);
+    expect(hub.status.get()).toMatchObject({ kind: "offline", reason: "the network changed" });
+  });
+
+  it("keeps a socket that receives soon after the network comes back", async () => {
+    const { transport, liveness, hub } = await connected();
+    liveness.online();
+    transport.sockets[0]!.handlers.message(heartbeat());
+    liveness.advance(5_000);
+    expect(hub.status.get().kind).toBe("connected");
+  });
+
+  it("stops watching when stopped", async () => {
+    const { liveness, hub } = await connected();
+    expect(liveness.watching).toBe(1);
+    hub.stop();
+    expect(liveness.watching).toBe(0);
   });
 });

@@ -39,7 +39,6 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
     hub,
     services: { launchCatalog, tasks, projects, sessions },
   } = app;
-  const generation = hub.generation;
   const templates = useResource(launchCatalog.templates);
   const templateError = useValue(launchCatalog.templates.error);
   const agents = useValue(hub.sessions);
@@ -81,7 +80,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       if (!commit) throw new Error("The daemon did not return a base revision.");
       return { key: keyOf(project, caller, base), commit };
     },
-    { generation, delay: 200 },
+    { delay: 200 },
   );
   const commit = () => (resolved.value()?.key === baseKey() ? (resolved.value()?.commit ?? "") : "");
   const ready = () =>
@@ -116,7 +115,10 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
         event.preventDefault();
         void submit.run(
           async () => {
-            requireConnection(hub, generation);
+            // Per submit, not per dialog: the draft survives a reconnect.
+            const generation = requireConnection(hub);
+            const resolveError = newWorktree() && !commit() && resolved.error();
+            if (resolveError) throw new Error(`Could not resolve the base revision: ${resolveError}`);
             if (!ready())
               throw new Error(
                 "Choose a project and available template, resolve the base for a new worktree, and enter a task.",
@@ -149,9 +151,9 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
               caller() || undefined,
             );
             lastWorktree.set(worktreeKey(requestedProject), checkout);
-            return { result, checkout };
+            return { result, checkout, generation };
           },
-          ({ result, checkout }) => {
+          ({ result, checkout, generation }) => {
             const id = result.task?.id;
             const name = result.worker?.session;
             props.close();

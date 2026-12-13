@@ -1,14 +1,13 @@
 //! A daemon read that follows a changing input, such as a form's preview: each new input
 //! replaces the request in flight, and only the newest reply on the connection it was
-//! made for publishes. `ui/kit/request.ts` drives it from a component.
+//! made for publishes. A reconnect asks again for an input that has no reply yet, so a
+//! form that outlives its connection recovers. `ui/kit/request.ts` drives it from a component.
 
 import { describeError } from "../protocol/wire";
 import type { Hub } from "./hub";
 import { Value } from "./value";
 
 export interface LatestRequestOptions {
-  /** The connection the request belongs to; a later one fails it. Defaults to the current one. */
-  readonly generation?: number;
   /** Wait this long after the input last changed before asking. */
   readonly delay?: number;
   /** Ask again after a failure this many times, waiting a second longer each time. */
@@ -19,24 +18,28 @@ export interface LatestRequestOptions {
   };
 }
 
+export const NOT_CONNECTED = "Not connected to the daemon.";
+export const CONNECTION_CHANGED = "Connection changed. Check the latest daemon state before retrying.";
+
 export class LatestRequest<I, T> {
   readonly value = new Value<T | undefined>(undefined);
   /** True from a new input until its reply, also while the delay runs. */
   readonly busy = new Value(false);
   readonly error = new Value<string | null>(null);
 
-  readonly #generation: number;
   readonly #timers: NonNullable<LatestRequestOptions["timers"]>;
   /** Bumped by every new input and by `stop`; an older request never publishes. */
   #request = 0;
   #timer: unknown;
+  /** The input asked for last, while it is to be followed across reconnects. */
+  #input: { readonly input: I } | null = null;
+  #unsubscribe: (() => void) | null = null;
 
   constructor(
     private readonly hub: Hub,
     private readonly load: (input: I) => Promise<T>,
     private readonly options: LatestRequestOptions = {},
   ) {
-    this.#generation = options.generation ?? hub.generation;
     this.#timers = options.timers ?? {
       setTimeout: (run, ms) => setTimeout(run, ms),
       clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -49,7 +52,11 @@ export class LatestRequest<I, T> {
     this.value.set(undefined);
     this.error.set(failure);
     this.busy.set(input !== undefined && failure === null);
-    if (input === undefined || failure !== null) return;
+    if (input === undefined || failure !== null) {
+      this.#follow(null);
+      return;
+    }
+    this.#follow({ input });
     const attempt = (tries: number) => {
       this.#timer = undefined;
       void this.#attempt(request, input, tries);
@@ -61,16 +68,33 @@ export class LatestRequest<I, T> {
   /** Drop the request in flight, as when its owner goes away. */
   stop(): void {
     this.#supersede();
+    this.#follow(null);
+  }
+
+  #follow(input: { readonly input: I } | null): void {
+    this.#input = input;
+    if (input && !this.#unsubscribe) this.#unsubscribe = this.hub.onConnected(() => this.#reconnected());
+    if (!input && this.#unsubscribe) {
+      this.#unsubscribe();
+      this.#unsubscribe = null;
+    }
+  }
+
+  /** A reply already shown stays; a failed or unanswered input asks the new connection. */
+  #reconnected(): void {
+    const followed = this.#input;
+    if (followed && this.value.get() === undefined) this.ask(followed.input);
   }
 
   async #attempt(request: number, input: I, tries: number): Promise<void> {
     const current = () => request === this.#request;
+    const generation = this.hub.generation;
     this.busy.set(true);
     this.error.set(null);
     try {
-      this.#requireConnection();
+      this.#requireConnection(generation);
       const result = await this.load(input);
-      this.#requireConnection();
+      this.#requireConnection(generation);
       if (!current()) return;
       this.value.set(result);
       this.busy.set(false);
@@ -78,7 +102,8 @@ export class LatestRequest<I, T> {
       if (!current()) return;
       this.error.set(describeError(failure));
       this.busy.set(false);
-      if (tries <= (this.options.retries ?? 0) && this.#generation === this.hub.generation) {
+      // A reply lost to a reconnect is asked again on the new connection instead.
+      if (tries <= (this.options.retries ?? 0) && generation === this.hub.generation) {
         this.#timer = this.#timers.setTimeout(() => {
           this.#timer = undefined;
           void this.#attempt(request, input, tries + 1);
@@ -87,9 +112,9 @@ export class LatestRequest<I, T> {
     }
   }
 
-  #requireConnection(): void {
-    if (!this.hub.connected || this.hub.generation !== this.#generation)
-      throw new Error("Connection changed. Check the latest daemon state before retrying.");
+  #requireConnection(generation: number): void {
+    if (this.hub.generation !== generation) throw new Error(CONNECTION_CHANGED);
+    if (!this.hub.connected) throw new Error(NOT_CONNECTED);
   }
 
   #supersede(): number {

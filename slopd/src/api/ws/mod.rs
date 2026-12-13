@@ -127,6 +127,15 @@ impl std::ops::Deref for WsTx {
 }
 type WsSubs = Arc<Mutex<HashMap<String, WatchGuard>>>;
 
+/// Liveness. The frame pump sends a `Heartbeat` once the socket has carried nothing for
+/// `HEARTBEAT_IDLE`, and the client acknowledges every message it handles, so a live
+/// client is never silent for much longer than that. Intake closes a socket that is: a
+/// peer behind a dead network path or a frozen tab must not keep its notification
+/// ownership, terminal sizes or watched panes until a write happens to fail. The
+/// interval also stays under the 60 s idle timeout of common reverse proxies.
+const HEARTBEAT_IDLE: std::time::Duration = std::time::Duration::from_secs(20);
+const RECEIVE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(50);
+
 /// Fails closed after a compressed segment misses the sink: a cancelled sender
 /// leaves a gap the peer cannot decode past; scroll replies write from their own task.
 struct SocketDeflate {
@@ -437,10 +446,15 @@ impl CommandIntake {
         let mut watch_changes = m.sessions.watch_changes();
         // Include removals that happened before this receiver was installed.
         self.retire_watches().await;
+        let mut silent_until = tokio::time::Instant::now() + RECEIVE_DEADLINE;
         loop {
             tokio::select! {
                 biased;
                 () = connection_closed(closing) => break,
+                () = tokio::time::sleep_until(silent_until) => {
+                    tracing::debug!("closing a socket that sent nothing for {RECEIVE_DEADLINE:?}");
+                    break;
+                }
                 invalidated = auth_invalidated(&mut self.auth_changes, cap) => {
                     if invalidated { break; }
                 }
@@ -453,6 +467,7 @@ impl CommandIntake {
                 }
                 msg = self.rx.next() => {
                     let Some(Ok(msg)) = msg else { break };
+                    silent_until = tokio::time::Instant::now() + RECEIVE_DEADLINE;
                     if matches!(msg, Message::Close(_)) { break; }
                     let Message::Binary(bytes) = msg else { continue };
                     let Ok(cm) = super::client_message::decode(&bytes) else {

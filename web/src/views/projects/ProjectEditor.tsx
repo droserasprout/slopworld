@@ -68,7 +68,6 @@ function ProjectEditor(props: {
     hub,
     services: { projects, boards },
   } = useApp();
-  const generation = hub.generation;
   const initial = props.initial;
   const existing = props.copy ? undefined : initial;
   const primary = initial?.mounts.find((mount) => isPrimaryMount(initial, mount));
@@ -86,7 +85,7 @@ function ProjectEditor(props: {
       if (!dir) throw new Error("Daemon preview did not include a path.");
       return { name: label, dir };
     },
-    { generation, delay: 200, retries: 2 },
+    { delay: 200, retries: 2 },
   );
   const [mode, setMode] = createSignal(primary?.mode ?? "rw");
   /** The project chosen in the Mounts tab's picker; kept here so it survives a tab switch. */
@@ -121,7 +120,8 @@ function ProjectEditor(props: {
     if (!existing?.id) return;
     void readBoard.run(
       async () => {
-        requireConnection(hub, generation);
+        // Per read, not per form: the editor outlives reconnects.
+        const generation = requireConnection(hub);
         await boards.catalog.refresh();
         requireConnection(hub, generation);
         const failure = boards.catalog.error.get();
@@ -154,7 +154,7 @@ function ProjectEditor(props: {
     event.preventDefault();
     void save.run(
       async () => {
-        requireConnection(hub, generation);
+        requireConnection(hub);
         const body = projectRequest(
           {
             name: name(),

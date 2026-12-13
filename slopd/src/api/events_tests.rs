@@ -121,6 +121,7 @@ fn every_event_encodes_its_protobuf_payload() {
             },
             "files_changed",
         ),
+        (Event::Heartbeat, "heartbeat"),
     ];
 
     for (event, expected) in events {
@@ -165,6 +166,7 @@ fn every_event_encodes_its_protobuf_payload() {
                 );
                 "files_changed"
             }
+            Payload::Heartbeat(_) => "heartbeat",
         };
         assert_eq!(actual, expected);
     }

@@ -14,6 +14,7 @@
 //! - Messages reaching a connecting attempt before its commit are replayed after it.
 //! - Row-delta baselines are per socket and track every live frame, shown or not.
 //! - A feed is subscribed only while a pane shows it on a shown page.
+//! - A connected socket that receives nothing for `SILENCE_MS` is replaced (`liveness.ts`).
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
@@ -30,6 +31,7 @@ import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName 
 import { type ClientPayload, decodeEvent, describeError, encodeClient } from "../protocol/wire";
 import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
 import type { DaemonSocket, Transport } from "../transport/types";
+import { browserLiveness, type Liveness } from "./liveness";
 import { type HistoryAnchor, type ScrollBudget, TerminalFeed } from "./terminal";
 import { notify, Value } from "./value";
 
@@ -55,6 +57,16 @@ const browserClock: HubClock = {
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
 const STABLE_MS = 10_000;
+/**
+ * Silence after which a connected socket is presumed dead. The daemon sends a heartbeat
+ * after 20 s without other traffic, so a live socket is never this quiet.
+ */
+const SILENCE_MS = 45_000;
+/** How often the watchdog looks. Silence must last two looks, so messages a frozen page
+ * delivers late on waking still count. */
+const LIVENESS_TICK_MS = 5_000;
+/** After the network comes back, a socket that stays silent this long belongs to the old path. */
+const ONLINE_GRACE_MS = 2_000;
 /** History captures the daemon queues per connection; it drops any beyond them. */
 const SCROLLS_IN_FLIGHT = 4;
 /**
@@ -86,6 +98,13 @@ interface Live {
   held: ClientPayload[] | null;
   /** Daemon messages handled on this socket, which an `ack` reports (`frameAcks`). */
   handled: number;
+  /** When the last message arrived (`Liveness.now`). */
+  received: number;
+  /** Silence passed `SILENCE_MS` at the previous look. */
+  silent: boolean;
+  /** When the network came back while this socket was open, until it next receives. */
+  online: number | null;
+  readonly unwatch: () => void;
 }
 
 export class Hub {
@@ -124,9 +143,13 @@ export class Hub {
     readonly transport: Transport,
     readonly clock: HubClock = browserClock,
     readonly page: PageVisibility = documentVisibility,
+    readonly liveness: Liveness = browserLiveness,
   ) {
     page.subscribe(() => {
       for (const name of [...this.#feeds.keys()]) this.#syncActivity(name);
+    });
+    liveness.onOnline(() => {
+      if (this.#live && this.#live.online === null) this.#live.online = liveness.now();
     });
   }
 
@@ -143,6 +166,7 @@ export class Hub {
     this.#cancelStable();
     this.#cancelRetry();
     if (this.#live) this.#discardHeld(this.#live);
+    this.#live?.unwatch();
     this.#live?.socket.close();
     this.#live = null;
     for (const feed of this.#feeds.values()) feed.connectionReset();
@@ -191,7 +215,17 @@ export class Hub {
     // Commit the connection, then restore everything that belongs to a socket.
     const early = this.#early?.generation === generation ? this.#early.messages : [];
     this.#early = null;
-    this.#live = { generation, socket, deltas: new LiveDeltas(), held: [], handled: 0 };
+    this.#live = {
+      generation,
+      socket,
+      deltas: new LiveDeltas(),
+      held: [],
+      handled: 0,
+      received: this.liveness.now(),
+      silent: false,
+      online: null,
+      unwatch: this.liveness.every(LIVENESS_TICK_MS, () => this.#checkLiveness(generation)),
+    };
     if (this.endpointIdentity.get() !== socket.endpointIdentity) {
       this.health.set(null);
       this.sessionsKnown.set(false);
@@ -268,6 +302,7 @@ export class Hub {
     this.#early = null;
     this.#cancelStable();
     if (this.#live) this.#discardHeld(this.#live);
+    this.#live?.unwatch();
     this.#live = null;
     this.capabilities.set(null);
     for (const feed of this.#feeds.values()) feed.connectionReset();
@@ -277,6 +312,23 @@ export class Hub {
       this.#retry = null;
       void this.#connect();
     }, retryInMs);
+  }
+
+  /** Replace a socket that stopped receiving: a half-open path never reports itself. */
+  #checkLiveness(generation: number): void {
+    const live = this.#live;
+    if (!live || live.generation !== generation) return;
+    const now = this.liveness.now();
+    if (live.online !== null && now - live.online >= ONLINE_GRACE_MS) {
+      this.reconnect("the network changed");
+      return;
+    }
+    const silent = now - live.received > SILENCE_MS;
+    if (silent && live.silent) {
+      this.reconnect(`no message from the daemon for ${Math.round((now - live.received) / 1000)} s`);
+      return;
+    }
+    live.silent = silent;
   }
 
   #cancelRetry(): void {
@@ -298,6 +350,9 @@ export class Hub {
       return;
     }
     live.handled++;
+    live.received = this.liveness.now();
+    live.silent = false;
+    live.online = null;
     this.#handle(live, bytes);
     // Acknowledge once handled, so a busy page slows its frames as a slow link does.
     // The first message carries the capabilities that allow it.

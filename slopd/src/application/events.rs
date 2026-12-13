@@ -70,6 +70,8 @@ pub enum Event {
         files: crate::files::watch::Report,
         checkouts: crate::files::watch::Report,
     },
+    /// Sent on one socket after it carried nothing else for a while, never broadcast.
+    Heartbeat,
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

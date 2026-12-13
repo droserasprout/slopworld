@@ -6,6 +6,7 @@ import type { AppContext } from "../src/app/context";
 import type { BrowseScope } from "../src/app/services/projects";
 import { FileWatches } from "../src/hub/fileWatches";
 import { Hub, type HubClock } from "../src/hub/hub";
+import { ManualLiveness } from "../src/hub/liveness";
 import { Value } from "../src/hub/value";
 import type { PageVisibility } from "../src/platform/pageVisibility";
 import {
@@ -57,7 +58,8 @@ const scope = { key: "k", root: "/repo", project: "p", projectId: "p" } as Brows
 export function fakeApp(page?: PageVisibility) {
   const transport = new FakeDaemon();
   const clock = new ManualClock();
-  const hub = new Hub(transport, clock, page);
+  // Tests drive time far past the watchdog; liveness has its own tests (`hub.test.ts`).
+  const hub = new Hub(transport, clock, page, new ManualLiveness());
   const workspace = new Workspace(() => true);
   const stat = vi.fn(async (_target: { path: string }) => ({ isFile: true, stamp: "1" }));
   const deviceLayer = new Value<{ shared: Record<string, unknown>; device: Record<string, unknown> }>({

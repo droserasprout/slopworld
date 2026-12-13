@@ -16,8 +16,7 @@ export interface DaemonRequest<T> {
 
 /**
  * Ask `load` whenever `input` changes; undefined asks nothing. An input that throws
- * shows its error instead. The request belongs to the connection the component started
- * on unless `options.generation` names another.
+ * shows its error instead. A reconnect asks again for an input that has no reply yet.
  */
 export function useDaemonRequest<I, T>(
   hub: Hub,

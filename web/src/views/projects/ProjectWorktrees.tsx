@@ -134,7 +134,6 @@ function WorktreeEditor(props: { project: Project; mode: WorktreeMode; tree?: Wo
     hub,
     services: { projects },
   } = useApp();
-  const generation = hub.generation;
   const submit = useSubmission();
   const action = props.mode === "rename" ? "Rename" : props.mode === "register" ? "Add" : "Create";
   return (
@@ -145,7 +144,8 @@ function WorktreeEditor(props: { project: Project; mode: WorktreeMode; tree?: Wo
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void submit.run(async () => {
-          requireConnection(hub, generation);
+          // Per submit: the checks below read the current connection's catalog.
+          requireConnection(hub);
           const project = projects.currentProjectName(props.project);
           const name = String(data.get("name") ?? "").trim() || undefined;
           const base = props.mode === "create" ? String(data.get("base") ?? "").trim() : undefined;

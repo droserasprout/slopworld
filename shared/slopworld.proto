@@ -1286,6 +1286,7 @@ message Event {
     Notification notification = 11;
     Attention attention = 12;
     FilesChanged files_changed = 13;
+    Heartbeat heartbeat = 14;
   }
 }
 
@@ -1501,3 +1502,7 @@ message BoardEdit {
   string assignee = 15;
   repeated BoardLink links = 16;
 }
+
+// Sent when the socket has carried nothing else for a while. Its acknowledgement shows the
+// daemon that the client is still there, and both keep idle proxies from cutting the socket.
+message Heartbeat {}

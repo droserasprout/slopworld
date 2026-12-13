@@ -333,7 +333,7 @@ export function LimitsTab(props: {
 }
 
 /** What the daemon would launch from the draft, while it is connected. */
-export function PreviewTab(props: { request: () => RequestOf<"settingsPreview", "POST">; generation: number }) {
+export function PreviewTab(props: { request: () => RequestOf<"settingsPreview", "POST"> }) {
   const { hub } = useApp();
   const connection = useValue(hub.status);
   return (
@@ -341,7 +341,7 @@ export function PreviewTab(props: { request: () => RequestOf<"settingsPreview", 
       when={connection().kind === "connected"}
       fallback={<Status>Connect to the daemon to preview settings.</Status>}
     >
-      <SettingsPreviewPane request={props.request} generation={props.generation} />
+      <SettingsPreviewPane request={props.request} />
     </Show>
   );
 }
@@ -404,11 +404,9 @@ function ProfileField(props: {
   );
 }
 
-function SettingsPreviewPane(props: { request: () => RequestOf<"settingsPreview", "POST">; generation: number }) {
+function SettingsPreviewPane(props: { request: () => RequestOf<"settingsPreview", "POST"> }) {
   const { hub } = useApp();
-  const preview = useDaemonRequest(hub, props.request, (body) => hub.call("settingsPreview", "POST", { body }), {
-    generation: props.generation,
-  });
+  const preview = useDaemonRequest(hub, props.request, (body) => hub.call("settingsPreview", "POST", { body }));
   return (
     <>
       <Status busy={preview.busy()} error={preview.error()} />
