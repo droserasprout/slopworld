@@ -56,6 +56,9 @@ pub(crate) struct ListTasksQuery {
     /// A revision from an earlier complete list; an equal one answers `unchanged`.
     #[serde(default)]
     pub(crate) since: Option<String>,
+    /// List rows only: each body on one line and cut, without notes or histories.
+    #[serde(default)]
+    pub(crate) summary: bool,
 }
 
 #[derive(Deserialize)]

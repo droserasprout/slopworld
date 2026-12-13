@@ -290,6 +290,7 @@ async fn concurrent_creation_and_retirement_survive_restart_and_prefix_change() 
     assert_eq!(moved.key, "PLAN-1");
     assert_eq!(moved.id, original.id);
     assert_eq!(moved.previous_keys, [original.key]);
+    let catalog = store.run(projects.clone(), None).await.unwrap();
     for card in &catalog.boards[1].columns[0].cards {
         assert!(card.key.starts_with("PLAN-"));
     }
@@ -795,9 +796,13 @@ async fn add_card_reply_names_the_created_card_and_sets_its_details_in_one_edit(
         )
         .await
         .unwrap();
-    let cards = &mine.boards[0].columns[0].cards;
+    // The reply carries the created card alone; a full read shows both in order.
+    assert_eq!(mine.boards[0].columns[0].cards.len(), 1);
+    let read = store.run(projects.clone(), None).await.unwrap();
+    let cards = &read.boards[0].columns[0].cards;
     assert_eq!(cards[0].id, other.created);
     assert_eq!(cards[1].id, mine.created);
+    assert_eq!(cards[1], mine.boards[0].columns[0].cards[0]);
     let card = &cards[1];
     assert_eq!(
         (
@@ -889,4 +894,76 @@ async fn add_card_details_are_validated_with_the_create() {
     assert!(titled.created.is_empty());
     assert_eq!(titled.boards[0].columns[0].cards.len(), 1);
     std::fs::remove_file(path).unwrap();
+}
+
+/// An edit answers with the card it touched, or the cards of the board it edited, not
+/// every card with its discussion; boards and columns stay listed for the caller's lookups.
+#[tokio::test]
+async fn edit_replies_carry_only_what_the_edit_touched() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::new(directory.path().join("boards.sqlite3"));
+    let projects = vec![
+        ("root".into(), "Root".into()),
+        ("sw".into(), "Project".into()),
+    ];
+    let catalog = enable_project_boards(&store, &projects).await;
+    let edit = |board: &str, action: &str, card: &str, text: &str| {
+        let column = catalog
+            .boards
+            .iter()
+            .find(|b| b.id == board)
+            .unwrap()
+            .columns[0]
+            .id
+            .clone();
+        let edit = BoardEdit {
+            action: action.into(),
+            board: board.into(),
+            column,
+            card: card.into(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let (store, projects) = (store.clone(), projects.clone());
+        async move {
+            store
+                .run(projects, Some((edit, "host".into())))
+                .await
+                .unwrap()
+        }
+    };
+    for (board, title) in [("root", "Elsewhere"), ("sw", "First"), ("sw", "Second")] {
+        edit(board, "add-card", "", title).await;
+    }
+    let cards = |catalog: &wire::BoardCatalog| {
+        let mut titles: Vec<_> = catalog
+            .boards
+            .iter()
+            .flat_map(|b| &b.columns)
+            .flat_map(|c| &c.cards)
+            .map(|card| card.title.clone())
+            .collect();
+        titles.sort();
+        titles
+    };
+    // A card edit named by key answers with that card and its discussion.
+    let commented = edit("sw", "comment", "Project-2", "ready").await;
+    assert_eq!(cards(&commented), ["Second"]);
+    assert_eq!(commented.boards.len(), 2);
+    assert_eq!(commented.boards[1].columns.len(), 4);
+    assert_eq!(
+        commented.boards[1].columns[0].cards[0].comments[0].text,
+        "ready"
+    );
+    // A board edit answers with that board's cards; other boards keep only their columns.
+    let renamed = edit("sw", "rename-column", "", "Ideas").await;
+    assert_eq!(cards(&renamed), ["First", "Second"]);
+    assert_eq!(renamed.boards[1].columns[0].name, "Ideas");
+    // A removed card leaves nothing to show.
+    let removed = edit("sw", "remove-card", "Project-1", "").await;
+    assert!(cards(&removed).is_empty());
+    // A read without an edit still shows every card, at the edit's revision.
+    let full = store.run(projects.clone(), None).await.unwrap();
+    assert_eq!(cards(&full), ["Elsewhere", "Second"]);
+    assert_eq!(full.revision, removed.revision);
 }

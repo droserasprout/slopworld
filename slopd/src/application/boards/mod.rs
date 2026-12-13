@@ -31,6 +31,9 @@ impl Store {
         }
     }
 
+    /// Apply an edit, or read every board without one. An edit's reply lists every
+    /// visible board and column but only the cards it touched: the edited or created card,
+    /// or the edited board's cards for a board edit. Readers that show more read again.
     pub(crate) async fn run(
         &self,
         projects: Vec<(String, String)>,
@@ -45,15 +48,35 @@ impl Store {
             Access::Read
         };
         self.transaction(projects, access, move |tx, revision| {
-            let created = match edit {
-                Some((edit, author)) => apply_board_edit(tx, edit, &author, live_project)?,
-                None => None,
+            let Some((edit, author)) = edit else {
+                let revision = revision.current(tx)?;
+                return Ok(wire::BoardCatalog {
+                    revision,
+                    ..snapshot::read(tx)?
+                });
             };
+            let board = edit.board.clone();
+            // Resolved before the edit: a removed card no longer resolves after it.
+            let card = match Action::parse(&edit.action) {
+                Ok(action) if action.targets_card() => edits::find_card(tx, &board, &edit.card)?,
+                _ => None,
+            };
+            let created = apply_board_edit(tx, edit, &author, live_project)?;
             let revision = revision.current(tx)?;
+            let shown = match created.as_deref().or(card.as_deref()) {
+                Some(card) => Filter {
+                    card: Some(card),
+                    ..Filter::default()
+                },
+                None => Filter {
+                    board: Some(&board),
+                    ..Filter::default()
+                },
+            };
             Ok(wire::BoardCatalog {
                 revision,
-                created: created.unwrap_or_default(),
-                ..snapshot::read(tx)?
+                created: created.clone().unwrap_or_default(),
+                ..snapshot::read_filtered(tx, shown)?
             })
         })
         .await
@@ -84,6 +107,7 @@ impl Store {
                     Filter {
                         task: task.as_deref(),
                         archived,
+                        ..Filter::default()
                     },
                 )?
             })

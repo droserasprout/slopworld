@@ -85,15 +85,24 @@ impl TaskIo {
     pub(crate) async fn all_tasks_async(self) -> Result<Vec<Task>> {
         self.run(|tasks| Ok(tasks.all())).await
     }
-    /// The current revision, with every task unless it equals `known`.
+    /// The current revision, with every task unless it equals `known`; as list rows
+    /// (`Task::summary`) when `summary` is set.
     pub(crate) async fn all_tasks_since_async(
         self,
         known: Option<String>,
+        summary: bool,
     ) -> Result<(String, Option<Vec<Task>>)> {
         self.run(move |tasks| {
             let revision = tasks.revision();
             let changed = known.as_deref() != Some(revision.as_str());
-            Ok((revision, changed.then(|| tasks.all())))
+            let listed = changed.then(|| {
+                if summary {
+                    tasks.summaries()
+                } else {
+                    tasks.all()
+                }
+            });
+            Ok((revision, listed))
         })
         .await
     }

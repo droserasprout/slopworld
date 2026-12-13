@@ -298,3 +298,36 @@ fn identity_namespace_retains_task_participants_after_terminal_transition() {
     assert!(ids.contains("1111111111111111"));
     assert!(ids.contains("2222222222222222"));
 }
+
+#[test]
+fn summary_keeps_short_bodies_whole_and_cuts_long_ones_on_a_character() {
+    let task = |body: &str| Task {
+        id: "t".into(),
+        from: "a".into(),
+        to: "b".into(),
+        from_id: "a".into(),
+        to_id: "b".into(),
+        body: body.into(),
+        status: Status::Done,
+        note: Some("result".into()),
+        history: vec![TaskUpdate {
+            sender: "b".into(),
+            status: Status::Done,
+            note: Some("result".into()),
+            timestamp_ms: 2,
+        }],
+        created_ms: 1,
+        updated_ms: 2,
+        worker: None,
+    };
+    let short = task("  two\n\tlines  ").summary();
+    assert_eq!(short.body, "two lines");
+    assert!(short.note.is_none() && short.history.is_empty());
+    assert_eq!((short.status, short.updated_ms), (Status::Done, 2));
+    // One more character than the list shows, so it still cuts and marks the row.
+    let long = task(&"é ".repeat(400)).summary();
+    assert_eq!(long.body.chars().count(), SUMMARY_CHARS);
+    assert!(long.body.starts_with("é é"));
+    let exact = "x".repeat(SUMMARY_CHARS);
+    assert_eq!(task(&exact).summary().body, exact);
+}

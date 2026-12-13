@@ -52,6 +52,10 @@ impl Participant {
     }
 }
 
+/// Characters of the one-line body a summary keeps: one more than the host's task list
+/// shows, so the list can still tell that the body goes on and cut it the same way.
+const SUMMARY_CHARS: usize = 161;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
@@ -85,6 +89,38 @@ impl Task {
             note,
             timestamp_ms: self.updated_ms,
         });
+    }
+
+    /// The task as a list row: the body on one line and cut, without the note or history.
+    /// Readers that show a task's text read it whole by ID.
+    pub(crate) fn summary(&self) -> Task {
+        let mut body = String::new();
+        for word in self.body.split_whitespace() {
+            if body.len() >= SUMMARY_CHARS * 4 {
+                break;
+            }
+            if !body.is_empty() {
+                body.push(' ');
+            }
+            body.push_str(word);
+        }
+        if let Some((cut, _)) = body.char_indices().nth(SUMMARY_CHARS) {
+            body.truncate(cut);
+        }
+        Task {
+            id: self.id.clone(),
+            from: self.from.clone(),
+            to: self.to.clone(),
+            from_id: self.from_id.clone(),
+            to_id: self.to_id.clone(),
+            body,
+            status: self.status,
+            note: None,
+            history: Vec::new(),
+            created_ms: self.created_ms,
+            updated_ms: self.updated_ms,
+            worker: self.worker.clone(),
+        }
     }
 
     fn visible_to(&self, identity: &str) -> bool {

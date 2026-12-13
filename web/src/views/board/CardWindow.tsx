@@ -17,6 +17,7 @@ import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { CardFeed } from "../tasks/CardFeed";
 import { relativeTime } from "../tasks/feed";
+import { useFullTasks } from "../tasks/fullTasks";
 import { openTask } from "../tasks/taskActions";
 import { BoardIconButton } from "./BoardIconButton";
 import {
@@ -86,8 +87,10 @@ export function CardWindow(props: {
       .filter((scope) => !projectName() || scope.project === projectName())
       .map((scope): WorktreeTarget => ({ path: scope.root, project: scope.project, label: scope.label })),
   }));
-  const linkedTasks = () =>
-    (tasks() ?? []).filter((task) => props.card.links.some((link) => link.kind === "task" && link.target === task.id));
+  // The feed holds list rows; the card's feed shows its tasks whole.
+  const linkedTasks = useFullTasks(app, () =>
+    props.card.links.filter((link) => link.kind === "task").map((link) => link.target),
+  );
 
   // Drafts are null until edited and shown over the card's value. A derived signal
   // would recompute from each polled card snapshot and drop text mid-edit.

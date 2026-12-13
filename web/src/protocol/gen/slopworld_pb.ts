@@ -6145,6 +6145,8 @@ export const AudioOutputsSchema: GenMessage<AudioOutputs> = /*@__PURE__*/
 /**
  * Unscoped reads and edits set `revision`; a GET with `since=REVISION` answers `unchanged`
  * with no boards while it is current. Revisions persist with the board store.
+ * An edit's reply lists every visible board and column but only the cards the edit
+ * touched: the edited or created card, or the edited board's cards for a board edit.
  *
  * @generated from message slopworld.BoardCatalog
  */

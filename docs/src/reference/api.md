@@ -159,6 +159,8 @@ Explicit host commands and file actions are temporary. See
 `GET /api/tasks` returns the caller's mailbox; root may pass `?all=true` for every task.
 The complete list carries a `revision`. Send it back as `?since=REVISION` to get
 `unchanged` and no tasks while nothing changed. Revisions do not survive a daemon restart.
+`?summary=true` returns list rows: each body on one line and cut to 161 characters, with
+no note or history. `GET /api/tasks/:id` returns one task whole.
 
 ### Task batch operations
 
@@ -171,7 +173,7 @@ Storage requests may finish after the client disconnects.
 
 ### Project boards
 
-`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Archived cards are left out unless the read passes `?archived=true`. Each column then lists them in `archived_cards`, most recently archived first, with `archived_ms` set. Mutation replies never include them. Host reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. Agent reads carry no revision. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog; after `add-card`, its `created` holds the new card's ID. Only `add-card` takes card details. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
+`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Archived cards are left out unless the read passes `?archived=true`. Each column then lists them in `archived_cards`, most recently archived first, with `archived_ms` set. Mutation replies never include them. Host reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. Agent reads carry no revision. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog with every visible board and column but only the cards the edit touched: the edited or created card, or the edited board's cards for a column, prefix or board edit. Read the boards again to show the rest. After `add-card`, `created` holds the new card's ID. Only `add-card` takes card details. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
 
 | Action | Fields in addition to `action` and `board` |
 | --- | --- |

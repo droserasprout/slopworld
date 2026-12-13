@@ -95,7 +95,7 @@ class TestDaemon implements Transport {
       this.workerFailure = true;
       throw new Error("worker failed to start");
     }
-    if (path === "/api/tasks?all=true") {
+    if (path === "/api/tasks?all=true&summary=true") {
       const tasks = this.workerFailure ? [{ id: "recorded", status: "failed" }] : [];
       return toBinary(TasksReplySchema, create(TasksReplySchema, { tasks }));
     }
@@ -321,11 +321,11 @@ describe("task and usage refresh", () => {
     const release = tasks.retain();
     await tasks.feed.refresh();
     const held = tasks.feed.value.get();
-    expect(reads.at(-1)).toBe("/api/tasks?all=true");
+    expect(reads.at(-1)).toBe("/api/tasks?all=true&summary=true");
     expect(held?.map(({ id }) => id)).toEqual(["a"]);
 
     await tasks.feed.refresh();
-    expect(reads.at(-1)).toBe("/api/tasks?all=true&since=boot-1");
+    expect(reads.at(-1)).toBe("/api/tasks?all=true&summary=true&since=boot-1");
     expect(tasks.feed.value.get()).toBe(held);
 
     daemon.tasks = [...daemon.tasks, { id: "b", status: "done" }];
@@ -337,7 +337,7 @@ describe("task and usage refresh", () => {
     const beforeRestart = tasks.feed.value.get();
     daemon.revision = "next-boot-2";
     await tasks.feed.refresh();
-    expect(reads.at(-1)).toBe("/api/tasks?all=true&since=boot-2");
+    expect(reads.at(-1)).toBe("/api/tasks?all=true&summary=true&since=boot-2");
     expect(tasks.feed.value.get()).not.toBe(beforeRestart);
     expect(tasks.feed.value.get()?.map(({ id }) => id)).toEqual(["a", "b"]);
     release();

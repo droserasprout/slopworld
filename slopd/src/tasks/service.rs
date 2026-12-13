@@ -238,6 +238,13 @@ impl Tasks {
             .map(|id| self.indexed(id).task.clone())
             .collect()
     }
+    /// Every task as a list row (`Task::summary`), without copying bodies or histories.
+    pub(crate) fn summaries(&self) -> Vec<Task> {
+        self.order
+            .values()
+            .map(|id| self.indexed(id).task.summary())
+            .collect()
+    }
     pub(crate) fn visible(&self, who: &str) -> Vec<Task> {
         self.order
             .values()

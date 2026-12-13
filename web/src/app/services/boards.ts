@@ -213,12 +213,11 @@ export class BoardsService {
     const generation = requireConnection(this.hub);
     this.busy.set(true);
     try {
-      const result = await this.hub.call("boards", "POST", { body });
+      await this.hub.call("boards", "POST", { body });
       requireConnection(this.hub, generation);
-      // The reply leaves archived cards out: a catalog that shows them reads again.
-      if (this.#archiveViewers || carriesArchive(this.catalog.value.get())) await this.catalog.refresh();
-      else this.catalog.publish(result);
-      // The reply is the whole catalog; task readers read their own filter again.
+      // The reply carries only the edited card or board, so every view reads again; the
+      // edit moved the revision, so these reads are not conditional.
+      await this.catalog.refresh();
       for (const { resource } of this.#tasks.values()) void resource.refresh();
     } catch (error) {
       if (generation === this.hub.generation) void this.catalog.refresh();

@@ -199,6 +199,7 @@ fn a_task_read_shows_archived_links_only_when_asked() {
             Filter {
                 task: Some("t1"),
                 archived,
+                ..Default::default()
             },
         )
         .unwrap()

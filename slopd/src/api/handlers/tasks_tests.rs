@@ -232,6 +232,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
         Query(ListTasksQuery {
             all: false,
             since: None,
+            summary: false,
         }),
     )
     .await
@@ -266,7 +267,8 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
             HeaderMap::new(),
             Query(ListTasksQuery {
                 all: true,
-                since: None
+                since: None,
+                summary: false,
             })
         )
         .await
@@ -293,6 +295,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
         Query(ListTasksQuery {
             all: true,
             since: None,
+            summary: false,
         }),
     )
     .await
@@ -311,7 +314,11 @@ async fn complete_list_answers_unchanged_for_its_current_revision_only() {
                 State(m),
                 Extension(Cap::Root),
                 caller("host"),
-                Query(ListTasksQuery { all, since }),
+                Query(ListTasksQuery {
+                    all,
+                    since,
+                    summary: false,
+                }),
             )
             .await
             .unwrap()
@@ -332,6 +339,56 @@ async fn complete_list_answers_unchanged_for_its_current_revision_only() {
     // A mailbox depends on the caller, so it is never conditional.
     let mailbox = list(false, Some(changed.revision)).await;
     assert!(!mailbox.unchanged && mailbox.revision.is_empty());
+}
+
+/// The host list carries rows, not texts: a long body arrives on one line and cut,
+/// without the note or history, under the same revision as the full list.
+#[tokio::test]
+async fn summary_list_cuts_bodies_and_leaves_out_notes_and_history() {
+    let m = mailbox_manager();
+    let body = format!("first line\n\n  {}", "word ".repeat(500));
+    let task = mailbox_task(&m, "alice", "bob", &body).await.unwrap();
+    m.sessions
+        .task_store()
+        .update_task_async(
+            &mailbox_identity("bob"),
+            "bob",
+            &task.id,
+            crate::tasks::Status::Accepted,
+            Some("x".repeat(4096)),
+        )
+        .await
+        .unwrap();
+    let list = |summary: bool| {
+        let m = m.clone();
+        async move {
+            list_tasks(
+                State(m),
+                Extension(Cap::Root),
+                caller("host"),
+                Query(ListTasksQuery {
+                    all: true,
+                    since: None,
+                    summary,
+                }),
+            )
+            .await
+            .unwrap()
+            .0
+        }
+    };
+    let full = list(false).await;
+    assert_eq!(full.tasks[0].body, body);
+    assert_eq!(full.tasks[0].history.len(), 1);
+    let rows = list(true).await;
+    assert_eq!(rows.revision, full.revision);
+    let row = &rows.tasks[0];
+    assert_eq!(row.id, task.id);
+    assert!(row.body.starts_with("first line word word"));
+    assert_eq!(row.body.chars().count(), 161);
+    assert!(row.history.is_empty() && row.note.is_none());
+    assert_eq!(row.status, full.tasks[0].status);
+    assert_eq!(row.updated_ms, full.tasks[0].updated_ms);
 }
 
 #[tokio::test]
@@ -1265,7 +1322,7 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
             &mailbox_identity("bob"),
             "bob",
             &task.id,
-            crate::tasks::Status::Working,
+            crate::tasks::Status::Accepted,
             None,
         )
         .await

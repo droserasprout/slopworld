@@ -17,6 +17,7 @@ import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { CardFeed } from "./CardFeed";
 import { senderLabel } from "./feed";
+import { useFullTasks } from "./fullTasks";
 import { cancelTasks, removeTasks, statusItems } from "./taskActions";
 import "./tasks.css";
 
@@ -76,14 +77,21 @@ function TaskDetail(props: ViewProps) {
   const selected = () => linked().find(({ card }) => card.id === cardId()) ?? linked()[0];
   const writable = () => !!selected() && !selected()!.board.archived && !!catalog()?.canWrite;
   // A card feed shows every task the card links; a lone task shows itself.
-  const shown = () => {
+  const shownIds = (): string[] => {
     const link = selected();
-    const current = task();
-    if (!link) return current ? [current] : [];
-    return (feed() ?? []).filter((each) => link.card.links.some((l) => l.kind === "task" && l.target === each.id));
+    if (!link) return [id()];
+    return link.card.links.filter((l) => l.kind === "task").map((l) => l.target);
   };
+  // The feed holds list rows; the reader shows each task whole.
+  const shown = useFullTasks(app, shownIds);
 
   const stamp = (timeMs: number) => (timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device));
+  const copyText = (current: Task) => {
+    const whole = shown().find((each) => each.id === current.id) ?? current;
+    void writeClipboard(app.hub.transport.kind, "clipboard", dialogueText(whole, stamp)).catch((failure) =>
+      fail("Copy task text", failure),
+    );
+  };
   const close = () => app.workspace.close(props.pane.id);
   const cardLabel = (card: BoardCard) => `${card.key} · ${card.title}`;
 
@@ -150,14 +158,7 @@ function TaskDetail(props: ViewProps) {
                 )}
               </Show>
               <footer class="task-reader-foot">
-                <Button
-                  kind="plain"
-                  onClick={() =>
-                    void writeClipboard(app.hub.transport.kind, "clipboard", dialogueText(current(), stamp)).catch(
-                      (failure) => fail("Copy task text", failure),
-                    )
-                  }
-                >
+                <Button kind="plain" onClick={() => copyText(current())}>
                   Copy task text
                 </Button>
                 <Show when={taskIncoming(current()) && !taskIsClosed(current())}>

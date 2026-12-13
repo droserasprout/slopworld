@@ -469,14 +469,20 @@ describe("following checkouts", () => {
 });
 
 describe("Boards", () => {
-  it("keeps the mutation catalog when a pre-commit snapshot arrives late", async () => {
+  it("reads the catalog again after an edit, and a pre-commit read that arrives late loses", async () => {
     const old = deferred<Uint8Array>();
     const board = (name: string) =>
       toBinary(BoardCatalogSchema, create(BoardCatalogSchema, { boards: [{ id: "b", name }] }));
-    const hub = await connect((method) => (method === "GET" ? old.promise : board("After")));
+    let gets = 0;
+    // The edit reply carries only what the edit touched; the view never shows it.
+    const hub = await connect((method) =>
+      method === "GET" ? (gets++ === 0 ? old.promise : board("After")) : board("Edit reply"),
+    );
     const service = new BoardsService(hub);
     const stale = service.catalog.refresh();
     await service.edit({ board: "b", action: "rename-column", column: "c", text: "After" });
+    expect(gets).toBe(2);
+    expect(service.catalog.value.get()?.boards[0]?.name).toBe("After");
     old.resolve(board("Before"));
     await stale;
     expect(service.catalog.value.get()?.boards[0]?.name).toBe("After");

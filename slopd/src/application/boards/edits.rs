@@ -149,7 +149,17 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<String>
 }
 
 fn resolve_card(tx: &Transaction<'_>, board: &str, reference: &str) -> Result<String> {
-    tx.query_row("SELECT cards.id FROM cards JOIN columns ON cards.col=columns.id WHERE columns.board=?1 AND (cards.id=?2 OR cards.public_key=?2 OR cards.id=(SELECT card FROM card_key_aliases WHERE public_key=?2))", params![board,reference], |r| r.get(0)).context("card no longer belongs to this board")
+    find_card(tx, board, reference)?.context("card no longer belongs to this board")
+}
+
+/// The ID of the card a key, earlier key or ID names on a board, if any.
+pub(super) fn find_card(
+    tx: &Transaction<'_>,
+    board: &str,
+    reference: &str,
+) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    tx.query_row("SELECT cards.id FROM cards JOIN columns ON cards.col=columns.id WHERE columns.board=?1 AND (cards.id=?2 OR cards.public_key=?2 OR cards.id=(SELECT card FROM card_key_aliases WHERE public_key=?2))", params![board,reference], |r| r.get(0)).optional()
 }
 
 fn card_archived(tx: &Transaction<'_>, card: &str) -> Result<bool> {

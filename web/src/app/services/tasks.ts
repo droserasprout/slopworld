@@ -1,6 +1,8 @@
 //! Task mailbox queries and operations, plus the mailbox semantics of one record.
 //! Task records have no socket update event, so the feed polls every ten seconds
 //! while a reader holds it, with the list's revision so an unchanged list is not resent.
+//! The feed holds list rows: each body on one line and cut, without the note or history.
+//! Views that show a task's text read it whole with `full`.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -98,7 +100,7 @@ export class Tasks {
         const held = this.feed.value.get();
         const since = held ? this.#revisions.get(held) : undefined;
         // The host UI is the operator's task board, so it lists agent-to-agent work too.
-        const reply = await hub.call("tasks", "GET", { query: { all: true, since }, caller: HOST });
+        const reply = await hub.call("tasks", "GET", { query: { all: true, summary: true, since }, caller: HOST });
         if (reply.unchanged && held) return held;
         const tasks = reply.tasks.sort((a, b) =>
           a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
@@ -127,6 +129,17 @@ export class Tasks {
 
   find(id: string): Task | undefined {
     return this.feed.value.get()?.find((task) => task.id === id);
+  }
+
+  /** The daemon revision a feed value was read at, if it reported one. */
+  revisionOf(tasks: Task[] | null | undefined): string | undefined {
+    return tasks ? this.#revisions.get(tasks) : undefined;
+  }
+
+  /** One task whole: body, note and history. */
+  async full(id: string): Promise<Task | undefined> {
+    const reply = await this.hub.call("task", "GET", { params: { id }, caller: HOST });
+    return reply.task;
   }
 
   spawn(body: RequestOf<"workers", "POST">, caller = HOST) {
