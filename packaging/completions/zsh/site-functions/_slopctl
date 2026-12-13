@@ -74,6 +74,15 @@ _arguments "${_arguments_options[@]}" : \
 '*::task -- Task text, including all following words and flags:_default' \
 && ret=0
 ;;
+(queue)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_slopctl__subcmd__worker__subcmd__help_commands" \
@@ -87,6 +96,10 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:slopctl-worker-help-command-$line[1]:"
         case $line[1] in
             (spawn)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(queue)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1631,6 +1644,10 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:slopctl-help-worker-command-$line[1]:"
         case $line[1] in
             (spawn)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(queue)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -3259,8 +3276,14 @@ _slopctl__subcmd__help__subcmd__web__subcmd__revoke_commands() {
 _slopctl__subcmd__help__subcmd__worker_commands() {
     local commands; commands=(
 'spawn:Spawn a worker and deliver TASK; its worktree remains until removed' \
+'queue:List spawns waiting for a worker slot, oldest first' \
     )
     _describe -t commands 'slopctl help worker commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__worker__subcmd__queue_commands] )) ||
+_slopctl__subcmd__help__subcmd__worker__subcmd__queue_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help worker queue commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__worker__subcmd__spawn_commands] )) ||
 _slopctl__subcmd__help__subcmd__worker__subcmd__spawn_commands() {
@@ -3661,6 +3684,7 @@ _slopctl__subcmd__web__subcmd__revoke_commands() {
 _slopctl__subcmd__worker_commands() {
     local commands; commands=(
 'spawn:Spawn a worker and deliver TASK; its worktree remains until removed' \
+'queue:List spawns waiting for a worker slot, oldest first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl worker commands' commands "$@"
@@ -3669,6 +3693,7 @@ _slopctl__subcmd__worker_commands() {
 _slopctl__subcmd__worker__subcmd__help_commands() {
     local commands; commands=(
 'spawn:Spawn a worker and deliver TASK; its worktree remains until removed' \
+'queue:List spawns waiting for a worker slot, oldest first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl worker help commands' commands "$@"
@@ -3678,10 +3703,20 @@ _slopctl__subcmd__worker__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl worker help help commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__worker__subcmd__help__subcmd__queue_commands] )) ||
+_slopctl__subcmd__worker__subcmd__help__subcmd__queue_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl worker help queue commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__worker__subcmd__help__subcmd__spawn_commands] )) ||
 _slopctl__subcmd__worker__subcmd__help__subcmd__spawn_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl worker help spawn commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__worker__subcmd__queue_commands] )) ||
+_slopctl__subcmd__worker__subcmd__queue_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl worker queue commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__worker__subcmd__spawn_commands] )) ||
 _slopctl__subcmd__worker__subcmd__spawn_commands() {

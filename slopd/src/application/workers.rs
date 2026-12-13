@@ -604,7 +604,8 @@ impl Workers {
         // Admission: the worker guard and exclusive boundary keep the count and queue still.
         let queue = &self.app.services.worker_queue;
         let max_running = context.config.daemon.workers.max_running;
-        if !queue.admits(max_running, self.occupied_slots().await) {
+        // No cap: skip the task-store read that counting slots needs.
+        if max_running != 0 && !queue.admits(max_running, self.occupied_slots().await) {
             let ahead = queue.len();
             sessions.announce_sessions().await;
             let queued = QueuedStart {

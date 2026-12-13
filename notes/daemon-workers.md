@@ -25,8 +25,10 @@ Board assignments and worker links are independent of spawning.
 holding a process (`SessionRuntime::running_worker_rows`) whose own task is open, minus
 those that sent an open worker task. Nothing stops a worker when its task ends, because a
 follow-up reopens the task on the running worker; the slot frees by the count instead, and a
-reopen counts again (brief overshoot accepted). Excluding waiting parents keeps nested
-spawn-and-wait from deadlocking on its own slot.
+reopen counts again (brief overshoot accepted). Excluding parents with an open
+child keeps nested spawn-and-wait from deadlocking on its own slot. It is an approximation:
+a parent that spawns and keeps working instead of waiting also stops counting, so each such
+parent can push the running count one over the cap.
 
 Commit decides admission under the worker guard and exclusive boundary, after the task and
 session exist: over the cap, or with anyone already queued, the spawn returns with its task

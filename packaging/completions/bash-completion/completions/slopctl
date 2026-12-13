@@ -613,6 +613,9 @@ _slopctl() {
             slopctl__subcmd__help__subcmd__web,revoke)
                 cmd="slopctl__subcmd__help__subcmd__web__subcmd__revoke"
                 ;;
+            slopctl__subcmd__help__subcmd__worker,queue)
+                cmd="slopctl__subcmd__help__subcmd__worker__subcmd__queue"
+                ;;
             slopctl__subcmd__help__subcmd__worker,spawn)
                 cmd="slopctl__subcmd__help__subcmd__worker__subcmd__spawn"
                 ;;
@@ -781,11 +784,17 @@ _slopctl() {
             slopctl__subcmd__worker,help)
                 cmd="slopctl__subcmd__worker__subcmd__help"
                 ;;
+            slopctl__subcmd__worker,queue)
+                cmd="slopctl__subcmd__worker__subcmd__queue"
+                ;;
             slopctl__subcmd__worker,spawn)
                 cmd="slopctl__subcmd__worker__subcmd__spawn"
                 ;;
             slopctl__subcmd__worker__subcmd__help,help)
                 cmd="slopctl__subcmd__worker__subcmd__help__subcmd__help"
+                ;;
+            slopctl__subcmd__worker__subcmd__help,queue)
+                cmd="slopctl__subcmd__worker__subcmd__help__subcmd__queue"
                 ;;
             slopctl__subcmd__worker__subcmd__help,spawn)
                 cmd="slopctl__subcmd__worker__subcmd__help__subcmd__spawn"
@@ -3739,8 +3748,22 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__worker)
-            opts="spawn"
+            opts="spawn queue"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__worker__subcmd__queue)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -4841,7 +4864,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worker)
-            opts="-h --json --sidecar --endpoint --help spawn help"
+            opts="-h --json --sidecar --endpoint --help spawn queue help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4859,7 +4882,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worker__subcmd__help)
-            opts="spawn help"
+            opts="spawn queue help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4886,6 +4909,20 @@ _slopctl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        slopctl__subcmd__worker__subcmd__help__subcmd__queue)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         slopctl__subcmd__worker__subcmd__help__subcmd__spawn)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
@@ -4893,6 +4930,24 @@ _slopctl() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__worker__subcmd__queue)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;

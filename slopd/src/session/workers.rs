@@ -162,8 +162,10 @@ impl SessionRuntime {
         self.live.write().await.insert(session.name.clone(), live);
     }
 
+    /// Update an unsaved worker's access. The tmux snapshot is written only while the
+    /// worker holds a process; a stopped or queued worker gets it at its next start, which
+    /// writes the snapshot from the live row.
     pub(crate) async fn set_temporary_worker_access(&self, session: &SessionCfg) -> Result<()> {
-        // A queued worker has no pane yet; startup writes the snapshot from the live row.
         if self.worker_running(&session.name).await {
             self.tmux.set_worker_config(&session.name, session).await?;
         }
