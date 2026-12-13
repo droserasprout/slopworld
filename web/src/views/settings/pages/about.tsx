@@ -1,10 +1,7 @@
 //! Credits and third-party licenses. Versions and connection live on General.
 
-import { createSignal, For } from "solid-js";
-import { useApp } from "../../../app/context";
-import { describeError } from "../../../protocol/wire";
-import { openUrl } from "../../../terminal/links";
-import { Status } from "../../../ui/kit/Fields";
+import { For } from "solid-js";
+import { ExternalLink } from "../../../ui/kit/ExternalLink";
 import { type Column, Table } from "../../../ui/kit/Table";
 import attributions from "../attributions.json";
 
@@ -24,27 +21,7 @@ interface Component {
 }
 
 export function AboutSettings() {
-  const { hub } = useApp();
-  const [error, setError] = createSignal("");
-  let request = 0;
-  const external = (label: string, href: string) => (
-    <a
-      href={href}
-      rel="noopener noreferrer"
-      target="_blank"
-      onClick={(event) => {
-        if (hub.transport.kind === "browser") return;
-        event.preventDefault();
-        const revision = ++request;
-        setError("");
-        void openUrl("tauri", href).catch((error) => {
-          if (revision === request) setError(describeError(error));
-        });
-      }}
-    >
-      {label}
-    </a>
-  );
+  const external = (label: string, href: string) => <ExternalLink href={href}>{label}</ExternalLink>;
   const columns: readonly Column<Component>[] = [
     { label: "Component", cell: ({ name, url }) => (url ? external(name, url) : name) },
     { label: "Version", width: 100, cell: ({ version }) => version ?? "—" },
@@ -58,7 +35,6 @@ export function AboutSettings() {
         <p>Music by {external("Terry Fail", "https://terryfail.bandcamp.com/")}</p>
       </section>
       <section class="settings-group">
-        <Status error={error()} />
         <h3>Third-party components</h3>
         <For each={groups}>
           {({ title, entries }) => (

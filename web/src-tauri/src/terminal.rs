@@ -110,12 +110,25 @@ pub async fn terminal_font_fallbacks(family: String) -> Result<Vec<String>, Stri
     .await
 }
 
+/// Links the system opener may receive: web pages with a host, and `mailto:` addresses
+/// (Markdown counts them as external links). Other schemes could start local handlers.
+fn openable_url(href: &str) -> Result<url::Url, String> {
+    let url = url::Url::parse(href).map_err(|e| e.to_string())?;
+    let openable = match url.scheme() {
+        "http" | "https" => url.has_host(),
+        "mailto" => !url.path().is_empty(),
+        _ => false,
+    };
+    if openable {
+        Ok(url)
+    } else {
+        Err("Unsupported link".into())
+    }
+}
+
 #[tauri::command]
 pub async fn terminal_open_url(href: String) -> Result<(), String> {
-    let url = url::Url::parse(&href).map_err(|e| e.to_string())?;
-    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-        return Err("Unsupported terminal URL".into());
-    }
+    let url = openable_url(&href)?;
     host_task(move || {
         let status = Command::new("xdg-open")
             .arg(url.as_str())
@@ -127,4 +140,31 @@ pub async fn terminal_open_url(href: String) -> Result<(), String> {
             .ok_or_else(|| format!("xdg-open exited with {status}"))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::openable_url;
+
+    #[test]
+    fn the_opener_takes_web_pages_and_mail_addresses_only() {
+        for href in [
+            "https://example.com/a?b#c",
+            "http://127.0.0.1:8080/",
+            "mailto:a@b.c",
+            "mailto:a@b.c?subject=hi",
+        ] {
+            assert!(openable_url(href).is_ok(), "{href}");
+        }
+        for href in [
+            "mailto:",
+            "https://",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "smb://host/share",
+            "not a url",
+        ] {
+            assert!(openable_url(href).is_err(), "{href}");
+        }
+    }
 }

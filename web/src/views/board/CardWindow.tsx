@@ -10,6 +10,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import { ExternalLink } from "../../ui/kit/ExternalLink";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
@@ -416,14 +417,9 @@ export function CardWindow(props: {
                             </Show>
                           }
                         >
-                          <a
-                            class="card-link-label link"
-                            href={link().target}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
+                          <ExternalLink class="card-link-label link" href={link().target}>
                             {link().target}
-                          </a>
+                          </ExternalLink>
                         </Show>
                         <Show when={props.writable}>
                           <BoardIconButton
