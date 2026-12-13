@@ -1,5 +1,7 @@
 //! Search drafts, immutable submissions, and checkout-grouped results.
 //! Text edits wait for submission; option toggles rerun the draft.
+//! A new run aborts the one in flight, and so does closing the Search tab, so the daemon
+//! stops its ripgrep runs instead of scanning to the end for a reply nobody reads.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -55,6 +57,10 @@ export class SearchService {
   readonly folds = new FoldState();
   /** The checkouts the last refresh searched, as `searchedRoots` gives them. */
   #roots = "";
+  /** The run in flight. */
+  #abort: AbortController | undefined;
+  /** A run was stopped before it answered; the next `retain` runs it again. */
+  #stopped = false;
 
   constructor(
     hub: Hub,
@@ -83,7 +89,25 @@ export class SearchService {
     this.refresh();
   }
 
+  /** Held while the results are shown. The last release stops a run in flight. */
+  retain(): () => void {
+    if (this.#stopped && this.submitted.get()) this.refresh();
+    return () => this.stop();
+  }
+
+  /** Abort the run in flight, leaving the results it would have replaced empty. */
+  stop(): void {
+    if (!this.#abort) return;
+    this.#abort.abort();
+    this.#abort = undefined;
+    this.#stopped = true;
+    this.results.publish([]);
+  }
+
   refresh(): void {
+    this.#abort?.abort();
+    this.#abort = undefined;
+    this.#stopped = false;
     this.#roots = searchedRoots(this.projects.selected.get());
     this.results.publish([]);
     if (this.submitted.get() && this.projects.acceptedGeneration.get() === this.projects.hub.generation) {
@@ -94,9 +118,11 @@ export class SearchService {
   async #search(hub: Hub): Promise<SearchGroup[]> {
     const draft = this.submitted.get();
     if (!draft) return [];
+    const abort = new AbortController();
+    this.#abort = abort;
     // Hidden files follow the Files tab's setting.
     const hidden = this.files.listingOptions.get().hidden;
-    return Promise.all(
+    const groups = await Promise.all(
       this.projects.selected.get().map(async (scope): Promise<SearchGroup> => {
         try {
           const path = checkoutPath(scope.root, "");
@@ -112,6 +138,7 @@ export class SearchService {
               include: draft.useInclude && draft.include.trim() ? draft.include.trim() : undefined,
               exclude: draft.useExclude && draft.exclude.trim() ? draft.exclude.trim() : undefined,
             },
+            signal: abort.signal,
           });
           if (result.path !== path) throw new Error("The daemon searched a different directory.");
           const matches = result.matches
@@ -123,5 +150,7 @@ export class SearchService {
         }
       }),
     );
+    if (this.#abort === abort) this.#abort = undefined;
+    return groups;
   }
 }

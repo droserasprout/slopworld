@@ -1,8 +1,11 @@
 //! Bounded ripgrep execution, record decoding, and UTF-8 previews.
+//! Each run is limited in time, threads and concurrency; a dropped request kills its run.
 use anyhow::{Context, bail};
 use base64::Engine;
 use serde::Deserialize;
+use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+use tokio::sync::Semaphore;
 
 #[derive(Debug, Default)]
 pub(crate) struct SearchOptions {
@@ -48,6 +51,12 @@ pub(crate) const SEARCH_TEXT_LIMIT: usize = 1_000;
 /// Shown in place of a matching line whose record exceeds [`SEARCH_RECORD_LIMIT`]. The row
 /// still names the file and line so it can be opened; the search goes on past it.
 pub(crate) const LONG_LINE_TEXT: &str = "(line too long to preview)";
+/// How long one checkout's scan may run. A scan cut short returns what it found so far,
+/// marked truncated, as one that reached the match limit does.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(20);
+/// Clients search every selected checkout at once; the rest wait for a turn. With
+/// `--threads=2` each, searches use at most eight cores.
+static SEARCHES: Semaphore = Semaphore::const_new(4);
 
 pub(crate) fn search_preview(text: &str, column: usize) -> String {
     let text = text.trim_end_matches(['\r', '\n']);
@@ -93,6 +102,7 @@ pub(crate) fn build_rg_command(
         .arg("--color=never")
         .arg("--max-columns=1000")
         .arg("--max-columns-preview")
+        .arg("--threads=2")
         .arg("--no-messages");
     if !q.regex {
         cmd.arg("--fixed-strings");
@@ -393,26 +403,31 @@ pub(crate) async fn search(
     let limit = q.limit.unwrap_or(SEARCH_LIMIT).clamp(1, SEARCH_LIMIT);
     let include = include_filter(&q.include)?;
 
+    // The time limit starts once the scan does, not while it waits for a turn.
+    let _permit = SEARCHES.acquire().await?;
     let mut child = build_rg_command(dir, q)
         .spawn()
         .map_err(|error| anyhow::anyhow!("The daemon could not start ripgrep: {error}"))?;
-    collect_search_output(&mut child, include.as_ref(), limit).await
+    collect_search_output(&mut child, include.as_ref(), limit, SEARCH_TIMEOUT).await
 }
 
-/// Every early scan exit stops and reaps the child before returning. Only a fully
-/// drained stdout may wait for normal completion; cancellation uses kill_on_drop.
+/// Every early scan exit, the time limit included, stops and reaps the child before
+/// returning. Only a fully drained stdout may wait for normal completion; cancellation
+/// uses kill_on_drop.
 async fn collect_search_output(
     child: &mut tokio::process::Child,
     include: Option<&globset::GlobSet>,
     limit: usize,
+    timeout: Duration,
 ) -> anyhow::Result<SearchResult> {
     use tokio::io::BufReader;
 
     let mut complete = false;
-    let result: anyhow::Result<SearchResult> = async {
+    // Outside the reading future, so a scan stopped by the time limit keeps its matches.
+    let mut matches = Vec::new();
+    let reading = async {
         let stdout = child.stdout.take().ok_or(MissingOutput)?;
         let mut reader = BufReader::new(stdout);
-        let mut matches = Vec::new();
         let mut truncated = false;
         let mut file = CurrentFile {
             path: String::new(),
@@ -456,21 +471,33 @@ async fn collect_search_output(
             }
             matches.push(matched);
         }
-        Ok(SearchResult { matches, truncated })
-    }
-    .await;
+        anyhow::Ok(truncated)
+    };
+    // Running out of time cuts the scan short like the match limit does.
+    let read = tokio::time::timeout(timeout, reading)
+        .await
+        .unwrap_or(Ok(true));
 
-    if result.as_ref().map_or(true, |result| result.truncated) {
-        stop_search_child(child).await;
-    } else {
-        let status = child.wait().await?;
-        // 1 means no matches. 2 also covers a complete scan past an unreadable folder or file;
-        // one that could not start, as for an invalid pattern, prints no summary.
-        if !(matches!(status.code(), Some(0 | 1)) || status.code() == Some(2) && complete) {
-            bail!("Ripgrep exited with status {status}.");
+    let truncated = match read {
+        Ok(false) => {
+            let status = child.wait().await?;
+            // 1 means no matches. 2 also covers a complete scan past an unreadable folder or
+            // file; one that could not start, as for an invalid pattern, prints no summary.
+            if !(matches!(status.code(), Some(0 | 1)) || status.code() == Some(2) && complete) {
+                bail!("Ripgrep exited with status {status}.");
+            }
+            false
         }
-    }
-    result
+        Ok(true) => {
+            stop_search_child(child).await;
+            true
+        }
+        Err(error) => {
+            stop_search_child(child).await;
+            return Err(error);
+        }
+    };
+    Ok(SearchResult { matches, truncated })
 }
 
 #[cfg(test)]

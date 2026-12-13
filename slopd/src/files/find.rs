@@ -1,11 +1,14 @@
-//! Fuzzy file-name lookup in one checkout: a bounded ripgrep listing, then ranking.
+//! Fuzzy file-name lookup in one checkout: a bounded ripgrep listing, kept for a few
+//! seconds and shared between requests, then ranking.
 //! `search` owns matching inside files; `browse` owns single directories.
 
 use crate::process::{BoundedOutput, CaptureLimits, TimedOut, run_bounded};
 use anyhow::{Context, bail};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
-use tokio::sync::Semaphore;
+use tokio::sync::{OnceCell, Semaphore};
 
 /// Default and maximum files returned per checkout.
 pub(crate) const FIND_LIMIT: usize = 100;
@@ -16,6 +19,22 @@ const LISTING_LIMIT: usize = 16 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Clients ask about every shown checkout at once, again after each pause in typing.
 static LISTINGS: Semaphore = Semaphore::const_new(4);
+/// How long a finished listing answers later pauses in the same typing. Short, because a
+/// file created meanwhile stays unlisted until then.
+const LISTING_TTL: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
+
+/// One checkout's listing with or without hidden files.
+type ListingKey = (PathBuf, bool);
+type ListingCell = Arc<OnceCell<Arc<Listing>>>;
+/// A listing being read or recently read, per checkout and `hidden`. Concurrent requests
+/// share one walk. The lock is held only to look up or remove an entry, never across I/O.
+static CACHE: LazyLock<Mutex<HashMap<ListingKey, ListingCell>>> = LazyLock::new(Mutex::default);
+
+/// NUL-terminated relative paths, possibly cut short at [`LISTING_LIMIT`].
+struct Listing {
+    paths: Vec<u8>,
+    truncated: bool,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FoundFile {
@@ -30,7 +49,8 @@ pub(crate) struct FoundFiles {
     pub(crate) truncated: bool,
 }
 
-/// Dropping the future kills the listing, so an abandoned request costs nothing more.
+/// Dropping the future kills a listing no other request waits for, so an abandoned request
+/// costs nothing more.
 pub(crate) async fn find(
     dir: &Path,
     query: &str,
@@ -46,14 +66,61 @@ pub(crate) async fn find(
     }
     let limit = limit.unwrap_or(FIND_LIMIT).clamp(1, FIND_LIMIT);
 
-    let _permit = LISTINGS.acquire().await?;
-    let listing = list(dir, hidden, LISTING_LIMIT).await?;
+    let listing = cached_listing(dir, hidden).await?;
+    let truncated = listing.truncated;
     // A large checkout takes milliseconds to rank, too long for an async thread.
-    let mut found = tokio::task::spawn_blocking(move || rank(&listing.stdout, &terms, limit))
+    let mut found = tokio::task::spawn_blocking(move || rank(&listing.paths, &terms, limit))
         .await
         .context("ranking file names")?;
-    found.truncated |= listing.stdout_truncated;
+    found.truncated |= truncated;
     Ok(found)
+}
+
+/// The listing for `(dir, hidden)`: a fresh one from the cache, the one another request is
+/// reading, or a new walk. If the request that walks is dropped, a waiting one walks instead.
+async fn cached_listing(dir: &Path, hidden: bool) -> anyhow::Result<Arc<Listing>> {
+    let key = (dir.to_path_buf(), hidden);
+    let cell = cache().entry(key.clone()).or_default().clone();
+    let walked = cell
+        .get_or_try_init(|| async {
+            let _permit = LISTINGS.acquire().await?;
+            let output = list(dir, hidden, LISTING_LIMIT).await?;
+            forget_later(key.clone(), cell.clone());
+            Ok::<_, anyhow::Error>(Arc::new(Listing {
+                paths: output.stdout,
+                truncated: output.stdout_truncated,
+            }))
+        })
+        .await;
+    match walked {
+        Ok(listing) => Ok(listing.clone()),
+        Err(error) => {
+            // Failures are not kept: the next request walks again.
+            forget(&key, &cell);
+            Err(error)
+        }
+    }
+}
+
+fn cache() -> std::sync::MutexGuard<'static, HashMap<ListingKey, ListingCell>> {
+    CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Drop `cell` after [`LISTING_TTL`], unless a newer walk replaced it.
+fn forget_later(key: ListingKey, cell: ListingCell) {
+    tokio::spawn(async move {
+        tokio::time::sleep(LISTING_TTL).await;
+        forget(&key, &cell);
+    });
+}
+
+fn forget(key: &ListingKey, cell: &ListingCell) {
+    let mut cache = cache();
+    if cache.get(key).is_some_and(|held| Arc::ptr_eq(held, cell)) {
+        cache.remove(key);
+    }
 }
 
 /// The checkout's files as NUL-terminated relative paths.

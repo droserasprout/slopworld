@@ -48,6 +48,8 @@ function matches(path: string, text: string): Uint8Array {
 class BrowseTransport implements Transport {
   readonly kind = "browser";
   readonly searchRequests: URLSearchParams[] = [];
+  /** The abort signal of each search request, in order. */
+  readonly searchSignals: (AbortSignal | undefined)[] = [];
   readonly directories: string[] = [];
   projectList = (): Promise<Uint8Array> =>
     Promise.resolve(
@@ -81,7 +83,14 @@ class BrowseTransport implements Transport {
 
   search = (query: URLSearchParams) => Promise.resolve(matches(query.get("path")!, query.get("q")!));
 
-  async http(method: HttpMethod, target: string): Promise<Uint8Array> {
+  async http(
+    method: HttpMethod,
+    target: string,
+    _body?: Uint8Array,
+    _keepalive?: boolean,
+    _caller?: string,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array> {
     const url = new URL(target, "http://example.test");
     switch (url.pathname) {
       case "/api/projects":
@@ -103,6 +112,7 @@ class BrowseTransport implements Transport {
         );
       case "/api/search":
         this.searchRequests.push(url.searchParams);
+        this.searchSignals.push(signal);
         return this.search(url.searchParams);
       case "/api/browse": {
         const path = url.searchParams.get("path")!;
@@ -270,6 +280,36 @@ describe("shared checkout browsing", () => {
     expect(transport.searchRequests.at(-1)?.get("q")).toBe("new");
     expect(transport.searchRequests.at(-1)?.get("include")).toBe("src");
     expect(search.draft.get().q).toBe("unsubmitted draft");
+  });
+
+  it("aborts a search in flight when another starts or the tab closes, and reruns it on reopen", async () => {
+    const { transport, search } = await setup();
+    const pending = deferred<Uint8Array>();
+    transport.search = () => pending.promise;
+    const release = search.retain();
+    search.update({ q: "needle" });
+    search.submit();
+    search.update({ case: true });
+    search.submit();
+    await tick();
+    expect(transport.searchSignals.map((signal) => signal?.aborted)).toEqual([true, false]);
+
+    release();
+    expect(transport.searchSignals[1]?.aborted).toBe(true);
+    expect(search.results.loading.get()).toBe(false);
+    expect(search.results.value.get()).toEqual([]);
+
+    transport.search = (query) => Promise.resolve(matches(query.get("path")!, "rerun"));
+    const again = search.retain();
+    await tick();
+    expect(transport.searchRequests.at(-1)?.get("case")).toBe("true");
+    expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("rerun");
+    // A finished search is kept through closing and reopening, without another request.
+    again();
+    search.retain();
+    await tick();
+    expect(transport.searchRequests).toHaveLength(3);
+    expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("rerun");
   });
 
   it("waits for the new catalog before searching again after reconnect", async () => {

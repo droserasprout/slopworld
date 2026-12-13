@@ -81,6 +81,8 @@ function SearchTab() {
   const draft = useValue(search.draft);
   let query!: HTMLInputElement;
   onSettled(() => library.items.retain());
+  // Closing the tab stops a search in flight; reopening it runs that search again.
+  onSettled(() => search.retain());
   // The tab focuses its field when it opens.
   onSettled(() => query.focus());
 

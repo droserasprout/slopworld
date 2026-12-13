@@ -28,9 +28,16 @@ target appearing elsewhere is unseen, and so is a collapsed folder losing its la
 switches the client back to polling everything; `web/e2e/watching.spec.ts` compares both.
 
 `files/find.rs` looks files up by name for the palette: one ripgrep listing per checkout
-and query, ranked on a blocking thread, at most four at a time. The client
-(`web/src/app/services/fileFinder.ts`) asks only a daemon that reports `find_files`, and
-aborting its request kills the listing.
+and `hidden` setting, at most four walking at a time, ranked on a blocking thread.
+Concurrent requests share a walk, and later typing pauses rank the same listing for five
+seconds, so a file created meanwhile shows up only after that. The client
+(`web/src/app/services/fileFinder.ts`) asks only a daemon that reports `find_files`;
+aborting the last request waiting on a walk kills it.
+
+`files/search.rs` runs one ripgrep per checkout for the Search tab: two threads each, at
+most four runs at a time, and 20 seconds per run, after which the matches found so far
+return marked truncated. The client (`web/src/app/services/search.ts`) aborts a run when
+another starts or the tab closes, which kills its ripgrep.
 
 `files/edit.rs` saves editor text only when the file still matches the pane's baseline.
 It writes a synced temporary file and renames it over the original, then syncs the

@@ -82,7 +82,7 @@ async fn early_scan_exits_stop_and_reap_the_child() {
             .unwrap();
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            collect_search_output(&mut child, None, 1),
+            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(10)),
         )
         .await
         .expect("early scan exit must stop the child promptly");
@@ -116,7 +116,8 @@ async fn fully_drained_scan_checks_exit_status_without_false_truncation() {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let result = collect_search_output(&mut child, None, 1).await;
+        let result =
+            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(10)).await;
         if status == 2 {
             assert!(result.unwrap_err().to_string().contains("Ripgrep exited"));
         } else {
@@ -154,6 +155,39 @@ async fn an_unreadable_folder_does_not_discard_other_matches() {
     assert!(!found.truncated);
     assert!(none.unwrap().matches.is_empty());
     invalid.unwrap_err();
+}
+
+#[tokio::test]
+async fn a_scan_past_its_time_limit_stops_and_keeps_what_it_found() {
+    // One match, then a scan that never ends with stdout still open.
+    let mut child = tokio::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s\n' \"$1\"; exec sleep 30",
+            "search-fixture",
+            &match_record(),
+        ])
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        collect_search_output(&mut child, None, 10, std::time::Duration::from_millis(200)),
+    )
+    .await
+    .expect("the time limit must stop the scan")
+    .unwrap();
+    assert_eq!(result.matches.len(), 1);
+    assert_eq!(result.matches[0].path, "keep.txt");
+    assert!(result.truncated);
+    assert!(child.id().is_none(), "child must already be reaped");
+}
+
+#[test]
+fn ripgrep_runs_on_two_threads() {
+    let command = build_rg_command(std::path::Path::new("."), &SearchOptions::default());
+    assert!(command.as_std().get_args().any(|arg| arg == "--threads=2"));
 }
 
 #[tokio::test]

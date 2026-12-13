@@ -136,3 +136,56 @@ async fn empty_folders_find_nothing_and_bad_requests_fail() {
     let missing = root.join("missing");
     find(&missing, "x", false, None).await.unwrap_err();
 }
+
+#[tokio::test]
+async fn typing_pauses_rank_one_shared_listing_until_it_expires() {
+    let root = fixture("find-cached");
+    write(&root, &["first.rs"]);
+    let (one, two) = tokio::join!(
+        find(&root, "first", false, None),
+        find(&root, "fir", false, None)
+    );
+    assert_eq!(one.unwrap().files.len(), 1);
+    assert_eq!(two.unwrap().files.len(), 1);
+    // Concurrent requests shared one walk; a later pause reuses it rather than walking again.
+    let key = (root.to_path_buf(), false);
+    let held = cache().get(&key).cloned().expect("the listing is kept");
+    write(&root, &["second.rs"]);
+    assert!(
+        find(&root, "second", false, None)
+            .await
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    assert!(Arc::ptr_eq(&held, &cache().get(&key).cloned().unwrap()));
+    // The other `hidden` setting is its own listing.
+    assert_eq!(
+        find(&root, "second", true, None).await.unwrap().files.len(),
+        1
+    );
+
+    tokio::time::sleep(LISTING_TTL + Duration::from_millis(200)).await;
+    assert!(cache().get(&key).is_none(), "an expired listing is dropped");
+    assert_eq!(
+        find(&root, "second", false, None)
+            .await
+            .unwrap()
+            .files
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_failed_listing_is_not_kept() {
+    let missing = fixture("find-uncached").join("missing");
+    find(&missing, "x", false, None).await.unwrap_err();
+    assert!(cache().get(&(missing.clone(), false)).is_none());
+    std::fs::create_dir_all(&missing).unwrap();
+    write(&missing, &["x.rs"]);
+    assert_eq!(
+        find(&missing, "x", false, None).await.unwrap().files.len(),
+        1
+    );
+}
