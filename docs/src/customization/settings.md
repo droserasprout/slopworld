@@ -70,8 +70,9 @@ reset private state, restore trash, or delete unused state. See
 Open **Settings > Agents > Workers** to edit and save the initial worker prompt.
 Changes apply to new workers.
 
-**Most running workers** caps how many workers run at once; 0 means no limit. Spawns over
-the cap wait in a queue and start when a running worker exits. See
+**Most running workers** caps how many workers work at once; 0 means no limit. A worker
+stops counting when its task ends (it may stay open for follow-ups) or while it waits on a
+worker it spawned. Spawns over the cap wait in a queue and start when a slot frees. See
 [slopctl](../reference/slopctl.md#workers-and-templates).
 
 Configure delegation, allowed templates, and current agent permissions in **Edit agent > Permissions**.

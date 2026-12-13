@@ -1185,7 +1185,7 @@ async fn spawns_over_the_cap_wait_and_start_oldest_first_when_a_slot_frees() {
     assert!(!manager.tmux.exists(&third.session).await);
     assert_eq!(queue.ahead(&second.task.id), None);
     assert_eq!(queue.ahead(&third.task.id), Some(0));
-    assert_eq!(manager.running_workers().await, 1);
+    assert_eq!(workers.occupied_slots().await, 1);
 
     manager.stop(&second.session).await.unwrap();
     workers.dispatch_queued().await;
@@ -1293,5 +1293,198 @@ async fn queued_spawn_rechecks_authority_when_its_slot_frees() {
     assert!(note.contains("queued worker could not start"), "{note}");
     // A durable worker stays for diagnosis, like any failed start.
     assert!(manager.config().await.session(&queued.session).is_some());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_finished_task_frees_its_slot_while_the_worker_keeps_running() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let running = workers
+        .create_worker(worker_request(
+            true,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers
+        .create_worker(worker_request(
+            true,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    workers.dispatch_queued().await;
+    assert!(!manager.tmux.exists(&queued.session).await);
+
+    manager
+        .task_store()
+        .update_task_async(
+            &running.session,
+            &running.session,
+            &running.task.id,
+            crate::tasks::Status::Done,
+            None,
+        )
+        .await
+        .unwrap();
+    workers.dispatch_queued().await;
+    // No stop: the finished durable worker stays up for follow-ups, without a slot.
+    assert!(manager.tmux.exists(&running.session).await);
+    assert!(manager.tmux.exists(&queued.session).await);
+    assert!(manager.application.worker_queue.is_empty());
+    manager.stop(&running.session).await.unwrap();
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+async fn add_agent_caller(manager: &Arc<SessionRuntime>) {
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .push(SessionCfg {
+            name: "caller".into(),
+            project: "repo".into(),
+            state_id: "caller-identity".into(),
+            workers: crate::config::WorkerPolicy {
+                enabled: true,
+                all_templates: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+}
+
+fn agent_request() -> WorkerRequest {
+    WorkerRequest {
+        caller: "caller".into(),
+        ..worker_request(false, WorkerCheckout::Existing(String::new()))
+    }
+}
+
+#[tokio::test]
+async fn queued_spawn_starts_with_the_parents_current_permissions() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    add_agent_caller(&manager).await;
+    let running = workers
+        .create_worker(worker_request(
+            false,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers.create_worker(agent_request()).await.unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    let before = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(before.parent_id, "caller-identity");
+    // Defaults: follow-up for own workers, terminal access denied.
+    let defaults = crate::config::AgentPermissions::default();
+    assert_eq!(before.permissions.followup, defaults.followup);
+    assert_ne!(before.permissions.followup, defaults.terminal);
+
+    // The parent loses follow-up permission while its child waits.
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions
+        .followup = defaults.terminal;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions.followup, defaults.terminal);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn queued_spawn_fails_when_its_parent_name_now_names_another_agent() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    add_agent_caller(&manager).await;
+    let running = workers
+        .create_worker(worker_request(
+            false,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers.create_worker(agent_request()).await.unwrap();
+    // Same name, different agent: no authority over the queued child.
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .state_id = "impostor-identity".into();
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(!manager.tmux.exists(&queued.session).await);
+    assert!(manager.application.worker_queue.is_empty());
+    assert_eq!(
+        task_status(&manager, &queued.task.id).await,
+        crate::tasks::Status::Failed
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_worker_waiting_on_its_queued_child_frees_the_slot_for_it() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    // The parent is itself a running worker that may spawn.
+    let parent = workers
+        .create_worker(worker_request(
+            true,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    workers
+        .set_access(
+            &parent.session,
+            &parent.task.id,
+            Default::default(),
+            Some(crate::config::WorkerPolicy {
+                enabled: true,
+                all_templates: true,
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    let child = workers
+        .create_worker(WorkerRequest {
+            caller: parent.session.clone(),
+            ..worker_request(false, WorkerCheckout::Existing(String::new()))
+        })
+        .await
+        .unwrap();
+    assert_eq!(child.queued_ahead, None);
+    assert!(manager.tmux.exists(&child.session).await);
+    manager.stop(&child.session).await.unwrap();
+    manager.stop(&parent.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

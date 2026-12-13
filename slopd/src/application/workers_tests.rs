@@ -531,3 +531,48 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
     );
     assert_eq!(tasks[0].status, crate::tasks::Status::Failed);
 }
+
+fn slot_task(id: &str, from: &str, to: &str, status: &str, worker: bool) -> crate::tasks::Task {
+    let mut task = serde_json::json!({
+        "id": id, "from": from, "to": to, "from_id": from, "to_id": to,
+        "body": "work", "status": status, "note": null, "history": [],
+        "created_ms": 1, "updated_ms": 1,
+    });
+    if worker {
+        task["worker"] = serde_json::json!({"session": to, "parent": from, "durable": true});
+    }
+    serde_json::from_value(task).unwrap()
+}
+
+fn slot_row(identity: &str, task: &str) -> crate::session::RunningWorker {
+    crate::session::RunningWorker {
+        identity: identity.into(),
+        task: task.into(),
+    }
+}
+
+#[test]
+fn only_workers_with_open_tasks_and_no_open_children_occupy_slots() {
+    let tasks = [
+        slot_task("t-working", "host", "a", "working", true),
+        slot_task("t-done", "host", "b", "done", true),
+        slot_task("t-canceled", "host", "c", "canceled", true),
+        slot_task("t-parent", "host", "d", "accepted", true),
+        // d waits on its own child, which may be queued behind d's slot.
+        slot_task("t-child", "d", "e", "queued", true),
+        slot_task("t-old-child", "a", "f", "done", true),
+    ];
+    let rows = [
+        slot_row("a", "t-working"),
+        slot_row("b", "t-done"),
+        slot_row("c", "t-canceled"),
+        slot_row("d", "t-parent"),
+        // A task addressed to another identity does not make this row busy.
+        slot_row("g", "t-working"),
+    ];
+    assert_eq!(occupied(&rows, &tasks), 1);
+    // A follow-up that reopens a finished task counts its worker again.
+    let mut reopened = tasks.to_vec();
+    reopened[1].status = crate::tasks::Status::Queued;
+    assert_eq!(occupied(&rows, &reopened), 2);
+}

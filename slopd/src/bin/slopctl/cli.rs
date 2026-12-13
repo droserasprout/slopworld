@@ -144,7 +144,7 @@ enum WorkerCommand {
     Spawn(SpawnOptions),
     /// List spawns waiting for a worker slot, oldest first
     #[command(
-        after_help = "daemon.workers.max_running caps running workers; 0 means no limit.\nA spawn over the cap is queued: its task stays queued until a slot frees.\nCancel a queued spawn with task cancel ID. Agents see their own project's queue."
+        after_help = "daemon.workers.max_running caps running workers; 0 means no limit.\nA worker holds a slot while its task is open, unless it waits on a worker it spawned.\nA spawn over the cap is queued: its task stays queued until a slot frees.\nCancel a queued spawn with task cancel ID. Agents see their own project's queue."
     )]
     Queue,
 }

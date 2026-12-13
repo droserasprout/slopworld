@@ -26,6 +26,12 @@ fn name_taken(cfg: &Config, live: &HashMap<String, Live>, tmux: &[String], name:
         || tmux.iter().any(|listed| listed == name)
 }
 
+/// A worker row holding a process, as admission sees it.
+pub(crate) struct RunningWorker {
+    pub(crate) identity: String,
+    pub(crate) task: String,
+}
+
 fn worker_running(row: &Live) -> bool {
     row.state != State::Down || row.capture.reader_token.is_some()
 }
@@ -107,18 +113,44 @@ impl SessionRuntime {
             .collect()
     }
 
-    /// Workers holding a process, the count worker admission caps. A Down row with a
-    /// reader is a launch still inside its session operation.
-    pub(crate) async fn running_workers(&self) -> usize {
+    /// Workers holding a process (a Down row with a reader is a launch still inside its
+    /// session operation). Admission decides which of them occupy a slot.
+    pub(crate) async fn running_worker_rows(&self) -> Vec<RunningWorker> {
         self.live
             .read()
             .await
             .values()
             .filter(|row| row.cfg.worker && worker_running(row))
-            .count()
+            .map(|row| RunningWorker {
+                identity: row.cfg.state_id.clone(),
+                task: row.cfg.task_id.clone(),
+            })
+            .collect()
     }
 
-    /// Whether the named row holds a process; see [`Self::running_workers`].
+    /// The saved or live session with this private identity, whatever its current name.
+    pub(crate) async fn session_cfg_by_identity(&self, identity: &str) -> Option<SessionCfg> {
+        if identity.is_empty() {
+            return None;
+        }
+        if let Some(saved) = self
+            .config()
+            .await
+            .sessions
+            .iter()
+            .find(|session| session.state_id == identity)
+        {
+            return Some(saved.clone());
+        }
+        self.live
+            .read()
+            .await
+            .values()
+            .find(|row| row.cfg.state_id == identity)
+            .map(|row| row.cfg.clone())
+    }
+
+    /// Whether the named row holds a process; see [`Self::running_worker_rows`].
     pub(crate) async fn worker_running(&self, name: &str) -> bool {
         self.live.read().await.get(name).is_some_and(worker_running)
     }
@@ -131,7 +163,10 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn set_temporary_worker_access(&self, session: &SessionCfg) -> Result<()> {
-        self.tmux.set_worker_config(&session.name, session).await?;
+        // A queued worker has no pane yet; startup writes the snapshot from the live row.
+        if self.worker_running(&session.name).await {
+            self.tmux.set_worker_config(&session.name, session).await?;
+        }
         if let Some(live) = self.live.write().await.get_mut(&session.name) {
             anyhow::ensure!(
                 live.cfg.state_id == session.state_id,

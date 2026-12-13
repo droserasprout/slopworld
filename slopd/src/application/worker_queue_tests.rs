@@ -9,6 +9,7 @@ fn queued(task: &str) -> QueuedStart {
             identity: format!("{task}-identity"),
         },
         parent: crate::tasks::HOST.into(),
+        root_generation: Some(0),
         project: "repo".into(),
         template: "review".into(),
         durable: false,
@@ -83,4 +84,24 @@ fn one_dispatcher_at_a_time_and_the_claim_ends_on_drop() {
     assert!(queue.claim_dispatch().is_none());
     drop(claim);
     assert!(queue.claim_dispatch().is_some());
+}
+
+#[test]
+fn entries_leave_from_anywhere_in_the_queue() {
+    let queue = WorkerQueue::default();
+    for task in ["a", "b", "c"] {
+        queue.push_back(queued(task));
+    }
+    let middle = queued("b").key;
+    assert_eq!(queue.take(&middle).unwrap().key.task, "b");
+    assert!(queue.take(&middle).is_none());
+    assert_eq!(queue.ahead("c"), Some(1));
+    assert_eq!(
+        queue
+            .keys()
+            .into_iter()
+            .map(|key| key.task)
+            .collect::<Vec<_>>(),
+        ["a", "c"]
+    );
 }

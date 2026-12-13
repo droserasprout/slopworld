@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct QueuedStart {
     pub(super) key: QueuedKey,
     pub(super) parent: String,
+    /// The root credential generation a root spawn was admitted under; None for agents.
+    pub(super) root_generation: Option<u64>,
     pub(super) project: String,
     pub(super) template: String,
     pub(super) durable: bool,
@@ -33,7 +35,8 @@ impl std::fmt::Debug for QueuedStart {
     }
 }
 
-/// The identity a queued start must still match when its slot frees.
+/// The identity a queued start must still match when its slot frees. The session name is
+/// the one at enqueue time; the worker is found again by `identity`, so a rename is harmless.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct QueuedKey {
     pub(crate) task: String,
@@ -96,6 +99,20 @@ impl WorkerQueue {
 
     pub(super) fn front(&self) -> Option<QueuedKey> {
         self.entries().front().map(|entry| entry.key.clone())
+    }
+
+    pub(super) fn keys(&self) -> Vec<QueuedKey> {
+        self.entries()
+            .iter()
+            .map(|entry| entry.key.clone())
+            .collect()
+    }
+
+    /// Take the entry wherever it stands, for an entry that leaves without starting.
+    pub(super) fn take(&self, key: &QueuedKey) -> Option<QueuedStart> {
+        let mut entries = self.entries();
+        let index = entries.iter().position(|entry| &entry.key == key)?;
+        entries.remove(index)
     }
 
     /// Take the head only if it is still the entry the caller inspected.

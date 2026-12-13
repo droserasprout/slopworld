@@ -290,7 +290,7 @@ pub(crate) async fn worker_queue(
             })
             .collect(),
         max_running,
-        running: u32::try_from(m.sessions.running_workers().await).unwrap_or(u32::MAX),
+        running: u32::try_from(Workers::new(&m).occupied_slots().await).unwrap_or(u32::MAX),
     }))
 }
 

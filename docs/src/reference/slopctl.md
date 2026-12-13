@@ -205,14 +205,22 @@ Persistent workers remain as stopped sessions that you can inspect.
 A worker exit, stop, removal, or startup failure marks its unfinished task as failed.
 To retry, create a new task or manually launch the persistent worker.
 
-`daemon.workers.max_running` (**Settings > Agents > Workers**) caps how many workers run at
-once across the daemon; 0, the default, means no limit. A spawn over the cap still returns its
-task ID: the session and task exist, and the task stays `queued` with
-`waiting for a worker slot (N ahead)` until a running worker exits. Queued spawns start oldest
-first, after the daemon rechecks the caller's current permission to spawn them; a refusal fails
-the task. `slopctl worker queue` lists the waiting spawns (agents see their own project's).
-`task cancel ID` drops a queued spawn. The queue does not survive a daemon restart: startup
-recovery fails the tasks of workers that never started.
+`daemon.workers.max_running` (**Settings > Agents > Workers**) caps how many workers are busy
+at once across the daemon; 0, the default, means no limit. A worker is busy while it runs with
+its task unfinished, except while it waits on an unfinished worker it spawned, so
+`worker spawn` followed by `task wait` cannot deadlock. A finished worker that stays open for
+follow-ups holds no slot; a follow-up that reopens its task makes it count again, which can
+briefly exceed the cap.
+
+A spawn over the cap still returns its task ID: the session and task exist, and `task show`
+reports `waiting for a worker slot (N ahead)` until a slot frees (`task list` does not).
+Queued spawns start oldest first, after the daemon checks the parent again: the same agent
+(or an unrotated root credential), its current spawn policy, and the access a spawn would
+get now, which the worker starts with. A refusal, or a parent that no longer exists, fails the
+task. `slopctl worker queue` lists the waiting spawns (agents see their own project's).
+`task cancel ID` drops a queued spawn. Starting a queued worker directly with `agent start`
+skips the queue and the cap; it still receives the worker prompt. The queue does not survive
+a daemon restart: startup recovery fails the tasks of workers that never started.
 
 Create a normal agent with `slopctl agent create NAME --project PROJECT --template TEMPLATE`.
 This command uses the same template catalog.

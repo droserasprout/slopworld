@@ -604,7 +604,7 @@ impl Workers {
         // Admission: the worker guard and exclusive boundary keep the count and queue still.
         let queue = &self.app.services.worker_queue;
         let max_running = context.config.daemon.workers.max_running;
-        if !queue.admits(max_running, sessions.running_workers().await) {
+        if !queue.admits(max_running, self.occupied_slots().await) {
             let ahead = queue.len();
             sessions.announce_sessions().await;
             let queued = QueuedStart {
@@ -613,6 +613,8 @@ impl Workers {
                     session: session.name.clone(),
                     identity: session.state_id.clone(),
                 },
+                root_generation: (caller == crate::tasks::HOST)
+                    .then(|| self.app.config_authority.root_generation()),
                 parent: caller,
                 project: session.project.clone(),
                 template: request.template.trim().to_owned(),
@@ -744,51 +746,103 @@ impl Workers {
 #[path = "workers_tests.rs"]
 pub(crate) mod tests;
 
-/// What the queue head needs, read without the session boundary and read again under it.
-enum Head {
-    /// Its task finished or was removed, or its session went away: drop the entry.
-    /// `ours` says the session is still the queued worker's own.
+/// Workers occupying a slot among `rows` (workers holding a process): their own task is
+/// still open, and they are not waiting on an open worker task they spawned. A parent
+/// waiting on a queued child would otherwise hold the slot the child needs.
+pub(crate) fn occupied(
+    rows: &[crate::session::RunningWorker],
+    tasks: &[crate::tasks::Task],
+) -> usize {
+    let open = |task: &&crate::tasks::Task| !task.status.is_terminal();
+    rows.iter()
+        .filter(|row| {
+            tasks
+                .iter()
+                .filter(open)
+                .any(|task| task.id == row.task && task.to_id == row.identity)
+        })
+        .filter(|row| {
+            !tasks
+                .iter()
+                .filter(open)
+                .any(|task| task.worker.is_some() && task.from_id == row.identity)
+        })
+        .count()
+}
+
+/// A queued entry's standing, read without the session boundary and read again under it.
+enum Entry {
+    /// Its task finished or was removed, or its worker is gone: drop the entry.
+    /// `ours` says the session still exists as the queued worker's own.
     Gone {
         ours: bool,
+        session: Option<Box<SessionCfg>>,
     },
-    /// Someone started the session directly; the queue has nothing left to do.
-    Started,
+    /// Someone started the session directly; the entry leaves without a slot.
+    Started(Box<SessionCfg>),
     Waiting(Box<SessionCfg>),
     /// The task store could not answer; try again on a later tick.
     Unknown,
 }
 
 /// Starting queued spawns. Maintenance calls `dispatch_queued` each tick while the queue
-/// is non-empty; a freed slot is noticed within a tick of the worker's exit.
+/// is non-empty; a slot frees within a tick of a worker's task ending or its exit.
 impl Workers {
+    /// Slots in use, as [`occupied`] counts them. A follow-up that reopens a finished
+    /// task makes its worker count again, which can briefly exceed the cap.
+    pub(crate) async fn occupied_slots(&self) -> usize {
+        let rows = self.app.sessions.running_worker_rows().await;
+        if rows.is_empty() {
+            return 0;
+        }
+        match self.app.sessions.task_store().all_tasks_async().await {
+            Ok(tasks) => occupied(&rows, &tasks),
+            Err(error) => {
+                // Unknown task states admit nothing; the next tick retries.
+                tracing::warn!("worker admission: tasks unreadable: {error:#}");
+                usize::MAX
+            }
+        }
+    }
+
     pub(crate) async fn dispatch_queued(&self) {
         let queue = self.app.services.worker_queue.clone();
         let Some(_claim) = queue.claim_dispatch() else {
             return;
         };
-        // Check without the exclusive boundary first: a full queue must not take it every tick.
+        // Entries that leave without a slot go wherever they stand, so "N ahead" stays true.
+        // Each check runs without the exclusive boundary first: a full queue must not take
+        // it every tick.
+        for key in queue.keys() {
+            if matches!(
+                self.entry(&key).await,
+                Entry::Gone { .. } | Entry::Started(_)
+            ) {
+                self.bounded(key, false).await;
+            }
+        }
         while let Some(key) = queue.front()
-            && self.head_actionable(&key).await
+            && matches!(self.entry(&key).await, Entry::Waiting(_))
+            && self.slot_free().await
         {
-            let workers = self.clone();
-            let progressed =
-                self.configuration()
-                    .session_request(self.app.sessions.owned_session_operation(Box::pin(
-                        async move { workers.dispatch_head(&key).await },
-                    )))
-                    .await;
-            if !progressed {
+            if !self.bounded(key, true).await {
                 break;
             }
         }
     }
 
-    async fn head_actionable(&self, key: &QueuedKey) -> bool {
-        match self.head(key).await {
-            Head::Gone { .. } | Head::Started => true,
-            Head::Waiting(_) => self.slot_free().await,
-            Head::Unknown => false,
-        }
+    /// Settle (or with `start`, start) one entry under the exclusive boundary.
+    async fn bounded(&self, key: QueuedKey, start: bool) -> bool {
+        let workers = self.clone();
+        self.configuration()
+            .session_request(
+                self.app
+                    .sessions
+                    .owned_session_operation(Box::pin(async move {
+                        workers.dispatch_entry(&key, start).await
+                    })),
+            )
+            .await
     }
 
     async fn slot_free(&self) -> bool {
@@ -799,74 +853,85 @@ impl Workers {
             .daemon
             .workers
             .max_running;
-        max == 0 || self.app.sessions.running_workers().await < max as usize
+        max == 0 || self.occupied_slots().await < max as usize
     }
 
-    async fn head(&self, key: &QueuedKey) -> Head {
+    /// Find the queued worker by identity, so a rename does not lose it.
+    async fn entry(&self, key: &QueuedKey) -> Entry {
         let sessions = &self.app.sessions;
-        let Some(session) = sessions.session_cfg(&key.session).await else {
-            return Head::Gone { ours: false };
+        let Some(session) = sessions.session_cfg_by_identity(&key.identity).await else {
+            return Entry::Gone {
+                ours: false,
+                session: None,
+            };
         };
-        if session.state_id != key.identity || session.task_id != key.task {
-            return Head::Gone { ours: false };
+        if session.task_id != key.task {
+            return Entry::Gone {
+                ours: false,
+                session: None,
+            };
         }
-        if sessions.worker_running(&key.session).await {
-            return Head::Started;
+        let session = Box::new(session);
+        if sessions.worker_running(&session.name).await {
+            return Entry::Started(session);
         }
         match sessions.task_store().task_any_async(&key.task).await {
             Ok(Some(task)) if task.status == crate::tasks::Status::Queued => {
-                Head::Waiting(Box::new(session))
+                Entry::Waiting(session)
             }
-            Ok(_) => Head::Gone { ours: true },
+            Ok(_) => Entry::Gone {
+                ours: true,
+                session: Some(session),
+            },
             Err(error) => {
                 tracing::warn!("queued worker {}: task unreadable: {error:#}", key.session);
-                Head::Unknown
+                Entry::Unknown
             }
         }
     }
 
-    /// Under the exclusive boundary and worker guard: drop, skip or start the head.
-    /// Returns whether the queue moved.
-    async fn dispatch_head(&self, key: &QueuedKey) -> bool {
+    /// Under the exclusive boundary and worker guard, read the entry again, then drop,
+    /// release or (with `start`, for the head) start it. Returns whether the queue moved.
+    async fn dispatch_entry(&self, key: &QueuedKey, start: bool) -> bool {
         let sessions = &self.app.sessions;
         let _spawn = sessions.worker_registration_guard().await;
         let queue = &self.app.services.worker_queue;
-        let head = self.head(key).await;
-        let session = match head {
-            Head::Unknown => return false,
-            Head::Waiting(_) if !self.slot_free().await => return false,
-            Head::Waiting(session) => *session,
-            Head::Gone { ours } => {
-                if let Some(entry) = queue.pop_front_if(key) {
-                    self.discard_queued(entry, ours).await;
+        let session = match self.entry(key).await {
+            Entry::Unknown => return false,
+            Entry::Gone { ours, session } => {
+                if let Some(entry) = queue.take(key) {
+                    self.discard_queued(entry, ours, session.as_deref()).await;
                 }
                 return true;
             }
-            Head::Started => {
-                if let Some(mut entry) = queue.pop_front_if(key)
-                    && let Some(mut tree) = entry.worktree.take()
-                {
-                    tree.keep();
+            Entry::Started(session) => {
+                if let Some(entry) = queue.take(key) {
+                    self.release_started(entry, &session).await;
                 }
                 return true;
             }
+            Entry::Waiting(_) if !start || !self.slot_free().await => return false,
+            Entry::Waiting(session) => *session,
         };
         let Some(mut entry) = queue.pop_front_if(key) else {
             return true;
         };
         let config = self.configuration().config().await;
-        if let Err(error) = self.recheck_queued(&config, &entry, &session).await {
-            sessions
-                .record_worker_failure(
-                    &session,
-                    crate::session::WorkerFailureCause::StartFailed(format!(
-                        "queued worker could not start: {error:#}"
-                    )),
-                )
-                .await;
-            self.discard_queued(entry, true).await;
-            return true;
-        }
+        let session = match self.recheck_queued(&config, &entry, &session).await {
+            Ok(current) => current,
+            Err(error) => {
+                sessions
+                    .record_worker_failure(
+                        &session,
+                        crate::session::WorkerFailureCause::StartFailed(format!(
+                            "queued worker could not start: {error:#}"
+                        )),
+                    )
+                    .await;
+                self.discard_queued(entry, true, Some(&session)).await;
+                return true;
+            }
+        };
         let started = self.launch(&session, entry.durable, &config).await;
         if let Some(mut tree) = entry.worktree.take() {
             if started.is_ok() {
@@ -876,21 +941,88 @@ impl Workers {
             }
         }
         if let Err(error) = started {
-            tracing::warn!("queued worker {} failed to start: {error:#}", key.session);
+            tracing::warn!("queued worker {} failed to start: {error:#}", session.name);
         }
         true
     }
 
-    /// The caller's authority may have changed while the spawn waited (compare `revalidate`).
+    /// A queued worker started directly (`agent start`) bypassed the cap but never got
+    /// its worker prompt, which only `launch` queues: deliver it while the task waits.
+    async fn release_started(&self, mut entry: QueuedStart, session: &SessionCfg) {
+        if let Some(mut tree) = entry.worktree.take() {
+            tree.keep();
+        }
+        let queued = matches!(
+            self.app.sessions.task_store().task_any_async(&entry.key.task).await,
+            Ok(Some(task)) if task.status == crate::tasks::Status::Queued
+        );
+        if queued {
+            let prompt = self
+                .configuration()
+                .config()
+                .await
+                .daemon
+                .instructions
+                .worker_prompt
+                .clone();
+            self.app
+                .sessions
+                .queue_delivery(&session.name, prompt)
+                .await;
+        }
+    }
+
+    /// The spawn waited without bound, so check its authority again as a new spawn would
+    /// (SW-305): the same parent identity, an unrotated root credential, current policy.
+    /// The worker gets the access a spawn would get now.
     async fn recheck_queued(
         &self,
         config: &Config,
         entry: &QueuedStart,
         session: &SessionCfg,
+    ) -> Result<SessionCfg> {
+        self.queued_access(config, entry, session).await?;
+        self.app
+            .sessions
+            .session_cfg_by_identity(&session.state_id)
+            .await
+            .context("Worker disappeared.")
+    }
+
+    async fn queued_access(
+        &self,
+        config: &Config,
+        entry: &QueuedStart,
+        session: &SessionCfg,
     ) -> Result<()> {
-        let context = self.app.sessions.worker_caller(&entry.parent).await;
+        let sessions = &self.app.sessions;
+        // Resolve the parent by identity: a name can now belong to another agent.
+        let parent = match entry.root_generation {
+            Some(generation) => {
+                anyhow::ensure!(
+                    generation == self.app.config_authority.root_generation(),
+                    "The root credential changed while the worker was queued."
+                );
+                crate::tasks::HOST.to_owned()
+            }
+            None => {
+                sessions
+                    .session_cfg_by_identity(&session.parent_id)
+                    .await
+                    .context("The worker's parent no longer exists.")?
+                    .name
+            }
+        };
+        let context = sessions.worker_caller(&parent).await;
+        match (&context, entry.root_generation) {
+            (Caller::Root, Some(_)) => {}
+            (Caller::Agent { identity, .. }, None) if *identity == session.parent_id => {}
+            _ => bail!("The worker's parent changed while the worker was queued."),
+        }
         let templates = self.app.services.templates.list().await;
-        let current = prepare(config, &context, &templates, entry.request.clone())?;
+        let mut request = entry.request.clone();
+        request.caller = parent;
+        let current = prepare(config, &context, &templates, request)?;
         anyhow::ensure!(
             current.session.project == entry.project,
             "Worker project changed."
@@ -898,18 +1030,36 @@ impl Workers {
         let project = config
             .project(&entry.project)
             .context("Worker project disappeared.")?;
-        self.app
-            .sessions
+        sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
+        if current.session.permissions != session.permissions
+            || current.session.workers != session.workers
+        {
+            self.set_access(
+                &session.name,
+                &session.task_id,
+                current.session.permissions,
+                Some(current.session.workers),
+            )
+            .await?;
+        }
         Ok(())
     }
 
     /// A one-shot worker that never ran leaves no row behind. A durable one stays stopped
     /// for diagnosis and keeps its checkout; a checkout nobody references is removed.
-    async fn discard_queued(&self, mut entry: QueuedStart, ours: bool) {
-        if ours && !entry.durable {
-            self.app.sessions.forget(&entry.key.session).await;
+    async fn discard_queued(
+        &self,
+        mut entry: QueuedStart,
+        ours: bool,
+        session: Option<&SessionCfg>,
+    ) {
+        if ours
+            && !entry.durable
+            && let Some(session) = session
+        {
+            self.app.sessions.forget(&session.name).await;
         }
         if let Some(mut tree) = entry.worktree.take() {
             if ours && entry.durable {

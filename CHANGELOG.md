@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Added
 
-- Workers: `daemon.workers.max_running` (**Settings > Agents > Workers**) caps running workers. A spawn over the cap returns its task at once and starts, oldest first, when a running worker exits; `slopctl worker queue` lists the waiting spawns, and `slopctl task show` says how many are ahead.
+- Workers: `daemon.workers.max_running` (**Settings > Agents > Workers**) caps busy workers: running with their task open and not waiting on a worker they spawned. A spawn over the cap returns its task at once and starts, oldest first, when a slot frees; `slopctl worker queue` lists the waiting spawns, and `slopctl task show` says how many are ahead.
 
 ### Changed
 

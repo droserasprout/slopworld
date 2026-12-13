@@ -127,8 +127,9 @@ impl NotifyChannels {
 /// Admission for task-owned workers (`application/worker_queue.rs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkersCfg {
-    /// Most workers running at once across the daemon; 0 means no limit. Spawns beyond
-    /// it wait in a queue and start, oldest first, when a running worker exits.
+    /// Most busy workers across the daemon; 0 means no limit. A worker is busy while it
+    /// runs with its task open and is not waiting on a worker it spawned. Spawns beyond the
+    /// cap wait in a queue and start, oldest first, when a slot frees.
     #[serde(default)]
     pub max_running: u32,
 }

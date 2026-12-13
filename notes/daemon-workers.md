@@ -21,18 +21,28 @@ Board assignments and worker links are independent of spawning.
 
 ## Admission
 
-`daemon.workers.max_running` caps workers holding a process (a running pane, or a launch
-with a reader), counted daemon-wide by `SessionRuntime::running_workers`. Commit decides
-admission under the worker guard and exclusive boundary, after the task and session exist:
-over the cap, or with anyone already queued, the spawn returns with its task `queued` and
-its entry joins `application/worker_queue.rs`, which also owns the new checkout until start.
-Maintenance runs `Workers::dispatch_queued` each tick while the queue is non-empty; it
-checks the head without the boundary first, so a full queue does not take it every tick.
-Under the boundary it rechecks the head's session identity, task status and the caller's
-current policy (`prepare`, as revalidation does) before starting it. A cancelled or removed
-head is dropped without a slot (one-shot rows forgotten, checkout removed); a refusal fails
-the task. The queue is in memory only: recovery after a restart fails queued workers' tasks
-because their panes never existed.
+`daemon.workers.max_running` caps busy workers daemon-wide (`workers::occupied`): rows
+holding a process (`SessionRuntime::running_worker_rows`) whose own task is open, minus
+those that sent an open worker task. Nothing stops a worker when its task ends, because a
+follow-up reopens the task on the running worker; the slot frees by the count instead, and a
+reopen counts again (brief overshoot accepted). Excluding waiting parents keeps nested
+spawn-and-wait from deadlocking on its own slot.
+
+Commit decides admission under the worker guard and exclusive boundary, after the task and
+session exist: over the cap, or with anyone already queued, the spawn returns with its task
+`queued` and its entry joins `application/worker_queue.rs`, which owns the new checkout until
+start. Maintenance runs `Workers::dispatch_queued` each tick while the queue is non-empty;
+checks run without the boundary first so a full queue does not take it every tick, then again
+under it. Entries are found by session identity (renames are harmless). Cancelled or removed
+entries leave from anywhere in the queue (one-shot rows forgotten, checkout removed). Only
+the head starts, after the SW-305-style recheck the unbounded wait needs: the parent by
+identity (a reused name is a different agent), the pinned root generation for root spawns,
+then `prepare` with current policy; the worker gets that access (`set_access`) before
+`launch`. A refusal or a vanished parent (for example an exited one-shot orchestrator) fails
+the task. A direct `agent start` of a queued worker bypasses the cap; dispatch then delivers
+its worker prompt. The queue is in memory only: recovery after a restart fails queued
+workers' tasks because their panes never existed, and a queued one-shot's new checkout is
+removed only by a detached task at shutdown, so it can outlive the daemon.
 
 ## Startup and recovery
 
