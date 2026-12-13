@@ -327,9 +327,14 @@ describe("renderer and latency", () => {
       rect: vi.fn(),
       clip: vi.fn(),
     };
-    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    const surfaces: HTMLCanvasElement[] = [];
+    const canvas = () => {
+      const surface = { getContext: () => ctx, style: {}, width: 0, height: 0 } as unknown as HTMLCanvasElement;
+      surfaces.push(surface);
+      return surface;
+    };
     const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
-    return { ctx, renderer };
+    return { ctx, renderer, surfaces };
   }
 
   it("repaints only changed text or cursor rows", () => {
@@ -353,6 +358,37 @@ describe("renderer and latency", () => {
     expect(painted.startsWith("fourfive")).toBe(true);
     expect(painted).not.toMatch(/two|three/);
     expect(ctx.drawImage).toHaveBeenCalled();
+  });
+
+  it("leaves a history view pinned under scrolling output as painted", () => {
+    const { ctx, renderer } = mockRenderer();
+    const lines = Array.from({ length: 40 }, (_, row) => `history line ${row}`);
+    const pinned = frame(lines, { off: 5 });
+    renderer.paint(pinned, false);
+    ctx.fillText.mockClear();
+    ctx.drawImage.mockClear();
+    // The feed republishes the same rows one line further from live.
+    renderer.paint({ ...pinned, off: 6 }, false);
+    expect(ctx.fillText).not.toHaveBeenCalled();
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    // A user scroll brings new rows: the rest still move rather than repaint.
+    renderer.paint(frame(lines.slice(1).concat("history line 40"), { off: 5 }), false);
+    const painted = ctx.fillText.mock.calls.map((call) => call[0]).join("|");
+    expect(painted).toContain("history line 40");
+    expect(painted).not.toContain("history line 20");
+  });
+
+  it("frees its surfaces on release and repaints everything on the next paint", () => {
+    const { ctx, renderer, surfaces } = mockRenderer();
+    const shown = frame(["top", "bottom"]);
+    renderer.paint(shown, true);
+    // The screen and its layer.
+    expect(surfaces.slice(0, 2).map((surface) => surface.width * surface.height)).not.toContain(0);
+    renderer.release();
+    expect(surfaces.slice(0, 2).map((surface) => surface.width + surface.height)).toEqual([0, 0]);
+    ctx.fillText.mockClear();
+    renderer.paint(shown, true);
+    expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(expect.arrayContaining(["top", "bottom"]));
   });
 
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {

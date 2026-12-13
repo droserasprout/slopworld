@@ -103,6 +103,21 @@ describe("theme choice", () => {
     expect(theme(undefined).ansi).toHaveLength(defaultTheme.ansi.length);
   });
 
+  it("keeps the terminal theme object across preference writes that do not touch it", () => {
+    // Each write republishes fresh layer objects; the accepted copy is parsed from JSON.
+    const layer = () => ({
+      terminalThemes: { x: terminal("mine") },
+      terminalTheme: "mine",
+      terminalCursorColor: "#010203",
+    });
+    const first = terminalPalette(layer(), "dark").theme;
+    expect(terminalPalette({ ...layer(), sidebarFold: true }, "dark").theme).toBe(first);
+    expect(palettes(layer(), "terminal")).toBe(palettes(JSON.parse(JSON.stringify(layer())), "terminal"));
+    expect(terminalPalette({ ...layer(), terminalCursorColor: "#030201" }, "dark").theme).not.toBe(first);
+    const edited = { ...layer(), terminalThemes: { x: terminal("mine", [...ansi].reverse()) } };
+    expect(terminalPalette(edited, "dark").theme.ansi[0]).toEqual([0, 0, 15]);
+  });
+
   it("follows the OS only in system mode", () => {
     expect(activeSlot({}, true)).toBe("light");
     expect(activeSlot({}, false)).toBe("dark");

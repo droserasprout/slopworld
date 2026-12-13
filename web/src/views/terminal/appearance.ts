@@ -12,7 +12,7 @@ import {
   watchPixelRatio,
 } from "../../platform/fonts";
 import type { TerminalRenderer } from "../../terminal/renderer";
-import { tint } from "../../terminal/theme";
+import { type Theme, tint } from "../../terminal/theme";
 import { appearance, bounded, terminalPalette } from "../../ui/themes/themes";
 
 export interface AppearanceTarget {
@@ -35,6 +35,8 @@ export class TerminalAppearance {
   /** Bumped by every font change and by `start`'s stop; an older lookup never applies. */
   #fontRevision = 0;
   #families: readonly string[] = [];
+  /** The theme last handed to the renderer; null until the first apply. */
+  #theme: Theme | null = null;
 
   constructor(private readonly target: AppearanceTarget) {}
 
@@ -43,8 +45,9 @@ export class TerminalAppearance {
     const { hub, preferences, platform } = this.target;
     const measure = () => this.#measure();
     const resolve = () => this.#resolveFont();
-    const theme = new MutationObserver(() => this.#applyTheme());
-    theme.observe(document.documentElement, { attributes: true });
+    // The slot's CSS (`--selection`) is on <html> before `appearance` publishes, and
+    // `applyAppearance` subscribed to the layers before any pane mounted.
+    const offSlot = appearance.subscribe(() => this.#applyTheme());
     let { terminalLineHeight: lineHeight, terminalLigatures: ligatures } = preferences.layers.get().device;
     const offPreferences = preferences.layers.subscribe(({ device }) => {
       if (lineHeight !== device.terminalLineHeight || ligatures !== device.terminalLigatures) {
@@ -62,7 +65,7 @@ export class TerminalAppearance {
     resolve();
     return () => {
       this.#fontRevision++;
-      theme.disconnect();
+      offSlot();
       offPreferences();
       offFont();
       offReconnect();
@@ -105,13 +108,19 @@ export class TerminalAppearance {
     });
   }
 
+  /** Hand the palette to the renderer and repaint, unless it is the one already painted. */
   #applyTheme(): void {
     const { canvas, host, renderer } = this.target;
+    // Palettes keep their identity across preference writes (`palettes`), so an
+    // unrelated write finds the same theme here.
     const palette = terminalPalette(this.target.preferences.layers.get().shared, appearance.get());
     // Theme selections are opaque colours meant as a tint.
-    this.selectionColor = palette.selection
+    const selectionColor = palette.selection
       ? tint(palette.selection, 0.35)
       : getComputedStyle(host()).getPropertyValue("--selection").trim();
+    if (palette.theme === this.#theme && selectionColor === this.selectionColor) return;
+    this.#theme = palette.theme;
+    this.selectionColor = selectionColor;
     renderer()?.setTheme(palette.theme);
     renderer()?.invalidate();
     canvas().style.backgroundColor = `rgb(${palette.theme.bg.join(" ")})`;

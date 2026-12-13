@@ -92,7 +92,7 @@ function TerminalView(props: ViewProps) {
     if (!renderer || !props.visible()) return;
     const frame = shown();
     if (!frame) {
-      renderer.clear();
+      renderer.release();
       return;
     }
     const focused = document.activeElement === input;
@@ -363,6 +363,9 @@ function TerminalView(props: ViewProps) {
         pointer.cancel();
         keyboard.hidden();
         blink.stop();
+        // A hidden pane stays mounted: give back its canvas memory. Showing it again
+        // fits and paints in full below.
+        renderer?.release();
         return;
       }
       queueMicrotask(() => {

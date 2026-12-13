@@ -15,6 +15,8 @@ content; gaps require fresh capture.
 A shown history view is pinned while output streams: live frames only move its offset
 by the rows that scrolled in, and captures only fill a view that is missing. Rebuilding
 it per frame redraws the live tail under unchanged history rows and tears the view.
+The pinned republish keeps the same `lines` array; the renderer reads an unchanged
+`lines` and `below` as "nothing moved", whatever `off` says, so keep that identity.
 The daemon answers a capture with the live frame only when the rows are retired (alt
 screen, or `scrolled` moved past the whole scrollback); never compare extents, which
 lag the emulator while output streams.

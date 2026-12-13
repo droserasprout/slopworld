@@ -114,9 +114,21 @@ export function parseTheme(text: string): Palette {
 
 const bundled = builtins.map(palette);
 
-export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Palette[] {
+/**
+ * The last catalog per kind and the imported texts it was built from. Every preference
+ * write republishes the layers, so the same texts come back on each; reusing the list
+ * keeps each palette (and its terminal theme) the same object.
+ */
+const catalogs = new Map<"ui" | "terminal", { texts: readonly unknown[]; entries: readonly Palette[] }>();
+
+export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): readonly Palette[] {
+  const texts = Object.values(object(shared[kind === "ui" ? "uiThemes" : "terminalThemes"]));
+  const cached = catalogs.get(kind);
+  if (cached && cached.texts.length === texts.length && cached.texts.every((text, i) => text === texts[i])) {
+    return cached.entries;
+  }
   const values = new Map(bundled.filter((entry) => entry[kind]).map((entry) => [entry.id, entry]));
-  for (const text of Object.values(object(shared[kind === "ui" ? "uiThemes" : "terminalThemes"]))) {
+  for (const text of texts) {
     if (typeof text !== "string") continue;
     try {
       const entry = parseTheme(text);
@@ -127,7 +139,9 @@ export function palettes(shared: PreferenceLayer, kind: "ui" | "terminal"): Pale
   }
   // SlopWorld's own schemes lead the list.
   const pinned = (entry: Palette) => (entry.id.startsWith("slopworld-") ? 0 : 1);
-  return [...values.values()].sort((a, b) => pinned(a) - pinned(b) || a.label.localeCompare(b.label));
+  const entries = [...values.values()].sort((a, b) => pinned(a) - pinned(b) || a.label.localeCompare(b.label));
+  catalogs.set(kind, { texts, entries });
+  return entries;
 }
 
 /** Each slot's theme until someone picks one. */
@@ -167,7 +181,17 @@ export function terminalPalette(shared: PreferenceLayer, slot: Appearance): { th
     choose(entries, DEFAULT_THEMES[slot]);
   const cursor = shared.terminalCursorColor;
   const theme = entry?.terminal ?? defaultTheme;
-  return { theme: isColor(cursor) ? { ...theme, cursor: rgb(cursor) } : theme, selection: entry?.selection };
+  return { theme: isColor(cursor) ? withCursor(theme, cursor) : theme, selection: entry?.selection };
+}
+
+let cursorTheme: { base: Theme; color: string; theme: Theme } | undefined;
+
+/** `base` with a custom cursor colour; the same object while neither changes. */
+function withCursor(base: Theme, color: string): Theme {
+  if (cursorTheme?.base !== base || cursorTheme.color !== color) {
+    cursorTheme = { base, color, theme: { ...base, cursor: rgb(color) } };
+  }
+  return cursorTheme.theme;
 }
 
 let systemScheme: Value<boolean> | undefined;

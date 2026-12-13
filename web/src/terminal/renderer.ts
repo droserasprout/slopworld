@@ -10,6 +10,10 @@
 //! the layer and paints the new ones. Glyph painting is the expensive part, and a
 //! scroll that repainted every glyph each frame could not keep up with a wheel.
 //! Scrolled live output moves painted rows by `scrolled` and paints only the new ones.
+//! A history view pinned under streaming output keeps its rows: nothing moves or repaints.
+//!
+//! A hidden pane `release`s its surfaces and caches; the next paint rebuilds them. All
+//! renderers share one scratch surface, since a row move is synchronous.
 
 import type { Frame } from "./frames";
 import { liveShift } from "./historyRows";
@@ -57,6 +61,13 @@ function createLayer(): Layer {
   return typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
 }
 
+/**
+ * The copy of a layer while its rows move (a canvas drawn onto itself is snapshotted
+ * whole per call). One for every renderer: a move runs start to end within one paint.
+ * It only grows, so panes of different sizes moving in turn do not reallocate it.
+ */
+let sharedScratch: Layer | null = null;
+
 export class TerminalRenderer {
   readonly #canvas: HTMLCanvasElement;
   readonly #screen: CanvasRenderingContext2D;
@@ -79,8 +90,6 @@ export class TerminalRenderer {
   readonly #parsed = new Map<string, Run[]>();
   /** Per font string: whether printable ASCII advances exactly one cell (`#asciiFits`). */
   readonly #asciiGrid = new Map<string, boolean>();
-  /** Copy of the layer while rows move: a canvas drawn onto itself is snapshotted whole per call. */
-  #scratch: Layer | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -167,7 +176,10 @@ export class TerminalRenderer {
       showCursor && frame.off === 0 && frame.cx < frame.cols && frame.cy < frame.rows
         ? { x: frame.cx, y: frame.cy, shape: frame.cursorShape }
         : null;
-    if (previous && !full) {
+    // The same rows republished under a new `off` (a history view pinned while live
+    // output scrolls) are already where they belong.
+    const sameRows = !!previous && previous.lines === frame.lines && previous.below === frame.below;
+    if (previous && !full && !sameRows) {
       if (previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
       else {
         const scrolled = liveShift(previous, frame);
@@ -248,11 +260,21 @@ export class TerminalRenderer {
     this.#paintedCursor = null;
   }
 
-  clear(): void {
+  /**
+   * Free the backing stores and caches while nothing is shown (a hidden pane, or no
+   * frame yet). The next paint sizes the surfaces again and repaints in full.
+   */
+  release(): void {
     this.#canvas.width = 0;
     this.#canvas.height = 0;
     this.#layer.width = 0;
     this.#layer.height = 0;
+    this.#parsed.clear();
+    this.#advances.clear();
+    this.#painted = [];
+    this.#paintedCursor = null;
+    this.#paintedSelection = new Map();
+    this.#paintedFrame = null;
     this.#full = true;
     this.#composedLift = -1;
   }
@@ -308,20 +330,18 @@ export class TerminalRenderer {
     ctx.restore();
   }
 
-  /** The layer copied into a same-sized scratch canvas, or null when unavailable. */
+  /** The layer copied into the top left of the shared scratch canvas, or null when unavailable. */
   #scratchCopy(): Layer | null {
     const { width, height } = this.#layer;
     if (!width || !height) return null;
-    this.#scratch ??= this.makeLayer();
-    if (this.#scratch.width !== width || this.#scratch.height !== height) {
-      this.#scratch.width = width;
-      this.#scratch.height = height;
-    }
-    const ctx = this.#scratch.getContext("2d") as LayerContext | null;
+    const scratch = (sharedScratch ??= this.makeLayer());
+    if (scratch.width < width) scratch.width = width;
+    if (scratch.height < height) scratch.height = height;
+    const ctx = scratch.getContext("2d") as LayerContext | null;
     if (!ctx) return null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.#layer, 0, 0);
-    return this.#scratch;
+    return scratch;
   }
 
   /**
