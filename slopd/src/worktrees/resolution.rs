@@ -1,7 +1,7 @@
 //! Verify checkout identity and mount isolation; recognize completed interrupted allocations.
 use super::{Store, Worktree, WorktreePhase, git};
 use crate::config::{Config, ProjectCfg, expand};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use std::path::Path;
 /// Turn a caller's checkout selector into a worktree ID: an ID wins, then the one
 /// worktree of this project with that name. Unknown selectors pass through so `resolve`
@@ -74,7 +74,24 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
             }
             continue;
         }
-        let source = std::path::PathBuf::from(expand(&mount.from)).canonicalize()?;
+        if mount.mode == crate::config::MountMode::Hide {
+            // Hide rows have no source. The sandbox hides `to` against the resolved
+            // worktree directory; an absolute path inside the original checkout would
+            // silently keep pointing there instead of following the worktree.
+            let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
+            if std::path::Path::new(&expand(&mount.to)).is_absolute()
+                && target.starts_with(&original)
+            {
+                bail!(
+                    "Hidden path {} is inside the original checkout. Make it relative to the project directory so it follows the selected worktree.",
+                    mount.to
+                );
+            }
+            continue;
+        }
+        let source = std::path::PathBuf::from(expand(&mount.from))
+            .canonicalize()
+            .with_context(|| format!("Project mount {} -> {}", mount.from, mount.to))?;
         let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
         if source.starts_with(&original)
             || original.starts_with(&source)

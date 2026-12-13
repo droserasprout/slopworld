@@ -1186,6 +1186,92 @@ async fn worktree_resolution_mounts_metadata_and_keeps_project_scope() {
 }
 
 #[tokio::test]
+async fn hidden_paths_follow_the_selected_worktree_and_refuse_absolute_original_paths() {
+    use crate::application::worktrees::WorktreeRequest;
+    use crate::config::{Config, Mount, MountMode, NetworkMode, ProjectCfg, SessionCfg};
+    use crate::session::test_manager;
+    let root = repo();
+    std::fs::write(root.join(".env"), "main secret").unwrap();
+    let manager = test_manager(Config {
+        projects: vec![ProjectCfg {
+            name: "repo".into(),
+            dir: root.to_string_lossy().into_owned(),
+            worktree_root: root.join("trees").to_string_lossy().into_owned(),
+            mounts: vec![Mount {
+                from: String::new(),
+                to: ".env".into(),
+                mode: MountMode::Hide,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let w = Box::pin(
+        Worktrees::new(&crate::application::Application::from_runtime(&manager)).create_worktree(
+            WorktreeRequest {
+                project: "repo".into(),
+                ..Default::default()
+            },
+        ),
+    )
+    .await
+    .unwrap();
+    let hidden = Path::new(&w.path).join(".env");
+    std::fs::write(&hidden, "worktree secret").unwrap();
+    let cfg = manager.config().await;
+    let project = &cfg.projects[0];
+
+    // A relative hide row resolves and hides the worktree's copy, not the original's.
+    let effective = manager.resolve_worktree(project, &w.id).await.unwrap();
+    assert_eq!(effective.dir, w.path);
+    let session = SessionCfg {
+        name: "worker".into(),
+        project: "repo".into(),
+        worktree: w.id.clone(),
+        network: NetworkMode::Host,
+        cmd: Some("/usr/bin/true".into()),
+        ..Default::default()
+    };
+    let args = crate::sandbox::build_argv(&cfg, &session, &effective).unwrap();
+    let hidden_arg = hidden.to_str().unwrap();
+    assert!(
+        args.windows(3)
+            .any(|v| v[0] == "--ro-bind" && v[2] == hidden_arg)
+    );
+    let original_env = root.join(".env");
+    assert!(!args.iter().any(|a| a == original_env.to_str().unwrap()));
+
+    // An absolute hide row inside the original checkout would not follow the worktree.
+    let mut absolute = project.clone();
+    absolute.mounts[0].to = original_env.to_string_lossy().into_owned();
+    let err = manager
+        .resolve_worktree(&absolute, &w.id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("relative"), "{err}");
+
+    // A failing bind source names its row instead of a bare OS error.
+    let mut missing = project.clone();
+    missing.mounts.push(Mount {
+        from: "/nonexistent/slopworld-source".into(),
+        to: "/opt/missing".into(),
+        mode: MountMode::Ro,
+    });
+    let err = manager.resolve_worktree(&missing, &w.id).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("/nonexistent/slopworld-source -> /opt/missing"),
+        "{err:#}"
+    );
+
+    std::fs::remove_file(&hidden).unwrap();
+    Worktrees::new(&crate::application::Application::from_runtime(&manager))
+        .remove_worktree("repo".into(), w.id)
+        .await
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn relocation_rollback_restores_checkout_registration_and_catalog() {
     use std::os::unix::ffi::OsStringExt;
     let root = repo();

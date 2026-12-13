@@ -22,6 +22,9 @@ A hidden directory looks empty and a hidden file reads as empty. Paths are
 literal; wildcards are rejected. A path that does not exist when the agent starts
 is not hidden, even if it appears later. You cannot hide `/`, your home
 directory, or the project directory itself.
+Relative paths follow the selected [worktree](project-worktrees.md); an
+absolute path inside the project directory is refused for worktree sessions,
+so write it as a relative path.
 
 <a id="give-agents-access-to-another-folder"></a>
 
