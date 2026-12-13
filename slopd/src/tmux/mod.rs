@@ -142,14 +142,19 @@ impl Tmux {
 
     /// `-u` keeps the client UTF-8 without a UTF-8 locale (the sidecar sets none);
     /// otherwise tmux turns non-ASCII into `_` and breaks host metadata framing.
-    fn socket_args(&self) -> [&str; 3] {
+    ///
+    /// `-f /dev/null` keeps the operator's tmux.conf out of the private server: options
+    /// such as `pane-base-index 1` break every `=name:.0` target, and others change
+    /// session lifetime. tmux reads the file only when a command starts the server, but
+    /// every client passes it so no start path can miss it.
+    fn socket_args(&self) -> [&str; 5] {
         // Test fixtures supply absolute socket paths instead of using the host's
         // default socket directory. Production keeps its named socket contract.
         #[cfg(test)]
         if std::path::Path::new(&self.socket).is_absolute() {
-            return ["-u", "-S", &self.socket];
+            return ["-u", "-S", &self.socket, "-f", "/dev/null"];
         }
-        ["-u", "-L", &self.socket]
+        ["-u", "-L", &self.socket, "-f", "/dev/null"]
     }
 
     async fn run(&self, args: &[&str]) -> Result<String> {

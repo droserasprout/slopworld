@@ -16,6 +16,8 @@ tmux -L slopworld list-sessions
 This lists sessions on the SlopWorld tmux server, including host and temporary sessions.
 The `-L slopworld` option selects the SlopWorld socket. Bare `tmux` commands use the
 default socket and cannot find these sessions.
+The SlopWorld server does not read your `~/.tmux.conf`, so it keeps tmux's default
+key bindings and options.
 
 ## Attaching
 

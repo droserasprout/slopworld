@@ -49,6 +49,11 @@ later output is replayed (`Tmux::subscribe`). An out-of-band capture has no such
 point and would lose or repeat the output in between. Recovery asks alternate-screen
 apps to repaint, as adoption and rename do. A pane that tmux no longer lists by its
 exact name is gone, even when a sibling such as `name-2` exists.
+Every started pane, host shells included, keeps `remain-on-exit` until its reader
+records the exit: without it tmux destroys the session at once, the status is lost,
+and a shell the user closed reads as one that vanished. Every tmux client passes
+`-f /dev/null`, so the operator's tmux.conf never reaches the private server (a
+`pane-base-index 1` there breaks every `=name:.0` target).
 
 Native previews have no process to adopt. Startup seeding/repaint belongs to [redeploy](daemon-redeploy.md);
 role transitions to [lifecycle](daemon-session-lifecycle.md), activity to

@@ -263,9 +263,10 @@ impl SessionRuntime {
                 .await
                 .context("persisting temporary agent configuration")?;
         }
-        if !plan.role.is_host() {
-            self.tmux.retain_exit(name).await?;
-        }
+        // Every pane keeps its exit status until the reader records it. Host shells need
+        // it too: only a reported clean exit tells a shell the user closed apart from one
+        // that was killed, and without it tmux destroys the session at once.
+        self.tmux.retain_exit(name).await?;
         if plan.role.is_host() {
             if let Err(error) = self
                 .tmux

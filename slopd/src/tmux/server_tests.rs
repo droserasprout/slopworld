@@ -68,7 +68,7 @@ async fn systemd_startup_uses_distinct_units_for_sockets_and_restarts() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$4" in
+case "$6" in
 list-sessions)
     if [ -f "$TMUX_TEST_LOG.ready.$3" ]; then
         printf 'no sessions' >&2
@@ -113,12 +113,12 @@ exec "$@"
     ] {
         assert_eq!(commands.lines().filter(|line| *line == flag).count(), 3);
     }
-    assert!(
-        commands.contains("tmux\n-u\n-L\nfirst\nstart-server\n;\nset-option\n-s\nexit-empty\noff")
-    );
-    assert!(
-        commands.contains("tmux\n-u\n-L\nsecond\nstart-server\n;\nset-option\n-s\nexit-empty\noff")
-    );
+    assert!(commands.contains(
+        "tmux\n-u\n-L\nfirst\n-f\n/dev/null\nstart-server\n;\nset-option\n-s\nexit-empty\noff"
+    ));
+    assert!(commands.contains(
+        "tmux\n-u\n-L\nsecond\n-f\n/dev/null\nstart-server\n;\nset-option\n-s\nexit-empty\noff"
+    ));
 }
 
 #[tokio::test]
@@ -129,7 +129,7 @@ async fn systemd_startup_preserves_the_explicit_fixture_socket_path() {
     mock_tmux(
         &root,
         r#"
-case "$4" in
+case "$6" in
 list-sessions)
     if [ -f "$TMUX_TEST_LOG.ready" ]; then
         printf 'no sessions' >&2
@@ -159,7 +159,10 @@ exec "$@"
         .await
         .unwrap();
     let commands = std::fs::read_to_string(root.join("commands.systemd")).unwrap();
-    assert!(commands.contains(&format!("tmux\n-u\n-S\n{}\nstart-server", socket.display())));
+    assert!(commands.contains(&format!(
+        "tmux\n-u\n-S\n{}\n-f\n/dev/null\nstart-server",
+        socket.display()
+    )));
 }
 
 #[tokio::test]
@@ -191,7 +194,7 @@ async fn inline_startup_failure_stops_session_creation() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$4" in
+case "$6" in
 list-sessions) printf 'no server running on socket' >&2; exit 1;;
 start-server) exit 1;;
 esac
@@ -215,7 +218,7 @@ async fn successful_inline_command_without_ready_server_stops_session_creation()
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$4" in
+case "$6" in
 list-sessions) printf 'no server running on socket' >&2; exit 1;;
 esac
 "#,
@@ -239,7 +242,7 @@ async fn failed_host_marker_rolls_back_the_created_session_id() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$4" in
+case "$6" in
 new-session) printf '$42\n';;
 set-option) case "$*" in *@slopworld_host*) exit 1;; esac;;
 esac
@@ -263,7 +266,7 @@ async fn unreadable_created_identity_rolls_back_the_exact_session_name() {
         &root,
         r#"
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
-case "$4" in
+case "$6" in
 new-session) printf 'noise\n';;
 esac
 "#,

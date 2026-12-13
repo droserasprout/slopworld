@@ -576,6 +576,31 @@ async fn missing_pane_status_is_not_a_live_process_and_empty_server_lists_no_ses
     tmux.pane_exit("survivor").await.unwrap_err();
 }
 
+/// The operator's tmux.conf (for example `pane-base-index 1`, which breaks every
+/// `=name:.0` target) must never reach the private server, whichever command starts it.
+#[tokio::test]
+async fn private_server_loads_no_operator_tmux_config() {
+    let config_files = async |tmux: &super::Tmux| {
+        let shown = tmux
+            .run(&["display-message", "-p", "#{config_files}"])
+            .await;
+        shown.unwrap().trim().to_owned()
+    };
+
+    let started = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(&started.path);
+    tmux.ensure_server().await.unwrap();
+    assert_eq!(config_files(&tmux).await, "/dev/null");
+
+    // A client command that happens to start the server reads no config either.
+    let implicit = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(&implicit.path);
+    tmux.run(&["new-session", "-d", "-s", "implicit", "sleep", "60"])
+        .await
+        .unwrap();
+    assert_eq!(config_files(&tmux).await, "/dev/null");
+}
+
 #[tokio::test]
 async fn send_keys_rejects_command_separators_before_sending_named_keys() {
     let socket = crate::test_support::TmuxSocket::new();

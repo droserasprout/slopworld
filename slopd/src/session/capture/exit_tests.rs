@@ -882,48 +882,47 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
     assert!(crate::tmux::Tmux::exited_cleanly("exit status 0, signal "));
     assert!(!crate::tmux::Tmux::exited_cleanly("exit status 1, signal "));
     assert!(!crate::tmux::Tmux::exited_cleanly("exit status , signal 2"));
+    // The shells start through the production start path, so their panes carry
+    // exactly the exit retention a real host shell gets.
     let socket = crate::test_support::TmuxSocket::new();
-    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    manager
-        .tmux
-        .spawn_sleeping("keeper", "2147483647")
-        .await
-        .unwrap();
+    let mut cfg = Config::default();
+    cfg.projects
+        .push(ProjectCfg::at("project", "/tmp".to_owned()));
+    let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
+    manager.tmux.ensure_server().await.unwrap();
     for (name, script, kept) in [
-        ("closed", "exit 0", false),
-        ("hungup", "kill -HUP $$", true),
+        ("closed", "sh -c 'sleep 0.2; exit 0'", false),
+        ("hungup", "sh -c 'sleep 0.2; kill -HUP $$'", true),
     ] {
         manager
             .host_records
-            .remember(&manager, name, "", "/tmp")
+            .remember(&manager, name, "project", "/tmp")
             .await
             .unwrap();
-        manager
-            .tmux
-            .spawn_sleeping(name, "2147483647")
-            .await
-            .unwrap();
-        manager.tmux.retain_exit(name).await.unwrap();
-        let token = Arc::new(());
-        let mut live = Live::new(SessionCfg::named(name));
+        let mut live = Live::new(SessionCfg {
+            name: name.into(),
+            project: "project".into(),
+            cmd: Some(script.into()),
+            ..Default::default()
+        });
         live.role = SessionRole::HostShell;
-        live.process_running = true;
-        live.set_state(State::Working);
-        live.capture.reader_token = Some(token.clone());
         manager.live.write().await.insert(name.into(), live);
-        manager
-            .tmux
-            .start_command(name, "/tmp", &["sh".into(), "-c".into(), script.into()])
-            .await
-            .unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while manager.tmux.pane_exit(name).await.unwrap().is_none() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+        manager.start(name).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                // A forgotten shell is marked down before its row goes.
+                let settled = match manager.live.read().await.get(name) {
+                    Some(live) => kept && live.state == State::Down,
+                    None => true,
+                };
+                if settled {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .unwrap();
-        manager.reader_ended(name.into(), token).await;
+        .unwrap_or_else(|_| panic!("{name} never settled"));
         let saved = manager
             .config()
             .await
@@ -936,6 +935,8 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
             kept,
             "{name} row"
         );
+        // The recorded exit removes the retained dead pane either way.
+        assert!(!manager.tmux.exists(name).await, "{name} pane");
     }
 }
 
