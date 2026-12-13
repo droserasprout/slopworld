@@ -9,12 +9,12 @@ fn current_file() -> CurrentFile {
 }
 
 /// A match record over the record limit, as ripgrep writes for a minified line.
+/// Field order as ripgrep writes it, not sorted as `json!` would.
 fn long_match_record(line: u64) -> String {
-    json!({"type": "match", "data": {
-        "path": {"text": "long.js"}, "lines": {"text": format!("needle{}", "x".repeat(SEARCH_RECORD_LIMIT))},
-        "line_number": line, "absolute_offset": 0, "submatches": [{"start": 0}]
-    }})
-    .to_string()
+    format!(
+        r#"{{"type":"match","data":{{"path":{{"text":"long.js"}},"lines":{{"text":"needle{}"}},"line_number":{line},"absolute_offset":0,"submatches":[{{"match":{{"text":"needle"}},"start":0,"end":6}}]}}}}"#,
+        "x".repeat(SEARCH_RECORD_LIMIT)
+    )
 }
 
 fn match_record() -> String {
@@ -202,7 +202,8 @@ async fn search_record_reader_stops_at_its_byte_limit() {
     let mut oversized = tokio::io::BufReader::new(&b"12345\n"[..]);
     assert!(matches!(
         super::read_search_record(&mut oversized, 5).await.unwrap(),
-        Some(super::SearchRecord::TooLarge(prefix)) if prefix.as_slice() == b"1234"
+        // The overflowing chunk is left unread, so nothing of this record was kept.
+        Some(super::SearchRecord::TooLarge(prefix)) if prefix.is_empty()
     ));
 
     let mut unterminated = tokio::io::BufReader::new(&b"12345"[..]);

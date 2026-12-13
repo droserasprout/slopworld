@@ -159,7 +159,8 @@ fn include_filter(pattern: &str) -> Result<Option<globset::GlobSet>, globset::Er
 
 enum SearchRecord {
     Line(Vec<u8>),
-    /// The bytes read before the limit was reached; the rest of the record is still unread.
+    /// The whole chunks read before one would pass the limit, often none;
+    /// the rest of the record is still unread.
     TooLarge(Vec<u8>),
 }
 
@@ -427,12 +428,14 @@ async fn collect_search_output(
                     let mut scan = LineNumberScan::default();
                     scan.feed(&prefix);
                     discard_search_record(&mut reader, &mut scan).await?;
-                    if !(file.included && prefix.starts_with(br#"{"type":"match""#)) {
+                    // Only match records carry a line number (no context lines are
+                    // requested), whatever order their fields arrive in.
+                    let Some(line) = scan.found.filter(|_| file.included) else {
                         continue;
-                    }
+                    };
                     Decoded::Match(SearchMatch {
                         path: file.path.clone(),
-                        line: scan.found.unwrap_or_default(),
+                        line,
                         column: 1,
                         text: LONG_LINE_TEXT.to_owned(),
                     })
