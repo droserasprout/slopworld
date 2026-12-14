@@ -17,6 +17,9 @@ OUTPUT = ROOT / 'docs/src/reference/api-routes.md'
 REFERENCE = ROOT / 'docs/src/reference/api.md'
 # api.md describes every WebSocket payload by hand; its tables must name each one.
 WEBSOCKET_TABLES = {'events': '### Server events', 'messages': '### Client messages'}
+# Routes merged outside router.rs and its auth layer (main.rs); api.md lists them by hand.
+PUBLIC_SOURCES = (ROOT / 'slopd/src/api/browser_auth.rs', ROOT / 'slopd/src/api/web_bundle.rs')
+PUBLIC_TABLE = '### Public routes {#public-routes}'
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,7 @@ def render() -> str:
         'Route access groups describe middleware placement. `scoped` does not promise',
         'access to every scoped credential: handlers also enforce permissions.',
         'See [Authorization](api.md#authorization).',
+        'Routes served without a token are listed under [Public routes](api.md#public-routes).',
         '',
     ]
     routes = api_routes()
@@ -259,6 +263,43 @@ def websocket_gaps(text: str | None = None) -> list[str]:
     return gaps
 
 
+def public_routes(files: dict[str, str] | None = None) -> set[tuple[str, str]]:
+    """(method, path) pairs the unauthenticated routers serve."""
+
+    if files is None:
+        files = {source.name: source.read_text(encoding='utf-8') for source in PUBLIC_SOURCES}
+    found: set[tuple[str, str]] = set()
+    for name, text in files.items():
+        for match in re.finditer(r'\.route\s*\(', text):
+            body = text[match.end() : matching_close(text, text.find('(', match.start()))]
+            path = re.search(r"['\"]([^'\"]+)['\"]", body)
+            if path is None:
+                raise ValueError(f'unresolved public route path in {name}')
+            found |= {(method.upper(), path[1]) for method in re.findall(r'\b(get|post|put|delete|patch)\s*\(', body)}
+    return found
+
+
+def public_gaps(text: str | None = None, files: dict[str, str] | None = None) -> list[str]:
+    """Public routes the api.md table leaves out or names without a source route."""
+
+    if text is None:
+        text = REFERENCE.read_text(encoding='utf-8')
+    lines = text.splitlines()
+    if PUBLIC_TABLE not in lines:
+        raise ValueError(f'{REFERENCE.relative_to(ROOT)} has no {PUBLIC_TABLE!r} section')
+    documented: set[tuple[str, str]] = set()
+    for line in lines[lines.index(PUBLIC_TABLE) + 1 :]:
+        if line.startswith('#'):
+            break
+        cells = [cell.strip().strip('`') for cell in line.split('|')]
+        if len(cells) > 3 and re.fullmatch(r'[A-Z]+', cells[1]):
+            documented.add((cells[1], cells[2]))
+    expected = public_routes(files)
+    gaps = [f'{PUBLIC_TABLE}: missing `{m} {p}`' for m, p in sorted(expected - documented)]
+    gaps += [f'{PUBLIC_TABLE}: unknown `{m} {p}`' for m, p in sorted(documented - expected)]
+    return gaps
+
+
 def main(args: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='compare the output without modifying the checkout')
@@ -269,6 +310,14 @@ def main(args: list[str] | None = None) -> None:
         parser.exit(
             1,
             f'{REFERENCE.relative_to(ROOT)} WebSocket tables differ from shared/protocol.yaml:\n'
+            + '\n'.join(gaps)
+            + '\n',
+        )
+    gaps = public_gaps()
+    if gaps:
+        parser.exit(
+            1,
+            f'{REFERENCE.relative_to(ROOT)} public routes differ from {", ".join(source.name for source in PUBLIC_SOURCES)}:\n'
             + '\n'.join(gaps)
             + '\n',
         )

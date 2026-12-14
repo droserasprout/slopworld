@@ -34,7 +34,6 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<CONFIG>/app_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User app definitions, one definition per file. |
 | `<CONFIG>/jukebox/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User-defined radio stations. SlopWorld includes no stations. |
 | `<CONFIG>/client-preferences.json` | under `SLOPD_CONFIG_ROOT` | Client settings shared by every client of this daemon: themes, keybindings and per-device layers. |
-| `<CACHE>/mounts/<project-id>/` | under `SLOPD_CACHE` | Shared managed cache data. |
 
 ## Data
 
@@ -49,10 +48,28 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<DATA>/workspace.save-journal` | under `SLOPD_DATA` | Pending transaction recovery; do not delete. |
 | `<DATA>/sessions/<state-id>/` | under `SLOPD_DATA` | Per-agent private state. The daemon assigns the opaque state ID at creation. |
 | `<DATA>/sessions/.trash/` | under `SLOPD_DATA` | Recoverable private-state trash. |
+| `<DATA>/sessions/.deleting/` | under `SLOPD_DATA` | Private state detached for deletion; the daemon removes it, also after a crash at startup. |
+| `<DATA>/profiles/<app>/<name>/` | under `SLOPD_DATA` | App profiles: named copies of an agent CLI's configuration home (such as `~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents. Each holds that profile's agent CLI login; protect it like `credentials.toml`. |
+| `<DATA>/librespot/` | under `SLOPD_DATA` | Spotify sign-in cached by librespot (`credentials.json`), mode `0700`. Deleting it signs the jukebox out of Spotify. |
+| `<DATA>/notifications.json` | under `SLOPD_DATA` | Pending notifications. |
+| `<DATA>/timer-state.json` | under `SLOPD_DATA` | Timer state. |
+| `<DATA>/host/avatar` | under `SLOPD_DATA` | Uploaded host avatar picture. |
 | `<project_path>/.worktrees/<worktree-name>/` | `project.worktree_root` | Default managed checkout path. An explicit root uses `<root>/<project-name>/<worktree-name>/`. |
 | `<DATA>/jukebox.toml` | under `SLOPD_DATA` | Jukebox likes (`[[like]]` tables). |
 
 See [Backup and recovery](../maintenance/backup-and-recovery.md) for backup scope.
+
+## Cache
+
+Everything under `<CACHE>` is disposable: the daemon recreates or refetches it.
+
+| Path | Override | Description |
+| --- | --- | --- |
+| `<CACHE>/mounts/<project-id>/` | under `SLOPD_CACHE` | Shared managed cache data. |
+| `<CACHE>/librespot/` | under `SLOPD_CACHE` | librespot audio cache, mode `0700`. |
+| `<CACHE>/browser-fonts/` | under `SLOPD_CACHE` | Fonts served to the browser client. |
+| `<CACHE>/session-activity.toml` | under `SLOPD_CACHE` | Fallback agent activity ages. |
+| `<CACHE>/.anthropic-usage-<hash>.json`, `.lock` | under `SLOPD_CACHE` | Cached Anthropic usage response and backoff, stored with a hash of the access token, never the token. |
 
 ## Logs
 

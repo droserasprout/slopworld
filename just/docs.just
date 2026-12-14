@@ -22,6 +22,11 @@ docs-serve:
 docs-check:
     uv run --locked python -m tools.docs.check_book
 
+# Check that the settings-file reference names every config.toml key
+[group('docs')]
+docs-check-config:
+    uv run --locked python -m tools.docs.config_docs
+
 # Convert book PNGs to JPEG copies, preserving originals
 [group('docs')]
 docs-images quality='15':

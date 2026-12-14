@@ -15,9 +15,10 @@ machines, also back up saved connections in
 | Data | Default location | Include |
 | --- | --- | --- |
 | Configuration and catalogs | `~/.config/slopworld/` | `config.toml`, project records, user libraries, presets, `client-preferences.json` (client settings), and the entire `agent_templates/` directory including its index and generations. |
-| Workspace records and authority | `~/.local/share/slopworld/` | Agent definitions and permissions, host-shell definitions, worktree/task records, `boards.sqlite3` with any `boards.sqlite3-wal` and `boards.sqlite3-shm`, `timer-state.json`, and any pending workspace recovery journal. |
+| Workspace records and authority | `~/.local/share/slopworld/` | Agent definitions and permissions, host-shell definitions, worktree/task records, `boards.sqlite3` with any `boards.sqlite3-wal` and `boards.sqlite3-shm`, `timer-state.json`, `notifications.json`, and any pending workspace recovery journal. |
 | Agent private state | `~/.local/share/slopworld/sessions/` | Tool state, history, configuration copies, and recoverable trash. |
-| Jukebox | `~/.config/slopworld/jukebox/` and `~/.local/share/slopworld/jukebox.toml` | Stations and liked songs. |
+| App profiles | `~/.local/share/slopworld/profiles/` | Each profile's agent CLI login, settings, skills, and MCP servers. Contains credentials. |
+| Jukebox | `~/.config/slopworld/jukebox/`, `~/.local/share/slopworld/jukebox.toml` and `~/.local/share/slopworld/librespot/` | Stations, liked songs, and the cached Spotify sign-in. |
 | External data | Your project, worktree, cache-mount, and credential-source paths | These are not backed up by copying SlopWorld's roots. |
 
 Preserve `config.toml`, which contains the authoritative daemon token.

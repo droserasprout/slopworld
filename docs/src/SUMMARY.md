@@ -45,6 +45,7 @@
 - [Reference]()
   - [Keyboard and mouse](reference/keyboard-shortcuts.md)
   - [slopctl](reference/slopctl.md)
+  - [Settings file](reference/config.md)
   - [Paths and files](reference/paths.md)
   - [Environment variables](reference/environment.md)
   - [API overview](reference/api.md)

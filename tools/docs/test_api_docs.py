@@ -69,3 +69,15 @@ def test_websocket_gaps_report_missing_and_unknown_payloads() -> None:
         '### Client messages: missing `watch`',
         '### Client messages: unknown `watched`',
     ]
+
+
+def test_public_routes_table_matches_the_public_routers() -> None:
+    files = {'pair.rs': 'Router::new().route("/pair", get(page)).route("/pair/exchange", post(exchange))'}
+    page = '### Public routes {#public-routes}\n\n| Method | Path | Serves |\n| --- | --- | --- |\n'
+    assert (
+        api_docs.public_gaps(page + '| `GET` | `/pair` | Page. |\n| `POST` | `/pair/exchange` | Code. |\n', files) == []
+    )
+    assert api_docs.public_gaps(page + '| `GET` | `/pair` | Page. |\n| `GET` | `/old` | Gone. |\n', files) == [
+        '### Public routes {#public-routes}: missing `POST /pair/exchange`',
+        '### Public routes {#public-routes}: unknown `GET /old`',
+    ]

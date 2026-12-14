@@ -10,7 +10,7 @@ ci-rust: daemon-lint daemon-coverage
 
 # Check generated files and Python, container entrypoint and benchmark tooling
 [group('CI')]
-ci-tools: generate-check-protocol generate-check-api-docs tools-lint test-tools
+ci-tools: generate-check-protocol generate-check-api-docs docs-check-config tools-lint test-tools
 
 # Install the client's locked dependencies, check its generated bindings and About
 # inventory, then lint and unit-test it

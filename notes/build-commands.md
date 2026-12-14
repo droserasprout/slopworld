@@ -41,6 +41,9 @@ on every build).
 Every committed generated file has a `--check` twin that CI and release gates run:
 `generate-check-protocol`, `generate-check-api-docs`, `generate-check-client-attributions`
 and `client-generate-check` (buf, so it runs in the Node client job).
+Hand-written reference pages get a coverage check instead: `generate-check-api-docs` also
+fails when api.md's WebSocket or public-route tables drift from source, and
+`docs-check-config` (in `ci-tools`) when config.md misses a `config/daemon.rs` key.
 `just deps-audit` checks both Rust locks (cargo-deny, policy and reasoned ignores in
 `deny.toml`) and shipped npm packages; the advisories workflow runs it daily and on lock changes.
 

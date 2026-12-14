@@ -22,8 +22,8 @@ For one command, use `slopctl --endpoint tank status`. The default
 `--sidecar` selects the paths, descriptor and logs under `<CONFIG>/sidecar/`.
 `--endpoint NAME` still picks a saved peer, and `SLOPD_ENDPOINT` relocates the
 sidecar descriptor. `SLOPD_URL` with `--sidecar` is an error rather than a silent
-override. `completions` rejects both flags; `logs` and `paths` other than
-`paths endpoint` reject `--endpoint`.
+override. `completions` rejects both flags; `logs`, `endpoint add`, `endpoint list`,
+and `paths` other than `paths endpoint` reject `--endpoint`.
 `slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
@@ -34,6 +34,14 @@ for permissions and [Paths and files](paths.md) for endpoint locations.
 `slopctl paths config|data|cache|endpoint` prints a resolved local
 path without contacting the daemon or creating directories. Add `--sidecar` for
 sidecar defaults. With `--json`, the result is a JSON string.
+
+## Browser pairing
+
+With the root token, `slopctl web pair` prints a pairing link and a six-digit code
+that works once within five minutes. `slopctl web list` prints each paired browser's
+ID and label, and `slopctl web revoke ID` signs that browser out and closes its
+sockets. See [Open the client](../installation/linux.md#open-the-client) and
+[Browser sessions](api.md#browser-sessions).
 
 ## Configuration
 
@@ -51,6 +59,7 @@ prints JSON. Token reads remain redacted.
 `daemon` and `defaults`. Strings take literal text; booleans and numbers
 take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
 Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
+[Settings file](config.md) lists every key with its type and default.
 Use `--` before a literal value that looks like an option.
 
 Set `daemon.token` with `slopctl config set daemon.token -`: the CLI reads it without
@@ -81,6 +90,10 @@ Recipients use this sequence:
 
 Task statuses are `queued`, `accepted`, `working`, `done`, `failed`, or `canceled`.
 A task is terminal when its status is `done`, `failed`, or `canceled`.
+
+`task delegate --card KEY` and `worker spawn --card KEY` link the new task to that
+board card. The task is created first; if linking fails, the error names the task
+and the `slopctl board link` command to retry.
 
 Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
@@ -143,7 +156,9 @@ Stdout (including `--json`) contains only the final task result. `wait` exits 0
 for every terminal status; read the status from the result.
 If the daemon cannot be reached at the first request, `wait` fails at once. After
 that it survives daemon restarts, token rotation and network loss: it retries,
-reports `daemon unreachable` on stderr, and re-reads the endpoint descriptor. A
+reports `daemon unreachable` on stderr, and re-reads the endpoint descriptor.
+While it waits, `wait` writes a line to stderr when the status changes and at least
+every 30 seconds, including whether a dialog holds the worker. A
 refusal, such as the task being removed, ends it with an error naming the last
 status seen. Requests time out, so a silent daemon cannot stall `wait` or `status`.
 
@@ -195,6 +210,9 @@ slopctl worktree create --project repo --name review --base HEAD
 slopctl worker spawn --project repo --template review --worktree ID "Review the changes"
 ```
 
+`slopctl worktree list --project PROJECT` lists the project's registered worktrees, and
+`slopctl worktree rename --project PROJECT ID --name NAME` renames one; renaming needs
+worktree management permission.
 `worktree create` owns checkout creation options. `worker spawn --worktree ID`
 selects an existing checkout; omitting it uses the project's main checkout.
 `worktree remove NAME|ID... [--delete-files] [--delete-branch] [--force]` removes

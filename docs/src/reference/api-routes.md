@@ -7,6 +7,7 @@ for encoding, errors, and authorization. `Empty` means no body.
 Route access groups describe middleware placement. `scoped` does not promise
 access to every scoped credential: handlers also enforce permissions.
 See [Authorization](api.md#authorization).
+Routes served without a token are listed under [Public routes](api.md#public-routes).
 
 ## Integrations and diagnostics
 

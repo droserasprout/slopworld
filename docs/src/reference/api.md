@@ -27,6 +27,55 @@ and host-terminal access require root. Removing, renaming, or replacing an ident
 revokes its credentials and closes affected WebSockets. See
 [Agent collaboration](../agents/agent-collaboration.md) for permission scopes.
 
+### Public routes {#public-routes}
+
+These routes answer without a token or a paired browser. Every other route,
+`/api/health` included, needs a token or a browser session.
+
+| Method | Path | Serves |
+| --- | --- | --- |
+| `GET` | `/` | The web client bundle. It reveals the client's version and code, nothing about the host. |
+| `GET` | `/index.html` | The same bundle. |
+| `GET` | `/assets/*path` | Bundle assets. |
+| `GET` | `/pair` | The static pairing page. |
+| `GET` | `/pair/style.css` | Pairing page style. |
+| `GET` | `/pair/pair.js` | Pairing page script. |
+| `POST` | `/pair/exchange` | Trades a pairing code for a browser session; see below. |
+
+`POST /pair/exchange` takes a form field `code`. It answers 403 unless `Origin` is
+the `SLOPD_WEB_URL` origin, or an `http` loopback origin equal to `Host`. A wrong
+code answers 401, and a full session table (128 browsers) answers 409; revoke a
+browser first. On success the response sets the session cookie and its body is the
+proof the client sends later.
+
+Pairing codes are six digits and expire after five minutes. At most 64 are
+outstanding. Five wrong codes in a row withdraw every outstanding code; a correct
+code or a newly minted one resets that count. There is no time-based rate limit.
+Codes come only from `slopctl web pair`, which needs the root token. These routes
+are reachable on whatever address the daemon binds; see
+[Remote connection](../installation/linux.md#remote-connection) before binding to
+a LAN or overlay address.
+
+### Browser sessions {#browser-sessions}
+
+A paired browser authenticates with two values instead of `x-slop-token`:
+
+- The `HttpOnly`, `SameSite=Strict` cookie `slopworld_browser_<port>`, named after the
+  port in `Host` (`slopworld_browser` on a default port). Behind `SLOPD_WEB_URL`, its
+  `Path` is that URL's path.
+- The proof from `/pair/exchange`, sent as the `x-slop-browser-proof` header, or on
+  the WebSocket as the subprotocol `x-slop-browser-proof.<proof>`. The pairing page
+  keeps it in the origin's `localStorage`.
+
+The daemon also requires `Sec-Fetch-Site: same-origin`, or, from browsers without
+Fetch Metadata, `Content-Type: application/x-protobuf`. Writes and WebSocket
+upgrades must carry a trusted `Origin`. The cookie alone opens only `/media/*` and
+`/api/fonts/*`, which the client loads as audio and font elements.
+
+A session lasts 30 days. A write or socket upgrade past half that time renews it.
+Sessions survive daemon restarts and end when the root token changes or the browser
+is revoked with `slopctl web revoke ID`. A browser session has root authority.
+
 ## HTTP
 
 For `/api/` routes, send Protobuf bodies with `Content-Type: application/x-protobuf`. Responses,
