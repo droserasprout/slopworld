@@ -329,7 +329,10 @@ impl SessionRuntime {
                     .await;
                 return Err(error.context("saving sandbox launch plan"));
             }
-            tracing::info!("starting {name}:\n{}", launch.render_human());
+            // The full plan is in launch-plan.json and `slopctl sandbox inspect`; the journal
+            // gets one line per start, and the argv only at debug.
+            tracing::info!("starting {name} in its sandbox");
+            tracing::debug!("launch plan for {name}: {}", launch.render_line());
         } else {
             tracing::info!("starting {name} (host terminal)");
         }

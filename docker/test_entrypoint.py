@@ -207,8 +207,9 @@ def test_the_health_check_keeps_the_daemon_location_variables(tmp_path):
         '--reset-env',
         '/usr/bin/env',
     ]
-    assert args[-2:] == ['/usr/local/bin/slopctl', 'status']
-    passed = args[6:-2]
+    # The health-only probe exits non-zero when the daemon does not answer.
+    assert args[-3:] == ['/usr/local/bin/slopctl', 'status', '--check']
+    passed = args[6:-3]
     assert 'SLOPD_ENDPOINT=/srv/slop endpoint.toml' in passed
     assert 'XDG_CONFIG_HOME=/srv/config' in passed
     assert not any(arg.startswith('SLOPD_LOG=') for arg in passed)
@@ -286,3 +287,10 @@ def test_a_failed_runtime_check_never_starts_the_daemon(startup):
     assert result.returncode != 0
     assert 'sandbox runtime check failed' in result.stderr
     assert not any(call[0] == 'slopd' for call in calls)
+
+
+def test_compose_up_pulls_a_moved_tag_unless_told_to_build_or_keep_the_local_image():
+    compose = Path(__file__).with_name('compose.yaml').read_text()
+    assert 'pull_policy: ${SLOPD_PULL_POLICY:-always}' in compose
+    example = Path(__file__).with_name('.env.example').read_text()
+    assert '# SLOPD_PULL_POLICY=always' in example

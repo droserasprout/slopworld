@@ -7,13 +7,16 @@ notice in the workspace, a system notification, or both.
 
 | Event | When | Stays until seen |
 | --- | --- | --- |
-| Agent finished a turn | An agent went idle after working for at least the minimum turn length (30 seconds by default). | No |
+| Agent finished a turn | An agent you started, or a worker you spawned, went idle after working for at least the minimum turn length (30 seconds by default). | No |
 | Agent needs input | An agent rang the terminal bell, usually to ask a question or for permission. | Yes |
 | Agent exited unexpectedly | A saved agent's process ended without a stop request. | Yes |
 | Task you sent finished | A task you sent reached Done. | No |
 | Task you sent failed | A task you sent failed, including when its worker was lost. | Yes |
 
-Tasks that agents send to each other do not notify you. Host terminals do not notify.
+Tasks that agents send to each other do not notify you, and neither do the turns of
+workers that agents spawn: their parent agent hears through the task, and you hear when
+the parent's own turn ends. Such a worker still notifies you when it needs input, since
+its parent cannot answer a prompt for it. Host terminals do not notify.
 
 An event that stays until seen keeps a mark on the session's row in the sidebar,
 also across daemon restarts. Focusing the session's pane while the window is in the

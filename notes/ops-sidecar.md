@@ -28,7 +28,9 @@ user is root. The image `ENV` therefore never points `HOME`, `PATH` or the XDG
 directories into slop's writable home: root would then run agent-writable files.
 The unprivileged entrypoint exports them for the daemon (XDG only when unset), and
 `docker/healthcheck.sh` uses `setpriv --reset-env`, passing only the `SLOPD_*` and
-XDG variables that locate the endpoint.
+XDG variables that locate the endpoint. It runs `slopctl status --check`, which
+requests only `/api/health` with timeouts under the `HEALTHCHECK --timeout` and exits
+non-zero unless the daemon answers; keep the two in step.
 
 The daemon binds `0.0.0.0` inside the container; the published `127.0.0.1:7718`
 limits only the host side. Other containers on the network reach the unauthenticated

@@ -23,6 +23,9 @@ CPUWeight=400
 # Tmux::ensure_server normally keeps the server out of here. This covers the one
 # forked some other way.
 KillMode=process
+# An OOM kill takes out one child (git, rg, a pane's build), never the daemon's purpose:
+# the default policy would stop and restart slopd for it.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target

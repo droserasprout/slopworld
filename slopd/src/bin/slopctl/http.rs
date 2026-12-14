@@ -41,6 +41,22 @@ pub(crate) const TIMEOUTS: Timeouts = Timeouts {
     write: Duration::from_secs(600),
 };
 
+/// Health probes must settle inside the container healthcheck's three-second timeout.
+pub(crate) const HEALTH_TIMEOUTS: Timeouts = Timeouts {
+    connect: Duration::from_secs(1),
+    read: Duration::from_secs(2),
+    write: Duration::from_secs(1),
+};
+
+/// What `status` asks the daemon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusScope {
+    /// Health, then the caller's pending task counts.
+    Full,
+    /// Health alone, under `HEALTH_TIMEOUTS`: does the daemon answer?
+    Health,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FailureKind {
     /// No usable reply: connection errors, timeouts, gateway pages, and daemon 5xx.
@@ -258,17 +274,24 @@ fn transport_kind(error: &ureq::Error) -> FailureKind {
 
 /// Report the caller's identity, daemon connection status, and pending task counts.
 /// Include connection failures in the status value instead of returning an error.
-pub(crate) fn status_value(endpoint: &Endpoint, session: &str) -> Value {
+pub(crate) fn status_value(endpoint: &Endpoint, session: &str, scope: StatusScope) -> Value {
     let mut out = serde_json::Map::new();
     out.insert("session".to_string(), json!(session));
     out.insert("endpoint".to_string(), json!(endpoint.url));
-    match request(
+    let timeouts = match scope {
+        StatusScope::Full => TIMEOUTS,
+        StatusScope::Health => HEALTH_TIMEOUTS,
+    };
+    let health = send(
         endpoint,
         session,
         "GET",
         crate::shared::protocol::routes::HEALTH,
         None,
-    ) {
+        timeouts,
+    )
+    .map_err(|error| error.message);
+    match health {
         Ok(v) => {
             out.insert("daemon".to_string(), json!("ok"));
             out.insert(
@@ -281,6 +304,9 @@ pub(crate) fn status_value(endpoint: &Endpoint, session: &str) -> Value {
             out.insert("error".to_string(), json!(e));
             return Value::Object(out);
         }
+    }
+    if scope == StatusScope::Health {
+        return Value::Object(out);
     }
     // The daemon matches direction by identity; the from/to labels go stale on rename.
     let open_count = |direction| -> Result<usize, String> {
@@ -311,6 +337,11 @@ pub(crate) fn status_value(endpoint: &Endpoint, session: &str) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// Whether a status value records an answer from the daemon.
+pub(crate) fn daemon_answered(status: &Value) -> bool {
+    status.get("daemon").and_then(Value::as_str) == Some("ok")
 }
 
 #[cfg(test)]

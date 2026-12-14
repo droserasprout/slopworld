@@ -330,6 +330,11 @@ fn resource_limits_wrap_the_agent_in_a_systemd_scope() {
         a.windows(2)
             .any(|w| w[0] == "--property" && w[1] == "CPUQuota=150%")
     );
+    // An OOM kill inside the limit takes the offender, not the whole agent scope.
+    assert!(
+        a.windows(2)
+            .any(|w| w[0] == "--property" && w[1] == "OOMPolicy=continue")
+    );
     // An unset cap is absent, never zero.
     assert!(!a.iter().any(|x| x.starts_with("LimitNOFILE")));
     // bwrap follows the scope's own `--` separator.
@@ -577,7 +582,7 @@ async fn launch_argv_never_carries_the_agent_token() {
             argv.iter().all(|arg| !arg.contains(secret)),
             "{secret} in launch argv: {argv:?}"
         );
-        assert!(!plan.render_human().contains(secret));
+        assert!(!plan.render_line().contains(secret));
     }
     let setenv: Vec<&str> = argv
         .windows(2)

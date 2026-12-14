@@ -547,6 +547,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand peers" -l json -d 'Print
 complete -c slopctl -n "__fish_slopctl_using_subcommand peers" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand peers" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand status" -l endpoint -d 'Select endpoints/NAME.toml' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand status" -l check -d 'Only ask whether the daemon answers, giving up after a few seconds (for health checks)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand status" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand status" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand status" -s h -l help -d 'Print help'

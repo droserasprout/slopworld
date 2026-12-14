@@ -33,6 +33,21 @@ fn a_turn_ends_when_a_working_agent_goes_idle() {
 }
 
 #[test]
+fn only_workers_the_user_spawned_report_turn_ends() {
+    let mut worker = agent(State::Working, 0, 60_000);
+    worker.role = SessionRole::Agent(AgentLifetime::Temporary);
+    worker.cfg.worker = true;
+
+    worker.cfg.parent_id = crate::tasks::HOST.into();
+    assert!(SessionNotice::turn_end("w", &worker, State::Idle).is_some());
+
+    worker.cfg.parent_id = "parent-state-id".into();
+    assert!(SessionNotice::turn_end("w", &worker, State::Idle).is_none());
+    // A blocked worker still needs the user: its parent cannot answer a prompt.
+    assert!(SessionNotice::bell("w", &worker).is_some());
+}
+
+#[test]
 fn host_terminals_raise_no_session_notices() {
     let mut live = agent(State::Working, 0, 60_000);
     live.role = SessionRole::HostShell;

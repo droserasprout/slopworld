@@ -129,7 +129,10 @@ impl Tmux {
         command
             .args(["--user", "--quiet", "--collect"])
             .arg(format!("--unit={name}"))
-            .arg("--property=Type=forking");
+            .arg("--property=Type=forking")
+            // One OOM-killed pane process must not stop the unit, and with it every pane
+            // that stayed in this cgroup and the server itself.
+            .arg("--property=OOMPolicy=continue");
         // Test fixtures kill their server on drop, but a killed test run never drops them:
         // the unit must not outlive any test run.
         #[cfg(test)]

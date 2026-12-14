@@ -1,7 +1,7 @@
 # Updates and uninstallation
 
 These steps apply to SlopWorld installed with the installer or your package manager.
-For container updates, see [Sidecar mode](../installation/sidecar.md).
+To update the container daemon, see [Update](../installation/sidecar.md#update) in the sidecar guide.
 For a source checkout, see [Build from source](../development/build.md).
 
 ## Updating

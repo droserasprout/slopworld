@@ -24,6 +24,12 @@ fn is_agent(l: &Live) -> bool {
     matches!(l.role, SessionRole::Agent(_))
 }
 
+/// A worker another agent spawned. Its turns end in a task that goes back to that agent,
+/// as task notices between agents do; the user hears through the parent's own turn end.
+fn agent_spawned(l: &Live) -> bool {
+    !l.cfg.parent_id.is_empty() && l.cfg.parent_id != crate::tasks::HOST
+}
+
 fn label(name: &str, l: &Live) -> String {
     l.cfg
         .label
@@ -37,7 +43,8 @@ fn label(name: &str, l: &Live) -> String {
 impl SessionNotice {
     /// An agent going from Working to Idle. Call before `set_state` replaces `state_since`.
     pub(super) fn turn_end(name: &str, l: &Live, next: State) -> Option<Self> {
-        (is_agent(l) && l.state == State::Working && next == State::Idle).then(|| {
+        let turn_ended = l.state == State::Working && next == State::Idle;
+        (is_agent(l) && !agent_spawned(l) && turn_ended).then(|| {
             Self::TurnEnded {
                 name: name.to_owned(),
                 label: label(name, l),
@@ -48,6 +55,7 @@ impl SessionNotice {
     }
 
     /// A newly latched bell on an agent: it usually asks for input or permission.
+    /// Agent-spawned workers raise it too: their parent cannot answer a permission prompt.
     pub(super) fn bell(name: &str, l: &Live) -> Option<Self> {
         is_agent(l).then(|| Self::NeedsInput {
             name: name.to_owned(),

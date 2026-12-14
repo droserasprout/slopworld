@@ -259,7 +259,7 @@ fn status_counts_only_open_tasks_in_each_direction_and_omits_credentials() {
         ("200 OK", sent.to_string()),
     ]);
     endpoint.url.push('/');
-    let value = status_value(&endpoint, "host");
+    let value = status_value(&endpoint, "host", StatusScope::Full);
     let requests = server.join().unwrap().unwrap();
     assert_eq!(
         value,
@@ -296,7 +296,7 @@ fn status_keeps_health_when_tasks_fail_and_stops_when_health_fails() {
         ),
         ("403 Forbidden", json!({"error":"tasks denied"}).to_string()),
     ]);
-    let value = status_value(&endpoint, "host");
+    let value = status_value(&endpoint, "host", StatusScope::Full);
     server.join().unwrap().unwrap();
     assert_eq!(value["daemon"], "ok");
     assert_eq!(value["version"], "test-version");
@@ -305,7 +305,7 @@ fn status_keeps_health_when_tasks_fail_and_stops_when_health_fails() {
     assert!(value.get("sent").is_none());
 
     let (endpoint, server) = serve("503 Service Unavailable", r#"{"error":"maintenance"}"#);
-    let value = status_value(&endpoint, "host");
+    let value = status_value(&endpoint, "host", StatusScope::Full);
     let requests = server.join().unwrap().unwrap();
     assert_eq!(value["daemon"], "unreachable");
     assert_eq!(value["error"], "maintenance");
@@ -320,11 +320,47 @@ fn status_reports_transport_failure_without_exposing_the_token() {
         token: "private-token".into(),
         source: None,
     };
-    let value = status_value(&endpoint, "host");
+    let value = status_value(&endpoint, "host", StatusScope::Full);
     assert_eq!(value["daemon"], "unreachable");
     assert!(value["error"].as_str().unwrap().starts_with("request:"));
     assert!(!value.to_string().contains("private-token"));
     assert!(value.get("waiting").is_none());
+}
+
+#[test]
+fn health_status_asks_only_for_health() {
+    let (endpoint, server) = serve(
+        "200 OK",
+        &json!({"ok":true,"version":"test-version"}).to_string(),
+    );
+    let value = status_value(&endpoint, "host", StatusScope::Health);
+    let requests = server.join().unwrap().unwrap();
+    assert!(daemon_answered(&value));
+    assert_eq!(value["version"], "test-version");
+    assert!(value.get("waiting").is_none());
+    assert!(!requests.contains("/api/tasks"));
+}
+
+#[test]
+fn health_status_gives_up_on_a_silent_daemon_within_the_healthcheck_timeout() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let holder = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(4));
+        drop(socket);
+    });
+    let endpoint = Endpoint {
+        url,
+        token: "secret".into(),
+        source: None,
+    };
+    let started = std::time::Instant::now();
+    let value = status_value(&endpoint, "host", StatusScope::Health);
+    // Docker's healthcheck kills the probe at three seconds.
+    assert!(started.elapsed() < Duration::from_secs(3), "{value}");
+    assert!(!daemon_answered(&value), "{value}");
+    holder.join().unwrap();
 }
 
 #[test]

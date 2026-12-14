@@ -2,7 +2,7 @@
 
 use super::super::HOST;
 use super::super::format::{print_json, print_status};
-use super::super::http::{Endpoint, request, status_value};
+use super::super::http::{Endpoint, StatusScope, daemon_answered, request, status_value};
 use super::common::encode_component;
 use crate::shared::protocol::routes;
 use serde_json::{Value, json};
@@ -28,14 +28,25 @@ fn render_peers(v: &Value, session: &str) -> String {
     out
 }
 
-pub(super) fn run_status(endpoint: &Endpoint, session: &str, json: bool) -> Result<(), String> {
-    let v = status_value(endpoint, session);
+/// Print the report either way; exit non-zero when the daemon did not answer, so scripts
+/// and the container healthcheck (`--check`) can rely on the status.
+pub(super) fn run_status(
+    endpoint: &Endpoint,
+    session: &str,
+    json: bool,
+    scope: StatusScope,
+) -> Result<(), String> {
+    let v = status_value(endpoint, session, scope);
     if json {
         print_json(&v);
     } else {
         print_status(&v);
     }
-    Ok(())
+    if daemon_answered(&v) {
+        Ok(())
+    } else {
+        Err("the daemon did not answer".into())
+    }
 }
 
 pub(super) fn run_sandbox_inspect(

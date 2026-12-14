@@ -43,7 +43,7 @@ fn peers_request_caller_visible_sessions_in_both_output_modes_and_preserve_refus
 }
 
 #[test]
-fn status_requests_health_before_tasks_and_keeps_failures_as_diagnostics() {
+fn status_requests_health_before_tasks_and_fails_only_when_the_daemon_does_not_answer() {
     use crate::tests::http_fixture::serve_sequence;
     for json in [false, true] {
         for (health_ok, tasks_ok) in [(true, true), (true, false), (false, false)] {
@@ -67,9 +67,10 @@ fn status_requests_health_before_tasks_and_keeps_failures_as_diagnostics() {
                 )]
             };
             let (endpoint, server) = serve_sequence(responses);
-            let result = run_status(&endpoint, "agent", json);
+            let result = run_status(&endpoint, "agent", json, StatusScope::Full);
             let requests = server.join().unwrap().unwrap();
-            result.unwrap();
+            // A task list failure is a diagnostic; an unanswered health request fails.
+            assert_eq!(result.is_ok(), health_ok, "{result:?}");
             assert!(requests.starts_with("GET /api/health HTTP/1.1\r\n"));
             assert_eq!(
                 requests.contains("GET /api/tasks?direction=received HTTP/1.1\r\n"),
@@ -87,6 +88,25 @@ fn status_requests_health_before_tasks_and_keeps_failures_as_diagnostics() {
                 1 + usize::from(health_ok) + usize::from(tasks_ok)
             );
         }
+    }
+}
+
+#[test]
+fn status_check_fails_against_a_closed_port() {
+    // Bind then drop: the port is closed, as when the daemon's listener is gone.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let endpoint = Endpoint {
+        url: format!("http://127.0.0.1:{port}"),
+        token: "secret".into(),
+        source: None,
+    };
+    for json in [false, true] {
+        let error = run_status(&endpoint, "host", json, StatusScope::Health).unwrap_err();
+        assert_eq!(error, "the daemon did not answer");
     }
 }
 

@@ -157,7 +157,7 @@ impl DnsConfig {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
-    /// Maximum memory in MiB (systemd `MemoryMax`). The kernel enforces this limit through OOM termination.
+    /// Maximum memory in MiB (systemd `MemoryMax`). Over the limit the kernel kills the largest process; the agent keeps running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u32>,
     /// Maximum number of tasks in the agent's process tree (`TasksMax`). Tasks include processes and threads.

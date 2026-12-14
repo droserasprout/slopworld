@@ -344,6 +344,10 @@ fn scope_prefix_args(limits: &Limits) -> Vec<String> {
         format!("--unit=slopworld-{}.scope", uuid::Uuid::new_v4()),
         "--quiet".into(),
         "--collect".into(),
+        // The kernel already killed the process over the limit (usually a build); the
+        // default policy would then stop the whole scope, agent CLI and pane included.
+        "--property".into(),
+        "OOMPolicy=continue".into(),
     ];
     let mut prop = |k: &str, v: String| {
         out.push("--property".into());

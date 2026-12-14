@@ -4174,7 +4174,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__status)
-            opts="-h --json --sidecar --endpoint --help"
+            opts="-h --check --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

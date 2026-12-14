@@ -74,7 +74,12 @@ enum CliCommand {
     /// List sessions visible to the caller, including host
     Peers,
     /// Show caller, endpoint, daemon reachability, and pending task counts
-    Status,
+    #[command(after_help = "Exits 1 when the daemon does not answer, after printing the report.")]
+    Status {
+        /// Only ask whether the daemon answers, giving up after a few seconds (for health checks)
+        #[arg(long)]
+        check: bool,
+    },
     /// Check that the daemon host can run sandboxed agents and is reached safely
     #[command(
         after_help = "Read-only (requires the root token). One ok, warn or fail line per check, with the fix for each warning and failure.\nThe daemon runs its checks from its own environment: sandbox (bwrap, user namespaces, pasta, /dev/net/tun), tmux, systemd, lingering, transport, and each template's command and profile login.\nExits 1 when any check fails, 0 otherwise. --json prints the same checks."
@@ -427,7 +432,7 @@ impl CliCommand {
             Self::Config(args) => RemoteCommand::Config(args),
             Self::Web(command) => RemoteCommand::Web(command),
             Self::Peers => RemoteCommand::Peers,
-            Self::Status => RemoteCommand::Status,
+            Self::Status { check } => RemoteCommand::Status { check },
             Self::Doctor => RemoteCommand::Doctor,
             Self::Prime => RemoteCommand::Prime {
                 task: task_id.map(str::to_owned),

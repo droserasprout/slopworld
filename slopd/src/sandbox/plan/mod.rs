@@ -206,9 +206,15 @@ impl LaunchPlan {
         }
     }
 
-    /// Format operator output from the redacted view, never from raw arguments.
-    pub(crate) fn render_human(&self) -> String {
-        render_view_human(&self.view())
+    /// One log line of the redacted argv, shell-quoted; never built from raw arguments.
+    /// Journald stores each output line as its own entry, so a plan must not span lines.
+    pub(crate) fn render_line(&self) -> String {
+        self.view()
+            .argv
+            .iter()
+            .map(|arg| shell_quote(arg).replace('\n', "\\n"))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Save the redacted view beside the session's private state.
@@ -256,33 +262,6 @@ pub(super) fn read_for_inspection(session: &SessionCfg) -> Result<Option<Inspect
     let mut view = sanitize_view(&view);
     view.session.clone_from(&session.name);
     Ok(Some(InspectionPlan { view, executable }))
-}
-
-pub(crate) fn render_view_human(view: &PlanView) -> String {
-    let mut out = format!("session: {}\n", view.session);
-    for (name, args) in [
-        ("limits", &view.limits),
-        ("pasta", &view.pasta),
-        ("launcher", &view.launcher),
-        ("bwrap", &view.bwrap),
-        ("environment", &view.environment),
-        ("descriptor", &view.descriptor),
-        ("mounts", &view.mounts),
-        ("command", &view.command),
-    ] {
-        out.push_str(name);
-        out.push_str(":\n");
-        if args.is_empty() {
-            out.push_str("  (none)\n");
-        } else {
-            for arg in args {
-                out.push_str("  ");
-                out.push_str(&shell_quote(arg));
-                out.push('\n');
-            }
-        }
-    }
-    out
 }
 
 pub(crate) fn shell_quote(value: &str) -> String {

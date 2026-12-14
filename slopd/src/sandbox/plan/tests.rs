@@ -36,6 +36,32 @@ fn lowering_preserves_wrappers_and_section_order() {
 }
 
 #[test]
+fn log_line_is_one_redacted_line() {
+    let plan = LaunchPlan {
+        secrets: None,
+        session: "a".into(),
+        limits: Vec::new(),
+        pasta: Vec::new(),
+        bwrap: vec!["bwrap".into()],
+        environment: vec![
+            "--setenv".into(),
+            "SLOPD_TOKEN".into(),
+            "worker-secret".into(),
+        ],
+        mounts: vec!["--bind".into(), "/host\nnext".into(), "/guest dir".into()],
+        command: vec!["agent".into()],
+        known_secrets: vec!["worker-secret".into()],
+    };
+    let line = plan.render_line();
+    assert!(!line.contains('\n'), "{line}");
+    assert!(!line.contains("worker-secret"), "{line}");
+    assert!(
+        line.starts_with("bwrap --bind '/host\\nnext' '/guest dir' --setenv"),
+        "{line}"
+    );
+}
+
+#[test]
 fn environment_and_sensitive_command_values_are_redacted_structurally() {
     let plan = LaunchPlan {
         secrets: None,

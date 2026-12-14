@@ -283,8 +283,14 @@ that the host has since replaced, so their rule no longer applies until a restar
 
 ```sh
 slopctl status                                      # caller, endpoint, reachability/version, pending tasks
+slopctl status --check                              # only whether the daemon answers, within a few seconds
 slopctl peers                                       # sessions visible to this caller
 ```
+
+`slopctl status` exits with status 1 when the daemon does not answer, after printing
+the report. A failed task count is reported but does not change the exit status.
+`--check` asks only for the daemon's health and gives up after a few seconds; the
+sidecar's container health check runs it.
 
 ### Host check {#doctor}
 

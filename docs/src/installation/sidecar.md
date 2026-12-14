@@ -64,13 +64,14 @@ docker compose up -d
 
 The first start creates `config.toml` with a random token in the config directory
 and pulls `ghcr.io/droserasprout/slopworld`. `SLOPD_VERSION` in `.env` selects a release
-tag; the default is `latest`. To build the image from your checkout instead, run
-`docker compose build` before `up`.
+tag; the default is `latest`. To build the image from your checkout instead, set
+`SLOPD_PULL_POLICY=build` in `.env`.
 
 Before running agents, extend the image with your Linux agent CLIs and their
 dependencies: write a Dockerfile `FROM ghcr.io/droserasprout/slopworld`, install the
-tools, and point `image:` in `compose.yaml` at the result. Tools installed this way
-survive container replacement.
+tools, point `image:` in `compose.yaml` at the result, and set
+`SLOPD_PULL_POLICY=never` so Compose does not look for that image in a registry.
+Tools installed this way survive container replacement.
 
 ## Connect from the host
 
@@ -119,6 +120,30 @@ all agents share.
 runs under it. It reaps processes left behind by host shells and Git, which
 otherwise count against `SLOPD_PIDS_LIMIT` until the container stops. If you start
 the image without Compose, pass `--init` to `docker run`.
+
+## Update
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Compose recreates the container on the new image, which ends running agents as
+described under [Lifecycle](#lifecycle). `compose.yaml` sets `pull_policy` to `always`, so
+`docker compose up -d` alone also checks for a newer image of the tag in `SLOPD_VERSION`.
+To move to a specific release, set `SLOPD_VERSION` to its tag and run
+`docker compose up -d`. Update `slopctl` and the desktop app on the host to the same
+release; see the [Changelog](../resources/changelog.md).
+
+For an extended image, rebuild it on the new base, then recreate the container:
+
+```sh
+docker build --pull -t my-slopworld .   # in your Dockerfile's directory, with your tag
+docker compose up -d
+```
+
+With `SLOPD_PULL_POLICY=build`, run `git pull` in your checkout and
+`docker compose build --pull && docker compose up -d`.
 
 ## Security
 

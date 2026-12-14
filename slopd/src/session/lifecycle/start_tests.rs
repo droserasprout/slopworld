@@ -724,7 +724,7 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
             .any(|w| w[0] == "--setenv" && w[1] == "SLOPD_TOKEN" && w[2] == token)
     );
     assert!(!format!("{:?}", plan.session).contains(token));
-    assert!(!plan.launch.as_ref().unwrap().render_human().contains(token));
+    assert!(!plan.launch.as_ref().unwrap().render_line().contains(token));
     manager.cleanup_failed_start("agent", false, None).await;
     assert!(!cap.is_valid());
 }

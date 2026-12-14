@@ -332,6 +332,15 @@ Network and DNS changes take effect on the next agent start.
 Set process limits in the [agent editor](../agents/configuring-agents.md).
 Limits do not provide an isolation boundary.
 
+When the agent's processes exceed the memory limit, the kernel kills the largest one,
+usually a build or test, and the agent keeps running and sees that command fail.
+
+With tmux built with systemd support, each pane also runs in its own `tmux-spawn-*.scope`,
+which SlopWorld does not configure. A host-wide out-of-memory kill in a pane then stops
+the whole pane under systemd's default policy. To keep the pane, add a user drop-in
+`~/.config/systemd/user/tmux-spawn-.scope.d/oom.conf` with `[Scope]` and
+`OOMPolicy=continue`.
+
 ## Environment
 
 Agents inherit the daemon's environment, like its filesystem, minus the variables

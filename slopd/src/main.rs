@@ -84,6 +84,21 @@ fn main() -> Result<()> {
     result
 }
 
+/// Colour only a terminal: the journal and `docker logs` would store the escapes in every
+/// entry. `NO_COLOR` still wins.
+fn init_logging() {
+    use std::io::IsTerminal;
+    let colors = std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("SLOPD_LOG")
+                .unwrap_or_else(|_| "slopd=info".into()),
+        )
+        .with_ansi(colors)
+        .init();
+}
+
 async fn run() -> Result<()> {
     // Local CLI exits and benchmarks must precede configuration and service startup.
     let args = cli::Args::parse();
@@ -91,12 +106,7 @@ async fn run() -> Result<()> {
         return benchmark::run();
     }
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("SLOPD_LOG")
-                .unwrap_or_else(|_| "slopd=info".into()),
-        )
-        .init();
+    init_logging();
     let faults = fatal::install();
 
     // Reject a misconfigured environment before journal recovery can write to stores.

@@ -59,7 +59,7 @@ pub(super) fn prepare(
                 .unwrap_or_else(|| host.clone());
             match std::fs::symlink_metadata(&source) {
                 Ok(_) => {
-                    tracing::info!("session {:?} gets its own {host}", s.name);
+                    tracing::debug!("session {:?} gets its own {host}", s.name);
                     seed_into(pr, &source, &copy, environment)?;
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -68,7 +68,7 @@ pub(super) fn prepare(
                     // the agent write into a shared parent (a cached `~/.claude`) until the
                     // host path appears, after which a fresh private copy hides that data.
                     // Private roots are directories; seed a file by creating it on the host first.
-                    tracing::info!("session {:?} gets a fresh {host}", s.name);
+                    tracing::debug!("session {:?} gets a fresh {host}", s.name);
                     std::fs::create_dir_all(&copy)
                         .with_context(|| format!("making {}", copy.display()))?;
                 }

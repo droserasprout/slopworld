@@ -10,7 +10,10 @@ name: slopworld
 services:
   slopd:
     image: ghcr.io/droserasprout/slopworld:${SLOPD_VERSION:-latest}
-    # `docker compose build` builds the image from this checkout instead.
+    # `always` checks the registry on every `up`, so a moved tag such as `latest` updates.
+    # SLOPD_PULL_POLICY=build builds the image from this checkout on every `up` instead;
+    # `never` keeps a locally built or extended image.
+    pull_policy: ${SLOPD_PULL_POLICY:-always}
     build:
       context: ..
       dockerfile: docker/Dockerfile

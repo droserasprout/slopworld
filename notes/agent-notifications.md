@@ -6,7 +6,8 @@ The daemon owns notification policy; clients own presentation. Users read the
 `application/notifications.rs` applies the global `daemon.notifications` channels, keeps
 the pending (persistent) list and publishes `notification` and `attention` events under
 one lock, so attention snapshots arrive in commit order. Sources report through
-`session/notices.rs`: frame commits and activity decay (turn end, bell), pane exit
+`session/notices.rs`: frame commits and activity decay (turn end, except for workers
+another agent spawned; bell), pane exit
 (durable agents only), and task updates (tasks sent by the host only). Drafts are read
 under the live lock and raised after it is released.
 
