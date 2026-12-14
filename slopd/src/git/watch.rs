@@ -679,14 +679,19 @@ mod idle {
 
     /// Wait for `until` with nothing watched, so nothing can be left to handle: answer
     /// every question meanwhile. `until` goes first, so a retry requested before a
-    /// question is taken before the answer.
+    /// question is taken before the answer. A question already pending is answered at
+    /// once: `follow` may have taken its wakeup in the same turn that ended the watch.
     pub(super) async fn while_waiting<T>(until: impl Future<Output = T>) -> T {
         tokio::pin!(until);
         loop {
             tokio::select! {
                 biased;
                 output = &mut until => return output,
-                () = question() => answer(),
+                () = async {
+                    if !asked() {
+                        question().await;
+                    }
+                } => answer(),
             }
         }
     }

@@ -356,6 +356,26 @@ async fn contents_of_new_folders_are_followed_at_any_depth() {
     assert!(!follower.settle().await.is_empty());
 }
 
+/// `follow` can take a question's wakeup in the turn that ends the watch; the wait for a
+/// retry must still answer that question rather than wait for another.
+#[tokio::test]
+async fn a_question_whose_wakeup_was_taken_is_answered_while_waiting() {
+    let probe = Arc::new(idle::Probe::default());
+    let answered = probe.ask();
+    idle::PROBE
+        .scope(Arc::clone(&probe), async {
+            // The wakeup the question sent is consumed, as `follow`'s select! may do.
+            idle::question().await;
+            tokio::select! {
+                () = idle::while_waiting(std::future::pending::<()>()) => unreachable!(),
+                reply = tokio::time::timeout(Duration::from_secs(5), answered) => {
+                    reply.expect("the pending question was not answered").unwrap();
+                }
+            }
+        })
+        .await;
+}
+
 #[tokio::test]
 async fn a_removed_checkout_is_lost_and_armed_again_on_request() {
     let (dir, root) = repository();
