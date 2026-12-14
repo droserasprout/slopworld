@@ -132,12 +132,13 @@ fn sandbox_groups_options_with_their_values_and_counts_hidden_process_arguments(
     assert_eq!(
         render_sandbox(&json!({
             "session": "agent",
-            "plan": {"mounts": ["--ro-bind", "/usr", "/usr", "--tmpfs", "/home/u/.ssh", "--unshare-all"]},
+            "plan": {"mounts": ["--ro-bind", "/usr", "/usr", "--perms", "0700", "--size", "1024",
+                "--tmpfs", "/home/u/.ssh", "--unshare-all"]},
             "live": {"status": "live",
                 "processes": [{"pid": 7, "ppid": 1, "argv": ["<arg>", "--quiet", "<arg>", "<arg>"]},
                     {"pid": 8, "ppid": 7, "argv": ["<arg>"]}]}
         })),
-        "session   agent\nlimits:\npasta:\nbwrap:\nenvironment:\nmounts:\n  --ro-bind /usr /usr\n  --tmpfs /home/u/.ssh\n  --unshare-all\ncommand:\nlive      live\ncompare   unknown\nprocess   7 (parent 1)  --quiet  [3 hidden]\nprocess   8 (parent 7)  [1 hidden]\n"
+        "session   agent\nlimits:\npasta:\nbwrap:\nenvironment:\nmounts:\n  --ro-bind /usr /usr\n  --perms 0700 --size 1024 --tmpfs /home/u/.ssh\n  --unshare-all\ncommand:\nlive      live\ncompare   unknown\nprocess   7 (parent 1)  --quiet  [3 hidden]\nprocess   8 (parent 7)  [1 hidden]\n"
     );
 }
 

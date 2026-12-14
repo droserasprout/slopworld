@@ -145,17 +145,26 @@ fn render_sandbox(v: &Value) -> String {
 }
 
 /// One line per option and the values that follow it, so `--ro-bind SRC DEST` reads as one.
+/// bwrap's `--perms` and `--size` modify the next operation and share its line.
 fn option_lines(args: &[Value]) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
+    let mut modifier = false;
     for arg in args {
         let text = arg.as_str().unwrap_or(HIDDEN_ARG);
         let quoted = shell_quote(text);
         match lines.last_mut() {
-            Some(line) if !text.starts_with('-') => {
+            Some(line) if modifier || !text.starts_with('-') => {
+                // A modifier's value arrives first; the option after it closes the modifier.
+                if text.starts_with('-') {
+                    modifier = false;
+                }
                 line.push(' ');
                 line.push_str(&quoted);
             }
             _ => lines.push(quoted),
+        }
+        if matches!(text, "--perms" | "--size") {
+            modifier = true;
         }
     }
     lines
