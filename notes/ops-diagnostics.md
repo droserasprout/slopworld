@@ -4,6 +4,12 @@
 [troubleshooting](../docs/src/resources/troubleshooting.md) owns connection diagnosis.
 [Capture](daemon-terminal-capture.md) owns exit evidence and reader recovery.
 
+`slopctl doctor` reports host readiness from the daemon's own environment
+(`doctor.rs`, `GET /api/doctor`): probes are read-only and time-boxed, and verdicts are pure
+functions of the gathered facts. Its exit status (1 on any `fail`) is a contract for the
+installer and container healthchecks; keep `fail` for checks that stop agents from starting
+or the daemon from being reached, and use `warn` otherwise.
+
 The `slopd` systemd service uses `Type=simple`: readiness requires a listener, not active status.
 Its unit sets `SLOPD_LOG`; shell exports do not change the service filter. Sidecar logs
 format both Docker output streams, including stderr in JSON and combined output.

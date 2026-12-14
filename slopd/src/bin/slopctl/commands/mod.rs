@@ -9,6 +9,7 @@ pub(crate) use board::BoardArgs;
 mod common;
 mod config;
 mod diagnostics;
+mod doctor;
 mod prime;
 mod project;
 mod task;
@@ -91,6 +92,7 @@ pub(crate) enum RemoteCommand {
     },
     Peers,
     Status,
+    Doctor,
     Prime {
         task: Option<String>,
     },
@@ -167,6 +169,7 @@ impl RemoteCommand {
             Self::Prune { all } => task::run_prune(endpoint, session, json_output, all),
             Self::Peers => diagnostics::run_peers(endpoint, session, json_output),
             Self::Status => diagnostics::run_status(endpoint, session, json_output),
+            Self::Doctor => doctor::run_doctor(endpoint, session, json_output),
             Self::Prime { task } => {
                 prime::run_prime(endpoint, session, json_output, task.as_deref())
             }

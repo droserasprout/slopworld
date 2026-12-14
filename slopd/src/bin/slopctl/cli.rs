@@ -75,6 +75,11 @@ enum CliCommand {
     Peers,
     /// Show caller, endpoint, daemon reachability, and pending task counts
     Status,
+    /// Check that the daemon host can run sandboxed agents and is reached safely
+    #[command(
+        after_help = "Read-only (requires the root token). One ok, warn or fail line per check, with the fix for each warning and failure.\nThe daemon runs its checks from its own environment: sandbox (bwrap, user namespaces, pasta, /dev/net/tun), tmux, systemd, lingering, transport, and each template's command and profile login.\nExits 1 when any check fails, 0 otherwise. --json prints the same checks."
+    )]
+    Doctor,
     /// Print the agent briefing: identity, current task and cards, and the SlopWorld flow
     #[command(
         after_help = "App presets run this as a session-start hook; its output becomes agent context.\nIt shows your open tasks, or with none open the launch task from SLOPWORLD_TASK_ID. Unreadable sections become one line; it always exits 0 once connected."
@@ -423,6 +428,7 @@ impl CliCommand {
             Self::Web(command) => RemoteCommand::Web(command),
             Self::Peers => RemoteCommand::Peers,
             Self::Status => RemoteCommand::Status,
+            Self::Doctor => RemoteCommand::Doctor,
             Self::Prime => RemoteCommand::Prime {
                 task: task_id.map(str::to_owned),
             },

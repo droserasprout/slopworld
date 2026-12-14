@@ -17,6 +17,7 @@ Paths are relative to `slopd/src/`. Module declarations own the file inventory.
 | `application/boards/` | [Project boards](project-boards.md), card operations and SQLite persistence. |
 | `tasks.rs`, `tasks/`, `credentials.rs` | Task policy/persistence and agent identity credentials. See [tasks](agent-tasks.md) and [grants](agent-grants.md). |
 | `emu/`, `tmux/` | Terminal mirror and tmux transport. See [capture](daemon-terminal-capture.md). |
+| `doctor.rs` | Read-only host readiness checks behind `GET /api/doctor`; `slopctl doctor` adds client checks and renders them. See [diagnostics](ops-diagnostics.md). |
 | `desktop.rs` | Current desktop environment snapshots for sandbox socket mounts and inherited variables. |
 | `music/`, `audio/`, `jukebox.rs` | Playback transitions, audio output, and station storage. The client view is `web/src/views/jukebox/`. |
 | `usage/` | Provider polling. Application owns background publication. |

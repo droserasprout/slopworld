@@ -23,6 +23,7 @@ import {
   CreateProfileReqSchema,
   CreateTaskReqSchema,
   CreateWorktreeReqSchema,
+  DoctorReportSchema,
   EmptySchema,
   FileActionReqSchema,
   FileReqSchema,
@@ -257,6 +258,11 @@ export const routes = {
     path: "/api/whereis",
     scope: "root",
     GET: [EmptySchema, WhereIsReplySchema],
+  },
+  doctor: {
+    path: "/api/doctor",
+    scope: "root",
+    GET: [EmptySchema, DoctorReportSchema],
   },
   projects: {
     path: "/api/projects",
@@ -562,6 +568,7 @@ export const enums = {
   usageUnit: ["pct", "usd"] as const,
   presetWarningLevel: ["none", "sensitive", "host_control"] as const,
   notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died"] as const,
+  doctorLevel: ["ok", "warn", "fail"] as const,
 };
 
 export const constants = {

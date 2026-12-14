@@ -1310,6 +1310,15 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(doctor)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (prime)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -2005,6 +2014,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(doctor)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (prime)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2139,6 +2152,7 @@ _slopctl_commands() {
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
+'doctor:Check that the daemon host can run sandboxed agents and is reached safely' \
 'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
@@ -2728,6 +2742,11 @@ _slopctl__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl config set commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__doctor_commands] )) ||
+_slopctl__subcmd__doctor_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl doctor commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__endpoint_commands] )) ||
 _slopctl__subcmd__endpoint_commands() {
     local commands; commands=(
@@ -2784,6 +2803,7 @@ _slopctl__subcmd__help_commands() {
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
+'doctor:Check that the daemon host can run sandboxed agents and is reached safely' \
 'prime:Print the agent briefing\: identity, current task and cards, and the SlopWorld flow' \
 'sandbox:Inspect sanitized sandbox launch plans and live process trees' \
 'config:Read or persist daemon settings (requires the root token)' \
@@ -3075,6 +3095,11 @@ _slopctl__subcmd__help__subcmd__config__subcmd__get_commands() {
 _slopctl__subcmd__help__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help config set commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__doctor_commands] )) ||
+_slopctl__subcmd__help__subcmd__doctor_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help doctor commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__endpoint_commands] )) ||
 _slopctl__subcmd__help__subcmd__endpoint_commands() {

@@ -13,6 +13,7 @@ mod clock;
 mod config;
 mod credentials;
 mod desktop;
+mod doctor;
 mod emu;
 mod endpoint;
 mod fatal;

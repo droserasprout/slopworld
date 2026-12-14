@@ -141,6 +141,7 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::TEMPLATE_CREATE, post(create_from_template))
         .route(routes::CAPABILITIES, get(capabilities))
         .route(routes::WHEREIS, get(whereis))
+        .route(routes::DOCTOR, get(doctor))
         .route(routes::PROJECTS, get(list_projects).post(create_project))
         .route(
             routes::PROJECT,

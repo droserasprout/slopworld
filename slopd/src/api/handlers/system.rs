@@ -1,4 +1,4 @@
-//! Runtime catalog and usage HTTP boundaries.
+//! Runtime catalog, host readiness and usage HTTP boundaries.
 use crate::api::protobuf::reply;
 use crate::shared::wire;
 
@@ -10,6 +10,17 @@ use super::super::{ApiResult, App};
 
 pub(crate) async fn usage(State(m): State<App>) -> ApiResult<wire::UsageSnapshot> {
     reply(json!(m.services.usage().await))
+}
+
+/// Host readiness checks from the daemon's own environment. Each probe is time-boxed, so
+/// the reply is bounded; it reads accepted state and holds no session boundary.
+pub(crate) async fn doctor(State(m): State<App>) -> ApiResult<wire::DoctorReport> {
+    let cfg = m.sessions.config().await;
+    let templates = m.services.templates.list().await;
+    let table = crate::presets::table();
+    reply(json!(
+        Box::pin(crate::doctor::run(cfg, templates, table)).await
+    ))
 }
 
 pub(crate) async fn audio(State(m): State<App>) -> ApiResult<wire::AudioState> {

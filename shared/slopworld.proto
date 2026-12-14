@@ -1379,6 +1379,19 @@ message WhereIsReply {
   repeated BinaryLocation binaries = 1;
 }
 
+// One host readiness check. `level` is a doctor_level; `fix` is empty when it is ok.
+message DoctorCheck {
+  string id = 1;
+  string level = 2;
+  string summary = 3;
+  string fix = 4;
+}
+
+// The daemon's host readiness checks, in a stable order.
+message DoctorReport {
+  repeated DoctorCheck checks = 1;
+}
+
 message Worktree {
   string id = 1;
   string project_id = 2;

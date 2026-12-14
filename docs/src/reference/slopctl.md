@@ -286,6 +286,35 @@ slopctl status                                      # caller, endpoint, reachabi
 slopctl peers                                       # sessions visible to this caller
 ```
 
+### Host check {#doctor}
+
+`slopctl doctor` checks that the daemon's host can run sandboxed agents and is
+reached safely. It needs the root token. It changes nothing: each check prints one
+`ok`, `warn` or `fail` line, and every warning and failure carries the command or
+docs page that fixes it.
+
+`slopctl` first checks that the daemon answers and runs the same version. The
+daemon then runs the rest from its own environment (`GET /api/doctor`), so they see
+its `PATH`, its user namespaces and its bind address:
+
+| Check | Fails or warns when |
+| --- | --- |
+| `sandbox.bwrap` | Bubblewrap is missing or cannot start a trivial sandbox with the namespaces agents use. |
+| `sandbox.userns` | `user.max_user_namespaces`, `kernel.unprivileged_userns_clone` or AppArmor's `kernel.apparmor_restrict_unprivileged_userns` blocks unprivileged user namespaces. |
+| `sandbox.pasta`, `sandbox.tun` | pasta is missing, or `/dev/net/tun` cannot be opened, so agents on the private network cannot start. |
+| `tmux` | tmux is missing or older than 3.7. |
+| `systemd` | `systemd-run` or the user manager is unavailable (warning: only agents with resource limits need it). |
+| `linger` | Lingering is off, so the daemon stops at your last logout (warning). |
+| `transport.bind` | The daemon listens beyond loopback over plain HTTP (warning). |
+| `transport.web_url` | `SLOPD_WEB_URL` is set but invalid, or unset while the daemon listens beyond loopback. |
+| `agent.TEMPLATE` | The template's command does not resolve on the daemon `PATH` that sandboxes inherit. |
+| `profile.TEMPLATE.APP` | The template's app profile is missing or has no login (warning). Only the login file's presence is checked; nothing is read or printed. |
+
+In the sidecar, `systemd`, `linger` and `transport.bind` do not apply and report
+`ok`. `slopctl doctor` exits with status 1 when any check fails, including an
+unreachable daemon, and 0 otherwise; warnings do not change it. `--json` prints
+`{"checks": [{"id", "level", "summary", "fix"}]}` with the same checks.
+
 ## Logs
 
 `slopctl logs` shows the last 200 lines of the local daemon log.

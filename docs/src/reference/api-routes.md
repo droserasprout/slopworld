@@ -21,6 +21,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
 | `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
 | `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
+| `GET` | `/api/doctor` | `root-only` | `Empty` | `DoctorReport` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
 | `DELETE` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |
 | `GET` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |

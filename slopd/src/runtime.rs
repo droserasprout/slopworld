@@ -155,6 +155,11 @@ pub(crate) fn find_executable_in(name: &str, search_path: &std::ffi::OsStr) -> O
         .map(|path| path.to_string_lossy().into_owned())
 }
 
+/// Whether `path` is an executable regular file, as PATH lookups here judge it.
+pub(crate) fn is_executable(path: &std::path::Path) -> bool {
+    executable(path.to_path_buf())
+}
+
 pub(crate) fn executable(path: std::path::PathBuf) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;

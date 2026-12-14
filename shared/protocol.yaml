@@ -198,6 +198,12 @@ http:
       path: "/api/whereis"
       methods: [GET]
       scope: root
+    doctor:
+      protobuf:
+        GET: [Empty, DoctorReport]
+      path: "/api/doctor"
+      methods: [GET]
+      scope: root
     projects:
       protobuf:
         GET: [Empty, ProjectsReply]
@@ -602,6 +608,7 @@ enums:
   usage_unit: [pct, usd]
   preset_warning_level: [none, sensitive, host_control]
   notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died]
+  doctor_level: [ok, warn, fail]
 
 constants:
   host_identity: host

@@ -1,5 +1,10 @@
 # Troubleshooting
 
+Start with `slopctl doctor` on the machine you use `slopctl` from. It checks the
+daemon's sandbox tools, tmux, systemd, lingering, transport and each template's
+command and profile login, and prints the fix for each problem; see
+[Host check](../reference/slopctl.md#doctor).
+
 ## The daemon is running but the client shows no connection
 
 Run `slopctl status` and inspect daemon logs with `slopctl logs`.

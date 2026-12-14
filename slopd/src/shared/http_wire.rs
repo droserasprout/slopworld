@@ -74,6 +74,7 @@ enum ResponseKind {
     Capabilities,
     ClientPreferences,
     ConfigResult,
+    DoctorReport,
     FileStatResult,
     FindFilesResult,
     GitResult,
@@ -161,6 +162,7 @@ const ROUTES: &[Route] = &[
     ),
     ("GET /api/capabilities", Req::Empty, Resp::Capabilities),
     ("GET /api/whereis", Req::Empty, Resp::WhereIsReply),
+    ("GET /api/doctor", Req::Empty, Resp::DoctorReport),
     ("GET /api/projects", Req::Empty, Resp::ProjectsReply),
     ("POST /api/projects", Req::Project, Resp::Ack),
     (
@@ -411,6 +413,7 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             wire::ClientPreferences::decode(value)?,
         )?),
         ResponseKind::ConfigResult => Ok(serde_json::to_value(wire::ConfigResult::decode(value)?)?),
+        ResponseKind::DoctorReport => Ok(serde_json::to_value(wire::DoctorReport::decode(value)?)?),
         ResponseKind::FileStatResult => {
             Ok(serde_json::to_value(wire::FileStatResult::decode(value)?)?)
         }
@@ -592,6 +595,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::Capabilities => encode_wire::<wire::Capabilities>(value),
         ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
         ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
+        ResponseKind::DoctorReport => encode_wire::<wire::DoctorReport>(value),
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
         ResponseKind::FindFilesResult => encode_wire::<wire::FindFilesResult>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),

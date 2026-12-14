@@ -37,6 +37,7 @@ pub(crate) mod routes {
     pub(crate) const TASK: &str = "/api/tasks/:id";
     pub(crate) const CAPABILITIES: &str = "/api/capabilities";
     pub(crate) const WHEREIS: &str = "/api/whereis";
+    pub(crate) const DOCTOR: &str = "/api/doctor";
     pub(crate) const PROJECTS: &str = "/api/projects";
     pub(crate) const PROJECT_PREVIEW: &str = "/api/projects/preview";
     pub(crate) const PROJECT: &str = "/api/projects/:name";
@@ -194,6 +195,11 @@ pub(crate) mod enums {
         pub(crate) const TASK_DONE: &str = "task_done";
         pub(crate) const TASK_FAILED: &str = "task_failed";
         pub(crate) const SESSION_DIED: &str = "session_died";
+    }
+    pub(crate) mod doctor_level {
+        pub(crate) const OK: &str = "ok";
+        pub(crate) const WARN: &str = "warn";
+        pub(crate) const FAIL: &str = "fail";
     }
 }
 
