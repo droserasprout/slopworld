@@ -4,7 +4,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer, request } from "node:http";
 import { connect, createServer as createTcpServer, type Socket } from "node:net";
 import { join } from "node:path";
@@ -58,7 +58,16 @@ export async function stop(service: Service | undefined) {
   }
 }
 
-export async function ready(service: Service, url: string, headers?: HeadersInit) {
+/**
+ * Wait until `url` answers. `owned` must also hold when a 200 alone could come from
+ * another process that took the port between `freePort()` and the service's own bind.
+ */
+export async function ready(
+  service: Service,
+  url: string,
+  headers?: HeadersInit,
+  owned: () => Promise<boolean> = async () => true,
+) {
   // A cold Vite start on a busy host alone can take over 15 s.
   const deadline = Date.now() + 60_000;
   do {
@@ -67,7 +76,7 @@ export async function ready(service: Service, url: string, headers?: HeadersInit
     try {
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(500) });
       await response.body?.cancel();
-      if (response.ok) return;
+      if (response.ok && (await owned())) return;
     } catch {
       // The child may still be starting.
     }
@@ -237,8 +246,17 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
   let daemonUrl = "";
 
   async function startDaemon() {
+    // slopd publishes its endpoint only once it holds the port, so the file proves that
+    // a healthy answer came from this daemon and not from one of the run's other spec
+    // daemons, which share the token. A SIGKILLed daemon leaves the file behind.
+    await rm(env.SLOPD_ENDPOINT, { force: true });
     daemon = start(binary, [], env, root);
-    await ready(daemon, `${daemonUrl}/api/health`, headers);
+    const published = () =>
+      access(env.SLOPD_ENDPOINT).then(
+        () => true,
+        () => false,
+      );
+    await ready(daemon, `${daemonUrl}/api/health`, headers, published);
   }
 
   // workspace.spec.ts stops and restarts this daemon through the socket.

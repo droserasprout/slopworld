@@ -35,7 +35,6 @@ async fn open(app: &Router, request: wire::RedrawReq) -> (StatusCode, Vec<u8>) {
 
 #[tokio::test]
 async fn ncspot_http_clamps_dimensions_reuses_player_and_reports_launch_errors() {
-    use std::os::unix::fs::PermissionsExt;
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         crate::music::configure_test_output(command, root);
         let path = std::env::var_os("PATH").unwrap_or_default();
@@ -52,12 +51,11 @@ async fn ncspot_http_clamps_dimensions_reuses_player_and_reports_launch_errors()
     std::fs::create_dir_all(root.join("bin")).unwrap();
     std::fs::create_dir_all(root.join("runtime")).unwrap();
     let executable = root.join("bin/ncspot");
-    std::fs::write(
+    crate::test_support::write_executable(
         &executable,
         "#!/bin/sh\nif [ \"$1\" = --version ]; then exit 0; fi\nexec /bin/sleep 60\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let socket = crate::test_support::TmuxSocket::new();
     let manager =
         crate::application::test_application_with_socket(Default::default(), socket.path.clone());
@@ -106,7 +104,7 @@ async fn ncspot_http_clamps_dimensions_reuses_player_and_reports_launch_errors()
         assert_eq!(manager.sessions.host_sessions().await.len(), 1);
         manager.sessions.stop(&result.session).await.unwrap();
     }
-    std::fs::write(&executable, "#!/bin/sh\nexit 9\n").unwrap();
+    crate::test_support::write_executable(&executable, "#!/bin/sh\nexit 9\n", 0o700);
     let (status, bytes) = open(&app, wire::RedrawReq::default()).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(

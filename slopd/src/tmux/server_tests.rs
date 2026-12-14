@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 
 fn isolated_tmux() -> Option<std::path::PathBuf> {
     crate::test_support::isolated_with_env(|command, root| {
@@ -13,9 +12,11 @@ fn isolated_tmux() -> Option<std::path::PathBuf> {
 fn mock_tmux(root: &std::path::Path, script: &str) {
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let path = bin.join("tmux");
-    std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_support::write_executable(
+        &bin.join("tmux"),
+        &format!("#!/bin/sh\n{script}"),
+        0o700,
+    );
 }
 
 #[tokio::test]
@@ -80,18 +81,16 @@ start-server) : > "$TMUX_TEST_LOG.ready.$3";;
 esac
 "#,
     );
-    let runner = root.join("bin/systemd-run");
-    std::fs::write(
-        &runner,
+    crate::test_support::write_executable(
+        &root.join("bin/systemd-run"),
         r#"#!/bin/sh
 printf '%s\n' "$@" >> "$TMUX_TEST_LOG.systemd"
 while [ "$1" != '--' ]; do shift; done
 shift
 exec "$@"
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(runner, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
 
     Tmux::new("first").ensure_server().await.unwrap();
     Tmux::new("second").ensure_server().await.unwrap();
@@ -141,18 +140,16 @@ start-server) : > "$TMUX_TEST_LOG.ready";;
 esac
 "#,
     );
-    let runner = root.join("bin/systemd-run");
-    std::fs::write(
-        &runner,
+    crate::test_support::write_executable(
+        &root.join("bin/systemd-run"),
         r#"#!/bin/sh
 printf '%s\n' "$@" >> "$TMUX_TEST_LOG.systemd"
 while [ "$1" != '--' ]; do shift; done
 shift
 exec "$@"
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(runner, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let socket = root.join("socket");
     Tmux::new(socket.to_str().unwrap())
         .ensure_server()

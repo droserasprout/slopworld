@@ -114,7 +114,7 @@ pub(crate) async fn watch(
                         next: (wait * 2).min(MAX_BACKOFF),
                     });
                 } else {
-                    retry.notified().await;
+                    idle::while_waiting(retry.notified()).await;
                 }
             }
         }
@@ -146,7 +146,7 @@ async fn wait_out(root: &Path, retry: &Notify, backoff: Backoff) {
         if Instant::now() >= backoff.until || identity(root).await != backoff.identity {
             return;
         }
-        retry.notified().await;
+        idle::while_waiting(retry.notified()).await;
     }
 }
 
@@ -273,21 +273,34 @@ impl Watch {
         let mut batch = Batch::default();
         let mut next_check = Instant::now();
         loop {
-            tokio::select! {
-                () = retry.notified() => {
-                    if identity(&self.requested).await != Some(self.identity) {
-                        return Ok(());
-                    }
+            // Tests only: events queued before the question was asked are work, not quiet.
+            if idle::asked() {
+                let drained = self.read(&mut batch)?;
+                if drained && !batch.restart && !batch.metadata && !self.needs_check(&batch) {
+                    idle::answer();
                 }
-                ready = events.readable() => {
-                    let mut ready = ready?;
-                    tokio::time::sleep(BATCH).await;
-                    // Cleared only once drained; an event since the wakeup keeps it ready.
-                    if self.read(&mut batch)? {
-                        ready.clear_ready();
+            }
+            let due = batch.restart
+                || batch.metadata
+                || (self.needs_check(&batch) && Instant::now() >= next_check);
+            if !due {
+                tokio::select! {
+                    () = retry.notified() => {
+                        if identity(&self.requested).await != Some(self.identity) {
+                            return Ok(());
+                        }
                     }
+                    ready = events.readable() => {
+                        let mut ready = ready?;
+                        tokio::time::sleep(BATCH).await;
+                        // Cleared only once drained; an event since the wakeup keeps it ready.
+                        if self.read(&mut batch)? {
+                            ready.clear_ready();
+                        }
+                    }
+                    () = tokio::time::sleep_until(next_check), if self.needs_check(&batch) => {}
+                    () = idle::question() => {}
                 }
-                () = tokio::time::sleep_until(next_check), if self.needs_check(&batch) => {}
             }
             if batch.restart {
                 return Ok(());
@@ -606,6 +619,94 @@ fn add_watch(inotify: &Inotify, folder: &Path) -> Result<Option<WatchDescriptor>
 async fn identity(folder: &Path) -> Option<(u64, u64)> {
     let metadata = tokio::fs::metadata(folder).await.ok()?;
     Some((metadata.dev(), metadata.ino()))
+}
+
+/// Lets a test wait until the watch has handled everything that happened before it asked,
+/// instead of taking a stretch of silence as proof. Only a watch run inside `PROBE` is
+/// ever asked; the daemon's own watches get the inert version below.
+#[cfg(test)]
+mod idle {
+    use std::sync::Arc;
+    use tokio::sync::{Notify, oneshot};
+
+    tokio::task_local! {
+        pub(super) static PROBE: Arc<Probe>;
+    }
+
+    /// One question at a time: is everything that happened before it handled?
+    #[derive(Default)]
+    pub(super) struct Probe {
+        asked: Notify,
+        reply: std::sync::Mutex<Option<oneshot::Sender<()>>>,
+    }
+
+    impl Probe {
+        /// Resolves once the watch is idle with every event queued before this call handled.
+        pub(super) fn ask(&self) -> oneshot::Receiver<()> {
+            let (sender, receiver) = oneshot::channel();
+            *super::lock(&self.reply) = Some(sender);
+            self.asked.notify_one();
+            receiver
+        }
+    }
+
+    /// A question waits for an answer.
+    pub(super) fn asked() -> bool {
+        PROBE
+            .try_with(|probe| super::lock(&probe.reply).is_some())
+            .unwrap_or(false)
+    }
+
+    pub(super) fn answer() {
+        let reply = PROBE
+            .try_with(|probe| super::lock(&probe.reply).take())
+            .ok()
+            .flatten();
+        if let Some(reply) = reply
+            && reply.send(()).is_err()
+        {
+            tracing::trace!("the test stopped waiting for the watch");
+        }
+    }
+
+    /// Wakes the watch when a question arrives. A stale wakeup only costs a loop turn.
+    pub(super) async fn question() {
+        match PROBE.try_with(Arc::clone) {
+            Ok(probe) => probe.asked.notified().await,
+            Err(_) => std::future::pending().await,
+        }
+    }
+
+    /// Wait for `until` with nothing watched, so nothing can be left to handle: answer
+    /// every question meanwhile. `until` goes first, so a retry requested before a
+    /// question is taken before the answer.
+    pub(super) async fn while_waiting<T>(until: impl Future<Output = T>) -> T {
+        tokio::pin!(until);
+        loop {
+            tokio::select! {
+                biased;
+                output = &mut until => return output,
+                () = question() => answer(),
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+mod idle {
+    pub(super) fn asked() -> bool {
+        false
+    }
+
+    pub(super) fn answer() {}
+
+    pub(super) async fn question() {
+        std::future::pending().await
+    }
+
+    pub(super) async fn while_waiting<T>(until: impl Future<Output = T>) -> T {
+        until.await
+    }
 }
 
 #[cfg(test)]

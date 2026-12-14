@@ -2,7 +2,6 @@ use super::*;
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::presets::SandboxPreset;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 fn isolated() -> Option<PathBuf> {
@@ -21,9 +20,11 @@ fn isolated() -> Option<PathBuf> {
 }
 
 fn tool(root: &Path, script: &str) {
-    let path = root.join("systemctl");
-    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_support::write_executable(
+        &root.join("systemctl"),
+        &format!("#!/bin/sh\n{script}\n"),
+        0o700,
+    );
 }
 
 fn manager(root: &Path, value: &serde_json::Value) {

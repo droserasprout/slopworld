@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 use std::fs;
 use tokio::sync::mpsc;
 
-/// Longer than one batch and a restart take, so silence means nothing is on its way.
-const QUIET: Duration = Duration::from_millis(700);
+/// Only a bound for a watch that never falls idle: `settle` waits for the watch's answer.
+const IDLE_BOUND: Duration = Duration::from_secs(60);
 
 fn git(dir: &Path, args: &[&str]) -> bool {
     crate::test_support::git()
@@ -45,6 +45,7 @@ struct Follower {
     task: tokio::task::JoinHandle<()>,
     changes: mpsc::UnboundedReceiver<CheckoutChange>,
     retry: Arc<Notify>,
+    probe: Arc<idle::Probe>,
 }
 
 impl Drop for Follower {
@@ -57,18 +58,23 @@ impl Follower {
     fn new(root: &Path) -> Self {
         let (sender, changes) = mpsc::unbounded_channel();
         let retry = Arc::new(Notify::new());
-        let task = tokio::spawn(watch(
-            root.to_owned(),
-            Arc::clone(&retry),
-            Backoffs::default(),
-            move |change| {
-                sender.send(change).unwrap();
-            },
+        let probe = Arc::new(idle::Probe::default());
+        let task = tokio::spawn(idle::PROBE.scope(
+            Arc::clone(&probe),
+            watch(
+                root.to_owned(),
+                Arc::clone(&retry),
+                Backoffs::default(),
+                move |change| {
+                    sender.send(change).unwrap();
+                },
+            ),
         ));
         Self {
             task,
             changes,
             retry,
+            probe,
         }
     }
 
@@ -85,10 +91,15 @@ impl Follower {
             .flatten()
     }
 
-    /// Everything reported until it falls silent.
+    /// Everything reported until the watch has handled all that happened before this call.
+    /// The watch reports before it answers, so nothing it owes is still on its way.
     async fn settle(&mut self) -> Vec<CheckoutChange> {
+        tokio::time::timeout(IDLE_BOUND, self.probe.ask())
+            .await
+            .expect("the watch never fell idle")
+            .expect("the watch stopped");
         let mut seen = Vec::new();
-        while let Ok(Some(change)) = tokio::time::timeout(QUIET, self.changes.recv()).await {
+        while let Ok(change) = self.changes.try_recv() {
             seen.push(change);
         }
         seen

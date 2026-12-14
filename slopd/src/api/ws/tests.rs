@@ -177,16 +177,8 @@ async fn socket_audio_does_not_take_the_exclusive_session_boundary() {
 async fn rejected_spotify_selection_replies_without_waiting_for_a_state_change() {
     // Reject advances the process-wide playback generation. Isolate it from the
     // decoder tests, which deliberately keep a generation alive across assertions.
-    const CHILD: &str = "SLOPWORLD_TEST_SPOTIFY_REPLY";
-    if std::env::var_os(CHILD).is_none() {
-        let output = crate::process::run_bounded(
-                tokio::process::Command::new(std::env::current_exe().unwrap())
-                    .env(CHILD, "1")
-                    .args(["--exact", "api::ws::tests::rejected_spotify_selection_replies_without_waiting_for_a_state_change"]),
-                Duration::from_secs(10),
-                crate::process::CaptureLimits { stdout: 8192, stderr: 8192 },
-            ).await.unwrap();
-        assert!(output.status.success(), "{output:?}");
+    // No time bound on the child: a loaded host can take seconds to start the test binary.
+    if crate::test_support::isolated().is_none() {
         return;
     }
     let manager = crate::application::test_application_with_socket(

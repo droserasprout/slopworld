@@ -60,7 +60,7 @@ impl Daemon {
             .config()
             .timeout_global(Some(Duration::from_secs(3)))
             .build()
-            .header("x-slop-token", "lifecycle-secret")
+            .header("x-slop-token", &self.token)
             .call()
             .unwrap()
             .body_mut()
@@ -98,7 +98,7 @@ impl Daemon {
             .unwrap();
         request
             .headers_mut()
-            .insert("x-slop-token", "lifecycle-secret".parse().unwrap());
+            .insert("x-slop-token", self.token.parse().unwrap());
         request.headers_mut().insert(
             "sec-websocket-protocol",
             "slopworld.protobuf.v2".parse().unwrap(),

@@ -300,7 +300,6 @@ pub(crate) fn configure_test_output(command: &mut std::process::Command, root: &
 }
 
 fn player_runtime(with_output: bool) -> Option<std::path::PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     crate::test_support::isolated_with_env(|command, root| {
         if with_output {
             configure_test_output(command, root);
@@ -311,9 +310,7 @@ fn player_runtime(with_output: bool) -> Option<std::path::PathBuf> {
         }
         let bin = root.join("bin");
         std::fs::create_dir(&bin).unwrap();
-        let executable = bin.join("ncspot");
-        std::fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_support::write_executable(&bin.join("ncspot"), "#!/bin/sh\nexit 0\n", 0o700);
         let mut paths = vec![bin];
         paths.extend(std::env::split_paths(
             &std::env::var_os("PATH").unwrap_or_default(),

@@ -226,7 +226,6 @@ fn xdg_precedence_and_sorted_mime_fallback_preserve_gio_order() {
 
 #[tokio::test]
 async fn discovery_runs_gio_with_literal_arguments_and_propagates_failures() {
-    use std::os::unix::fs::PermissionsExt;
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("PATH", root.join("bin"))
@@ -244,7 +243,7 @@ async fn discovery_runs_gio_with_literal_arguments_and_propagates_failures() {
     )
     .unwrap();
     let gio = root.join("bin/gio");
-    std::fs::write(
+    crate::test_support::write_executable(
         &gio,
         r#"#!/bin/sh
 printf '%s\n' "$@" >> "$SLOPD_TEST_ROOT/arguments"
@@ -259,9 +258,8 @@ mime) printf 'Default application for text/plain: editor.desktop\n';;
 *) exit 8;;
 esac
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&gio, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let path = root.join("literal ' ; file");
     std::fs::write(&path, "fixture").unwrap();
     let apps = super::open_apps(path.to_str().unwrap()).await.unwrap();

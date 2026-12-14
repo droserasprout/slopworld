@@ -21,21 +21,27 @@ mod wire {
 struct Daemon {
     root: PathBuf,
     address: SocketAddr,
+    /// Unique per daemon. The address is released before slopd binds it again, so another
+    /// test's daemon may own it by then; with its own token that daemon answers 401, not 200.
+    token: String,
     child: Option<Child>,
 }
 
 impl Daemon {
     fn new(address: SocketAddr) -> Self {
-        let root = std::env::temp_dir().join(format!("slopd-lifecycle-{}", uuid::Uuid::new_v4()));
+        let id = uuid::Uuid::new_v4();
+        let root = std::env::temp_dir().join(format!("slopd-lifecycle-{id}"));
+        let token = format!("lifecycle-{id}");
         fs::create_dir_all(root.join("config")).unwrap();
         fs::write(
             root.join("config/config.toml"),
-            format!("[daemon]\nbind = '{address}'\ntoken = 'lifecycle-secret'\n"),
+            format!("[daemon]\nbind = '{address}'\ntoken = '{token}'\n"),
         )
         .unwrap();
         Self {
             root,
             address,
+            token,
             child: None,
         }
     }
@@ -102,9 +108,7 @@ impl Daemon {
                 self.logs()
             );
             if self.endpoint().exists()
-                && self
-                    .health("lifecycle-secret")
-                    .is_ok_and(|status| status == 200)
+                && self.health(&self.token).is_ok_and(|status| status == 200)
             {
                 return;
             }
@@ -177,7 +181,7 @@ fn lifecycle_signals_remove_discovery_and_preserve_tmux_across_restart() {
             endpoint["url"].as_str(),
             Some(format!("http://{}", daemon.address).as_str())
         );
-        assert_eq!(endpoint["token"].as_str(), Some("lifecycle-secret"));
+        assert_eq!(endpoint["token"].as_str(), Some(daemon.token.as_str()));
         assert_eq!(
             fs::metadata(daemon.endpoint())
                 .unwrap()
@@ -265,7 +269,7 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
             .args(["--json", "board"])
             .args(args)
             .env("SLOPD_URL", format!("http://{}", daemon.address))
-            .env("SLOPD_TOKEN", "lifecycle-secret")
+            .env("SLOPD_TOKEN", &daemon.token)
             .env("SLOPWORLD_SESSION", "host")
             .output()
             .unwrap();
@@ -278,7 +282,7 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
     };
     assert!(board(&daemon, &["list"]).as_array().unwrap().is_empty());
     ureq::post(&format!("http://{}/api/boards", daemon.address))
-        .header("x-slop-token", "lifecycle-secret")
+        .header("x-slop-token", &daemon.token)
         .header("content-type", "application/x-protobuf")
         .send(
             wire::BoardEdit {

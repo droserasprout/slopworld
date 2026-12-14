@@ -241,7 +241,6 @@ async fn mouse_input_requires_reporting_and_repeats_at_least_once() {
 
 #[tokio::test]
 async fn resize_asks_tmux_about_the_session_only_when_tmux_refuses() {
-    use std::os::unix::fs::PermissionsExt;
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
         command
             .env("PATH", root.join("bin"))
@@ -252,8 +251,8 @@ async fn resize_asks_tmux_about_the_session_only_when_tmux_refuses() {
     // tmux lists only `refusing`, which refuses every resize; `gone` has no tmux session.
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(
-        bin.join("tmux"),
+    crate::test_support::write_executable(
+        &bin.join("tmux"),
         r#"#!/bin/sh
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
 case "$*" in
@@ -262,9 +261,8 @@ case "$*" in
 *resize-window*gone*) printf "can't find window: gone" >&2; exit 1;;
 esac
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(bin.join("tmux"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+    );
     let log = root.join("commands");
     let (manager, _) = queued_manager().await;
     for name in ["refusing", "gone"] {

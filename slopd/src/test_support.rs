@@ -146,6 +146,26 @@ impl Drop for Fixture {
     }
 }
 
+/// Write a fixture script that a test, the daemon or a tool will execute.
+///
+/// A process forked by another test thread inherits every descriptor open at that
+/// moment and keeps it until its own exec, so a script written with `std::fs::write`
+/// can still have a writer when it is executed, which fails with ETXTBSY (SW-114,
+/// SW-189). A short-lived `sh` writes the file instead: this process never holds a
+/// writable descriptor for it, and the shell has exited before the script is used.
+pub(crate) fn write_executable(path: &std::path::Path, script: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", "printf '%s' \"$2\" > \"$1\"", "sh"])
+        .arg(path)
+        .arg(script)
+        .status()
+        .expect("start sh to write a fixture script");
+    assert!(status.success(), "write fixture script {}", path.display());
+    // chmod opens no descriptor, so it may run in this process.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
 pub(crate) fn fixture(tag: &str) -> Fixture {
     let dir = std::env::temp_dir().join(format!("slopd-{tag}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();
@@ -156,16 +176,13 @@ pub(crate) fn fixture(tag: &str) -> Fixture {
 // sandbox executable so these orchestration tests need no agent or nested sandbox.
 pub(crate) fn isolated_worker_runtime() -> Option<std::path::PathBuf> {
     crate::test_support::isolated_with_env(|command, root| {
-        use std::os::unix::fs::PermissionsExt;
         let bin = root.join("bin");
         std::fs::create_dir(&bin).unwrap();
-        let executable = bin.join("bwrap");
-        std::fs::write(
-            &executable,
+        write_executable(
+            &bin.join("bwrap"),
             "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = /usr/bin/git ]; then exec /usr/bin/bwrap \"$@\"; fi\ndone\nprintf '\\033[?2004hready> '\nexec /bin/sleep 60\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+            0o755,
+        );
         let mut paths = vec![bin];
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
         command.env("PATH", std::env::join_paths(paths).unwrap());

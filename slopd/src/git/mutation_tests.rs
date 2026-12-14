@@ -97,7 +97,6 @@ async fn staging_an_unstaged_rename_stages_both_sides() {
 
 #[tokio::test]
 async fn commit_timeout_lets_hooks_clean_up_before_the_forced_kill() {
-    use std::os::unix::fs::PermissionsExt;
     let fixture = crate::test_support::fixture("mutation-hook");
     let dir: &Path = &fixture;
     let root = dir.to_str().unwrap();
@@ -108,15 +107,14 @@ async fn commit_timeout_lets_hooks_clean_up_before_the_forced_kill() {
     let git_dir = dir.join(".git");
     let hook = git_dir.join("hooks/pre-commit");
     // A lint-staged-style hook: it restores state when asked to stop.
-    fs::write(
+    crate::test_support::write_executable(
         &hook,
-        format!(
+        &format!(
             "#!/bin/sh\ntrap 'echo cleaned > \"{0}/cleaned\"; exit 1' TERM\ntouch \"{0}/started\"\nwhile :; do sleep 0.05; done\n",
             git_dir.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        0o755,
+    );
 
     let deadline = Deadline {
         timeout: Duration::from_millis(500),
