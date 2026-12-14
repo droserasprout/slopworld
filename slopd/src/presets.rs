@@ -493,7 +493,8 @@ impl Table {
             .unwrap_or_default();
         match kind {
             PresetKind::SandboxPresets => {
-                let preset: SandboxPreset = toml::from_str(text)?;
+                // Sandbox presets carry literal `setenv` values.
+                let preset: SandboxPreset = crate::shared::secret_toml::from_str(text)?;
                 valid_name(&preset.name)?;
                 if file_name != preset.name {
                     anyhow::bail!("file name does not match sandbox name {:?}", preset.name);
@@ -504,7 +505,7 @@ impl Table {
                 });
             }
             PresetKind::AppPresets => {
-                let preset: CommandPreset = toml::from_str(text)?;
+                let preset: CommandPreset = crate::shared::secret_toml::from_str(text)?;
                 valid_name(&preset.name)?;
                 preset.validate_features()?;
                 if file_name != preset.name {

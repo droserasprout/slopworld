@@ -61,6 +61,13 @@ impl Entry {
         }
     }
 
+    fn loggable(&self) -> String {
+        match self {
+            Self::File(path) => path.display().to_string(),
+            Self::Remote(entry) => super::loggable_source(&entry.url),
+        }
+    }
+
     fn open(&self, reach: Reach, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
         match self {
             Self::File(path) => open_file(path),
@@ -165,10 +172,13 @@ impl Playlist {
                     return Some(decoded);
                 }
                 Ok(decoded) => {
-                    tracing::warn!("audio: skipping {entry:?}: format changes within a playlist");
+                    tracing::warn!(
+                        "audio: skipping {}: format changes within a playlist",
+                        entry.loggable()
+                    );
                     drop(decoded);
                 }
-                Err(e) => tracing::warn!("audio: skipping {entry:?}: {e:#}"),
+                Err(e) => tracing::warn!("audio: skipping {}: {e:#}", entry.loggable()),
             }
         }
         None
@@ -221,16 +231,16 @@ pub(crate) fn open_remote(
     if !mime.is_empty() && mime != "application/octet-stream" {
         builder = builder.with_mime_type(&mime);
     }
-    Ok(Box::new(
-        builder.build().with_context(|| format!("decoding {url}"))?,
-    ))
+    Ok(Box::new(builder.build().with_context(|| {
+        format!("decoding {}", super::loggable_source(url))
+    })?))
 }
 
 pub(crate) fn open_stream(url: &str, title: &TitleSink) -> Result<Box<dyn Source + Send>> {
     let mut connector = StreamConnector::new(url, title.clone());
     let first = connector
         .connect()
-        .with_context(|| format!("connecting to {url}"))?;
+        .with_context(|| format!("connecting to {}", super::loggable_source(url)))?;
     #[expect(
         clippy::expect_used,
         reason = "StreamConnector::connect stores the MIME type before returning a successful stream"
@@ -257,7 +267,7 @@ pub(crate) fn open_stream(url: &str, title: &TitleSink) -> Result<Box<dyn Source
         .with_mime_type(&mime)
         .with_seekable(false)
         .build()
-        .with_context(|| format!("decoding {mime} from {url}"))?;
+        .with_context(|| format!("decoding {mime} from {}", super::loggable_source(url)))?;
 
     Ok(Box::new(decoded))
 }
@@ -337,7 +347,10 @@ where
     F: FnMut() -> io::Result<StreamBody>,
 {
     fn replace(&mut self, why: &str) -> io::Result<bool> {
-        tracing::info!("Audio stream body {why}. Reconnecting to {}.", self.source);
+        tracing::info!(
+            "Audio stream body {why}. Reconnecting to {}.",
+            super::loggable_source(&self.source)
+        );
         let mut wait = !self.read_since_open;
 
         loop {
@@ -366,7 +379,10 @@ where
                 // The outer feeder must probe a new decoder for a changed codec.
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(e),
                 Err(e) => {
-                    tracing::debug!("audio: reconnecting {}: {e}", self.source);
+                    tracing::debug!(
+                        "audio: reconnecting {}: {e}",
+                        super::loggable_source(&self.source)
+                    );
                     wait = true;
                 }
             }

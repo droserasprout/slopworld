@@ -238,6 +238,36 @@ impl Default for Audio {
     }
 }
 
+/// A source as logs and failure messages show it. Paid streams carry their key in the URL
+/// (`?listen_key=`, `user:pass@`), and the journal is kept and pasted into reports, so remote
+/// sources lose userinfo, query and fragment. Paths pass unchanged.
+pub(crate) fn loggable_source(source: &str) -> String {
+    let Ok(mut url) = url::Url::parse(source) else {
+        return source.to_owned();
+    };
+    if url.cannot_be_a_base() {
+        return source.to_owned();
+    }
+    let hidden = !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some();
+    if !hidden {
+        return source.to_owned();
+    }
+    // Both setters fail only on a URL without a host; show none of such a URL.
+    if url
+        .set_username("")
+        .and_then(|()| url.set_password(None))
+        .is_err()
+    {
+        return "remote source (credentials hidden)".to_owned();
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    format!("{url} (credentials hidden)")
+}
+
 fn fail(state: &Arc<Mutex<AudioState>>, why: String) {
     tracing::warn!("audio: {why}");
     let mut s = state.lock().unwrap_or_else(|p| p.into_inner());

@@ -183,3 +183,87 @@ fn a_settings_parse_error_names_the_position_but_never_quotes_the_line() {
         assert!(!message.contains("SECRET"), "{message}");
     }
 }
+
+#[test]
+fn replace_stores_the_text_as_given_and_restores_a_redacted_token_in_place() {
+    let old = workspace();
+    let text = format!(
+        "# machine settings\n[daemon]\n# where clients connect\nbind   =   '127.0.0.1:7717'\ntoken = '{TOKEN_REDACTED}' # rotate by hand\n\n[extension]\nnote = 'kept'\n"
+    );
+    let prepared = document::replace(&old, &text).unwrap();
+    assert_eq!(prepared.candidate.daemon.token, "secret");
+    assert_eq!(
+        prepared.text,
+        text.replace(&format!("'{TOKEN_REDACTED}'"), "\"secret\"")
+    );
+    let unredacted = "# kept\n[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'other'\n";
+    assert_eq!(
+        document::replace(&old, unredacted).unwrap().text,
+        unredacted
+    );
+}
+
+#[test]
+fn patch_edits_the_user_document_in_place_and_keeps_comments() {
+    let old = workspace();
+    let text = "# machine settings\n[daemon]\n# where clients connect\nbind = '127.0.0.1:7717' # loopback\ntoken = 'secret'\nusage_poll_secs = 9 # slow\n\n# my notes\n[extension]\nkeep = 'yes'\n";
+    let patch = toml::from_str(
+        "[daemon]\nusage_poll_secs = 30\n[daemon.audio_output]\nbackend = 'pulse'\n[extension]\nadded = 1\n",
+    )
+    .unwrap();
+    let prepared = document::patch(&old, text, patch).unwrap();
+    for kept in [
+        "# machine settings\n[daemon]\n# where clients connect\nbind = '127.0.0.1:7717' # loopback\ntoken = 'secret'\n",
+        "usage_poll_secs = 30 # slow\n",
+        "# my notes\n[extension]\nkeep = 'yes'\n",
+    ] {
+        assert!(
+            prepared.text.contains(kept),
+            "{kept:?} in {}",
+            prepared.text
+        );
+    }
+    let saved: Settings = toml::from_str(&prepared.text).unwrap();
+    assert_eq!(saved.daemon.usage_poll_secs, 30);
+    assert_eq!(saved.daemon.audio_output.backend, AudioBackend::Pulse);
+    assert_eq!(
+        prepared.candidate.daemon.audio_output.backend,
+        AudioBackend::Pulse
+    );
+    let raw: toml::Value = toml::from_str(&prepared.text).unwrap();
+    assert_eq!(raw["extension"]["added"].as_integer(), Some(1));
+    // A sparse file stays sparse: untouched defaults are not written out.
+    assert!(
+        raw["daemon"].get("instructions").is_none(),
+        "{}",
+        prepared.text
+    );
+}
+
+#[test]
+fn a_leaf_added_to_an_omitted_section_keeps_the_rest_of_its_accepted_value() {
+    let mut old = workspace();
+    old.daemon.usage_items.insert(
+        "claude_session".into(),
+        toml::from_str("poll = true\ninterval_secs = 600").unwrap(),
+    );
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\n";
+    let patch = toml::from_str("[daemon.usage_items.codex]\npoll = true\n").unwrap();
+    let prepared = document::patch(&old, text, patch).unwrap();
+    let items = &prepared.candidate.daemon.usage_items;
+    assert_eq!(items["claude_session"].interval_secs, Some(600));
+    assert!(items["codex"].poll);
+    assert!(prepared.text.starts_with(text), "{}", prepared.text);
+}
+
+#[test]
+fn a_settings_value_error_names_the_position_but_never_the_value() {
+    let old = workspace();
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 4242424242\n";
+    let message = format!(
+        "{:#}",
+        document::replace(&old, text).err().expect("token type")
+    );
+    assert!(message.starts_with("decoding root settings: "), "{message}");
+    assert!(!message.contains("4242424242"), "{message}");
+}

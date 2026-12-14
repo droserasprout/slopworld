@@ -252,7 +252,10 @@ impl AudioWorker {
             &self.state,
             &source,
             generation,
-            format!("{source}: playback ended; no playable entries remain"),
+            format!(
+                "{}: playback ended; no playable entries remain",
+                super::loggable_source(&source)
+            ),
         );
     }
 
@@ -515,7 +518,7 @@ impl AudioWorker {
                     &self.state,
                     source,
                     generation,
-                    format!("{source}: {error:#}"),
+                    format!("{}: {error:#}", super::loggable_source(source)),
                 );
                 return;
             }
@@ -558,14 +561,14 @@ impl AudioWorker {
                     },
                     end,
                 );
-                tracing::info!("audio: playing {}", source);
+                tracing::info!("audio: playing {}", super::loggable_source(source));
             }
             Ok(None) => {}
             Err(error) => self.control.fail_current(
                 &self.state,
                 source,
                 generation,
-                format!("{source}: {error:#}"),
+                format!("{}: {error:#}", super::loggable_source(source)),
             ),
         }
     }

@@ -83,9 +83,31 @@ fn set_private_mode(_path: &Path, _mode: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-/// Replace a file through a temporary path in the same directory.
-/// The caller chooses whether the destination has a private mode.
-/// Ordinary catalogs pass `None` and retain their umask policy.
+/// Directories slopd creates hold settings, credentials, presets and records, so they are
+/// owner-only (`0700`) whatever the umask. Existing directories keep their mode.
+pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)
+}
+
+/// [`create_private_dir_all`] for async callers.
+pub(crate) async fn create_private_dir_all_async(path: &Path) -> std::io::Result<()> {
+    let mut builder = tokio::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path).await
+}
+
+/// Replace a file through a temporary path in the same directory, creating missing parents
+/// owner-only. The caller chooses whether the destination has a private mode; `None` leaves
+/// it to the umask.
 pub fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
     publish_atomic(path, text.as_bytes(), mode, false, true)
 }
@@ -117,7 +139,7 @@ fn publish_atomic(
 ) -> Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_dir_all(parent)?;
     }
     #[cfg(test)]
     check_write_fault(path)?;
@@ -180,7 +202,7 @@ async fn publish_atomic_async(
     exclusive: bool,
 ) -> Result<()> {
     if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+        create_private_dir_all_async(parent).await?;
     }
     #[cfg(test)]
     check_write_fault(path)?;

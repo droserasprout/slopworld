@@ -66,3 +66,18 @@ fn replace_refuses_a_document_that_changed_since_it_was_read() {
     replace_in(&path, "edited\n", &current).unwrap();
     assert_eq!(read_in(&path).unwrap(), "edited\n");
 }
+
+#[cfg(unix)]
+#[test]
+fn likes_and_their_new_directory_are_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data/jukebox.toml");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    append_in(&path, &like("One")).unwrap();
+    assert_eq!(mode(&path), 0o600);
+    assert_eq!(mode(&dir.path().join("data")), 0o700);
+    let text = read_in(&path).unwrap();
+    replace_in(&path, &text, &text).unwrap();
+    assert_eq!(mode(&path), 0o600);
+}

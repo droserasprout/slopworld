@@ -42,6 +42,11 @@ socket. The default state mounts are the host paths `shared/application_paths.rs
 resolves for sidecar mode, so `slopctl --sidecar` finds the token. Container
 replacement ends tmux processes while persistent private state remains.
 
+`compose.yaml` sets `init: true`: slopd is not PID 1 and never reaps processes it did
+not spawn. The init reaps orphans (the inline tmux server's exits, host-shell
+background jobs, detached `git gc`) and delivers SIGTERM before slopd installs its
+handlers. Running the image without that init leaks zombies against `pids_limit`.
+
 `SLOPD_RUNTIME=sidecar` disables desktop opening, daemon audio playback, and
 per-session limits (the container is the budget). Clipboard operations belong to
 the client. Browser clients still play the OST and radio locally through the relay.

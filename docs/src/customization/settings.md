@@ -96,7 +96,8 @@ Open [Board](../workspace/board.md) with **F10**.
 
 Use the palette's **Configuration: Edit config.toml** action for machine settings,
 including fields without a Settings page. The editor hides the daemon token and
-validates changes before saving. Projects, agents, and host shells have their own
+validates changes before saving, and the file keeps your text, comments
+included. Settings pages and `slopctl config set` change only the keys they set. Projects, agents, and host shells have their own
 editors and are preserved when machine settings are replaced.
 
 See [Paths and files](../reference/paths.md#daemon-configuration) for file locations.

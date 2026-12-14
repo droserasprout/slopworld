@@ -19,3 +19,4 @@ pub(crate) mod wire {
     include!(concat!(env!("OUT_DIR"), "/slopworld.rs"));
 }
 pub(crate) mod http_wire;
+pub(crate) mod secret_toml;

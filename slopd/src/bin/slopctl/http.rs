@@ -111,9 +111,8 @@ pub(crate) fn load_endpoint(
 fn read_descriptor(path: &Path) -> Result<Endpoint, String> {
     let text =
         std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    // TOML errors quote the offending source line, which may be the token line.
-    let mut endpoint: Endpoint = toml::from_str(&text)
-        .map_err(|_error| format!("parsing {}: invalid endpoint descriptor", path.display()))?;
+    let mut endpoint: Endpoint = crate::shared::secret_toml::from_str(&text)
+        .map_err(|error| format!("parsing {}: {error}", path.display()))?;
     endpoint.source = Some(path.to_owned());
     Ok(endpoint)
 }

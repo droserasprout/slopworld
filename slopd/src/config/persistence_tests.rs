@@ -392,7 +392,7 @@ async fn clearing_modeled_settings_preserves_only_unknown_fields() {
             .is_empty()
     );
     let text = tokio::fs::read_to_string(&path).await.unwrap();
-    assert!(text.contains("future_policy = \"keep\""));
+    assert!(text.contains("future_policy = 'keep'"));
     assert!(
         tokio::fs::read_to_string(&agent_path)
             .await

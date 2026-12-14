@@ -179,8 +179,8 @@ impl CredentialStore {
     }
 
     fn decode(text: &str, path: &Path) -> Result<Self> {
-        let file: File =
-            toml::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
+        let file: File = crate::shared::secret_toml::from_str(text)
+            .with_context(|| format!("parsing {}", path.display()))?;
         let mut by_token = HashMap::new();
         for stored in file.credentials {
             if !valid_token(&stored.token)

@@ -14,8 +14,8 @@ pub(super) struct Peer {
 pub(super) fn load(path: &Path) -> Result<Peer, String> {
     let text =
         fs::read_to_string(path).map_err(|error| format!("reading {}: {error}", path.display()))?;
-    // TOML errors can include the source line, which may contain a credential.
-    toml::from_str(&text).map_err(|_error| format!("invalid peer descriptor: {}", path.display()))
+    crate::shared::secret_toml::from_str(&text)
+        .map_err(|error| format!("invalid peer descriptor {}: {error}", path.display()))
 }
 
 pub(super) fn save(config: &Path, name: &str, peer: &Peer) -> Result<(), String> {
@@ -32,7 +32,13 @@ pub(super) fn save_private(path: &Path, text: &str) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "client file needs a parent directory".to_owned())?;
-    fs::create_dir_all(parent)
+    // The daemon creates the same directories owner-only (`paths::create_private_dir_all`).
+    let mut directories = fs::DirBuilder::new();
+    directories.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut directories, 0o700);
+    directories
+        .create(parent)
         .map_err(|error| format!("creating {}: {error}", parent.display()))?;
     let temporary = parent.join(format!(".peer-{}.tmp", uuid::Uuid::new_v4()));
     let mut options = fs::OpenOptions::new();

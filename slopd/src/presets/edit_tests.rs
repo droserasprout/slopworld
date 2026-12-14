@@ -114,3 +114,26 @@ fn deleting_a_preset_named_by_the_config_is_refused_unless_a_builtin_replaces_it
     cfg.sessions.clear();
     check_config_references(PresetKind::AppPresets, "mine", &builtins, &cfg).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn saved_presets_and_their_new_directories_are_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("config");
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    save_definition_in(&root, &sandbox()).unwrap();
+    save_definition_in(&root, &command()).unwrap();
+    for (kind, name) in [
+        ("sandbox_presets", "dependency"),
+        ("app_presets", "dependent"),
+    ] {
+        assert_eq!(mode(&root.join(kind)), 0o700, "{kind}");
+        assert_eq!(
+            mode(&root.join(kind).join(format!("{name}.toml"))),
+            0o600,
+            "{name}"
+        );
+    }
+    assert_eq!(mode(&root), 0o700);
+}

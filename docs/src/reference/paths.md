@@ -14,7 +14,9 @@ The application roots have these environment overrides and defaults:
 The defaults follow `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME`
 when set to absolute paths. Settings and catalogs live under `<CONFIG>`;
 private session state lives under `<DATA>/sessions`. Endpoint discovery follows these roots unless their explicit overrides below select another path.
-File mode `0600` gives read and write access only to the owner.
+File mode `0600` gives read and write access only to the owner. Directories that
+the daemon creates to hold the files below get mode `0700`; existing directories keep
+their mode.
 
 Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`.
 
@@ -22,7 +24,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 
 | Path | Override | Description |
 | --- | --- | --- |
-| `<CONFIG>/config.toml` | under `SLOPD_CONFIG_ROOT` | Machine settings, seeded on first run. |
+| `<CONFIG>/config.toml` | under `SLOPD_CONFIG_ROOT` | Machine settings, seeded on first run. Mode `0600`. Saves keep your comments and formatting. |
 | `<CONFIG>/endpoints/local.toml` | `SLOPD_ENDPOINT` | Effective local daemon URL and token while running. Mode `0600`. |
 | `<CONFIG>/endpoints/<name>.toml` | `--endpoint NAME`, then `SLOPD_ENDPOINT` | Saved peer URL and key, managed with `slopctl endpoint add`. Mode `0600`. |
 | `<CONFIG>/projects/<id>.toml` | under `SLOPD_CONFIG_ROOT` | Project definitions. |
@@ -30,9 +32,9 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<CONFIG>/file_actions/<name>.toml` | under `SLOPD_CONFIG_ROOT` | Personal file-action library items, one definition per file. |
 | `<CONFIG>/shell_scripts/<name>.toml` | under `SLOPD_CONFIG_ROOT` | Personal shell-script library items, one definition per file. |
 | `<CONFIG>/agent_templates/` | under `SLOPD_CONFIG_ROOT` | Personal agent templates; copy the entire directory for backup. |
-| `<CONFIG>/sandbox_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User sandbox definitions, one definition per file. |
-| `<CONFIG>/app_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User app definitions, one definition per file. |
-| `<CONFIG>/jukebox/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User-defined radio stations. SlopWorld includes no stations. |
+| `<CONFIG>/sandbox_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User sandbox definitions, one definition per file. Mode `0600`, since `setenv` values may hold keys. |
+| `<CONFIG>/app_presets/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User app definitions, one definition per file. Mode `0600`. |
+| `<CONFIG>/jukebox/<name>.toml` | under `SLOPD_CONFIG_ROOT` | User-defined radio stations, mode `0600`. SlopWorld includes no stations. |
 | `<CONFIG>/client-preferences.json` | under `SLOPD_CONFIG_ROOT` | Client settings shared by every client of this daemon: themes, keybindings and per-device layers. |
 
 ## Data
@@ -55,7 +57,7 @@ Project boards and archives share the SQLite database at `<DATA>/boards.sqlite3`
 | `<DATA>/timer-state.json` | under `SLOPD_DATA` | Timer state. |
 | `<DATA>/host/avatar` | under `SLOPD_DATA` | Uploaded host avatar picture. |
 | `<project_path>/.worktrees/<worktree-name>/` | `project.worktree_root` | Default managed checkout path. An explicit root uses `<root>/<project-name>/<worktree-name>/`. |
-| `<DATA>/jukebox.toml` | under `SLOPD_DATA` | Jukebox likes (`[[like]]` tables). |
+| `<DATA>/jukebox.toml` | under `SLOPD_DATA` | Jukebox likes (`[[like]]` tables), mode `0600`. |
 
 See [Backup and recovery](../maintenance/backup-and-recovery.md) for backup scope.
 

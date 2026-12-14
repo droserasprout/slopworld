@@ -1099,3 +1099,15 @@ fn reconnect_observes_only_its_own_players_generation() {
     drop(stream);
     assert_eq!(attempts, 1);
 }
+
+#[test]
+fn loggable_sources_hide_stream_keys_but_keep_host_and_path() {
+    let shown =
+        super::loggable_source("https://user:pass@radio.example/live.mp3?listen_key=SECRET#x");
+    assert_eq!(shown, "https://radio.example/live.mp3 (credentials hidden)");
+    assert_eq!(
+        super::loggable_source("http://radio.example:8000/stream"),
+        "http://radio.example:8000/stream"
+    );
+    assert_eq!(super::loggable_source("/music/album"), "/music/album");
+}

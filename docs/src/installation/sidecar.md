@@ -115,6 +115,11 @@ directory; the container refuses to start with a config for another port.
 `SLOPD_MEMORY`, `SLOPD_CPUS`, and `SLOPD_PIDS_LIMIT` set the container budget that
 all agents share.
 
+`compose.yaml` sets `init: true`, so a small init process is PID 1 and the daemon
+runs under it. It reaps processes left behind by host shells and Git, which
+otherwise count against `SLOPD_PIDS_LIMIT` until the container stops. If you start
+the image without Compose, pass `--init` to `docker run`.
+
 ## Security
 
 The container starts as root only to apply `PUID`/`PGID` to its `slop` account,

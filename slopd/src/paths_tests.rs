@@ -241,3 +241,33 @@ async fn async_replacement_ignores_leftovers_and_publishes_complete_contents() {
         "interrupted save"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn missing_parents_of_atomic_writes_are_created_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    write_atomic(&dir.path().join("config/nested/a.toml"), "a", Some(0o600)).unwrap();
+    assert_eq!(mode(&dir.path().join("config")), 0o700);
+    assert_eq!(mode(&dir.path().join("config/nested")), 0o700);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(write_atomic_async(
+            &dir.path().join("data/b.toml"),
+            "b",
+            Some(0o600),
+        ))
+        .unwrap();
+    assert_eq!(mode(&dir.path().join("data")), 0o700);
+    // An existing directory keeps the mode its owner chose.
+    std::fs::set_permissions(
+        dir.path().join("data"),
+        std::fs::Permissions::from_mode(0o750),
+    )
+    .unwrap();
+    write_atomic(&dir.path().join("data/c.toml"), "c", Some(0o600)).unwrap();
+    assert_eq!(mode(&dir.path().join("data")), 0o750);
+}

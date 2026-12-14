@@ -65,10 +65,13 @@ fn append_in(path: &Path, like: &Like) -> Result<()> {
     use std::io::Write;
     let _gate = GATE.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
+        crate::paths::create_private_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
     }
-    let mut file = std::fs::OpenOptions::new()
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options
         .create(true)
         .append(true)
         .read(true)
@@ -105,7 +108,7 @@ fn replace_in(path: &Path, text: &str, original: &str) -> Result<(), LikesError>
     if read_in(path).map_err(LikesError::Storage)? != original {
         return Err(LikesError::Conflict);
     }
-    crate::paths::write_atomic(path, text, None).map_err(LikesError::Storage)
+    crate::paths::write_atomic(path, text, Some(0o600)).map_err(LikesError::Storage)
 }
 
 fn quote(value: &str) -> String {

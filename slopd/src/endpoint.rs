@@ -52,7 +52,7 @@ pub async fn update_token(path: &Path, token: &str) -> Result<()> {
     let text = tokio::fs::read_to_string(path)
         .await
         .with_context(|| format!("reading endpoint descriptor {}", path.display()))?;
-    let mut endpoint: Endpoint = toml::from_str(&text)
+    let mut endpoint: Endpoint = crate::shared::secret_toml::from_str(&text)
         .with_context(|| format!("parsing endpoint descriptor {}", path.display()))?;
     // Settings commits call this whatever they changed; an equal token needs no synced rewrite.
     if endpoint.token == token {
@@ -68,7 +68,7 @@ pub fn remove() {
 
 async fn write_endpoint(path: &Path, endpoint: &Endpoint) -> Result<()> {
     if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+        crate::paths::create_private_dir_all_async(parent).await?;
     }
 
     let text = toml::to_string_pretty(endpoint)?;

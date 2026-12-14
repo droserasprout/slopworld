@@ -18,6 +18,11 @@ services:
     hostname: sidecar
     restart: unless-stopped
     stop_grace_period: 15s
+    # Docker's init runs as PID 1 and execs the entrypoint. slopd reaps only its own
+    # children; the init reaps orphans (host-shell background jobs, detached git gc)
+    # that would otherwise stay zombies against pids_limit, and delivers SIGTERM
+    # while the daemon is still starting.
+    init: true
 
     # The entrypoint starts as root only to set up the `slop` account, then drops
     # every capability. Nested Bubblewrap and pasta need the seccomp profile,

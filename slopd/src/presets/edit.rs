@@ -44,14 +44,14 @@ pub(super) fn save_definition_in(dir: &Path, definition: &PresetDefinition) -> a
         PresetDefinition::Sandbox(preset) => toml::to_string_pretty(&**preset)?,
         PresetDefinition::Command(preset) => toml::to_string_pretty(&**preset)?,
     };
-    // Presets intentionally retain the existing umask-controlled permission policy.
-    crate::paths::write_atomic(&target, &text, None)
+    // Sandbox presets carry literal `setenv` values, such as API keys.
+    crate::paths::write_atomic(&target, &text, Some(0o600))
 }
 
 fn user_file_path(dir: &Path, kind: PresetKind, name: &str) -> anyhow::Result<PathBuf> {
     valid_name(name)?;
     let kind_dir = dir.join(kind.as_str());
-    std::fs::create_dir_all(&kind_dir)?;
+    crate::paths::create_private_dir_all(&kind_dir)?;
     Ok(kind_dir.join(format!("{name}.toml")))
 }
 

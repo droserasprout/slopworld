@@ -66,7 +66,10 @@ impl StationHttp {
             .get(url)
             .header("Icy-MetaData", "1")
             .call()
-            .map_err(|e| io::Error::other(format!("connecting to {url}: {e}")));
+            .map_err(|e| {
+                let url = super::loggable_source(url);
+                io::Error::other(format!("connecting to {url}: {e}"))
+            });
         self.opening_deadline.store(0, Ordering::Release);
         let response = response?;
 
@@ -84,7 +87,10 @@ impl StationHttp {
             .to_owned();
         let raw: StreamBody = match metaint {
             Some(n) => {
-                tracing::debug!("audio: {url} splices titles every {n} bytes");
+                tracing::debug!(
+                    "audio: {} splices titles every {n} bytes",
+                    super::loggable_source(url)
+                );
                 Box::new(Icy {
                     inner: response.into_body().into_reader(),
                     metaint: n,

@@ -33,6 +33,16 @@ fn user_presets_write_edit_and_delete_as_toml() {
         ],
     };
     save_user_in(&dir, station, SaveMode::Create).unwrap();
+    #[cfg(unix)]
+    {
+        // Paid stream URLs carry their key: owner-only whatever the umask.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join("custom.toml"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 
     let loaded = Catalog::load_from(&dir);
     assert_eq!(loaded.stations[0].metadata.name, "Custom Radio");
@@ -332,4 +342,13 @@ fn clients_learn_whether_a_stream_is_a_playlist_but_never_its_url() {
         json,
         serde_json::json!({ "rate": 192, "key": "main", "playlist": true })
     );
+}
+
+#[test]
+fn a_station_parse_error_never_quotes_the_stream_url() {
+    let text = "id = \"custom\"\n[[stream]]\nrate = 96\nurl = \"https://radio.example/live?listen_key=SECRETSECRET\n";
+    let message = format!("{:#}", parse(text, Path::new("custom.toml")).unwrap_err());
+    assert!(message.starts_with("parsing custom.toml: "), "{message}");
+    assert!(message.contains("at line 4, column"), "{message}");
+    assert!(!message.contains("SECRET"), "{message}");
 }

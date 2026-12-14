@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request, Response};
@@ -68,7 +68,18 @@ async fn endpoint() -> Result<Endpoint> {
     let text = tokio::fs::read_to_string(&path)
         .await
         .with_context(|| format!("read endpoint descriptor {}", path.display()))?;
-    let descriptor: Descriptor = toml::from_str(&text).context("parse endpoint descriptor")?;
+    // A TOML error's Display quotes the offending line, which may be the token line, and
+    // this error reaches the webview: keep the position only.
+    let descriptor: Descriptor = toml::from_str(&text).map_err(|error| {
+        let line = error
+            .span()
+            .and_then(|span| text.get(..span.start))
+            .map(|before| before.matches('\n').count() + 1);
+        match line {
+            Some(line) => anyhow!("parse endpoint descriptor: invalid TOML at line {line}"),
+            None => anyhow!("parse endpoint descriptor: invalid TOML"),
+        }
+    })?;
     let mut base = Url::parse(&descriptor.url).context("invalid daemon URL")?;
     if !matches!(base.scheme(), "http" | "https")
         || base.host_str().is_none()

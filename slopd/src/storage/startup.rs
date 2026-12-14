@@ -26,13 +26,17 @@ pub(crate) async fn reserve(binding: &StorageBinding) -> Result<Reservations> {
     };
     let mut addresses = std::collections::BTreeSet::new();
     for text in &recovered {
-        addresses.insert(toml::from_str::<crate::config::Settings>(text)?.daemon.bind);
+        let settings: crate::config::Settings =
+            crate::shared::secret_toml::from_str(text).context("parsing pending root settings")?;
+        addresses.insert(settings.daemon.bind);
     }
-    match toml::from_str::<crate::config::Settings>(&current) {
+    match crate::shared::secret_toml::from_str::<crate::config::Settings>(&current) {
         Ok(settings) => {
             addresses.insert(settings.daemon.bind);
         }
-        Err(error) if recovered.is_empty() => return Err(error.into()),
+        Err(error) if recovered.is_empty() => {
+            return Err(error).context("parsing root settings");
+        }
         Err(_) => {} // An undo document will replace the malformed current root.
     }
     let mut resolved = Vec::new();
