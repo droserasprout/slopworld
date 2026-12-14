@@ -148,7 +148,10 @@ impl SessionRuntime {
         .await
         .and_then(|launch| {
             let argv = match &launch {
-                Some(plan) => plan.lower(),
+                Some(plan) => {
+                    plan.check_command()?;
+                    plan.lower()
+                }
                 None => crate::sandbox::host_argv(&cfg, &session, &project)?,
             };
             Ok((launch, argv))

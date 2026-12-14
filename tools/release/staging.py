@@ -51,7 +51,17 @@ def stage_system(payload: Path, binary_dir: Path, product: str) -> None:
     if product == 'slopd':
         unit = payload / 'usr/lib/systemd/user/slopd.service'
         copy_file(ROOT / 'slopd/slopd.service', unit)
-        unit.write_text(re.sub(r'^ExecStart=.*$', 'ExecStart=/usr/bin/slopd', unit.read_text(), flags=re.MULTILINE))
+        unit.write_text(packaged_unit(unit.read_text()))
+
+
+def packaged_unit(contents: str) -> str:
+    """Run /usr/bin/slopd and keep the source unit's PATH; packaging/arch/packages.sh matches this."""
+    contents, count = re.subn(
+        r'^(ExecStart=.*) %h/\.local/bin/slopd$', r'\1 /usr/bin/slopd', contents, flags=re.MULTILINE
+    )
+    if count != 1:
+        raise ValueError('slopd.service has no ExecStart ending in %h/.local/bin/slopd')
+    return contents
 
 
 def stage_notices(payload: Path, copyright_path: str, product: str) -> None:

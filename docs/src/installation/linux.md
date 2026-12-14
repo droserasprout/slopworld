@@ -191,19 +191,21 @@ sudo loginctl enable-linger "$USER"
 `loginctl show-user "$USER" --property=Linger` shows the setting. The installer
 prints this command when it installs `slopd` and lingering is off.
 
-The packaged service uses the systemd user manager's `PATH`, which does not
-include `~/.local/bin`. Agents launch only CLIs the daemon can find there, so
-install agent CLIs system-wide, or add their directory to the user manager's
+The packaged service puts `~/.local/bin` and `~/bin` ahead of the systemd user
+manager's `PATH`, so agent CLIs from user-level installers, such as the Claude Code
+native installer, need no setup. Agents launch only CLIs the daemon can find on this
+`PATH`. For a CLI in another directory, add that directory to the user manager's
 environment:
 
 ```sh
 mkdir -p ~/.config/environment.d
-echo 'PATH=$HOME/.local/bin:$PATH' > ~/.config/environment.d/50-local-bin.conf
+echo 'PATH=$HOME/.npm-global/bin:$PATH' > ~/.config/environment.d/50-agent-clis.conf
 systemctl --user daemon-reload
 systemctl --user restart slopd.service
 ```
 
-`systemctl --user show-environment` shows the `PATH` the service receives.
+`systemctl --user show-environment` shows the user manager's `PATH`; the service
+adds `~/.local/bin` and `~/bin` in front of it.
 
 ## Open the client
 

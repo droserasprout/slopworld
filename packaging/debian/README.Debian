@@ -45,9 +45,9 @@ The package leaves per-user configuration and sessions intact.
 A user unit under ~/.config/systemd/user takes precedence over the packaged
 unit; remove a previous source installation's unit before enabling this one.
 
-The daemon finds agent CLIs on the systemd user manager's PATH, which does
-not include ~/.local/bin. Install agent CLIs system-wide, or add their directory
-in ~/.config/environment.d (see the Linux installation page).
+The daemon finds agent CLIs in ~/.local/bin, ~/bin and the systemd user
+manager's PATH. For CLIs in other directories, add the directory in
+~/.config/environment.d (see the Linux installation page).
 
 Optional integrations
 ---------------------

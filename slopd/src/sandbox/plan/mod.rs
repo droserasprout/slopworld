@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::SessionCfg;
 
+mod command;
 mod redaction;
 pub(crate) use redaction::sanitize_process_argv;
 use redaction::{redact_known, sanitize_command, sanitize_environment, sanitize_section};

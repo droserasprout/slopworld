@@ -4,10 +4,11 @@ Documentation=https://github.com/droserasprout/slopworld
 
 [Service]
 Type=simple
-# Source installs put their binaries first on PATH; packages replace this line with
-# ExecStart=/usr/bin/slopd and keep the user manager's PATH.
+# Agent CLIs from user installers (Claude Code, npm prefixes) usually live in
+# ~/.local/bin, which the user manager's PATH lacks, so it goes first. Packages replace
+# only the final word with /usr/bin/slopd; source installs put their BIN first instead.
 # ExecStart expands ${PATH}. Environment= does not expand variable references.
-ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd
+ExecStart=/usr/bin/env "PATH=%h/.local/bin:%h/bin:${PATH}" %h/.local/bin/slopd
 Restart=on-failure
 RestartSec=2
 Environment=SLOPD_LOG=slopd=info

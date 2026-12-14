@@ -3,7 +3,7 @@
 import type { AppContext } from "../../app/context";
 import type { SessionAction } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { describeError } from "../../protocol/wire";
+import { describeError, splitGuide } from "../../protocol/wire";
 import { resumableAgent } from "../../sidebar/agents/agentModel";
 import { fail } from "../../ui/kit/failure";
 import { openDialog } from "../../ui/kit/overlay";
@@ -85,11 +85,15 @@ export function runSessionAction(app: AppContext, session: SessionView, action: 
     })
     .catch((error) => {
       if (action === "stop") showActionError(`Could not stop ${session.name}`, error);
-      else
+      else {
+        // Some errors, such as a missing agent CLI, end with the docs page that fixes them.
+        const { text, guide } = splitGuide(describeError(error));
         showAlert({
           title: "Session failed to start",
-          message: `Could not start '${session.name}':\n${describeError(error)}`,
+          message: `Could not start '${session.name}':\n${text}`,
+          link: guide ? { href: guide, label: "How to fix this" } : undefined,
           danger: true,
         });
+      }
     });
 }

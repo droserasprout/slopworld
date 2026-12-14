@@ -144,14 +144,18 @@ pub struct BinaryLocation {
 }
 
 pub(crate) fn find_executable(name: &str) -> Option<String> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
+    find_executable_in(name, &std::env::var_os("PATH")?)
+}
+
+/// Search the directories of `search_path` for an executable file called `name`.
+pub(crate) fn find_executable_in(name: &str, search_path: &std::ffi::OsStr) -> Option<String> {
+    std::env::split_paths(search_path)
         .map(|dir| dir.join(name))
         .find(|path| executable(path.clone()))
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-fn executable(path: std::path::PathBuf) -> bool {
+pub(crate) fn executable(path: std::path::PathBuf) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };

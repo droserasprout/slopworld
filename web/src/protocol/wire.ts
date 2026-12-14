@@ -29,3 +29,9 @@ export function describeError(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error);
 }
+
+/** A daemon error that ends in "See <docs URL>", such as a missing agent CLI, with the URL apart. */
+export function splitGuide(text: string): { text: string; guide?: string } {
+  const match = /\s*See (https:\/\/slopworld\.space\/docs\/\S+)$/.exec(text);
+  return match ? { text: text.slice(0, match.index), guide: match[1] } : { text };
+}

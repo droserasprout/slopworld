@@ -155,9 +155,15 @@ def test_arch_source_metadata_exposes_each_products_dependencies(tmp_path: Path,
 
 
 def assert_packaged_unit(contents: str) -> None:
-    # The packaged unit keeps the user manager's PATH, so ~/.local/bin cannot shadow slopctl.
-    assert [line for line in contents.splitlines() if line.startswith('ExecStart=')] == ['ExecStart=/usr/bin/slopd']
-    assert not [line for line in contents.splitlines() if '.local/bin' in line and not line.startswith('#')]
+    # Agent CLIs from user installers live in ~/.local/bin, which the user manager's PATH lacks.
+    assert [line for line in contents.splitlines() if line.startswith('ExecStart=')] == [
+        'ExecStart=/usr/bin/env "PATH=%h/.local/bin:%h/bin:${PATH}" /usr/bin/slopd'
+    ]
+
+
+def test_packaged_unit_refuses_a_unit_without_the_source_binary() -> None:
+    with pytest.raises(ValueError, match='ExecStart'):
+        staging.packaged_unit('ExecStart=/usr/bin/slopd\n')
 
 
 def test_arch_source_packages_install_the_packaged_unit(tmp_path: Path) -> None:

@@ -6,6 +6,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { Hub } from "../../hub/hub";
 import { describeError } from "../../protocol/wire";
+import { ExternalLink } from "./ExternalLink";
 import { Button, Checkbox, Status, TextInput } from "./Fields";
 import { fileNameError } from "./fileNames";
 import { openDialog } from "./overlay";
@@ -23,6 +24,8 @@ export interface AlertOptions {
   danger?: boolean;
   /** An optional checkbox beside the actions, such as "Don't ask again". */
   checkbox?: { label: string; onChange(value: boolean): void };
+  /** An optional link under the message, such as a troubleshooting page. */
+  link?: { href: string; label: string };
 }
 
 /** Informational message or question. The message scrolls when long. */
@@ -46,6 +49,13 @@ export function showAlert(options: AlertOptions): () => void {
           }}
         >
           <p class="dialog-message alert-message">{options.message}</p>
+          <Show when={options.link}>
+            {(link) => (
+              <p class="dialog-message">
+                <ExternalLink href={link().href}>{link().label}</ExternalLink>
+              </p>
+            )}
+          </Show>
           <Show when={options.checkbox}>
             {(box) => (
               <Checkbox

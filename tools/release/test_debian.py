@@ -24,7 +24,7 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text((Path(__file__).parents[2] / 'packaging/debian' / source).read_text())
     files = {
-        'slopd/slopd.service': 'ExecStart=%h/.local/bin/slopd\nKillMode=process\n',
+        'slopd/slopd.service': 'ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd\nKillMode=process\n',
         'LICENSE': 'license',
     }
     for binary in release_staging.BINARIES:

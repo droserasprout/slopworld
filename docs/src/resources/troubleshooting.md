@@ -39,11 +39,26 @@ preserving state. SlopWorld does not automatically restart agents to repair this
 `network = "none"` intentionally prevents connectivity. See
 [Network and DNS](../sandbox/sandbox-presets.md#network) for other modes.
 
+## The agent command is not found
+
+A start refuses an agent or worker whose command, such as `claude` or `codex`, is
+not on the daemon's `PATH`. The error names the command and the directories
+searched. The daemon looks only in its own environment, not in your login shell's.
+
+- Packaged installs search `~/.local/bin` and `~/bin` first, then the systemd user
+  manager's `PATH`. For a CLI in another directory, add that directory as in
+  [Start the daemon](../installation/linux.md#start-the-daemon).
+- Source installs search the install's `BIN` first, then the same manager `PATH`.
+- In [sidecar mode](../installation/sidecar.md), install the CLI inside the container.
+
+`systemctl --user show-environment` shows the user manager's `PATH`. Restart the
+daemon after changing it.
+
 ## An agent starts but exits immediately
 
 Use `slopctl logs` and `slopctl sandbox inspect NAME` to inspect the failed
-launch. Check whether the selected command is installed and available, including
-commands from removed presets. Missing preset host paths are skipped rather than
+launch. A command present on the host can still be missing inside the sandbox when
+no preset mounts its directory, including commands from removed presets. Missing preset host paths are skipped rather than
 being a launch error by themselves. See [Sandbox presets](../sandbox/sandbox-presets.md).
 
 ## tmux says "no sessions" but agents are running

@@ -26,7 +26,8 @@ _package_native() {
   install -Dm755 "target/release/$product" "$pkgdir/usr/bin/$product"
   if [[ "$product" = slopd ]]; then
     install -Dm644 slopd/slopd.service "$pkgdir/usr/lib/systemd/user/slopd.service"
-    sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/slopd|' "$pkgdir/usr/lib/systemd/user/slopd.service"
+    # Keep the unit's PATH (~/.local/bin first); tools/release/staging.py matches this.
+    sed -i 's|^\(ExecStart=.*\) %h/\.local/bin/slopd$|\1 /usr/bin/slopd|' "$pkgdir/usr/lib/systemd/user/slopd.service"
   else
     install -Dm644 "packaging/completions/bash-completion/completions/$product" "$pkgdir/usr/share/bash-completion/completions/$product"
     install -Dm644 "packaging/completions/zsh/site-functions/_$product" "$pkgdir/usr/share/zsh/site-functions/_$product"

@@ -105,7 +105,9 @@ installer's asset names must match `publish.package_names`. The container image 
 multi-architecture and built
 by `.github/workflows/image.yml` (`just docker-image` locally).
 Packages leave user-service lifecycle to the user. The packaged unit runs `/usr/bin/slopd`
-with the user manager's `PATH`; only the source-installed unit prepends its `BIN`.
+with `~/.local/bin` and `~/bin` ahead of the user manager's `PATH`, where user-level agent
+installers put their CLIs; `staging.packaged_unit` and `packaging/arch/packages.sh` both
+rewrite only the binary word. The source-installed unit prepends its `BIN` instead.
 
 `bench/runner.py` owns build/run subprocesses.
 

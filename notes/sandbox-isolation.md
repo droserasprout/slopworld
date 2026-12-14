@@ -132,6 +132,11 @@ it on fd 3 and deletes it; bwrap reads `--args 3`. Exit and stop cleanup remove 
 unconsumed file. The saved plan lists the variables with redacted values. bwrap's PID
 namespace and fresh `/proc` hide host cmdlines from the guest.
 
+Start refuses a command bwrap could not find (`plan/command.rs`): it searches the
+launch's own `PATH` (the descriptor's last `PATH`, else execvp's default) at host
+paths, so the refusal names that `PATH`, not the daemon's. It cannot see what the
+mounts hide: a host-present command in an unmounted directory still dies in the pane.
+
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is
 unavailable. Serialized plans remain redacted and survive exit/restart. Cache/checkouts
