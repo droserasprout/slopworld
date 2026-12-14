@@ -16,7 +16,7 @@ I haven't read every line of code in this repo. Yet I consider SlopWorld a caref
 
 You never know.
 
-But as of v0.0.2, I am dogfooding hard. Haven't opened VS Code or GNOME Terminal for many weeks of active development.
+But since its early versions, I have been dogfooding it hard. Haven't opened VS Code or GNOME Terminal for many weeks of active development.
 
 ### Is it stable?
 
@@ -71,8 +71,8 @@ See [Configuring agents](../agents/configuring-agents.md).
 ### What happens when I restart an agent or the daemon? {#restart}
 
 Restarting the daemon preserves running tmux sessions. Closing the client also
-preserves them unless [Stop active sessions](../customization/settings.md#on-exit)
-is enabled. Rebooting the host or restarting/replacing the sidecar ends them.
+leaves them running; see [On exit](../customization/settings.md#on-exit).
+Rebooting the host or restarting/replacing the sidecar ends them.
 
 See [Session lifecycle](../agents/session-lifecycle.md) for restart behavior and
 what survives closing the client or restarting the daemon.

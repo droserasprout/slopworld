@@ -57,7 +57,11 @@ See [Applying changes](../customization/settings.md#applying-changes) for Save a
 
 ## CPU usage
 
-See the [Security model](../sandbox/security.md) for sandbox limits.
+To cap a busy agent, open its editor and set **Resource limits > CPU (% of one
+core)**: 100 is one whole core, 200 two. Restart the agent to apply it. In sidecar
+mode, `SLOPD_CPUS` caps the whole container instead; see
+[Sidecar mode](../installation/sidecar.md). The daemon itself runs at a higher CPU
+weight than agents, so it stays responsive while they build.
 
 ## Configuration validation errors {#configuration-errors-after-updating}
 

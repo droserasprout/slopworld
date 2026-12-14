@@ -37,7 +37,9 @@ See the [Linux installation guide](https://slopworld.space/docs/installation/lin
 
 ### From binaries
 
-Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://github.com/droserasprout/slopworld/releases).
+Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://github.com/droserasprout/slopworld/releases), or let the interactive installer from the Linux installation guide pick and install them.
+Install `slopd` and `slopctl` for the daemon, and `slopworld` for the desktop app.
+Releases before 0.3.0 are the earlier RimWorld mod, not this application.
 
 ### From source
 

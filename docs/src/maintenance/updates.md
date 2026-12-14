@@ -1,6 +1,6 @@
 # Updates and uninstallation
 
-These steps apply to SlopWorld installed through your package manager.
+These steps apply to SlopWorld installed with the installer or your package manager.
 For container updates, see [Sidecar mode](../installation/sidecar.md).
 For a source checkout, see [Build from source](../development/build.md).
 
@@ -8,38 +8,67 @@ For a source checkout, see [Build from source](../development/build.md).
 
 See the [Changelog](../resources/changelog.md) for changes in each release.
 
-Download the new packages for your installed components and follow the
-[package installation](../installation/linux.md#get-binaries) steps. Then reload and
-restart the daemon as your normal user:
+If you installed with the [installer](../installation/linux.md#interactive-installer),
+run it again. Installed components are preselected; press Enter to update them.
+Without the menu, name the components to update:
+
+```sh
+python3 install.py --install slopd
+```
+
+Otherwise, download the new packages for your installed components and follow the
+[package installation](../installation/linux.md#get-binaries) steps.
+
+Neither route restarts the daemon. Reload and restart it as your normal user:
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user try-restart slopd.service
 ```
 
-Your existing agent/shell sessions in tmux keep running.
+Agent and shell sessions in tmux keep running their current processes. Restart an
+agent from the sidebar to start it under the updated daemon.
 
 ## Removing
 
-To remove the daemon, close all tmux sessions and stop the daemon.
-On CLI-only machines, run only the package step:
+Stopping or removing the daemon leaves tmux, and every agent and shell in it,
+running. Stop them first: stop each agent and shell from the sidebar, or end the
+SlopWorld tmux server with:
 
 ```sh
-# Disable daemon
+tmux -L slopworld kill-server
+```
+
+If the daemon runs with `SLOPD_TMUX_SOCKET`, pass that name to `-L` instead.
+On CLI-only machines, skip this and the next step.
+
+Then disable the daemon:
+
+```sh
 systemctl --user disable --now slopd.service
+```
 
-# Uninstall package
+Remove the packages with the installer
+([without the menu](../installation/linux.md#without-the-menu)):
 
-## Debian / Ubuntu
+```sh
+python3 install.py --remove slopd slopctl
+```
+
+Or with your package manager:
+
+```sh
+# Debian / Ubuntu
 sudo apt remove slopd slopctl
 
-## Arch
+# Arch
 sudo pacman -R slopd slopctl
 
-## Fedora
+# Fedora
 sudo dnf remove slopd slopctl
 ```
 
-Add `slopworld` to the package list if you installed the desktop app.
+Add `slopworld` to the package list if you installed the desktop app. After
+removal, run `systemctl --user daemon-reload`.
 
 Per-user configuration and sessions are preserved; see [Paths and files](../reference/paths.md).

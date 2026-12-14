@@ -1,4 +1,4 @@
-//! General: connection, locale, how files are followed, your avatar, exit preferences, the raw daemon config editor and paired browsers.
+//! General: connection, locale, how files are followed, your avatar, the raw daemon config editor and paired browsers.
 
 import { createEffect, onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";

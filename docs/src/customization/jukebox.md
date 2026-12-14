@@ -98,7 +98,7 @@ names its songs, or for Spotify.
 
 ## Radio output
 
-In **Settings → Audio → Radio output**, use **Server device** to choose where the
+In **Settings > Audio > Radio output**, use **Server device** to choose where the
 daemon plays shared OST and radio. Leave **Audio system** and **Server device** on
 **Auto** for normal use. Auto prefers buffered PulseAudio-compatible output and shows
 the detected choice in parentheses. The list contains outputs exposed by the daemon

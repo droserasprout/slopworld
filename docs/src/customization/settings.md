@@ -27,8 +27,13 @@ host. Stop them before quitting if you want them stopped.
 
 ## Display
 
-Press **F11** or use **Settings > Display > Fullscreen** to switch between
-borderless fullscreen and an undecorated window.
+Press **F11** or use **Settings > Display > Fullscreen** to switch fullscreen.
+In the desktop app, this switches between borderless fullscreen and an undecorated
+window. In a browser, it uses browser fullscreen; press Escape to leave it, or hold
+Escape when the setting's hint says Escape stays with SlopWorld.
+
+**Inhibit screensaver**, on by default and only in the desktop app, keeps the screen
+from blanking while the window is open.
 
 Display preferences apply live.
 
@@ -67,7 +72,7 @@ reset private state, restore trash, or delete unused state. See
 
 ## Workers
 
-Open **Settings > Agents > Workers** to edit and save the initial worker prompt.
+Open **Settings > Agents > Workers** to edit and save **Initial worker instructions**.
 Changes apply to new workers.
 
 **Most running workers** caps how many workers work at once; 0 means no limit. A worker

@@ -165,6 +165,7 @@ on Debian and Fedora). Install the tools for the features you use:
 
 | Feature | Arch | Debian/Ubuntu | Fedora |
 | --- | --- | --- | --- |
+| Audio scheduling | `rtkit` | `rtkit` | `rtkit` |
 | Process inspection fallback | `procps-ng` | `procps` | `procps-ng` |
 | Spotify playback | `ncspot` | not packaged | not packaged |
 

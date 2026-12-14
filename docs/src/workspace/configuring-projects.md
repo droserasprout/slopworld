@@ -6,7 +6,7 @@ these settings.
 
 ## Project setup
 
-1. Choose **Add project** in the sidebar or command palette.
+1. Choose **+ > Project** in the sidebar, or **Add… › Project** in the command palette.
 2. On the **General** tab, enter a name and choose the project's **Directory**.
    Use an existing folder on the machine running the daemon. In sidecar mode,
    that folder must be available inside the container.

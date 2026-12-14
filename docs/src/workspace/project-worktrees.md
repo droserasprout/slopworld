@@ -10,7 +10,7 @@ worktree in place.
 
 Open the project's **Worktrees** tab. Select **Create** for a new checkout from a
 committed revision, or **Add** to register an existing checkout of the same
-repository. The original checkout appears as **main**.
+repository. The original checkout appears as **Main**.
 
 New worktrees start on a branch with the same name. Choose an unused, valid Git
 branch name without slashes. A worktree cannot be named **main** or with 16
@@ -36,14 +36,15 @@ External checkouts cannot be renamed here.
 ## Removal
 
 Move or remove all attached sessions, including stopped workers and host
-shells, then select **×** on the worktree row. You cannot remove **main**.
+shells, then select **Remove** on the worktree row, or **Unregister** for an
+external checkout. You cannot remove **Main**.
 
 A managed checkout must have no uncommitted changes or extra files, including
 ignored build output. Its current commit must belong to a retained local branch,
 and its cache links must be intact. Resolve any reported conflict and try again.
 Branches and shared cache data are kept.
 
-For an external checkout, removal only unregisters it from SlopWorld; its files
+For an external checkout, **Unregister** only removes it from SlopWorld; its files
 and Git registration stay in place. Remove registered worktrees before removing
 the project.
 

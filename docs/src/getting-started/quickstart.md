@@ -20,9 +20,8 @@ To launch another CLI, add a [custom command preset](../workspace/command-preset
 
 ## Prepare the workspace
 
-The sidebar holds your agents, files, and Git changes. Select an agent, then
-press T or choose **Terminal** from its context menu. With the terminal window
-open, clicking an agent switches to its terminal. See the
+The sidebar holds your agents, files, and Git changes; once you
+[create an agent](#create-an-agent), you open its terminal from there. See the
 [interface tour](../workspace/interface.md) for the other controls.
 If the workspace cannot connect to the daemon, follow
 [Troubleshooting](../resources/troubleshooting.md).
@@ -35,10 +34,10 @@ If the workspace cannot connect to the daemon, follow
 
 ## Open a host shell
 
-Select **[+] > Host Shell > ~** in the sidebar.
+Select **[+] > Host shell > ~** in the sidebar.
 
-This is a Linux shell attached to tmux. It survives closing the client unless
-[Stop active sessions](../customization/settings.md#on-exit) is enabled.
+This is a Linux shell attached to tmux. It keeps running when you close the
+client; see [On exit](../customization/settings.md#on-exit).
 The `~` shell's row disappears when its shell stops or exits; project shells are saved.
 
 This shell runs on the daemon host, outside the agent sandbox. In sidecar mode,
@@ -67,7 +66,7 @@ access, see [Configuring projects](../workspace/configuring-projects.md).
 5. Open **Preview** to inspect the settings and project mounts, then save.
 6. Select the agent in the sidebar's Agents tree. If it is stopped, press **S** or choose
    **Start** from its context menu. Press **T** or choose **Terminal** to open
-   its terminal.
+   its terminal. While the terminal is open, clicking another agent switches to it.
 
 Complete any setup prompts shown by the CLI. If startup fails, use the error
 message with [Troubleshooting](../resources/troubleshooting.md). See
@@ -116,7 +115,7 @@ The template reuses command and sandbox settings. It does not copy the agent's
 conversation or credentials, or store the project's mounts. See
 [Templates](../agents/configuring-agents.md#templates) for what is included.
 
-<!-- Manual screenshot: Save agent as template dialog with the name reviewer.
+<!-- Manual screenshot: Save agent as template dialog with the name helloworlder.
      Caption: Turn a working agent configuration into a reusable template. -->
 
 ## Spawn a worker from the template
@@ -137,7 +136,7 @@ templates in **Edit agent > Permissions**. Spawning as **You (host)** can use an
 in the catalog. See [Agent collaboration](../agents/agent-collaboration.md) for
 worker instructions and delegation.
 
-<!-- Manual screenshot: Spawn worker with You (host), reviewer, main checkout,
+<!-- Manual screenshot: Spawn worker with You (host), helloworlder, main checkout,
      and the review assignment filled in.
      Caption: Give a worker a focused assignment using your saved template. -->
 

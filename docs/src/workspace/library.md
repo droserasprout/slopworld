@@ -60,7 +60,7 @@ submitting. All prompts appear here, including prompts configured to run as erra
 <a id="example"></a>
 
 Create a file action named `Count lines` with command `wc -l {{ absolute_path }}`
-and mode **Show result**. Save it, then right-click a text file in **Files** and
+and set **After choosing the file action** to **Show result**. Save it, then right-click a text file in **Files** and
 choose the entry under **File actions** to see its line count.
 
 Actions also appear in Git and Search context menus. They run on the daemon
@@ -77,8 +77,10 @@ inner shell as an argument instead:
 kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
 ```
 
-Choose how to present results based on whether the command needs interaction.
-Leave the mode at **Ask** to decide each time; that choice is not saved.
+Set **After choosing the file action** by whether the command needs interaction:
+**Nothing** runs it silently, **Show result** shows its output when it ends, and
+**Open terminal** runs it in a terminal you can type into. **Ask every time**, the
+default, offers Show result or Open terminal on each run; that choice is not saved.
 
 ## Library management
 

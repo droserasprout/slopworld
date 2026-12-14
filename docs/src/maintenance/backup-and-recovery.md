@@ -29,7 +29,9 @@ Daemon caches, including activity, are disposable.
 ## Backup procedure
 
 1. Stop agents, host shells, and other tools writing to the data being copied.
-   Stopping the systemd service alone leaves tmux and its processes running.
+   Stopping the systemd service alone leaves tmux and its processes running;
+   stop them from the sidebar or with `tmux -L slopworld kill-server`
+   (see [Removing](updates.md#removing)).
 2. On the daemon's machine, stop its service with `systemctl --user stop slopd`.
    For a sidecar, run
    `docker compose stop` in `docker/`; this also ends the container's tmux
