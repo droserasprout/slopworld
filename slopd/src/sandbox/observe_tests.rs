@@ -326,7 +326,7 @@ async fn saved_plan_remains_visible_after_the_pane_exits() {
 }
 
 #[test]
-fn saved_executable_compares_after_reload_without_exposing_it() {
+fn saved_executable_compares_after_reload_and_shows_as_saved() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
@@ -355,12 +355,7 @@ fn saved_executable_compares_after_reload_without_exposing_it() {
             compare(loaded.executable.as_deref(), &[process(1, 0, None)]),
             expected
         );
-        assert_eq!(loaded.view.command, [super::super::plan::UNKNOWN_ARG]);
-        assert!(
-            !serde_json::to_string(&loaded.view)
-                .unwrap()
-                .contains("/opt/bin/agent")
-        );
+        assert_eq!(loaded.view.command, [command]);
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

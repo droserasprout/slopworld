@@ -119,11 +119,25 @@ fn sandbox_plan_and_processes_keep_argument_boundaries_and_escape_control_text()
                 "processes": [{"pid": 43, "ppid": 42, "argv": ["tool", "two words", false]}, {}]},
             "comparison": "matches"
         })),
-        "session   agent\nlimits:\n  (none)\npasta:\n  --dns\n  'two words'\nbwrap:\n  '<arg>'\nenvironment:\n  'A=line\\nnext'\nmounts:\n  (none)\ncommand:\n  'a'\\''b'\n  ''\nlive      running\npane pid  42\ncompare   matches\nprocess   43 (parent 42)\n  tool\n  'two words'\n  '<arg>'\nprocess   0 (parent 0)\n"
+        "session   agent\nlimits:\n  (none)\npasta:\n  --dns 'two words'\nbwrap:\n  '<arg>'\nenvironment:\n  'A=line\\nnext'\nmounts:\n  (none)\ncommand:\n  'a'\\''b' ''\nlive      running\npane pid  42\ncompare   matches\nprocess   43 (parent 42)  tool 'two words'  [1 hidden]\nprocess   0 (parent 0)\n"
     );
     assert_eq!(
         render_sandbox(&json!({"session": "agent", "plan": {}})),
         "session   agent\nlimits:\npasta:\nbwrap:\nenvironment:\nmounts:\ncommand:\nlive      unknown\ncompare   unknown\n"
+    );
+}
+
+#[test]
+fn sandbox_groups_options_with_their_values_and_counts_hidden_process_arguments() {
+    assert_eq!(
+        render_sandbox(&json!({
+            "session": "agent",
+            "plan": {"mounts": ["--ro-bind", "/usr", "/usr", "--tmpfs", "/home/u/.ssh", "--unshare-all"]},
+            "live": {"status": "live",
+                "processes": [{"pid": 7, "ppid": 1, "argv": ["<arg>", "--quiet", "<arg>", "<arg>"]},
+                    {"pid": 8, "ppid": 7, "argv": ["<arg>"]}]}
+        })),
+        "session   agent\nlimits:\npasta:\nbwrap:\nenvironment:\nmounts:\n  --ro-bind /usr /usr\n  --tmpfs /home/u/.ssh\n  --unshare-all\ncommand:\nlive      live\ncompare   unknown\nprocess   7 (parent 1)  --quiet  [3 hidden]\nprocess   8 (parent 7)  [1 hidden]\n"
     );
 }
 
@@ -164,6 +178,6 @@ fn sandbox_plan_shows_launcher_and_descriptor_only_when_present() {
         render_sandbox(&json!({"session": "agent", "plan": {
             "pasta": ["pasta"], "launcher": ["slopd", "launch"], "bwrap": ["bwrap"],
             "descriptor": ["--setenv", "TOKEN"], "command": ["agent"]}})),
-        "session   agent\nlimits:\npasta:\n  pasta\nlauncher:\n  slopd\n  launch\nbwrap:\n  bwrap\ndescriptor:\n  --setenv\n  TOKEN\nenvironment:\nmounts:\ncommand:\n  agent\nlive      unknown\ncompare   unknown\n"
+        "session   agent\nlimits:\npasta:\n  pasta\nlauncher:\n  slopd launch\nbwrap:\n  bwrap\ndescriptor:\n  --setenv TOKEN\nenvironment:\nmounts:\ncommand:\n  agent\nlive      unknown\ncompare   unknown\n"
     );
 }

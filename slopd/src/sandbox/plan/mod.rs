@@ -14,9 +14,7 @@ use crate::config::SessionCfg;
 
 mod redaction;
 pub(crate) use redaction::sanitize_process_argv;
-use redaction::{
-    redact_known, sanitize_command, sanitize_environment, sanitize_process_arg, sanitize_section,
-};
+use redaction::{redact_known, sanitize_command, sanitize_environment, sanitize_section};
 
 pub(crate) const REDACTED: &str = "<redacted>";
 pub(crate) const UNKNOWN_ARG: &str = "<arg>";
@@ -246,8 +244,6 @@ pub(super) fn read_for_inspection(session: &SessionCfg) -> Result<Option<Inspect
     };
     let view: PlanView = serde_json::from_str(&text)
         .with_context(|| format!("parsing saved launch plan {}", path.display()))?;
-    // Treat saved files as untrusted input, including files with manual changes.
-    // Only fixed diagnostics and canonical scope identity survive in the view.
     // Keep the executable solely for internal equality checks, never serialization.
     let executable = view
         .command
@@ -330,47 +326,32 @@ fn lower_view(
 }
 
 fn sanitize_view(view: &PlanView) -> PlanView {
-    // Only fixed diagnostics and a validated launch-scope identity survive an
-    // untrusted saved file. Paths, keys, executable names and wrapper values may
-    // contain credentials that are no longer known after a daemon restart.
-    let limits = view
-        .limits
-        .iter()
-        .map(|arg| {
-            if launch_scope(arg).is_some() {
-                arg.clone()
-            } else {
-                sanitize_process_arg(arg)
-            }
-        })
-        .collect::<Vec<_>>();
-    let pasta = sanitize_process_argv(&view.pasta);
-    let launcher = sanitize_process_argv(&view.launcher);
-    let bwrap = sanitize_process_argv(&view.bwrap);
-    let environment = sanitize_process_argv(&view.environment);
-    let mounts = sanitize_process_argv(&view.mounts);
-    let command = sanitize_process_argv(&view.command);
+    // The file was redacted when it was saved, and the guest never mounts it. Apply the
+    // save-time structural rules again so environment values and command arguments stay
+    // hidden even in an edited file; paths and wrapper options are shown as saved.
+    let environment = sanitize_environment(&view.environment, &[]);
+    let command = sanitize_command(&view.command, &[]);
     let argv = lower_view(
-        &limits,
-        &pasta,
-        &launcher,
-        &bwrap,
-        &mounts,
+        &view.limits,
+        &view.pasta,
+        &view.launcher,
+        &view.bwrap,
+        &view.mounts,
         &environment,
         &command,
     );
     PlanView {
         version: 1,
         session: REDACTED.into(),
-        limits,
-        pasta,
-        bwrap,
+        limits: view.limits.clone(),
+        pasta: view.pasta.clone(),
+        bwrap: view.bwrap.clone(),
         environment,
-        mounts,
+        mounts: view.mounts.clone(),
         command,
         argv,
-        launcher,
-        descriptor: sanitize_process_argv(&view.descriptor),
+        launcher: view.launcher.clone(),
+        descriptor: sanitize_environment(&view.descriptor, &[]),
     }
 }
 

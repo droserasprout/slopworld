@@ -91,7 +91,7 @@ fn restart_redaction_does_not_need_the_original_secret() {
     let safe = sanitize_view(&view);
     let text = serde_json::to_string(&safe).unwrap();
     assert!(!text.contains("old-secret"));
-    assert!(text.contains(UNKNOWN_ARG));
+    assert!(text.contains(REDACTED));
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn known_secrets_in_session_and_assignment_keys_are_redacted() {
 }
 
 #[test]
-fn modified_saved_plan_cannot_reintroduce_unknown_credentials() {
+fn saved_plan_shows_paths_and_keeps_values_and_command_arguments_hidden() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
@@ -237,31 +237,38 @@ fn modified_saved_plan_cannot_reintroduce_unknown_credentials() {
     let dir = super::super::state_dir(&session).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     let scope = format!("--unit=slopworld-{}.scope", uuid::Uuid::new_v4());
-    let hostile = PlanView {
+    let edited = PlanView {
         version: 1,
-        session: "unknown-secret".into(),
-        limits: vec!["unknown-secret".into(), scope.clone()],
-        pasta: vec!["unknown-secret".into()],
-        bwrap: vec!["unknown-secret".into()],
-        environment: vec!["unknown-secret=value".into()],
-        mounts: vec!["unknown-secret".into()],
-        command: vec!["unknown-secret".into(), "--help".into()],
-        argv: vec!["unknown-secret".into()],
-        launcher: vec!["unknown-secret".into()],
-        descriptor: vec!["unknown-secret".into()],
+        session: "renamed".into(),
+        limits: vec![scope.clone()],
+        pasta: vec!["--config-net".into()],
+        bwrap: vec!["--unshare-all".into()],
+        environment: vec!["--setenv".into(), "HOME".into(), "env-value".into()],
+        mounts: vec!["--ro-bind".into(), "/usr".into(), "/usr".into()],
+        command: vec!["claude".into(), "positional-value".into(), "--help".into()],
+        argv: vec!["stale".into()],
+        launcher: vec!["sh".into()],
+        descriptor: vec![
+            "--setenv".into(),
+            "SLOPD_TOKEN".into(),
+            "descriptor-value".into(),
+        ],
     };
     std::fs::write(
         dir.join("launch-plan.json"),
-        serde_json::to_string(&hostile).unwrap(),
+        serde_json::to_string(&edited).unwrap(),
     )
     .unwrap();
     let safe = read_for_inspection(&session).unwrap().unwrap().view;
     assert_eq!(safe.session, "configured");
-    assert_eq!(safe.limits[1], scope);
-    assert_eq!(safe.command, [UNKNOWN_ARG, "--help"]);
-    assert!(
-        !serde_json::to_string(&safe)
-            .unwrap()
-            .contains("unknown-secret")
-    );
+    assert_eq!(safe.limits, [scope]);
+    assert_eq!(safe.mounts, ["--ro-bind", "/usr", "/usr"]);
+    assert_eq!(safe.bwrap, ["--unshare-all"]);
+    assert_eq!(safe.environment, ["--setenv", "HOME", REDACTED]);
+    assert_eq!(safe.descriptor, ["--setenv", "SLOPD_TOKEN", REDACTED]);
+    assert_eq!(safe.command, ["claude", UNKNOWN_ARG, "--help"]);
+    let text = serde_json::to_string(&safe).unwrap();
+    for value in ["env-value", "descriptor-value", "positional-value", "stale"] {
+        assert!(!text.contains(value), "{value} leaked");
+    }
 }

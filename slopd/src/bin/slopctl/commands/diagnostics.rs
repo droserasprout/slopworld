@@ -94,9 +94,8 @@ fn render_sandbox(v: &Value) -> String {
                 if args.is_empty() {
                     writeln!(out, "  (none)").expect("writing to a String cannot fail");
                 } else {
-                    for arg in args {
-                        writeln!(out, "  {}", shell_quote(arg.as_str().unwrap_or("<arg>")))
-                            .expect("writing to a String cannot fail");
+                    for line in option_lines(args) {
+                        writeln!(out, "  {line}").expect("writing to a String cannot fail");
                     }
                 }
             }
@@ -134,18 +133,58 @@ fn render_sandbox(v: &Value) -> String {
         for process in processes {
             let pid = process["pid"].as_u64().unwrap_or(0);
             let ppid = process["ppid"].as_u64().unwrap_or(0);
-            writeln!(out, "process   {pid} (parent {ppid})")
-                .expect("writing to a String cannot fail");
-            if let Some(argv) = process["argv"].as_array() {
-                for arg in argv {
-                    writeln!(out, "  {}", shell_quote(arg.as_str().unwrap_or("<arg>")))
-                        .expect("writing to a String cannot fail");
-                }
-            }
+            writeln!(
+                out,
+                "process   {pid} (parent {ppid}){}",
+                process_args(&process["argv"])
+            )
+            .expect("writing to a String cannot fail");
         }
     }
     out
 }
+
+/// One line per option and the values that follow it, so `--ro-bind SRC DEST` reads as one.
+fn option_lines(args: &[Value]) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for arg in args {
+        let text = arg.as_str().unwrap_or(HIDDEN_ARG);
+        let quoted = shell_quote(text);
+        match lines.last_mut() {
+            Some(line) if !text.starts_with('-') => {
+                line.push(' ');
+                line.push_str(&quoted);
+            }
+            _ => lines.push(quoted),
+        }
+    }
+    lines
+}
+
+/// The daemon hides every live argument but a few fixed flags: show those and count the rest.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn process_args(argv: &Value) -> String {
+    let argv = argv.as_array().map(Vec::as_slice).unwrap_or_default();
+    let shown: Vec<String> = argv
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|arg| *arg != HIDDEN_ARG)
+        .map(shell_quote)
+        .collect();
+    let hidden = argv.len() - shown.len();
+    let mut out = String::new();
+    if !shown.is_empty() {
+        out.push_str("  ");
+        out.push_str(&shown.join(" "));
+    }
+    if hidden > 0 {
+        write!(out, "  [{hidden} hidden]").expect("writing to a String cannot fail");
+    }
+    out
+}
+
+/// The daemon's placeholder for an argument it will not show.
+const HIDDEN_ARG: &str = "<arg>";
 
 fn shell_quote(value: &str) -> String {
     if !value.is_empty()
