@@ -148,12 +148,7 @@ export function routeOf(path: string): string {
 }
 
 /** Record a finished request: its response, or how it ended without a complete one. */
-export function recordRequest(
-  method: string,
-  path: string,
-  startedAt: number,
-  reply: Response | RequestOutcome,
-): void {
+export function recordRequest(method: string, path: string, startedAt: number, reply: Response | RequestOutcome): void {
   const response = typeof reply === "string" ? undefined : reply;
   const entry: RequestTiming = {
     method,
@@ -169,9 +164,7 @@ export function recordRequest(
       .map(([name, ms]) => `${name}=${ms.toFixed(1)}`)
       .join(" ");
     const verb = entry.outcome ? `${entry.outcome} request` : "slow request";
-    console.warn(
-      `${verb} ${method} ${entry.route}: ${entry.clientMs.toFixed(0)} ms (${server || "no Server-Timing"})`,
-    );
+    console.warn(`${verb} ${method} ${entry.route}: ${entry.clientMs.toFixed(0)} ms (${server || "no Server-Timing"})`);
   }
 }
 

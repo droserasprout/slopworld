@@ -62,7 +62,14 @@ describe("request timing", () => {
     recordRequest("GET", "/api/files?path=x", 0, "aborted");
     recordRequest("POST", "/api/git", SLOW_REQUEST_MS, "failed");
     expect(requestLog.entries).toEqual([
-      { method: "GET", route: "/api/files", status: 0, outcome: "aborted", clientMs: SLOW_REQUEST_MS + 100, server: {} },
+      {
+        method: "GET",
+        route: "/api/files",
+        status: 0,
+        outcome: "aborted",
+        clientMs: SLOW_REQUEST_MS + 100,
+        server: {},
+      },
       { method: "POST", route: "/api/git", status: 0, outcome: "failed", clientMs: 100, server: {} },
     ]);
     expect(warn).toHaveBeenCalledOnce();
