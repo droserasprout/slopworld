@@ -14,6 +14,9 @@ from tools import ROOT
 from tools.protocol import wire_contract
 
 OUTPUT = ROOT / 'docs/src/reference/api-routes.md'
+REFERENCE = ROOT / 'docs/src/reference/api.md'
+# api.md describes every WebSocket payload by hand; its tables must name each one.
+WEBSOCKET_TABLES = {'events': '### Server events', 'messages': '### Client messages'}
 
 
 @dataclass(frozen=True)
@@ -225,11 +228,50 @@ def render() -> str:
     return '\n'.join(lines) + '\n'
 
 
+def table_names(text: str, heading: str) -> list[str]:
+    """Backticked names in the first column of the table under `heading`."""
+
+    lines = text.splitlines()
+    if heading not in lines:
+        raise ValueError(f'{REFERENCE.relative_to(ROOT)} has no {heading!r} section')
+    names: list[str] = []
+    for line in lines[lines.index(heading) + 1 :]:
+        if line.startswith('#'):
+            break
+        cells = line.split('|')
+        if len(cells) > 2:
+            names += re.findall(r'`(\w+)`', cells[1])
+    return names
+
+
+def websocket_gaps(text: str | None = None) -> list[str]:
+    """Payloads the API reference tables leave out or name without a wire counterpart."""
+
+    if text is None:
+        text = REFERENCE.read_text(encoding='utf-8')
+    websocket = wire_contract.load()['protocol']['websocket']
+    gaps: list[str] = []
+    for section, heading in WEBSOCKET_TABLES.items():
+        documented = table_names(text, heading)
+        expected = websocket[section]
+        gaps += [f'{heading}: missing `{name}`' for name in expected if name not in documented]
+        gaps += [f'{heading}: unknown `{name}`' for name in documented if name not in expected]
+    return gaps
+
+
 def main(args: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='compare the output without modifying the checkout')
     options = parser.parse_args(args)
     content = render()
+    gaps = websocket_gaps()
+    if gaps:
+        parser.exit(
+            1,
+            f'{REFERENCE.relative_to(ROOT)} WebSocket tables differ from shared/protocol.yaml:\n'
+            + '\n'.join(gaps)
+            + '\n',
+        )
     if not options.check:
         OUTPUT.write_text(content, encoding='utf-8')
         print(OUTPUT)

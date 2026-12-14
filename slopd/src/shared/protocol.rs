@@ -111,6 +111,7 @@ pub(crate) mod events {
     pub(crate) const NOTIFICATION: &str = "notification";
     pub(crate) const ATTENTION: &str = "attention";
     pub(crate) const FILES_CHANGED: &str = "files_changed";
+    pub(crate) const HEARTBEAT: &str = "heartbeat";
     pub(crate) const COMMAND_FAILED: &str = "command_failed";
 }
 

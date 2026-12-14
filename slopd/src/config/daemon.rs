@@ -30,7 +30,8 @@ pub struct Daemon {
     #[serde(default)]
     pub usage_items: BTreeMap<String, UsageItem>,
     /// Settings-file override for the Claude login usage reads; reread per request to pick
-    /// up token rotation. Empty: the default profile's login, else this computer's.
+    /// up token rotation. Empty: every profile's login, the default profile's first; this
+    /// computer's own login is never read (`usage/accounts.rs`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub claude_credentials: String,
     /// Settings-file override for the Codex login usage reads; see `claude_credentials`.

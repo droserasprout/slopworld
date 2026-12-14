@@ -48,7 +48,7 @@ systemctl --user restart slopd.service
 `get KEY` prints a string as plain text and other values as JSON; `--json` always
 prints JSON. Token reads remain redacted.
 `set KEY VALUE` preserves other settings and accepts individual values under
-`daemon`, `defaults`, and `commands`. Strings take literal text; booleans and numbers
+`daemon` and `defaults`. Strings take literal text; booleans and numbers
 take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
 Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
 Use `--` before a literal value that looks like an option.
@@ -85,12 +85,14 @@ A task is terminal when its status is `done`, `failed`, or `canceled`.
 Use `slopctl task list` to find work.
 Use `slopctl task followup --id ID "message"` to send a follow-up to a
 running interactive worker. The parent must have follow-up permission. The worker receives the message
-verbatim. A follow-up to an unfinished task leaves it unchanged.
-A follow-up from the task's sender to a `done` or `failed` task reopens it as `queued`
-and appends a notice asking the worker to `accept`, then `finish` or `fail` it;
-`task wait ID` then waits for the new result. If delivery fails, or the worker stops
-before taking up the reopened task, the earlier result stays. Follow-ups from other
-sessions never reopen a task. Delivery requires a running agent.
+as written, plus a line naming the task when it is not the worker's launch task.
+A follow-up to a `done` or `failed` task reopens it as `queued` when it comes from the
+task's sender, from the root token (a host shell, whoever sent the task) or from the
+client. It then appends a notice asking the worker to `accept`, then `finish` or `fail`
+it, and `task wait ID` waits for the new result. If delivery fails, or the worker stops
+before taking up the reopened task, the earlier result stays. Any other follow-up,
+including every follow-up to an unfinished task, leaves status and history unchanged.
+Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; root can cancel any unfinished task; ordinary
 recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.

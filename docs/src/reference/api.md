@@ -48,7 +48,8 @@ authorization.
 
 Connect to `/ws` with subprotocol `slopworld.protobuf.v2`. Each binary message
 contains an `Event` from the server or a `ClientMessage` from the client, with a
-payload oneof. Text frames are rejected.
+payload oneof. The daemon ignores text frames and drops a binary message it cannot
+decode, without a reply.
 
 For compressed server messages, offer
 `Sec-WebSocket-Protocol: slopworld.protobuf.v2.deflate,slopworld.protobuf.v2`
@@ -62,7 +63,7 @@ any decoding error. Client messages stay uncompressed. A client that offers only
 
 | Event | Contents |
 | --- | --- |
-| `capabilities` | Integration flags and terminal limits, including `scrollback_lines` and dimension bounds; sent on connect. |
+| `capabilities` | Integration flags and terminal limits, including `scrollback_lines` and dimension bounds; sent on connect. `frame_acks` means the daemon paces live frames by `ack` (see [Pacing and liveness](#pacing-and-liveness)); `find_files` means `GET /api/files/find` exists. |
 | `sessions` | Session state, title, and bell. |
 | `screen` | Terminal content; scroll replies include `off`, `request_id`, and total scrollback rows in `history`. |
 | `usage` | Quotas, catalog metadata, and resolved rows; `window` is optional. See [Usage polling](../agents/usage.md#usage-polling). |
@@ -71,6 +72,10 @@ any decoding error. Client messages stay uncompressed. A client that offers only
 | `clipboard` | OSC 52 copy: `name`, `run_id`, and `text`. Sent only to root clients subscribed to that terminal. |
 | `notification` | One agent or task notification: `kind`, `session`, `title`, `body`, `persistent`, and the channels `in_app` and `os`. Root only. `os` is set only for the connection that most recently sent `focus` with `focused` true, or for every connection when none has. |
 | `attention` | Every pending persistent notification, oldest first. Root only; sent on connect and after each change. |
+| `client_preferences_changed` | The stored client preferences reached `revision`; read them again from `/api/client/preferences/:device`. Root only. |
+| `files_changed` | Paths of this socket's `watch` request: `armed` (watched from now on), `changed` (read again) and `lost` (watched no longer), with the same three lists for checkouts. Carries no file data; at most one every two seconds. |
+| `heartbeat` | Empty; sent after 20 s with nothing else to send. |
+| `command_failed` | A `paste` or `paste_prompt` the daemon refused or could not deliver: `session`, `action` (`paste`, `image` or `prompt`) and `message`. Sent only to the socket that sent the command. |
 
 Catalogs arrive on connect and again when changed.
 
@@ -87,11 +92,28 @@ Catalogs arrive on connect and again when changed.
 | `audio` | Set volume, select a source, stop playback, or operate the shared player. See [Audio state](#audio-state). |
 | `focus` | Report that the client window gained or lost focus (root only). |
 | `dismiss` | Clear pending notifications by `ids`, and every one of `session` when given (root only). Clearing a needs-input notification, or a whole session, also clears its terminal bell. |
+| `ack` | Report how many daemon messages this socket has handled since it opened. Send only to a daemon that advertises `frame_acks`; see [Pacing and liveness](#pacing-and-liveness). |
+| `terminal_colors` | Report the terminal palette's default `foreground` and `background` as `0xRRGGBB`; programs that query their colors get the last report (root only). |
+| `watch` | Name the absolute host `directories`, `files` and Git `checkouts` this client shows, replacing the previous request. Answered by `files_changed`; paths never armed stay the client's to poll. |
+
+### Pacing and liveness
+
+The daemon closes a socket that has sent nothing for 50 s. It sends `heartbeat` after
+20 s without other messages, so a client that answers each message it handles with
+`ack` stays connected; any other message also counts.
+
+Pacing starts with a client's first `ack` and lasts for the connection. From then on,
+live frames wait while 64 KiB or more of sent messages are unacknowledged; waiting
+frames for the same terminal coalesce to the latest. If the window stays full for 15 s
+without an `ack`, the daemon closes the socket. A client that never sends `ack` is never
+paced. `messages` counts every message received on the socket, `heartbeat` included.
 
 ### Audio state
 
 Audio state contains `playing`, `source`, `volume`, `error`, `title`, and optional
-`session`. Station titles come from ICY metadata; stream URLs are not sent to clients.
+`session`. `selection` keeps the station, stream or ncspot choice while the shared
+player is stopped or paused, and `active` is true while the daemon owns playback,
+including a pending decoder, output recovery or Spotify login. Station titles come from ICY metadata; stream URLs are not sent to clients.
 
 A volume-only write or source selection defaults to zero gain when `volume` is
 absent. With `shared_audio_transport` advertised, a client can set `keep_volume`

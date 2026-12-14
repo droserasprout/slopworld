@@ -78,7 +78,9 @@ An agent with **Send follow-ups** permission for the recipient can send
 `slopctl task followup --id ID "Check the tests"` to wake a running interactive
 worker or an existing agent assigned a mailbox task. The daemon waits for readiness
 and submits the message. When the task is not the one the recipient was launched
-with, the message ends with a line naming the task ID. Task history and status stay unchanged. Follow-ups are rejected for canceled tasks, stopped workers, and shell
+with, the message ends with a line naming the task ID. A follow-up can reopen a `done` or
+`failed` task; see [Task commands](../reference/slopctl.md#task-commands) for who reopens
+it and what the worker then sees. Follow-ups are rejected for canceled tasks, stopped workers, and shell
 workers. Use a new worker when the process has exited.
 
 ### Cleanup and retries

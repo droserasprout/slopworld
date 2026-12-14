@@ -27,7 +27,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID names the launch task; without --id, task show and updates act on your one open task, else on it.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task, inbox, or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID names the launch task; without --id, task show and updates act on your one open task, else on it.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task show, task list or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -523,6 +523,22 @@ pub(crate) fn parse_command_with_task_id(
     parse(args.to_vec(), task_id)
         .map(|parsed| parsed.command)
         .map_err(|error| error.to_string())
+}
+
+/// Whether `words`, walked from the top level, name a command that needs no further
+/// subcommand; `None` when the first word is not a slopctl command at all. Keeps prose
+/// that names commands, such as the prime briefing, honest.
+#[cfg(test)]
+pub(crate) fn names_command(words: &[&str]) -> Option<bool> {
+    let (first, rest) = words.split_first()?;
+    let mut command = Cli::command().find_subcommand(first)?.clone();
+    for word in rest {
+        let Some(next) = command.find_subcommand(word) else {
+            return Some(false);
+        };
+        command = next.clone();
+    }
+    Some(!command.has_subcommands())
 }
 
 #[cfg(test)]

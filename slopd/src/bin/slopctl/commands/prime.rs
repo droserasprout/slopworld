@@ -29,7 +29,7 @@ the ID from `slopctl worktree list` (if it refuses, clear ignored build output w
 worktree may serve several related cards.
 - Delegation: hand work to another agent with `slopctl worker spawn`, not your app's \
 built-in subagents. Keep the task ID and run `slopctl task wait ID` until the task ends, \
-without short timeouts; do not poll `task list` or `task status`.
+without short timeouts; do not poll `task show`, `task list` or `status`.
 - Assigned task: `slopctl task show`, then `slopctl task accept`. Report with `slopctl task \
 progress NOTE` and end with `slopctl task finish RESULT` or `slopctl task fail REASON`. \
 Without `--id ID` these act on your one open task; with several open, pass `--id ID`.

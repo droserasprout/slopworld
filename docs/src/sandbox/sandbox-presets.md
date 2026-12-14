@@ -61,7 +61,7 @@ Older preset files may still list `cache` paths; they apply as `rw`.
 ## App features
 
 An app preset can define features: named pieces of launch tuning that are on unless
-`enabled = false`. Toggle them under **Settings > Apps**; copy a system app to user
+`enabled = false`. Toggle them under **Settings > Commands > Apps**; copy a system app to user
 presets first.
 
 ```toml

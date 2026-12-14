@@ -108,7 +108,7 @@ pub(crate) async fn followup_target(
 pub(crate) struct FollowupDestination {
     pub(crate) name: String,
     pub(crate) recipient: String,
-    /// Only the sender (or root) reopens a finished task; others just deliver.
+    /// Only the sender, the root token or the client reopens a finished task; others just deliver.
     pub(crate) may_reopen: bool,
 }
 

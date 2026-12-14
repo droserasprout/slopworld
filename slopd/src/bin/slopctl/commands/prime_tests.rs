@@ -1,5 +1,5 @@
 use super::*;
-use crate::cli::{Command, parse_command_with_task_id};
+use crate::cli::{Command, names_command, parse_command_with_task_id};
 use crate::commands::RemoteCommand;
 use crate::tests::http_fixture::serve_sequence;
 
@@ -201,4 +201,34 @@ fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
     assert!(requests.starts_with("GET /api/tasks "), "{requests}");
     assert!(requests.contains("GET /api/tasks/t-7 "), "{requests}");
     assert!(requests.contains("GET /api/boards "), "{requests}");
+}
+
+#[test]
+fn flow_names_only_real_commands() {
+    // Every backticked span that starts with `slopctl` or a slopctl command must name a
+    // real leaf command; placeholders (ID, NAME) and options end the command words.
+    let spans = FLOW.split('`').skip(1).step_by(2);
+    let mut checked = 0;
+    for span in spans {
+        let mut words: Vec<&str> = span.split_whitespace().collect();
+        let explicit = words.first() == Some(&"slopctl");
+        if explicit {
+            words.remove(0);
+        }
+        let path: Vec<&str> = words
+            .into_iter()
+            .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+            .take_while(|word| !word.starts_with('-'))
+            .collect();
+        if path.is_empty() {
+            continue;
+        }
+        match names_command(&path) {
+            Some(true) => checked += 1,
+            Some(false) => panic!("FLOW names `{span}`, which is not a slopctl command"),
+            None if explicit => panic!("FLOW names `{span}`, which is not a slopctl command"),
+            None => {}
+        }
+    }
+    assert!(checked >= 10, "only {checked} commands checked");
 }

@@ -56,3 +56,16 @@ def test_check_reports_a_stale_page_without_rewriting_it(
     api_docs.main([])
     assert page.read_text() == 'current'
     api_docs.main(['--check'])
+
+
+def test_reference_names_every_websocket_payload() -> None:
+    assert api_docs.websocket_gaps() == []
+
+
+def test_websocket_gaps_report_missing_and_unknown_payloads() -> None:
+    reference = api_docs.REFERENCE.read_text(encoding='utf-8')
+    edited = reference.replace('| `watch` |', '| `watched` |', 1)
+    assert api_docs.websocket_gaps(edited) == [
+        '### Client messages: missing `watch`',
+        '### Client messages: unknown `watched`',
+    ]

@@ -571,6 +571,7 @@ websocket:
     - notification
     - attention
     - files_changed
+    - heartbeat
     - command_failed
   messages:
     - redraw
