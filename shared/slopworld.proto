@@ -431,6 +431,10 @@ message UsageRow {
   bool poll = 6;
   bool stale = 7;
   optional UsageWindow window = 8;
+  // The account source this row was read for: "anthropic", or "anthropic~work" for a later
+  // account. Keys the snapshot's per-source maps (source_fetched_ms, source_poll_secs,
+  // failed_sources).
+  string source = 9;
 }
 
 message UsageSnapshot {

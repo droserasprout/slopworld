@@ -42,6 +42,7 @@ describe("usage figures", () => {
     const row = create(UsageRowSchema, {
       key: "claude_session",
       provider: "anthropic",
+      source: "anthropic",
       poll: true,
       window: { ...pct(5), resetsIn: 3600n },
     });
@@ -57,7 +58,13 @@ describe("usage figures", () => {
   });
 
   it("marks failed providers stale and falls back to age without provider status", () => {
-    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
+    const row = create(UsageRowSchema, {
+      key: "claude_session",
+      provider: "anthropic",
+      source: "anthropic",
+      poll: true,
+      window: pct(5),
+    });
     const failed = create(UsageSnapshotSchema, {
       fetchedMs: 1000n,
       failedSources: ["anthropic"],
@@ -74,7 +81,13 @@ describe("usage figures", () => {
   });
 
   it("waits for a missed poll at the provider's own interval before calling a row stale", () => {
-    const row = create(UsageRowSchema, { key: "claude_session", provider: "anthropic", poll: true, window: pct(5) });
+    const row = create(UsageRowSchema, {
+      key: "claude_session",
+      provider: "anthropic",
+      source: "anthropic",
+      poll: true,
+      window: pct(5),
+    });
     // Anthropic polls every 300 s at the fastest: a 4-minute-old figure is current.
     const snapshot = create(UsageSnapshotSchema, {
       fetchedMs: 1000n,
@@ -95,6 +108,7 @@ describe("usage figures", () => {
     const row = create(UsageRowSchema, {
       key: "claude_session",
       provider: "anthropic",
+      source: "anthropic",
       window: { ...pct(30), resetsIn: 3600n, periodSecs: fiveHours },
     });
     const snapshot = create(UsageSnapshotSchema, { sourceFetchedMs: { anthropic: 1_000_000n }, rows: [row] });
@@ -103,6 +117,51 @@ describe("usage figures", () => {
     expect(windowTick(snapshot, row, 1_000_000 + 7_200_000)).toBe(100);
     const unknown = create(UsageRowSchema, { ...row, window: { ...row.window!, periodSecs: undefined } });
     expect(windowTick(snapshot, unknown, 1_000_000)).toBeUndefined();
+  });
+});
+
+describe("usage figures for a second account", () => {
+  const first = create(UsageRowSchema, {
+    key: "claude_session",
+    provider: "anthropic",
+    source: "anthropic",
+    poll: true,
+    window: { ...pct(5), resetsIn: 3600n },
+  });
+  const second = create(UsageRowSchema, {
+    key: "claude_session~work",
+    provider: "anthropic",
+    source: "anthropic~work",
+    poll: true,
+    window: { ...pct(5), resetsIn: 3600n },
+  });
+
+  it("reads its own fetch time and poll interval, not the first account's", () => {
+    const snapshot = create(UsageSnapshotSchema, {
+      fetchedMs: 2_000_000n,
+      sourceFetchedMs: { anthropic: 1_000_000n, "anthropic~work": 2_000_000n },
+      sourcePollSecs: { anthropic: 300n, "anthropic~work": 900n },
+      rows: [first, second],
+    });
+    expect(resetText(snapshot, second, 2_000_000 + 600_000)).toBe("Resets in 50m");
+    expect(resetText(snapshot, first, 2_000_000 + 600_000)).toBe("Resets in 33m");
+    expect(statusLines(snapshot, second, 2_000_000 + 60_000)).toContain("Refreshed 1m ago");
+    // 700 s after its own fetch: past the first account's 2 × 300 s, inside its own 2 × 900 s.
+    expect(rowStale(snapshot, second, 2_000_000 + 700_000)).toBe(false);
+    expect(rowStale(snapshot, first, 1_000_000 + 700_000)).toBe(true);
+  });
+
+  it("stays current when only the first account's poll failed", () => {
+    const snapshot = create(UsageSnapshotSchema, {
+      fetchedMs: 2_000_000n,
+      sourceFetchedMs: { anthropic: 1_000_000n, "anthropic~work": 2_000_000n },
+      failedSources: ["anthropic"],
+      error: "401",
+      rows: [first, second],
+    });
+    expect(rowStale(snapshot, first, 2_000_000)).toBe(true);
+    expect(rowStale(snapshot, second, 2_000_000)).toBe(false);
+    expect(rowProblem(snapshot, second)).toBeUndefined();
   });
 });
 

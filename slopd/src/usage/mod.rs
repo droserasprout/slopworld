@@ -79,6 +79,9 @@ pub struct UsageRow {
     pub key: String,
     pub label: String,
     pub provider: String,
+    /// The account source this row was read for (`anthropic~work`), which keys the snapshot's
+    /// per-source maps; `provider` alone cannot tell two accounts apart.
+    pub source: String,
     pub unit: Unit,
     pub rank: i32,
     pub poll: bool,

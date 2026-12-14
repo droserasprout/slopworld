@@ -137,6 +137,7 @@ pub(super) fn resolve_rows(snapshot: &Snapshot, d: &crate::config::Daemon) -> Ve
                 .map(|window| window.label.clone())
                 .unwrap_or_else(|| entry.label.clone()),
             provider: entry.provider.clone(),
+            source,
             unit: window
                 .as_ref()
                 .map(|window| window.unit)

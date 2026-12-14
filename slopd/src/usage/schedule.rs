@@ -1,5 +1,6 @@
 //! Provider retry and row cadence transitions. Callers supply monotonic time; polling owns I/O.
 use super::Snapshot;
+use super::accounts::{base, suffix};
 use super::providers::RATE_LIMIT_FLOOR_SECS;
 use super::rows::{item_enabled, provider_enabled, resolved_catalog, source_for_key};
 use std::{
@@ -149,17 +150,19 @@ impl Poller {
     }
 }
 
+/// Every Claude account shares the rate-limit floor, whichever account `source` names.
 fn minimum_poll_secs(source: &str) -> u64 {
-    if source == "anthropic" {
+    if base(source) == "anthropic" {
         RATE_LIMIT_FLOOR_SECS
     } else {
         10
     }
 }
 
+/// Per-row settings are per window kind: `key` may carry an account suffix, the setting does not.
 fn item_interval(d: &crate::config::Daemon, source: &str, key: &str) -> u64 {
     d.usage_items
-        .get(key)
+        .get(base(key))
         .and_then(|item| item.interval_secs)
         .filter(|seconds| *seconds > 0)
         .unwrap_or(d.usage_poll_secs)
@@ -170,16 +173,18 @@ fn item_interval(d: &crate::config::Daemon, source: &str, key: &str) -> u64 {
 /// Apply each row's enabled setting to the combined snapshot.
 /// After a provider responds, exclude absent rows when selecting the shortest interval.
 /// For example, an optional Claude model window can be null.
+/// Settings keys carry no account suffix, while `available` holds this account's suffixed keys.
 fn provider_interval(d: &crate::config::Daemon, source: &str, poller: &Poller) -> u64 {
+    let suffix = suffix(source);
     d.usage_items
         .iter()
         .filter(|(key, item)| {
-            source_for_key(key) == Some(source)
+            source_for_key(key) == Some(base(source))
                 && item.poll
                 && poller
                     .available
                     .as_ref()
-                    .is_none_or(|keys| keys.contains(*key))
+                    .is_none_or(|keys| keys.contains(&format!("{key}{suffix}")))
         })
         .map(|(key, _)| item_interval(d, source, key))
         .min()

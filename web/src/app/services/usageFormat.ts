@@ -51,7 +51,7 @@ export function span(seconds: number): string {
 
 /** When the provider last answered for this row, in epoch ms, or 0 when never. */
 function fetchedAt(snapshot: UsageSnapshot, row: UsageRow): number {
-  return Number(snapshot.sourceFetchedMs[row.provider] ?? snapshot.fetchedMs);
+  return Number(snapshot.sourceFetchedMs[row.source] ?? snapshot.fetchedMs);
 }
 
 export function resetDeadline(snapshot: UsageSnapshot, row: UsageRow): number | undefined {
@@ -76,9 +76,9 @@ export function resetText(snapshot: UsageSnapshot, row: UsageRow, now: number): 
  * 150 s, which is also the whole rule for a daemon that sends no intervals.
  */
 export function rowStale(snapshot: UsageSnapshot, row: UsageRow, now: number): boolean {
-  if (row.stale || snapshot.failedSources.includes(row.provider)) return true;
+  if (row.stale || snapshot.failedSources.includes(row.source)) return true;
   const fetched = fetchedAt(snapshot, row);
-  const interval = Number(snapshot.sourcePollSecs[row.provider] ?? 0) * 1000;
+  const interval = Number(snapshot.sourcePollSecs[row.source] ?? 0) * 1000;
   return snapshot.failedSources.length === 0 && fetched > 0 && now - fetched > Math.max(STALE_AFTER_MS, 2 * interval);
 }
 
@@ -96,7 +96,7 @@ export function windowTick(snapshot: UsageSnapshot, row: UsageRow, now: number):
 /** Why a row's figure can't be trusted: nothing heard yet, or the last poll failed. */
 export function rowProblem(snapshot: UsageSnapshot, row: UsageRow): string | undefined {
   if (!row.window) return "Nothing heard yet";
-  if ((row.stale || snapshot.failedSources.includes(row.provider)) && snapshot.error) {
+  if ((row.stale || snapshot.failedSources.includes(row.source)) && snapshot.error) {
     return `Last poll failed: ${snapshot.error}`;
   }
   return undefined;

@@ -225,6 +225,11 @@ fn a_second_account_gets_its_own_rows_and_its_own_staleness() {
         "polling follows the window kind"
     );
     assert_eq!(row("claude_session~work").provider, "anthropic");
+    // The client keys per-source maps by the row's account source, not its provider.
+    assert_eq!(row(CLAUDE_SESSION).source, "anthropic");
+    assert_eq!(row("claude_session~work").source, "anthropic~work");
+    assert!(m.source_fetched_ms.contains_key("anthropic~work"));
+    assert_eq!(m.failed_sources, ["anthropic~work"]);
     // Each account's rows stay together, the first account's first.
     let keys: Vec<&str> = m.rows.iter().map(|row| row.key.as_str()).collect();
     let last_first = keys.iter().rposition(|key| !key.contains('~')).unwrap();

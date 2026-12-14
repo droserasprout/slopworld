@@ -333,3 +333,64 @@ fn huge_intervals_and_retry_after_do_not_overflow_deadlines() {
     );
     assert!(poller.due > now);
 }
+
+/// Settings name window kinds, so a second account's suffixed rows and source must find them.
+#[test]
+fn second_account_uses_per_row_intervals_and_the_shared_floor() {
+    let mut daemon = crate::config::Daemon {
+        usage_poll_secs: 120,
+        ..Default::default()
+    };
+    for key in [CLAUDE_SESSION, CLAUDE_WEEK] {
+        daemon.usage_items.insert(
+            key.into(),
+            crate::config::UsageItem {
+                poll: true,
+                interval_secs: Some(900),
+            },
+        );
+    }
+    let mut poller = Poller::new("Anthropic", Instant::now());
+    assert_eq!(provider_interval(&daemon, "anthropic", &poller), 900);
+    assert_eq!(provider_interval(&daemon, "anthropic~work", &poller), 900);
+    assert_eq!(
+        item_interval(&daemon, "anthropic~work", "claude_session~work"),
+        900
+    );
+    assert_eq!(minimum_poll_secs("anthropic~work"), RATE_LIMIT_FLOOR_SECS);
+
+    // A returned window is available under this account's suffixed key.
+    let mut response = session_snapshot(50);
+    for window in &mut response.windows {
+        window.key.push_str("~work");
+    }
+    let now = Instant::now();
+    poller.snap = filter_snapshot(&mut poller, response, &daemon, "anthropic~work", now);
+    assert_eq!(provider_interval(&daemon, "anthropic~work", &poller), 900);
+    assert_eq!(
+        poller.item_due["claude_session~work"],
+        now + Duration::from_secs(900)
+    );
+
+    // Lowering a row is honoured for the second account too, above the shared floor.
+    daemon
+        .usage_items
+        .get_mut(CLAUDE_SESSION)
+        .unwrap()
+        .interval_secs = Some(30);
+    assert_eq!(
+        provider_interval(&daemon, "anthropic~work", &poller),
+        RATE_LIMIT_FLOOR_SECS
+    );
+
+    // Codex accounts take the same path with their own floor.
+    daemon.usage_items.insert(
+        crate::usage::OPENAI_SESSION.into(),
+        crate::config::UsageItem {
+            poll: true,
+            interval_secs: Some(45),
+        },
+    );
+    let codex = Poller::new("OpenAI", Instant::now());
+    assert_eq!(provider_interval(&daemon, "openai~work", &codex), 45);
+}

@@ -361,7 +361,14 @@ describe("task and usage refresh", () => {
     const { daemon, hub } = await setup();
     const usage = createUsage(hub);
     const release = usage.retain();
-    const row = { key: "codex-5h", provider: "codex", poll: true, stale: true, window: { resetsIn: 30n } };
+    const row = {
+      key: "codex-5h",
+      provider: "codex",
+      source: "codex",
+      poll: true,
+      stale: true,
+      window: { resetsIn: 30n },
+    };
     daemon.usage = create(UsageSnapshotSchema, { fetchedMs: 10_000n, sourceFetchedMs: { codex: 1000n }, rows: [row] });
     daemon.pushUsage();
     await nextTurn();

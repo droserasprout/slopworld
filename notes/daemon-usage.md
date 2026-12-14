@@ -22,5 +22,13 @@ omitted from a valid partial response are inapplicable. Keep upstream availabili
 separate from display filtering, and retain absolute reset deadlines when rebasing
 countdowns to a new poll timestamp.
 
+Later accounts of one provider (profiles on other logins) carry a `~profile` suffix on
+their source and window keys. Row settings are per window kind: look them up by
+`accounts::base`, never by the suffixed key. Per-source wire maps (fetch times, poll
+intervals, failures) are keyed by the account source, which each row carries as `source`;
+`provider` cannot tell accounts apart. The shared Anthropic cache keeps one file pair per
+credentials path and endpoint, and stores the token digest inside, so a rotated or switched
+token is a miss without leaving a new pair behind.
+
 The web client owns client ages and row editing. Setup belongs to
 [Usage polling](../docs/src/agents/usage.md#usage-polling).
