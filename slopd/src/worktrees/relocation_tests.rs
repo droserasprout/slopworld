@@ -5,15 +5,28 @@ use crate::storage::workspace;
 
 #[tokio::test]
 async fn partial_batch_failure_restores_earlier_moves_and_retains_recovery_intent() {
-    partial_batch_failure(false).await;
+    partial_batch_failure(false, false).await;
 }
 
 #[tokio::test]
 async fn partial_batch_and_reverse_failure_preserve_checkouts_until_repeated_recovery() {
-    partial_batch_failure(true).await;
+    partial_batch_failure(true, false).await;
 }
 
-async fn partial_batch_failure(block_reverse: bool) {
+#[tokio::test]
+async fn restart_after_a_partial_batch_failure_settles_the_restored_tree_and_keeps_the_ambiguous_one()
+ {
+    partial_batch_failure(false, true).await;
+}
+
+#[tokio::test]
+async fn restart_after_a_partial_batch_and_reverse_failure_keeps_both_ambiguous_trees() {
+    partial_batch_failure(true, true).await;
+}
+
+/// `restart` drops the plan, as a daemon stop would, and runs startup recovery instead
+/// of the plan's own rollback.
+async fn partial_batch_failure(block_reverse: bool, restart: bool) {
     let root = super::super::tests::repo();
     let manager = crate::session::test_manager(Config {
         projects: vec![
@@ -64,20 +77,11 @@ async fn partial_batch_failure(block_reverse: bool) {
             root.join(format!("moved-{}", tree.name)).to_string_lossy()
         );
     }
-    for _ in 0..2 {
-        owner.recover_worktrees().await.unwrap();
-        assert!(
-            manager
-                .worktree_records()
-                .worktrees
-                .iter()
-                .all(|tree| tree.phase == WorktreePhase::Relocating)
-        );
-        assert_eq!(
-            std::fs::read_to_string(root.join("moved-second/sentinel")).unwrap(),
-            "untouched"
-        );
-        assert!(root.join(first).join("uncommitted").exists());
+    if restart {
+        // A daemon stop loses the plan; only startup recovery remains.
+        drop(plan);
+        assert_restart_recovery(&owner, &manager, &root, block_reverse, first).await;
+        return;
     }
     if block_reverse {
         assert!(plan.rollback(&owner).await.is_err());
@@ -106,6 +110,38 @@ async fn partial_batch_failure(block_reverse: bool) {
         assert!(!root.join("moved-first").exists());
         assert_registration(&root, "first").await;
     }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+async fn assert_restart_recovery(
+    owner: &Worktrees,
+    manager: &crate::session::SessionRuntime,
+    root: &Path,
+    block_reverse: bool,
+    first: &str,
+) {
+    let records = recover_twice(owner, manager).await;
+    for tree in &records {
+        // Only `first` without a blocked reverse move has a single tree left: the
+        // restored source. `moved-second` and the recreated `first` make the rest ambiguous.
+        if tree.name == "first" && !block_reverse {
+            assert_settled(tree, root, "first");
+        } else {
+            assert_eq!(tree.phase, WorktreePhase::Relocating);
+            assert!(tree.relocation.is_some());
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("moved-second/sentinel")).unwrap(),
+        "untouched"
+    );
+    if block_reverse {
+        assert_eq!(
+            std::fs::read_to_string(root.join("first/sentinel")).unwrap(),
+            "untouched"
+        );
+    }
+    assert_registration(root, first).await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -219,26 +255,81 @@ async fn failed_repair(failure: super::super::RepairFailure) {
     if !matches!(failure, RepairFailure::RestoreRegistration) {
         assert_registration(&root, retained).await;
     }
-    // Recovery must not guess which side of an interrupted repair is authoritative.
-    for _ in 0..2 {
-        owner.recover_worktrees().await.unwrap();
-        let pending =
-            workspace::Store::<Worktree>::load(&manager.workspace.configuration.records.binding)
-                .await
-                .unwrap()
-                .ordered();
-        for tree in pending {
+    // Recovery settles a record only where exactly one tree exists; it never guesses
+    // between a recreated source and the moved checkout.
+    let records = recover_twice(&owner, &manager).await;
+    for tree in &records {
+        if tree.name == "first" && matches!(failure, RepairFailure::RestoreDirectory) {
             assert_eq!(tree.phase, WorktreePhase::Relocating);
-            let intent = tree.relocation.unwrap();
-            assert_eq!(intent.source, root.join(&tree.name).to_string_lossy());
+            let intent = tree.relocation.as_ref().unwrap();
+            assert_eq!(intent.source, root.join("first").to_string_lossy());
             assert_eq!(
                 intent.destination,
-                root.join(format!("moved-{}", tree.name)).to_string_lossy()
+                root.join("moved-first").to_string_lossy()
             );
+        } else {
+            assert_settled(tree, &root, &tree.name);
         }
-        assert!(root.join(retained).join("uncommitted").exists());
     }
+    if matches!(failure, RepairFailure::RestoreDirectory) {
+        assert_eq!(
+            std::fs::read_to_string(root.join("first/sentinel")).unwrap(),
+            "do not overwrite"
+        );
+    } else {
+        // Recovery's repair also restores the registration a failed reverse repair left behind.
+        let registration =
+            std::fs::read_to_string(root.join(".git/worktrees/first/gitdir")).unwrap();
+        assert_eq!(
+            registration.trim(),
+            root.join("first/.git").to_str().unwrap()
+        );
+    }
+    assert_registration(&root, retained).await;
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Run startup recovery twice (it must be idempotent) and return the persisted records.
+async fn recover_twice(
+    owner: &Worktrees,
+    manager: &crate::session::SessionRuntime,
+) -> Vec<Worktree> {
+    let binding = &manager.workspace.configuration.records.binding;
+    owner.recover_worktrees().await.unwrap();
+    let first = workspace::Store::<Worktree>::load(binding)
+        .await
+        .unwrap()
+        .ordered();
+    owner.recover_worktrees().await.unwrap();
+    let second = workspace::Store::<Worktree>::load(binding)
+        .await
+        .unwrap()
+        .ordered();
+    let summary = |records: &[Worktree]| {
+        records
+            .iter()
+            .map(|tree| {
+                (
+                    tree.phase,
+                    tree.path.clone(),
+                    tree.relocation.is_some(),
+                    tree.error.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(summary(&first), summary(&second));
+    second
+}
+
+fn assert_settled(tree: &Worktree, root: &Path, name: &str) {
+    assert_eq!(tree.phase, WorktreePhase::Ready, "{}", tree.error);
+    assert!(tree.relocation.is_none() && tree.error.is_empty());
+    assert_eq!(tree.path, root.join(name).to_string_lossy());
+    assert_eq!(
+        std::fs::read_to_string(root.join(name).join("uncommitted")).unwrap(),
+        tree.name
+    );
 }
 
 #[tokio::test]

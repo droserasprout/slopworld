@@ -86,4 +86,13 @@ async fn a_creation_in_progress_is_listed_without_an_error() {
     inspect(&mut worktree).await;
     assert_eq!(worktree.phase, WorktreePhase::Allocating);
     assert!(worktree.error.is_empty(), "{}", worktree.error);
+    // Once its empty directory exists inside the repository, Git would answer for the
+    // enclosing checkout; the listing must not show that checkout's branch or HEAD.
+    let root = super::super::tests::repo();
+    let empty = root.join("allocating");
+    std::fs::create_dir(&empty).unwrap();
+    worktree.path = empty.to_string_lossy().into_owned();
+    assert_eq!(inspect(&mut worktree).await, (String::new(), String::new()));
+    assert_eq!(worktree.phase, WorktreePhase::Allocating);
+    std::fs::remove_dir_all(root).unwrap();
 }

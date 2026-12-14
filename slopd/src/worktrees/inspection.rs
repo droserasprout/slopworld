@@ -108,6 +108,13 @@ pub(super) async fn contains_submodules(path: &Path) -> Result<bool> {
 
 /// Project observed failures without changing the durable record.
 pub(crate) async fn inspect(w: &mut Worktree) -> (String, String) {
+    // Startup recovery settles every persisted `Allocating` record, so one seen at run
+    // time is a creation still in progress: its directory and Git metadata may not
+    // exist yet, and neither is a failure. Git would walk up from its empty directory
+    // and report the enclosing checkout's HEAD, so do not ask it.
+    if w.phase == WorktreePhase::Allocating {
+        return (String::new(), String::new());
+    }
     let path = Path::new(&w.path);
     // Boxed so joining both children does not double every caller's future.
     let (head, branch) = tokio::join!(
@@ -115,12 +122,7 @@ pub(crate) async fn inspect(w: &mut Worktree) -> (String, String) {
         Box::pin(git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])),
     );
     let (head, branch) = (head.unwrap_or_default(), branch.unwrap_or_default());
-    // Startup recovery settles every persisted `Allocating` record, so one seen at run
-    // time is a creation still in progress: its directory and Git metadata may not
-    // exist yet, and neither is a failure.
-    if w.phase == WorktreePhase::Allocating {
-        // Its phase already says it is in progress.
-    } else if w.phase == WorktreePhase::Relocating {
+    if w.phase == WorktreePhase::Relocating {
         // The persisted error includes both source and destination; preserve it.
     } else if w.phase == WorktreePhase::Removing {
         // Its removal deletes the checkout outside every guard; the directory going is expected.

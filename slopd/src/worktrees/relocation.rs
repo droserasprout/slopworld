@@ -199,9 +199,9 @@ pub(crate) async fn recover(w: &mut Worktree) -> Result<bool> {
     };
     let checkout = Path::new(&settled);
     let repository = Path::new(&w.repository);
-    if repository.canonicalize()? != repository {
-        anyhow::bail!("worktree repository identity changed");
-    }
+    // A move never rewrites the checkout's gitfile: it must already point into the
+    // recorded repository, so repair never follows a foreign gitfile.
+    super::validated_metadata_paths(checkout, Some(repository))?;
     super::git_command(
         repository,
         &["worktree", "repair", &settled],

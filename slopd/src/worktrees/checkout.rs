@@ -58,9 +58,9 @@ pub(crate) async fn remove_worktree_checkout(
         None
     };
     let path = Path::new(&worktree.path);
-    if is_empty_directory(path)? {
-        // An allocation interrupted before `git worktree add` leaves only the empty
-        // directory. Git would answer for the enclosing checkout there, so never ask it.
+    if worktree.managed && is_empty_directory(path)? {
+        // A managed allocation interrupted before `git worktree add` leaves only the
+        // empty directory. Git would answer for the enclosing checkout there, so never ask it.
         std::fs::remove_dir(path)?;
         forget_missing_worktree(worktree, options.force).await?;
     } else if path.exists() {
