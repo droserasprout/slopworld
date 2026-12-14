@@ -32,6 +32,9 @@ Traps:
   briefly. An unreadable file starts empty.
 - The focused session's failures still alert in the client: a dead pane does not say why.
 - Turn end follows activity decay, so it fires about ten seconds after the last output.
+  An agent screen whose working line (`esc to interrupt` just above a Claude or Codex
+  composer, `dialogs::working_line`) is still shown decays only after ten minutes: Claude
+  can stop repainting mid-turn (SW-227). Activity reports (SW-517, SW-560) replace this guess.
   Worked time is `last_change - state_since`, read before `set_state` replaces it.
 - WebKitGTK keeps a notification permission only for its web process's life. The
   desktop shell initializes its own origin as allowed at startup (`window.rs`), or the

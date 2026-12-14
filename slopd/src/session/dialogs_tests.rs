@@ -118,3 +118,38 @@ fn codex_overlay_is_not_its_composer() {
     assert!(!codex_composer_row("› 1. Yes, proceed (y)"));
     assert!(!codex_composer_row("  Choose an option"));
 }
+
+#[test]
+fn working_line_above_the_composer_marks_a_turn_in_progress() {
+    // Claude draws its tip and todo list between the working line and the composer.
+    let claude = format!(
+        "● Running the tests\n\
+         ✻ Compiling… (2m 14s · ↓ 3.1k tokens · esc to interrupt)\n  \
+         ⎿  ☐ Fix the delivery hold\n     \
+         ☐ Add the ordering test\n\n{COMPOSER}"
+    );
+    assert!(working_rows(&lines(&claude)));
+    let codex = "• Working (12s • Esc to interrupt)\n\n› Ask Codex to do anything\n\n  \
+                 ⏎ send   ⌃J newline";
+    assert!(working_rows(&lines(codex)));
+}
+
+#[test]
+fn finished_turns_and_quoted_working_lines_are_not_working() {
+    // The working line is gone once the turn ends.
+    let idle = format!("● Done: all tests pass.\n\n{COMPOSER}");
+    assert!(!working_rows(&lines(&idle)));
+    // Prose that mentions the key is not a glyph-led working line.
+    let prose = format!("● Press esc to interrupt a running turn.\n{COMPOSER}");
+    assert!(!working_rows(&lines(&prose)));
+    // Without a composer below, nothing marks the screen as an agent's working line.
+    let shell = "✻ Compiling… (esc to interrupt)\n$ ";
+    assert!(!working_rows(&lines(shell)));
+    // A working line far above the composer is transcript.
+    let mut far = String::from("✻ Thinking… (esc to interrupt)\n");
+    for row in 0..WORKING_ROWS {
+        far.push_str(&format!("● line {row}\n"));
+    }
+    far.push_str(COMPOSER);
+    assert!(!working_rows(&lines(&far)));
+}

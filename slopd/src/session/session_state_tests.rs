@@ -162,24 +162,26 @@ async fn retick_does_not_classify_a_replacement_run_with_the_same_sequence() {
 #[test]
 fn activity_decay_has_an_exact_deadline() {
     let last_change = Instant::now();
-    let deadline = last_change + Duration::from_millis(IDLE_MS);
+    let idle = Duration::from_millis(IDLE_MS);
+    let deadline = last_change + idle;
     assert_eq!(
         classify_activity(
             false,
             Some(last_change),
+            idle,
             deadline - Duration::from_millis(1)
         ),
         State::Working
     );
     assert_eq!(
-        classify_activity(false, Some(last_change), deadline),
+        classify_activity(false, Some(last_change), idle, deadline),
         State::Idle
     );
     assert_eq!(
-        classify_activity(true, Some(last_change), deadline),
+        classify_activity(true, Some(last_change), idle, deadline),
         State::Working
     );
-    assert_eq!(classify_activity(false, None, deadline), State::Idle);
+    assert_eq!(classify_activity(false, None, idle, deadline), State::Idle);
 }
 
 #[tokio::test]
@@ -315,4 +317,49 @@ async fn decay_notifies_a_finished_turn_only_after_the_minimum_work_time() {
     assert_eq!(turn_ends(&mut events), 0);
     decay(1_000, 41_000).await;
     assert_eq!(turn_ends(&mut events), 1);
+}
+
+/// SW-227: Claude can stop repainting its working line mid-turn. A frozen screen that
+/// still shows it stays Working past the ordinary idle window, and raises no turn_ended,
+/// until the bounded working-line window ends.
+#[tokio::test]
+async fn frozen_working_line_outlasts_the_idle_window_but_not_its_bound() {
+    let (manager, mut emu) = quiet_session().await;
+    emu.feed(
+        "\x1b[2J\x1b[H\u{273b} Compiling\u{2026} (41s \u{b7} esc to interrupt)\r\n\r\n\
+         \u{2500}\u{2500}\u{2500}\u{2500}\r\n\u{276f} \r\n\u{2500}\u{2500}\u{2500}\u{2500}\r\n  \
+         ? for shortcuts"
+            .as_bytes(),
+    );
+    manager.apply_frame("agent", emu.render()).await;
+    let overdue = |ms: u64| {
+        let manager = manager.clone();
+        async move {
+            let mut live = manager.live.write().await;
+            let row = live.get_mut("agent").unwrap();
+            row.set_state(State::Working);
+            row.activity_at = Some(Instant::now() - Duration::from_millis(ms));
+            row.retick_seq = row.seq;
+        }
+    };
+    overdue(IDLE_MS).await;
+    {
+        let live = manager.live.read().await;
+        assert_eq!(
+            idle_window(&live["agent"]),
+            Duration::from_millis(WORKING_LINE_IDLE_MS)
+        );
+    }
+    assert!(manager.maintenance_delay().await > Duration::ZERO);
+    manager.retick().await;
+    assert_eq!(manager.live.read().await["agent"].state, State::Working);
+    overdue(WORKING_LINE_IDLE_MS).await;
+    assert_eq!(manager.maintenance_delay().await, Duration::ZERO);
+    manager.retick().await;
+    assert_eq!(manager.live.read().await["agent"].state, State::Idle);
+    // The line gone (turn over), an unchanged screen decays at the ordinary window.
+    emu.feed(b"\x1b[2J\x1b[H\xe2\x97\x8f Done.\r\n\xe2\x9d\xaf ");
+    manager.apply_frame("agent", emu.render()).await;
+    let live = manager.live.read().await;
+    assert_eq!(idle_window(&live["agent"]), Duration::from_millis(IDLE_MS));
 }

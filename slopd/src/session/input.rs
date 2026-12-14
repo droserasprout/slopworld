@@ -6,13 +6,24 @@ use super::*;
 pub(super) const ENTER_GAP: Duration = Duration::from_millis(150);
 
 pub(crate) enum Input {
-    Keys { keys: Vec<String>, literal: bool },
+    Keys {
+        keys: Vec<String>,
+        literal: bool,
+    },
     Bytes(Vec<u8>),
     // Keep the paste intact. tmux adds paste markers only when the receiving application requests them.
-    Paste { bytes: Vec<u8> },
+    Paste {
+        bytes: Vec<u8>,
+    },
     // Follow-up input rechecks the live foreground command at consumption, including after the gap.
-    AgentPaste { bytes: Vec<u8> },
-    AgentEnter,
+    AgentPaste {
+        bytes: Vec<u8>,
+    },
+    // The consumer also rechecks the screen for a selection dialog that opened since
+    // admission (during the paste/Enter gap): Enter would confirm its highlighted option.
+    AgentEnter {
+        ui: crate::session::dialogs::AgentUi,
+    },
     // Executed by the single consumer, preserving the pause relative to queued input.
     Gap(Duration),
     // Completes only after all previous input has passed the run-identity check.

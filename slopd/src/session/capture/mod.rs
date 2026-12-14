@@ -40,6 +40,8 @@ struct FrameSnapshot {
     activity_hash: u64,
     state: State,
     activity_at: Option<tokio::time::Instant>,
+    // Idle decay window for an unchanged frame; only Working rows read their screen for it.
+    idle: Duration,
     run_id: u64,
     seq: u64,
     history: u32,
@@ -95,6 +97,11 @@ impl FrameSnapshot {
             activity_hash: l.activity_hash,
             state: l.state,
             activity_at: l.activity_at,
+            idle: if l.state == State::Working {
+                super::session_state::idle_window(l)
+            } else {
+                Duration::from_millis(super::session_state::IDLE_MS)
+            },
             run_id: l.run_id,
             seq: l.seq,
             history: l.screen.as_ref().map_or(0, |screen| screen.history),

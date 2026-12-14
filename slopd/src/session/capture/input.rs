@@ -121,7 +121,7 @@ impl SessionRuntime {
     }
 
     /// Recheck ownership and send while lifecycle changes are excluded.
-    async fn dispatch_queued_input(
+    pub(in crate::session) async fn dispatch_queued_input(
         &self,
         name: &str,
         identity: &str,
@@ -135,10 +135,29 @@ impl SessionRuntime {
             Some(self.terminal_boundary(name).read_owned().await)
         };
         // A stopped or replaced run must not receive its predecessor's queued input.
-        if !self.live.read().await.get(name).is_some_and(|live| {
-            live.cfg.state_id == identity && live.run_id == run_id && live.input.sender.is_some()
-        }) {
-            return false;
+        let held = {
+            let live = self.live.read().await;
+            let Some(live) = live.get(name).filter(|live| {
+                live.cfg.state_id == identity
+                    && live.run_id == run_id
+                    && live.input.sender.is_some()
+            }) else {
+                return false;
+            };
+            Self::submit_held(&item.command, live)
+        };
+        if let Some(dialog) = held {
+            // Hold the Enter rather than confirm the dialog's highlighted option. The pasted
+            // text stays unsubmitted; task views report the dialog as `recipient_held`.
+            tracing::warn!(
+                session = %name,
+                "automated prompt not submitted: the agent opened {} after the paste",
+                dialog.describe()
+            );
+            for trace in item.traces {
+                trace.done(false);
+            }
+            return true;
         }
         if let Input::Fence(done) = item.command {
             if done.send(()).is_err() {
@@ -153,6 +172,15 @@ impl SessionRuntime {
         }
         Self::send_input(&self.tmux, name, item).await;
         true
+    }
+
+    /// The dialog a queued agent Enter would answer on the current screen (SW-573).
+    /// Admission checked the screen before the paste; a dialog can open in the gap since.
+    fn submit_held(command: &Input, live: &Live) -> Option<crate::session::dialogs::DialogKind> {
+        let Input::AgentEnter { ui } = command else {
+            return None;
+        };
+        ui.dialog(live.screen.as_ref()?)
     }
 
     pub(crate) async fn send_input(tmux: &Tmux, name: &str, item: QueuedInput) {
@@ -171,7 +199,7 @@ impl SessionRuntime {
                 }
                 .await,
             ),
-            Input::AgentEnter => (
+            Input::AgentEnter { .. } => (
                 "worker follow-up submit",
                 async {
                     tmux.require_agent_input(name).await?;

@@ -384,6 +384,92 @@ async fn claude_permission_prompt_is_never_answered_by_a_timer_or_followup() {
     );
 }
 
+/// SW-573: admission saw the composer, then a permission prompt opened during the
+/// paste/Enter gap. The consumer must hold the Enter, which would confirm "Yes".
+#[tokio::test]
+async fn followup_enter_is_held_when_a_dialog_opens_after_the_paste() {
+    let (manager, _rx) = delivery_fixture().await;
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("worker")
+        .unwrap()
+        .cfg
+        .cmd = Some("claude".into());
+    let (sink, mut delivered) = tokio::sync::mpsc::unbounded_channel();
+    *manager.input_sink.lock().unwrap() = Some(sink);
+    let (identity, run) = {
+        let live = manager.live.read().await;
+        (live["worker"].cfg.state_id.clone(), live["worker"].run_id)
+    };
+    let target = manager.delivery_target("worker").await.unwrap();
+    assert_eq!(target.ui, AgentUi::Claude);
+    let emu = manager.live.read().await["worker"]
+        .capture
+        .emu
+        .clone()
+        .unwrap();
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed("\x1b[2J\x1b[H\u{276f} \r\n  ? for shortcuts".as_bytes());
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    // Unit tests have no tmux pane for follow-up admission, so this drives the consumer
+    // directly: the paste already went through, and the Enter is queued behind the gap.
+    let enter = QueuedInput::new(Input::AgentEnter {
+        ui: AgentUi::Claude,
+    });
+    // 2. Within the gap the agent opens a permission prompt.
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed(
+            "\x1b[2J\x1b[H Edit file\r\n src/main.rs\r\n\r\n \
+             Do you want to make this edit to main.rs?\r\n \u{276f} 1. Yes\r\n   \
+             2. Yes, allow all edits during this session (shift+tab)\r\n   3. No\r\n\r\n \
+             Esc to cancel \u{b7} Tab to amend"
+                .as_bytes(),
+        );
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    // 3. The Enter is held; the queue stays alive for the run, and the hold is reported.
+    assert!(
+        manager
+            .dispatch_queued_input("worker", &identity, run, enter)
+            .await
+    );
+    assert!(delivered.try_recv().is_err(), "Enter answered the dialog");
+    assert_eq!(
+        manager.input_hold_for_identity(&identity).await,
+        Some(DialogKind::Permission)
+    );
+    // Once answered, later Enters go through again.
+    let frame = {
+        let mut emu = emu.lock().unwrap();
+        emu.feed("\x1b[2J\x1b[H\u{276f} status?\r\n  ? for shortcuts".as_bytes());
+        emu.render()
+    };
+    manager.apply_frame("worker", frame).await;
+    assert!(
+        manager
+            .dispatch_queued_input(
+                "worker",
+                &identity,
+                run,
+                QueuedInput::new(Input::AgentEnter {
+                    ui: AgentUi::Claude
+                }),
+            )
+            .await
+    );
+    assert!(matches!(
+        delivered.try_recv().unwrap(),
+        Input::AgentEnter { .. }
+    ));
+}
+
 #[tokio::test]
 async fn claude_transcript_quoting_the_trust_dialog_still_accepts_input() {
     let (manager, mut rx) = delivery_fixture().await;
@@ -1045,7 +1131,7 @@ async fn assert_followup_delivery(worker: bool) {
     assert!(matches!(&gap.command, Input::Gap(_)));
     SessionRuntime::send_input(&manager.tmux, "worker", gap).await;
     let enter = rx.recv().await.unwrap();
-    assert!(matches!(&enter.command, Input::AgentEnter));
+    assert!(matches!(&enter.command, Input::AgentEnter { .. }));
     SessionRuntime::send_input(&manager.tmux, "worker", enter).await;
     tokio::time::timeout(Duration::from_secs(5), async {
         while !root.join("followup-received").exists() {
@@ -1225,7 +1311,7 @@ async fn scheduled_prompt_submits_once_and_reserves_the_idle_turn() {
     assert!(matches!(rx.recv().await.unwrap().command, Input::Gap(_)));
     assert!(matches!(
         rx.recv().await.unwrap().command,
-        Input::AgentEnter
+        Input::AgentEnter { .. }
     ));
     assert!(rx.try_recv().is_err());
     assert_eq!(manager.live.read().await["worker"].state, State::Working);

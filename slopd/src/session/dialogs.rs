@@ -2,7 +2,9 @@
 //! plan-approval, folder-trust and picker lists, and Codex's numbered overlays. Pasted text
 //! is dropped there and the Enter after it confirms the highlighted option, so delivery
 //! (`delivery.rs`) holds automated input while one is shown, and task views report why.
-//! Recognition only: no state is kept. The screen rules SW-498 plans replace this module.
+//! It also recognises a visible working line, which stretches idle decay (SW-227 stopgap,
+//! `session_state.rs`). Recognition only: no state is kept. The screen rules SW-498 plans
+//! replace this module; true activity reports (SW-517, SW-560) replace the working line.
 
 use crate::emu::strip_sgr;
 
@@ -72,6 +74,53 @@ impl DialogKind {
 const REGION: usize = 16;
 /// Footers of Claude's select component. The composer's own status row never says these.
 const CLAUDE_FOOTERS: [&str; 3] = ["enter to confirm", "enter to select", "esc to cancel"];
+
+/// Rows above the composer searched for the working line: Claude can draw its tip and todo
+/// list between the two.
+const WORKING_ROWS: usize = 10;
+
+/// Claude (`✻ Thinking… (12s · esc to interrupt)`) and Codex (`• Working (12s • esc to
+/// interrupt)`) draw a working line above their composer for the whole turn, even when its
+/// timer stops repainting. Any agent screen is read: the line names no particular CLI, and
+/// a quote of it in transcript is a glyph-led line just above the composer, which is rare.
+pub(crate) fn working_line(screen: &ScreenView) -> bool {
+    // Strip only the bottom rows: this runs for every frame of a Working agent.
+    let mut bottom = screen
+        .lines
+        .iter()
+        .rev()
+        .map(|line| strip_sgr(line))
+        .filter(|line| !line.trim().is_empty())
+        .take(REGION)
+        .collect::<Vec<_>>();
+    bottom.reverse();
+    working_rows(&bottom)
+}
+
+/// [`working_line`] over plain screen rows.
+fn working_rows(lines: &[String]) -> bool {
+    let region = bottom_region(lines);
+    let Some(above) = region
+        .iter()
+        .rposition(|line| claude_composer_row(line) || codex_composer_row(line))
+        .and_then(|composer| region.get(..composer))
+    else {
+        return false;
+    };
+    above.iter().rev().take(WORKING_ROWS).any(|line| {
+        line.chars().next().is_some_and(|c| !c.is_alphanumeric()) && interrupt_hint(line)
+    })
+}
+
+/// The CLIs put the key hint in the working line's parenthetical (`(12s · esc to
+/// interrupt)`); prose that mentions the key has no brackets around it.
+fn interrupt_hint(line: &str) -> bool {
+    let line = line.to_lowercase();
+    line.find("esc to interrupt").is_some_and(|at| {
+        line.get(..at).is_some_and(|before| before.contains('('))
+            && line.get(at..).is_some_and(|after| after.contains(')'))
+    })
+}
 
 fn plain_lines(screen: &ScreenView) -> Vec<String> {
     screen.lines.iter().map(|line| strip_sgr(line)).collect()

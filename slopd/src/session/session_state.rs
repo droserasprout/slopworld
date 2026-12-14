@@ -7,6 +7,10 @@ use crate::clock::unix_ms;
 use tokio::time::Instant;
 
 pub(super) const IDLE_MS: u64 = 10_000;
+/// SW-227 stopgap: an agent showing its working line (`dialogs::working_line`) can stop
+/// repainting mid-turn, so a quiet screen reads as Idle only after this long. Bounded, so a
+/// hung CLI still decays. Activity reports from the agent (SW-517, SW-560) replace this.
+pub(super) const WORKING_LINE_IDLE_MS: u64 = 600_000;
 pub(super) const HOST_METADATA_POLL_MS: u64 = 2_000;
 
 /// Down and uncaptured sessions need no timer. New frames need one bookkeeping pass.
@@ -17,9 +21,22 @@ pub(super) fn classification_deadline(live: &Live, now: Instant) -> Option<Insta
     if live.seq != live.retick_seq {
         return Some(now);
     }
-    matches!(live.state, State::Working).then(|| {
-        live.activity_at
-            .map_or(now, |at| at + Duration::from_millis(IDLE_MS))
+    matches!(live.state, State::Working)
+        .then(|| live.activity_at.map_or(now, |at| at + idle_window(live)))
+}
+
+/// How long a quiet screen stays Working: longer while an agent shows its working line.
+/// Hosts are shells; only agent sessions draw one.
+pub(super) fn idle_window(live: &Live) -> Duration {
+    let working_line = !live.role.is_host()
+        && live
+            .screen
+            .as_ref()
+            .is_some_and(super::dialogs::working_line);
+    Duration::from_millis(if working_line {
+        WORKING_LINE_IDLE_MS
+    } else {
+        IDLE_MS
     })
 }
 
@@ -55,18 +72,17 @@ struct RetickSnapshot {
     seq: u64,
     state: State,
     activity_at: Option<Instant>,
+    idle: Duration,
 }
 
-/// Meaningful terminal activity starts a ten-second Working interval.
+/// Meaningful terminal activity starts a Working interval of `idle` ([`idle_window`]).
 pub(super) fn classify_activity(
     changed: bool,
     activity_at: Option<Instant>,
+    idle: Duration,
     now: Instant,
 ) -> State {
-    if changed
-        || activity_at
-            .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(IDLE_MS))
-    {
+    if changed || activity_at.is_some_and(|at| now.saturating_duration_since(at) < idle) {
         State::Working
     } else {
         State::Idle
@@ -89,6 +105,7 @@ impl SessionRuntime {
                     seq: l.seq,
                     state: l.state,
                     activity_at: l.activity_at,
+                    idle: idle_window(l),
                 })
             })
             .collect()
@@ -158,7 +175,7 @@ impl SessionRuntime {
         let mut dirty_list = false;
         let mut notices = Vec::new();
         for previous in snapshot {
-            let state = classify_activity(false, previous.activity_at, activity_now);
+            let state = classify_activity(false, previous.activity_at, previous.idle, activity_now);
             let (changed, activity, notice) = self.commit_retick(&previous, state).await;
             dirty_list |= changed;
             if let Some(activity) = activity {

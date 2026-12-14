@@ -495,7 +495,8 @@ impl SessionRuntime {
                     .await;
                     self.queue_input(&target.name, Input::Gap(DELIVERY_ENTER_GAP))
                         .await;
-                    self.queue_input(&target.name, Input::AgentEnter).await;
+                    self.queue_input(&target.name, Input::AgentEnter { ui: target.ui })
+                        .await;
                 }
                 DeliveryIntent::StartupPrompt(text) => {
                     if self.paste(&target.name, text).await.is_err() {

@@ -190,6 +190,7 @@ impl SessionRuntime {
             classify_activity(
                 activity_changed,
                 previous.activity_at,
+                previous.idle,
                 tokio::time::Instant::now(),
             )
         };
