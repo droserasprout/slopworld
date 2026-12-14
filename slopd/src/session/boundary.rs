@@ -64,16 +64,20 @@ async fn lock_wait<F: Future>(acquire: F) -> F::Output {
 /// as an exclusive caller queues; log both with their owner.
 const LONG_HOLD: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Name the owner of a long exclusive hold. Nested callers that inherited the guard are not
-/// reported; the outermost acquisition covers them. A hold includes time the owner spent
-/// waiting on other locks or I/O, which is usually the reason it is long.
+/// Name the owner of a long hold. Nested callers that inherited the guard, owned ones
+/// included, are not reported; the outermost acquisition covers them. A hold includes time
+/// the owner spent waiting on other locks or I/O, which is usually the reason it is long.
+/// Every API request enters through the same admission wrapper, so `owner` alone does not
+/// say which one held the boundary; `request` names its route.
 fn report_long_hold(held: std::time::Instant, shared: bool, owner: impl std::fmt::Display) {
     let elapsed = held.elapsed();
     if elapsed >= LONG_HOLD {
+        let request = crate::request_timing::current_request();
         tracing::info!(
             target: "slopd::boundary",
             held_ms = crate::clock::duration_us(elapsed) / 1000,
             %owner,
+            request = request.as_deref(),
             shared,
             "long session hold"
         );
@@ -205,6 +209,7 @@ impl SessionRuntime {
             .try_with(|current| (current.0 == owner).then(|| current.1.clone()))
             .ok()
             .flatten();
+        let fresh = inherited.is_none();
         let guard = match inherited {
             Some(guard) => guard,
             None => Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await),
@@ -214,7 +219,9 @@ impl SessionRuntime {
             tokio::spawn(READ_OWNER.scope((owner, guard), carry_request_context(owner, operation)))
                 .await
                 .expect("owned shared operation panicked");
-        report_long_hold(held, true, std::any::type_name::<F>());
+        if fresh {
+            report_long_hold(held, true, std::any::type_name::<F>());
+        }
         output
     }
 
@@ -235,6 +242,7 @@ impl SessionRuntime {
             .try_with(|current| (current.0 == owner).then(|| current.1.clone()))
             .ok()
             .flatten();
+        let fresh = inherited.is_none();
         let guard = match inherited {
             Some(guard) => guard,
             None => {
@@ -252,7 +260,9 @@ impl SessionRuntime {
             tokio::spawn(OWNER.scope((owner, guard), carry_request_context(owner, operation)))
                 .await
                 .expect("owned session operation panicked");
-        report_long_hold(held, false, std::any::type_name::<F>());
+        if fresh {
+            report_long_hold(held, false, std::any::type_name::<F>());
+        }
         output
     }
 

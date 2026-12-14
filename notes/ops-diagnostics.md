@@ -17,14 +17,18 @@ Every API response carries `Server-Timing` (`request_timing.rs`): `lock` (sessio
 wait), `reload` (configuration reload), `body` (request buffering), `app` (the rest) and
 `total`. The phases are disjoint. A boundary taken in a spawned task counts as `app`.
 Requests over one second log at info under `slopd::requests`; `SLOPD_LOG=slopd::requests=debug`
-logs every request. With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
+logs every request. A request dropped before its response (client timeout, closed tab,
+aborted fetch) logs as `cancelled request`, at info once it passed one second; slopctl gives
+up after 60 s, so a hang shows up there. With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
 The browser client keeps its own wall times beside these phases
 (`web/src/transport/requestTiming.ts`), on in development builds or with
-`localStorage["slopworld.requestTiming"] = "1"`. Read them with `slopRequests.summary()`. A
+`localStorage["slopworld.requestTiming"] = "1"`, and records aborted or failed fetches with
+status 0 and an `outcome`. Read them with `slopRequests.summary()`. A
 large client-minus-server gap means network or browser connection queueing, not daemon work.
 
 Session holds of half a second or more log at info under `slopd::boundary`
-with `shared` and their owner (call site, or the owned operation's type). Every scoped
+with `shared`, their owner (call site, or the owned operation's type) and, inside an API
+request, `request` (`METHOD route`); nested holds are not reported again. Every scoped
 request waits behind an exclusive hold, and behind a shared one once an exclusive caller
 queues, so check these lines first when scoped reads stall but `app` time is small.
 The unit gives `slopd` `CPUWeight=400` against the tmux service's default, which holds

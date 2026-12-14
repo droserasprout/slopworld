@@ -154,3 +154,55 @@ async fn a_cancelled_request_leaves_the_in_flight_list() {
     drop(request.await);
     assert!(!probe(in_flight()), "{:?}", in_flight());
 }
+
+/// The client gave up before the response: the drop guard logs what `track` never reached.
+#[tokio::test]
+async fn a_cancelled_request_is_logged_with_its_route() {
+    async fn handler() -> &'static str {
+        std::future::pending::<()>().await;
+        "never"
+    }
+    let app = Router::new()
+        .route("/api/cancel-probe", get(handler))
+        .route("/api/done-probe", get(|| async { "ok" }))
+        .layer(middleware::from_fn(track));
+    let (_guard, logs) = crate::test_support::capture_logs();
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/done-probe")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let request = tokio::spawn(
+        app.oneshot(
+            Request::builder()
+                .uri("/api/cancel-probe")
+                .body(Body::empty())
+                .unwrap(),
+        ),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !in_flight()
+            .iter()
+            .any(|request| request.starts_with("GET /api/cancel-probe "))
+        {
+            tokio::time::sleep(STEP).await;
+        }
+    })
+    .await
+    .expect("the running request is listed");
+    tokio::time::sleep(STEP).await;
+    request.abort();
+    drop(request.await);
+    let cancelled = logs.lines("cancelled request");
+    assert_eq!(cancelled.len(), 1, "{cancelled:#?}");
+    assert!(
+        cancelled[0].contains("/api/cancel-probe"),
+        "{}",
+        cancelled[0]
+    );
+    assert!(cancelled[0].contains("method=GET"), "{}", cancelled[0]);
+}

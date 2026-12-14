@@ -660,7 +660,7 @@ impl SessionRuntime {
             Ok(text) if !text.is_empty() => self.deliver_until(target, &text, deadline).await,
             Ok(_) => {}
             Err(error) => {
-                tracing::warn!(session = %target.name, %error, "initial Library Prompt withheld")
+                tracing::warn!(session = %target.name, error = %format_args!("{error:#}"), "initial Library Prompt withheld")
             }
         }
     }

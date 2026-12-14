@@ -56,6 +56,19 @@ describe("request timing", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("lock=900.0 total=950.0"));
   });
 
+  it("keeps aborted and failed requests with status 0 and warns when they were slow", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(performance, "now").mockReturnValue(SLOW_REQUEST_MS + 100);
+    recordRequest("GET", "/api/files?path=x", 0, "aborted");
+    recordRequest("POST", "/api/git", SLOW_REQUEST_MS, "failed");
+    expect(requestLog.entries).toEqual([
+      { method: "GET", route: "/api/files", status: 0, outcome: "aborted", clientMs: SLOW_REQUEST_MS + 100, server: {} },
+      { method: "POST", route: "/api/git", status: 0, outcome: "failed", clientMs: 100, server: {} },
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("aborted request GET /api/files"));
+  });
+
   it("is on in development builds and exposes the log to the console", () => {
     expect(requestTimingEnabled()).toBe(import.meta.env.DEV);
     if (import.meta.env.DEV) expect((globalThis as { slopRequests?: unknown }).slopRequests).toBe(requestLog);

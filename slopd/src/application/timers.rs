@@ -196,7 +196,7 @@ impl Timers {
         if records.len() != before
             && let Err(error) = self.records.save(&records).await
         {
-            tracing::warn!(%error, "pruning removed timer records failed");
+            tracing::warn!(error = %format_args!("{error:#}"), "pruning removed timer records failed");
         }
         Ok(records)
     }
@@ -275,7 +275,7 @@ impl Timers {
         }
         // A failed outcome write must not retry input: the durable claim already won.
         if let Err(error) = self.records.save(records).await {
-            tracing::warn!(timer = %name, %error, "timer outcome write failed; retaining claim");
+            tracing::warn!(timer = %name, error = %format_args!("{error:#}"), "timer outcome write failed; retaining claim");
         }
     }
 }

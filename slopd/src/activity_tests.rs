@@ -151,6 +151,19 @@ fn background_write_error_is_reported_and_unchanged_flush_retries() {
 }
 
 #[test]
+fn background_write_error_keeps_the_os_cause() {
+    let (_dir, path) = test_path();
+    let cache = ActivityCache::load_with_writer(path, |path, _| {
+        Err(anyhow::Error::from(std::io::Error::from_raw_os_error(28))
+            .context(format!("writing {}", path.display())))
+    });
+    cache.remember("agent", State::Working, 1).unwrap();
+    let error = format!("{:#}", cache.flush().unwrap_err());
+    assert!(error.contains("writing "), "{error}");
+    assert!(error.contains("No space left on device"), "{error}");
+}
+
+#[test]
 fn drop_waits_for_pending_write() {
     let (_dir, path) = test_path();
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();

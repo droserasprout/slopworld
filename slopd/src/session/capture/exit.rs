@@ -252,7 +252,7 @@ impl SessionRuntime {
         match result {
             Ok(()) => true,
             Err(error) => {
-                tracing::warn!(session = %name, "saving pane exit evidence: {error}");
+                tracing::warn!(session = %name, "saving pane exit evidence: {error:#}");
                 false
             }
         }

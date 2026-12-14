@@ -5,6 +5,8 @@
 //!
 //! On in development builds, or in any build with `localStorage["slopworld.requestTiming"] = "1"`.
 //! Inspect it from the console with `slopRequests.summary()`; slow requests warn as they finish.
+//! A fetch that was aborted or failed before its body arrived is kept too, with status 0 and
+//! its `outcome`, since the longest requests are the ones callers give up on.
 
 const STORAGE_KEY = "slopworld.requestTiming";
 const LIMIT = 500;
@@ -13,12 +15,17 @@ export const SLOW_REQUEST_MS = 1000;
 export interface RequestTiming {
   method: string;
   route: string;
+  /** HTTP status; 0 when no complete reply arrived. */
   status: number;
-  /** Wall time from `fetch` to the last body byte. */
+  /** Set when no complete reply arrived: the caller aborted, or the network failed. */
+  outcome?: RequestOutcome;
+  /** Wall time from `fetch` to the last body byte, or to the abort or failure. */
   clientMs: number;
   /** The daemon's phases in milliseconds; empty when the reply carried none. */
   server: Record<string, number>;
 }
+
+export type RequestOutcome = "aborted" | "failed";
 
 export interface RouteSummary {
   route: string;
@@ -140,21 +147,30 @@ export function routeOf(path: string): string {
   return path.split("?", 1)[0]!;
 }
 
-export function recordRequest(method: string, path: string, startedAt: number, response: Response): void {
+/** Record a finished request: its response, or how it ended without a complete one. */
+export function recordRequest(
+  method: string,
+  path: string,
+  startedAt: number,
+  reply: Response | RequestOutcome,
+): void {
+  const response = typeof reply === "string" ? undefined : reply;
   const entry: RequestTiming = {
     method,
     route: routeOf(path),
-    status: response.status,
+    status: response?.status ?? 0,
     clientMs: performance.now() - startedAt,
-    server: parseServerTiming(response.headers.get("server-timing")),
+    server: parseServerTiming(response?.headers.get("server-timing") ?? null),
   };
+  if (typeof reply === "string") entry.outcome = reply;
   requestLog.record(entry);
   if (entry.clientMs >= SLOW_REQUEST_MS) {
     const server = Object.entries(entry.server)
       .map(([name, ms]) => `${name}=${ms.toFixed(1)}`)
       .join(" ");
+    const verb = entry.outcome ? `${entry.outcome} request` : "slow request";
     console.warn(
-      `slow request ${method} ${entry.route}: ${entry.clientMs.toFixed(0)} ms (${server || "no Server-Timing"})`,
+      `${verb} ${method} ${entry.route}: ${entry.clientMs.toFixed(0)} ms (${server || "no Server-Timing"})`,
     );
   }
 }

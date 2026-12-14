@@ -228,7 +228,7 @@ impl Writer {
                 true
             }
             Err(error) => {
-                tracing::warn!(path = %self.path.display(), %error, "cannot save browser sessions");
+                tracing::warn!(path = %self.path.display(), error = %format_args!("{error:#}"), "cannot save browser sessions");
                 false
             }
         }

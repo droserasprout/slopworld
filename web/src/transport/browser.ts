@@ -24,16 +24,24 @@ export class BrowserTransport implements Transport {
     const headers = new Headers(clientHeaders());
     if (caller) headers.set(SESSION_HEADER, caller);
     const startedAt = requestTimingEnabled() ? performance.now() : undefined;
-    const response = await fetch(daemonPath(path), {
-      method,
-      keepalive,
-      headers,
-      body: body && method !== "GET" ? new Uint8Array(body) : undefined,
-      credentials: "same-origin",
-      redirect: "error",
-      signal,
-    });
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    let response: Response;
+    let bytes: Uint8Array;
+    try {
+      response = await fetch(daemonPath(path), {
+        method,
+        keepalive,
+        headers,
+        body: body && method !== "GET" ? new Uint8Array(body) : undefined,
+        credentials: "same-origin",
+        redirect: "error",
+        signal,
+      });
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      // An aborted or failed fetch is often the slowest one; keep it in the timing log.
+      if (startedAt !== undefined) recordRequest(method, path, startedAt, signal?.aborted ? "aborted" : "failed");
+      throw error;
+    }
     if (startedAt !== undefined) recordRequest(method, path, startedAt, response);
     if (!response.ok) throw new DaemonHttpError(response.status, bytes, `${method} ${path}: HTTP ${response.status}`);
     return bytes;

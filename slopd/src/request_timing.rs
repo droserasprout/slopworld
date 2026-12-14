@@ -9,8 +9,12 @@
 //!
 //! The split is returned in a `Server-Timing` header, so browser developer tools and the HTTP
 //! benchmark see it per request. Every request logs at debug level under `slopd::requests`;
-//! slow ones log at info. With `SLOPWORLD_DEBUG` set, `perf` aggregates totals and lock waits
-//! per route.
+//! slow ones log at info. A request dropped before its response (the client disconnected or
+//! gave up) logs as `cancelled request` from a drop guard, at info once it is slow. With
+//! `SLOPWORLD_DEBUG` set, `perf` aggregates totals and lock waits per route.
+//!
+//! [`current_request`] names the running request, so the session boundary can attribute a
+//! long hold to its route.
 //!
 //! Work that a handler moves to a spawned task loses the task-local scope, so a boundary
 //! acquired there counts as `app`, not `lock`.
@@ -47,6 +51,8 @@ pub(crate) enum Phase {
 
 #[derive(Default)]
 struct Phases {
+    /// `METHOD route`, as logs and [`in_flight`] name the request.
+    label: String,
     lock_us: AtomicU64,
     reload_us: AtomicU64,
     body_us: AtomicU64,
@@ -85,6 +91,11 @@ pub(crate) async fn measure<F: Future>(phase: Phase, operation: F) -> F::Output 
         .slot(phase)
         .fetch_add(elapsed.saturating_sub(nested), Ordering::Relaxed);
     output
+}
+
+/// `METHOD route` of the tracked request this task serves, if any.
+pub(crate) fn current_request() -> Option<String> {
+    CURRENT.try_with(|phases| phases.label.clone()).ok()
 }
 
 /// One finished request's attribution, in microseconds.
@@ -138,11 +149,14 @@ pub(crate) async fn track(req: Request, next: Next) -> Response {
         .get::<MatchedPath>()
         .map_or_else(|| "unmatched".to_string(), |path| path.as_str().to_string());
     let method = req.method().clone();
-    let phases = Arc::new(Phases::default());
+    let phases = Arc::new(Phases {
+        label: format!("{method} {route}"),
+        ..Phases::default()
+    });
     let started = Instant::now();
-    let running = Running::enter(format!("{method} {route}"), started);
+    let running = Running::enter(&method, &route, phases.clone(), started);
     let mut response = CURRENT.scope(phases.clone(), next.run(req)).await;
-    drop(running);
+    running.complete();
     let breakdown = Breakdown::of(&phases, started.elapsed());
 
     if let Ok(value) = HeaderValue::from_str(&breakdown.header()) {
@@ -193,18 +207,44 @@ fn running() -> &'static Mutex<HashMap<u64, (String, Instant)>> {
     RUNNING.get_or_init(Default::default)
 }
 
-/// Registered while a request runs; a cancelled request leaves on drop as well.
-struct Running(u64);
+/// Registered while a request runs. A request dropped before its response (hyper drops the
+/// service future when the client disconnects) leaves on drop as well, and logs there,
+/// because [`track`] never reaches its own log line.
+struct Running {
+    id: u64,
+    method: axum::http::Method,
+    route: String,
+    phases: Arc<Phases>,
+    started: Instant,
+    completed: bool,
+}
 
 impl Running {
-    fn enter(label: String, started: Instant) -> Self {
+    fn enter(
+        method: &axum::http::Method,
+        route: &str,
+        phases: Arc<Phases>,
+        started: Instant,
+    ) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         running()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id, (label, started));
-        Self(id)
+            .insert(id, (phases.label.clone(), started));
+        Self {
+            id,
+            method: method.clone(),
+            route: route.to_owned(),
+            phases,
+            started,
+            completed: false,
+        }
+    }
+
+    /// The handler produced a response; [`track`] logs it.
+    fn complete(mut self) {
+        self.completed = true;
     }
 }
 
@@ -213,7 +253,36 @@ impl Drop for Running {
         running()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&self.0);
+            .remove(&self.id);
+        if self.completed {
+            return;
+        }
+        // Work moved to an owned task may still be running; this names the request that
+        // started it, which the boundary's long-hold line cannot join on its own. A phase still
+        // awaited at cancellation (such as a lock wait) has not been added yet.
+        let breakdown = Breakdown::of(&self.phases, self.started.elapsed());
+        let (method, route) = (&self.method, self.route.as_str());
+        if breakdown.total_us >= crate::clock::duration_us(SLOW_REQUEST) {
+            tracing::info!(
+                target: "slopd::requests",
+                %method, route,
+                total_ms = millis(breakdown.total_us),
+                lock_ms = millis(breakdown.lock_us),
+                reload_ms = millis(breakdown.reload_us),
+                body_ms = millis(breakdown.body_us),
+                "cancelled request"
+            );
+        } else {
+            tracing::debug!(
+                target: "slopd::requests",
+                %method, route,
+                total_ms = millis(breakdown.total_us),
+                lock_ms = millis(breakdown.lock_us),
+                reload_ms = millis(breakdown.reload_us),
+                body_ms = millis(breakdown.body_us),
+                "cancelled request"
+            );
+        }
     }
 }
 

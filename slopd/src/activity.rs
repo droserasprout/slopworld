@@ -257,7 +257,7 @@ fn write_pending(
         let request = state.requested;
         let entries = state.entries.clone();
         drop(state);
-        let error = save(path, &entries).err().map(|error| error.to_string());
+        let error = save(path, &entries).err().map(|error| format!("{error:#}"));
         if let Some(error) = &error {
             tracing::warn!(target: "slopd::activity", %error, "could not persist activity cache");
         }

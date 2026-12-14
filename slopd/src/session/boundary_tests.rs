@@ -258,3 +258,55 @@ async fn cancelled_owned_shared_operation_retains_session_and_worktree_guards() 
     drop(guard);
     drop(manager.workspace.worktrees.mutation.try_lock().unwrap());
 }
+
+/// An owned operation nested in a request's boundary reports no hold of its own, and the
+/// request's hold names the route rather than only the generic admission wrapper.
+#[tokio::test]
+async fn nested_owned_holds_report_once_with_the_request_route() {
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    let manager = crate::session::test_manager(Config::default());
+    let hold = super::LONG_HOLD + Duration::from_millis(50);
+    let exclusive = {
+        let manager = manager.clone();
+        move || async move {
+            let owned = manager.clone();
+            manager
+                .configuration()
+                .session_request(owned.owned_session_operation(tokio::time::sleep(hold)))
+                .await;
+        }
+    };
+    let shared = {
+        let manager = manager.clone();
+        move || async move {
+            let owned = manager.clone();
+            manager
+                .configuration()
+                .session_read_request(owned.owned_session_read_operation(tokio::time::sleep(hold)))
+                .await;
+        }
+    };
+    let app = axum::Router::new()
+        .route(
+            "/api/hold-probe",
+            axum::routing::post(exclusive).get(shared),
+        )
+        .layer(axum::middleware::from_fn(crate::request_timing::track));
+    let (_guard, logs) = crate::test_support::capture_logs();
+    for method in ["POST", "GET"] {
+        let request = axum::http::Request::builder()
+            .method(method)
+            .uri("/api/hold-probe")
+            .body(Body::empty())
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap();
+    }
+    let holds = logs.lines("long session hold");
+    assert_eq!(holds.len(), 2, "{holds:#?}");
+    assert!(holds[0].contains("POST /api/hold-probe"), "{}", holds[0]);
+    assert!(holds[0].contains("shared=false"), "{}", holds[0]);
+    assert!(holds[1].contains("GET /api/hold-probe"), "{}", holds[1]);
+    assert!(holds[1].contains("shared=true"), "{}", holds[1]);
+}
