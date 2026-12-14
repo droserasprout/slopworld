@@ -36,7 +36,9 @@ retain the latest title source in a window option, so recovery chooses between
 `ESC k` window names and OSC pane titles in update order even while the daemon is
 absent. Automatic window renames do not replace that source. Hook installation
 preserves existing markers; unmarked panes use the automatic-renaming fallback
-until their next title update. Managed windows have one pane.
+until their next title update. Managed windows have one pane. The mirror ends an
+`ESC k` name where tmux does (`emu/titles.rs`): at ST, at any other ESC, whose sequence
+then runs normally, or at CAN/SUB, which still set the name.
 
 tmux 3.7 cannot hold every title: it ignores an empty OSC 0/2 title or `ESC k` name
 and replaces `#` with `_` (3.8 keeps both). When the mirror's title is one of those,

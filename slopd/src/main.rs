@@ -157,6 +157,8 @@ async fn run() -> Result<()> {
             )
         })?,
     ));
+    // Listen before sessions start: a signal must not end a start halfway.
+    let stop = Arc::new(Stop::new(faults, ShutdownSignals::install()));
     let m = crate::application::startup::start_sessions(
         storage,
         services.clone(),
@@ -187,7 +189,6 @@ async fn run() -> Result<()> {
     tracing::info!("listening on http://{bind}");
     endpoint::write(&bind, &m.config_authority.snapshot().await.daemon.token).await?;
 
-    let stop = Arc::new(Stop::new(faults));
     let served = serve(listener, app, services.clone(), stop.clone()).await;
 
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
@@ -208,21 +209,27 @@ async fn run() -> Result<()> {
 /// What ends serving: a signal, or a fault reported through [`fatal::stop`].
 struct Stop {
     faults: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<&'static str>>,
+    signals: tokio::sync::Mutex<ShutdownSignals>,
     fault: std::sync::OnceLock<&'static str>,
 }
 
 impl Stop {
-    fn new(faults: tokio::sync::mpsc::UnboundedReceiver<&'static str>) -> Self {
+    fn new(
+        faults: tokio::sync::mpsc::UnboundedReceiver<&'static str>,
+        signals: ShutdownSignals,
+    ) -> Self {
         Self {
             faults: tokio::sync::Mutex::new(faults),
+            signals: tokio::sync::Mutex::new(signals),
             fault: std::sync::OnceLock::new(),
         }
     }
 
     async fn requested(&self) {
         let mut faults = self.faults.lock().await;
+        let mut signals = self.signals.lock().await;
         tokio::select! {
-            () = shutdown() => {}
+            () = signals.received() => {}
             Some(reason) = faults.recv() => {
                 self.fault.get_or_init(|| reason);
             }
@@ -337,22 +344,40 @@ where
 }
 
 /// Wait for Ctrl+C or SIGTERM to begin graceful HTTP shutdown.
-async fn shutdown() {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut interrupt = signal(SignalKind::interrupt())
-        .map_err(|error| {
-            tracing::error!("cannot listen for SIGINT: {error:#}");
-        })
-        .ok();
-    let mut terminate = signal(SignalKind::terminate())
-        .map_err(|error| {
-            tracing::error!("cannot listen for SIGTERM: {error:#}");
-        })
-        .ok();
-    // A failed registration disables only that listener. It is never a shutdown event.
-    tokio::select! {
-        () = receive_signal(&mut interrupt) => {}
-        () = receive_signal(&mut terminate) => {}
+/// SIGINT and SIGTERM listeners. Once registered, a signal no longer ends the process at
+/// once: it is kept until serving watches for it. Registered before sessions start, so a
+/// stop during startup lets the sessions finish starting instead of leaving a start halfway
+/// (with its placeholder pane), and serving then ends as soon as it begins.
+struct ShutdownSignals {
+    interrupt: Option<tokio::signal::unix::Signal>,
+    terminate: Option<tokio::signal::unix::Signal>,
+}
+
+impl ShutdownSignals {
+    fn install() -> Self {
+        use tokio::signal::unix::{SignalKind, signal};
+        let interrupt = signal(SignalKind::interrupt())
+            .map_err(|error| {
+                tracing::error!("cannot listen for SIGINT: {error:#}");
+            })
+            .ok();
+        let terminate = signal(SignalKind::terminate())
+            .map_err(|error| {
+                tracing::error!("cannot listen for SIGTERM: {error:#}");
+            })
+            .ok();
+        Self {
+            interrupt,
+            terminate,
+        }
+    }
+
+    async fn received(&mut self) {
+        // A failed registration disables only that listener. It is never a shutdown event.
+        tokio::select! {
+            () = receive_signal(&mut self.interrupt) => {}
+            () = receive_signal(&mut self.terminate) => {}
+        }
     }
 }
 

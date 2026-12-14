@@ -14,7 +14,12 @@ Target-name collision rules belong to [tmux](daemon-tmux.md), and restart/instal
 policy to [build commands](build-commands.md).
 
 New runs create a silent placeholder, attach capture, then replace it with the real
-command. Starting the command before attachment loses early output. Adoption instead
+command. Starting the command before attachment loses early output. A daemon that dies
+mid-start leaves the placeholder; every reconciliation removes readerless panes whose
+start command still carries the placeholder mark (`tmux::PLACEHOLDER_ARGV`) before
+autostart and adoption, so the next daemon restarts the agent or fails the worker's task
+instead of adopting a pane that runs nothing. Shutdown signals are registered before
+startup sessions start, so a stop during startup cannot end a start halfway. Adoption instead
 seeds from the surviving pane's capture, including history, modes, and title, then
 requests a repaint. These are separate from the accepted-size redraw restoration.
 Mouse tracking and report encoding, cursor visibility and shape, the scroll region,

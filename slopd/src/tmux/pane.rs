@@ -5,7 +5,31 @@ use anyhow::{Result, bail};
 
 use super::{Tmux, literal, metadata, pane_target, start_directory, window_target};
 
+/// Last argument of [`PLACEHOLDER_ARGV`]: `$0` of its shell, which marks the pane.
+const PLACEHOLDER_MARK: &str = "slopworld-start-placeholder";
+
+/// The silent process a new pane runs until its reader attaches and `start_command`
+/// replaces it. tmux reports it as the pane's start command until then, so a pane that
+/// still shows the mark belongs to a start that never finished.
+pub(crate) const PLACEHOLDER_ARGV: [&str; 4] =
+    ["sh", "-c", "exec sleep 2147483647", PLACEHOLDER_MARK];
+
 impl Tmux {
+    /// Sessions whose pane was never given its real command: a daemon that died, or was
+    /// stopped, mid-start left them, and they run nothing but the placeholder.
+    pub(crate) async fn placeholder_sessions(&self) -> Result<Vec<String>> {
+        Ok(self
+            .list_sessions("#{session_name}\t#{pane_start_command}")
+            .await?
+            .into_iter()
+            .filter_map(|line| {
+                let (name, command) = line.split_once('\t')?;
+                // tmux quotes arguments that contain spaces; the mark has none.
+                (command.split(' ').next_back() == Some(PLACEHOLDER_MARK)).then(|| name.to_owned())
+            })
+            .collect())
+    }
+
     /// Create a detached session and return its tmux identity (`$N`), which names this
     /// session even after another one reuses its name. A failure leaves nothing behind.
     pub async fn spawn(

@@ -600,6 +600,45 @@ async fn startup_rejects_a_saved_worker_name_without_worker_metadata() {
 }
 
 #[tokio::test]
+async fn startup_fails_a_worker_left_in_its_start_placeholder() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let runtime = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    let session = worker(&runtime).await;
+    runtime
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .push(session.clone());
+    // A daemon stopped between creating the pane and launching the worker's command.
+    runtime
+        .tmux
+        .spawn(
+            "child",
+            "/tmp",
+            80,
+            24,
+            &crate::tmux::PLACEHOLDER_ARGV.map(String::from),
+            false,
+        )
+        .await
+        .unwrap();
+    publish_worker_metadata(&runtime, &session, true).await;
+
+    runtime.startup_sync_checked().await.unwrap();
+    assert!(!runtime.tmux.exists("child").await);
+    assert!(runtime.live.read().await["child"].capture.emu.is_none());
+    runtime.recover_missing_worker_tasks().await.unwrap();
+    assert_task(
+        &runtime,
+        &session.task_id,
+        Status::Failed,
+        Some("worker session child was lost while the daemon was offline"),
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn startup_aborts_failed_discovery_and_recovers_one_shot_on_retry() {
     let socket = crate::test_support::TmuxSocket::new();
     let runtime = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());

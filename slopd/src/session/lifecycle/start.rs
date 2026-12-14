@@ -217,7 +217,7 @@ impl SessionRuntime {
                 &plan.dir,
                 plan.cols,
                 plan.rows,
-                &["sleep".into(), "2147483647".into()],
+                &crate::tmux::PLACEHOLDER_ARGV.map(String::from),
                 plan.role.is_host(),
             )
             .await
@@ -348,17 +348,17 @@ impl SessionRuntime {
         match self.start_reader(name, &terminal).await {
             Ok(true) => {}
             Ok(false) => {
+                self.abandon_started_run(name, run_id).await;
                 self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                     .await;
-                self.release_start_hold(name, run_id).await;
                 return Err(anyhow!(
                     "Control reader for {name} did not attach during startup."
                 ));
             }
             Err(error) => {
+                self.abandon_started_run(name, run_id).await;
                 self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                     .await;
-                self.release_start_hold(name, run_id).await;
                 return Err(error.context(format!("starting session {name} reader")));
             }
         }
@@ -379,9 +379,11 @@ impl SessionRuntime {
             if let Some(secrets) = secrets {
                 secrets.discard();
             }
+            // Retire the attached reader first: it would report the killed placeholder as an
+            // unrequested exit (exit notice, exit.json, worker failure) on top of this error.
+            self.abandon_started_run(name, run_id).await;
             self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
                 .await;
-            self.release_start_hold(name, run_id).await;
             if !plan.role.is_host() {
                 return Err(anyhow!(
                     "could not start {} session {name}",
@@ -431,19 +433,23 @@ impl SessionRuntime {
         run_id
     }
 
-    /// A failed start queues no delivery, so nothing else releases its input hold.
-    async fn release_start_hold(&self, name: &str, run_id: u64) {
-        let released = {
+    /// Detach this attempt's run from the row before its placeholder pane is killed: retire
+    /// the reader token (so the reader's end is not taken for a process exit), abort the
+    /// reader, and release the input hold, since a failed start queues no delivery.
+    async fn abandon_started_run(&self, name: &str, run_id: u64) {
+        let reader = {
             let mut live = self.live.write().await;
             match live.get_mut(name) {
-                Some(l) if l.run_id == run_id && l.input.auto_resume_pending => {
-                    l.input.auto_resume_pending = false;
-                    true
+                Some(l) if l.run_id == run_id => {
+                    let reader = take_reader_for_abort(l);
+                    reset_process_state(l);
+                    Some(reader)
                 }
-                _ => false,
+                _ => None,
             }
         };
-        if released {
+        if let Some(reader) = reader {
+            finish_reader(reader);
             self.announce_sessions().await;
         }
     }

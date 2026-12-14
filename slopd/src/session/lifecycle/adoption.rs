@@ -204,6 +204,41 @@ impl SessionRuntime {
         }
     }
 
+    /// Remove panes that still run the start placeholder: a daemon that died or was stopped
+    /// mid-start left them, and they run nothing. Kept, they would be adopted as the running
+    /// session (a blank terminal, autostart skipped, a worker task never failed). Runs before
+    /// autostart, so a configured agent starts again, and before adoption and worker task
+    /// recovery, so a worker's task fails as lost.
+    /// The caller holds the session boundary, so no start of this daemon is in flight.
+    pub(in crate::session) async fn retire_unfinished_starts(self: &Arc<Self>) {
+        let names = match self.tmux.placeholder_sessions().await {
+            Ok(names) => names,
+            // Adoption reports an unreadable server; a stopped one has no panes.
+            Err(error) => {
+                tracing::debug!("cannot list start placeholders: {error:#}");
+                return;
+            }
+        };
+        for name in names {
+            let _terminal = self.terminal_boundary(&name).write_owned().await;
+            // An attached reader belongs to a run this daemon owns; leave it to that run.
+            if self
+                .live
+                .read()
+                .await
+                .get(&name)
+                .is_some_and(|row| row.capture.emu.is_some())
+            {
+                continue;
+            }
+            tracing::warn!(session = %name, "removing the placeholder pane of an unfinished start");
+            self.invalidate_session(&name).await;
+            if let Err(error) = self.tmux.kill(&name).await {
+                tracing::warn!(session = %name, "cannot remove start placeholder: {error:#}");
+            }
+        }
+    }
+
     /// Recover missing live rows and attach readers to surviving tmux panes.
     pub(in crate::session) async fn adopt_orphans(self: &Arc<Self>, cfg: &Config) -> Result<bool> {
         // Caller holds the session boundary across probing, live updates, and attachment.

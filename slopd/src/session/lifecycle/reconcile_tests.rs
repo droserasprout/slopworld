@@ -150,3 +150,42 @@ async fn incompatible_identity_stays_attached_while_tmux_cannot_be_listed() {
     assert!(!manager.live.read().await.contains_key("shell"));
     assert!(!manager.tmux.exists_checked("shell").await.unwrap());
 }
+
+#[tokio::test]
+async fn reconciliation_removes_unfinished_start_placeholders_and_adopts_running_agents() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let stalled = SessionCfg::named("stalled").with_state_id(crate::storage_id::draft_identity());
+    let running = SessionCfg::named("running").with_state_id(crate::storage_id::draft_identity());
+    let cfg = Config {
+        sessions: vec![stalled.clone(), running.clone()],
+        ..Default::default()
+    };
+    let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
+    // "stalled": a daemon died after writing its metadata, before launching its command.
+    let placeholder = crate::tmux::PLACEHOLDER_ARGV.map(String::from);
+    manager
+        .tmux
+        .spawn("stalled", "/tmp", 80, 24, &placeholder, false)
+        .await
+        .unwrap();
+    manager
+        .tmux
+        .set_agent_state_id("stalled", &stalled.state_id)
+        .await
+        .unwrap();
+    manager.tmux.spawn_sleeping("running", "60").await.unwrap();
+    manager
+        .tmux
+        .set_agent_state_id("running", &running.state_id)
+        .await
+        .unwrap();
+
+    manager.sync_from_config().await;
+
+    assert!(!manager.tmux.exists_checked("stalled").await.unwrap());
+    assert!(manager.tmux.exists_checked("running").await.unwrap());
+    let live = manager.live.read().await;
+    assert_eq!(live["stalled"].state, State::Down);
+    assert!(live["stalled"].capture.emu.is_none());
+    assert!(live["running"].capture.emu.is_some());
+}

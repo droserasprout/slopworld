@@ -1,5 +1,5 @@
-//! Reconcile one config snapshot: prune, refresh rows, autostart at daemon startup, then adopt
-//! surviving panes.
+//! Reconcile one config snapshot: prune, refresh rows, remove unfinished starts, autostart at
+//! daemon startup, then adopt surviving panes.
 
 use super::stop::{DetachCause, ReaderDisposition, finish_reader};
 use crate::session::*;
@@ -29,6 +29,8 @@ impl ConfigReconciler {
 
         manager.upsert_sessions(&cfg).await;
         manager.upsert_host_terminals(&cfg).await;
+        // Before autostart looks for existing panes and adoption takes them over.
+        manager.retire_unfinished_starts().await;
         if autostart == Autostart::Yes {
             manager.autostart(&cfg).await;
             manager.autostart_host_terminals(&cfg).await;

@@ -101,6 +101,55 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
     }
 }
 
+#[tokio::test]
+async fn launch_failing_after_reader_attach_reports_no_process_exit() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    let session = SessionCfg::named("agent");
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .push(session.clone());
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    std::fs::create_dir_all(&private).unwrap();
+    let mut row = Live::new(session.clone());
+    row.role = SessionRole::Agent(AgentLifetime::Durable);
+    manager.live.write().await.insert("agent".into(), row);
+    manager.tmux.fail_next_start_command_for_test();
+    let plan = StartPlan {
+        role: SessionRole::Agent(AgentLifetime::Durable),
+        ..prepared_worker_plan(&session, &root)
+    };
+
+    let error = manager
+        .session_operation(async {
+            let terminal = manager.terminal_boundary("agent").write_owned().await;
+            manager.start_prepared("agent", plan, terminal).await
+        })
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("could not start agent"));
+    {
+        let live = manager.live.read().await;
+        let row = &live["agent"];
+        assert_eq!(row.state, State::Down);
+        assert!(row.capture.reader_token.is_none());
+        assert!(row.capture.reader.is_none());
+        assert!(row.capture.emu.is_none());
+    }
+    // A reader left attached would see the killed placeholder within this time and report
+    // it as an unrequested exit.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(manager.notifications().pending().is_empty());
+    assert!(!private.join("exit.json").exists());
+    assert_eq!(manager.live.read().await["agent"].state, State::Down);
+}
+
 fn prepared_worker_plan(session: &SessionCfg, root: &std::path::Path) -> StartPlan {
     StartPlan {
         session: session.clone(),

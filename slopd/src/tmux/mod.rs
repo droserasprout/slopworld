@@ -14,6 +14,7 @@ mod stream;
 mod titles;
 
 pub use metadata::WorkerMetadata;
+pub(crate) use pane::PLACEHOLDER_ARGV;
 pub(crate) use stream::{AttachTimeout, Client, PaneEvent, PaneOutput, Subscription};
 
 use std::borrow::Cow;

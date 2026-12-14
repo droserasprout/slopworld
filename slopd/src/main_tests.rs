@@ -1115,7 +1115,11 @@ async fn a_panicked_or_finished_loop_stops_the_daemon_and_an_aborted_one_does_no
     assert_eq!(ended_loops.recv().await, None);
 
     let (fault, faults) = tokio::sync::mpsc::unbounded_channel();
-    let stop = Stop::new(faults);
+    let signals = ShutdownSignals {
+        interrupt: None,
+        terminate: None,
+    };
+    let stop = Stop::new(faults, signals);
     fault.send("the maintenance loop stopped").unwrap();
     stop.requested().await;
     let outcome = stop.outcome().unwrap_err().to_string();

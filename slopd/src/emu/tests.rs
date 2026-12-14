@@ -811,10 +811,16 @@ fn kitty_payloads_never_enter_osc_or_tmux_titles() {
     e.feed(b"\\ ready\x07");
     assert_eq!(e.render().title, "opus ready");
 
-    e.feed(b"\x1bkbuild\x1b_Gjunk\x1b\\ ready\x1b\\visible");
+    // tmux ends the ESC k title at the APC's ESC: the text after the APC is output.
+    e.feed(b"\r\n\x1bkbuild\x1b_Gjunk\x1b\\ ready\x1b\\visible");
     let frame = e.render();
-    assert_eq!(frame.title, "build ready");
-    assert!(frame.lines.iter().any(|line| line.contains("visible")));
+    assert_eq!(frame.title, "build");
+    assert!(
+        frame
+            .lines
+            .iter()
+            .any(|line| line.contains(" readyvisible"))
+    );
     assert!(frame.lines.iter().all(|line| !line.contains("junk")));
 }
 
@@ -876,14 +882,63 @@ fn an_unterminated_tmux_title_eventually_returns_to_terminal_output() {
 }
 
 #[test]
-fn cancel_abandons_an_unterminated_tmux_title() {
+fn cancel_ends_a_tmux_title_like_tmux() {
     let mut e = SessionEmu::new(40, 2);
     e.feed(b"\x1bkbroken\x18visible");
 
+    // tmux 3.8a names the window "broken" and prints "visible".
     let frame = e.render();
-    assert_eq!(frame.title, "");
+    assert_eq!(frame.title, "broken");
     assert!(frame.lines.iter().any(|line| line.contains("visible")));
     assert!(frame.lines.iter().all(|line| !line.contains("broken")));
+}
+
+/// Screens and window names checked against tmux 3.8a with allow-rename on.
+#[test]
+fn a_tmux_title_ends_at_any_escape_like_tmux() {
+    let cases: [(&[u8], &str, &[&str]); 3] = [
+        (
+            b"A\x1bktitle\x1b[31mRED\r\nnext line\r\n",
+            "title",
+            &["ARED", "next line"],
+        ),
+        (
+            b"B\x1bkzsh-title\x1b]0;osc\x07after",
+            "zsh-title",
+            &["Bafter"],
+        ),
+        (
+            b"\x1bkembedded\x1b\x1bescape\x1b\\visible",
+            "embedded",
+            &["scapevisible"],
+        ),
+    ];
+    for (input, title, rows) in cases {
+        for chunk_size in 1..=input.len() {
+            let mut e = SessionEmu::new(40, 3);
+            for chunk in input.chunks(chunk_size) {
+                e.feed(chunk);
+            }
+            let frame = e.render();
+            assert_eq!(frame.title, title, "{input:?} in chunks of {chunk_size}");
+            let text: Vec<String> = e
+                .capture_visible_grid()
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .filter_map(|slot| match slot {
+                            Slot::Ch(c, ..) => Some(*c),
+                            Slot::Blank => Some(' '),
+                            Slot::Spacer => None,
+                        })
+                        .collect::<String>()
+                })
+                .map(|row| row.trim_end().to_owned())
+                .filter(|row| !row.is_empty())
+                .collect();
+            assert_eq!(text, rows, "{input:?} in chunks of {chunk_size}");
+        }
+    }
 }
 
 #[test]
