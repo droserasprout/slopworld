@@ -2,18 +2,22 @@
 
 ## Edit presets
 
-Edit sandbox presets under **Settings > Sandbox** and app presets under
+Turn sandbox switches on and off under **Settings > Sandbox**. Edit sandbox presets
+under **Settings > Sandbox > Presets** and app presets under
 **Settings > Commands > Apps**. Both reload without a rebuild. The daemon checks
 preset directories every two seconds. For machine settings and workspace records,
 see [Applying changes](../customization/settings.md#applying-changes).
 
-Sandbox preset files default to `~/.config/slopworld/sandbox_presets/`.
+Sandbox preset files default to `~/.config/slopworld/sandbox_presets/` and app
+presets to `~/.config/slopworld/app_presets/`.
 See [Paths and files](../reference/paths.md) for overrides. A user preset replaces
 a supplied preset with the same name; deleting an override restores the supplied one.
 
 ## Example
 
-Save one preset definition per file:
+Save one preset definition per file, named after the preset: the file name without
+`.toml` must equal `name`, or the file is rejected. This one goes in
+`~/.config/slopworld/sandbox_presets/my-tools.toml`:
 
 ```toml
 name = "my-tools"
@@ -34,8 +38,8 @@ Missing paths are skipped; an invalid project directory prevents launch.
 The daemon's configuration, records and private state stay hidden whatever the
 presets say, and path fields cannot name them.
 
-In `hide`, `ro`, `rw`, and `dev`, a whole entry such as `${KUBECONFIG:paths}` expands
-an environment variable containing a colon-separated path list.
+In `hide`, `ro`, `rw`, and `dev`, a whole entry such as `${MY_TOOL_CONFIGS:paths}`
+expands an environment variable containing a colon-separated path list.
 Empty entries are ignored. Each remaining entry must be absolute and pass the
 same protected-path checks as an ordinary bind. Missing files are skipped.
 Ordinary `$VARIABLE` expansion still selects one path, including any literal colons.
@@ -49,6 +53,7 @@ Ordinary `$VARIABLE` expansion still selects one path, including any literal col
 | `rw` | Show an existing path writable: exposes it inside a hidden or read-only path. |
 | `dev` | Bind an existing host device node with `--dev-bind`. |
 | `private` | The daemon stores one copy per session under the state root. It mounts the copy at the configured path. |
+| `profile` | Mount the path from the agent's [SlopWorld profile](#agent-configuration) instead of the host. |
 | `seed` | Copy selected files or directories into private state on first start. |
 | `shared` | Mount a host-owned file read-write inside private state without copying it. Use this mode for rotating credentials. |
 | `skip` | Exclude listed paths from the initial copy into private state. |
@@ -62,7 +67,7 @@ Older preset files may still list `cache` paths; they apply as `rw`.
 
 An app preset can define features: named pieces of launch tuning that are on unless
 `enabled = false`. Toggle them under **Settings > Commands > Apps**; copy a system app to user
-presets first.
+presets first. This one goes in `~/.config/slopworld/app_presets/my-agent.toml`:
 
 ```toml
 name = "my-agent"
@@ -118,7 +123,7 @@ no setting turns off:
 | --- | --- |
 | `hide-agents` | Claude Code, Codex, OpenCode and pi state |
 | `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
-| `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK` |
+| `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID` |
 | `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
 
 Sandbox switches add the rest. A switch that is off applies its protection, one
@@ -126,17 +131,31 @@ that is on applies its access instead:
 
 | Switch | Off | On |
 | --- | --- | --- |
-| SSH, GPG | (keys stay hidden by `global`) | `ssh`, `gpg`: agent socket and public files |
+| SSH | nothing (keys stay hidden by `global`) | `ssh`: the agent socket, `~/.1password`, `~/.ssh/config` and `config.d` read-only, known hosts writable |
+| GPG | nothing (keys stay hidden by `global`) | `gpg`: the agent sockets, configuration and public keyring |
 | GitHub and GitLab | `hide-forges` | `forges` |
 | Cloud | `hide-cloud` | `cloud` |
-| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, `*_TOKEN`, `*_API_KEY` and similar variables | nothing |
+| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | nothing |
 | Browser profiles | `hide-browsers` | nothing |
-| Startup files | `protect-startup`: shell, session, window manager, git and tmux startup files read-only | nothing |
+| Startup files | `protect-startup`: the listed shell, session, window manager, Git and tmux startup files read-only | nothing |
 | Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | nothing | the matching preset |
 
 Each app and capability preset exposes what it needs again: `claude` exposes
 `~/.claude` and `ANTHROPIC_API_KEY`, `ssh` exposes `~/.ssh/config` and known hosts,
 `wayland` its socket and `WAYLAND_DISPLAY`, `desktop` the session bus.
+
+`protect-startup` protects only the paths it lists, such as `~/.bashrc`,
+`~/.config/fish`, `~/.config/systemd`, `~/.config/autostart`, `~/.gitconfig` and
+`~/.tmux.conf`. The rest of `~/.config` is writable, and so are `~/bin` and
+`~/.local/bin`, so an agent can add a script that shadows a host command on your
+`PATH`. A tool whose configuration runs commands and is not on the list stays
+writable too; add it to a preset's `ro` list.
+
+Only switches apply the presets they own (`ssh`, `gpg`, `containers`, `desktop`,
+`x11`, `wayland`, `audio`, `devices`, `forges`, `cloud`, `slopworld-control`,
+`hide-forges`, `hide-cloud`, `hide-secrets`, `hide-browsers` and
+`protect-startup`). App and agent preset lists cannot name them: the daemon ignores
+such a name with a warning in its log. Turn on the switch instead.
 
 For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
 `~/.ssh/config` leaves only the config visible. For the same path, the later preset
@@ -228,23 +247,28 @@ warning** in Settings. The default is `none`; `escapes` supplies explanatory tex
 without changing that level. The `tmux` and `daemon_config` capabilities
 always show host control, regardless of the declared warning level.
 
-For example, `aws`, `gh`, `kube`, and `psql` expose credentials and show sensitive
-access. Docker, Podman, D-Bus, systemd and X11 show host control.
-`android-debug` inherits host control through X11. Warnings describe capabilities;
-they do not add or remove sandbox permissions.
+The supplied switch presets declare these levels:
+
+| Level | Presets |
+| --- | --- |
+| Sensitive access | `forges`, `cloud`, `gpg`, `audio`, `devices` |
+| Host control | `ssh`, `containers`, `desktop`, `x11`, `slopworld-control` |
+
+Warnings describe capabilities; they do not add or remove sandbox permissions.
 
 ## Android development
 
 Agents use the host's SDK, NDK, `~/.android` and `~/.gradle` directly, so ADB device
 keys, emulator state and Gradle caches stay consistent with host tools, and the SDK,
-NDK, Java and ADB variables come from the daemon's environment. Use `android-debug`
-for connected devices and emulators: it binds `/dev/bus/usb` and `/dev/kvm`.
-With shared networking, host and sandbox
-clients can use the same ADB server. Restarting that server affects both clients.
-Private networking does not expose a host loopback ADB server.
+NDK, Java and ADB variables come from the daemon's environment. Turn on the
+**Devices** switch for connected devices and emulators: it binds `/dev/dri`,
+`/dev/kfd`, `/dev/bus/usb` and `/dev/kvm`, skipping any that are missing. Emulator
+windows also need the Wayland or X11 display switch. With the `host` network mode,
+host and sandbox clients can use the same ADB server. Restarting that server
+affects both clients. The `private` mode does not expose a host loopback ADB server.
 
-Preset changes apply to new agent processes. Restart the agent to change its
-mounts.
+Switch and preset changes apply to new agent processes. Restart the agent to change
+its mounts.
 
 ## SlopWorld development
 
@@ -256,22 +280,32 @@ it means to (`systemd-run`, `docker run`); the other switches still apply inside
 
 ## Tool configuration
 
-The `kube` preset mounts `~/.kube` and each existing file listed in the daemon's
-`KUBECONFIG` read-only. Configuration references to credentials or executables
-outside mounted paths require additional mounts.
+Tool configuration in your home directory is host data, visible and writable
+unless a switch hides it. With the **Cloud** switch off, `hide-cloud` hides `~/.kube`
+and `KUBECONFIG` with the other cloud credentials. With it on, `cloud` passes the
+variables through, and `~/.kube` and the files `KUBECONFIG` names are writable like
+the rest of your home directory. To keep them read-only, add a user preset to
+agents that have the switch on. On an agent with it off, the preset's `ro` rule
+would show the files that `hide-cloud` hides.
+
+```toml
+name = "kube-readonly"
+ro = ["~/.kube", "${KUBECONFIG:paths}"]
+```
 
 Preset mounts beneath `/tmp`, including X11 sockets, remain available when the
 agent enables persistent `/tmp`. Private preset copies still take precedence.
 
 ## SSH agents {#ssh-agents}
 
-Select `ssh` for SSH configuration and known hosts. Add `ssh-agent` to expose the
-socket named by the daemon's `SSH_AUTH_SOCK`, or `1password` when your SSH config
-selects `~/.1password/agent.sock`.
+Turn on the **SSH** switch. It exposes the socket named by the daemon's
+`SSH_AUTH_SOCK`, `~/.1password` for the 1Password agent, `~/.ssh/config` and
+`~/.ssh/config.d` read-only, and known hosts writable. Private keys and
+`authorized_keys` stay hidden. The `ssh` preset cannot be added to an app or agent
+preset list; only the switch applies it.
 
 An explicit `IdentityAgent` in `~/.ssh/config` overrides `SSH_AUTH_SOCK`.
-Selecting `ssh-agent` does not change that configuration or make the 1Password
-socket available when `SSH_AUTH_SOCK` points to another agent. Use `ssh -G HOST`
+The switch does not change that configuration. Use `ssh -G HOST`
 to check the effective `identityagent` setting. `ssh-add -l` queries the agent
 named by `SSH_AUTH_SOCK`, so its success alone does not prove SSH uses that agent.
 

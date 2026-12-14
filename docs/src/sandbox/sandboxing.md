@@ -4,8 +4,10 @@ SlopWorld runs agents in Linux sandboxes built by the daemon, `slopd`.
 Bubblewrap (`bwrap`) creates isolated namespaces and binds the whole host into
 them, writable as far as your own permissions allow. Access rules then hide
 paths (keys, tokens, browser profiles, other projects), make others read-only
-(startup files, `~/.config`), and expose narrower paths again where a tool needs
-them. Toolchains, devices and local services work without extra setup.
+(listed shell, session and Git startup files), and expose narrower paths again
+where a tool needs them. Toolchains and local services work without extra setup.
+The sandbox keeps agents from damaging your computer by mistake; it is not a
+barrier against an agent that tries to escape. See the [Security model](security.md).
 
 In private network mode, `pasta` supplies outbound access and DNS. Agents can
 instead use the host network or have no network access.
@@ -31,7 +33,7 @@ The launch plan combines settings from three places:
 These settings determine both what the agent can use and what it can change.
 Writable project files and shared credentials remain host data, and some presets
 expose capabilities beyond the sandbox. Read the [Security model](security.md)
-when deciding which access to grant; isolation does not guarantee security.
+when deciding which access to grant.
 
 ## Preview and apply
 

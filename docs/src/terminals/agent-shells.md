@@ -25,8 +25,13 @@ See [Command presets](../workspace/command-presets.md) for managing available co
 
 ## Shell configuration
 
-Agents see your host dotfiles. The `global` sandbox preset keeps startup files and
-`~/.config` read-only; history and data files stay writable. fish rewrites
-universal variables inside `~/.config/fish`, so enable `fish-userdata` in the
-[agent editor](../agents/configuring-agents.md#agent-settings) to let it save them.
-See [Sandbox presets](../sandbox/sandbox-presets.md).
+Agents see your host dotfiles. While the **Startup files** switch under
+**Settings > Sandbox** is off, the startup files that `protect-startup` lists are
+read-only: shell rc files such as `~/.bashrc` and `~/.config/fish`, session and
+window manager startup, and Git and tmux configuration. The rest of `~/.config`
+and other data files stay writable. fish's universal variables
+(`~/.config/fish/fish_variables`) stay writable, so fish needs no extra setup.
+
+While the **Secrets and tokens** switch is off, shell history files read as empty
+and cannot be written, so agent shells keep no history across sessions. See
+[Sandbox presets](../sandbox/sandbox-presets.md#global-preset-and-composition).

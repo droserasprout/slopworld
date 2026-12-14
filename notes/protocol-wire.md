@@ -180,3 +180,8 @@ commands. Revoking it does not undo access already used. Two traps:
   longer paths, which browsers list first, so `cookie_lease` tries up to 16 values of
   its name before refusing. Behind a proxy path, the cookie's `Path` is
   the `SLOPD_WEB_URL` path.
+- A proxy path is not a boundary. `localStorage` is per origin, so a page at another
+  path on the `SLOPD_WEB_URL` origin reads the proof, and its same-origin fetches to
+  the client's path carry the cookie, `Sec-Fetch-Site: same-origin` and the trusted
+  Origin. The docs therefore require an origin of its own (SW-385); slopd does not
+  enforce it.

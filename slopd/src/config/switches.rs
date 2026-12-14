@@ -101,7 +101,7 @@ pub const SWITCHES: &[Switch] = &[
         id: "secrets",
         group: SwitchGroup::Accounts,
         label: "Secrets and tokens",
-        allows: "Password stores, keyrings, .netrc, package registry tokens, *_TOKEN and *_API_KEY variables.",
+        allows: "Password stores, keyrings, .netrc, package registry tokens, shell histories, *_TOKEN, *_KEY and similar variables.",
         off: &["hide-secrets"],
         on: &[],
     },

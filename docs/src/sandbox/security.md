@@ -1,21 +1,29 @@
 # Security model
 
-SlopWorld provides more isolation than running agents directly on your desktop,
-but does not guarantee security. Back up writable projects and mounted data;
-see [Backup and recovery](../maintenance/backup-and-recovery.md).
+The sandbox guards against accidents and mistakes: an agent that deletes the wrong
+files, overwrites a config, or copies a token into its transcript. It does not
+protect against a malicious agent, or one steered by a prompt injection, that
+works to escape on purpose. Such an agent can get around the sandbox. Run agents
+and inputs you do not trust in a virtual machine or on a machine you can wipe.
+
+Back up writable projects and mounted data; see
+[Backup and recovery](../maintenance/backup-and-recovery.md).
 
 ## What isolation provides
-
-The sandbox guards against agent mistakes, not against an agent that deliberately
-works to escape. Run agents you do not trust in a virtual machine.
 
 Agents see the whole host and can write anywhere your account can, except:
 
 - Hidden paths, which look empty: SSH and GnuPG keys, password stores and
-  keyrings, credential files, cloud and forge tokens, other agents' state, browser
-  profiles, other projects, and the user runtime directory with its session bus.
-- Protected paths, which are read-only: shell startup files, `~/.config`,
-  `~/.local/bin`, and user services and desktop entries.
+  keyrings, credential files, shell histories, cloud and forge tokens, other
+  agents' state, browser profiles, other projects, and the user runtime directory
+  with its session bus.
+- Protected paths, which are read-only while the **Startup files** switch is off:
+  the startup files `protect-startup` lists, such as shell rc files, autostart
+  entries, user services and desktop entries, window manager configs, and Git and
+  tmux configuration. Only the listed paths are protected. The rest of `~/.config`
+  stays writable, and so do `~/bin` and `~/.local/bin`, where scripts are expected.
+  A script an agent puts there can shadow a host command on your `PATH`. See the
+  [switch table](sandbox-presets.md#global-preset-and-composition).
 - The daemon's configuration and its whole data directory (records, the board
   database and every agent's private state), which no preset or project setting
   can expose.

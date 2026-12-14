@@ -313,9 +313,16 @@ Browsers pair only through a loopback address or the HTTPS address in
   forward that address instead, for example `ssh -N -L 7719:100.101.102.103:7717 tank`.
 
 - **HTTPS reverse proxy.** Set `SLOPD_WEB_URL` in the daemon's environment to the
-  public address, for example `https://example.org/slopworld/`. The client may live
-  under a path: it resolves `api/`, `ws`, `pair` and `media/` relative to its page, so
-  strip the path prefix when forwarding to the daemon.
+  public address, for example `https://slopworld.example.org/`. Give SlopWorld a host
+  name (origin) of its own. A paired browser keeps its pairing proof in storage that
+  every page on the origin can read, and the session cookie's path does not keep
+  other pages out. Any other app on the same origin, or a script injected into one,
+  can therefore act as a paired browser, which has root on the daemon. Two daemons
+  under one origin can act as each other's browsers the same way.
+
+  The client may live under a path, such as `https://slopworld.example.org/slopworld/`,
+  when nothing else is served on that origin. It resolves `api/`, `ws`, `pair` and
+  `media/` relative to its page, so strip the path prefix when forwarding to the daemon.
 
 Then [pair](#open-the-client) with `slopctl --endpoint tank web pair`. With
 `SLOPD_WEB_URL` set, the printed link points at the public address.
