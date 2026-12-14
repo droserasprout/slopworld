@@ -233,11 +233,17 @@ async fn names_starting_with_a_colon_do_not_steer_ignore_classification() {
     touch(&sub, ":(top)target");
     touch(&sub, ":!x");
 
-    let listing = list_dir(&sub, true, false, 500, "", true).await.unwrap();
-    assert!(listing.dirs.is_empty());
+    // Shown with their classification: only `build` is ignored.
+    let listing = list_dir(&sub, true, false, 500, "", false).await.unwrap();
+    assert_eq!(listing.dirs, ["build"]);
     assert_eq!(listing.files, [":!x", ":(top)target"]);
     assert_eq!(listing.gitignored_dirs, ["build"]);
     assert!(listing.gitignored_files.is_empty());
+
+    // Hidden when ignored: `build` goes, both colon names stay.
+    let hiding = list_dir(&sub, true, false, 500, "", true).await.unwrap();
+    assert!(hiding.dirs.is_empty());
+    assert_eq!(hiding.files, [":!x", ":(top)target"]);
 }
 
 #[tokio::test]
