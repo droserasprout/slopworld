@@ -859,11 +859,11 @@ impl Fetch {
                 archived: *archived,
                 summary: search.is_none(),
             },
-            Card { card, .. } => named(card),
             Cards(CardArgs::MoveCard { card, before, .. }) => {
                 Self::cards(std::iter::once(card).chain(before))
             }
-            Cards(
+            Card { card, .. }
+            | Cards(
                 CardArgs::RemoveCard { card }
                 | CardArgs::Title { card, .. }
                 | CardArgs::Describe { card, .. }
@@ -871,14 +871,14 @@ impl Fetch {
                 | CardArgs::Unassign { card }
                 | CardArgs::Link { card, .. }
                 | CardArgs::Unlink { card, .. },
-            ) => named(card),
-            Discussion(
+            )
+            | Discussion(
                 DiscussionArgs::Comment { card, .. }
                 | DiscussionArgs::EditComment { card, .. }
                 | DiscussionArgs::RemoveComment { card, .. }
                 | DiscussionArgs::RemoveActivity { card, .. },
-            ) => named(card),
-            Metadata(
+            )
+            | Metadata(
                 CardMetadataArgs::Priority { card, .. }
                 | CardMetadataArgs::Label { card, .. }
                 | CardMetadataArgs::Unlabel { card, .. }
@@ -887,8 +887,8 @@ impl Fetch {
                 | CardMetadataArgs::Uncheck { card, .. }
                 | CardMetadataArgs::CheckEdit { card, .. }
                 | CardMetadataArgs::CheckRemove { card, .. },
-            ) => named(card),
-            Pictures(AttachmentArgs::Attach { card, .. } | AttachmentArgs::Detach { card, .. }) => {
+            )
+            | Pictures(AttachmentArgs::Attach { card, .. } | AttachmentArgs::Detach { card, .. }) => {
                 named(card)
             }
             Archive(ArchiveArgs::Archive { cards, column, .. }) => match column {

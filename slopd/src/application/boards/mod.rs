@@ -77,7 +77,7 @@ impl Store {
             };
             Ok(wire::BoardCatalog {
                 revision,
-                created: created.clone().unwrap_or_default(),
+                created: created.unwrap_or_default(),
                 ..snapshot::read_filtered(tx, shown)?
             })
         })

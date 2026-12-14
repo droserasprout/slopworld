@@ -8,7 +8,8 @@ ignored `bench/results/NAME/`. Comparisons need the same build and host.
 ## Daemon suite
 
 `slopd --perf-bench` (`slopd/src/benchmark/`). Warmed, in-process microbenchmarks: terminal
-emulator feed and render, frame hashing, WebSocket encoding, storage scaling, and Git status.
+emulator feed and render, frame hashing, WebSocket encoding, storage scaling, board reads
+(full, summary, delta and one card, on boards of 500 and 5,000 cards), and Git status.
 Values are microseconds per operation, p50/p95 over batches. The Git cases run the real
 `git` children of `GET /api/git` on fixture repositories, so they include process startup
 and depend on host load. Use them to locate cost, not as request latency.

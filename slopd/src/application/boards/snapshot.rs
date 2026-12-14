@@ -5,7 +5,7 @@ use crate::shared::wire::{
     BoardAttachment, BoardCard, BoardCatalog, BoardCheckItem, BoardColumn, BoardComment, BoardLink,
     ProjectBoard,
 };
-use rusqlite::{Params, Result, Row, Transaction, params};
+use rusqlite::{Params, Result, Row, Transaction, params, types::Value};
 use std::collections::HashMap;
 
 #[cfg(test)]
@@ -39,34 +39,6 @@ fn grouped<T>(
     Ok(groups)
 }
 
-/// Card detail queries select from the cards a read shows: `?1` is the optional task
-/// filter, `?2` whether archived cards are shown too, `?3` the optional JSON array of
-/// picked card IDs (a reference read or an edit's reply), `?4` the optional single
-/// board, `?5` the optional JSON array of boards the caller sees, `?6` the optional
-/// revision after which a delta read shows changed cards and `?7` whether the cards
-/// the picked ones link to are shown too.
-/// `discussed` holds the shown cards whose comments and activity the read carries: the
-/// picked ones only, as linked cards come as summaries.
-macro_rules! shown_cards {
-    ($query:literal) => {
-        concat!(
-            "WITH shown AS (SELECT cards.id FROM cards JOIN columns ON columns.id=cards.col
-             JOIN boards ON boards.id=columns.board WHERE boards.archived!=2
-             AND (?2 OR cards.archived_ms=0)
-             AND (?1 IS NULL OR cards.id IN (SELECT card FROM links WHERE kind='task' AND target=?1))
-             AND (?3 IS NULL OR cards.id IN (SELECT value FROM json_each(?3))
-                  OR (?7 AND cards.id IN (SELECT target FROM links WHERE kind='card'
-                                          AND card IN (SELECT value FROM json_each(?3)))))
-             AND (?4 IS NULL OR boards.id=?4)
-             AND (?5 IS NULL OR boards.id IN (SELECT value FROM json_each(?5)))
-             AND (?6 IS NULL OR cards.changed>?6)),
-             discussed AS (SELECT id FROM shown
-             WHERE ?3 IS NULL OR id IN (SELECT value FROM json_each(?3))) ",
-            $query
-        )
-    };
-}
-
 /// Which cards a read shows and how much of each. Every visible board and column is
 /// listed unless `task` is set.
 #[derive(Clone, Copy, Default)]
@@ -96,17 +68,6 @@ impl Filter<'_> {
     }
 }
 
-/// Bound parameters of `shown_cards!`, in order.
-type Shown<'a> = (
-    Option<&'a str>,
-    bool,
-    Option<String>,
-    Option<&'a str>,
-    Option<String>,
-    Option<i64>,
-    bool,
-);
-
 pub(super) fn read(tx: &Transaction<'_>) -> Result<BoardCatalog> {
     read_filtered(tx, Filter::default())
 }
@@ -125,17 +86,97 @@ pub(super) fn resolve(tx: &Transaction<'_>, references: &[String]) -> Result<Vec
     )
 }
 
+/// The cards a read shows, as a `WITH shown(id,discussed)` clause that every card query
+/// starts with, and its bound values. Each filter adds its indexed `IN` clause only when
+/// set, so a narrow read (one card, a task's cards, a delta) never scans the board.
+/// `discussed` marks the cards whose comments and activity the read carries: the picked
+/// ones, as the cards they link to come as summaries, or every shown card.
+struct Shown {
+    with: String,
+    values: Vec<(&'static str, Value)>,
+}
+
+impl Shown {
+    fn new(filter: &Filter<'_>) -> Self {
+        let mut with = String::from("WITH shown(id,discussed) AS (SELECT cards.id,");
+        let mut values = Vec::new();
+        with.push_str(if filter.cards.is_some() {
+            "cards.id IN (SELECT value FROM json_each(:cards))"
+        } else {
+            "1"
+        });
+        with.push_str(
+            " FROM cards JOIN columns ON columns.id=cards.col
+             JOIN boards ON boards.id=columns.board WHERE boards.archived!=2",
+        );
+        if !filter.archived {
+            with.push_str(" AND cards.archived_ms=0");
+        }
+        if let Some(task) = filter.task {
+            with.push_str(
+                " AND cards.id IN (SELECT card FROM links WHERE kind='task' AND target=:task)",
+            );
+            values.push((":task", Value::Text(task.into())));
+        }
+        if let Some(cards) = Filter::json(filter.cards) {
+            with.push_str(if filter.linked {
+                " AND cards.id IN (SELECT value FROM json_each(:cards) UNION
+                  SELECT target FROM links WHERE kind='card'
+                  AND card IN (SELECT value FROM json_each(:cards)))"
+            } else {
+                " AND cards.id IN (SELECT value FROM json_each(:cards))"
+            });
+            values.push((":cards", Value::Text(cards)));
+        }
+        if let Some(board) = filter.board {
+            with.push_str(" AND boards.id=:board");
+            values.push((":board", Value::Text(board.into())));
+        }
+        if let Some(visible) = Filter::json(filter.visible) {
+            with.push_str(" AND boards.id IN (SELECT value FROM json_each(:visible))");
+            values.push((":visible", Value::Text(visible)));
+        }
+        if let Some(since) = filter.changed_since {
+            with.push_str(" AND cards.changed>:since");
+            values.push((":since", Value::Integer(since)));
+        }
+        with.push_str(") ");
+        Self { with, values }
+    }
+
+    /// Rows of a card query that selects from `shown`.
+    fn rows<T>(
+        &self,
+        tx: &Transaction<'_>,
+        query: &str,
+        read: impl FnMut(&Row<'_>) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        let args: Vec<(&str, &dyn rusqlite::ToSql)> = self
+            .values
+            .iter()
+            .map(|(name, value)| (*name, value as &dyn rusqlite::ToSql))
+            .collect();
+        rows(tx, &format!("{}{query}", self.with), args.as_slice(), read)
+    }
+
+    /// Card query rows keyed by their first column, in query order within each key.
+    fn grouped<T>(
+        &self,
+        tx: &Transaction<'_>,
+        query: &str,
+        mut read: impl FnMut(&Row<'_>) -> Result<T>,
+    ) -> Result<HashMap<String, Vec<T>>> {
+        let mut groups: HashMap<String, Vec<T>> = HashMap::new();
+        for (owner, item) in self.rows(tx, query, |r| Ok((r.get(0)?, read(r)?)))? {
+            groups.entry(owner).or_default().push(item);
+        }
+        Ok(groups)
+    }
+}
+
 pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<BoardCatalog> {
-    let shown: Shown<'_> = (
-        filter.task,
-        filter.archived,
-        Filter::json(filter.cards),
-        filter.board,
-        Filter::json(filter.visible),
-        filter.changed_since,
-        filter.linked,
-    );
-    let visible = &shown.4;
+    let shown = Shown::new(&filter);
+    let visible = &Filter::json(filter.visible);
     let mut boards = rows(
         tx,
         "SELECT id,name,archived,prefix FROM boards WHERE archived!=2
@@ -167,13 +208,10 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
             })
         },
     )?;
-    let mut cards = grouped(
+    let mut cards = shown.grouped(
         tx,
-        shown_cards!(
-            "SELECT col,id,title,description,assignee,public_key,priority,archived_ms FROM cards
-             WHERE id IN shown ORDER BY archived_ms DESC,position,id"
-        ),
-        shown.clone(),
+        "SELECT col,id,title,description,assignee,public_key,priority,archived_ms FROM cards
+             WHERE id IN (SELECT id FROM shown) ORDER BY archived_ms DESC,position,id",
         |r| {
             Ok(BoardCard {
                 id: r.get(1)?,
@@ -191,7 +229,12 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
         Some(_) => card_order(tx, filter.archived, visible)?,
         None => HashMap::new(),
     };
-    let mut details = CardDetails::read(tx, &shown, filter.summary)?;
+    let mut details = CardDetails::read(
+        tx,
+        &shown,
+        filter.summary,
+        filter.cards.is_some() && filter.linked,
+    )?;
     for board in &mut boards {
         board.columns = columns.remove(&board.id).unwrap_or_default();
         for column in &mut board.columns {
@@ -225,14 +268,17 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
     })
 }
 
+/// A column's live card IDs and archived card IDs, each in display order.
+type Places = (Vec<String>, Vec<String>);
+
 /// Every shown column's cards by ID, in display order: live cards, then archived ones
 /// newest first when the read shows them. A delta reply's reader places held cards by it.
 fn card_order(
     tx: &Transaction<'_>,
     archived: bool,
     visible: &Option<String>,
-) -> Result<HashMap<String, (Vec<String>, Vec<String>)>> {
-    let mut order: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+) -> Result<HashMap<String, Places>> {
+    let mut order: HashMap<String, Places> = HashMap::new();
     let placed = rows(
         tx,
         "SELECT cards.col,cards.id,cards.archived_ms!=0 FROM cards
@@ -270,37 +316,30 @@ struct CardDetails {
 }
 
 impl CardDetails {
-    fn read(tx: &Transaction<'_>, shown: &Shown<'_>, summary: bool) -> Result<Self> {
+    /// `linked`: some shown cards are links of the picked ones, carried without discussion.
+    fn read(tx: &Transaction<'_>, shown: &Shown, summary: bool, linked: bool) -> Result<Self> {
         let discussion = |sql: &str| -> Result<HashMap<String, Vec<BoardComment>>> {
             if summary {
                 return Ok(HashMap::new());
             }
-            grouped(tx, sql, shown.clone(), discussion_entry)
+            shown.grouped(tx, sql, discussion_entry)
         };
         Ok(Self {
-            previous_keys: grouped(
+            previous_keys: shown.grouped(
                 tx,
-                shown_cards!(
-                    "SELECT aliases.card,aliases.public_key FROM card_key_aliases aliases
+                "SELECT aliases.card,aliases.public_key FROM card_key_aliases aliases
                      JOIN cards ON cards.id=aliases.card
-                     WHERE aliases.card IN shown AND aliases.public_key!=cards.public_key
-                     ORDER BY aliases.public_key"
-                ),
-                shown.clone(),
+                     WHERE aliases.card IN (SELECT id FROM shown) AND aliases.public_key!=cards.public_key
+                     ORDER BY aliases.public_key",
                 |r| r.get(1),
             )?,
-            comments: discussion(shown_cards!(
-                "SELECT card,author,text,timestamp_ms,sequence FROM comments
-                 WHERE card IN discussed ORDER BY sequence"
-            ))?,
+            comments: discussion("SELECT card,author,text,timestamp_ms,sequence FROM comments
+                 WHERE card IN (SELECT id FROM shown WHERE discussed) ORDER BY sequence")?,
             // Full reads count the comments they carry; linked cards carry none.
-            comment_counts: if summary || shown.6 {
-                rows(
+            comment_counts: if summary || linked {
+                shown.rows(
                     tx,
-                    shown_cards!(
-                        "SELECT card,count(*) FROM comments WHERE card IN shown GROUP BY card"
-                    ),
-                    shown.clone(),
+                    "SELECT card,count(*) FROM comments WHERE card IN (SELECT id FROM shown) GROUP BY card",
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?
                 .into_iter()
@@ -308,26 +347,18 @@ impl CardDetails {
             } else {
                 HashMap::new()
             },
-            activity: discussion(shown_cards!(
-                "SELECT card,author,text,timestamp_ms,sequence FROM card_activity
-                 WHERE card IN discussed ORDER BY sequence"
-            ))?,
-            labels: grouped(
+            activity: discussion("SELECT card,author,text,timestamp_ms,sequence FROM card_activity
+                 WHERE card IN (SELECT id FROM shown WHERE discussed) ORDER BY sequence")?,
+            labels: shown.grouped(
                 tx,
-                shown_cards!(
-                    "SELECT card,label FROM card_labels WHERE card IN shown
-                     ORDER BY label COLLATE NOCASE"
-                ),
-                shown.clone(),
+                "SELECT card,label FROM card_labels WHERE card IN (SELECT id FROM shown)
+                     ORDER BY label COLLATE NOCASE",
                 |r| r.get(1),
             )?,
-            checklist: grouped(
+            checklist: shown.grouped(
                 tx,
-                shown_cards!(
-                    "SELECT card,sequence,text,done FROM checklist_items WHERE card IN shown
-                     ORDER BY sequence"
-                ),
-                shown.clone(),
+                "SELECT card,sequence,text,done FROM checklist_items WHERE card IN (SELECT id FROM shown)
+                     ORDER BY sequence",
                 |r| {
                     Ok(BoardCheckItem {
                         id: r.get(1)?,
@@ -336,13 +367,10 @@ impl CardDetails {
                     })
                 },
             )?,
-            attachments: grouped(
+            attachments: shown.grouped(
                 tx,
-                shown_cards!(
-                    "SELECT card,id,name,mime,size,author,timestamp_ms FROM attachments
-                     WHERE card IN shown ORDER BY timestamp_ms,id"
-                ),
-                shown.clone(),
+                "SELECT card,id,name,mime,size,author,timestamp_ms FROM attachments
+                     WHERE card IN (SELECT id FROM shown) ORDER BY timestamp_ms,id",
                 |r| {
                     Ok(BoardAttachment {
                         id: r.get(1)?,
@@ -354,12 +382,9 @@ impl CardDetails {
                     })
                 },
             )?,
-            links: grouped(
+            links: shown.grouped(
                 tx,
-                shown_cards!(
-                    "SELECT card,kind,target FROM links WHERE card IN shown ORDER BY kind,target"
-                ),
-                shown.clone(),
+                "SELECT card,kind,target FROM links WHERE card IN (SELECT id FROM shown) ORDER BY kind,target",
                 |r| {
                     Ok(BoardLink {
                         kind: r.get(1)?,

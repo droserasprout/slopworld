@@ -313,7 +313,7 @@ def reads(daemon: Daemon) -> list[Request]:
         Request('GET /api/projects', 'GET', '/api/projects'),
         Request('GET /api/worktrees', 'GET', '/api/worktrees'),
         Request('GET /api/tasks', 'GET', '/api/tasks?all=1', caller='host'),
-        Request('GET /api/boards', 'GET', '/api/boards'),
+        Request('GET /api/boards', 'GET', '/api/boards?summary=true'),
         Request('GET /api/client/preferences', 'GET', '/api/client/preferences/bench'),
         Request('GET /api/browse', 'GET', '/api/browse?' + urllib.parse.urlencode({'path': str(daemon.checkouts[0])})),
         git_status(daemon.checkouts[0], counts=False),
@@ -339,7 +339,7 @@ def polling_schedule(daemon: Daemon, seconds: float, with_writes: bool) -> list[
     lanes: list[tuple[float, list[Request], bool]] = [
         (5.0, [git_status(checkout) for checkout in daemon.checkouts], False),
         (10.0, [Request('GET /api/tasks', 'GET', '/api/tasks?all=1', caller='host')], False),
-        (5.0, [Request('GET /api/boards', 'GET', '/api/boards')], False),
+        (5.0, [Request('GET /api/boards', 'GET', '/api/boards?summary=true')], False),
         (10.0, [Request('GET /api/worktrees', 'GET', '/api/worktrees')], False),
     ]
     if with_writes:

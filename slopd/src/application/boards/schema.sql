@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS cards (
 );
 CREATE INDEX IF NOT EXISTS cards_location ON cards(col, position);
 CREATE INDEX IF NOT EXISTS cards_changed ON cards(changed);
+-- Covers the card order a delta read lists, so it never reads card content.
+CREATE INDEX IF NOT EXISTS cards_place ON cards(col, archived_ms, position, id);
 -- Reference reads match keys as slopctl does, case-insensitively.
 CREATE INDEX IF NOT EXISTS cards_key_nocase ON cards(public_key COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS card_key_aliases (

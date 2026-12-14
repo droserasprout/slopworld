@@ -28,6 +28,21 @@ struct Daemon {
 }
 
 impl Daemon {
+    /// Stop the daemon with SIGTERM, as systemd does, and start it again.
+    fn restart(&mut self) {
+        let pid = self.child.as_ref().unwrap().id().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-TERM", &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(self.wait().success());
+        self.start();
+        self.ready();
+    }
+
     fn new(address: SocketAddr) -> Self {
         let id = uuid::Uuid::new_v4();
         let root = std::env::temp_dir().join(format!("slopd-lifecycle-{id}"));
@@ -338,20 +353,15 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
             .unwrap();
         assert_eq!(location, review);
     }
-    assert!(
-        Command::new("kill")
-            .args(["-TERM", &daemon.child.as_ref().unwrap().id().to_string()])
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(daemon.wait().success());
-    daemon.start();
-    daemon.ready();
+    daemon.restart();
     let shown = board(&daemon, &["show"]);
     let reviewed = &shown["columns"][0]["cards"][0];
     assert_eq!(reviewed["id"], card);
     assert_eq!(reviewed["assignee"], "reviewer");
-    assert_eq!(reviewed["comments"][0]["text"], "Ready");
+    assert_eq!(reviewed["comment_count"], 1); // `show` lists summaries; `card` reads comments.
     assert_eq!(reviewed["links"][0]["target"], other["id"]);
+    assert_eq!(
+        board(&daemon, &["card", key])["comments"][0]["text"],
+        "Ready"
+    );
 }

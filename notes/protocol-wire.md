@@ -12,8 +12,11 @@ and a contract test keeps the marks in step with the handlers that read it.
 Polled HTTP reads may be conditional: a reply carries an opaque `revision`, and a GET
 with `since=REVISION` answers `unchanged` with an empty body while it is current. The
 client keeps its held value for such a reply. Boards (`BoardCatalog`, revision stored in
-SQLite, host reads only) and the complete task list (`TasksReply`, per-process revision)
-use it; views that depend on the caller's identity or permissions are never conditional.
+SQLite) and the complete task list (`TasksReply`, per-process revision) use it. A board
+read scoped by an agent's permissions folds its visible boards into the revision; other
+views that depend on the caller's identity or permissions are never conditional. A board
+read with `delta` answers an older revision with only the changed cards (see
+[Project boards](project-boards.md)).
 
 Never reuse field numbers. Preserve optional presence when omission selects a daemon
 default. Peers use the current v2 schema: HTTP has no version negotiation, while

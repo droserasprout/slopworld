@@ -15,6 +15,7 @@ use crate::emu::{Frame, SessionEmu, benchmark_content_hash as hash_content};
 use crate::perf;
 use crate::session::ScreenView;
 
+mod boards;
 mod git;
 mod lookups;
 mod storage;
@@ -37,6 +38,7 @@ pub(crate) fn run() -> Result<()> {
     benchmark_websocket_serialization();
     lookups::run();
     storage::run()?;
+    boards::run()?;
     git::run()?;
 
     if let Some(line) = perf::report() {
