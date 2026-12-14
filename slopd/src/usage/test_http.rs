@@ -12,6 +12,20 @@ pub(super) fn server(
     headers: &str,
     body: &str,
 ) -> (String, std::thread::JoinHandle<String>) {
+    let (url, handle) = server_for(1, status, headers, body);
+    (
+        url,
+        std::thread::spawn(move || handle.join().unwrap().remove(0)),
+    )
+}
+
+// Answers `requests` requests on one listener, so every request shares one endpoint URL.
+pub(super) fn server_for(
+    requests: usize,
+    status: u16,
+    headers: &str,
+    body: &str,
+) -> (String, std::thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}/usage", listener.local_addr().unwrap());
@@ -20,13 +34,17 @@ pub(super) fn server(
         body.len()
     );
     let handle = std::thread::spawn(move || {
-        let mut stream = accept_request(&listener, Duration::from_secs(5)).unwrap();
-        stream
-            .set_write_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let (request, _) = read_request(&stream, Duration::from_secs(5)).unwrap();
-        stream.write_all(response.as_bytes()).unwrap();
-        request
+        (0..requests)
+            .map(|_| {
+                let mut stream = accept_request(&listener, Duration::from_secs(5)).unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let (request, _) = read_request(&stream, Duration::from_secs(5)).unwrap();
+                stream.write_all(response.as_bytes()).unwrap();
+                request
+            })
+            .collect()
     });
     (url, handle)
 }

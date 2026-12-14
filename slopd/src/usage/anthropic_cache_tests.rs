@@ -1,4 +1,4 @@
-use super::super::test_http::{credentials, server};
+use super::super::test_http::{credentials, server, server_for};
 use super::*;
 use serde_json::json;
 
@@ -212,13 +212,14 @@ fn token_rotations_leave_one_cache_and_lock_pair_per_account() {
         return;
     };
     let mut creds = credentials(&root.join("creds"));
+    // One endpoint for every generation: the endpoint is part of the slot name.
+    let (url, handle) = server_for(3, 200, "", "{\"ok\":true}");
+    crate::test_support::set_env("SLOPD_USAGE_URL", url);
     for generation in 0..3 {
-        let (url, handle) = server(200, "", "{\"ok\":true}");
-        crate::test_support::set_env("SLOPD_USAGE_URL", url);
         creds.token = format!("token-generation-{generation}");
         fetch(&creds).unwrap_or_else(|error| panic!("{error}"));
-        handle.join().unwrap();
     }
+    assert_eq!(handle.join().unwrap().len(), 3);
     let slot = anthropic_cache_slot(&creds);
     let dir = slot.cache.parent().unwrap();
     let mut names: Vec<String> = std::fs::read_dir(dir)
