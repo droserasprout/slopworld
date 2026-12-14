@@ -13,7 +13,10 @@ committed revision, or **Add** to register an existing checkout of the same
 repository. The original checkout appears as **main**.
 
 New worktrees start on a branch with the same name. Choose an unused, valid Git
-branch name without slashes. Uncommitted changes stay in the original checkout.
+branch name without slashes. A worktree cannot be named **main** or with 16
+lowercase hex characters, the shape of a worktree ID, because commands that take
+a worktree accept those as well as names. Uncommitted changes stay in the
+original checkout.
 
 Choose a worktree in **Spawn worker** or in agent settings. Stop an agent before
 changing its worktree. Select **Terminal** in the worktree list to open a shell
@@ -62,7 +65,8 @@ slopctl worktree remove 'agent-*' --project repo --delete-files --delete-branch
 
 `--delete-files` and `--force` require the root token.
 Attached sessions and submodules still block removal. Each matching worktree is
-attempted; the command reports the ones it could not remove and exits with an error.
+attempted once, however many targets name it; the command reports the ones it
+could not remove and exits with an error.
 
 <a id="browse-several-checkouts"></a>
 

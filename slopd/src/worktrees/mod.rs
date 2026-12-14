@@ -85,6 +85,13 @@ pub(crate) fn check_name(name: &str) -> Result<()> {
             "invalid worktree name {name:?}: use letters, digits, spaces and . _ - + @, and do not start with -"
         );
     }
+    // Selectors take `main` (the primary checkout) or an ID as well as a name, so a
+    // name in either space would make them ambiguous (`resolution::selected_id`).
+    if name == "main" || crate::storage_id::valid(name) {
+        bail!(
+            "invalid worktree name {name:?}: `main` and 16-character hex names are reserved for the main checkout and worktree IDs"
+        );
+    }
     Ok(())
 }
 

@@ -256,6 +256,50 @@ fn globs_expand_to_matching_names_and_every_target_is_attempted() {
 }
 
 #[test]
+fn a_worktree_named_by_name_id_and_glob_is_removed_once() {
+    use crate::tests::http_fixture::serve_sequence;
+    let listing = r#"{"worktrees":[{"id":"main","name":"main"},
+        {"id":"a1","name":"hunt-a"},{"id":"b2","name":"hunt-b"}]}"#;
+    for (targets, deletes) in [
+        // Name, then a glob matching it: one DELETE by the typed name.
+        (vec!["hunt-a", "hunt-*"], vec!["hunt-a", "b2"]),
+        // Name and ID of one worktree.
+        (vec!["hunt-a", "a1"], vec!["hunt-a"]),
+        // An ID typed after a glob that matched it.
+        (vec!["hunt-*", "b2"], vec!["a1", "b2"]),
+    ] {
+        let mut responses = vec![("200 OK", listing.to_string())];
+        responses.extend(
+            deletes
+                .iter()
+                .map(|_| ("200 OK", r#"{"ok":true}"#.to_string())),
+        );
+        let (endpoint, server) = serve_sequence(responses);
+        run(
+            &endpoint,
+            "host",
+            false,
+            WorktreeArgs::Remove {
+                project: "repo".into(),
+                targets: targets.iter().map(|&target| target.into()).collect(),
+                options: RemoveOptions::default(),
+            },
+        )
+        .unwrap();
+        let requests = server.join().unwrap().unwrap();
+        assert_eq!(
+            requests.matches("DELETE ").count(),
+            deletes.len(),
+            "{targets:?}: {requests}"
+        );
+        for selector in deletes {
+            let route = format!("DELETE /api/worktrees/{selector}?project=repo ");
+            assert_eq!(requests.matches(&route).count(), 1, "{route}: {requests}");
+        }
+    }
+}
+
+#[test]
 fn a_glob_without_matches_removes_nothing() {
     let (endpoint, server) = serve("200 OK", r#"{"worktrees":[{"id":"main","name":"main"}]}"#);
     let error = run(
@@ -271,4 +315,24 @@ fn a_glob_without_matches_removes_nothing() {
     .unwrap_err();
     server.join().unwrap().unwrap();
     assert_eq!(error, "no worktree in project repo matches *");
+}
+
+#[test]
+fn literal_targets_settle_only_on_one_listed_worktree() {
+    let row = |id: &str, name: &str| RemovalTarget {
+        selector: id.into(),
+        label: name.into(),
+    };
+    let listed = [
+        row("a1", "hunt-a"),
+        row("b2", "a1"),
+        row("c3", "twin"),
+        row("d4", "twin"),
+    ];
+    assert_eq!(listed_id(&listed, "hunt-a"), Some("a1"));
+    assert_eq!(listed_id(&listed, "c3"), Some("c3"));
+    // One worktree's ID and another's name, two names, or nothing: the daemon decides.
+    for target in ["a1", "twin", "main", "gone"] {
+        assert_eq!(listed_id(&listed, target), None, "{target}");
+    }
 }

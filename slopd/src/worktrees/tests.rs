@@ -1359,13 +1359,42 @@ fn selected_id_prefers_ids_then_a_unique_name_in_the_project() {
     };
     let pick = |selector| resolution::selected_id(&store, &project, selector);
     assert_eq!(pick("feature").unwrap(), "a1");
-    // An ID beats a worktree named like it.
-    assert_eq!(pick("a1").unwrap(), "a1");
+    assert_eq!(pick("d4").unwrap(), "d4");
     // Main, unknown names and other projects' names pass through for `resolve` to judge.
     for selector in ["", "main", "missing", "elsewhere"] {
         assert_eq!(pick(selector).unwrap(), selector);
     }
     assert!(pick("twin").unwrap_err().to_string().contains("use an ID"));
+}
+
+#[test]
+fn selected_id_refuses_a_selector_that_is_both_an_id_or_main_and_a_name() {
+    let project = crate::config::ProjectCfg::named("repo").with_id("project");
+    let row = |id: &str, name: &str| Worktree {
+        id: id.into(),
+        project_id: "project".into(),
+        name: name.into(),
+        ..Default::default()
+    };
+    // Records written before names were reserved: `b2` is named like `a1`'s ID and
+    // `c3` is named `main`. Neither the ID's owner nor the primary checkout is picked.
+    let store = Store {
+        worktrees: vec![row("a1", "feature"), row("b2", "a1"), row("c3", "main")],
+    };
+    let pick = |selector| resolution::selected_id(&store, &project, selector);
+    let id_error = pick("a1").unwrap_err().to_string();
+    assert!(
+        id_error.contains("worktree ID") && id_error.contains("b2"),
+        "{id_error}"
+    );
+    let main_error = pick("main").unwrap_err().to_string();
+    assert!(
+        main_error.contains("main checkout") && main_error.contains("c3"),
+        "{main_error}"
+    );
+    // The other selectors stay unambiguous.
+    assert_eq!(pick("feature").unwrap(), "a1");
+    assert_eq!(pick("b2").unwrap(), "b2");
 }
 
 #[test]
@@ -1392,8 +1421,20 @@ fn worktree_names_refuse_tmux_and_shell_syntax() {
         "a/b",
         "..",
         "",
+        // Reserved for selectors: the main checkout and worktree IDs.
+        "main",
+        "0123456789abcdef",
     ] {
         check_name(name).unwrap_err();
+    }
+    // Only the exact ID shape is reserved; 8-character default names and near misses pass.
+    for name in [
+        "mainline",
+        "0123abcd",
+        "0123456789ABCDEF",
+        "0123456789abcdef0",
+    ] {
+        check_name(name).unwrap();
     }
 }
 
@@ -1431,6 +1472,14 @@ async fn create_and_rename_refuse_names_with_tmux_format_syntax() {
         )
         .await
         .unwrap_err();
+    // Rename cannot take a selector's reserved names either: `main` or another ID.
+    for reserved in ["main".to_string(), worktree.id.clone()] {
+        let error = worktrees()
+            .rename_worktree("repo".into(), worktree.id.clone(), reserved)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("reserved"), "{error}");
+    }
     assert!(Path::new(&worktree.path).exists());
     std::fs::remove_dir_all(root).unwrap();
 }

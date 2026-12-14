@@ -3,9 +3,11 @@ use super::{Store, Worktree, WorktreePhase, git};
 use crate::config::{Config, ProjectCfg, expand};
 use anyhow::{Result, anyhow, bail};
 use std::path::Path;
-/// Turn a caller's checkout selector into a worktree ID: an ID wins, then the one
-/// worktree of this project with that name. Unknown selectors pass through so `resolve`
-/// reports them; sessions store only IDs.
+/// Turn a caller's checkout selector into a worktree ID: `main` (the primary checkout),
+/// an ID, or the one worktree of this project with that name. A selector that is both
+/// `main` or an ID and some worktree's name is refused rather than silently picking one
+/// checkout; `check_name` keeps new names out of that space. Unknown selectors pass
+/// through so `resolve` reports them; sessions store only IDs.
 pub(crate) fn selected_id(store: &Store, p: &ProjectCfg, selector: &str) -> Result<String> {
     let rows = || {
         store
@@ -13,17 +15,30 @@ pub(crate) fn selected_id(store: &Store, p: &ProjectCfg, selector: &str) -> Resu
             .iter()
             .filter(|w| w.project_id == p.id && !p.id.is_empty())
     };
-    if selector.is_empty() || selector == "main" || rows().any(|w| w.id == selector) {
-        return Ok(selector.to_string());
+    if selector.is_empty() {
+        return Ok(String::new());
     }
     let mut named = rows().filter(|w| w.name == selector);
-    match (named.next(), named.next()) {
-        (Some(w), None) => Ok(w.id.clone()),
-        (Some(_), Some(_)) => bail!(
+    let named = (named.next(), named.next());
+    let literal = selector == "main" || rows().any(|w| w.id == selector);
+    match (literal, named) {
+        // `main`, an ID, or an unknown selector for `resolve` to judge.
+        (_, (None, _)) => Ok(selector.to_string()),
+        (true, (Some(w), _)) => bail!(
+            "{selector} in project {} is both {} and the name of worktree {}; rename that worktree",
+            p.name,
+            if selector == "main" {
+                "the main checkout"
+            } else {
+                "a worktree ID"
+            },
+            w.id
+        ),
+        (false, (Some(w), None)) => Ok(w.id.clone()),
+        (false, (Some(_), Some(_))) => bail!(
             "several worktrees in project {} are named {selector}; use an ID",
             p.name
         ),
-        (None, _) => Ok(selector.to_string()),
     }
 }
 pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<ProjectCfg> {

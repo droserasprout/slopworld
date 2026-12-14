@@ -187,17 +187,31 @@ fn remove(
 
 /// Literal targets go to the daemon, which resolves IDs and names. Globs expand here
 /// against the project's worktree names, and must each match before anything is removed.
+/// Several targets can name one worktree (its name, its ID, a glob), so with more than
+/// one target the listing maps each to its row ID and each worktree is removed once.
 fn removal_targets(
     endpoint: &Endpoint,
     session: &str,
     project: &str,
     targets: &[String],
 ) -> Result<Vec<RemovalTarget>, String> {
-    let mut listed: Option<Vec<RemovalTarget>> = None;
+    let is_glob = |target: &String| target.contains(['*', '?', '[']);
+    let listed = if targets.len() > 1 || targets.iter().any(is_glob) {
+        listed_worktrees(endpoint, session, project)?
+    } else {
+        Vec::new()
+    };
+    let mut seen = std::collections::HashSet::new();
     let mut selected: Vec<RemovalTarget> = Vec::new();
     for target in targets {
-        if !target.contains(['*', '?', '[']) {
-            if selected.iter().all(|known| known.selector != *target) {
+        if !is_glob(target) {
+            // The daemon still resolves what was typed, and refuses a selector that names
+            // no worktree or several; those dedupe only against the same typed text.
+            let key = match listed_id(&listed, target) {
+                Some(id) => SelectedWorktree::Listed(id.to_owned()),
+                None => SelectedWorktree::Unlisted(target.clone()),
+            };
+            if seen.insert(key) {
                 selected.push(RemovalTarget {
                     selector: target.clone(),
                     label: target.clone(),
@@ -208,16 +222,13 @@ fn removal_targets(
         let matcher = globset::Glob::new(target)
             .map_err(|error| error.to_string())?
             .compile_matcher();
-        if listed.is_none() {
-            listed = Some(listed_worktrees(endpoint, session, project)?);
-        }
         let mut matched = false;
-        for row in listed.iter().flatten() {
+        for row in &listed {
             if !matcher.is_match(&row.label) {
                 continue;
             }
             matched = true;
-            if selected.iter().all(|known| known.selector != row.selector) {
+            if seen.insert(SelectedWorktree::Listed(row.selector.clone())) {
                 selected.push(RemovalTarget {
                     selector: row.selector.clone(),
                     label: row.label.clone(),
@@ -229,6 +240,26 @@ fn removal_targets(
         }
     }
     Ok(selected)
+}
+
+/// What a removal target selected, for removing each worktree once.
+#[derive(PartialEq, Eq, Hash)]
+enum SelectedWorktree {
+    /// The ID of the one listed worktree the target names.
+    Listed(String),
+    /// A literal the listing cannot settle: unknown, `main`, or ambiguous.
+    Unlisted(String),
+}
+
+/// The ID of the one listed worktree whose ID or name is `target`.
+fn listed_id<'a>(listed: &'a [RemovalTarget], target: &str) -> Option<&'a str> {
+    let mut rows = listed
+        .iter()
+        .filter(|row| row.selector == target || row.label == target);
+    match (rows.next(), rows.next()) {
+        (Some(row), None) => Some(&row.selector),
+        _ => None,
+    }
 }
 
 /// The project's removable worktrees; the main checkout is never one.
