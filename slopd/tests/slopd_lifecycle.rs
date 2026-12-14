@@ -318,8 +318,14 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
     let key = added["key"].as_str().unwrap();
     board(&daemon, &["assign", key, "reviewer"]);
     // Links name known targets; a card link is stored by the target card's ID.
-    let other = board(&daemon, &["add-card", "--board", "Repo", backlog, "Follow-up"]);
-    board(&daemon, &["link", key, "card", other["key"].as_str().unwrap()]);
+    let other = board(
+        &daemon,
+        &["add-card", "--board", "Repo", backlog, "Follow-up"],
+    );
+    board(
+        &daemon,
+        &["link", key, "card", other["key"].as_str().unwrap()],
+    );
     board(&daemon, &["comment", key, "Ready"]);
     let moved = board(&daemon, &["move-card", key, "review"]);
     assert_eq!(moved["column"], "Review");

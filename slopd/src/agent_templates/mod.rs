@@ -76,6 +76,13 @@ pub(crate) struct AgentTemplateDefaults {
     /// Sandbox presets added to the command's presets.
     #[serde(default)]
     pub(crate) sandbox: Vec<String>,
+    /// Sandbox switches agents made from this template turn on or off; an absent switch follows
+    /// the global setting. Workers ignore them and take their parent's switches instead.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) allow: std::collections::BTreeMap<String, bool>,
+    /// The SlopWorld app profile; absent means the default one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) profile: Option<String>,
     #[serde(default)]
     pub(crate) persistent_tmp: Option<bool>,
     #[serde(default)]
@@ -292,6 +299,8 @@ impl AgentTemplate {
                 cmd: source.cmd.clone(),
                 args: source.args.clone(),
                 sandbox: source.sandbox.clone(),
+                allow: source.allow.clone(),
+                profile: (!source.profile.trim().is_empty()).then(|| source.profile.clone()),
                 persistent_tmp: Some(source.persistent_tmp),
                 network: Some(source.network),
                 dns: Some(source.dns.clone()),
@@ -318,6 +327,8 @@ impl AgentTemplate {
             cmd: defaults.cmd.clone(),
             args: defaults.args.clone(),
             sandbox: defaults.sandbox.clone(),
+            allow: defaults.allow.clone(),
+            profile: defaults.profile.clone().unwrap_or_default(),
             persistent_tmp: defaults.persistent_tmp.unwrap_or(baseline.persistent_tmp),
             network: defaults.network.unwrap_or(baseline.network),
             dns: defaults.dns.clone().unwrap_or(baseline.dns),
@@ -336,6 +347,8 @@ impl AgentTemplate {
         session.cmd.clone_from(&overrides.cmd);
         session.args.clone_from(&overrides.args);
         session.sandbox.clone_from(&overrides.sandbox);
+        session.allow.clone_from(&overrides.allow);
+        session.profile.clone_from(&overrides.profile);
         session.persistent_tmp = overrides.persistent_tmp;
         session.worktree.clone_from(&overrides.worktree);
         session.network = overrides.network;
@@ -370,6 +383,21 @@ pub(crate) fn validate_definition(template: &AgentTemplate) -> Result<()> {
             "agent template {} has an empty command preset name",
             template.name
         );
+    }
+    if let Some(id) = template
+        .defaults
+        .allow
+        .keys()
+        .find(|id| crate::config::switches::switch(id).is_none())
+    {
+        bail!(
+            "agent template {} names an unknown sandbox switch {id:?}",
+            template.name
+        );
+    }
+    if let Some(profile) = &template.defaults.profile {
+        crate::profiles::check_name(profile)
+            .with_context(|| format!("agent template {} profile {profile:?}", template.name))?;
     }
     Ok(())
 }

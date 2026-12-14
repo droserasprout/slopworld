@@ -63,6 +63,32 @@ describe("agent and template drafts", () => {
     expect(body.defaults).not.toHaveProperty("worktree");
   });
 
+  it("round-trips a template's access switches and app profile", () => {
+    const template = create(AgentTemplateSchema, {
+      name: "port",
+      version: 2n,
+      defaults: { allow: { ssh: true, containers: false }, profile: "work" },
+    });
+    const settings = templateSettings(template);
+    expect(settings).toMatchObject({ allow: { ssh: true, containers: false }, profile: "work" });
+    const body = templateRequest({ ...settings, name: "port" }, "", template.version, undefined, []);
+    expect(body.defaults).toMatchObject({ allow: { ssh: true, containers: false }, profile: "work" });
+    // Saved and reopened: what was stored comes back unchanged.
+    const reopened = templateSettings(create(AgentTemplateSchema, { name: "port", defaults: body.defaults }));
+    expect(reopened).toMatchObject({ allow: { ssh: true, containers: false }, profile: "work" });
+
+    // A template without them sends none.
+    const plain = templateRequest(
+      templateSettings(create(AgentTemplateSchema, { name: "plain" })),
+      "",
+      0n,
+      undefined,
+      [],
+    );
+    expect(plain.defaults?.allow).toEqual({});
+    expect(plain.defaults?.profile).toBeUndefined();
+  });
+
   it("keeps preset names only and flattens the launch command line for display", () => {
     const launch = launchCommand(
       create(CommandPresetSchema, {

@@ -418,3 +418,45 @@ fn warning_levels_round_trip_and_reject_unknown_values() {
     }
     toml::from_str::<SandboxPreset>("name='bad'\nwarning_level='safe'").unwrap_err();
 }
+
+#[test]
+fn builtin_sandbox_presets_have_no_requires_cycle() {
+    assert_eq!(Table::builtins().requires_cycle(), None);
+}
+
+#[test]
+fn startup_drops_cyclic_user_presets_while_reload_rejects_them() {
+    let root = std::env::temp_dir().join(format!("slopd-presets-{}", uuid::Uuid::new_v4()));
+    let dir = root.join("sandbox_presets");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A user override of a built-in that requires itself, and two user presets
+    // that require each other.
+    std::fs::write(dir.join("ssh.toml"), "name = 'ssh'\nrequires = ['ssh']\n").unwrap();
+    std::fs::write(
+        dir.join("left.toml"),
+        "name = 'left'\nrequires = ['right']\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("right.toml"),
+        "name = 'right'\nrequires = ['left']\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("fine.toml"), "name = 'fine'\nrequires = ['ssh']\n").unwrap();
+
+    let startup = Table::load_from(&root);
+    assert_eq!(startup.requires_cycle(), None);
+    let builtin_ssh = Table::builtins().sandbox("ssh").unwrap().requires.clone();
+    assert_eq!(startup.sandbox("ssh").unwrap().requires, builtin_ssh);
+    assert!(startup.sandbox("fine").is_some());
+    // One of the pair is dropped; the survivor's missing requirement is a validation error.
+    assert_eq!(
+        usize::from(startup.sandbox("left").is_some())
+            + usize::from(startup.sandbox("right").is_some()),
+        1
+    );
+
+    let error = format!("{:#}", Table::try_load_from(&root).unwrap_err());
+    assert!(error.contains("requires cycle"), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
+}

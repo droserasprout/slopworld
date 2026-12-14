@@ -44,6 +44,9 @@ the presets as they are then, including the implicit
 A name that matches no preset fails the start. Templates do not store project mounts,
 labels, credentials, or private-state identities.
 
+Templates store the **Access** switches and the app profile like agents do, and an
+agent created from a template starts with them, and so does a worker spawned from it.
+
 **Session default** leaves persistent temporary storage, autostart, and auto-resume
 unspecified; new agents default to `false`. Omitted network and DNS use `private`
 and the daemon's current resolver. Blank limits mean no cap; set limits to positive
@@ -80,3 +83,4 @@ Configure delegation and allowed templates in **Edit agent > Permissions**, or s
 those choices in a template. Delegation is disabled by default. The global
 [Worker settings](../customization/settings.md#workers) customize the initial prompt.
 Workers use the same agent settings and need daemon API access for tasks.
+A worker's **Access** switches and profile come from the template it is spawned from, not from the agent that spawned it.

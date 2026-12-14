@@ -118,3 +118,22 @@ fn an_unknown_switch_is_rejected() {
         .to_string();
     assert!(error.contains("telepathy"), "{error}");
 }
+
+#[test]
+fn switch_owned_returns_on_a_requires_cycle() {
+    let mut table = crate::presets::Table::builtins();
+    let ssh = table.sandbox.iter_mut().find(|p| p.name == "ssh").unwrap();
+    ssh.requires = vec!["ssh".into(), "hide-ssh".into()];
+    let hide = table
+        .sandbox
+        .iter_mut()
+        .find(|p| p.name == "hide-ssh")
+        .unwrap();
+    hide.requires = vec!["ssh".into()];
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(switch_owned(&table)).unwrap());
+    let owned = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("switch_owned did not return on a requires cycle");
+    assert!(owned.contains("ssh") && owned.contains("hide-ssh"));
+}

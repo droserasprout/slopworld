@@ -24,5 +24,9 @@ See [API](../docs/src/reference/api.md#agent-templates), [worker visibility](dae
 [client editors](ui-agent-templates.md), and
 [Configuring agents](../docs/src/agents/configuring-agents.md).
 
+Access switches (`allow`) and the app profile are portable settings and reach agents
+made from a template, its workers and captures. A worker's switches come from its
+template, never from the agent that spawned it.
+
 Initial Library Prompt names are portable settings; worker creation clears them.
 Content is resolved at process startup after auto-resume, rather than snapshotted.

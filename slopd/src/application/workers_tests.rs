@@ -576,3 +576,54 @@ fn only_workers_with_open_tasks_and_no_open_children_occupy_slots() {
     reopened[1].status = crate::tasks::Status::Queued;
     assert_eq!(occupied(&rows, &reopened), 2);
 }
+
+#[test]
+fn worker_takes_the_template_switches_and_profile_whoever_spawns_it() {
+    use crate::config::ProjectCfg;
+    use std::collections::BTreeMap;
+    let cfg = Config {
+        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        ..Default::default()
+    };
+    let mut worker_template = template("review");
+    worker_template.defaults.allow =
+        BTreeMap::from([("containers".to_string(), true), ("ssh".to_string(), false)]);
+    worker_template.defaults.profile = Some("work".into());
+    let templates = vec![worker_template];
+    let template_allow =
+        BTreeMap::from([("containers".to_string(), true), ("ssh".to_string(), false)]);
+    let request = || WorkerRequest {
+        name: String::new(),
+        caller: "parent".into(),
+        project: "repo".into(),
+        template: "review".into(),
+        body: "review".into(),
+        durable: true,
+        checkout: WorkerCheckout::Existing(String::new()),
+    };
+    let from_agent = prepare(
+        &cfg,
+        &Caller::Agent {
+            permissions: Default::default(),
+            project: "repo".into(),
+            identity: "stable-parent".into(),
+            policy: crate::config::WorkerPolicy {
+                enabled: true,
+                all_templates: true,
+                ..Default::default()
+            },
+        },
+        &templates,
+        request(),
+    )
+    .unwrap()
+    .session;
+    assert_eq!(from_agent.allow, template_allow, "the template's switches");
+    assert_eq!(from_agent.profile, "work");
+
+    let from_root = prepare(&cfg, &Caller::Root, &templates, request())
+        .unwrap()
+        .session;
+    assert_eq!(from_root.allow, template_allow);
+    assert_eq!(from_root.profile, "work");
+}

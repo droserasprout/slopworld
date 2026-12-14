@@ -1,6 +1,6 @@
 //! Preset model and catalog snapshots. `presets/edit.rs` owns mutation transactions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -318,9 +318,87 @@ impl Table {
     }
 
     pub fn load() -> Self {
-        let mut t = Self::builtins();
-        t.merge_user_dirs(&Self::dir());
+        Self::load_from(&Self::dir())
+    }
+
+    /// Startup keeps every valid definition, but drops a user sandbox definition that
+    /// closes a `requires` cycle: the built-in of that name comes back, or nothing.
+    fn load_from(root: &Path) -> Self {
+        let builtins = Self::builtins();
+        let mut users = Self::default();
+        users.merge_user_dirs(root);
+        let user_sandbox = users.sandbox.iter().map(|p| p.name.clone()).collect();
+        let mut t = builtins.clone();
+        t.merge(PresetFile {
+            sandbox: users.sandbox,
+            command: users.commands,
+        });
+        t.drop_user_requires_cycles(&builtins, user_sandbox);
         t
+    }
+
+    /// Break every `requires` cycle by reverting one user definition on it. Each pass
+    /// reverts a different user definition, so the loop ends.
+    fn drop_user_requires_cycles(&mut self, builtins: &Self, mut users: BTreeSet<String>) {
+        while let Some(cycle) = self.requires_cycle() {
+            let Some(name) = cycle.iter().find(|name| users.contains(*name)).cloned() else {
+                tracing::error!(
+                    "built-in sandbox presets form a requires cycle: {}",
+                    cycle.join(" -> ")
+                );
+                return;
+            };
+            users.remove(&name);
+            tracing::warn!(
+                "ignoring user sandbox preset {name:?}: requires cycle {}",
+                cycle.join(" -> ")
+            );
+            match builtins.sandbox(&name) {
+                Some(builtin) => self.merge(PresetFile {
+                    sandbox: vec![builtin.clone()],
+                    command: Vec::new(),
+                }),
+                None => self.sandbox.retain(|preset| preset.name != name),
+            }
+        }
+    }
+
+    /// The first `requires` cycle among sandbox presets, as a path that ends where it
+    /// starts. Missing requirements are not cycles; preset validation reports them.
+    pub fn requires_cycle(&self) -> Option<Vec<String>> {
+        fn visit<'a>(
+            table: &'a Table,
+            name: &'a str,
+            path: &mut Vec<&'a str>,
+            done: &mut BTreeSet<&'a str>,
+        ) -> Option<Vec<String>> {
+            if let Some(start) = path.iter().position(|seen| *seen == name) {
+                let mut cycle: Vec<String> = path
+                    .iter()
+                    .skip(start)
+                    .map(|seen| seen.to_string())
+                    .collect();
+                cycle.push(name.to_string());
+                return Some(cycle);
+            }
+            if done.contains(name) {
+                return None;
+            }
+            let preset = table.sandbox(name)?;
+            path.push(name);
+            for required in &preset.requires {
+                if let Some(cycle) = visit(table, required, path, done) {
+                    return Some(cycle);
+                }
+            }
+            path.pop();
+            done.insert(name);
+            None
+        }
+        let mut done = BTreeSet::new();
+        self.sandbox
+            .iter()
+            .find_map(|preset| visit(self, &preset.name, &mut Vec::new(), &mut done))
     }
 
     fn try_load_from(dir: &Path) -> anyhow::Result<Self> {
@@ -331,6 +409,12 @@ impl Table {
             true,
         )?;
         t.read_user_dir(PresetKind::AppPresets, &dir.join("app_presets"), true)?;
+        if let Some(cycle) = t.requires_cycle() {
+            anyhow::bail!(
+                "sandbox presets form a requires cycle: {}",
+                cycle.join(" -> ")
+            );
+        }
         Ok(t)
     }
 

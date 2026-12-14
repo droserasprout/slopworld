@@ -389,6 +389,10 @@ message AgentTemplateDefaults {
   optional string command = 18;
   optional string cmd = 2;
   repeated string sandbox = 3;
+  // Sandbox switches for agents made from the template; workers take their parent's instead.
+  map<string, bool> allow = 19;
+  // The app profile; absent means the default one.
+  optional string profile = 20;
   optional bool persistent_tmp = 5;
   optional string network = 6;
   optional DnsConfig dns = 7;

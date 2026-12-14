@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Agents: Templates store the **Access** switches and the app profile. Saving a template used to drop both silently; agents created from a template now start with them, and **Save as template** keeps the agent's. Workers spawned from a template get its switches and profile too (they used to get only the Settings defaults).
 - Sandbox: Sandboxed Claude agents mark their project folder trusted in their app profile (`~/.claude.json`). Temporary projects share one entry for `/tmp/slopworld`.
 - Agents: A running agent can no longer be renamed; stop it first. The rename used to revoke the agent's credential, so `slopctl` inside it failed until a restart.
 - Workers: Templates that run a shell (`bash`, `zsh` and the like) can no longer spawn workers, and are left out of the spawnable template list.

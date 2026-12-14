@@ -182,10 +182,13 @@ pub fn switch_owned(table: &crate::presets::Table) -> std::collections::BTreeSet
         .map(|name| (*name).to_string())
         .collect();
     while let Some(name) = pending.pop() {
+        // A visited name is skipped, so a `requires` cycle cannot spin this loop.
+        if !owned.insert(name.clone()) {
+            continue;
+        }
         if let Some(preset) = table.sandbox(&name) {
             pending.extend(preset.requires.iter().cloned());
         }
-        owned.insert(name);
     }
     owned
 }

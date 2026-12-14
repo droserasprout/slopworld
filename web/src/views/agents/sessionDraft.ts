@@ -85,7 +85,9 @@ function launchSettings(launch: AgentTemplateDefaults | SessionLaunchView | unde
 }
 
 export function templateSettings(template?: AgentTemplate): SessionDraft {
-  return launchSettings(template?.defaults);
+  const defaults = template?.defaults;
+  // A session's launch view states its profile as a resolved app profile, so only templates carry these as set.
+  return { ...launchSettings(defaults), allow: defaults?.allow, profile: defaults?.profile };
 }
 
 /** An errand has a launch view but no saved configuration: duplicating it starts from the view. */
@@ -142,6 +144,8 @@ export function templateRequest(
       cmd: draft.cmd?.trim() ? draft.cmd : undefined,
       args: draft.args?.trim() ? draft.args : undefined,
       sandbox,
+      allow: draft.allow ?? {},
+      profile: draft.profile?.trim() ? draft.profile : undefined,
       network: draft.network,
       dns: draft.dns,
       limits: draft.limits,

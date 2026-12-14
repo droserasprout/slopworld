@@ -13,6 +13,8 @@ fn template() -> AgentTemplate {
             cmd: None,
             args: None,
             sandbox: vec![],
+            allow: Default::default(),
+            profile: None,
             persistent_tmp: Some(false),
             network: Some(NetworkMode::Private),
             dns: Some(DnsConfig::Resolved),
@@ -70,6 +72,82 @@ async fn template_store_round_trips_preset_names() {
     assert!(loaded.version > 0);
     assert_eq!(loaded.defaults.sandbox, ["claude"]);
     assert_eq!(loaded.defaults.command.as_deref(), Some("bash"));
+}
+
+#[tokio::test]
+async fn template_store_round_trips_switches_and_profile() {
+    let root = crate::test_support::fixture("template-store-access");
+    let path = root.join("agent_templates");
+    let mut saved = template();
+    saved.defaults.allow = [("ssh".to_string(), true), ("containers".to_string(), false)].into();
+    saved.defaults.profile = Some("work".into());
+
+    let mut store = AgentTemplateStore::default();
+    store.create(saved.clone()).unwrap();
+    store.save(&path).await.unwrap();
+    let loaded = AgentTemplateStore::load(&path).await.unwrap();
+    let loaded = loaded.get("reviewer").unwrap();
+    assert_eq!(loaded.defaults.allow, saved.defaults.allow);
+    assert_eq!(loaded.defaults.profile.as_deref(), Some("work"));
+
+    // A template without them stores neither and loads with none.
+    let mut plain = template();
+    plain.name = "plain".into();
+    let text = toml::to_string(&plain).unwrap();
+    assert!(
+        !text.contains("allow") && !text.contains("profile"),
+        "{text}"
+    );
+    let plain: AgentTemplate = toml::from_str(&text).unwrap();
+    assert!(plain.defaults.allow.is_empty() && plain.defaults.profile.is_none());
+}
+
+#[test]
+fn template_switches_and_profile_reach_agents_and_captures() {
+    let mut template = template();
+    template.defaults.allow = [("ssh".to_string(), true)].into();
+    template.defaults.profile = Some("work".into());
+    let agent = template.instantiate("agent".into(), "repo".into());
+    assert_eq!(agent.allow, template.defaults.allow);
+    assert_eq!(agent.profile, "work");
+
+    // The editor's form wins over the template, including switches it turned off.
+    let mut base = template.instantiate("agent".into(), "repo".into());
+    let form = SessionCfg {
+        allow: [("ssh".to_string(), false)].into(),
+        profile: "home".into(),
+        ..agent.clone()
+    };
+    template.apply_overrides(&mut base, &form);
+    assert_eq!(base.allow, form.allow);
+    assert_eq!(base.profile, "home");
+
+    let captured = AgentTemplate::capture("copy".into(), String::new(), &agent).unwrap();
+    assert_eq!(captured.defaults.allow, template.defaults.allow);
+    assert_eq!(captured.defaults.profile.as_deref(), Some("work"));
+    let unprofiled = SessionCfg {
+        profile: String::new(),
+        ..agent
+    };
+    let captured = AgentTemplate::capture("copy".into(), String::new(), &unprofiled).unwrap();
+    assert!(captured.defaults.profile.is_none());
+}
+
+#[test]
+fn template_rejects_unknown_switches_and_bad_profiles() {
+    let mut store = AgentTemplateStore::default();
+    let mut unknown = template();
+    unknown.defaults.allow = [("no-such-switch".to_string(), true)].into();
+    assert!(
+        store
+            .create(unknown)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown sandbox switch")
+    );
+    let mut bad = template();
+    bad.defaults.profile = Some("../escape".into());
+    store.create(bad).unwrap_err();
 }
 
 #[tokio::test]
