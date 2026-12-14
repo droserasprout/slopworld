@@ -8,7 +8,7 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { type BoardChange, carriesArchive } from "../../app/services/boards";
-import type { BoardCard } from "../../protocol/gen/slopworld_pb";
+import type { BoardCard, BoardCatalog } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmAction } from "../../ui/kit/overlay";
@@ -86,6 +86,29 @@ function BoardView(props: ViewProps) {
   const openCard = createMemo(() => {
     const id = props.pane.props.card;
     return id ? findCard(boards(), id) : undefined;
+  });
+  // The catalog's cards are summaries: an open card reads itself in full while shown.
+  const [opened, setOpened] = createSignal<BoardCatalog | null>(null);
+  createEffect(
+    () => (props.visible() ? openCard()?.card.id : undefined),
+    (id) => {
+      if (!id) return undefined;
+      const hold = service.watchCard(id);
+      setOpened(hold.value.get());
+      const stop = hold.value.subscribe((catalog) => setOpened(catalog));
+      return () => {
+        stop();
+        hold.release();
+        setOpened(null);
+      };
+    },
+  );
+  /** The open card in full once its read arrives; its summary until then. */
+  const shownCard = createMemo(() => {
+    const open = openCard();
+    if (!open) return undefined;
+    const full = opened();
+    return { card: (full && findCard(full.boards, open.card.id)?.card) || open.card, loading: !full };
   });
   const writable = () => !!catalog()?.canWrite && !board()?.archived;
   const admin = () => !!catalog()?.canAdmin;
@@ -444,7 +467,8 @@ function BoardView(props: ViewProps) {
                 <CardWindow
                   boards={boards()}
                   board={openCard()!.board}
-                  card={openCard()!.card}
+                  card={shownCard()!.card}
+                  loading={shownCard()!.loading}
                   writable={!!catalog()?.canWrite && !openCard()!.board.archived && !openCard()!.card.archivedMs}
                   restorable={!!catalog()?.canWrite && !openCard()!.board.archived}
                   admin={admin()}

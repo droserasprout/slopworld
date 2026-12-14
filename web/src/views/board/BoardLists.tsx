@@ -267,7 +267,8 @@ function CardTile(props: {
   ghost?: boolean;
 }): JSX.Element {
   let element!: HTMLLIElement;
-  const comments = () => props.card.comments.length;
+  // Catalog cards are summaries: they count their comments without carrying them.
+  const comments = () => Number(props.card.commentCount);
   const links = () => props.card.links.length;
   const checklist = () => checklistProgress(props.card);
   const app = useApp();

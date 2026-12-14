@@ -5,6 +5,7 @@ import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { BoardCatalog } from "../../protocol/gen/slopworld_pb";
 
 import type { RequestOf } from "../../protocol/rpc";
+import { applyDelta } from "./boardDelta";
 import { requireConnection } from "./connection";
 
 export type BoardChange = RequestOf<"boards", "POST">;
@@ -25,7 +26,8 @@ interface CachedPicture {
 
 const POLL_MS = 1500;
 
-interface TaskCards {
+/** A polled read of one task's cards or one opened card, shared by its viewers. */
+interface HeldRead {
   readonly resource: Resource<BoardCatalog>;
   readonly release: () => void;
   users: number;
@@ -45,22 +47,42 @@ export function carriesArchive(catalog: BoardCatalog | null | undefined): boolea
   return !!catalog && withArchive.has(catalog);
 }
 
+/** What a board read selects. A held value's revision is sent back only for the same read. */
+interface BoardRead {
+  /** Only the cards linked to this task, in full. */
+  readonly task?: string;
+  /** Only this card, in full, with summaries of the cards it links to; archived too. */
+  readonly card?: string;
+  /** Archived cards too. */
+  readonly archived?: boolean;
+  /** Every card as a summary, brought up to date by deltas. */
+  readonly summary?: boolean;
+}
+
 /**
- * Read the boards, keeping the held catalog when the daemon reports its revision current.
- * `since` applies only to a held catalog read with the same `archived` choice.
+ * Read the boards, keeping the held value when the daemon reports its revision current.
+ * `since` applies only to a held catalog read with the same `archived` choice. A summary
+ * read asks for a delta and merges it into the held catalog; a delta that places a card
+ * the held catalog lacks is read again in full.
  */
-async function conditionalRead(
-  hub: Hub,
-  resource: Resource<BoardCatalog>,
-  task?: string,
-  archived = false,
-): Promise<BoardCatalog> {
+async function conditionalRead(hub: Hub, resource: Resource<BoardCatalog>, read: BoardRead): Promise<BoardCatalog> {
+  const archived = !!read.archived || !!read.card;
   const current = resource.value.get();
   const held = current && carriesArchive(current) === archived ? current : null;
-  const reply = await hub.call("boards", "GET", {
-    query: { task, since: held?.revision || undefined, archived: archived || undefined },
+  const query = (since: string | undefined) => ({
+    task: read.task,
+    card: read.card,
+    since,
+    archived: archived || undefined,
+    summary: read.summary || undefined,
+    delta: (read.summary && since !== undefined) || undefined,
   });
+  let reply = await hub.call("boards", "GET", { query: query(held?.revision || undefined) });
   if (reply.unchanged && held) return held;
+  if (reply.delta) {
+    const merged = held ? applyDelta(held, reply) : undefined;
+    reply = merged ?? (await hub.call("boards", "GET", { query: query(undefined) }));
+  }
   if (archived) withArchive.add(reply);
   return reply;
 }
@@ -73,12 +95,13 @@ export class BoardsService {
   /** Views showing archived cards; while any is open the catalog carries them. */
   #archiveViewers = 0;
   #stopPoll: (() => void) | undefined;
-  readonly #tasks = new Map<string, TaskCards>();
+  /** Reads of one task's cards (`task:ID`) or one opened card (`card:ID`). */
+  readonly #reads = new Map<string, HeldRead>();
 
   constructor(readonly hub: Hub) {
     this.catalog = new Resource<BoardCatalog>(hub, {
       refreshOn: ["projects"],
-      load: () => conditionalRead(hub, this.catalog, undefined, this.#archiveViewers > 0),
+      load: () => conditionalRead(hub, this.catalog, { summary: true, archived: this.#archiveViewers > 0 }),
     });
     // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
     hub.endpointIdentity?.subscribe(() => this.#dropPictures());
@@ -109,15 +132,28 @@ export class BoardsService {
     };
   }
 
+  /** The cards linked to a task, in full, polled while held. */
   watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
-    let entry = this.#tasks.get(task);
+    return this.#hold(`task:${task}`, { task });
+  }
+
+  /**
+   * One card in full (comments and activity), with summaries of the cards it links to,
+   * polled while held. The catalog's cards are summaries; an opened card reads this.
+   */
+  watchCard(card: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
+    return this.#hold(`card:${card}`, { card });
+  }
+
+  #hold(key: string, read: BoardRead): { readonly value: Value<BoardCatalog | null>; release(): void } {
+    let entry = this.#reads.get(key);
     if (!entry) {
       const resource: Resource<BoardCatalog> = new Resource<BoardCatalog>(this.hub, {
         refreshOn: ["projects"],
-        load: () => conditionalRead(this.hub, resource, task),
+        load: () => conditionalRead(this.hub, resource, read),
       });
       entry = { resource, release: resource.retain(), users: 0 };
-      this.#tasks.set(task, entry);
+      this.#reads.set(key, entry);
     }
     entry.users++;
     this.#syncPoll();
@@ -130,7 +166,7 @@ export class BoardsService {
         released = true;
         if (--held.users === 0) {
           held.release();
-          this.#tasks.delete(task);
+          this.#reads.delete(key);
         }
         this.#syncPoll();
       },
@@ -138,7 +174,7 @@ export class BoardsService {
   }
 
   #syncPoll(): void {
-    const wanted = this.#watchers > 0 || this.#tasks.size > 0;
+    const wanted = this.#watchers > 0 || this.#reads.size > 0;
     if (wanted && !this.#stopPoll) {
       this.#stopPoll = visiblePoll(this.hub.page ?? documentVisibility, POLL_MS, () => this.#pollOnce());
     } else if (!wanted && this.#stopPoll) {
@@ -150,7 +186,7 @@ export class BoardsService {
   #pollOnce(): void {
     if (this.busy.get()) return;
     if (this.#watchers && !this.catalog.loading.get()) void this.catalog.refresh();
-    for (const { resource } of this.#tasks.values()) if (!resource.loading.get()) void resource.refresh();
+    for (const { resource } of this.#reads.values()) if (!resource.loading.get()) void resource.refresh();
   }
 
   readonly #pictures = new Map<string, CachedPicture>();
@@ -215,10 +251,10 @@ export class BoardsService {
     try {
       await this.hub.call("boards", "POST", { body });
       requireConnection(this.hub, generation);
-      // The reply carries only the edited card or board, so every view reads again; the
-      // edit moved the revision, so these reads are not conditional.
+      // The reply carries only the edited card or board, so every view reads again: the
+      // catalog as a delta of the cards the edit changed, held reads in full.
       await this.catalog.refresh();
-      for (const { resource } of this.#tasks.values()) void resource.refresh();
+      for (const { resource } of this.#reads.values()) void resource.refresh();
     } catch (error) {
       if (generation === this.hub.generation) void this.catalog.refresh();
       throw error;

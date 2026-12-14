@@ -44,6 +44,8 @@ export function CardFeed(props: {
   admin: boolean;
   /** Reports a failed board change. */
   onError: (message: string | null) => void;
+  /** The card's comments and activity are still being read. */
+  loading?: boolean;
   class?: string;
 }): JSX.Element {
   const app = useApp();
@@ -158,7 +160,10 @@ export function CardFeed(props: {
           </Show>
         </div>
       </Show>
-      <Show when={entries().length} fallback={<p class="task-reader-line">No entries in this feed.</p>}>
+      <Show
+        when={entries().length}
+        fallback={<p class="task-reader-line">{props.loading ? "Loading the feed…" : "No entries in this feed."}</p>}
+      >
         <ConversationFeed entries={entries()} now={now()} />
       </Show>
     </div>

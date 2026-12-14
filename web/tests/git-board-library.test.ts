@@ -644,11 +644,11 @@ describe("Board polling", () => {
     await service.catalog.refresh();
     const held = service.catalog.value.get();
     // The watch's own read is in flight, so the refresh joins one trailing read behind it.
-    expect(reads.slice(0, 2)).toEqual(["/api/boards", "/api/boards?since=s-1"]);
+    expect(reads.slice(0, 2)).toEqual(["/api/boards?summary=true", "/api/boards?since=s-1&summary=true&delta=true"]);
     expect(held?.boards[0]?.name).toBe("First");
 
     await service.catalog.refresh();
-    expect(reads.at(-1)).toBe("/api/boards?since=s-1");
+    expect(reads.at(-1)).toBe("/api/boards?since=s-1&summary=true&delta=true");
     expect(service.catalog.value.get()).toBe(held);
 
     // A restarted daemon keeps the stored revision, so the held catalog stays current.
@@ -656,7 +656,7 @@ describe("Board polling", () => {
     hub.start();
     await Promise.resolve();
     await service.catalog.refresh();
-    expect(reads.at(-1)).toBe("/api/boards?since=s-1");
+    expect(reads.at(-1)).toBe("/api/boards?since=s-1&summary=true&delta=true");
     expect(service.catalog.value.get()).toBe(held);
 
     Object.assign(daemon, { revision: "s-2", name: "Second" });

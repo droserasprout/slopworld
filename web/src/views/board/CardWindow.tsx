@@ -57,6 +57,8 @@ export function CardWindow(props: {
   restorable: boolean;
   admin: boolean;
   busy: boolean;
+  /** The card is a summary until its own read brings its comments and activity. */
+  loading: boolean;
   edit: (body: BoardChange) => Promise<void>;
   onError: (message: string | null) => void;
   openCard: (board: string, card: string) => void;
@@ -455,6 +457,7 @@ export function CardWindow(props: {
                 writable={editable()}
                 admin={props.admin}
                 onError={props.onError}
+                loading={props.loading}
                 class="card-feed"
               />
             </section>
