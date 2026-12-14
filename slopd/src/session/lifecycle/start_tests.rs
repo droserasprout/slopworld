@@ -479,8 +479,13 @@ async fn malformed_commands_reject_before_tmux_creation_and_revoke_worker_creden
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
+    // Not /tmp: the isolated data root lives under it, and a project directory that
+    // contains the daemon's stores is refused at launch.
+    let project = tempfile::tempdir().unwrap();
     for host in [false, true] {
         let manager = manager_for_start();
+        manager.config_authority.write().await.projects[0].dir =
+            project.path().to_string_lossy().into_owned();
         let mut session = manager.config().await.sessions[0].clone();
         session.cmd = Some("printf 'unfinished".into());
         session.worker = !host;
