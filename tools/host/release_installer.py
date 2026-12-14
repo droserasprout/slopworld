@@ -1,7 +1,9 @@
 """Standalone release installer; uses only Python's standard library.
 
-Package managers own dependency resolution and system changes. Release packaging
-copies this file to install.py, so it must not import checkout modules.
+Package managers own dependency resolution and system changes. After installing
+slopd, the installer brings up the user's service: it reloads and starts the unit,
+offers lingering, and prints the pairing link. Release packaging copies this file
+to install.py, so it must not import checkout modules.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +36,10 @@ COMPONENTS = {
     'slopworld': 'Desktop app',
 }
 MANAGERS = {'debian': 'apt', 'fedora': 'dnf', 'arch': 'pacman'}
+DOCS = 'https://slopworld.space/docs'
+TMUX_MINIMUM = (3, 7)
+# The unit starts at once; the API answers after the daemon has opened its stores.
+READY_TIMEOUT = 30.0
 
 
 @dataclass(frozen=True)
@@ -53,8 +60,13 @@ class Host:
 
 
 def detect_host() -> Host:
-    if platform.system() != 'Linux':
-        raise ValueError('Only Linux is supported.')
+    if (system := platform.system()) != 'Linux':
+        raise ValueError(
+            f'The SlopWorld daemon runs only on Linux, and this installer installs Linux packages; this is {system}.\n'
+            'Run the daemon on a Linux machine you can reach, such as a server, a VM or a tailnet host,\n'
+            'and use the web client in your browser here:\n'
+            f'  {DOCS}/installation/linux.html#remote-connection'
+        )
     release = platform.freedesktop_os_release()
     identifier = release.get('ID', '')
     families = {'debian': 'debian', 'ubuntu': 'debian', 'fedora': 'fedora', 'arch': 'arch'}
@@ -148,6 +160,49 @@ def plan_changes(host: Host, installed: dict[str, str], install: list[str], remo
         [name for name in COMPONENTS if name in wanted],
         [name for name in COMPONENTS if name in unwanted and name in installed],
     )
+
+
+def version_prefix(version: str) -> tuple[int, int] | None:
+    """Read major.minor from a package version, past any Debian epoch."""
+    match = re.match(r'(?:[0-9]+:)?([0-9]+)\.([0-9]+)', version.strip())
+    return (int(match[1]), int(match[2])) if match else None
+
+
+def tmux_problem(host: Host) -> str | None:
+    """Explain where to get tmux 3.7 when apt cannot satisfy slopd's dependency, else None."""
+    if host.distribution != 'debian':
+        return None
+    query = subprocess.run(
+        ['dpkg-query', '-W', '-f=${db:Status-Status}\t${Version}', 'tmux'], capture_output=True, text=True, check=False
+    )
+    status, _, installed = query.stdout.partition('\t')
+    if query.returncode == 0 and status == 'installed' and (version_prefix(installed) or (0, 0)) >= TMUX_MINIMUM:
+        return None
+    # apt resolves dependencies from candidates only; a lower-priority suite such
+    # as backports needs an explicit install first.
+    policy = subprocess.run(['apt-cache', 'policy', 'tmux'], capture_output=True, text=True, check=False)
+    match = re.search(r'^\s*Candidate:\s*(\S+)', policy.stdout, re.MULTILINE)
+    candidate = match[1] if match and match[1] != '(none)' else None
+    if candidate and (version_prefix(candidate) or (0, 0)) >= TMUX_MINIMUM:
+        return None
+    lines = [f'slopd needs tmux 3.7 or newer; apt offers {candidate or "no tmux package"}.']
+    if platform.freedesktop_os_release().get('VERSION_CODENAME') == 'trixie':
+        lines += [
+            'Debian 13 has it in trixie-backports. Install it from there, then run this installer again:',
+            (
+                "  echo 'deb https://deb.debian.org/debian trixie-backports main'"
+                ' | sudo tee /etc/apt/sources.list.d/backports.list'
+            ),
+            '  sudo apt update',
+            '  sudo apt install tmux/trixie-backports',
+        ]
+    else:
+        lines.append(
+            'Debian 13 has it in trixie-backports; Ubuntu 26.10, Debian testing and unstable have it in their'
+            ' normal repositories. Older releases have no tmux 3.7 package.'
+        )
+    lines.append(f'See {DOCS}/installation/linux.html#debian--ubuntu (skip this check with --no-tmux-check).')
+    return '\n'.join(lines)
 
 
 def toggle_component(selected: set[str], component: str) -> None:
@@ -329,8 +384,144 @@ def remove_packages(host: Host, components: list[str], noninteractive: bool = Fa
         run_package_manager([*command, *components], noninteractive)
 
 
+@dataclass(frozen=True)
+class Setup:
+    """Post-install choices for slopd; each step can be skipped."""
+
+    service: bool = True
+    # None asks in the menu mode and only prints the command in CLI mode.
+    linger: bool | None = None
+    pair: bool = True
+    interactive: bool = False
+
+
+def setup_daemon(setup: Setup, updated: bool, linger_directory: Path = Path('/var/lib/systemd/linger')) -> bool:
+    """Start, keep and pair the user's slopd; return False when a step failed.
+
+    Every step is safe to repeat: a fresh install enables and starts the unit, an
+    update restarts it only when it runs, and lingering is offered only while off.
+    """
+    if os.geteuid() == 0:
+        # A user service belongs to the account that runs it, never to root.
+        print('Running as root, so the user service was not set up. As your normal user, run:')
+        print('  systemctl --user daemon-reload\n  systemctl --user enable --now slopd.service')
+        return True
+    ok = start_service(updated) if setup.service else True
+    ok = offer_linger(setup, linger_directory) and ok
+    running = systemctl('is-active', '--quiet', 'slopd.service').returncode == 0
+    if running and setup.pair and not updated:
+        ok = pair_browser() and ok
+    print_next_steps(running, paired=setup.pair and not updated)
+    return ok
+
+
+def systemctl(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(['systemctl', '--user', *arguments], capture_output=True, text=True, check=False)
+
+
+def start_service(updated: bool) -> bool:
+    # An update never changes whether the unit is enabled: a user who disabled
+    # it keeps it disabled, and a running daemon moves to the new binary.
+    steps = [('daemon-reload',), ('try-restart', 'slopd.service') if updated else ('enable', '--now', 'slopd.service')]
+    for arguments in steps:
+        print(f'Running systemctl --user {shlex.join(arguments)}', flush=True)
+        result = systemctl(*arguments)
+        if result.returncode != 0:
+            print(f'systemctl failed: {result.stderr.strip() or result.returncode}')
+            print_service_help()
+            return False
+    if updated:
+        running = systemctl('is-active', '--quiet', 'slopd.service').returncode == 0
+        print('slopd restarted on the new version.' if running else 'slopd is not running; nothing to restart.')
+    else:
+        print('slopd is enabled and started; it starts again at each login.')
+    return True
+
+
+def print_service_help() -> None:
+    print('Find out why with:\n  slopctl logs\n  journalctl --user -u slopd.service')
+    print('Start it yourself with:\n  systemctl --user daemon-reload\n  systemctl --user enable --now slopd.service')
+
+
+def offer_linger(setup: Setup, directory: Path) -> bool:
+    hint = linger_hint(directory)
+    if hint is None or setup.linger is False:
+        return True
+    if setup.linger is None:
+        if not setup.interactive:
+            print(hint)
+            return True
+        # A machine without a graphical session is most likely reached over SSH,
+        # where agents should outlive the connection.
+        headless = not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
+        print(hint.split('\n', 1)[0])
+        answer = input(f'Keep slopd and its agents running after you log out? [{"Y/n" if headless else "y/N"}] ')
+        answer = answer.strip().lower()
+        if not (answer in ('y', 'yes') if answer else headless):
+            return True
+    user = pwd.getpwuid(os.getuid()).pw_name
+    # Polkit lets many users enable their own lingering; otherwise ask sudo.
+    commands = [['loginctl', '--no-ask-password', 'enable-linger', user]]
+    if shutil.which('sudo') is not None:
+        commands.append(['sudo', *([] if setup.interactive else ['-n']), 'loginctl', 'enable-linger', user])
+    for command in commands:
+        print(f'Running {shlex.join(command)}', flush=True)
+        if (
+            subprocess.run(command, check=False, stdin=None if setup.interactive else subprocess.DEVNULL).returncode
+            == 0
+        ):
+            print('Lingering is on: slopd starts at boot and keeps running after you log out.')
+            return True
+    print(f'Could not enable lingering. Run:\n  sudo loginctl enable-linger {shlex.quote(user)}')
+    return False
+
+
+def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None:
+    """Explain lingering while it is off; enabling it needs privileges and stays the user's choice."""
+    user = pwd.getpwuid(os.getuid()).pw_name
+    if (directory / user).exists():
+        return None
+    # slopd and its tmux servers are user services: logind stops the user manager
+    # shortly after the last session ends and does not start it at boot.
+    return (
+        'Lingering is off: slopd and its agents stop when you log out and start only at your next login.\n'
+        'On a headless or remote host, keep them running with:\n'
+        f'  sudo loginctl enable-linger {shlex.quote(user)}'
+    )
+
+
+def pair_browser(timeout: float = READY_TIMEOUT) -> bool:
+    """Print a pairing link once the API answers; a failed attempt issues no code."""
+    deadline = time.monotonic() + timeout
+    while True:
+        result = subprocess.run(['slopctl', 'web', 'pair'], capture_output=True, text=True, check=False)
+        if result.returncode == 0:
+            print('\nPair a browser: open this link within five minutes, or enter the code in the client.')
+            print(result.stdout.rstrip())
+            return True
+        if time.monotonic() >= deadline:
+            print(f'slopd did not answer within {timeout:.0f} seconds: {result.stderr.strip()}')
+            print_service_help()
+            return False
+        time.sleep(1)
+
+
+def print_next_steps(running: bool, paired: bool) -> None:
+    print('\nNext steps:')
+    if not running:
+        print('  Start slopd: systemctl --user enable --now slopd.service')
+    if not (running and paired):
+        print('  Pair a browser: slopctl web pair, then open the printed link')
+    print(f'  Quickstart: {DOCS}/getting-started/quickstart.html')
+    print('  Daemon logs: slopctl logs')
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description='Install, update, or remove SlopWorld components.')
+    parser = argparse.ArgumentParser(
+        description='Install, update, or remove SlopWorld components.',
+        epilog='After installing slopd, the installer starts its user service, offers lingering and prints a '
+        'pairing link. Setup flags apply with --install; the menu asks about lingering instead.',
+    )
     parser.add_argument('--version', help='Release version (default: latest stable release)')
     parser.add_argument(
         '--install',
@@ -349,6 +540,22 @@ def main() -> None:
         help='Remove these components without the menu',
     )
     parser.add_argument('--no-tui', action='store_true', help='Require explicit --install or --remove actions')
+    parser.add_argument(
+        '--no-tmux-check',
+        action='store_true',
+        help='Do not check for tmux 3.7 before installing slopd on Debian/Ubuntu',
+    )
+    parser.add_argument(
+        '--no-service', action='store_true', help='Do not reload, start or restart the slopd user service'
+    )
+    linger = parser.add_mutually_exclusive_group()
+    linger.add_argument(
+        '--linger', action='store_true', default=None, help='Enable lingering so slopd runs without a login'
+    )
+    linger.add_argument(
+        '--no-linger', dest='linger', action='store_false', default=None, help='Leave lingering unchanged'
+    )
+    parser.add_argument('--no-pair', action='store_true', help='Do not print a browser pairing link')
     args = parser.parse_args()
     explicit = len(sys.argv) > 1
     if explicit and not (args.install or args.remove):
@@ -371,6 +578,9 @@ def main() -> None:
         return
     print('Install/update: ' + (', '.join(plan.install) or 'none'))
     print('Remove: ' + (', '.join(plan.remove) or 'none'))
+    # Preflight before any download, so an unsatisfiable dependency changes nothing.
+    if 'slopd' in plan.install and not args.no_tmux_check and (problem := tmux_problem(host)):
+        raise ValueError(problem)
     # Verify and install before removing anything. Failed downloads/installations
     # must not trigger removals. Package transactions are not jointly atomic.
     if plan.install:
@@ -379,24 +589,14 @@ def main() -> None:
             packages = fetch_packages(host, version, plan.install, Path(temporary))
             install_packages(host, packages, explicit)
     remove_packages(host, plan.remove, explicit)
-    print('Package changes completed. Service setup is a separate step.')
-    if 'slopd' in plan.install and (hint := linger_hint()):
-        print(hint)
-    print('https://slopworld.space/docs/installation/linux.html')
-
-
-def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None:
-    """Explain lingering when it is off; enabling it needs root and stays the user's choice."""
-    user = pwd.getpwuid(os.getuid()).pw_name
-    if (directory / user).exists():
-        return None
-    # slopd and its tmux servers are user services: logind stops the user manager
-    # shortly after the last session ends and does not start it at boot.
-    return (
-        'Lingering is off: slopd and its agents stop when you log out and start only at your next login.\n'
-        'On a headless or remote host, keep them running with:\n'
-        f'  sudo loginctl enable-linger {shlex.quote(user)}'
-    )
+    print('Package changes completed.')
+    if 'slopd' in plan.install:
+        setup = Setup(not args.no_service, args.linger, not args.no_pair, not explicit)
+        if not setup_daemon(setup, updated='slopd' in installed):
+            print('Packages are installed, but daemon setup did not finish.', file=sys.stderr)
+            sys.exit(1)
+    else:
+        print(f'{DOCS}/installation/linux.html')
 
 
 def connect_piped_terminal() -> None:

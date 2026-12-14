@@ -16,10 +16,13 @@ Without the menu, name the components to update:
 python3 install.py --install slopd
 ```
 
-Otherwise, download the new packages for your installed components and follow the
-[package installation](../installation/linux.md#get-binaries) steps.
+The installer then reloads the user units and restarts the daemon on the new
+version if it is running; a stopped or disabled daemon stays as it is. Add
+`--no-service` to skip that step.
 
-Neither route restarts the daemon. Reload and restart it as your normal user:
+Otherwise, download the new packages for your installed components and follow the
+[package installation](../installation/linux.md#get-binaries) steps. The package
+manager does not restart the daemon. Reload and restart it as your normal user:
 
 ```sh
 systemctl --user daemon-reload

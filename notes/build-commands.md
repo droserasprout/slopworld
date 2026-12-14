@@ -123,4 +123,7 @@ package manager. Checkbox selection describes desired installation state; cancel
 is distinct from an empty selection. Explicit CLI actions leave unmentioned products
 unchanged. Any CLI arguments select noninteractive mode with non-prompting sudo;
 only an argument-free invocation opens the menu. Downloads and installation finish before removals; the transactions are
-not jointly atomic. It does not change service lifecycle.
+not jointly atomic. After installing `slopd` it sets up the user service as the invoking user
+(never as root): enable and start on a first install, `try-restart` on an update so a disabled
+unit stays disabled, lingering only on request, then a pairing link. Each step has a skip flag
+and must stay safe to repeat; failures exit 1 without touching the installed packages.

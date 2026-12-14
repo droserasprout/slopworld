@@ -48,8 +48,37 @@ Checksums detect damaged downloads; they do not independently establish provenan
 See [release verification](../development/releases.md#verify-a-download) for attestation checks.
 
 Run it again to update selected components. Add `--version VERSION` to an
-explicit `--install` command to select a specific stable release. After installation,
-[start the daemon](#start-the-daemon).
+explicit `--install` command to select a specific stable release.
+
+The installer stops with an error on macOS and Windows; see
+[Remote connection](#remote-connection) to run the daemon on a Linux machine and use
+the client from there. On Debian and Ubuntu, before downloading `slopd`, it checks
+that apt can install tmux 3.7 or newer. If it cannot, the installer stops, prints
+where to get tmux (on Debian 13, the [trixie-backports](#debian--ubuntu) commands),
+and changes nothing.
+
+### After installing slopd
+
+When `slopd` is installed or updated, the installer sets up the daemon as your
+normal user and prints each step:
+
+1. On a first install, it runs `systemctl --user daemon-reload` and
+   `systemctl --user enable --now slopd.service`, as in
+   [Start the daemon](#start-the-daemon). On an update, it reloads and runs
+   `systemctl --user try-restart slopd.service`, which restarts a running daemon
+   on the new version and leaves a stopped or disabled one as it is.
+2. If [lingering](#start-the-daemon) is off, the menu asks whether to keep the
+   daemon and agents running after you log out. The default is yes when no
+   graphical session is present (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set).
+   It runs `loginctl enable-linger`, and falls back to `sudo` when polkit refuses.
+3. On a first install, it waits up to 30 seconds for the daemon to answer, then
+   runs `slopctl web pair` and prints the pairing link. Open it to
+   [pair your browser](#open-the-client). Next steps follow.
+
+If a step fails, the installer prints the log commands and exits with status 1;
+the installed packages stay. Running it again repeats only what is still needed.
+Run as root, it installs the packages and prints the service commands to run as
+your user instead.
 
 ### Without the menu
 
@@ -72,6 +101,24 @@ prompts are accepted automatically; existing configuration is retained. Sudo use
 marker for this mode. Removal-only commands do not contact GitHub. Mixed commands verify and
 install downloads before removing packages. These are separate transactions: if
 removal fails, successful installations remain applied.
+
+In this mode the installer does not ask about lingering; it prints the command
+while lingering is off. These flags control the setup steps after installing `slopd`:
+
+| Flag | Effect |
+| --- | --- |
+| `--linger` | Enable lingering without asking, using `sudo -n` if polkit refuses |
+| `--no-linger` | Leave lingering unchanged and print nothing about it |
+| `--no-service` | Skip `daemon-reload`, starting and restarting the service |
+| `--no-pair` | Do not print a pairing link |
+| `--no-tmux-check` | Skip the Debian/Ubuntu tmux 3.7 check |
+
+For example, on a headless server:
+
+```sh
+sudo -v
+python3 install.py --install slopd --linger
+```
 
 ## Get binaries
 
@@ -171,7 +218,8 @@ on Debian and Fedora). Install the tools for the features you use:
 
 ## Start the daemon
 
-Run these commands as your normal user:
+The [installer](#after-installing-slopd) runs these steps for you. After installing
+packages another way, run these commands as your normal user:
 
 ```sh
 systemctl --user daemon-reload
@@ -189,7 +237,7 @@ sudo loginctl enable-linger "$USER"
 ```
 
 `loginctl show-user "$USER" --property=Linger` shows the setting. The installer
-prints this command when it installs `slopd` and lingering is off.
+offers to enable it when it installs `slopd` and lingering is off.
 
 The packaged service puts `~/.local/bin` and `~/bin` ahead of the systemd user
 manager's `PATH`, so agent CLIs from user-level installers, such as the Claude Code

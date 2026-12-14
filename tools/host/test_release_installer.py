@@ -1,9 +1,13 @@
 """Exercise installer boundaries without network access or system installation."""
 
+import contextlib
 import hashlib
 import io
+import shlex
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -147,6 +151,8 @@ def test_download_failures_prevent_any_install_and_clean_temporary_files(damage:
         patch.object(installer, 'select_components', return_value=['slopd', 'slopctl']),
         patch.object(installer, 'download', side_effect=download),
         patch.object(installer, 'install_packages') as install,
+        patch.object(installer, 'tmux_problem', return_value=None),
+        patch.object(installer, 'setup_daemon', return_value=True),
     ):
         if damage:
             with pytest.raises((ValueError, OSError)):
@@ -486,18 +492,271 @@ def test_linger_hint_names_the_command_only_while_lingering_is_off(tmp_path: Pat
         assert installer.linger_hint(tmp_path) is None
 
 
-@pytest.mark.parametrize('components,shown', [(['slopd'], True), (['slopctl'], False)])
-def test_installing_the_daemon_explains_lingering(
-    components: list[str], shown: bool, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_non_linux_hosts_learn_the_remote_route() -> None:
     with (
-        patch('tools.host.release_installer.sys.argv', ['install.py', '--install', *components, '--version', '1.2.3']),
-        patch.object(installer, 'detect_host', return_value=installer.Host('arch', 'amd64', 'Host')),
-        patch.object(installer, 'installed_versions', return_value={}),
+        patch('tools.host.release_installer.platform.system', return_value='Darwin'),
+        pytest.raises(ValueError, match='Darwin') as error,
+    ):
+        installer.detect_host()
+    assert 'installation/linux.html#remote-connection' in str(error.value)
+
+
+@contextlib.contextmanager
+def _patches(*patches: AbstractContextManager[object]) -> Iterator[None]:
+    with contextlib.ExitStack() as stack:
+        for item in patches:
+            stack.enter_context(item)
+        yield
+
+
+def tmux_host(installed: str, candidate: str, codename: str = 'trixie') -> AbstractContextManager[None]:
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[0] == 'dpkg-query':
+            return subprocess.CompletedProcess(command, 0 if installed else 1, installed, '')
+        return subprocess.CompletedProcess(command, 0, f'tmux:\n  Installed: (none)\n  Candidate: {candidate}\n', '')
+
+    return _patches(
+        patch('tools.host.release_installer.subprocess.run', side_effect=run),
+        patch(
+            'tools.host.release_installer.platform.freedesktop_os_release', return_value={'VERSION_CODENAME': codename}
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    'installed,candidate',
+    [('installed\t3.7-1', '3.5a-3'), ('installed\t1:3.8-1', '3.5a-3'), ('', '3.7-1~bpo13+1'), ('', '3.10-1')],
+)
+def test_sufficient_installed_or_candidate_tmux_passes(installed: str, candidate: str) -> None:
+    with tmux_host(installed, candidate):
+        assert installer.tmux_problem(installer.Host('debian', 'amd64', 'Host')) is None
+
+
+@pytest.mark.parametrize(
+    'installed,candidate,codename,expected',
+    [
+        ('installed\t3.5a-3', '3.5a-3', 'trixie', 'sudo apt install tmux/trixie-backports'),
+        ('', '(none)', 'trixie', 'apt offers no tmux package'),
+        ('config-files\t3.8-1', '3.4-1', 'noble', 'Ubuntu 26.10'),
+    ],
+)
+def test_old_debian_tmux_says_where_to_get_it(installed: str, candidate: str, codename: str, expected: str) -> None:
+    with tmux_host(installed, candidate, codename):
+        problem = installer.tmux_problem(installer.Host('debian', 'amd64', 'Host'))
+    assert problem is not None and expected in problem
+
+
+def test_tmux_check_applies_only_to_debian() -> None:
+    with patch('tools.host.release_installer.subprocess.run') as run:
+        assert installer.tmux_problem(installer.Host('fedora', 'amd64', 'Host')) is None
+    run.assert_not_called()
+
+
+def cli_install(*arguments: str, installed: dict[str, str] | None = None) -> AbstractContextManager[None]:
+    return _patches(
+        patch('tools.host.release_installer.sys.argv', ['install.py', '--install', *arguments, '--version', '1.2.3']),
+        patch.object(installer, 'detect_host', return_value=installer.Host('debian', 'amd64', 'Host')),
+        patch.object(installer, 'installed_versions', return_value=installed or {}),
         patch.object(installer, 'fetch_packages', return_value=[]),
         patch.object(installer, 'install_packages'),
         patch.object(installer, 'remove_packages'),
-        patch.object(installer, 'linger_hint', return_value='LINGER HINT'),
+    )
+
+
+@pytest.mark.parametrize(
+    'arguments,checked', [(['slopd'], True), (['slopd', '--no-tmux-check'], False), (['slopctl'], False)]
+)
+def test_tmux_preflight_stops_before_any_download(arguments: list[str], checked: bool) -> None:
+    with (
+        cli_install(*arguments),
+        patch.object(installer, 'tmux_problem', return_value='OLD TMUX') as check,
+        patch.object(installer, 'setup_daemon', return_value=True),
+    ):
+        if checked:
+            with pytest.raises(ValueError, match='OLD TMUX'):
+                installer.main()
+            installer.fetch_packages.assert_not_called()  # type: ignore[attr-defined]
+        else:
+            installer.main()
+    assert check.called == checked
+
+
+@pytest.mark.parametrize(
+    'arguments,installed,expected',
+    [
+        (['slopd'], {}, installer.Setup(True, None, True, False)),
+        (['slopd', '--no-service', '--no-pair', '--linger'], {}, installer.Setup(False, True, False, False)),
+        (['slopd', '--no-linger'], {'slopd': '1.0.0'}, installer.Setup(True, False, True, False)),
+    ],
+)
+def test_installing_the_daemon_runs_setup_with_flags(
+    arguments: list[str], installed: dict[str, str], expected: installer.Setup
+) -> None:
+    with (
+        cli_install(*arguments, '--no-tmux-check', installed=installed),
+        patch.object(installer, 'setup_daemon', return_value=True) as setup,
     ):
         installer.main()
-    assert ('LINGER HINT' in capsys.readouterr().out) == shown
+    setup.assert_called_once_with(expected, updated=bool(installed))
+
+
+def test_cli_only_install_skips_setup_and_failed_setup_exits_nonzero() -> None:
+    with cli_install('slopctl'), patch.object(installer, 'setup_daemon') as setup:
+        installer.main()
+    setup.assert_not_called()
+    with (
+        cli_install('slopd', '--no-tmux-check'),
+        patch.object(installer, 'setup_daemon', return_value=False),
+        pytest.raises(SystemExit) as error,
+    ):
+        installer.main()
+    assert error.value.code == 1
+
+
+def test_linger_flags_are_exclusive() -> None:
+    with cli_install('slopd', '--linger', '--no-linger'), pytest.raises(SystemExit) as error:
+        installer.main()
+    assert error.value.code == 2
+
+
+class UserManager:
+    """Record user-manager commands and answer them like a fresh host."""
+
+    def __init__(self, failing: str = '', active: bool = True, pair_failures: int = 0) -> None:
+        self.commands: list[list[str]] = []
+        self.failing = failing
+        self.active = active
+        self.pair_failures = pair_failures
+
+    def run(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.commands.append(command)
+        text = shlex.join(command)
+        if self.failing and self.failing in text:
+            return subprocess.CompletedProcess(command, 1, '', 'refused')
+        if 'is-active' in command:
+            return subprocess.CompletedProcess(command, 0 if self.active else 3, '', '')
+        if command[:3] == ['slopctl', 'web', 'pair']:
+            if self.pair_failures:
+                self.pair_failures -= 1
+                return subprocess.CompletedProcess(command, 1, '', 'Connection refused')
+            return subprocess.CompletedProcess(command, 0, 'http://127.0.0.1:7717/pair#code=123456\n', '')
+        return subprocess.CompletedProcess(command, 0, '', '')
+
+    def ran(self, text: str) -> bool:
+        return any(text in shlex.join(command) for command in self.commands)
+
+
+def run_setup(
+    host: UserManager,
+    setup: installer.Setup,
+    linger: Path,
+    updated: bool = False,
+    environ: dict[str, str] | None = None,
+) -> bool:
+    with (
+        patch('tools.host.release_installer.subprocess.run', side_effect=host.run),
+        patch('tools.host.release_installer.os.geteuid', return_value=1000),
+        patch('tools.host.release_installer.os.getuid', return_value=1000),
+        patch('tools.host.release_installer.pwd.getpwuid') as user,
+        patch('tools.host.release_installer.shutil.which', return_value='/usr/bin/sudo'),
+        patch('tools.host.release_installer.time.sleep'),
+        patch.dict('tools.host.release_installer.os.environ', environ or {}, clear=True),
+    ):
+        user.return_value.pw_name = 'ada'
+        return installer.setup_daemon(setup, updated, linger)
+
+
+def test_fresh_install_enables_starts_and_pairs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    host = UserManager()
+    assert run_setup(host, installer.Setup(linger=False), tmp_path)
+    assert host.commands[:2] == [
+        ['systemctl', '--user', 'daemon-reload'],
+        ['systemctl', '--user', 'enable', '--now', 'slopd.service'],
+    ]
+    output = capsys.readouterr().out
+    assert 'pair#code=123456' in output
+    assert output.index('pair#code') < output.index('Next steps')
+    assert not host.ran('loginctl')
+
+
+def test_update_restarts_only_a_running_daemon_and_skips_pairing(tmp_path: Path) -> None:
+    host = UserManager()
+    assert run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    assert host.ran('systemctl --user try-restart slopd.service')
+    assert not host.ran('enable') and not host.ran('slopctl web pair')
+
+
+def test_skipped_service_and_pairing_run_nothing_but_the_state_check(tmp_path: Path) -> None:
+    host = UserManager(active=False)
+    assert run_setup(host, installer.Setup(service=False, linger=False, pair=False), tmp_path)
+    assert host.commands == [['systemctl', '--user', 'is-active', '--quiet', 'slopd.service']]
+
+
+def test_failed_start_reports_logs_and_skips_pairing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    host = UserManager(failing='enable', active=False)
+    assert not run_setup(host, installer.Setup(linger=False), tmp_path)
+    assert 'journalctl --user -u slopd.service' in capsys.readouterr().out
+    assert not host.ran('slopctl web pair')
+
+
+def test_pairing_waits_for_the_api_then_gives_up(tmp_path: Path) -> None:
+    host = UserManager(pair_failures=2)
+    assert run_setup(host, installer.Setup(linger=False), tmp_path)
+    assert sum(command[:3] == ['slopctl', 'web', 'pair'] for command in host.commands) == 3
+    host = UserManager(pair_failures=10**6)
+    with patch('tools.host.release_installer.time.monotonic', side_effect=[0.0, 10.0, 31.0]):
+        assert not run_setup(host, installer.Setup(linger=False), tmp_path)
+
+
+def test_root_never_touches_a_user_manager(tmp_path: Path) -> None:
+    with (
+        patch('tools.host.release_installer.os.geteuid', return_value=0),
+        patch('tools.host.release_installer.subprocess.run') as run,
+    ):
+        assert installer.setup_daemon(installer.Setup(linger=True), False, tmp_path)
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'environ,answer,enabled',
+    [
+        ({}, '', True),
+        ({'DISPLAY': ':0'}, '', False),
+        ({'WAYLAND_DISPLAY': 'wayland-0'}, 'y', True),
+        ({}, 'n', False),
+    ],
+)
+def test_menu_asks_about_lingering_defaulting_to_yes_when_headless(
+    tmp_path: Path, environ: dict[str, str], answer: str, enabled: bool
+) -> None:
+    host = UserManager()
+    with patch('builtins.input', return_value=answer) as prompt:
+        assert run_setup(host, installer.Setup(interactive=True), tmp_path, environ=environ)
+    assert ('[Y/n]' if not environ else '[y/N]') in prompt.call_args.args[0]
+    assert host.ran('loginctl --no-ask-password enable-linger ada') == enabled
+
+
+def test_lingering_already_on_or_declined_is_not_asked(tmp_path: Path) -> None:
+    (tmp_path / 'ada').touch()
+    host = UserManager()
+    with patch('builtins.input') as prompt:
+        assert run_setup(host, installer.Setup(linger=True, interactive=True), tmp_path)
+    prompt.assert_not_called()
+    assert not host.ran('loginctl')
+
+
+def test_cli_mode_without_a_linger_flag_prints_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    host = UserManager()
+    with patch('builtins.input') as prompt:
+        assert run_setup(host, installer.Setup(), tmp_path)
+    prompt.assert_not_called()
+    assert 'sudo loginctl enable-linger ada' in capsys.readouterr().out
+    assert not host.ran('loginctl')
+
+
+def test_linger_flag_falls_back_to_sudo_without_prompting(tmp_path: Path) -> None:
+    host = UserManager(failing='--no-ask-password')
+    assert run_setup(host, installer.Setup(linger=True), tmp_path)
+    assert host.ran('sudo -n loginctl enable-linger ada')
+    host = UserManager(failing='loginctl')
+    assert not run_setup(host, installer.Setup(linger=True), tmp_path)
