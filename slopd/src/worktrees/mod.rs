@@ -417,24 +417,60 @@ pub(crate) async fn remove_tree(w: &Worktree, force: bool) -> Result<()> {
         !gitdir.join("modules").try_exists()? && !inspection::contains_submodules(checkout).await?,
         "cannot remove a worktree containing submodules"
     );
-    // Recursive removal does not follow directory symlinks, including cache links.
-    // No repository-selected code runs during this narrowly owned deletion.
-    // The application's owned operation awaits this worker with no session boundary or
-    // worktree gate held, even after requester cancellation; the durable `Removing`
-    // record keeps sessions and other worktree operations off the checkout meanwhile.
+    // Park the whole checkout under its tombstone name in one rename before deleting
+    // anything: a delete that stops part-way (an undeletable entry, a daemon restart)
+    // then never leaves a half-deleted tree at the checkout path for sessions to
+    // attach to, nor one whose `.git` went first so its metadata can no longer be
+    // validated. The checkout path is either intact or gone.
+    let tombstone = tombstone(w)?;
     let checkout = checkout.to_path_buf();
     let parent = parent.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<()> {
         if parent.canonicalize()? != parent || checkout.canonicalize()? != checkout {
             bail!("worktree path changed");
         }
-        std::fs::remove_dir_all(&checkout).context("removing selected worktree files")
+        if std::fs::symlink_metadata(&tombstone).is_ok() {
+            bail!(
+                "{} is left over from an earlier removal; delete it first",
+                tombstone.display()
+            );
+        }
+        std::fs::rename(&checkout, &tombstone).context("moving the worktree aside for deletion")
     })
     .await
     .context("joining worktree file deletion")??;
-    // A failure leaves a missing checkout with its record intact; the normal retry
-    // path retires only that registration. No unrelated worktree is pruned.
-    forget_missing(w, force).await
+    // From here the checkout is missing, which is what the retry path expects: it retires
+    // only this registration (no unrelated worktree is pruned) and deletes the tombstone.
+    forget_missing(w, force).await?;
+    delete_tombstone(w).await
+}
+
+/// Where `remove_tree` parks a checkout while deleting it: a hidden sibling named by
+/// the record's identity, so a retry finds it and no other checkout can collide.
+fn tombstone(w: &Worktree) -> Result<PathBuf> {
+    let parent = Path::new(&w.path)
+        .parent()
+        .context("missing worktree project directory")?;
+    Ok(parent.join(format!(".slopd-removing-{}", w.id)))
+}
+
+/// Delete the tombstone a removal left, if any. Recursive removal does not follow
+/// directory symlinks, including cache links, and no repository-selected code runs.
+/// The application's owned operation awaits this worker with no session boundary or
+/// worktree gate held; the durable `Removing` record keeps other operations off it.
+pub(crate) async fn delete_tombstone(w: &Worktree) -> Result<()> {
+    let tombstone = tombstone(w)?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        match std::fs::symlink_metadata(&tombstone) {
+            Ok(metadata) if metadata.file_type().is_dir() => std::fs::remove_dir_all(&tombstone)
+                .with_context(|| format!("removing worktree files in {}", tombstone.display())),
+            Ok(_) => bail!("{} is not a directory", tombstone.display()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    })
+    .await
+    .context("joining worktree file deletion")?
 }
 
 /// Retry an authorized removal after the checkout no longer exists.

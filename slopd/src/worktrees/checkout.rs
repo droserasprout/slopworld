@@ -58,7 +58,12 @@ pub(crate) async fn remove_worktree_checkout(
         None
     };
     let path = Path::new(&worktree.path);
-    if path.exists() {
+    if is_empty_directory(path)? {
+        // An allocation interrupted before `git worktree add` leaves only the empty
+        // directory. Git would answer for the enclosing checkout there, so never ask it.
+        std::fs::remove_dir(path)?;
+        forget_missing_worktree(worktree, options.force).await?;
+    } else if path.exists() {
         validate_removal_repository(worktree).await?;
         // Cache contents outlive checkouts. Remove only their unchanged links before
         // cleanliness inspection, and restore those links if validation or deletion fails.
@@ -69,7 +74,10 @@ pub(crate) async fn remove_worktree_checkout(
         }
         result?;
     } else {
+        // An earlier removal may have moved the checkout aside and stopped before
+        // retiring its registration or finishing the delete.
         forget_missing_worktree(worktree, options.force).await?;
+        crate::worktrees::delete_tombstone(worktree).await?;
     }
     if let Some(branch) = branch {
         let _deletion = branch_deletion.lock().await;
@@ -88,6 +96,18 @@ pub(crate) async fn remove_worktree_checkout(
         .context("The checkout was removed, but its branch was not deleted")?;
     }
     Ok(())
+}
+
+/// A real directory (not a symlink) with no entries.
+fn is_empty_directory(path: &Path) -> Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_dir() => {
+            Ok(std::fs::read_dir(path)?.next().is_none())
+        }
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 async fn validate_removal_repository(worktree: &Worktree) -> Result<()> {

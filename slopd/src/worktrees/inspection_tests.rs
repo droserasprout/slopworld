@@ -73,3 +73,17 @@ async fn removal_cleanliness_rejects_failed_git_inspection() {
             .contains("Git status:")
     );
 }
+
+#[tokio::test]
+async fn a_creation_in_progress_is_listed_without_an_error() {
+    // The record is saved before its directory and Git metadata exist.
+    let path = std::env::temp_dir().join(format!("slopd-allocating-{}", uuid::Uuid::new_v4()));
+    let mut worktree = Worktree {
+        path: path.to_string_lossy().into_owned(),
+        phase: WorktreePhase::Allocating,
+        ..Default::default()
+    };
+    inspect(&mut worktree).await;
+    assert_eq!(worktree.phase, WorktreePhase::Allocating);
+    assert!(worktree.error.is_empty(), "{}", worktree.error);
+}

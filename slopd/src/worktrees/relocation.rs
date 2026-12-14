@@ -64,7 +64,7 @@ impl Relocations {
                 destination: destination.path.clone(),
             });
             source.error = format!(
-                "Interrupted relocation: inspect {} and {} and repair Git registration before editing the catalog.",
+                "Interrupted relocation: the checkout is at {} or {}. Restarting slopd settles it when only one exists.",
                 source.path, destination.path
             );
         }
@@ -180,6 +180,59 @@ impl Relocations {
         self.record_intent(owner).await?;
         self.restore_completed().await?;
         owner.save_worktree_records(&self.original).await
+    }
+}
+
+/// Startup recovery for a record left `Relocating`: when exactly one of the two paths
+/// holds a directory, that tree is the checkout. Repair Git's pointers for it and settle
+/// the record there as `Ready` (a managed checkout takes its directory's name). Returns
+/// false, keeping the intent, when both or neither path exists: only the user can tell
+/// which tree to keep, and a forced removal forgets the record without deleting either.
+pub(crate) async fn recover(w: &mut Worktree) -> Result<bool> {
+    let Some(intent) = w.relocation.clone() else {
+        return Ok(false);
+    };
+    let settled = match (directory(&intent.source)?, directory(&intent.destination)?) {
+        (true, false) => intent.source,
+        (false, true) => intent.destination,
+        _ => return Ok(false),
+    };
+    let checkout = Path::new(&settled);
+    let repository = Path::new(&w.repository);
+    if repository.canonicalize()? != repository {
+        anyhow::bail!("worktree repository identity changed");
+    }
+    super::git_command(
+        repository,
+        &["worktree", "repair", &settled],
+        &[repository, checkout],
+    )
+    .await?;
+    let top = super::git(checkout, &["rev-parse", "--show-toplevel"]).await?;
+    if Path::new(&top).canonicalize()? != checkout.canonicalize()? {
+        anyhow::bail!("{settled} has no Git metadata of its own");
+    }
+    super::validated_metadata_paths(checkout, Some(repository))?;
+    if w.managed {
+        checkout
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| anyhow!("worktree path has no name"))?
+            .clone_into(&mut w.name);
+    }
+    w.path = settled;
+    w.phase = WorktreePhase::Ready;
+    w.relocation = None;
+    w.error.clear();
+    Ok(true)
+}
+
+/// Whether `path` is a real directory; a symlink or other file is never a checkout.
+fn directory(path: &str) -> Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.file_type().is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
     }
 }
 

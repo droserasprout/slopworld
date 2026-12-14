@@ -38,7 +38,11 @@ granting writable metadata mounts. Checkout files never establish that authority
 Host-mode relative caches link to stable project storage; sidecars reject these links.
 Launch verifies the link and reachable absolute source. Explicit sources do not move
 with checkouts. Interrupted allocation accepts only verified cache links as untracked
-changes and checks Git root/common directory. Conflicting paths need recovery, never
+changes and requires the checkout to be its own Git top level with metadata in the
+recorded repository (managed: on its initial branch). Git walks up from a directory
+without metadata, so an empty interrupted allocation would otherwise report the main
+checkout's HEAD and status; removal forgets such an empty directory without asking Git.
+At run time an `Allocating` record is a creation in progress, never an error. Conflicting paths need recovery, never
 replacement. Checkout deletion leaves cache data intact. `sandbox/cache.rs` reports
 new links for rollback; `config/transactions/cache.rs` reconciles them only for
 projects whose directory or relative cache mounts change, plus the project the user
@@ -53,8 +57,11 @@ removes only the selected checkout's files in the daemon. Cleanliness includes i
 files and uses bounded empty/nonempty status capture, so large build-output inventories
 report local files rather than an output-limit error. Git registration cleanup
 has writable authority only for the recorded metadata, never the checkout parent or
-sibling checkouts. Locked worktrees and submodules require manual resolution. A
-failure after file deletion retains the record for missing-checkout recovery.
+sibling checkouts. Locked worktrees and submodules require manual resolution. Deletion
+first renames the checkout to a hidden `.slopd-removing-ID` sibling, retires the
+registration, then deletes that tombstone, so the checkout path is always intact or
+gone, never half-deleted. A failure after the rename retains the record for
+missing-checkout recovery, whose retry also deletes the tombstone.
 
 `checkout::RemovalOptions` widens one removal: external files, the checked-out branch,
 and `force` (local files, a lock, commits no other local branch contains; never
@@ -68,8 +75,10 @@ several targets are `slopctl` conveniences over single-worktree requests.
 
 Persist relocation intent before Git effects. Publish project/reference and checkout
 changes together or reverse movement. A failed move whose checkouts all return to
-their sources restores `Ready` records. Failed reversal retains pending intent for
-manual inspection, never a ready record for an unverified path. Final cache
+their sources restores `Ready` records. Failed reversal retains pending intent, never a ready record for an unverified path.
+Startup recovery settles intent when exactly one of the two paths is a directory
+(`git worktree repair`, record moves there); with both or neither, a forced removal
+forgets the record and touches neither tree nor Git. Final cache
 reconciliation uses prepared checkout paths. User procedures belong to
 [Project worktrees](../docs/src/workspace/project-worktrees.md).
 

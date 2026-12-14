@@ -115,13 +115,12 @@ pub(crate) async fn inspect(w: &mut Worktree) -> (String, String) {
         Box::pin(git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"])),
     );
     let (head, branch) = (head.unwrap_or_default(), branch.unwrap_or_default());
-    // Keep interrupted requests visible for inspection during this daemon run.
-    // Startup recovery identifies completed allocations but never restarts workers.
+    // Startup recovery settles every persisted `Allocating` record, so one seen at run
+    // time is a creation still in progress: its directory and Git metadata may not
+    // exist yet, and neither is a failure.
     if w.phase == WorktreePhase::Allocating {
-        w.error = "Allocation was interrupted. Inspect the worktree before you remove or reuse it."
-            .into();
-    }
-    if w.phase == WorktreePhase::Relocating {
+        // Its phase already says it is in progress.
+    } else if w.phase == WorktreePhase::Relocating {
         // The persisted error includes both source and destination; preserve it.
     } else if w.phase == WorktreePhase::Removing {
         // Its removal deletes the checkout outside every guard; the directory going is expected.

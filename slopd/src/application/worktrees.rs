@@ -115,10 +115,23 @@ impl<'a> Coordinator<'a> {
     /// Under the exclusive boundary and catalog guard: no session may attach to the
     /// checkout once its `Removing` record is durable, and no other worktree operation
     /// selects it, so Git checks and deletion can then run with neither held.
-    async fn claim_removal(&self, project: &str, selector: &str) -> Result<WorktreeRemoval> {
-        let mut removal = self.prepare_worktree_removal(project, selector).await?;
+    /// `None`: the record was a stranded relocation, which a forced removal only forgets.
+    async fn claim_removal(
+        &self,
+        project: &str,
+        selector: &str,
+        options: RemovalOptions,
+    ) -> Result<Option<WorktreeRemoval>> {
+        let mut removal = self
+            .prepare_worktree_removal(project, selector, options)
+            .await?;
+        if removal.worktree.phase == WorktreePhase::Relocating {
+            removal.forget(self.runtime).await?;
+            self.runtime.publish_projects().await;
+            return Ok(None);
+        }
         removal.record_intent(self.runtime).await?;
-        Ok(removal)
+        Ok(Some(removal))
     }
 
     /// Under the catalog guard: retire or restore the `Removing` record, then publish.
@@ -333,6 +346,7 @@ impl<'a> Coordinator<'a> {
         &self,
         project: &str,
         selector: &str,
+        options: RemovalOptions,
     ) -> Result<WorktreeRemoval> {
         let cfg = self.runtime.config().await;
         let project = cfg
@@ -358,9 +372,13 @@ impl<'a> Coordinator<'a> {
         if worktree.phase == WorktreePhase::Removing {
             bail!("Worktree {id} is already being removed.");
         }
-        if worktree.phase == WorktreePhase::Relocating {
+        // Startup recovery settles every relocation with a single surviving tree; one
+        // still pending has both trees or neither, and only the user can tell which to
+        // keep. A forced removal forgets the record and touches neither tree nor Git.
+        if worktree.phase == WorktreePhase::Relocating && (!options.force || options.delete_branch)
+        {
             bail!(
-                "Repair the interrupted relocation before removing this worktree: {}",
+                "{} Otherwise force the removal (without deleting the branch): it forgets this record and keeps both directories and the Git registration.",
                 worktree.error
             );
         }
@@ -388,6 +406,15 @@ impl<'a> Coordinator<'a> {
         let mut store = self.runtime.worktree_records();
         let mut changed = false;
         for w in &mut store.worktrees {
+            if w.phase == WorktreePhase::Relocating {
+                match crate::worktrees::relocation::recover(w).await {
+                    Ok(settled) => changed |= settled,
+                    Err(error) => {
+                        tracing::warn!(worktree = %w.id, "relocation recovery failed: {error:#}");
+                    }
+                }
+                continue;
+            }
             if !matches!(w.phase, WorktreePhase::Allocating | WorktreePhase::Removing) {
                 continue;
             }
@@ -434,6 +461,11 @@ impl WorktreeRemoval {
             .ok_or_else(|| anyhow!("no removable worktree {}", self.worktree.id))
     }
 
+    async fn forget(mut self, manager: &Worktrees) -> Result<()> {
+        self.store.worktrees.remove(self.index);
+        manager.save_worktree_records(&self.store).await
+    }
+
     async fn record_intent(&mut self, manager: &Worktrees) -> Result<()> {
         self.record_mut()?.phase = WorktreePhase::Removing;
         manager.save_worktree_records(&self.store).await
@@ -459,8 +491,10 @@ impl WorktreeRemoval {
                 manager.save_worktree_records(&self.store).await
             }
             Err(error) => {
-                // A failed deletion remains inspectable and retryable. A failed catalog
-                // save after deletion instead leaves the durable removing intent for recovery.
+                // A failed deletion remains inspectable and retryable. Deletion moves the
+                // checkout aside first, so a checkout still present was never touched.
+                // A failed catalog save after deletion instead leaves the durable removing
+                // intent for recovery.
                 let phase = if Path::new(&self.worktree.path).is_dir() {
                     WorktreePhase::Ready
                 } else {
@@ -649,9 +683,14 @@ impl Worktrees {
                 .session_operation(async {
                     admit().await?;
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator.claim_removal(&project, &selector).await
+                    coordinator
+                        .claim_removal(&project, &selector, options)
+                        .await
                 })
                 .await?;
+            let Some(removal) = removal else {
+                return Ok(());
+            };
             #[cfg(test)]
             test_pause(&manager.app.sessions.worktree_removal_pause).await;
             let result = remove_worktree_checkout(

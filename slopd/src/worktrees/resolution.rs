@@ -134,8 +134,27 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
     Ok(resolved)
 }
 /// Only verified daemon cache links may dirty an otherwise completed allocation.
+/// Git walks up from a checkout without metadata of its own, so an allocation
+/// interrupted before `git worktree add` would otherwise answer with the enclosing
+/// (often main) checkout's HEAD and status. Require the checkout to be its own top
+/// level with metadata in the recorded repository, and a managed one to be on its
+/// initial branch, before reading HEAD and status.
 pub(crate) async fn completed_allocation(cfg: &Config, w: &Worktree) -> Result<bool> {
     let checkout = Path::new(&w.path);
+    let top = git(checkout, &["rev-parse", "--show-toplevel"]).await?;
+    if Path::new(&top).canonicalize()? != checkout.canonicalize()?
+        || super::validated_metadata_paths(checkout, Some(Path::new(&w.repository))).is_err()
+    {
+        return Ok(false);
+    }
+    if w.managed
+        && git(checkout, &["symbolic-ref", "--quiet", "HEAD"])
+            .await
+            .ok()
+            != Some(format!("refs/heads/{}", w.initial_branch))
+    {
+        return Ok(false);
+    }
     let common = git(
         checkout,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],

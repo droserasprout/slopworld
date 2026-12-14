@@ -203,11 +203,8 @@ export class ProjectsService {
     const visible = catalog.filter(({ project }) => filter === null || (!!project.id && filter.includes(project.id)));
     if (!visible.length) return "No projects match the sidebar filter.";
     if (visible.some((entry) => entry.error)) return "Unable to load checkouts. Check the project filter for details.";
-    if (
-      visible.some((entry) =>
-        entry.worktrees.some((tree) => tree.phase === "allocating" || tree.phase === "relocating"),
-      )
-    )
+    // A persisted `relocating` record is an interrupted move waiting for the user, not a load.
+    if (visible.some((entry) => entry.worktrees.some((tree) => tree.phase === "allocating")))
       return "Loading checkouts…";
     if (visible.every(({ project }) => !project.dir)) return "No project has a directory yet.";
     return "No ready checkouts are available.";

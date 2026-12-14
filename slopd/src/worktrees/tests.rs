@@ -1483,3 +1483,256 @@ async fn create_and_rename_refuse_names_with_tmux_format_syntax() {
     assert!(Path::new(&worktree.path).exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A project with a default (project-local) worktree root and one managed worktree.
+async fn local_worktree_fixture(
+    name: &str,
+) -> (
+    PathBuf,
+    std::sync::Arc<crate::session::SessionRuntime>,
+    Worktree,
+) {
+    use crate::application::worktrees::WorktreeRequest;
+    let root = repo().canonicalize().unwrap();
+    let manager = crate::session::test_manager(crate::config::Config {
+        projects: vec![crate::config::ProjectCfg::at(
+            "repo",
+            root.to_string_lossy().into_owned(),
+        )],
+        ..Default::default()
+    });
+    let w = Box::pin(
+        Worktrees::new(&crate::application::Application::from_runtime(&manager)).create_worktree(
+            WorktreeRequest {
+                project: "repo".into(),
+                name: name.into(),
+                ..Default::default()
+            },
+        ),
+    )
+    .await
+    .unwrap();
+    (root, manager, w)
+}
+
+#[tokio::test]
+async fn recovery_never_marks_an_interrupted_allocations_empty_directory_ready() {
+    let (root, manager, w) = Box::pin(local_worktree_fixture("interrupted")).await;
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    // Recreate the state a daemon stop leaves between saving the `Allocating` record and
+    // `git worktree add`: an empty directory under the clean main checkout, no branch.
+    for args in [
+        vec!["worktree", "remove", "--force", w.path.as_str()],
+        vec!["branch", "-D", "interrupted"],
+    ] {
+        assert!(
+            crate::test_support::git()
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    std::fs::create_dir(&w.path).unwrap();
+    let mut store = manager.worktree_records();
+    store.worktrees[0].phase = crate::worktrees::WorktreePhase::Allocating;
+    manager.save_worktrees(&store).await.unwrap();
+    // Git run in the empty directory answers for the main checkout: same repository,
+    // HEAD equal to the recorded base, clean status.
+    assert_eq!(
+        git(Path::new(&w.path), &["rev-parse", "--verify", "HEAD"])
+            .await
+            .unwrap(),
+        w.base
+    );
+
+    worktrees.recover_worktrees().await.unwrap();
+    let recovered = manager.worktree_records();
+    assert_eq!(
+        recovered.worktrees[0].phase,
+        crate::worktrees::WorktreePhase::Error
+    );
+    assert!(recovered.worktrees[0].error.contains("interrupted"));
+
+    // A plain removal forgets the empty directory and its record; the main checkout stays.
+    worktrees
+        .remove_worktree("repo".into(), w.id.clone())
+        .await
+        .unwrap();
+    assert!(!Path::new(&w.path).exists());
+    assert!(manager.worktree_records().worktrees.is_empty());
+    assert!(root.join("file").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn recovery_requires_a_managed_allocation_to_be_on_its_branch() {
+    let (root, manager, w) = Box::pin(local_worktree_fixture("detached")).await;
+    // `git worktree add --detach` finished, the daemon stopped before HEAD named the branch.
+    git(
+        Path::new(&w.path),
+        &["update-ref", "--no-deref", "HEAD", &w.base],
+    )
+    .await
+    .unwrap();
+    let mut store = manager.worktree_records();
+    store.worktrees[0].phase = crate::worktrees::WorktreePhase::Allocating;
+    manager.save_worktrees(&store).await.unwrap();
+    Worktrees::new(&crate::application::Application::from_runtime(&manager))
+        .recover_worktrees()
+        .await
+        .unwrap();
+    assert_eq!(
+        manager.worktree_records().worktrees[0].phase,
+        crate::worktrees::WorktreePhase::Error
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_can_be_retried() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, manager, w) = Box::pin(local_worktree_fixture("stuck")).await;
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    // An entry the daemon cannot unlink stops the recursive delete part-way.
+    let sealed = Path::new(&w.path).join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::write(sealed.join("kept"), "x").unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let force = crate::worktrees::checkout::RemovalOptions {
+        force: true,
+        ..Default::default()
+    };
+    let error = worktrees
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, || async { Ok(()) })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("removing worktree files"),
+        "{error:#}"
+    );
+    // The checkout path is gone as a whole, so nothing can attach to a partial tree,
+    // and its Git registration is already retired.
+    assert!(!Path::new(&w.path).exists());
+    let record = &manager.worktree_records().worktrees[0];
+    assert_eq!(record.phase, crate::worktrees::WorktreePhase::Error);
+    let listing = git(&root, &["worktree", "list", "--porcelain"])
+        .await
+        .unwrap();
+    assert!(!listing.contains(&w.path), "{listing}");
+    let tombstone = root.join(format!(".worktrees/.slopd-removing-{}", w.id));
+    assert!(tombstone.join("sealed/kept").exists());
+
+    // Once the entry can go, a plain retry deletes the parked tree and the record.
+    std::fs::set_permissions(
+        tombstone.join("sealed"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    worktrees
+        .remove_worktree("repo".into(), w.id.clone())
+        .await
+        .unwrap();
+    assert!(!tombstone.exists());
+    assert!(manager.worktree_records().worktrees.is_empty());
+    assert_eq!(
+        git(&root, &["rev-parse", "stuck"]).await.unwrap(),
+        w.base,
+        "removal keeps the branch"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn recovery_settles_relocations_with_one_tree_and_forced_removal_forgets_the_rest() {
+    let (root, manager, w) = Box::pin(local_worktree_fixture("before")).await;
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let relocating = |from: &str, to: &Path| {
+        let mut store = manager.worktree_records();
+        let record = &mut store.worktrees[0];
+        record.phase = crate::worktrees::WorktreePhase::Relocating;
+        record.relocation = Some(RelocationIntent {
+            source: from.to_owned(),
+            destination: to.to_string_lossy().into_owned(),
+        });
+        record.error = "Interrupted relocation.".into();
+        store
+    };
+
+    // Stopped after the directory moved, before `git worktree repair`.
+    let after = root.join(".worktrees/after");
+    manager
+        .save_worktrees(&relocating(&w.path, &after))
+        .await
+        .unwrap();
+    std::fs::rename(&w.path, &after).unwrap();
+    worktrees.recover_worktrees().await.unwrap();
+    let settled = manager.worktree_records().worktrees[0].clone();
+    assert_eq!(settled.phase, crate::worktrees::WorktreePhase::Ready);
+    assert_eq!(Path::new(&settled.path), after);
+    assert_eq!(settled.name, "after");
+    assert!(settled.relocation.is_none() && settled.error.is_empty());
+    assert_eq!(
+        git(&after, &["rev-parse", "--show-toplevel"])
+            .await
+            .unwrap(),
+        settled.path
+    );
+    assert!(
+        git(&root, &["worktree", "list", "--porcelain"])
+            .await
+            .unwrap()
+            .contains(&settled.path)
+    );
+
+    // Stopped before the move: the source is the checkout and stays where it is.
+    let unmoved = root.join(".worktrees/unmoved");
+    manager
+        .save_worktrees(&relocating(&settled.path, &unmoved))
+        .await
+        .unwrap();
+    worktrees.recover_worktrees().await.unwrap();
+    let kept = manager.worktree_records().worktrees[0].clone();
+    assert_eq!(kept.phase, crate::worktrees::WorktreePhase::Ready);
+    assert_eq!(kept.path, settled.path);
+
+    // Both paths exist: recovery cannot tell which tree to keep.
+    let other = root.join(".worktrees/other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("precious"), "keep").unwrap();
+    manager
+        .save_worktrees(&relocating(&kept.path, &other))
+        .await
+        .unwrap();
+    worktrees.recover_worktrees().await.unwrap();
+    assert_eq!(
+        manager.worktree_records().worktrees[0].phase,
+        crate::worktrees::WorktreePhase::Relocating
+    );
+    let refused = worktrees
+        .remove_worktree("repo".into(), w.id.clone())
+        .await
+        .unwrap_err();
+    assert!(format!("{refused:#}").contains("force"), "{refused:#}");
+    let force = crate::worktrees::checkout::RemovalOptions {
+        force: true,
+        ..Default::default()
+    };
+    worktrees
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, || async { Ok(()) })
+        .await
+        .unwrap();
+    assert!(manager.worktree_records().worktrees.is_empty());
+    assert!(after.join("file").exists());
+    assert!(other.join("precious").exists());
+    // The project is no longer pinned by a record nothing could clear.
+    crate::application::projects::Projects::new(&crate::application::Application::from_runtime(
+        &manager,
+    ))
+    .remove_project("repo")
+    .await
+    .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
