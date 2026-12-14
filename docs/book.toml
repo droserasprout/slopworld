@@ -12,7 +12,7 @@ command = "uv run --directory .. --locked python -m tools.docs.introduction"
 after = ["links"]
 
 [output.html]
-site-url = "https://slopworld.space/"
+site-url = "https://slopworld.space/docs/"
 no-section-label = true
 default-theme = "slopworld"
 preferred-dark-theme = "slopworld"

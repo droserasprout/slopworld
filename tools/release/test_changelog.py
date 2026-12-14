@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.release.changelog import INSTALL_FOOTER
 from tools.release.changelog import description
 
 
@@ -38,6 +39,7 @@ Newer release.
     assert 'Human **release notes**' in result
     assert '## [9.9.9]' in result
     assert 'Future' not in result and 'Newer' not in result and '<!-- Links -->' not in result
+    assert result.endswith(f'\n\n{INSTALL_FOOTER}')
     assert path.read_text() == source
 
 

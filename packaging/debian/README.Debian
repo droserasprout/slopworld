@@ -15,7 +15,7 @@ tmux/trixie-backports. Debian testing (forky), unstable (sid), and Ubuntu 26.10
 provide a sufficiently recent tmux in their normal repositories. The package
 is built against Debian 13 libraries; APT checks its runtime dependencies.
 For distribution-specific commands, see:
-https://slopworld.space/installation/linux.html
+https://slopworld.space/docs/installation/linux.html
 Rebuilding SlopWorld does not remove the tmux requirement.
 
 As your normal user, enable the daemon:

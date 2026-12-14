@@ -6,7 +6,7 @@
 //! and the daemon's own workers reach it at a local address.
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
 
-const GUIDE: &str = "https://slopworld.space/installation/linux.html#remote-connection";
+const GUIDE: &str = "https://slopworld.space/docs/installation/linux.html#remote-connection";
 
 /// A warning for `http://` to a host whose traffic may leave this machine, else `None`.
 pub(crate) fn warning(url: &str) -> Option<String> {

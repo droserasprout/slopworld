@@ -1,9 +1,16 @@
-# Build the book and validate navigation, links and anchors
+# Build the book, validate navigation, links and anchors, and assemble the site
+# in docs/site: the book under docs/; the installer, the OST (docs/src/ost) and
+# site-root files at the root.
 [group('docs')]
 docs-build:
     cd docs && mdbook build
-    cp tools/host/release_installer.py docs/book/install.py
     uv run --locked python -m tools.docs.check_book
+    rm -rf docs/site
+    cp -R docs/site-root docs/site
+    cp -R docs/book docs/site/docs
+    mv docs/site/docs/ost docs/site/ost
+    cp docs/book/404.html docs/site/404.html
+    cp tools/host/release_installer.py docs/site/install.py
 
 # Serve the book
 [group('docs')]

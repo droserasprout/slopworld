@@ -7,7 +7,9 @@ Start with [Build from source](build.md) for the toolchain and checks.
 
 ### Prepare a version
 
-1. Finish the dated `CHANGELOG.md` entry. It supplies the release description.
+1. Finish the `CHANGELOG.md` entry and set its date to the release day, just
+   before tagging. It supplies the release description; the tooling compares
+   neither date with the tag and appends the install and verification links itself.
 2. Run `just release-bump-version {{#constant release_version}}`, then
    `just generate-all`. Review and commit the changes on `main`.
 3. Tag the commit `{{#constant release_tag}}`. HEAD must have exactly one release
@@ -48,14 +50,44 @@ Existing GitHub releases are never replaced and missing remote tags are never
 recreated by CI. Retry a failed tag run from the Actions page. If a release exists
 with incomplete assets, inspect and repair it explicitly.
 
+After publication, the **site** job of the same run rebuilds the book and
+`install.py` from the tagged commit and deploys them to production
+[slopworld.space](https://slopworld.space/docs/). Each deploy replaces the whole site.
+
+### After the tag run
+
+1. Wait for the **Release** run to finish, including the **site** job.
+2. Check the GitHub release: the version, the description, and the assets listed above.
+3. Check that `ghcr.io/droserasprout/slopworld` has the `{{#constant release_version}}`
+   and `latest` tags.
+4. First release only: GitHub creates the container package as private, and has no
+   API to change that. In the package's **Package settings**, change its visibility
+   to **Public** before announcing the release. Then check that an anonymous pull works:
+
+   ```sh
+   docker logout ghcr.io
+   docker pull ghcr.io/droserasprout/slopworld:{{#constant release_version}}
+   ```
+
+5. Check that the site serves the tagged installer and book:
+
+   ```sh
+   curl -fsSL https://slopworld.space/install.py \
+     | diff - <(git show {{#constant release_tag}}:tools/host/release_installer.py)
+   ```
+
+   and that <https://slopworld.space/docs/development/releases.html> shows
+   `{{#constant release_version}}`. If the **site** job failed, re-run it from the
+   Actions page, or run the **Documentation** workflow manually on `main`.
+
 ### Preview without publication
 
 Run **Release** manually from the Actions page to build a preview.
-To prepare a new unreleased base version, run `just release-bump-version 0.2.0 true`.
+To prepare a new unreleased base version, run `just release-bump-version <next-version> true`.
 This leaves the changelog untouched; tagged releases still require
 dated release notes.
 Previews run tests and the same packaging and attestation path, using a version
-such as `0.0.7-preview-0123456789ab`. They upload a `release-<version>` workflow
+such as `{{#constant release_version}}-preview-0123456789ab`. They upload a `release-<version>` workflow
 artifact retained for 30 days. They do not publish GitHub releases or sidecar
 images. Manual runs are previews even when a tag is selected.
 
@@ -106,7 +138,8 @@ validation. Output goes to
 
 `just release-publish` also builds locally and publishes through your authenticated
 GitHub CLI. It does not produce hosted-build attestations. Prefer pushing a release
-tag to use the verifiable CI flow. Local commands never commit changes or move tags.
+tag to use the verifiable CI flow. Local commands never commit changes or move tags;
+`just release-publish` creates a missing remote tag at the built commit.
 
 <a id="publish"></a>
 

@@ -382,7 +382,7 @@ def main() -> None:
     print('Package changes completed. Service setup is a separate step.')
     if 'slopd' in plan.install and (hint := linger_hint()):
         print(hint)
-    print('https://slopworld.space/installation/linux.html')
+    print('https://slopworld.space/docs/installation/linux.html')
 
 
 def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None:

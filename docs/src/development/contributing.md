@@ -32,16 +32,19 @@ It is required for book builds and release validation, not ordinary compilation.
 every book page appears once in the summary. The documentation publication workflow
 runs the same checks. It also checks local file and directory links in repository
 READMEs and `notes/` Markdown, including new files that Git does not ignore.
-Documentation pushes on every branch build and upload the book.
+Documentation pushes on every branch build and upload the site: the book under
+`/docs/`, and `install.py`, the OST (`docs/src/ost/`) and the root redirect from
+`docs/site-root/` at the root of `docs/site/`.
 On `main`, these pushes do not publish it.
-Run the Documentation workflow manually on `main` to publish production docs.
+A tagged release publishes production docs from its commit; run the Documentation
+workflow manually on `main` to publish between releases.
 The `human-docs` and `road-to-release` branches publish previews automatically.
 Repository link checks validate target existence; anchor checks apply to the rendered
 book. `just tools-test tools/docs` tests the checker without building the book.
 `just docs-serve` serves it locally.
 The Introduction includes `README.md` during the book build. Edit README directly;
 the book adapts its links and image paths without generating a source copy.
-Git ignores output under `docs/book/`.
+Git ignores output under `docs/book/` and `docs/site/`.
 For manually captured screenshots, run `just docs-images` to create heavily
 compressed `.jpg` copies of every PNG under `docs/src/`. The default JPEG quality
 is 15; use `just docs-images 10` for stronger compression. Dimensions stay

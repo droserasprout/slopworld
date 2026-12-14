@@ -1,0 +1,2 @@
+# Cloudflare Pages: the book lives under /docs/ until the landing page takes the root.
+/ /docs/ 302

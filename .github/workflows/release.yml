@@ -197,3 +197,14 @@ jobs:
           merge-multiple: true
       - name: Verify provenance and publish without rebuilding
         run: just release-ci-publish
+
+  # Republish slopworld.space from the released commit: the book and the install.py
+  # that the documented one-liner fetches.
+  site:
+    if: needs.prepare.outputs.mode == 'release'
+    needs: [prepare, publish]
+    uses: ./.github/workflows/docs.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+      production: true
+    secrets: inherit

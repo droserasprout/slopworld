@@ -3,7 +3,7 @@
 Open the status-bar jukebox control. The OST is a built-in source;
 **Settings > Audio > Sources** controls its visibility.
 
-The OST is streamed from the online book (`ost/ost.m3u`); no package bundles it.
+The OST is streamed from <https://slopworld.space/ost/ost.m3u>; no package bundles it.
 The daemon plays radio, the OST and Spotify.
 
 Open **Jukebox → Output** to choose where you hear music. **Settings > Audio >

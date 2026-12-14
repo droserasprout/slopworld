@@ -20,6 +20,19 @@ on:
       - '.github/actions/setup-build-tools/**'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
+  # The Release workflow calls this after publishing a GitHub release, so the site's
+  # install.py and book match the tagged commit.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build and publish
+        required: true
+        type: string
+      production:
+        description: Publish to the production site
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,6 +46,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-build-tools
 
@@ -47,18 +63,19 @@ jobs:
           just tools-test tools/docs
           just docs-build
 
-      - name: Upload book
+      - name: Upload site
         uses: actions/upload-artifact@v6
         with:
-          name: book
-          path: docs/book/
+          name: site
+          path: docs/site/
           if-no-files-found: error
 
       - name: Publish to Cloudflare Pages
-        # Production publication is manual; preview branches still publish on push.
-        if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.ref == 'refs/heads/human-docs' || github.ref == 'refs/heads/road-to-release'
+        # Production (the `main` Pages branch) publishes from a release or a manual run
+        # on main; preview branches publish on push. Each deploy replaces the whole site.
+        if: inputs.production || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.ref == 'refs/heads/human-docs' || github.ref == 'refs/heads/road-to-release'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy docs/book --project-name=slopworld --branch=${{ github.ref_name }}
+          command: pages deploy docs/site --project-name=slopworld --branch=${{ inputs.production && 'main' || github.ref_name }}

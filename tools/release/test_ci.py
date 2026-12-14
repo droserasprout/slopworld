@@ -226,6 +226,20 @@ def test_release_workflow_gates_publication_and_downloads_exact_artifact() -> No
     assert 'just release-ci-assemble "$MODE"' in assembled
 
 
+def test_release_republishes_site_from_released_commit_after_publication() -> None:
+    workflow = yaml.load((ROOT / '.github/workflows/release.yml').read_text(), Loader=yaml.BaseLoader)
+    site = workflow['jobs']['site']
+    assert site['uses'] == './.github/workflows/docs.yml'
+    assert set(site['needs']) == {'prepare', 'publish'}
+    assert site['if'] == "needs.prepare.outputs.mode == 'release'"
+    assert site['with'] == {'ref': '${{ needs.prepare.outputs.commit }}', 'production': 'true'}
+    docs = yaml.load((ROOT / '.github/workflows/docs.yml').read_text(), Loader=yaml.BaseLoader)
+    assert set(docs['on']['workflow_call']['inputs']) == {'ref', 'production'}
+    deploy = docs['jobs']['publish']['steps'][-1]
+    assert deploy['if'].startswith('inputs.production ||')
+    assert 'pages deploy docs/site ' in deploy['with']['command']
+
+
 @pytest.mark.parametrize('state', ['published', 'missing', 'moved', 'matching'])
 def test_preflight_blocks_existing_release_or_changed_remote_tag(
     release: gates.Release, monkeypatch: pytest.MonkeyPatch, state: str
