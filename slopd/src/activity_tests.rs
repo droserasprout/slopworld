@@ -11,7 +11,12 @@ fn test_path() -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn activity_cache_round_trips_and_clears() {
     let (_dir, path) = test_path();
-    assert!(cache_path().ends_with("session-activity.toml"));
+    // Outside isolated() the cache root is the unusable test root, never the live cache.
+    assert_eq!(
+        cache_path(),
+        std::path::Path::new(crate::test_support::NOT_ISOLATED_ROOT)
+            .join("cache/session-activity.toml")
+    );
 
     let cache = ActivityCache::load(path.clone());
     cache.remember("agent", State::Idle, 123).unwrap();

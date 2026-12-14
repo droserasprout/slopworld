@@ -475,6 +475,10 @@ async fn start_rejects_retained_incompatible_identities_before_launch() {
 
 #[tokio::test]
 async fn malformed_commands_reject_before_tmux_creation_and_revoke_worker_credentials() {
+    // prepare_launch writes network state under data_root() before the command is parsed.
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
     for host in [false, true] {
         let manager = manager_for_start();
         let mut session = manager.config().await.sessions[0].clone();

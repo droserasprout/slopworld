@@ -26,6 +26,11 @@ CLI integration tests check that packaged scripts match the current trees.
 Python tooling tests exercise Zsh tab completion when Zsh is installed; tooling CI
 includes it.
 
+Daemon tests never see the developer's real config, data or cache roots. Outside
+`test_support::isolated()` they resolve under `/proc/slopd-test-without-isolated/`:
+reads see a fresh install and the first write fails. An error naming that path means
+the test must call `isolated()`; do not loosen the guard.
+
 Ordinary builds consume committed generated files. Regeneration is explicit and
 writes only changed bytes. `generate-all` consumes reviewed locks and regenerates
 licenses last; dependency updates are separate. `tools/version/` owns shared product versions;
