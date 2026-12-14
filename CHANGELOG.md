@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Added
 
 - Workers: `daemon.workers.max_running` (**Settings > Agents > Workers**) caps busy workers: running with their task open and not waiting on a worker they spawned. A spawn over the cap returns its task at once and starts, oldest first, when a slot frees; `slopctl worker queue` lists the waiting spawns, and `slopctl task show` says how many are ahead.
+- Tasks: `slopctl task list --sent` and `--received` show one side of your mailbox. The daemon's `GET /api/tasks?direction=sent|received` matches by identity, so a renamed agent still sees its tasks.
+- Board: `slopctl board title` and `board describe` take `--if-title TITLE` and change nothing when the card's title no longer matches.
 
 ### Changed
 
@@ -16,6 +18,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Agents: A running agent can no longer be renamed; stop it first. The rename used to revoke the agent's credential, so `slopctl` inside it failed until a restart.
 - Workers: Templates that run a shell (`bash`, `zsh` and the like) can no longer spawn workers, and are left out of the spawnable template list.
 - Web: Opening a file by name answers later pauses in typing from the same listing for five seconds, so a file created within that window is found once it passes.
+- Tasks: Only a task's sender can remove or prune it, so a recipient can no longer delete a result before the sender reads it. `slopctl task remove` needs an explicit ID instead of defaulting to the caller's launch task. The root token can still remove any task.
 - CLI: `slopctl task prune --include-active` is now `--all-participants`. It never removed unfinished tasks; it removes every participant's finished tasks.
 
 ### Fixed

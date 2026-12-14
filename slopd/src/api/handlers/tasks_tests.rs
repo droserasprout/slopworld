@@ -646,7 +646,7 @@ async fn bulk_cancel_remove_and_prune_enforce_scope() {
     );
     let Proto(reply) = prune_tasks(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(scoped("alice")),
         HeaderMap::new(),
         Query(PruneTasksQuery { all: false }),
     )

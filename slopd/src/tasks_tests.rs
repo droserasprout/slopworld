@@ -79,7 +79,7 @@ fn removing_and_pruning_finished_work() {
     s.remove("eve", &over.id, false).unwrap_err(); // not a participant
     s.remove("alice", &live.id, false).unwrap_err(); // still in flight
     s.remove("alice", &live.id, true).unwrap(); // the root reaches it
-    s.remove("alice", &over.id, false).unwrap(); // finished, so either side may
+    s.remove("alice", &over.id, false).unwrap(); // finished, so its sender may
 
     let first = s
         .create("alice".into(), "bob".into(), "first batch item".into())

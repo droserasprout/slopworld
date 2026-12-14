@@ -171,7 +171,10 @@ fn prime_shows_a_task_received_after_launch_instead_of_the_finished_launch_task(
     .run(&endpoint, "agent", true)
     .unwrap();
     let requests = server.join().unwrap().unwrap();
-    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(
+        requests.starts_with("GET /api/tasks?direction=received "),
+        "{requests}"
+    );
     assert!(!requests.contains("GET /api/tasks/t-7"), "{requests}");
 }
 
@@ -198,7 +201,10 @@ fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
     command.run(&endpoint, "agent", true).unwrap();
     let requests = server.join().unwrap().unwrap();
     // With nothing open, the launch task from SLOPWORLD_TASK_ID is read.
-    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(
+        requests.starts_with("GET /api/tasks?direction=received "),
+        "{requests}"
+    );
     assert!(requests.contains("GET /api/tasks/t-7 "), "{requests}");
     assert!(requests.contains("GET /api/boards "), "{requests}");
 }

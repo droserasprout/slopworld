@@ -101,13 +101,13 @@ fn batches_prevalidate_then_report_exact_partial_commits_and_safe_retry() {
     let bytes = fs::read(f.path(&b.id)).unwrap();
     fs::remove_file(f.path(&b.id)).unwrap();
     fs::create_dir(f.path(&b.id)).unwrap();
-    let result = f.tasks.remove_many("agent", &ids, false).unwrap();
+    let result = f.tasks.remove_many("host", &ids, false).unwrap();
     assert_eq!(result.committed, std::slice::from_ref(&a.id));
     assert_eq!(result.failed[0].id, b.id);
     assert_eq!(result.unattempted, std::slice::from_ref(&c.id));
     fs::remove_dir(f.path(&b.id)).unwrap();
     fs::write(f.path(&b.id), bytes).unwrap();
-    let retry = f.tasks.remove_many("agent", &ids, false).unwrap();
+    let retry = f.tasks.remove_many("host", &ids, false).unwrap();
     assert_eq!(retry.absent, std::slice::from_ref(&a.id));
     assert_eq!(retry.committed, [b.id, c.id]);
     assert!(Tasks::load_records(&f.root).unwrap().all().is_empty());
@@ -638,7 +638,7 @@ fn cancellation_write_failure_retry_and_stale_cleanup_preserve_history() {
         assert_eq!(retry.tasks[0].history, canceled.history);
         for _ in 0..2 {
             f.tasks
-                .remove_many("agent", std::slice::from_ref(&task.id), false)
+                .remove_many("host", std::slice::from_ref(&task.id), false)
                 .unwrap();
         }
         assert!(!path.exists());

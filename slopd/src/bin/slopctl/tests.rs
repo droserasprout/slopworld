@@ -1155,10 +1155,10 @@ fn construction_options_reject_flags_as_values_and_accept_inline_dash_values() {
 }
 
 /// A durable worker's launch task A is done; its parent then delegated B (SW-455).
+/// The daemon answers `direction=received`, so the worker's own sent tasks never appear.
 const MAILBOX: &str = r#"{"tasks":[
   {"id":"A","from":"lead","to":"agent","status":"done","created_ms":1},
-  {"id":"B","from":"lead","to":"agent","status":"queued","created_ms":2},
-  {"id":"S","from":"agent","to":"helper","status":"queued","created_ms":3}]}"#;
+  {"id":"B","from":"lead","to":"agent","status":"queued","created_ms":2}]}"#;
 
 #[test]
 fn idless_updates_act_on_the_open_received_task_not_the_finished_launch_task() {
@@ -1179,7 +1179,10 @@ fn idless_updates_act_on_the_open_received_task_not_the_finished_launch_task() {
     .run(&endpoint, "agent", true)
     .unwrap();
     let requests = server.join().unwrap().unwrap();
-    assert!(requests.starts_with("GET /api/tasks "), "{requests}");
+    assert!(
+        requests.starts_with("GET /api/tasks?direction=received "),
+        "{requests}"
+    );
     assert!(requests.contains("POST /api/tasks/B "), "{requests}");
     assert!(!requests.contains("/api/tasks/A "), "{requests}");
 }
