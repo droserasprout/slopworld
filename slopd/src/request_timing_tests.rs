@@ -131,6 +131,9 @@ async fn a_cancelled_request_leaves_the_in_flight_list() {
     let app = Router::new()
         .route("/api/in-flight-probe", get(handler))
         .layer(middleware::from_fn(track));
+    // Its cancellation reaches the same log callsite as the test below; hitting it with no
+    // subscriber while that test captures can cache the callsite as disabled for both.
+    let (_guard, _logs) = crate::test_support::capture_logs();
     let probe = |list: Vec<String>| {
         list.iter()
             .any(|request| request.starts_with("GET /api/in-flight-probe "))

@@ -361,14 +361,37 @@ pub(crate) fn on_worker_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 
 /// Log lines emitted on this thread while the returned guard lives, without ANSI colour.
 /// `#[tokio::test]` runs one thread, so tasks it spawns log here too.
-pub(crate) fn capture_logs() -> (tracing::subscriber::DefaultGuard, CapturedLogs) {
+///
+/// Tracing keeps its max-level hint and callsite interest in process-wide caches that every
+/// new subscriber rebuilds without a lock, so two captures registering at once can leave one
+/// filtered out. Captures therefore run one at a time, and rebuild the caches once installed.
+pub(crate) fn capture_logs() -> (LogCapture, CapturedLogs) {
+    static CAPTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = CAPTURE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let logs = CapturedLogs::default();
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
         .with_writer(logs.clone())
         .finish();
-    (tracing::subscriber::set_default(subscriber), logs)
+    let default = tracing::subscriber::set_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+    (
+        LogCapture {
+            _default: default,
+            _lock: lock,
+        },
+        logs,
+    )
+}
+
+/// Keeps a [`capture_logs`] subscriber installed and other captures waiting.
+pub(crate) struct LogCapture {
+    // Dropped first: the subscriber is gone before the next capture may start.
+    _default: tracing::subscriber::DefaultGuard,
+    _lock: std::sync::MutexGuard<'static, ()>,
 }
 
 #[derive(Clone, Default)]
