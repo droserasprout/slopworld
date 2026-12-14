@@ -383,13 +383,15 @@ describe("shared checkout browsing", () => {
     expect(projects.selected.get()).toHaveLength(1);
   });
 
-  it("explains an empty checkout list while the daemon is still creating or moving one", async () => {
+  it("explains an empty checkout list while the daemon is still creating one, but not for an interrupted move", async () => {
     const { transport, projects } = await setup();
-    for (const phase of ["allocating", "relocating"]) {
-      transport.phase = phase;
-      await projects.catalog.refresh();
-      expect(projects.emptyReason()).toBe("Loading checkouts…");
-    }
+    transport.phase = "allocating";
+    await projects.catalog.refresh();
+    expect(projects.emptyReason()).toBe("Loading checkouts…");
+    // A persisted relocating record waits for the user; it is not loading.
+    transport.phase = "relocating";
+    await projects.catalog.refresh();
+    expect(projects.emptyReason()).toBe("No ready checkouts are available.");
   });
 
   it("lists a focused storage folder until a checkout reveal replaces it", async () => {
