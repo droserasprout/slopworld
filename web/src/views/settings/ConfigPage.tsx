@@ -8,6 +8,7 @@ import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { type Config, EditableConfigSchema } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
+import { useDialogDraft } from "../../ui/kit/draftGuard";
 import { Button, Checkbox, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
@@ -107,6 +108,11 @@ export class DaemonSettings {
 
   private loadConfig(hub: Hub) {
     return hub.call("config", "GET");
+  }
+
+  /** Some form holds edits not yet saved. */
+  unsaved(): boolean {
+    return [...this.drafts.values()].some((draft) => Object.keys(draft.changes()).length > 0);
   }
 
   draft(key: string): Draft {
@@ -223,6 +229,8 @@ export function DraftEditor(props: {
     values();
     return Object.keys(props.draft.changes()).length > 0;
   };
+  // In a dialog (Edit config.toml), Escape or the close cross asks before dropping edits.
+  useDialogDraft(() => Object.keys(props.draft.changes()).length > 0);
   const validation = (field: ConfigField) => {
     values();
     const value = props.create ? values()[field.path] : props.draft.changes()[field.path];

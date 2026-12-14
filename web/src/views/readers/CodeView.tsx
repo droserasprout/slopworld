@@ -1,5 +1,6 @@
 //! Browser file panes. A pinned editor owns its draft until saved or explicitly discarded.
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { FAILED_PART, isFailedImport, noteFailedImport } from "../../app/bundleUpdates";
 import { useApp } from "../../app/context";
 import { baseName } from "../../app/services/files";
 import { readClipboard, writeClipboard } from "../../platform/clipboard";
@@ -148,7 +149,8 @@ function CodeView(props: ViewProps) {
       .catch((e) => {
         if (!active) return;
         replace();
-        setError(describeError(e));
+        noteFailedImport(e);
+        setError(isFailedImport(e) ? FAILED_PART : describeError(e));
       })
       .finally(() => {
         if (active) setBusy(false);

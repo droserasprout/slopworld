@@ -2,6 +2,7 @@
 //! daemon; no click in the document navigates the app.
 
 import { createEffect, createMemo, onSettled, untrack } from "solid-js";
+import { noteFailedImport } from "../../app/bundleUpdates";
 import { type AppContext, useApp } from "../../app/context";
 import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
@@ -195,16 +196,12 @@ function highlightCode(root: HTMLElement): () => void {
     void import("../readers/codeHighlight").then(({ highlightFence }) => {
       for (const block of blocks) {
         const code = (block.textContent ?? "").replace(/\n$/, "");
-        void highlightFence(code, block.parentElement!.dataset.lang!).then(
-          (colored) => {
-            if (live && colored) block.replaceChildren(colored);
-          },
-          () => {
-            /* uncolored code is still readable */
-          },
-        );
+        // Uncoloured code is still readable; a grammar lost to a client update offers the reload.
+        void highlightFence(code, block.parentElement!.dataset.lang!).then((colored) => {
+          if (live && colored) block.replaceChildren(colored);
+        }, noteFailedImport);
       }
-    });
+    }, noteFailedImport);
   return () => {
     live = false;
   };

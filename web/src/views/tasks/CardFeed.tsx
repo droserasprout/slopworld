@@ -46,6 +46,8 @@ export function CardFeed(props: {
   onError: (message: string | null) => void;
   /** The card's comments and activity are still being read. */
   loading?: boolean;
+  /** Told, as the comment box changes, whether it holds text not yet posted or saved. */
+  onDraft?: (unsaved: boolean) => void;
   class?: string;
 }): JSX.Element {
   const app = useApp();
@@ -55,6 +57,15 @@ export function CardFeed(props: {
   const [filter, setFilter] = createSignal<FeedFilter>("All");
   const [comment, setComment] = createSignal("");
   const [editing, setEditing] = createSignal<bigint | null>(null);
+  /** The text of the comment being edited, as saved. */
+  let editedFrom = "";
+  // Handlers only: a write reads back the old value until the next flush, so the
+  // report is worked out from what is being written.
+  const setDraft = (text: string, entry: bigint | null) => {
+    setComment(text);
+    setEditing(entry);
+    props.onDraft?.(entry === null ? text.trim() !== "" : text !== editedFrom);
+  };
   const now = useMinuteClock();
 
   const save = (body: BoardChange, done?: () => void) => {
@@ -80,8 +91,8 @@ export function CardFeed(props: {
           menu.push({
             label: "Edit comment",
             run: () => {
-              setEditing(entry.id);
-              setComment(entry.text);
+              editedFrom = entry.text;
+              setDraft(entry.text, entry.id);
             },
           });
         }
@@ -109,8 +120,7 @@ export function CardFeed(props: {
         : { ...ids(), action: "edit-comment", entryId: entry, text },
       () => {
         if (comment() !== text) return;
-        setComment("");
-        setEditing(null);
+        setDraft("", null);
       },
     );
   };
@@ -140,7 +150,7 @@ export function CardFeed(props: {
             label="Comment"
             value={comment()}
             placeholder="Write a comment…"
-            onInput={setComment}
+            onInput={(text) => setDraft(text, editing())}
             onEnter={post}
           />
           <Button disabled={busy() || !comment().trim()} onClick={post}>
@@ -151,8 +161,7 @@ export function CardFeed(props: {
               kind="plain"
               title="Stop editing"
               onClick={() => {
-                setEditing(null);
-                setComment("");
+                setDraft("", null);
               }}
             >
               <Icon slot="cross" />

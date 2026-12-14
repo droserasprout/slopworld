@@ -19,6 +19,7 @@ import {
   normalizeNumberEdits,
 } from "../src/views/settings/ConfigPage";
 import { Draft } from "../src/views/settings/draft";
+import { fakeHub } from "./fake-hub";
 
 it("rebases changed fields and retains edits made during a save", () => {
   const draft = new Draft();
@@ -189,4 +190,16 @@ it("saves a preset's edits onto the daemon's current definition, keeping fields 
   ).rejects.toThrow("removed on the daemon");
   expect(puts).toHaveLength(1);
   hub.stop();
+});
+
+it("knows when any settings form holds unsaved edits, so the page does not reload over them", () => {
+  const settings = new DaemonSettings(fakeHub().hub);
+  const draft = settings.draft("general");
+  settings.draft("code").load({ codeLineNumbers: "true" });
+  draft.load({ pager: "auto" });
+  expect(settings.unsaved()).toBe(false);
+  draft.edit("pager", "less");
+  expect(settings.unsaved()).toBe(true);
+  draft.edit("pager", "auto");
+  expect(settings.unsaved()).toBe(false);
 });

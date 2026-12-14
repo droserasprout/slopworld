@@ -477,6 +477,7 @@ function BoardView(props: ViewProps) {
                   onError={setError}
                   openCard={showCard}
                   close={closeCard}
+                  pane={props.pane.id}
                 />
               )}
             </Show>

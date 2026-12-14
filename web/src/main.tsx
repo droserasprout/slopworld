@@ -1,7 +1,7 @@
 //! Entry point: pick the shell transport, build the long-lived owners, render.
 
 import { render } from "@solidjs/web";
-import { clientUpdate, watchBundleUpdates } from "./app/bundleUpdates";
+import { clientUpdate, watchBundleUpdates, watchStaleBundle } from "./app/bundleUpdates";
 import { workspaceCommands } from "./app/commands";
 import { type AppContext, AppCtx, installApp } from "./app/context";
 import { watchLayoutRedraw } from "./app/layoutRedraw";
@@ -20,10 +20,12 @@ import "./sidebar/index";
 import { SidebarModel } from "./sidebar/tree/model";
 import { selectTransport } from "./transport";
 import { App } from "./ui/App";
+import { overlays } from "./ui/kit/overlay";
 import { applyAppearance } from "./ui/themes/themes";
 import "./views/index";
 import { isKnownView } from "./views/registry";
 import { bindPreferences } from "./views/settings/bindings";
+import { daemonSettings } from "./views/settings/ConfigPage";
 import { CommandRegistry } from "./workspace/commands";
 import { Workspace } from "./workspace/workspace";
 import "./ui/theme.css";
@@ -49,6 +51,14 @@ closeEndedTerminals(app);
 bindNotifications(app);
 watchReaderFiles(app);
 watchBundleUpdates(() => clientUpdate.set(true));
+// Before reloading for a newer build: an editor or card draft (close guards), an open
+// dialog, or an unsaved settings form would be lost; the status bar offer waits instead.
+watchStaleBundle(
+  () =>
+    workspace.closeGuards.size > 0 ||
+    overlays.get().some((overlay) => overlay.kind === "dialog") ||
+    daemonSettings(hub).unsaved(),
+);
 applyAppearance(services.preferences);
 bindTerminalColors(app);
 hub.start();

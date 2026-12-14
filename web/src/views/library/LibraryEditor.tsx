@@ -4,6 +4,7 @@ import { timeZones } from "../../platform/locale";
 import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { copyName } from "../../ui/kit/copyName";
+import { useDialogDraft } from "../../ui/kit/draftGuard";
 import { Button, Checkbox, Field, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
@@ -71,7 +72,6 @@ function LibraryEditor(props: {
 }) {
   const app = useApp();
   const service = app.services.library;
-  const generation = app.hub.generation;
   const existing = untrack(() => props.item);
   const previous = untrack(() => (props.copy ? undefined : existing?.name));
   const [draft, setDraft] = createSignal<LibraryDraft>({
@@ -119,8 +119,15 @@ function LibraryEditor(props: {
   const textOnly = () => draft().kind === "prompt" && !draft().host && !draft().agentTemplate;
   const projectNames = () => (projects() ?? []).flatMap(({ project }) => (project.name ? [project.name] : []));
   const templateNames = () => (templates() ?? []).map(({ name }) => name);
-  const update = (patch: LibraryDraft) => setDraft((current) => ({ ...current, ...patch }));
+  // Any edit counts: Escape or the close cross then asks before dropping the draft.
+  let edited = false;
+  useDialogDraft(() => edited);
+  const update = (patch: LibraryDraft) => {
+    edited = true;
+    setDraft((current) => ({ ...current, ...patch }));
+  };
   const updateTimer = (patch: TimerDraft) => {
+    edited = true;
     previewRevision++;
     setPreview([]);
     setPreviewError(null);
@@ -168,8 +175,9 @@ function LibraryEditor(props: {
     event.preventDefault();
     void saving.run(
       async () => {
-        if (generation !== app.hub.generation)
-          throw new Error("Connection changed. Reopen the editor with the latest Library item.");
+        // The connection is checked per write (`LibraryService.save`), not per editor: the
+        // draft survives a reconnect. The daemon refuses an edit of an item renamed or removed
+        // meanwhile and a name already taken, so the editor needs no generation of its own.
         const body = libraryRequest(draft(), timer());
         await service.save(body, previous);
         return body.name!;

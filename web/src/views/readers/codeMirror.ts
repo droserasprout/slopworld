@@ -6,6 +6,7 @@ import { openSearchPanel } from "@codemirror/search";
 import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
+import { noteFailedImport } from "../../app/bundleUpdates";
 import { appearance } from "../../ui/themes/themes";
 import { codeHighlighter, findLanguage } from "./codeHighlight";
 import { codeTheme } from "./codeTheme";
@@ -75,7 +76,8 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
       .then((support) => {
         if (alive) view.dispatch({ effects: language.reconfigure(support) });
       })
-      .catch(() => {});
+      // Uncoloured text stays readable; a grammar lost to a client update offers the reload.
+      .catch(noteFailedImport);
   return {
     editable,
     text: () => view.state.sliceDoc(),

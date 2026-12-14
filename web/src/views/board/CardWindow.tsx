@@ -6,10 +6,11 @@
 //! the same content; an archived card says when it was archived and offers Restore.
 
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
+import { closeOrAsk } from "../../ui/kit/draftGuard";
 import { ExternalLink } from "../../ui/kit/ExternalLink";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
@@ -63,6 +64,8 @@ export function CardWindow(props: {
   onError: (message: string | null) => void;
   openCard: (board: string, card: string) => void;
   close: () => void;
+  /** The Board pane showing the window; closing it asks while a draft is unsaved. */
+  pane: string;
 }): JSX.Element {
   const app = useApp();
   const tasks = useValue(app.services.tasks.feed.value);
@@ -114,6 +117,42 @@ export function CardWindow(props: {
   const setDescription = (text: string | null) => setDescriptionDraft(text);
   const [describing, setDescribing] = createSignal(false);
 
+  // The description and the comment box save only on Save or Post. Every way out of
+  // the window (Escape, the backdrop, the close cross, a card link, closing the pane)
+  // asks before dropping them; the title saves on blur and needs no question.
+  const [unsavedComment, setUnsavedComment] = createSignal(false);
+  const unsavedDescription = () => {
+    const draft = descriptionDraft();
+    return draft !== null && draft !== props.card.description;
+  };
+  const unsavedDrafts = () =>
+    [unsavedDescription() && "description", unsavedComment() && "comment"].filter((name) => !!name).join(" and ");
+  const leave = (go: () => void) => {
+    const drafts = unsavedDrafts();
+    closeOrAsk(!!drafts, go, `Close the card and discard the unsaved ${drafts}?`);
+  };
+  const close = () => leave(props.close);
+  createEffect(
+    () => !!unsavedDrafts(),
+    (unsaved) => {
+      if (!unsaved) return;
+      const pane = untrack(() => props.pane);
+      app.workspace.closeGuards.set(pane, () => {
+        leave(() => {
+          app.workspace.closeGuards.delete(pane);
+          app.workspace.close(pane);
+        });
+        return false;
+      });
+      const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+      window.addEventListener("beforeunload", beforeUnload);
+      return () => {
+        app.workspace.closeGuards.delete(pane);
+        window.removeEventListener("beforeunload", beforeUnload);
+      };
+    },
+  );
+
   const target = (): CardTarget => ({ app, card: props.card, save, onError: props.onError });
   /** A task prefilled from the card: its title, then the description as currently edited. */
   const brief = () => cardBrief(props.card, description());
@@ -139,7 +178,7 @@ export function CardWindow(props: {
   const activate = (link: BoardLink) => {
     if (link.kind === "card") {
       const destination = resolveCard(props.boards, props.board, link.target);
-      if (destination) props.openCard(destination.board.id, destination.card.id);
+      if (destination) leave(() => props.openCard(destination.board.id, destination.card.id));
     } else if (link.kind === "task") openTask(app, link.target);
   };
   const actionable = (link: BoardLink) =>
@@ -180,7 +219,7 @@ export function CardWindow(props: {
       if ((owner && owner !== dialog) || document.querySelector("[role=menu]")) return;
       event.preventDefault();
       event.stopPropagation();
-      props.close();
+      close();
     };
     document.addEventListener("keydown", onEscape);
     return () => {
@@ -193,7 +232,7 @@ export function CardWindow(props: {
     <div
       class="card-window-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) props.close();
+        if (event.target === event.currentTarget) close();
       }}
     >
       <div
@@ -211,7 +250,7 @@ export function CardWindow(props: {
       >
         <header class="card-window-head">
           <span class="card-window-key">{props.card.key}</span>
-          <BoardIconButton label="Close card" title="Close (Esc)" class="card-window-close" onClick={props.close} />
+          <BoardIconButton label="Close card" title="Close (Esc)" class="card-window-close" onClick={close} />
           <Show when={archivedMs()}>
             <div class="card-archived" role="status">
               <Icon slot="archive" />
@@ -458,6 +497,7 @@ export function CardWindow(props: {
                 admin={props.admin}
                 onError={props.onError}
                 loading={props.loading}
+                onDraft={setUnsavedComment}
                 class="card-feed"
               />
             </section>

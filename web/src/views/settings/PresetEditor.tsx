@@ -3,6 +3,7 @@
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import type { LaunchCatalog } from "../../app/services/catalog";
+import { NOT_CONNECTED } from "../../hub/latestRequest";
 import { Value } from "../../hub/value";
 import type { CommandPreset, PresetsReply, SandboxPreset } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
@@ -147,8 +148,7 @@ export function PresetEditor<T extends Preset>(props: {
       if (request === revision) setBusy(false);
     }
   };
-  const requestName = (title: string, initial: string, done: (name: string) => void, same?: string) => {
-    const generation = hub.generation;
+  const requestName = (title: string, initial: string, done: (name: string) => void, same?: string) =>
     promptText({
       title,
       initial,
@@ -158,11 +158,12 @@ export function PresetEditor<T extends Preset>(props: {
             ? "A preset with this name already exists."
             : null
           : "Start with a letter or number. Use underscores or hyphens to separate words.",
+      // Checked on accept, not when the prompt opened: a reconnect meanwhile keeps the name.
       submit: (name) => {
-        if (hub.generation === generation && online()) done(name.trim());
+        if (!online()) throw new Error(NOT_CONNECTED);
+        done(name.trim());
       },
     });
-  };
   const startNew = () => {
     const sandbox = props.kind === "sandbox_presets";
     const base = sandbox ? "new-preset" : "new-command";

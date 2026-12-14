@@ -32,6 +32,11 @@ systemctl --user try-restart slopd.service
 Agent and shell sessions in tmux keep running their current processes. Restart an
 agent from the sidebar to start it under the updated daemon.
 
+A browser tab left open across the update shows **Update available · Reload** in the
+status bar. If the tab first needs a part of the client that only the old version
+had, such as the code editor, it reloads by itself, unless an editor, a dialog or a
+form holds unsaved changes; then save them and click **Reload**.
+
 ## Removing
 
 Stopping or removing the daemon leaves tmux, and every agent and shell in it,

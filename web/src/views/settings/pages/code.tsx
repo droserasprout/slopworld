@@ -1,6 +1,7 @@
 //! Code appearance: this device's CodeMirror reader preferences and a live preview.
 
 import { createEffect, onCleanup } from "solid-js";
+import { noteFailedImport } from "../../../app/bundleUpdates";
 import { useApp } from "../../../app/context";
 import { useValue } from "../../../ui/reactive";
 import type { mountCode } from "../../readers/codeMirror";
@@ -33,9 +34,10 @@ export function Reader() {
   let host!: HTMLDivElement;
   let widget: ReturnType<typeof mountCode> | undefined;
   let live = true;
+  // Without the editor chunk (the client was updated) the sample stays blank and the reload is offered.
   void import("../../readers/codeMirror").then(({ mountCode }) => {
     if (live) widget = mountCode(host, { text: sample, path: "sample.rs", intent: "view" });
-  });
+  }, noteFailedImport);
   onCleanup(() => {
     live = false;
     widget?.destroy();

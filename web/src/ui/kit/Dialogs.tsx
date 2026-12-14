@@ -2,13 +2,15 @@
 //!
 //! The dialog frame owns window lifetime: a title lane with an optional
 //! close cross, Escape, Tab kept inside the dialog, and focus
-//! returned to whatever held it before the dialog opened. Every dialog moves by its
+//! returned to whatever held it before the dialog opened. Escape and the cross ask
+//! before dropping a draft the body registered (`draftGuard.ts`). Every dialog moves by its
 //! title (`UiWindow.draggable`); those opened `resizable` also get a corner grip.
 
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
 import { DEFAULT_MIN_SIZE, moveRect, type Rect, resizeRect, type Size } from "./dialogGeometry";
+import { closeOrAsk, DialogDrafts, DialogDraftsCtx } from "./draftGuard";
 import { tabbables, trapTarget } from "./focusTrap";
 import { Icon } from "./Icon";
 import { MenuFrame } from "./Menu";
@@ -51,8 +53,9 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
       previousFocus.focus();
     else app.workspace.requestFocus();
   };
+  const drafts = new DialogDrafts();
   const dismiss = () => {
-    if (!el.querySelector('form[aria-busy="true"]')) close();
+    if (!el.querySelector('form[aria-busy="true"]')) closeOrAsk(drafts.unsaved(), close);
   };
   onSettled(() => {
     const first =
@@ -160,7 +163,9 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
             </button>
           </Show>
         </header>
-        <div class="dialog-body">{props.overlay.render(close)}</div>
+        <div class="dialog-body">
+          <DialogDraftsCtx value={drafts}>{props.overlay.render(close)}</DialogDraftsCtx>
+        </div>
         <Show when={props.overlay.resizable}>
           <div class="dialog-grip" aria-hidden="true" onPointerDown={startResize} />
         </Show>

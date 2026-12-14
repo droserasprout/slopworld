@@ -334,6 +334,14 @@ describe("library", () => {
     expect(last("PUT libraryItem")).toMatchObject({ params: { name: "a" }, body: { name: "b" } });
   });
 
+  it("saves an edit opened before a reconnect on the connection current at the write", async () => {
+    const fake = fakeHub();
+    const library = new LibraryService(fake.hub);
+    fake.reconnect();
+    await library.save({ name: "b" }, "a");
+    expect(fake.last("PUT libraryItem")).toMatchObject({ params: { name: "a" }, body: { name: "b" } });
+  });
+
   it("is free again after a refusal, with the list read", async () => {
     const { hub, routes } = fakeHub({ "DELETE libraryItem": deny });
     const library = new LibraryService(hub);
