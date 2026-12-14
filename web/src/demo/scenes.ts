@@ -7,7 +7,6 @@ import { openSessionEditor } from "../views/agents/SessionEditor";
 import { openFileView } from "../views/readers/targets";
 import { bold, dim, fileText, green, orange, red } from "./content";
 import type { Run } from "./daemon";
-import { type Spotlight, spotlight, type Target } from "./spotlight";
 import {
   agent,
   type CardInit,
@@ -508,10 +507,7 @@ async function ambient({ world, wait }: Stage): Promise<void> {
   }
 }
 
-// ---- the lead's turn: the hero replays it, and the tour points at it -------------------
-
-/** Moments in the lead's turn that the tour points at. */
-type Moment = "start" | "working" | "spawned" | "accepted" | "reported" | "board" | "finished";
+// ---- The lead's turn, shared by the hero and tour scenes ----
 
 /** The daemon raises "agent finished a turn" only after a turn this long (docs/src/agents/notifications.md). */
 const MIN_TURN_MS = 30_000;
@@ -534,12 +530,8 @@ function arrange(stage: Stage): void {
 }
 
 /** The lead takes SW-42: it fixes the bug, hands the review to a worker and waits on the
- * task, then adds the test the review asks for and updates the card. `at` runs at each
- * moment. Resolves to what puts the world back for the next loop. */
-async function leadTurn(
-  stage: Stage,
-  at: (moment: Moment) => void | Promise<void> = () => undefined,
-): Promise<() => void> {
+ * task, then adds the test the review asks for and updates the card. Returns the reset for the next loop. */
+async function leadTurn(stage: Stage): Promise<() => void> {
   const { app, world, wait } = stage;
   const tasks = () => app.services.tasks.feed.refresh();
   const pane = app.workspace.open("terminal", { session: "lead" }, { reuseBy: ["session"] });
@@ -572,13 +564,11 @@ async function leadTurn(
 
   earlier(lead);
   git({ ...plan!, status: " M" });
-  await at("start");
   await wait(900);
   await lead.ask("Take SW-42. Get the fix reviewed before you finish.");
   const started = Date.now();
   setState(world, "lead", "working");
   lead.work("Reading");
-  await at("working");
   await wait(600);
   await lead.run("Bash", "slopctl board card SW-42", 500, ["SW-42  Fix the preset path check"], [dim("… +22 lines")]);
   await lead.run("Read", "slopd/src/sandbox/presets.rs", 600, [dim("Read 248 lines")]);
@@ -644,7 +634,6 @@ async function leadTurn(
     side = app.workspace.open("terminal", { session: "review-1" }, innerWidth < 600 ? {} : { side: "right" });
     app.workspace.focus(pane);
   });
-  await at("spawned");
   // The lead waits on the task, as the CLI suggests: its turn goes on until the report is in.
   lead.work("Waiting");
   lead.begin("Bash", "slopctl task wait t-118");
@@ -658,7 +647,6 @@ async function leadTurn(
     ...taskOut("t-118", "lead -> review-1", "accepted", "2s ago, moved 0s ago", 3),
   );
   report("accepted");
-  await at("accepted");
   await reviewer.run("Ran", "git diff main --stat", 700, [dim("2 files changed, 19 insertions(+), 5 deletions(-)")]);
   await reviewer.run("Explored", "", 1100, [dim("Read presets.rs, plan.rs")]);
   world.spend("openai_weekly", 1);
@@ -685,7 +673,6 @@ async function leadTurn(
   steer(() => {
     if (side && innerWidth >= 600) app.workspace.focus(side);
   });
-  await at("reported");
   lead.tool(
     "Bash",
     "slopctl task wait t-118",
@@ -699,7 +686,6 @@ async function leadTurn(
   lead.work("Testing");
   await lead.run("Bash", "just test sandbox", 1500, ok(48));
   world.spend("anthropic_session", 1);
-  await at("board");
   await check(3n);
   await check(4n);
   const note = "Dangling symlinks are skipped like missing binds, with a test. Ready in the Git tab.";
@@ -719,7 +705,6 @@ async function leadTurn(
   setState(world, "lead", "idle");
   const worked = Math.round((Date.now() - started) / 1000);
   world.notify("turn_ended", "lead", "lead finished", `Worked for ${worked}s`);
-  await at("finished");
 
   return () => {
     if (side) app.workspace.close(side);
@@ -733,17 +718,6 @@ async function leadTurn(
     void app.services.boards.catalog.refresh();
   };
 }
-
-/** The tour's pointer; made when the tour scene sets up. */
-let pointer: Spotlight | null = null;
-const query =
-  (selector: string): Target =>
-  () =>
-    document.querySelector(selector);
-/** The sidebar row of session `name`. */
-const row = (name: string) => query(`.sidebar-tree .tree-row[data-session="${name}"]`);
-/** The lead's group: the first one, top left, where `arrange` opens it. */
-const leadGroup = query(".group");
 
 const scenes: Record<string, Scene> = {
   // An agent takes a card, fixes the bug, has a worker review it and updates the card,
@@ -759,34 +733,12 @@ const scenes: Record<string, Scene> = {
     },
   },
 
-  // The first screen: the hero's turn with a pointer on each part of the client as it comes
-  // up, then the card the lead updated, the sandbox preview and the Git tab.
+  // Follow the lead's turn with the updated card, sandbox preview and Git tab.
   tour: {
-    setup(stage) {
-      arrange(stage);
-      pointer = spotlight(stage.driving);
-    },
+    setup: arrange,
     async play(stage) {
       const { app, world, wait, replaying } = stage;
-      const spot = pointer!;
-      const say: Record<Moment, [Target, string]> = {
-        start: [
-          query(".sidebar-tree"),
-          "Every agent and shell on the machine, and what each is doing: working, idle or waiting for you.",
-        ],
-        working: [leadGroup, "Each agent is the CLI you already use, in its own tmux session."],
-        spawned: [row("review-1"), "The lead hands the review to a worker. Delegation stays off until you allow it."],
-        accepted: [query(".sidebar-pane"), "The task keeps every report the worker sends."],
-        reported: [query(".usage-widget"), "What is left of your Claude and Codex plans."],
-        board: [leadGroup, "Agents read the board and update their cards with slopctl."],
-        finished: [query(".notices .notice"), "A notice when an agent finishes a turn, asks for input or exits."],
-      };
-      // Where the next moment follows too soon to read the caption, the turn waits.
-      const hold: Partial<Record<Moment, number>> = { start: 1800, spawned: 2600, accepted: 1000 };
-      const reset = await leadTurn(stage, async (moment) => {
-        spot.show(...say[moment]);
-        await wait(hold[moment] ?? 0);
-      });
+      const reset = await leadTurn(stage);
       await wait(4500);
 
       await replaying();
@@ -794,13 +746,8 @@ const scenes: Record<string, Scene> = {
       await wait(900);
       await replaying();
       app.workspace.setProps(board, { card: "c-SW-42" });
-      spot.show(
-        query(".card-window"),
-        "The card holds the work: checklist, comments and history, instead of scrollback.",
-      );
       await wait(7000);
       await replaying();
-      spot.hide();
       app.workspace.setProps(board, { card: "" });
       app.workspace.close(board);
 
@@ -808,20 +755,12 @@ const scenes: Record<string, Scene> = {
       openSessionEditor(lead ?? (world.sessions.find((each) => each.name === "lead") as never));
       await wait(500);
       click("Preview");
-      spot.show(
-        query(".dialog"),
-        "Each agent starts in a Bubblewrap sandbox, with no VM. Before a launch, the preview lists what it will get.",
-      );
       await wait(7500);
       await replaying();
       document.querySelector(".dialog")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
       app.workspace.showSidebarTab("git");
       const diff = openDiff(stage, "slopd/src/sandbox/presets.rs");
-      spot.show(
-        query(".sidebar-pane"),
-        "The Git tab lists what changed. Read each diff, stage what you accept, commit.",
-      );
       await wait(4000);
       await replaying();
       world.gitFiles = world.gitFiles.map((file) => ({
@@ -836,7 +775,6 @@ const scenes: Record<string, Scene> = {
       await wait(2400);
 
       await replaying();
-      spot.hide();
       app.workspace.close(diff);
       app.workspace.showSidebarTab("tasks");
       reset();

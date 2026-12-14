@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SlopWorld: let the agents run, stay in the loop</title>
 <meta name="description" content="A self-hosted workspace where every coding agent gets a sandbox, a set of permissions and a paper trail.">
-<meta name="theme-color" content="#211408">
+<meta name="theme-color" content="#16170e">
 <link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="fonts/options.css">
 <link rel="stylesheet" href="site.css">
@@ -24,22 +24,18 @@
 <main id="top">
 
 <section class="hero">
-  <div class="hero-copy">
-    <h1>Run agents on your terms.<br>Stay in the loop.</h1>
-    <p class="lede">SlopWorld is a workspace for coding agents that runs on your own Linux machine. Terminals, files, Git, a board and tasks share one browser tab.</p>
-  </div>
-  <div class="hero-act">
-    <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
-      <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
-      <button type="button" aria-label="Copy install command">Copy</button>
-    </div>
-    <p class="hero-links"><a href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a><a href="https://slopworld.space/getting-started/quickstart.html">Quickstart →</a><a href="app/demo.html?scene=tour" target="_blank" rel="noopener">Open the demo ↗</a></p>
+  <p class="eyebrow">Self-hosted on Linux</p>
+  <h1>Many coding agents.<br><span>One workspace.</span></h1>
+  <p class="lede">Run Codex, Claude Code and other CLIs in separate sandboxes. Assign tasks, watch terminals and review diffs from one browser tab.</p>
+  <div class="cta">
+    <a class="btn" href="app/demo.html?scene=tour" target="_blank" rel="noopener">Try the demo ↗</a>
+    <a class="btn ghost" href="#install">Install locally</a>
   </div>
 </section>
 
 <section class="first">
-  <div class="frame" data-scene="tour" data-w="1280" data-h="720" data-mw="390" data-mh="640" data-mquery="sidebar=0" title="A tour of the client: agents, a worker and its task, the board, the sandbox and Git"></div>
-  <p class="first-note"><i class="live"></i>The real client on canned data, with no daemon behind it. Click it to take over.</p>
+  <div class="frame" data-scene="tour" data-w="1280" data-h="720" data-mw="390" data-mh="640" data-mquery="sidebar=0" data-title="A tour of the client: agents, a worker and its task, the board, the sandbox and Git"></div>
+  <p class="first-note"><i class="live"></i>Interactive demo with sample data. Select the window to take control.</p>
 </section>
 
 <section class="walk" id="walk">
@@ -50,24 +46,11 @@
         <h2>Claude Code, Codex or any CLI, each in its own tmux session.</h2>
         <p>The sidebar shows which agents are working, which are idle and which are waiting for you. From a shell on the daemon's machine, <code>tmux -L slopworld attach -t NAME</code> opens the same session.</p>
         <p>Here the lead fixes a bug, then spawns a worker to review the change. Delegation is off until you allow it, per agent and per worker template. A task keeps every progress report its worker sent.</p>
-        <ul class="tag-cloud" aria-label="Tags">
-          <li class="w2">Alacritty</li>
-          <li class="w3">any CLI</li>
-          <li class="w5">claude</li>
-          <li class="w4">codex</li>
-          <li class="w1">delegation</li>
-          <li class="w1">follow-ups</li>
-          <li class="w1">library</li>
-          <li class="w2">opencode</li>
-          <li class="w1">palette</li>
-          <li class="w2">permissions</li>
-          <li class="w2">pi</li>
-          <li class="w2">quota</li>
-          <li class="w3">tasks</li>
-          <li class="w1">templates</li>
-          <li class="w1">timers</li>
-          <li class="w4">tmux</li>
-          <li class="w3">workers</li>
+        <ul class="features" aria-label="Features">
+          <li>Claude Code</li>
+          <li>Codex</li>
+          <li>tmux</li>
+          <li>Workers</li>
         </ul>
       </li>
       <li class="step" data-show="1">
@@ -76,17 +59,10 @@
         <p>A sandbox is a set of Linux namespaces set up by Bubblewrap. There is no virtual machine to boot and no image to build, and the agent uses the toolchains already on your machine.</p>
         <p>The agent sees your machine and can write where you can, except: keys, tokens, browser profiles, other projects and other agents' state are hidden, and shell startup files and <code>~/.config</code> are read-only. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
         <p class="aside">It guards against an agent's mistakes, not against one working to escape. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
-        <ul class="tag-cloud" aria-label="Tags">
-          <li class="w5">Bubblewrap</li>
-          <li class="w3">hidden paths</li>
-          <li class="w1">host network</li>
-          <li class="w4">namespaces</li>
-          <li class="w1">no network</li>
-          <li class="w3">pasta</li>
-          <li class="w2">presets</li>
-          <li class="w2">private network</li>
-          <li class="w2">read-only</li>
-          <li class="w1">TOML</li>
+        <ul class="features" aria-label="Features">
+          <li>Bubblewrap</li>
+          <li>Namespaces</li>
+          <li>Network modes</li>
         </ul>
       </li>
       <li class="step" data-show="2">
@@ -94,18 +70,11 @@
         <h2>The work is a card on the board.</h2>
         <p>Each project has a kanban board. Agents read cards, comment on them and move them with <code>slopctl</code>.</p>
         <p>A card carries a checklist, pictures, comments and its history, and links to tasks, worktrees and other cards. The state of the work is on the board, not in terminal scrollback.</p>
-        <ul class="tag-cloud" aria-label="Tags">
-          <li class="w2">assignees</li>
-          <li class="w5">cards</li>
-          <li class="w3">checklist</li>
-          <li class="w3">comments</li>
-          <li class="w2">history</li>
-          <li class="w4">kanban</li>
-          <li class="w2">labels</li>
-          <li class="w1">pictures</li>
-          <li class="w1">priorities</li>
-          <li class="w4">slopctl</li>
-          <li class="w2">SQLite</li>
+        <ul class="features" aria-label="Features">
+          <li>Kanban</li>
+          <li>Checklists</li>
+          <li>Comments</li>
+          <li>slopctl</li>
         </ul>
       </li>
       <li class="step" data-show="3">
@@ -113,16 +82,11 @@
         <h2>You read the diff, then commit.</h2>
         <p>The Git tab lists what changed in the checkout. Open a file to see its diff, search the tree with ripgrep, stage what you accept and commit from the same tab.</p>
         <p>Each agent can work in its own worktree, so parallel changes stay apart.</p>
-        <ul class="tag-cloud" aria-label="Tags">
-          <li class="w2">branches</li>
-          <li class="w3">CodeMirror</li>
-          <li class="w2">commits</li>
-          <li class="w4">diffs</li>
-          <li class="w5">git</li>
-          <li class="w3">ripgrep</li>
-          <li class="w1">search</li>
-          <li class="w2">staging</li>
-          <li class="w4">worktrees</li>
+        <ul class="features" aria-label="Features">
+          <li>Git</li>
+          <li>Worktrees</li>
+          <li>Diffs</li>
+          <li>CodeMirror</li>
         </ul>
       </li>
       <li class="step" data-show="0 4">
@@ -130,31 +94,21 @@
         <h2>The same sessions open on any device.</h2>
         <p>The daemon stays on your Linux machine. Pair a browser once with <code>slopctl web pair</code>, and the workspace opens on a laptop, a tablet or a phone, with nothing to install there.</p>
         <p>A notice tells you when an agent finishes a turn, asks for input or exits. Sessions survive closing the client and restarting the daemon.</p>
-        <ul class="tag-cloud" aria-label="Tags">
-          <li class="w5">browser</li>
-          <li class="w3">desktop app</li>
-          <li class="w1">Docker</li>
-          <li class="w2">laptop</li>
-          <li class="w3">notices</li>
-          <li class="w3">pairing</li>
-          <li class="w4">phone</li>
-          <li class="w1">radio</li>
-          <li class="w2">Rust</li>
-          <li class="w2">Solid</li>
-          <li class="w1">soundtrack</li>
-          <li class="w2">systemd</li>
-          <li class="w2">tablet</li>
-          <li class="w2">WebSocket</li>
+        <ul class="features" aria-label="Features">
+          <li>Browser</li>
+          <li>Desktop</li>
+          <li>Phone</li>
+          <li>Pairing</li>
         </ul>
       </li>
     </ol>
     <div class="stage">
       <div class="screen">
-        <div class="frame" data-scene="hero" data-w="1180" data-h="664" data-mw="390" data-mh="560" data-mquery="sidebar=0" title="An agent fixes a bug and delegates the review to a worker"></div>
-        <div class="frame" data-scene="preview" data-w="1180" data-h="664" data-mw="680" data-mh="560" title="The launch preview in the agent editor"></div>
-        <div class="frame" data-scene="card" data-w="1180" data-h="664" data-mw="520" data-mh="560" title="The project board with a card opened"></div>
-        <div class="frame" data-scene="git" data-w="1180" data-h="664" data-mw="600" data-mh="500" title="The Git tab beside a diff"></div>
-        <div class="frame tall" data-scene="hero" data-query="sidebar=0" data-w="390" data-h="700" title="The same sessions in the client at phone width"></div>
+        <div class="frame" data-scene="hero" data-w="1180" data-h="664" data-mw="390" data-mh="560" data-mquery="sidebar=0" data-title="An agent fixes a bug and delegates the review to a worker"></div>
+        <div class="frame" data-scene="preview" data-w="1180" data-h="664" data-mw="680" data-mh="560" data-title="The launch preview in the agent editor"></div>
+        <div class="frame" data-scene="card" data-w="1180" data-h="664" data-mw="520" data-mh="560" data-title="The project board with a card opened"></div>
+        <div class="frame" data-scene="git" data-w="1180" data-h="664" data-mw="600" data-mh="500" data-title="The Git tab beside a diff"></div>
+        <div class="frame tall" data-scene="hero" data-query="sidebar=0" data-w="390" data-h="700" data-title="The same sessions in the client at phone width"></div>
       </div>
     </div>
   </div>

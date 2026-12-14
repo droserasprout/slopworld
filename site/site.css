@@ -1,25 +1,25 @@
 /* SlopWorld landing: flat panels with thin lines and small radii, soft shadows only under
-   the client frames, on the SlopWorld Walnut palette (web/src/ui/themes/builtins.json). The
+   the client frames, on the SlopWorld Moss palette (web/src/ui/themes/builtins.json). The
    embedded client keeps its own theme. Nothing on the page animates or fades: every change
    is instant. */
 
 :root {
-  --bg: #211408;
-  --surface-1: #2a1c0f;
-  --surface-2: #332416;
-  --surface-3: #3e2e1f;
-  --line: #463523;
-  --fg: #d3cbb8;
-  --fg-bright: #efe7d4;
-  --fg-muted: #a79c87;
-  --fg-faint: #7a705e;
-  --accent: #e0b64a;
-  --accent-deep: #a97c39;
-  --accent-fg: #17120a;
-  --cool: #86a9c4;
-  --green: #9bb066;
-  --line-strong: #5a4630;
-  --field: #170e06;
+  --bg: #16170e;
+  --surface-1: #1e1f15;
+  --surface-2: #26281d;
+  --surface-3: #303226;
+  --line: #ffffff24;
+  --fg: #d6ceb2;
+  --fg-bright: #f0e8c8;
+  --fg-muted: #c8bfa4;
+  --fg-faint: #f0e8c8a6;
+  --accent: #c3c65a;
+  --accent-deep: #97993f;
+  --accent-fg: #14150a;
+  --cool: #85afc7;
+  --green: #a3bf70;
+  --line-strong: #b8bb5c80;
+  --field: #14150a;
   --radius: 6px;
   --shadow: 0 18px 50px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.3);
   --wrap: 1280px;
@@ -36,6 +36,7 @@
 :root[data-font="verdana"] { --ui: Verdana, "DejaVu Sans", Geneva, Tahoma, sans-serif; --mono: "Lucida Console", "DejaVu Sans Mono", monospace; }
 
 * { box-sizing: border-box; }
+
 /* Frames run off the right edge on purpose; clip them without breaking sticky children. */
 main { overflow-x: clip; }
 body {
@@ -46,26 +47,26 @@ body {
   overflow-x: hidden;
 }
 ::selection { background: var(--accent); color: var(--accent-fg); }
-a { color: var(--cool); text-decoration: underline; text-decoration-color: rgb(134 169 196 / 0.4); text-underline-offset: 3px; }
+a { color: var(--cool); text-decoration: underline; text-decoration-color: rgb(133 175 199 / 0.4); text-underline-offset: 3px; }
 a:hover { color: var(--accent); text-decoration-color: currentColor; }
-.nav a, .hero-links a, footer a { text-decoration: none; }
+.nav a, footer a { text-decoration: none; }
 code { font-family: var(--mono); font-size: 0.95em; color: var(--accent); }
 
-/* Buttons are flat gold, or outlined for the quieter ones. */
+/* Buttons are solid moss, or outlined for the quieter ones. */
 .btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 9px 20px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-deep);
   border-radius: var(--radius);
-  background: var(--accent);
+  background: var(--accent-deep);
   color: var(--accent-fg);
   font: 600 15px/1.2 var(--ui);
   text-decoration: none;
   cursor: pointer;
 }
-.btn:hover { background: #ecc45d; border-color: #ecc45d; color: var(--accent-fg); }
+.btn:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.small { padding: 5px 12px; font-size: 13px; }
 .btn.ghost { border-color: var(--line-strong); background: transparent; color: var(--fg-bright); }
 .btn.ghost:hover { border-color: var(--fg-faint); background: var(--surface-1); color: var(--fg-bright); }
@@ -83,29 +84,21 @@ code { font-family: var(--mono); font-size: 0.95em; color: var(--accent); }
 .brand:hover { color: var(--fg-bright); }
 .nav nav, footer nav { display: flex; align-items: center; gap: 22px; font-size: 14px; }
 
-/* Hero: the statement on the left, the ways in on the right, set lower. Kept short, so
-   the client below it fits on the first screen. */
-.hero {
-  max-width: var(--wrap);
-  margin: 0 auto;
-  padding: 22px 24px 0;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  column-gap: 24px;
-  align-items: end;
-}
-.hero-copy { grid-column: 1 / span 6; }
-.hero-act { grid-column: 7 / -1; padding-bottom: 6px; }
+/* Hero */
+main { background: radial-gradient(ellipse 64% 660px at 50% 480px, var(--surface-3), transparent); }
+.nav { border-bottom: 1px solid var(--line); }
+.hero { text-align: center; padding: clamp(36px, 5vw, 72px) 20px 10px; }
+.eyebrow { margin: 0 0 16px; font: 13px var(--mono); text-transform: uppercase; letter-spacing: .14em; color: var(--accent); }
 h1 {
   margin: 0;
-  font-size: clamp(30px, 3.2vw, 44px);
-  line-height: 1.1;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: clamp(28px, 8.6vw, 78px);
+  line-height: 1.02;
+  letter-spacing: -.05em;
   color: var(--fg-bright);
 }
-.lede { margin: 14px 0 0; font-size: 17px; color: var(--fg-muted); max-width: 36em; }
-.hero-links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; font-size: 14px; }
+h1 span { color: var(--accent); }
+.lede { margin: 20px auto 24px; font-size: clamp(16px, 1.5vw, 19px); color: var(--fg-muted); max-width: 34em; text-wrap: balance; }
+.hero .cta { justify-content: center; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
 .fineprint { margin: 14px 0 0; font-size: 13px; color: var(--fg-faint); }
 
@@ -189,26 +182,21 @@ h1 {
 .frame.driven iframe { pointer-events: auto; }
 .frame .take { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; background: none; cursor: pointer; }
 .frame.driven .take, .frame:not(.ready) .take { display: none; }
-.frame .take span, .frame .bar > * {
+.frame .bar > * {
   padding: 6px 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: rgb(33 20 8 / 0.92);
+  background: #16170eeb;
   color: var(--fg-bright);
   font: 600 12px/1 var(--ui);
   text-decoration: none;
   cursor: pointer;
 }
-.frame .take span { position: absolute; right: calc(var(--pad) + 10px); bottom: calc(var(--pad) + 10px); opacity: 0; }
-.frame .take:hover span, .frame .take:focus-visible span { opacity: 1; }
-@media (hover: none) { .frame .take span { opacity: 0.9; } }
+.frame .take:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 .frame .bar { position: absolute; right: calc(var(--pad) + 8px); bottom: calc(var(--pad) + 8px); z-index: 3; display: none; gap: 6px; }
 .frame.driven .bar { display: flex; }
 .frame .bar > :hover { border-color: var(--fg-faint); }
-/* The first screen ends with the client touring itself, sized so all of it shows under
-   the headline on a laptop; it never shrinks below 720px wide, or past the column. */
-.first { max-width: var(--wrap); margin: 28px auto 0; padding: 0 24px; }
-.first .frame { width: min(calc(100% - 2 * var(--pad)), max(720px, calc((100svh - 352px) * 1280 / 720))); margin: 0 auto; }
+.first { max-width: 1130px; margin: 36px auto 0; padding: 0 20px; }
 .first-note { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 16px 0 0; font-size: 14px; color: var(--fg-faint); }
 .live { width: 7px; height: 7px; background: var(--green); border-radius: 50%; flex: none; }
 
@@ -223,10 +211,8 @@ h1 {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  opacity: 0.32;
 }
-.step.on { opacity: 1; }
-/* A step's number is a small label; the current step's is gold. */
+/* A step's number is a small label; the current step's uses the accent. */
 .num {
   align-self: flex-start;
   margin: 0 0 12px;
@@ -256,7 +242,7 @@ h1 {
   justify-content: center;
 }
 /* Every scene shares this box; only the one in turn is visible and running. The room above
-   it holds the step's tag cloud, up to three lines of it; the room below, the frames' edges. */
+   it holds the step's features, up to three lines of it; the room below, the frames' edges. */
 .screen { position: relative; aspect-ratio: 1180 / 664; width: min(100%, calc((100vh - 250px) * 1180 / 664)); margin: 60px 0 24px; }
 .screen .frame { position: absolute; top: 0; left: 0; width: calc(100% - 2 * var(--pad)); opacity: 0; pointer-events: none; }
 .screen .frame.on { opacity: 1; pointer-events: auto; z-index: 1; }
@@ -267,19 +253,10 @@ h1 {
 .screen .frame.tall { top: auto; left: auto; right: 3%; bottom: -6%; width: auto; height: 84%; z-index: 2; }
 .screen .frame.tall.driven, .step .frame.tall.driven { outline-offset: 12px; }
 
-/* Each step's tag cloud: its tags in alphabetical order, sized and lit by weight (w1 a passing
-   mention, w5 the heart of the screen). On a wide page site.js moves each cloud onto the
-   pinned client, in the room above it, and shows the current step's; on a narrow one it sits
-   between the step's text and its client. */
-.tag-cloud { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; line-height: 1.3; }
-.tag-cloud li { white-space: nowrap; color: var(--cool); }
-.tag-cloud .w1 { font-size: 13px; color: var(--fg-faint); }
-.tag-cloud .w2 { font-size: 15px; }
-.tag-cloud .w3 { font-size: 18px; }
-.tag-cloud .w4 { font-size: 22px; font-weight: 700; }
-.tag-cloud .w5 { font-size: 27px; font-weight: 700; color: var(--accent); }
-.screen .tag-cloud { position: absolute; left: 2px; right: 0; bottom: calc(100% + 14px); opacity: 0; }
-.screen .tag-cloud.on { opacity: 1; }
+.features { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font: 13px var(--mono); color: var(--accent); }
+.features li::before { content: "+ "; color: var(--fg-faint); }
+.screen .features { position: absolute; left: 2px; right: 0; bottom: calc(100% + 14px); opacity: 0; }
+.screen .features.on { opacity: 1; }
 
 /* Perks and the comparison: a small label over a rounded panel. */
 .perks { max-width: var(--wrap); margin: 70px auto 0; padding: 0 24px; }
@@ -322,9 +299,9 @@ h1 {
 .compare small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--fg-faint); }
 .compare .m { display: block; font-size: 20px; line-height: 1; font-weight: 700; }
 .compare .y { color: var(--green); }
-.compare .p { color: var(--accent-deep); }
-.compare .n { color: var(--line-strong); }
-.compare tr.us > * { background: #3a2a10; border-bottom-color: var(--accent-deep); }
+.compare .p { color: #f0cf6a; }
+.compare .n { color: var(--fg-faint); }
+.compare tr.us > * { background: #383a29; border-bottom-color: var(--accent-deep); }
 .compare tr.us th { color: var(--accent); font-size: 18px; }
 .compare tr.us .y { color: var(--accent); }
 .compare tr.us small { color: var(--fg-muted); }
@@ -370,15 +347,13 @@ footer {
 
 /* Narrow screens: one column, and each step carries its own client (site.js moves them). */
 @media (max-width: 1000px) {
-  .hero { display: block; padding-top: 30px; }
-  .hero-act { margin-top: 26px; }
   .walk { margin-top: 56px; }
   .walk-body { display: block; }
   .steps { padding: 0; }
   .stage { display: none; }
-  .step { min-height: 0; opacity: 1; margin-bottom: 64px; }
+  .step { min-height: 0; margin-bottom: 64px; }
   .step .frame { margin-top: 14px; }
-  .step .tag-cloud { margin: 6px 0 2px; }
+  .step .features { margin: 6px 0 2px; }
   .step .frame.tall { width: min(290px, 80%); align-self: center; margin-top: 24px; }
   .install { display: block; margin-top: 130px; }
   .install .act { margin-top: 26px; }
@@ -386,7 +361,12 @@ footer {
 }
 @media (max-width: 640px) {
   body { font-size: 15px; }
-  .nav nav a:not(.btn) { display: none; }
+  .nav nav { gap: 12px; }
+  .nav nav .btn { display: none; }
+  .hero .btn { padding-inline: 8px; font-size: 14px; }
+  .cmd { flex-wrap: wrap; padding: 10px; }
+  .cmd code { flex-basis: calc(100% - 24px); overflow-wrap: anywhere; }
+  .cmd button { width: 100%; }
   .perks dl { grid-template-columns: minmax(0, 1fr); }
   .perks dl div { border-right: 0; }
   .perks dl div:nth-last-child(2) { border-bottom: 1px solid var(--line); }

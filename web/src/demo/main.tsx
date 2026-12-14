@@ -38,7 +38,13 @@ installApp(app);
 commands.registerAll(workspaceCommands(app));
 bindPreferences(app);
 // Toasts as the daemon's notifications raise them; a demo never asks for system ones.
-bindNotifications(app, { focused: () => true, watchFocus: () => undefined, show: () => undefined });
+bindNotifications(app, {
+  focused: () => true,
+  present: () => true,
+  canNotify: () => false,
+  watch: () => undefined,
+  show: () => undefined,
+});
 applyAppearance(services.preferences);
 hub.start();
 // As in the real entry point: the app is reachable from the console.

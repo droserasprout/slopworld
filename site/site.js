@@ -23,7 +23,7 @@ function mountFrame(frame, extra) {
 
   const query = [`scene=${data.scene}`, data.query, narrow && data.mquery, extra].filter(Boolean);
   const iframe = document.createElement("iframe");
-  iframe.title = frame.title;
+  iframe.title = data.title;
   iframe.tabIndex = -1;
   iframe.style.width = `${width}px`;
   iframe.style.height = `${height}px`;
@@ -45,8 +45,7 @@ function mountFrame(frame, extra) {
   const take = document.createElement("button");
   take.className = "take";
   take.type = "button";
-  take.innerHTML = "<span>Click to try it</span>";
-  take.setAttribute("aria-label", `Try it: ${frame.title}`);
+  take.setAttribute("aria-label", `Try it: ${iframe.title}`);
   take.addEventListener("click", () => drive(frame));
 
   const bar = document.createElement("div");
@@ -126,21 +125,21 @@ const loader = new IntersectionObserver(
 const steps = [...document.querySelectorAll(".step")];
 const staged = [...document.querySelectorAll(".screen .frame")];
 const scenesOf = (step) => (step ? step.dataset.show.split(" ").map((each) => staged[Number(each)]) : []);
-// Each step's tag cloud goes with the client that shows it.
-const clouds = steps.map((step) => step.querySelector(".tag-cloud"));
+// Each step's tag list goes with the client that shows it.
+const featureLists = steps.map((step) => step.querySelector(".features"));
 const wide = matchMedia("(min-width: 1001px)");
 // The two layouts load their frames differently, so crossing over starts the page again.
 wide.addEventListener("change", () => location.reload());
 
 if (wide.matches) {
   const screen = document.querySelector(".screen");
-  for (const cloud of clouds) if (cloud) screen.append(cloud);
+  for (const list of featureLists) if (list) screen.append(list);
   let active = -1;
   const show = (index) => {
     if (index === active) return;
     active = index;
     steps.forEach((step, each) => step.classList.toggle("on", each === index));
-    clouds.forEach((cloud, each) => cloud?.classList.toggle("on", each === index));
+    featureLists.forEach((list, each) => list?.classList.toggle("on", each === index));
     const now = scenesOf(steps[index]);
     // The next step's scenes load ahead of their turn.
     for (const frame of [...now, ...scenesOf(steps[index + 1])]) {
@@ -246,5 +245,5 @@ for (const box of document.querySelectorAll("[data-copy]")) {
     label.append(select);
     box.append(label);
   }
-  document.body.append(box);
+  if (params.has("preview")) document.body.append(box);
 }
