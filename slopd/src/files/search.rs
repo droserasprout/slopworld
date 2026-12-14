@@ -124,7 +124,9 @@ pub(crate) fn build_rg_command(
     // Only negative globs belong here: positive globs override ignore and hidden
     // policies. Inclusion is applied to returned paths before the result limit.
     add_exclusion(&mut cmd, &q.exclude);
-    cmd.arg("--glob=!.git/**")
+    // Unanchored, so it matches Git metadata at any depth, as file finding does: a nested
+    // repository's `.git` folder, or the `.git` file of a submodule or linked worktree.
+    cmd.arg("--glob=!.git")
         .arg("--")
         .arg(&q.q)
         .arg(".")

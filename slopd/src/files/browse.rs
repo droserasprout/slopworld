@@ -1,4 +1,5 @@
 //! Bounded directory listings and Git-ignore classification.
+use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
 pub(crate) const BROWSE_LIMIT: usize = 500;
@@ -97,15 +98,19 @@ pub(super) async fn read_batch(
         let Some(e) = rd.next_entry().await? else {
             break;
         };
+        // Skip hidden and filtered-out entries before the UTF-8 check: a name that would not
+        // be listed anyway must not fail the folder.
+        let raw = e.file_name();
+        if (!hidden && raw.as_bytes().starts_with(b".")) || !raw.to_string_lossy().contains(filter)
+        {
+            continue;
+        }
         // Wire names are used for mutations, so replacement characters must never
         // turn an unsupported filename into the identity of a different entry.
-        let name = e.file_name().into_string().map_err(|_name| std::io::Error::new(
+        let name = raw.into_string().map_err(|_name| std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "This directory contains a filename that is not valid UTF-8. Rename it using a terminal.",
         ))?;
-        if (!hidden && name.starts_with('.')) || !name.contains(filter) {
-            continue;
-        }
         let t = e.file_type().await?;
         let is_dir = if t.is_symlink() {
             match tokio::fs::metadata(e.path()).await {
@@ -155,69 +160,30 @@ pub(crate) async fn filter_gitignored(base: &std::path::Path, listing: &mut List
         return;
     }
 
-    let mut cmd = crate::git::inspection_command(base);
-    cmd.current_dir(base)
-        .args(["check-ignore", "--stdin", "-z"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_PAGER", "cat")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .stdout(std::process::Stdio::piped());
-
-    let mut input = Vec::new();
-    for name in listing.dirs.iter().chain(listing.files.iter()) {
-        input.extend_from_slice(name.as_bytes());
-        input.push(0);
-    }
-
-    let Ok(output) = crate::process::run_bounded_with_stdin(
-        &mut cmd,
-        &input,
-        GITIGNORE_TIMEOUT,
-        crate::process::CaptureLimits {
-            // `check-ignore -z` echoes a subset of the NUL-delimited names it receives.
-            // Retaining at most the complete request is enough for a valid response while the
-            // helper continues draining an unexpectedly verbose Git process.
-            stdout: input.len(),
-            stderr: 16 * 1024,
-        },
-    )
-    .await
+    let names = listing.dirs.iter().chain(listing.files.iter());
+    let Some(echoed) =
+        crate::git::ignore::ignored(base, names.map(String::as_bytes), GITIGNORE_TIMEOUT).await
     else {
         return;
     };
 
-    // check-ignore exits 1 when no path matched. Any other failure, including output overflow,
-    // means the metadata is unavailable: applying a partial classification could hide entries.
-    if !(output.status.success() || output.status.code() == Some(1))
-        || output.stdout_truncated
-        || output.stderr_truncated
-    {
-        return;
-    }
-    if !output.stdout.is_empty() && output.stdout.last() != Some(&0) {
-        return;
-    }
-
-    let mut ignored = std::collections::HashSet::new();
+    // Any echo that is not one of the names asked about means the answer cannot be trusted:
+    // applying a partial classification could hide entries.
     let known = listing
         .dirs
         .iter()
         .chain(listing.files.iter())
-        .cloned()
+        .map(String::as_str)
         .collect::<std::collections::HashSet<_>>();
-    let body = output.stdout.strip_suffix(&[0]).unwrap_or(&output.stdout);
-    for chunk in body.split(|&b| b == 0) {
-        if chunk.is_empty() {
-            return;
-        }
-        let Ok(s) = std::str::from_utf8(chunk) else {
+    let mut ignored = std::collections::HashSet::new();
+    for echo in echoed {
+        let Ok(name) = String::from_utf8(echo) else {
             return;
         };
-        if !known.contains(s) {
+        if !known.contains(name.as_str()) {
             return;
         }
-        ignored.insert(s.to_owned());
+        ignored.insert(name);
     }
 
     listing.gitignored_dirs = listing

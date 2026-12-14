@@ -221,6 +221,12 @@ impl Tmux {
     }
 
     async fn run(&self, args: &[&str]) -> Result<String> {
+        let stdout = self.run_bytes(args).await?;
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
+    }
+
+    /// Stdout as tmux wrote it, for byte-framed output whose values need not be UTF-8.
+    async fn run_bytes(&self, args: &[&str]) -> Result<Vec<u8>> {
         #[cfg(test)]
         self.faults.take_option_query(args)?;
         let out = Command::new("tmux")
@@ -234,7 +240,7 @@ impl Tmux {
                 crate::sandbox::sanitize_diagnostic(&String::from_utf8_lossy(&out.stderr))
             );
         }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        Ok(out.stdout)
     }
 
     /// tmux exits non-zero when the server isn't running yet, which is not an error.
@@ -331,8 +337,10 @@ impl Tmux {
     /// window. Other panes/windows must never overwrite the managed terminal's cwd.
     pub async fn current_host_metadata_all(&self) -> Result<HashMap<String, HostMetadata>> {
         let format = "#{n:session_name}:#{session_name}#{n:pane_current_path}:#{pane_current_path}#{n:pane_current_command}:#{pane_current_command}";
+        // Frame on the raw bytes: `n:` counts bytes, and a lossy decode of a value that is
+        // not UTF-8 would change its length.
         let output = self
-            .run(&[
+            .run_bytes(&[
                 "list-panes",
                 "-a",
                 "-f",
@@ -588,20 +596,38 @@ fn is_graphics_command(title: &str) -> bool {
         && !title.contains(char::is_whitespace)
 }
 
-fn parse_host_metadata_rows(mut output: &str) -> Option<HashMap<String, HostMetadata>> {
+/// One row per session. A value that is not UTF-8 never fails the batch: a session name
+/// that is not UTF-8 is not one of ours, a path that is not UTF-8 stays unknown rather
+/// than becoming a different path, and a command only needs to read as a shell or not.
+fn parse_host_metadata_rows(mut output: &[u8]) -> Option<HashMap<String, HostMetadata>> {
     let mut rows = HashMap::new();
     while !output.is_empty() {
         let (name, rest) = parse_length_framed_field(output)?;
-        let name = name?;
         let (path, rest) = parse_length_framed_field(rest)?;
         let (command, rest) = parse_length_framed_field(rest)?;
         if rest.is_empty() {
             output = rest;
         } else {
-            output = rest.strip_prefix('\n')?;
+            output = rest.strip_prefix(b"\n")?;
         }
+        let Ok(name) = std::str::from_utf8(name) else {
+            continue;
+        };
+        if name.is_empty() {
+            return None;
+        }
+        let path = std::str::from_utf8(path)
+            .ok()
+            .filter(|path| !path.is_empty());
+        let command = (!command.is_empty()).then(|| String::from_utf8_lossy(command));
         if path.is_some() || command.is_some() {
-            rows.insert(name, HostMetadata { path, command });
+            rows.insert(
+                name.to_owned(),
+                HostMetadata {
+                    path: path.map(str::to_owned),
+                    command: command.map(Cow::into_owned),
+                },
+            );
         }
     }
     Some(rows)
@@ -609,14 +635,16 @@ fn parse_host_metadata_rows(mut output: &str) -> Option<HashMap<String, HostMeta
 
 /// tmux's `n:` format modifier reports a field's byte length. Framing values by that length
 /// keeps tabs, newlines and colons inside either value from changing where the next field starts.
-fn parse_length_framed_field(input: &str) -> Option<(Option<String>, &str)> {
-    let colon = input.find(':')?;
-    let length = input.get(..colon)?.parse::<usize>().ok()?;
+fn parse_length_framed_field(input: &[u8]) -> Option<(&[u8], &[u8])> {
+    let colon = input.iter().position(|&byte| byte == b':')?;
+    let length = std::str::from_utf8(input.get(..colon)?)
+        .ok()?
+        .parse::<usize>()
+        .ok()?;
     let value_start = colon + 1;
     let value_end = value_start.checked_add(length)?;
     let value = input.get(value_start..value_end)?;
     let rest = input.get(value_end..)?;
-    let value = (!value.is_empty()).then(|| value.to_string());
     Some((value, rest))
 }
 

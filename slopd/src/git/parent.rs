@@ -95,6 +95,7 @@ async fn read(root: &Path, include_counts: bool) -> Option<Parent> {
             "-z",
             range[0],
             range[1],
+            "--",
         ],
     )
     .await
@@ -115,6 +116,7 @@ async fn read(root: &Path, include_counts: bool) -> Option<Parent> {
                 "-z",
                 range[0],
                 range[1],
+                "--",
             ],
         )
         .await

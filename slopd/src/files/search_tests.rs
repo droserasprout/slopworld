@@ -334,3 +334,31 @@ fn line_number_scan_finds_the_field_across_chunks_and_ignores_quoted_text() {
         assert_eq!(scan.found, Some(12345), "split at {split}");
     }
 }
+
+#[tokio::test]
+async fn git_metadata_of_nested_repositories_is_not_searched() {
+    let fixture = crate::test_support::fixture("search-nested-git");
+    let write = |path: &str| {
+        let path = fixture.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "needle\n").unwrap();
+    };
+    write("a.txt");
+    write(".git/x");
+    write("vendor/lib/.git/config");
+    // A submodule or linked worktree has a `.git` file instead.
+    write("vendor/linked/.git");
+    let found = search(
+        &fixture,
+        &SearchOptions {
+            q: "needle".into(),
+            hidden: true,
+            gitignore: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let paths: Vec<_> = found.matches.iter().map(|m| m.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt"]);
+}

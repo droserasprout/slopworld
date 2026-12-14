@@ -220,3 +220,48 @@ async fn browse_filter_reaches_children_omitted_by_the_limit() {
     assert!(absent.dirs.is_empty());
     assert!(!absent.truncated);
 }
+
+#[tokio::test]
+async fn names_starting_with_a_colon_do_not_steer_ignore_classification() {
+    let dir = fixture("gitignored-colon");
+    crate::test_support::run_git(&dir, &["init", "-q"]);
+    std::fs::write(dir.join(".gitignore"), "/target\nbuild/\n").unwrap();
+    let sub = dir.join("sub");
+    subdir(&sub, "build");
+    // `:(top)target` would name the root's ignored `/target`, and `:!x` is magic that
+    // check-ignore refuses, which used to drop classification for the whole folder.
+    touch(&sub, ":(top)target");
+    touch(&sub, ":!x");
+
+    let listing = list_dir(&sub, true, false, 500, "", true).await.unwrap();
+    assert!(listing.dirs.is_empty());
+    assert_eq!(listing.files, [":!x", ":(top)target"]);
+    assert_eq!(listing.gitignored_dirs, ["build"]);
+    assert!(listing.gitignored_files.is_empty());
+}
+
+#[tokio::test]
+async fn non_utf8_names_that_would_not_be_listed_do_not_fail_the_folder() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = fixture("non-utf8");
+    touch(&dir, "ok");
+    std::fs::write(dir.join(std::ffi::OsStr::from_bytes(b".hidden\xff")), b"").unwrap();
+    std::fs::write(dir.join(std::ffi::OsStr::from_bytes(b"x\xff")), b"").unwrap();
+
+    // The visible non-UTF-8 name is filtered out by name, the other one is a dotfile.
+    let filtered = list_dir(&dir, true, false, 500, "ok", false).await.unwrap();
+    assert_eq!(filtered.files, ["ok"]);
+
+    // Once such a name would be listed, the folder still refuses rather than send a
+    // replacement name that mutations would act on.
+    let error = list_dir(&dir, true, false, 500, "", false)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    let error = list_dir(&dir, true, true, 500, "hidden", false)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+}

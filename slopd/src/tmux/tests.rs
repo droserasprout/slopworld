@@ -1,6 +1,4 @@
-use super::{
-    CaptureMetadata, HostMetadata, clean_title, parse_host_metadata_rows, parse_length_framed_field,
-};
+use super::{CaptureMetadata, HostMetadata, clean_title, parse_host_metadata_rows};
 
 #[test]
 fn verbatim_paste_flag_follows_the_server_command_contract() {
@@ -454,7 +452,7 @@ fn host_metadata_rows_are_framed_and_mapped_by_session() {
         second_command.len(),
         second_command,
     );
-    let rows = parse_host_metadata_rows(&output).unwrap();
+    let rows = parse_host_metadata_rows(output.as_bytes()).unwrap();
     assert_eq!(
         rows.get("first"),
         Some(&HostMetadata {
@@ -485,16 +483,96 @@ fn host_metadata_parses_length_framed_fields_with_delimiters() {
     );
 }
 
+/// One session's answer, parsed as the batch parses it.
 fn parse_host_metadata(metadata: &str) -> Option<HostMetadata> {
-    let (path, metadata) = parse_length_framed_field(metadata)?;
-    let (command, trailing) = parse_length_framed_field(metadata)?;
-    if trailing != "\n" && !trailing.is_empty() {
-        return None;
-    }
-    if path.is_none() && command.is_none() {
-        return None;
-    }
-    Some(HostMetadata { path, command })
+    let row = format!("1:x{metadata}");
+    parse_host_metadata_rows(row.as_bytes())?.remove("x")
+}
+
+#[test]
+fn host_metadata_values_that_are_not_utf8_do_not_fail_the_batch() {
+    let mut output = Vec::new();
+    // A path and a command that are not UTF-8, framed by their byte lengths.
+    output.extend_from_slice(b"5:latin9:/tmp/lat\xe9");
+    output.extend_from_slice(b"4:sl\xe9p\n");
+    // A session that is not one of ours.
+    output.extend_from_slice(b"4:n\xe9w!5:/work4:bash\n");
+    output.extend_from_slice(b"4:good5:/work4:bash\n");
+    let rows = parse_host_metadata_rows(&output).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows.get("latin"),
+        Some(&HostMetadata {
+            path: None,
+            command: Some("sl\u{FFFD}p".into()),
+        })
+    );
+    assert_eq!(
+        rows.get("good"),
+        Some(&HostMetadata {
+            path: Some("/work".into()),
+            command: Some("bash".into()),
+        })
+    );
+}
+
+#[tokio::test]
+async fn host_metadata_batch_survives_a_pane_in_a_folder_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let fixture = crate::test_support::fixture("tmux-latin-cwd");
+    // tmux reports the resolved directory.
+    let dir = fixture.canonicalize().unwrap();
+    let latin = dir.join(std::ffi::OsStr::from_bytes(b"lat\xe9"));
+    std::fs::create_dir(&latin).unwrap();
+    let socket_owner = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(&socket_owner.path);
+    let fixture_dir = dir.to_str().unwrap();
+    tmux.run(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "good",
+        "-c",
+        fixture_dir,
+        "--",
+        "sleep",
+        "60",
+    ])
+    .await
+    .unwrap();
+    // tmux takes no path that is not UTF-8 here, so the pane's process moves there itself.
+    tmux.run(&[
+        "new-session",
+        "-d",
+        "-s",
+        "latin",
+        "-c",
+        fixture_dir,
+        "--",
+        "sh",
+        "-c",
+        r#"cd "$(printf 'lat\351')" && exec sleep 60"#,
+    ])
+    .await
+    .unwrap();
+
+    let rows = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let rows = tmux.current_host_metadata_all().await.unwrap();
+            if rows.get("latin").and_then(|row| row.command.as_deref()) == Some("sleep")
+                && rows.get("good").and_then(|row| row.command.as_deref()) == Some("sleep")
+            {
+                break rows;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("both panes report their metadata");
+    assert_eq!(rows["latin"].path, None);
+    assert_eq!(rows["good"].path.as_deref(), Some(fixture_dir));
 }
 
 #[tokio::test]

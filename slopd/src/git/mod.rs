@@ -7,6 +7,7 @@ use std::process::Stdio;
 
 pub(crate) mod checkout_watches;
 mod exec;
+pub(crate) mod ignore;
 pub(crate) mod mutation;
 mod parent;
 pub(crate) mod patch;

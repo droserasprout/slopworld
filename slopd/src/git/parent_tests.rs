@@ -113,6 +113,24 @@ async fn status_carries_the_parent_and_skips_counts_when_asked() {
     assert_eq!(found.changes[0].added, None);
 }
 
+#[tokio::test]
+async fn a_file_named_head_in_the_worktree_root_keeps_the_committed_changes() {
+    let (_, linked) = fixture("head-file");
+    commit(&linked, "shared.txt", "one\ntwo\n", "edit");
+    // Untracked, so only the revision arguments of the diffs can trip over it.
+    std::fs::write(linked.join("HEAD"), "scratch\n").unwrap();
+
+    let found = parent(&linked, true).await.unwrap();
+    assert_eq!(found.ahead, 1);
+    assert!(found.counts_complete);
+    let rows: Vec<_> = found
+        .changes
+        .iter()
+        .map(|c| (c.path.as_str(), c.added, c.deleted))
+        .collect();
+    assert_eq!(rows, vec![("shared.txt", Some(1), Some(0))]);
+}
+
 #[test]
 fn a_detached_main_worktree_is_compared_by_commit() {
     let sha = "0123456789abcdef0123456789abcdef01234567";

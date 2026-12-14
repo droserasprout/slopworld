@@ -1,7 +1,7 @@
 //! Follows one checkout: every folder Git would look into, plus the metadata its status reads.
 //! Git itself decides what is ignored. Callers read the status again after each change.
 
-use super::{inspection_command, run};
+use super::run;
 use crate::files::watch::reports_changes;
 use anyhow::{Context, Result, bail};
 use nix::errno::Errno;
@@ -530,47 +530,34 @@ impl Watch {
         if paths.is_empty() {
             return Some(HashSet::new());
         }
-        let mut input = Vec::new();
-        for path in paths {
-            if let Ok(relative) = path.strip_prefix(&self.root) {
-                // A leading colon would be pathspec magic.
-                input.extend_from_slice(b"./");
+        let relative: Vec<Vec<u8>> = paths
+            .iter()
+            .filter_map(|path| {
+                let mut relative = path
+                    .strip_prefix(&self.root)
+                    .ok()?
+                    .as_os_str()
+                    .as_bytes()
+                    .to_vec();
                 // `strip_prefix` drops the slash that marks a folder.
-                input.extend_from_slice(relative.as_os_str().as_bytes());
-                if path.as_os_str().as_bytes().ends_with(b"/") && !input.ends_with(b"/") {
-                    input.push(b'/');
+                if path.as_os_str().as_bytes().ends_with(b"/") && !relative.ends_with(b"/") {
+                    relative.push(b'/');
                 }
-                input.push(0);
-            }
-        }
-        let mut command = inspection_command(&self.root);
-        command
-            .args(["check-ignore", "--stdin", "-z"])
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .stdout(std::process::Stdio::piped());
-        let output = crate::process::run_bounded_with_stdin(
-            &mut command,
-            &input,
-            CHECK_IGNORE_TIMEOUT,
-            crate::process::CaptureLimits {
-                // The reply echoes a subset of the request.
-                stdout: input.len(),
-                stderr: 16 * 1024,
-            },
-        )
-        .await
-        .ok()?;
-        // Exit status 1 means that nothing matched.
-        if !matches!(output.status.code(), Some(0 | 1)) || output.stdout_truncated {
-            return None;
-        }
-        let ignored = output
-            .stdout
-            .split(|byte| *byte == 0)
-            .filter(|path| !path.is_empty())
-            .map(|path| self.root.join(OsStr::from_bytes(path)))
+                Some(relative)
+            })
             .collect();
-        Some(ignored)
+        let ignored = super::ignore::ignored(
+            &self.root,
+            relative.iter().map(Vec::as_slice),
+            CHECK_IGNORE_TIMEOUT,
+        )
+        .await?;
+        Some(
+            ignored
+                .iter()
+                .map(|path| self.root.join(OsStr::from_bytes(path)))
+                .collect(),
+        )
     }
 }
 
