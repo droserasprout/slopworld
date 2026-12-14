@@ -606,6 +606,12 @@ async fn temporary_agent_adoption_preserves_configuration_and_cleans_original_st
     };
     // Exercise the metadata written by startup without needing a sandbox process.
     manager.launch_tmux(&session.name, &plan).await.unwrap();
+    // A finished start replaces the placeholder; startup retires panes that still run it.
+    manager
+        .tmux
+        .start_command(&session.name, &plan.dir, &plan.argv)
+        .await
+        .unwrap();
     let recovered = crate::session::test_manager_with_socket(cfg, socket.path.clone());
     recovered.sync_from_config().await;
     recovered.sync_from_config().await;

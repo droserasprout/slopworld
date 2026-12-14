@@ -903,8 +903,9 @@ fn a_tmux_title_ends_at_any_escape_like_tmux() {
             &["ARED", "next line"],
         ),
         (
+            // The ESC that ends the name starts an OSC, which then sets the single title.
             b"B\x1bkzsh-title\x1b]0;osc\x07after",
-            "zsh-title",
+            "osc",
             &["Bafter"],
         ),
         (
