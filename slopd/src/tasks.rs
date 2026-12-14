@@ -124,10 +124,16 @@ impl Task {
     }
 
     fn visible_to(&self, identity: &str) -> bool {
-        Self::owns(&self.from_id, identity) || self.recipient_is(identity)
+        self.sent_by(identity) || self.recipient_is(identity)
     }
 
-    fn recipient_is(&self, identity: &str) -> bool {
+    /// The result belongs to the sender, who reads it with `task wait`; only the sender
+    /// may remove the record, so a recipient tidying up cannot delete an unread result.
+    pub(crate) fn sent_by(&self, identity: &str) -> bool {
+        Self::owns(&self.from_id, identity)
+    }
+
+    pub(crate) fn recipient_is(&self, identity: &str) -> bool {
         Self::owns(&self.to_id, identity)
     }
 

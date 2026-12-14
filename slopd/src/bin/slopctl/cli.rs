@@ -246,9 +246,9 @@ enum TaskCommand {
     Followup(TaskUpdate),
     /// Cancel a task without stopping its worker; ID is required
     Cancel { id: Option<String> },
-    /// Remove one terminal task (default: SLOPWORLD_TASK_ID); the root token also removes unfinished tasks
+    /// Remove one terminal task you sent; ID is required. The root token also removes others' and unfinished tasks
     Remove { id: Option<String> },
-    /// Remove terminal tasks sent or received by the caller; unfinished tasks always stay
+    /// Remove terminal tasks the caller sent; received and unfinished tasks always stay
     Prune {
         /// Also remove every other participant's terminal tasks (requires the root token)
         #[arg(long)]
@@ -486,8 +486,9 @@ impl TaskCommand {
             Self::Wait { id: value } => RemoteCommand::Wait {
                 id: explicit(value, "wait")?,
             },
+            // The assignment's result is its sender's; a bare remove must not delete it.
             Self::Remove { id: value } => RemoteCommand::Remove {
-                id: id(value, "remove")?,
+                id: explicit(value, "remove")?,
             },
             Self::Prune { all_participants } => RemoteCommand::Prune {
                 all: all_participants,

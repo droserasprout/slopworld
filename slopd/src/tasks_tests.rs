@@ -109,6 +109,11 @@ fn removing_and_pruning_finished_work() {
     s.update("dave", "dave", &other.id, Status::Failed, None)
         .unwrap();
     assert_eq!(s.prune("alice", false).unwrap().committed.len(), 0); // not alice's to see
+    // The recipient may not prune a result its sender has yet to read.
+    assert_eq!(s.prune("dave", false).unwrap().committed.len(), 0);
+    s.remove("dave", &other.id, false).unwrap_err();
+    s.remove_many("dave", std::slice::from_ref(&other.id), false)
+        .unwrap_err();
     assert_eq!(s.prune("carol", false).unwrap().committed.len(), 1);
 
     let mut s = Tasks::load(&config).unwrap();
@@ -242,11 +247,12 @@ fn task_authority_survives_rename_but_not_name_reuse() {
         "private"
     );
     let mut reloaded = Tasks::load(&dir.join("config.toml")).unwrap();
+    // The recipient keeps read access but the sender alone removes the result.
+    reloaded
+        .remove(&renamed.identity, &task.id, false)
+        .unwrap_err();
     assert_eq!(
-        reloaded
-            .remove(&renamed.identity, &task.id, false)
-            .unwrap()
-            .id,
+        reloaded.remove("parent-id", &task.id, false).unwrap().id,
         task.id
     );
     fs::remove_dir_all(dir).unwrap();

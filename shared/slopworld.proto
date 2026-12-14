@@ -1532,6 +1532,9 @@ message BoardEdit {
   string priority = 14;
   string assignee = 15;
   repeated BoardLink links = 16;
+  // title and describe only: refuse the edit unless the card's current title is exactly
+  // this, so a write aimed at a guessed or stale key fails instead of overwriting.
+  string if_title = 17;
 }
 
 // Sent when the socket has carried nothing else for a while. Its acknowledgement shows the

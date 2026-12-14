@@ -307,15 +307,26 @@ pub(crate) async fn list_tasks(
             "Only the root token can list all tasks.",
         ));
     }
+    if q.all && q.direction.is_some() {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "A direction narrows the caller's own tasks; it does not combine with all.",
+        ));
+    }
     let store = m.sessions.task_store();
     // Only the complete list is revised: a mailbox also depends on the caller's identity.
     let (revision, tasks) = if q.all {
         store.all_tasks_since_async(q.since, q.summary).await
     } else {
-        store
-            .tasks_for_async(&who)
-            .await
-            .map(|tasks| (String::new(), Some(tasks)))
+        store.tasks_for_async(&who).await.map(|mut tasks| {
+            // Direction follows identities; the labels may predate a rename.
+            match q.direction {
+                Some(TaskDirection::Sent) => tasks.retain(|task| task.sent_by(&who)),
+                Some(TaskDirection::Received) => tasks.retain(|task| task.recipient_is(&who)),
+                None => {}
+            }
+            (String::new(), Some(tasks))
+        })
     }
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Proto(wire::TasksReply {

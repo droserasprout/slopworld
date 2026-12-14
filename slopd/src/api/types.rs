@@ -60,6 +60,18 @@ pub(crate) struct ListTasksQuery {
     /// histories. A mailbox is always whole.
     #[serde(default)]
     pub(crate) summary: bool,
+    /// Narrow the caller's mailbox to the tasks it sent or received, matched by identity.
+    /// Clients cannot match the `from`/`to` labels: they are fixed at creation and go
+    /// stale when a participant is renamed.
+    #[serde(default)]
+    pub(crate) direction: Option<TaskDirection>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum TaskDirection {
+    Sent,
+    Received,
 }
 
 #[derive(Deserialize)]

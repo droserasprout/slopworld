@@ -135,6 +135,37 @@ fn card_edits_post_stable_ids_resolved_from_keys_and_names() {
 }
 
 #[test]
+fn title_and_describe_send_the_expected_title_for_the_daemon_to_check() {
+    let [body] = posted("board describe SW-42 --if-title Expected New body", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (
+            &body["action"],
+            &body["card"],
+            &body["text"],
+            &body["if_title"]
+        ),
+        (
+            &json!("describe"),
+            &json!("u42"),
+            &json!("New body"),
+            &json!("Expected")
+        )
+    );
+    let [body] = posted("board title SW-42 --if-title Expected Renamed", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (&body["action"], &body["text"], &body["if_title"]),
+        (&json!("title"), &json!("Renamed"), &json!("Expected"))
+    );
+    // Without the flag the edit carries no expectation.
+    let [body] = posted("board describe SW-42 Body", 1).try_into().unwrap();
+    assert!(body.get("if_title").is_none_or(|title| title == ""));
+}
+
+#[test]
 fn metadata_commands_send_their_actions_and_labels_post_once_each() {
     for (line, action, text, entry) in [
         ("priority SW-42 high", "priority", "high", 0),

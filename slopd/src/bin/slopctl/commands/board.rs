@@ -96,12 +96,18 @@ pub(crate) enum CardArgs {
     /// Rename a card
     Title {
         card: String,
+        /// Refuse unless the card is titled exactly this, so a wrong key changes nothing
+        #[arg(long, value_name = "TITLE")]
+        if_title: Option<String>,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
         text: Vec<String>,
     },
     /// Replace a card's description; give no text to clear it
     Describe {
         card: String,
+        /// Refuse unless the card is titled exactly this, so a wrong key changes nothing
+        #[arg(long, value_name = "TITLE")]
+        if_title: Option<String>,
         #[arg(num_args = 0.., trailing_var_arg = true)]
         text: Vec<String>,
     },
@@ -450,6 +456,13 @@ pub(super) fn run(
     report(&catalog, &after, shows, json_output)
 }
 
+fn guarded(mut edit: Value, if_title: Option<String>) -> Value {
+    if let (Some(title), Some(fields)) = (if_title, edit.as_object_mut()) {
+        fields.insert("if_title".into(), json!(title));
+    }
+    edit
+}
+
 fn card_edit(
     catalog: &BoardCatalog,
     session: &str,
@@ -483,8 +496,11 @@ fn card_edit(
             json!({"action":"remove-card","board":board.id,"card":card.id}),
             Shows::Removed(card.key.clone()),
         ),
-        Title { text, .. } => (edit("title", text.join(" ")), shows),
-        Describe { text, .. } => (edit("describe", text.join(" ")), shows),
+        // The daemon checks the expected title in the edit's transaction.
+        Title { text, if_title, .. } => (guarded(edit("title", text.join(" ")), if_title), shows),
+        Describe { text, if_title, .. } => {
+            (guarded(edit("describe", text.join(" ")), if_title), shows)
+        }
         Assign { name, .. } => (
             edit("assign", name.unwrap_or_else(|| session.into())),
             shows,

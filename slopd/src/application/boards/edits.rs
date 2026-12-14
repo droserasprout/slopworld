@@ -45,6 +45,13 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
             _ => ensure!(!archived, "card is archived; restore it first"),
         }
     }
+    if !e.if_title.is_empty() {
+        ensure!(
+            matches!(action, Action::Title | Action::Describe),
+            "only title and describe take an expected title"
+        );
+        expect_title(tx, &resolved.card, &e.if_title)?;
+    }
     if matches!(action, Action::MoveCard | Action::AddCard) && !e.before.is_empty() {
         resolved.before = resolve_card(tx, &e.board, &e.before)?;
         ensure!(
@@ -94,6 +101,21 @@ pub(super) fn apply(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result
         _ => edit_card(tx, action, e, author)?,
     }
     Ok(None)
+}
+
+/// Checked in the edit's transaction: a key that names another card than the writer
+/// meant (guessed, or stale) fails instead of overwriting that card.
+fn expect_title(tx: &Transaction<'_>, card: &str, expected: &str) -> Result<()> {
+    let (key, title): (String, String) = tx.query_row(
+        "SELECT public_key,title FROM cards WHERE id=?",
+        [card],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    ensure!(
+        title == expected,
+        "card {key} is titled {title:?}, not {expected:?}; nothing was changed"
+    );
+    Ok(())
 }
 
 fn has_details(e: &BoardEdit) -> bool {

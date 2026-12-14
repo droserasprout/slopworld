@@ -154,6 +154,54 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
 }
 
 #[test]
+fn an_expected_title_refuses_a_write_aimed_at_another_card() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    let tx = db.transaction().unwrap();
+    ensure_board(&tx, "root", "Root", "root").unwrap();
+    let mut edit = BoardEdit {
+        board: "root".into(),
+        action: "add-card".into(),
+        column: snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone(),
+        text: "Plan".into(),
+        ..Default::default()
+    };
+    edits::apply(&tx, &edit, "host").unwrap();
+    let card = || snapshot::read(&tx).unwrap().boards[0].columns[0].cards[0].clone();
+    edit.card = card().key;
+    edit.if_title = "Other card".into();
+    for (action, text) in [("describe", "Overwrite"), ("title", "Overwrite")] {
+        edit.action = action.into();
+        edit.text = text.into();
+        let refusal = edits::apply(&tx, &edit, "host").unwrap_err().to_string();
+        assert!(
+            refusal.contains(r#"titled "Plan", not "Other card""#),
+            "{refusal}"
+        );
+    }
+    let unchanged = card();
+    assert_eq!(
+        (unchanged.title.as_str(), unchanged.description.as_str()),
+        ("Plan", "")
+    );
+    // Only title and describe take the guard.
+    edit.action = "assign".into();
+    edit.if_title = "Plan".into();
+    edits::apply(&tx, &edit, "host").unwrap_err();
+    edit.action = "describe".into();
+    edit.text = "Details".into();
+    edits::apply(&tx, &edit, "host").unwrap();
+    edit.action = "title".into();
+    edit.text = "Renamed".into();
+    edits::apply(&tx, &edit, "host").unwrap();
+    let card = card();
+    assert_eq!(
+        (card.title.as_str(), card.description.as_str()),
+        ("Renamed", "Details")
+    );
+}
+
+#[test]
 fn exact_insertion_and_repeated_link_removal_preserve_neighbors() {
     let mut db = Connection::open_in_memory().unwrap();
     db.execute_batch(include_str!("schema.sql")).unwrap();

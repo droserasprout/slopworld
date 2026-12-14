@@ -48,17 +48,18 @@ fn status_requests_health_before_tasks_and_keeps_failures_as_diagnostics() {
     for json in [false, true] {
         for (health_ok, tasks_ok) in [(true, true), (true, false), (false, false)] {
             let responses = if health_ok {
-                vec![
-                    ("200 OK", json!({"version": "1.7"}).to_string()),
-                    if tasks_ok {
-                        ("200 OK", json!({"tasks": []}).to_string())
-                    } else {
-                        (
-                            "403 Forbidden",
-                            json!({"error": "tasks denied"}).to_string(),
-                        )
-                    },
-                ]
+                let mut responses = vec![("200 OK", json!({"version": "1.7"}).to_string())];
+                if tasks_ok {
+                    // One list per direction: received, then sent.
+                    responses.push(("200 OK", json!({"tasks": []}).to_string()));
+                    responses.push(("200 OK", json!({"tasks": []}).to_string()));
+                } else {
+                    responses.push((
+                        "403 Forbidden",
+                        json!({"error": "tasks denied"}).to_string(),
+                    ));
+                }
+                responses
             } else {
                 vec![(
                     "503 Unavailable",
@@ -70,13 +71,20 @@ fn status_requests_health_before_tasks_and_keeps_failures_as_diagnostics() {
             let requests = server.join().unwrap().unwrap();
             result.unwrap();
             assert!(requests.starts_with("GET /api/health HTTP/1.1\r\n"));
-            assert_eq!(requests.contains("GET /api/tasks HTTP/1.1\r\n"), health_ok);
+            assert_eq!(
+                requests.contains("GET /api/tasks?direction=received HTTP/1.1\r\n"),
+                health_ok
+            );
+            assert_eq!(
+                requests.contains("GET /api/tasks?direction=sent HTTP/1.1\r\n"),
+                tasks_ok
+            );
             assert_eq!(
                 requests
                     .to_lowercase()
                     .matches("x-slop-session: agent\r\n")
                     .count(),
-                if health_ok { 2 } else { 1 }
+                1 + usize::from(health_ok) + usize::from(tasks_ok)
             );
         }
     }

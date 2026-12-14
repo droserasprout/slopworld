@@ -25,7 +25,7 @@ pub(crate) use agent::run_agent_create;
 pub(crate) use config::ConfigArgs;
 pub(crate) use project::ProjectArgs;
 pub(crate) use task::task_id_from_env;
-pub(crate) use task::{InboxFilter, TaskRef, UpdateAction};
+pub(crate) use task::{InboxFilter, TaskDirection, TaskRef, UpdateAction, task_list_path};
 #[cfg(test)]
 pub(crate) use task::{task_is_terminal, wait_for_task};
 pub(crate) use web::WebCommand;

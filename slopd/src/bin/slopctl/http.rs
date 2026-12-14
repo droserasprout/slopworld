@@ -1,5 +1,6 @@
 //! CLI endpoint credentials, bounded Protobuf transport, and connection status projection.
 //! Failures carry a class so `task wait` can retry transient ones.
+use crate::commands::{TaskDirection, task_list_path};
 use crate::shared::{http_wire, wire};
 use prost::Message;
 use serde::Deserialize;
@@ -279,47 +280,29 @@ pub(crate) fn status_value(endpoint: &Endpoint, session: &str) -> Value {
             return Value::Object(out);
         }
     }
-    match request(
-        endpoint,
-        session,
-        "GET",
-        crate::shared::protocol::routes::TASKS,
-        None,
-    ) {
-        Ok(v) => {
-            let tasks = v
-                .get("tasks")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let open = |t: &Value| {
-                !matches!(
-                    t.get("status").and_then(Value::as_str).unwrap_or(""),
-                    crate::shared::protocol::enums::task_status::DONE
-                        | crate::shared::protocol::enums::task_status::FAILED
-                        | crate::shared::protocol::enums::task_status::CANCELED
-                )
-            };
-            out.insert(
-                "waiting".to_string(),
-                json!(
-                    tasks
-                        .iter()
-                        .filter(|t| t.get("to").and_then(Value::as_str) == Some(session) && open(t))
-                        .count()
-                ),
-            );
-            out.insert(
-                "sent".to_string(),
-                json!(
-                    tasks
-                        .iter()
-                        .filter(
-                            |t| t.get("from").and_then(Value::as_str) == Some(session) && open(t)
-                        )
-                        .count()
-                ),
-            );
+    // The daemon matches direction by identity; the from/to labels go stale on rename.
+    let open_count = |direction| -> Result<usize, String> {
+        let v = request(endpoint, session, "GET", &task_list_path(direction), None)?;
+        Ok(v.get("tasks").and_then(Value::as_array).map_or(0, |tasks| {
+            tasks
+                .iter()
+                .filter(|t| {
+                    !matches!(
+                        t.get("status").and_then(Value::as_str).unwrap_or(""),
+                        crate::shared::protocol::enums::task_status::DONE
+                            | crate::shared::protocol::enums::task_status::FAILED
+                            | crate::shared::protocol::enums::task_status::CANCELED
+                    )
+                })
+                .count()
+        }))
+    };
+    match open_count(TaskDirection::Received)
+        .and_then(|waiting| Ok((waiting, open_count(TaskDirection::Sent)?)))
+    {
+        Ok((waiting, sent)) => {
+            out.insert("waiting".to_string(), json!(waiting));
+            out.insert("sent".to_string(), json!(sent));
         }
         Err(e) => {
             out.insert("error".to_string(), json!(e));

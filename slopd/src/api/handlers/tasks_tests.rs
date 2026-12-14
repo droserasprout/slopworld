@@ -211,7 +211,7 @@ async fn completed_assignment_is_read_through_its_card_link_and_reverse_lookup()
     assert_eq!(catalog.boards[0].columns[0].cards[0].key, edit.card);
     app.sessions
         .task_store()
-        .remove_task_async(&mailbox_identity("bob"), target, false)
+        .remove_task_async(&mailbox_identity("alice"), target, false)
         .await
         .unwrap();
     assert_eq!(
@@ -233,6 +233,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
             all: false,
             since: None,
             summary: false,
+            direction: None,
         }),
     )
     .await
@@ -269,6 +270,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
                 all: true,
                 since: None,
                 summary: false,
+                direction: None,
             })
         )
         .await
@@ -296,6 +298,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
             all: true,
             since: None,
             summary: false,
+            direction: None,
         }),
     )
     .await
@@ -318,6 +321,7 @@ async fn complete_list_answers_unchanged_for_its_current_revision_only() {
                     all,
                     since,
                     summary: false,
+                    direction: None,
                 }),
             )
             .await
@@ -370,6 +374,7 @@ async fn summary_list_cuts_bodies_and_leaves_out_notes_and_history() {
                     all: true,
                     since: None,
                     summary,
+                    direction: None,
                 }),
             )
             .await
@@ -1427,4 +1432,124 @@ async fn only_the_recipient_may_revise_a_final_result() {
         .await
         .unwrap();
     assert_eq!(revised.task.unwrap().status, "failed");
+}
+
+#[tokio::test]
+async fn mailbox_direction_follows_identities_after_a_rename() {
+    let m = mailbox_manager();
+    // The labels were captured before bob was renamed; the identities stay bob's.
+    let received = m
+        .sessions
+        .create_task_owned(
+            crate::tasks::Participant {
+                name: "alice".into(),
+                identity: mailbox_identity("alice"),
+            },
+            crate::tasks::Participant {
+                name: "old-bob".into(),
+                identity: mailbox_identity("bob"),
+            },
+            "received".into(),
+            None,
+        )
+        .await
+        .unwrap();
+    let sent = mailbox_task(&m, "bob", "carol", "sent").await.unwrap();
+    let list = |direction| {
+        list_tasks(
+            State(m.clone()),
+            Extension(scoped("bob")),
+            HeaderMap::new(),
+            Query(ListTasksQuery {
+                all: false,
+                since: None,
+                summary: false,
+                direction,
+            }),
+        )
+    };
+    let ids = |reply: wire::TasksReply| {
+        reply
+            .tasks
+            .into_iter()
+            .map(|task| task.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(list(Some(TaskDirection::Received)).await.unwrap().0),
+        std::slice::from_ref(&received.id)
+    );
+    assert_eq!(
+        ids(list(Some(TaskDirection::Sent)).await.unwrap().0),
+        std::slice::from_ref(&sent.id)
+    );
+    assert_eq!(ids(list(None).await.unwrap().0).len(), 2);
+    assert_eq!(
+        list_tasks(
+            State(m.clone()),
+            Extension(Cap::Root),
+            caller("host"),
+            Query(ListTasksQuery {
+                all: true,
+                since: None,
+                summary: false,
+                direction: Some(TaskDirection::Sent),
+            }),
+        )
+        .await
+        .unwrap_err()
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn a_recipient_cannot_remove_or_prune_the_result_its_sender_reads() {
+    let m = mailbox_manager();
+    let task = mailbox_task(&m, "alice", "bob", "work").await.unwrap();
+    m.sessions
+        .task_store()
+        .update_task_async(
+            &mailbox_identity("bob"),
+            "bob",
+            &task.id,
+            crate::tasks::Status::Done,
+            Some("result".into()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        remove_task(
+            State(m.clone()),
+            Extension(scoped("bob")),
+            HeaderMap::new(),
+            Path(task.id.clone()),
+        )
+        .await
+        .unwrap_err()
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        prune_tasks(
+            State(m.clone()),
+            Extension(scoped("bob")),
+            HeaderMap::new(),
+            Query(PruneTasksQuery { all: false }),
+        )
+        .await
+        .unwrap()
+        .0
+        .removed,
+        0
+    );
+    let Proto(reply) = one_task(
+        State(m.clone()),
+        Extension(scoped("alice")),
+        HeaderMap::new(),
+        Path(task.id.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reply.task.unwrap().note.as_deref(), Some("result"));
 }

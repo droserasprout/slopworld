@@ -96,9 +96,10 @@ Delivery requires a running agent.
 Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
 worker tasks, including working tasks; root can cancel any unfinished task; ordinary
 recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.
-Use `slopctl task remove ID` to remove a terminal task. With the root token, `remove`
-skips the terminal check and also removes an unfinished task.
-Use `slopctl task prune` to remove multiple terminal tasks. If a disk operation fails,
+Use `slopctl task remove ID` to remove a terminal task you sent. The result is the
+sender's to read, so a recipient cannot remove or prune the tasks it received. With the
+root token, `remove` skips both checks and also removes an unfinished task.
+Use `slopctl task prune` to remove every terminal task you sent. If a disk operation fails,
 completed removals remain committed. The result reports committed, failed, and
 unattempted task IDs; the command exits unsuccessfully. Retry to remove the remaining
 terminal tasks.
@@ -115,9 +116,9 @@ on `SLOPWORLD_TASK_ID`; with several, it refuses and lists them, and you must pa
 `--id ID`. `slopctl prime` lists the same tasks. Positional words always become the note.
 For example, `slopctl task progress Reviewing the code`
 updates the current task, while `slopctl task progress --id other-task Reviewing the code`
-updates `other-task`. `followup` and `remove` default to `SLOPWORLD_TASK_ID`.
+updates `other-task`. `followup` defaults to `SLOPWORLD_TASK_ID`.
 A follow-up about a task other than the recipient's `SLOPWORLD_TASK_ID` ends with a
-line naming the task ID. `wait` and `cancel` always need the ID returned by
+line naming the task ID. `wait`, `cancel` and `remove` always need the ID returned by
 `task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
 On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
 `finish` and `fail` can still replace the result. Only the recipient can change `done`

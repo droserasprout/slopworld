@@ -261,11 +261,11 @@ fn task_commands_resolve_the_current_task_when_id_is_omitted() {
             }))
         );
     }
-    assert_eq!(
-        parse_command_with_task_id(&words("task remove"), task_id),
-        Ok(Command::Remote(RemoteCommand::Remove {
-            id: "task-7".into()
-        }))
+    // A worker's bare remove would delete the result its sender has yet to read.
+    assert!(
+        parse_command_with_task_id(&words("task remove"), task_id)
+            .unwrap_err()
+            .contains("does not default to SLOPWORLD_TASK_ID")
     );
     assert_eq!(
         parse_command_with_task_id(&words("task show other-task"), task_id),
@@ -588,32 +588,32 @@ fn logs_reject_a_source_and_invalid_line_counts() {
 }
 
 #[test]
-fn inbox_filters_direction_status_and_newest_first() {
+fn inbox_asks_the_daemon_for_direction_and_filters_status_newest_first() {
+    // The daemon answers direction by identity; labels here may predate a rename.
     let inbox = json!({
         "tasks": [
-            { "id": "sent", "from": "me", "to": "agent", "status": "working", "created_ms": 1 },
-            { "id": "done", "from": "me", "to": "agent", "status": "done", "created_ms": 2 },
-            { "id": "received", "from": "agent", "to": "me", "status": "queued", "created_ms": 3 },
-            { "id": "other", "from": "a", "to": "b", "status": "queued", "created_ms": 4 }
+            { "id": "sent", "from": "old-me", "to": "agent", "status": "working", "created_ms": 1 },
+            { "id": "done", "from": "old-me", "to": "agent", "status": "done", "created_ms": 2 },
+            { "id": "received", "from": "agent", "to": "old-me", "status": "queued", "created_ms": 3 }
         ]
     });
     let ids = |filter: InboxFilter| {
         filter
-            .apply(&inbox, "me")
+            .apply(&inbox)
             .into_iter()
             .map(|task| task["id"].as_str().unwrap())
             .collect::<Vec<_>>()
     };
+    let path = |args: &str| parse_inbox(&words(args)).unwrap().path();
 
-    assert_eq!(ids(InboxFilter::default()), ["other", "received", "sent"]);
-    assert_eq!(ids(parse_inbox(&words("--sent")).unwrap()), ["sent"]);
-    assert_eq!(
-        ids(parse_inbox(&words("--received")).unwrap()),
-        ["received"]
-    );
+    assert_eq!(ids(InboxFilter::default()), ["received", "sent"]);
+    assert_eq!(path(""), "/api/tasks");
+    assert_eq!(path("--sent"), "/api/tasks?direction=sent");
+    assert_eq!(path("--received"), "/api/tasks?direction=received");
+    assert_eq!(path("--sent --received"), "/api/tasks");
     assert_eq!(
         ids(parse_inbox(&words("--all --sent --received")).unwrap()),
-        ["other", "received", "done", "sent"]
+        ["received", "done", "sent"]
     );
     assert_eq!(ids(parse_inbox(&words("--status done")).unwrap()), ["done"]);
     parse_inbox(&words("--unknown")).unwrap_err();

@@ -67,12 +67,12 @@ impl TaskRef {
 
 /// Unfinished tasks addressed to the caller, newest first.
 pub(super) fn open_received(endpoint: &Endpoint, session: &str) -> Result<Vec<Value>, String> {
-    let v = request(endpoint, session, "GET", routes::TASKS, None)?;
     let filter = InboxFilter {
         received: true,
         ..InboxFilter::default()
     };
-    Ok(filter.apply(&v, session).into_iter().cloned().collect())
+    let v = request(endpoint, session, "GET", &filter.path(), None)?;
+    Ok(filter.apply(&v).into_iter().cloned().collect())
 }
 
 pub(super) fn current_task(open: &[Value], launch: Option<&str>) -> Result<String, String> {
@@ -141,8 +141,8 @@ pub(super) fn run_inbox(
     json: bool,
     filter: &InboxFilter,
 ) -> Result<(), String> {
-    let v = request(endpoint, session, "GET", routes::TASKS, None)?;
-    let tasks = filter.apply(&v, session);
+    let v = request(endpoint, session, "GET", &filter.path(), None)?;
+    let tasks = filter.apply(&v);
     if json {
         print_json(&Value::Array(tasks.into_iter().cloned().collect()));
     } else if tasks.is_empty() {
@@ -497,14 +497,19 @@ pub(crate) struct InboxFilter {
 }
 
 impl InboxFilter {
-    fn keeps(&self, task: &Value, me: &str) -> bool {
-        let status = task["status"].as_str().unwrap_or("");
-        let from_me = task["from"].as_str() == Some(me);
-        let to_me = task["to"].as_str() == Some(me);
-        // Include both directions when neither flag is set or both flags are set.
-        if self.sent != self.received && ((self.sent && !from_me) || (self.received && !to_me)) {
-            return false;
+    /// The mailbox route. The daemon narrows the direction by identity: the `from`/`to`
+    /// labels are fixed at creation and go stale when a participant is renamed.
+    /// Both directions are listed when neither flag or both flags are set.
+    pub(crate) fn path(&self) -> String {
+        match (self.sent, self.received) {
+            (true, false) => task_list_path(TaskDirection::Sent),
+            (false, true) => task_list_path(TaskDirection::Received),
+            _ => routes::TASKS.to_owned(),
         }
+    }
+
+    fn keeps(&self, task: &Value) -> bool {
+        let status = task["status"].as_str().unwrap_or("");
         match &self.status {
             Some(want) => status == want,
             // Omit terminal tasks by default. They remain available by ID.
@@ -513,15 +518,30 @@ impl InboxFilter {
     }
 
     /// Filter tasks and sort them from newest to oldest.
-    pub(crate) fn apply<'a>(&self, v: &'a Value, me: &str) -> Vec<&'a Value> {
+    pub(crate) fn apply<'a>(&self, v: &'a Value) -> Vec<&'a Value> {
         let mut tasks: Vec<&Value> = v
             .get("tasks")
             .and_then(Value::as_array)
-            .map(|t| t.iter().filter(|t| self.keeps(t, me)).collect())
+            .map(|t| t.iter().filter(|t| self.keeps(t)).collect())
             .unwrap_or_default();
         tasks.sort_by_key(|t| std::cmp::Reverse(t["created_ms"].as_u64().unwrap_or(0)));
         tasks
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TaskDirection {
+    Sent,
+    Received,
+}
+
+/// The caller's tasks in one direction, as the daemon matches them by identity.
+pub(crate) fn task_list_path(direction: TaskDirection) -> String {
+    let direction = match direction {
+        TaskDirection::Sent => "sent",
+        TaskDirection::Received => "received",
+    };
+    format!("{}?direction={direction}", routes::TASKS)
 }
 
 pub(crate) fn task_id_from_env() -> Option<String> {

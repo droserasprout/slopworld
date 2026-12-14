@@ -410,6 +410,10 @@ impl Tasks {
             .filter(|t| force || t.visible_to(who))
             .context("Task does not exist")?;
         ensure!(
+            force || task.sent_by(who),
+            "Only the sender can remove task {id}; its result is the sender's to read."
+        );
+        ensure!(
             force || task.status.is_terminal(),
             "Task is unfinished. Finish, fail, or cancel it before you remove it."
         );
@@ -449,7 +453,7 @@ impl Tasks {
             .values()
             .filter(|id| {
                 let t = &self.indexed(id).task;
-                t.status.is_terminal() && (all || t.visible_to(who))
+                t.status.is_terminal() && (all || t.sent_by(who))
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -494,6 +498,10 @@ impl Tasks {
                 ensure!(
                     force || task.visible_to(who),
                     "Task {id} is not available to this caller."
+                );
+                ensure!(
+                    force || task.sent_by(who),
+                    "Only the sender can remove task {id}; its result is the sender's to read."
                 );
                 ensure!(
                     force || task.status.is_terminal(),

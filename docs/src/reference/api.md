@@ -183,12 +183,19 @@ The complete list carries a `revision`. Send it back as `?since=REVISION` to get
 `unchanged` and no tasks while nothing changed. Revisions do not survive a daemon restart.
 `?summary=true` returns list rows: each body on one line and cut to 161 characters, with
 no note or history. `GET /api/tasks/:id` returns one task whole.
+`?direction=sent` or `?direction=received` narrows the mailbox to the tasks the caller
+sent or received. The daemon matches participants by identity: the `from` and `to` labels
+are fixed when a task is created and go stale when a participant is renamed, so clients
+must not filter on them. A direction does not combine with `all`.
 
 ### Task batch operations
 
 Cancellation and removal validate the whole selection before changing it.
 Disk failures can still leave partial completion: replies distinguish committed,
 unchanged or absent, failed, and unattempted IDs. Clients can refresh their task lists after partial failure.
+
+Only a task's sender removes or prunes it, and only once it is terminal: the result is
+the sender's to read. Root may remove any task.
 
 Retries are safe: canceled tasks stay canceled and removed tasks stay absent.
 Storage requests may finish after the client disconnects.
@@ -209,7 +216,7 @@ Storage requests may finish after the client disconnects.
 | `move-column` | `column`, optional column ID in `before` |
 | `add-card` | `column`, title in `text`, optional card ID in `before`; optional `description`, `labels`, `priority`, `assignee` and `links`, set in the same transaction. The reply's `created` names the new card |
 | `move-card` | `card`, destination `column`, optional card ID in `before` |
-| `title`, `describe`, `assign`, `comment` | `card`, value in `text`. Empty assignment clears the assignee. Comments use the authenticated author. |
+| `title`, `describe`, `assign`, `comment` | `card`, value in `text`. Empty assignment clears the assignee. Comments use the authenticated author. `title` and `describe` take an optional `if_title`: the edit fails, changing nothing, unless the card's current title is exactly that. |
 | `link`, `unlink` | `card`, resource `kind`, target in `text` |
 | `priority` | `card`, `low`, `medium`, `high` or `urgent` in `text`; empty clears it |
 | `label`, `unlabel` | `card`, label in `text`. Labels match case-insensitively and hold at most 40 characters. |

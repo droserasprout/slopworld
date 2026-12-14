@@ -238,21 +238,25 @@ fn prefixed_endpoint_keeps_the_protocol_route_for_decoding() {
 
 #[test]
 fn status_counts_only_open_tasks_in_each_direction_and_omits_credentials() {
-    let tasks = json!({"tasks": [
-        {"from":"peer", "to":"host", "status":"pending"},
-        {"from":"host", "to":"peer", "status":"accepted"},
+    // The daemon narrows each direction by identity, so stale labels do not matter.
+    let received = json!({"tasks": [
+        {"from":"peer", "to":"old-host", "status":"pending"},
         {"from":"host", "to":"host", "status":"working"},
-        {"from":"peer", "to":"elsewhere", "status":"pending"},
-        {"from":"host", "to":"host", "status":"done"},
-        {"from":"host", "to":"host", "status":"failed"},
-        {"from":"host", "to":"host", "status":"canceled"}
+        {"from":"peer", "to":"host", "status":"done"}
+    ]});
+    let sent = json!({"tasks": [
+        {"from":"old-host", "to":"peer", "status":"accepted"},
+        {"from":"host", "to":"host", "status":"working"},
+        {"from":"host", "to":"peer", "status":"failed"},
+        {"from":"host", "to":"peer", "status":"canceled"}
     ]});
     let (mut endpoint, server) = serve_sequence(vec![
         (
             "200 OK",
             json!({"ok":true,"version":"test-version"}).to_string(),
         ),
-        ("200 OK", tasks.to_string()),
+        ("200 OK", received.to_string()),
+        ("200 OK", sent.to_string()),
     ]);
     endpoint.url.push('/');
     let value = status_value(&endpoint, "host");
@@ -265,20 +269,21 @@ fn status_counts_only_open_tasks_in_each_direction_and_omits_credentials() {
         })
     );
     assert!(requests.starts_with("GET /api/health HTTP/1.1\r\n"));
-    assert!(requests.contains("GET /api/tasks HTTP/1.1\r\n"));
+    assert!(requests.contains("GET /api/tasks?direction=received HTTP/1.1\r\n"));
+    assert!(requests.contains("GET /api/tasks?direction=sent HTTP/1.1\r\n"));
     assert_eq!(
         requests
             .to_ascii_lowercase()
             .matches("x-slop-token: secret\r\n")
             .count(),
-        2
+        3
     );
     assert_eq!(
         requests
             .to_ascii_lowercase()
             .matches("x-slop-session: host\r\n")
             .count(),
-        2
+        3
     );
 }
 
