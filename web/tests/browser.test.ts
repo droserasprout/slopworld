@@ -1,6 +1,9 @@
 import { constants, createDeflateRaw } from "node:zlib";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ErrorSchema } from "../src/protocol/gen/slopworld_pb";
 import { BrowserTransport } from "../src/transport/browser";
+import { PairingRequired } from "../src/transport/pairing";
 import { DEFLATE_PROTOCOL, PROTOCOL } from "../src/transport/socketDeflate";
 
 class FakeSocket {
@@ -124,17 +127,36 @@ describe("browser transport", () => {
     }
   });
 
-  it("sends a production client to pairing on 401, but not the dev preview", async () => {
-    const { replace } = stubBrowser(401);
+  it("asks a production client to pair again in place on 401, naming the daemon's reason", async () => {
+    const { replace } = stubBrowser();
     vi.stubEnv("DEV", false);
-    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
-    expect(replace).toHaveBeenCalledWith("pair");
-
-    vi.stubEnv("DEV", true);
-    replace.mockClear();
-    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
+    for (const [error, end] of [
+      ["browser-session-ended", "session-ended"],
+      ["browser-proof-missing", "proof-missing"],
+      ["something else", "unknown"],
+    ] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(toBinary(ErrorSchema, create(ErrorSchema, { error })), { status: 401 })),
+      );
+      const refused = new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() });
+      await expect(refused).rejects.toBeInstanceOf(PairingRequired);
+      await expect(refused).rejects.toMatchObject({ end });
+    }
+    // A proxy's own 401 has no `Error` body.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("denied", { status: 401 })),
+    );
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toMatchObject({
+      end: "unknown",
+    });
     expect(replace).not.toHaveBeenCalled();
     expect(FakeSocket.sockets).toEqual([]);
+
+    // The dev preview's proxy holds the token: its 401 is a plain failure.
+    vi.stubEnv("DEV", true);
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
   });
 
   it("sends the pairing proof stored for its path with fetches and as a socket subprotocol", async () => {

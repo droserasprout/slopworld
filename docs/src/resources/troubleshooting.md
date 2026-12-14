@@ -26,8 +26,9 @@ after your last login session ends. Enable lingering with
 ## The browser cannot pair
 
 Pairing codes last five minutes and work once; run `slopctl web pair` again for a
-new one. A paired browser left unused for 15 to 30 days, or revoked, returns to the pairing
-page and needs a new code too. Pairing over a LAN address with plain HTTP is refused; use an SSH tunnel or
+new one. A paired browser left unused for 15 to 30 days, or revoked, needs a new code too:
+the client asks for it over the workspace and keeps open panes and drafts. Safari can also
+clear the browser's pairing key after a week without a visit, and the prompt says so. Pairing over a LAN address with plain HTTP is refused; use an SSH tunnel or
 HTTPS proxy as in [Browser access](../installation/linux.md#browser-access).
 
 ## An agent cannot reach the network

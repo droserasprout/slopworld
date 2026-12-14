@@ -76,6 +76,12 @@ A session lasts 30 days. A write or socket upgrade past half that time renews it
 Sessions survive daemon restarts and end when the root token changes or the browser
 is revoked with `slopctl web revoke ID`. A browser session has root authority.
 
+A cookie request that no session admits answers 401 with an `Error` body whose
+`error` is a reason code: `browser-proof-missing` when the cookie belongs to a live
+session but the proof is absent or wrong (the browser cleared its storage), else
+`browser-session-ended` (no cookie, or its session expired, was revoked or ended with
+a root token rotation). The client shows the reason and pairs again in place.
+
 ## HTTP
 
 For `/api/` routes, send Protobuf bodies with `Content-Type: application/x-protobuf`. Responses,

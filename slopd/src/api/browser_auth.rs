@@ -9,9 +9,10 @@ use url::Url;
 
 use super::App;
 use crate::application::browser_sessions::{
-    BrowserLease, PairingRefused, SESSION_TTL, off_runtime,
+    AdmitRefused, BrowserLease, PairingRefused, ProofCheck, SESSION_TTL, off_runtime,
 };
 use crate::shared::protocol::BROWSER_PROOF_HEADER;
+use crate::shared::wire;
 
 /// The session cookie's name, before its port suffix; see `cookie_name`.
 const COOKIE: &str = "slopworld_browser";
@@ -134,21 +135,22 @@ pub(crate) fn cookie_lease(
     headers: &HeaderMap,
     method: &Method,
     path: &str,
-) -> Option<CookieAdmission> {
+) -> Result<CookieAdmission, AdmitRefused> {
     // The origin decides the renewed cookie's path, so only requests that carry one
     // (every write and socket upgrade) renew the lease.
     let origin = browser_origin(headers);
     if !matches!(*method, Method::GET | Method::HEAD) && origin.is_none() {
-        return None;
+        return Err(AdmitRefused::NoSession);
     }
+    // Refused before the cookie is looked at, so no other site or element learns of it.
     if !fetched_by_client(headers, method, path) {
-        return None;
+        return Err(AdmitRefused::NoSession);
     }
     // Elements cannot send the proof; their routes serve only inert audio and fonts.
     let proof = if element_route(path) && matches!(*method, Method::GET | Method::HEAD) {
-        None
+        ProofCheck::Exempt
     } else {
-        Some(presented_proof(headers, path)?)
+        presented_proof(headers, path).map_or(ProofCheck::Missing, ProofCheck::Presented)
     };
     let name = cookie_name(headers);
     let tokens = headers
@@ -173,10 +175,30 @@ pub(crate) fn cookie_lease(
         ))
         .ok()
     });
-    Some(CookieAdmission {
+    Ok(CookieAdmission {
         lease: admission.lease,
         renewal,
     })
+}
+
+/// Reason codes in the `Error` body of a browser's 401, read by the client's
+/// `transport/pairingRequired.ts` to say why the browser must pair again.
+const SESSION_ENDED: &str = "browser-session-ended";
+const PROOF_MISSING: &str = "browser-proof-missing";
+
+/// The 401 for a cookie request no session admits.
+pub(crate) fn refusal(refused: AdmitRefused) -> Response {
+    let error = match refused {
+        AdmitRefused::NoSession => SESSION_ENDED,
+        AdmitRefused::ProofMissing => PROOF_MISSING,
+    };
+    (
+        StatusCode::UNAUTHORIZED,
+        super::Proto(wire::Error {
+            error: error.to_owned(),
+        }),
+    )
+        .into_response()
 }
 
 /// The origin-bound proof: a header on fetches, and on the socket a subprotocol named

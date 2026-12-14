@@ -15,6 +15,8 @@
 //! - Row-delta baselines are per socket and track every live frame, shown or not.
 //! - A feed is subscribed only while a pane shows it on a shown page.
 //! - A connected socket that receives nothing for `SILENCE_MS` is replaced (`liveness.ts`).
+//! - A browser the daemon no longer admits waits `unpaired`, without retrying, until
+//!   `reconnect` after pairing again (`transport/pairing.ts`).
 
 import { fromBinary } from "@bufbuild/protobuf";
 import { writeClipboard } from "../platform/clipboard";
@@ -30,6 +32,7 @@ import {
 import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
 import { type ClientPayload, decodeEvent, describeError, encodeClient } from "../protocol/wire";
 import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
+import { type PairingEnd, PairingRequired } from "../transport/pairing";
 import type { DaemonSocket, Transport } from "../transport/types";
 import { browserLiveness, type Liveness } from "./liveness";
 import { type HistoryAnchor, type ScrollBudget, TerminalFeed } from "./terminal";
@@ -39,6 +42,7 @@ export type ConnectionStatus =
   | { kind: "connecting"; attempt: number }
   | { kind: "connected" }
   | { kind: "offline"; reason: string; retryInMs: number }
+  | { kind: "unpaired"; end: PairingEnd }
   | { kind: "stopped" };
 
 export type EventCase = Exclude<Event["payload"]["case"], undefined>;
@@ -185,7 +189,7 @@ export class Hub {
     if (live) {
       live.socket.close();
       this.#lost(live.generation, reason, 0);
-    } else if (this.status.get().kind === "offline") {
+    } else if (this.status.get().kind === "offline" || this.status.get().kind === "unpaired") {
       void this.#connect();
     }
   }
@@ -211,7 +215,8 @@ export class Hub {
         closed: (reason) => this.#lost(generation, reason),
       });
     } catch (error) {
-      this.#lost(generation, describeError(error));
+      if (error instanceof PairingRequired) this.#unpaired(generation, error.end);
+      else this.#lost(generation, describeError(error));
       return;
     }
     if (generation !== this.#generation) {
@@ -304,7 +309,24 @@ export class Hub {
   }
 
   #lost(generation: number, reason: string, delayOverride?: number): void {
-    if (generation !== this.#generation) return;
+    if (!this.#drop(generation)) return;
+    const retryInMs = delayOverride ?? Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, this.#attempt - 1));
+    this.status.set({ kind: "offline", reason, retryInMs });
+    this.#retry = this.clock.setTimeout(() => {
+      this.#retry = null;
+      void this.#connect();
+    }, retryInMs);
+  }
+
+  /** Retrying cannot help: the same credentials get the same 401 until the user pairs. */
+  #unpaired(generation: number, end: PairingEnd): void {
+    if (!this.#drop(generation)) return;
+    this.status.set({ kind: "unpaired", end });
+  }
+
+  /** End the current attempt or connection; false when `generation` is already stale. */
+  #drop(generation: number): boolean {
+    if (generation !== this.#generation) return false;
     this.#generation++;
     this.#early = null;
     this.#cancelStable();
@@ -313,12 +335,7 @@ export class Hub {
     this.#live = null;
     this.capabilities.set(null);
     for (const feed of this.#feeds.values()) feed.connectionReset();
-    const retryInMs = delayOverride ?? Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, this.#attempt - 1));
-    this.status.set({ kind: "offline", reason, retryInMs });
-    this.#retry = this.clock.setTimeout(() => {
-      this.#retry = null;
-      void this.#connect();
-    }, retryInMs);
+    return true;
   }
 
   /** Replace a socket that stopped receiving: a half-open path never reports itself. */

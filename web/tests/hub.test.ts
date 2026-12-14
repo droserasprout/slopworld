@@ -5,6 +5,7 @@ import { ManualLiveness } from "../src/hub/liveness";
 import { listenerErrors } from "../src/hub/value";
 import { ManualVisibility } from "../src/platform/pageVisibility";
 import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
+import { PairingRequired } from "../src/transport/pairing";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import { EventSchema, fromBinaryClient, SessionsReplySchema } from "./support";
 
@@ -948,6 +949,59 @@ describe("Hub connection failures", () => {
     clock.fire();
     transport.sockets[0]!.handlers.closed("gone");
     expect(hub.status.get()).toMatchObject({ kind: "offline", retryInMs: 500 });
+  });
+
+  it("waits unpaired without retrying when the daemon no longer admits the browser, and reconnects once paired", async () => {
+    const transport = new FakeTransport();
+    const connect = transport.connect.bind(transport);
+    let paired = true;
+    transport.connect = async (handlers) => {
+      if (!paired) throw new PairingRequired("proof-missing");
+      return connect(handlers);
+    };
+    const clock = new FakeClock();
+    const hub = new Hub(transport, clock);
+    hub.start();
+    await tick();
+    clock.fire();
+    expect(hub.status.get().kind).toBe("connected");
+
+    // The lease ends: the socket closes, and the retry meets a 401.
+    paired = false;
+    transport.sockets[0]!.handlers.closed("lease ended");
+    expect(hub.status.get().kind).toBe("offline");
+    clock.fire();
+    await tick();
+    expect(hub.status.get()).toEqual({ kind: "unpaired", end: "proof-missing" });
+    expect(clock.delays).toEqual([]);
+    expect(hub.connected).toBe(false);
+
+    // Reconnect before pairing again comes back to the same prompt.
+    hub.reconnect("retry");
+    await tick();
+    expect(hub.status.get()).toEqual({ kind: "unpaired", end: "proof-missing" });
+
+    paired = true;
+    hub.reconnect("paired again");
+    expect(hub.status.get().kind).toBe("connecting");
+    await tick();
+    expect(hub.status.get().kind).toBe("connected");
+    expect(transport.sockets.length).toBe(2);
+  });
+
+  it("stop while unpaired stays stopped, and a stale unpaired result does not replace a newer attempt", async () => {
+    const transport = new FakeTransport();
+    let refuse: (() => void) | undefined;
+    transport.connect = () =>
+      new Promise((_resolve, reject) => {
+        refuse = () => reject(new PairingRequired("session-ended"));
+      });
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    hub.stop();
+    refuse!();
+    await tick();
+    expect(hub.status.get().kind).toBe("stopped");
   });
 
   it("a health read from a replaced connection does not publish", async () => {

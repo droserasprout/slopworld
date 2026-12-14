@@ -14,6 +14,7 @@ import { Bubble } from "./kit/bubble";
 import { Overlays } from "./kit/Dialogs";
 import { Icon } from "./kit/Icon";
 import { Notices, showNotice } from "./kit/notice";
+import { PairAgain } from "./pairing/PairAgain";
 import { useValue } from "./reactive";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./statusbar/StatusBar";
@@ -25,6 +26,10 @@ export function App() {
   const app = useApp();
   const status = useValue(app.hub.status);
   const layers = useValue(app.services.preferences.layers);
+  const unpaired = () => {
+    const current = status();
+    return current.kind === "unpaired" ? current : undefined;
+  };
   const boardKeys = () => {
     const keys = app.commands.keysFor("board.toggle");
     return keys.length ? ` (${keys[0]})` : "";
@@ -162,6 +167,8 @@ export function App() {
           </header>
           <main class={["main", { offline: status().kind !== "connected" }]}>
             <WorkspaceView />
+            {/* Drafts survive a lost pairing: the prompt covers the panes, never replaces them. */}
+            <Show when={unpaired()}>{(state) => <PairAgain end={state().end} />}</Show>
           </main>
         </div>
       </div>

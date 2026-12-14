@@ -20,6 +20,8 @@ function connectionText(status: ConnectionStatus): string {
       return "connecting…";
     case "offline":
       return `offline — ${status.reason}`;
+    case "unpaired":
+      return "not paired";
     default:
       return status.kind;
   }

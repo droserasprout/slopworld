@@ -5,7 +5,9 @@ const ROOT: &str = "root-token";
 impl BrowserSessions {
     /// One token, never renewing: how most tests look a session up.
     fn resolve(&self, generation: u64, token: &str, proof: Option<&str>) -> Option<BrowserLease> {
+        let proof = proof.map_or(ProofCheck::Exempt, ProofCheck::Presented);
         self.admit(generation, [token], proof, false)
+            .ok()
             .map(|admission| admission.lease)
     }
 }
@@ -313,7 +315,12 @@ fn a_lease_past_half_its_ttl_renews_only_where_the_cookie_can_be_reissued() {
 
     // A fresh session is not renewed, so most requests never touch the file.
     let fresh = store
-        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .admit(
+            0,
+            [paired.cookie.as_str()],
+            ProofCheck::Presented(&paired.proof),
+            true,
+        )
         .unwrap();
     assert!(fresh.renewed.is_none());
 
@@ -325,13 +332,23 @@ fn a_lease_past_half_its_ttl_renews_only_where_the_cookie_can_be_reissued() {
     assert!(aged_ms < crate::clock::unix_ms() + ttl_ms / 2);
     // A request that cannot carry a cookie back must not outlive the browser's copy.
     let unrenewed = store
-        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), false)
+        .admit(
+            0,
+            [paired.cookie.as_str()],
+            ProofCheck::Presented(&paired.proof),
+            false,
+        )
         .unwrap();
     assert!(unrenewed.renewed.is_none());
     assert_eq!(expiry_ms(&unrenewed.lease), aged_ms);
 
     let renewed = store
-        .admit(0, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .admit(
+            0,
+            [paired.cookie.as_str()],
+            ProofCheck::Presented(&paired.proof),
+            true,
+        )
         .unwrap();
     assert_eq!(renewed.renewed.as_deref(), Some(paired.cookie.as_str()));
     let renewed_ms = expiry_ms(&renewed.lease);
@@ -360,7 +377,12 @@ async fn an_open_socket_lease_outlives_its_first_expiry_once_renewed() {
 
     tokio::task::yield_now().await;
     store
-        .admit(1, [paired.cookie.as_str()], Some(&paired.proof), true)
+        .admit(
+            1,
+            [paired.cookie.as_str()],
+            ProofCheck::Presented(&paired.proof),
+            true,
+        )
         .unwrap()
         .renewed
         .unwrap();
@@ -388,20 +410,62 @@ fn every_presented_token_is_tried_against_its_own_proof() {
         .unwrap();
     // Planted values listed first do not hide the real cookie.
     let presented = ["planted", other.cookie.as_str(), paired.cookie.as_str()];
-    assert!(
+    store
+        .admit(1, presented, ProofCheck::Presented(&paired.proof), false)
+        .unwrap();
+    store
+        .admit(1, presented, ProofCheck::Presented("guess"), false)
+        .unwrap_err();
+    store
+        .admit(
+            1,
+            ["planted", other.cookie.as_str()],
+            ProofCheck::Presented(&paired.proof),
+            false,
+        )
+        .unwrap_err();
+}
+
+#[test]
+fn a_refusal_names_a_missing_proof_only_for_a_live_session() {
+    let store = BrowserSessions::default();
+    let paired = store
+        .exchange(1, ROOT, &store.mint(1).unwrap(), "phone")
+        .unwrap();
+    let refused = |tokens: &[&str], proof| {
         store
-            .admit(1, presented, Some(&paired.proof), false)
-            .is_some()
+            .admit(1, tokens.iter().copied(), proof, false)
+            .unwrap_err()
+    };
+    assert_eq!(
+        refused(&[paired.cookie.as_str()], ProofCheck::Missing),
+        AdmitRefused::ProofMissing
     );
-    assert!(store.admit(1, presented, Some("guess"), false).is_none());
-    assert!(
+    assert_eq!(
+        refused(&[paired.cookie.as_str()], ProofCheck::Presented("stale")),
+        AdmitRefused::ProofMissing
+    );
+    assert_eq!(
+        refused(&["unknown"], ProofCheck::Missing),
+        AdmitRefused::NoSession
+    );
+    let id = store.list(1).unwrap()[0].id.clone();
+    assert_eq!(store.revoke(1, &id), Revocation::Revoked);
+    assert_eq!(
+        refused(&[paired.cookie.as_str()], ProofCheck::Missing),
+        AdmitRefused::NoSession,
+        "a revoked session's cookie no longer reaches the proof check"
+    );
+    // A rotated root token drops every session.
+    assert_eq!(
         store
             .admit(
-                1,
-                ["planted", other.cookie.as_str()],
-                Some(&paired.proof),
+                2,
+                [paired.cookie.as_str()],
+                ProofCheck::Presented(&paired.proof),
                 false
             )
-            .is_none()
+            .unwrap_err(),
+        AdmitRefused::NoSession
     );
 }

@@ -41,6 +41,27 @@ pub(crate) struct Pairing {
     pub(crate) proof: String,
 }
 
+/// What `BrowserSessions::admit` asks of the origin-bound proof.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ProofCheck<'a> {
+    /// Element routes, which cannot send it.
+    Exempt,
+    Presented(&'a str),
+    /// Required, but the request carries none.
+    Missing,
+}
+
+/// Why `BrowserSessions::admit` found no session; the client tells the user which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AdmitRefused {
+    /// No live session holds the cookie: never paired, expired, revoked, or dropped by a
+    /// root token rotation. The store keeps no record of ended sessions to tell these apart.
+    NoSession,
+    /// A live session holds the cookie but the request lacks its proof, as when the
+    /// browser evicted its storage (iOS Safari does after days without a visit).
+    ProofMissing,
+}
+
 /// When a session ends unless renewed.
 #[derive(Clone, Copy, Debug)]
 struct Expiry {
@@ -460,41 +481,56 @@ impl BrowserSessions {
 
     /// The lease of the first session that holds one of `tokens`. A browser may send
     /// several cookie values of one name (a sibling port can plant more), so each is tried.
-    /// `proof` is `Some` where the caller requires the origin-bound proof, and must then
-    /// match the one issued with the cookie. `renew` says the caller can re-issue the
-    /// cookie; only then is a session past half its TTL extended.
+    /// Where `proof` is required it must match the one issued with the cookie. `renew`
+    /// says the caller can re-issue the cookie; only then is a session past half its TTL
+    /// extended.
     pub(crate) fn admit<'t>(
         &self,
         generation: u64,
         tokens: impl IntoIterator<Item = &'t str>,
-        proof: Option<&str>,
+        proof: ProofCheck<'_>,
         renew: bool,
-    ) -> Option<Admission> {
-        let proof = proof.map(sha256_hex);
+    ) -> Result<Admission, AdmitRefused> {
+        let proof = match proof {
+            ProofCheck::Exempt => None,
+            ProofCheck::Presented(proof) => Some(Some(sha256_hex(proof))),
+            ProofCheck::Missing => Some(None),
+        };
         let (admission, persist) = {
-            let mut state = self.state.lock().ok()?;
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_poisoned| AdmitRefused::NoSession)?;
             let before = state.revision;
-            state.refresh(generation)?;
+            state.refresh(generation).ok_or(AdmitRefused::NoSession)?;
+            let mut proof_refused = false;
             let found = tokens.into_iter().find_map(|token| {
                 let key = sha256_hex(token);
-                state
-                    .sessions
-                    .get(&key)
-                    .filter(|session| proof.as_ref().is_none_or(|proof| *proof == session.proof))
-                    .map(|_| (key, token))
+                let session = state.sessions.get(&key)?;
+                let proven = proof
+                    .as_ref()
+                    .is_none_or(|proof| proof.as_ref() == Some(&session.proof));
+                proof_refused |= !proven;
+                proven.then_some((key, token))
             });
-            let admission = found.and_then(|(key, token)| {
-                let session = state.sessions.get_mut(&key)?;
-                let renewed = (renew && session.expiry.renewable()).then(|| {
-                    session.renew();
-                    token.to_owned()
+            let admission = found
+                .and_then(|(key, token)| {
+                    let session = state.sessions.get_mut(&key)?;
+                    let renewed = (renew && session.expiry.renewable()).then(|| {
+                        session.renew();
+                        token.to_owned()
+                    });
+                    let lease = session.lease();
+                    if renewed.is_some() {
+                        state.revision += 1;
+                    }
+                    Some(Admission { lease, renewed })
+                })
+                .ok_or(if proof_refused {
+                    AdmitRefused::ProofMissing
+                } else {
+                    AdmitRefused::NoSession
                 });
-                let lease = session.lease();
-                if renewed.is_some() {
-                    state.revision += 1;
-                }
-                Some(Admission { lease, renewed })
-            });
             (admission, self.plan_if_changed(&state, before))
         };
         // Every browser request comes through here, so it must not wait for the write.

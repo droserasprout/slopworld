@@ -61,7 +61,7 @@ use anyhow::{Context, Result};
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 
 use crate::config::Config;
 use clap::Parser;
@@ -396,46 +396,58 @@ async fn auth(
     State(app): State<application::Application>,
     mut req: Request,
     next: Next,
-) -> Result<impl IntoResponse, StatusCode> {
+) -> Response {
     let root_generation = app.config_authority.root_generation();
     let presented = api::presented_token(req.headers());
     // A renewed browser lease sends its cookie back with whatever the handler answers.
     let mut renewal = None;
-    let cap = if req.headers().contains_key(api::TOKEN_HEADER) {
+    // A browser's 401 says why, so the client can tell the user (see `browser_auth::refusal`).
+    let mut browser_refused = None;
+    let token_request = req.headers().contains_key(api::TOKEN_HEADER);
+    let cap = if token_request {
         app.config_authority.resolve_cap(presented.as_deref()).await
     } else {
-        api::browser_auth::cookie_lease(
+        match api::browser_auth::cookie_lease(
             &app,
             root_generation,
             req.headers(),
             req.method(),
             req.uri().path(),
-        )
-        .map(|admission| {
-            renewal = admission.renewal;
-            credentials::Cap::Browser(admission.lease)
-        })
-    };
-    match cap.filter(credentials::Cap::is_valid) {
-        Some(cap) => {
-            if cap.may_create() {
-                if root_generation != app.config_authority.root_generation() {
-                    return Err(StatusCode::UNAUTHORIZED);
-                }
-                req.extensions_mut()
-                    .insert(api::RootGeneration(root_generation));
+        ) {
+            Ok(admission) => {
+                renewal = admission.renewal;
+                Some(credentials::Cap::Browser(admission.lease))
             }
-            req.extensions_mut().insert(cap);
-            let mut response = next.run(req).await;
-            if let Some(cookie) = renewal {
-                response
-                    .headers_mut()
-                    .append(axum::http::header::SET_COOKIE, cookie);
+            Err(refused) => {
+                browser_refused = Some(refused);
+                None
             }
-            Ok(response)
         }
-        None => Err(StatusCode::UNAUTHORIZED),
+    };
+    let Some(cap) = cap.filter(credentials::Cap::is_valid) else {
+        if token_request {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        // A lease can also end between admission and this check.
+        return api::browser_auth::refusal(
+            browser_refused.unwrap_or(application::browser_sessions::AdmitRefused::NoSession),
+        );
+    };
+    if cap.may_create() {
+        if root_generation != app.config_authority.root_generation() {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        req.extensions_mut()
+            .insert(api::RootGeneration(root_generation));
     }
+    req.extensions_mut().insert(cap);
+    let mut response = next.run(req).await;
+    if let Some(cookie) = renewal {
+        response
+            .headers_mut()
+            .append(axum::http::header::SET_COOKIE, cookie);
+    }
+    response
 }
 
 #[cfg(test)]

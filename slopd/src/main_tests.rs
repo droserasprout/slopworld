@@ -812,12 +812,22 @@ async fn assert_cookie_needs_its_proof(
                 stolen.parse().unwrap(),
             );
         }
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{stolen:?}");
         assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            StatusCode::UNAUTHORIZED,
+            refusal_reason(response).await,
+            "browser-proof-missing",
             "{stolen:?}"
         );
     }
+}
+
+/// The reason code a browser's 401 carries in its `Error` body.
+async fn refusal_reason(response: axum::response::Response) -> String {
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    wire::Error::decode(body).unwrap().error
 }
 
 /// Another daemon's cookie on this host name, or values a sibling port planted with a
@@ -1016,10 +1026,9 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
     })
     .await
     .unwrap();
-    assert_eq!(
-        app.oneshot(health()).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
+    let ended = app.oneshot(health()).await.unwrap();
+    assert_eq!(ended.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(refusal_reason(ended).await, "browser-session-ended");
 }
 
 /// A request that never completes held graceful shutdown until systemd's SIGKILL (SW-148).

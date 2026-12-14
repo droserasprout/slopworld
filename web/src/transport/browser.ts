@@ -4,6 +4,7 @@
 import { SESSION_HEADER } from "../protocol/gen/routes";
 import { clientHeaders, proofProtocols } from "./browserProof";
 import { daemonPath } from "./daemonPath";
+import { PairingRequired, pairingEnd } from "./pairing";
 import { recordRequest, requestTimingEnabled } from "./requestTiming";
 import { DEFLATE_PROTOCOL, MessageInflater, PROTOCOL } from "./socketDeflate";
 import { DaemonHttpError, type DaemonSocket, type HttpMethod, type SocketHandlers, type Transport } from "./types";
@@ -56,8 +57,9 @@ export class BrowserTransport implements Transport {
       redirect: "error",
       signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
     });
+    // The page stays, drafts and all: the hub asks to pair again in place.
     if (health.status === 401 && !import.meta.env.DEV) {
-      location.replace(daemonPath("/pair"));
+      throw new PairingRequired(pairingEnd(new Uint8Array(await health.arrayBuffer())));
     }
     // A proxy in front of a stopped daemon answers 502-504: not an authentication problem.
     if (health.status >= 502 && health.status <= 504) {

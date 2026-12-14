@@ -32,7 +32,10 @@ form.addEventListener("submit", async (event) => {
 
 const BROWSER_ACCESS_DOCS = "https://slopworld.space/docs/installation/linux.html#browser-access";
 
-/** Explains a refused exchange; the daemon's statuses are in slopd/src/api/browser_auth.rs. */
+/**
+ * Explains a refused exchange; the daemon's statuses are in slopd/src/api/browser_auth.rs.
+ * The client's in-place prompt says the same (src/transport/pairing.ts).
+ */
 function refused(status) {
   if (status === 403) {
     // Origin policy, decided before the code is read: the code is still valid elsewhere.

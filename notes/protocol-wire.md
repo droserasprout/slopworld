@@ -173,9 +173,17 @@ commands. Revoking it does not undo access already used. Two traps:
   the subprotocol `x-slop-browser-proof.<proof>`. A client fetch outside the transport
   must use `clientHeaders()`. Clients still must not load loopback URLs as Markdown
   images or other automatic subresources.
-- `/pair/exchange` statuses are a contract with `pairing/pair.js`, which explains
-  each one: 403 only for an untrusted origin (checked before the code, which stays
-  valid), 401 a wrong or spent code, 409 a full session store.
+- `/pair/exchange` statuses are a contract with `pairing/pair.js` and the client's
+  in-place prompt (`transport/pairing.ts`), which explain each one: 403 only for an
+  untrusted origin (checked before the code, which stays valid), 401 a wrong or spent
+  code, 409 a full session store.
+- A browser's 401 from `auth` carries an `Error` whose `error` is a reason code
+  (`browser_auth::refusal`): `browser-proof-missing` only when the cookie matches a
+  live session, else `browser-session-ended`. Requests refused before the cookie is
+  read (other sites, elements, writes without a trusted Origin) always get the
+  latter, so they learn nothing about the cookie. The client never navigates away on
+  a 401: the hub waits `unpaired` and `ui/pairing/PairAgain.tsx` pairs over the
+  workspace, keeping drafts.
 - For the same reason, daemons on one host name (native on 7717, sidecar on 7718, a
   tunnelled remote) would replace each other's cookie under a shared name. The name
   carries the port from `Host` (`slopworld_browser_7717`; no suffix on a default port,

@@ -1,5 +1,5 @@
 //! The browser's origin-bound proof. Pairing returns it beside the session cookie, and
-//! the pair page (`pairing/pair.js`) stores it under the same key. A cookie reaches every
+//! the pair page (`pairing/pair.js`) and `storeBrowserProof` store it under the same key. A cookie reaches every
 //! port of its host name; this storage does not, so the daemon asks for both. The trusted
 //! Vite preview has no proof: its proxy authenticates with the daemon token.
 
@@ -16,6 +16,15 @@ function browserProof(): string | null {
   } catch {
     // Storage is blocked, or there is no page (unit tests): the daemon will ask to pair.
     return null;
+  }
+}
+
+/** Keep the proof a pairing returned; `transport/pairing.ts` pairs again in place. */
+export function storeBrowserProof(proof: string): void {
+  try {
+    localStorage.setItem(storageKey(), proof);
+  } catch {
+    // Blocked storage: the next connect fails and asks to pair again.
   }
 }
 

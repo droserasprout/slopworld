@@ -220,7 +220,8 @@ Open the printed link, or open the client and enter the six-digit code within fi
 minutes. The browser keeps a session cookie; `slopctl web list` shows paired browsers
 and `slopctl web revoke ID` signs one out. A pairing lasts 30 days and renews itself
 while the browser uses the client, so a browser in regular use stays paired. One left
-unused for 15 to 30 days, depending on when it last renewed, must pair again. Each daemon port pairs on its own: a browser can stay
+unused for 15 to 30 days, depending on when it last renewed, must pair again: the
+client then asks for a new code in place, so open panes and unsaved drafts stay. Each daemon port pairs on its own: a browser can stay
 paired with a native daemon, the sidecar and a tunnelled remote at once. **Settings > General > Paired devices**
 shows the same list with a **Revoke** button. Pairing codes come only from `slopctl`.
 
