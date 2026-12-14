@@ -4,7 +4,7 @@ import { cleaned, expect, keepSharedPreferences, PROTOBUF, test } from "./fixtur
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
-  const second = await browser.newContext();
+  const second = await browser.newContext({ colorScheme: "dark" });
   await page.goto(url);
   await expect(page.locator(".status")).toHaveText("connected");
   const restore = await keepSharedPreferences(page);
@@ -15,19 +15,20 @@ test("Settings changes reach a second device while the layout and sidebar stay l
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
 
-    // Color mode picks the dark or the light theme; each slot has its own choice.
+    // Color mode picks the dark or the light theme; each slot has its own choice. The
+    // defaults are SlopWorld Basalt and Adwaita Light, and System follows the pinned dark.
     const background = () => other.locator("html").evaluate((root) => root.style.getPropertyValue("--bg"));
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect.poll(background).toBe("#1c1c1c");
+    await expect.poll(background).toBe("#1f1f1f");
     await page.getByRole("button", { name: "Color mode", exact: true }).click();
     await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect.poll(background).toBe("#fdf6e3");
-    await page.getByRole("button", { name: "Light theme", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Tango Light", exact: true }).click();
     await expect.poll(background).toBe("#ffffff");
-    await page.getByRole("button", { name: "Reset Light theme to default", exact: true }).click();
+    await page.getByRole("button", { name: "Light theme", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Solarized Light", exact: true }).click();
     await expect.poll(background).toBe("#fdf6e3");
+    await page.getByRole("button", { name: "Reset Light theme to default", exact: true }).click();
+    await expect.poll(background).toBe("#ffffff");
 
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     const sidebar = page.locator("aside.sidebar");

@@ -22,12 +22,34 @@ form.addEventListener("submit", async (event) => {
       // The origin-bound proof (see transport/browserProof.ts, which reads this key).
       localStorage.setItem(`slopworld.browser-proof:${new URL("./", location.href).pathname}`, await response.text());
       location.replace("./");
-    } else if (response.status === 409)
-      message.textContent = "Too many browsers are paired. Revoke one with slopctl web revoke, then try again.";
-    else message.textContent = "Pairing failed. Check the code or generate a new one.";
+    } else refused(response.status);
   } catch {
-    message.textContent = "Could not reach the daemon. Try again.";
+    message.replaceChildren("Could not reach the daemon. Try again.");
   } finally {
     button.disabled = false;
   }
 });
+
+const BROWSER_ACCESS_DOCS = "https://slopworld.space/docs/installation/linux.html#browser-access";
+
+/** Explains a refused exchange; the daemon's statuses are in slopd/src/api/browser_auth.rs. */
+function refused(status) {
+  if (status === 403) {
+    // Origin policy, decided before the code is read: the code is still valid elsewhere.
+    const link = document.createElement("a");
+    link.href = BROWSER_ACCESS_DOCS;
+    link.textContent = "Browser access";
+    message.replaceChildren(
+      `Browsers cannot pair at ${location.host}. Pair at a loopback address such as localhost, for example ` +
+        "through an SSH tunnel, or at the HTTPS address set in the daemon's SLOPD_WEB_URL. See ",
+      link,
+      ".",
+    );
+  } else if (status === 409)
+    message.replaceChildren("Too many browsers are paired. Revoke one with slopctl web revoke, then try again.");
+  else if (status === 401)
+    message.replaceChildren("The code is wrong or expired. Generate a new one with slopctl web pair.");
+  else if (status >= 502 && status <= 504)
+    message.replaceChildren("The daemon is not reachable behind this address. Check that it is running.");
+  else message.replaceChildren(`Pairing failed (HTTP ${status}). Try again, or check the daemon log.`);
+}

@@ -204,6 +204,10 @@ const workersSearch: readonly SearchEntry[] = [
     label: "Initial worker instructions",
     keywords: ["prompt", "system prompt", "spawn"],
   },
+  {
+    label: "Most running workers (0: no limit)",
+    keywords: ["limit", "cap", "queue", "concurrency", "max"],
+  },
 ];
 
 const notificationsSearch: readonly SearchEntry[] = [

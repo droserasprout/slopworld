@@ -78,7 +78,9 @@ function CodeView(props: ViewProps) {
   );
   onCleanup(() => untrack(widget)?.destroy());
 
-  createEffect(
+  // Compared item by item: a new pane object, as a changed line target makes, must not
+  // reload the file, or the remount would drop the cursor the jump below just placed.
+  const source = createMemo(
     () =>
       [
         target(),
@@ -92,68 +94,69 @@ function CodeView(props: ViewProps) {
         reload(),
         revisions().get(props.pane.id),
       ] as const,
-    ([scope, path, intent, patch, repo, checkout, generation, endpoint]) => {
-      let active = true;
-      // Reconnection or a refreshed catalog must never throw away a draft.
-      if (intent === "edit" && untrack(dirty)) return;
-      // A reload keeps the current view until its replacement is ready, so the pane
-      // neither blanks nor jumps while the file travels; only a first load shows progress.
-      const replace = (next?: ReturnType<typeof mountCode>) => {
-        untrack(widget)?.destroy();
-        setWidget(next);
-      };
-      setError("");
-      setBusy(false);
-      if (!scope || generation !== hub.generation || !hub.connected) return replace();
-      // Another file never shows through while this one loads.
-      if (loaded !== path) replace();
-      setBusy(!untrack(widget));
-      const load = async () => {
-        const current = untrack(() => projects.current(scope));
-        if (intent === "diff" && checkout !== current.root)
-          throw new Error("The checkout moved. Reopen this diff from Git.");
-        const { text: content, truncated: head } =
-          intent === "diff"
-            ? await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })
-            : await files.text({ scope: current, path: path ?? "" });
-        const { mountCode } = await import("./codeMirror");
-        if (!active || generation !== hub.generation) return;
-        // Typing into the still-shown view while the reload travelled makes it a draft.
-        if (intent === "edit" && untrack(dirty)) return;
-        // A reload of the same file keeps the reader's place.
-        const previous = untrack(widget);
-        const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
-        replace();
-        baseline = content;
-        loaded = path;
-        setTruncated(head);
-        owner = { root: current.root, endpoint };
-        replace(
-          mountCode(host, {
-            text: content,
-            path: path ?? "",
-            // Saving a head would cut the file short: it opens read-only.
-            intent: head && intent === "edit" ? "view" : (intent ?? "view"),
-            changed: () => setDirty(widget()?.text() !== baseline),
-            save: () => void save(),
-            scrollTop: scroll,
-          }),
-        );
-      };
-      void load()
-        .catch((e) => {
-          if (!active) return;
-          replace();
-          setError(describeError(e));
-        })
-        .finally(() => {
-          if (active) setBusy(false);
-        });
-      return () => {
-        active = false;
-      };
-    },
+    { equals: (a, b) => a.length === b.length && a.every((value, index) => value === b[index]) },
   );
+  createEffect(source, ([scope, path, intent, patch, repo, checkout, generation, endpoint]) => {
+    let active = true;
+    // Reconnection or a refreshed catalog must never throw away a draft.
+    if (intent === "edit" && untrack(dirty)) return;
+    // A reload keeps the current view until its replacement is ready, so the pane
+    // neither blanks nor jumps while the file travels; only a first load shows progress.
+    const replace = (next?: ReturnType<typeof mountCode>) => {
+      untrack(widget)?.destroy();
+      setWidget(next);
+    };
+    setError("");
+    setBusy(false);
+    if (!scope || generation !== hub.generation || !hub.connected) return replace();
+    // Another file never shows through while this one loads.
+    if (loaded !== path) replace();
+    setBusy(!untrack(widget));
+    const load = async () => {
+      const current = untrack(() => projects.current(scope));
+      if (intent === "diff" && checkout !== current.root)
+        throw new Error("The checkout moved. Reopen this diff from Git.");
+      const { text: content, truncated: head } =
+        intent === "diff"
+          ? await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })
+          : await files.text({ scope: current, path: path ?? "" });
+      const { mountCode } = await import("./codeMirror");
+      if (!active || generation !== hub.generation) return;
+      // Typing into the still-shown view while the reload travelled makes it a draft.
+      if (intent === "edit" && untrack(dirty)) return;
+      // A reload of the same file keeps the reader's place.
+      const previous = untrack(widget);
+      const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
+      replace();
+      baseline = content;
+      loaded = path;
+      setTruncated(head);
+      owner = { root: current.root, endpoint };
+      replace(
+        mountCode(host, {
+          text: content,
+          path: path ?? "",
+          // Saving a head would cut the file short: it opens read-only.
+          intent: head && intent === "edit" ? "view" : (intent ?? "view"),
+          changed: () => setDirty(widget()?.text() !== baseline),
+          save: () => void save(),
+          scrollTop: scroll,
+        }),
+      );
+    };
+    void load()
+      .catch((e) => {
+        if (!active) return;
+        replace();
+        setError(describeError(e));
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  });
   // A line target moves the cursor once: when the file loads or the target changes.
   // A hidden pane cannot measure, so the jump waits until it is shown; showing the
   // pane again later keeps wherever the reader scrolled.

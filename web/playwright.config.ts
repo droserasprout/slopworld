@@ -19,6 +19,9 @@ export default defineConfig({
   outputDir: "./e2e-results",
   use: {
     browserName: "chromium",
+    // Color mode defaults to System: pin the OS preference so specs see the dark slot
+    // whatever the host or headless browser prefers.
+    colorScheme: "dark",
     launchOptions: { executablePath: process.env.SLOPWORLD_E2E_CHROMIUM },
   },
   projects: specs.map((name) => ({ name: name.replace(/\.spec\.ts$/, ""), testMatch: `**/${name}` })),

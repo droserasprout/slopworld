@@ -227,7 +227,7 @@ test("a terminal program reads the client's light or dark background", async ({ 
   // The 24-byte reply to OSC 11, as tmux gives it to the program in the pane.
   const query = `stty raw -echo; printf '\\033]11;?\\007'; head -c 24 | tr -dc 'a-z0-9:/'; stty sane; echo`;
   for (const [mode, background] of [
-    ["light", "11rgb:fdfd/f6f6/e3e3"],
+    ["light", "11rgb:ffff/ffff/ffff"],
     ["dark", null],
   ] as const) {
     await setMode(mode);

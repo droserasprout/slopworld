@@ -41,7 +41,16 @@ async fn exchange(
     headers: HeaderMap,
     Form(form): Form<PairingForm>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let origin = browser_origin(&headers).ok_or(StatusCode::FORBIDDEN)?;
+    // 403 means only this origin refusal, before the code is read; the pair page
+    // explains it, and the code stays valid for a trusted origin.
+    let origin = browser_origin(&headers).ok_or_else(|| {
+        tracing::info!(
+            origin = header_str(&headers, header::ORIGIN).unwrap_or("none"),
+            host = header_str(&headers, header::HOST).unwrap_or("none"),
+            "Browser pairing refused: the origin is neither loopback nor SLOPD_WEB_URL"
+        );
+        StatusCode::FORBIDDEN
+    })?;
     // Read generation and token together, or a racing rotation's session survives restart.
     let (generation, root_token) = app.config_authority.root_identity().await;
     let label = header_str(&headers, header::USER_AGENT)

@@ -172,14 +172,22 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await expect(edit).toHaveCount(0);
   expect((await savedSession(page, name))?.limits).toBeUndefined();
 
-  // Open its terminal so the rename below has a pane to hand off.
+  // Start it and open its terminal.
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Start", exact: true }).click();
   await expect(row(page, name)).not.toHaveClass(/\bdown\b/);
   await row(page, name).click();
   await expect(page.getByRole("textbox", { name: `Terminal input for ${name}` })).toBeVisible();
 
-  // Rename with the terminal open: the pane follows the new name.
+  // A running agent keeps its name; stop it, then rename.
+  await row(page, name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const running = page.getByRole("dialog", { name: `Edit '${name}'` });
+  await expect(input(running, "Name")).toBeDisabled();
+  await running.getByRole("button", { name: "Cancel" }).click();
+  await row(page, name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Stop", exact: true }).click();
+  await expect(row(page, name)).toHaveClass(/\bdown\b/);
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const renaming = page.getByRole("dialog", { name: `Edit '${name}'` });
@@ -189,8 +197,6 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await expect(row(page, name + "-renamed")).toBeVisible();
   await expect(row(page, name)).toHaveCount(0);
   expect(await savedSession(page, name)).toBeUndefined();
-  await expect(page.getByRole("textbox", { name: `Terminal input for ${name}-renamed` })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: `Terminal input for ${name}`, exact: true })).toHaveCount(0);
 
   // Save as template captures the agent's settings.
   await row(page, name + "-renamed").click({ button: "right" });
@@ -218,7 +224,7 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await expect(dialog.getByRole("status")).toContainText("Enter a template name.");
   await input(dialog, "Template name").fill(template);
   await input(dialog, "Description").fill("short worker");
-  await input(dialog, "Command line override").fill("/bin/sh -c 'sleep 8'");
+  await input(dialog, "Command line override").fill("python3 -c 'import time; time.sleep(8)'");
   // Templates keep a tri-state per flag: Session default / Enabled / Disabled.
   await pick(page, dialog, "Persistent /tmp", "Enabled");
   // The fixture daemon has no private-network helper (pasta); host network starts anywhere.
@@ -248,14 +254,14 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await page.getByRole("menuitem", { name: "Create agent" }).click();
   const agent = page.getByRole("dialog", { name: "New agent" });
   await expect(agent.getByText(`Template: ${template}. This agent copies its settings once.`)).toBeVisible();
-  await expect(input(agent, "Command line override")).toHaveValue("/bin/sh -c 'sleep 8'");
+  await expect(input(agent, "Command line override")).toHaveValue("python3 -c 'import time; time.sleep(8)'");
   await expect(agent.getByRole("checkbox", { name: "Persistent /tmp" })).toBeChecked();
   await input(agent, "Name").fill("editor-from-template");
   await pick(page, agent, "Project", project);
   await agent.getByRole("button", { name: "Save", exact: true }).click();
   await expect(agent).toHaveCount(0);
   expect(await savedSession(page, "editor-from-template")).toMatchObject({
-    cmd: "/bin/sh -c 'sleep 8'",
+    cmd: "python3 -c 'import time; time.sleep(8)'",
     persistentTmp: true,
   });
 
