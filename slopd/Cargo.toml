@@ -2,6 +2,8 @@
 name = "slopd"
 version = "0.3.0"
 edition = "2024"
+# Release builds use exactly rust-toolchain.toml; an older compiler fails with a clear message.
+rust-version = "1.99"
 description = "Session daemon for SlopWorld: tmux + bubblewrap agent sessions behind a localhost API"
 license = "MIT"
 

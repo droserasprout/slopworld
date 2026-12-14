@@ -28,6 +28,9 @@ DESKTOP_FORMATS = {'deb': 'debian', 'rpm': 'fedora', 'arch': 'arch'}
 # daemon's env pins and linker flags apply only when cargo runs inside slopd/.
 DAEMON_CRATE = 'slopd'
 EXTRA_ARGUMENTS = {'build': 'CONTAINER_BUILD_ARGS', 'run': 'CONTAINER_RUN_ARGS'}
+# Every packaging image builds with rustup, which reads rust-toolchain.toml from the mounted
+# checkout: installing it first makes a missing or unreachable pin fail before any compile.
+TOOLCHAIN_INSTALL = 'rustup toolchain install; rustc --version; '
 
 
 def engine(subcommand: str, *arguments: str) -> list[str]:
@@ -143,7 +146,7 @@ def compile_package(
         mounts.extend(['--volume', f'{common}:{common}:ro'])
     # Compile against the target distribution and architecture while the checkout stays read-only.
     binary_dir = '/build/target/release'
-    compile_command = f'(cd {DAEMON_CRATE} && cargo build --release --locked); '
+    compile_command = TOOLCHAIN_INSTALL + f'(cd {DAEMON_CRATE} && cargo build --release --locked); '
     run(
         engine(
             'run',
@@ -269,7 +272,7 @@ def compile_desktop(root: Path, output: Path, version: str, formats: list[str], 
             'bash',
             '-euc',
             (
-                'python3 -m pytest tools/release/test_client.py -q -p no:cacheprovider; '
+                TOOLCHAIN_INSTALL + 'python3 -m pytest tools/release/test_client.py -q -p no:cacheprovider; '
                 'python3 -m tools.release.client "${@:3}" --version "$1" --frontend "$2" --release-names --output /output'
             ),
             'release-desktop',

@@ -56,7 +56,7 @@ def build_archive(workspace: Path, version: str, binary_dir: Path, *, revision: 
     staging.stage_system(payload, binary_dir, product)
     staging.copy_file(ROOT / 'README.md', payload / f'usr/share/doc/{product}/README.md')
     staging.metadata(payload / f'usr/share/doc/{product}', revision, version)
-    staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
+    staging.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE', product)
     staging.copy_file(ROOT / 'packaging/arch/packages.sh', workspace / 'packages.sh')
     # The metadata stays owned by PKGBUILD.local. The trusted
     # repository file is sourced by Bash, as it is for ordinary makepkg builds.

@@ -77,6 +77,7 @@ def test_system_layout_permissions_and_snapshot_version(
         assert (documentation / 'REVISION').read_text() == 'revision\n'
         for name in (
             'usr/share/licenses/slopctl/LICENSE',
+            'usr/share/licenses/slopctl/THIRD_PARTY_LICENSES',
             'usr/share/doc/slopctl/README.Fedora',
             'usr/share/bash-completion/completions/slopctl',
         ):

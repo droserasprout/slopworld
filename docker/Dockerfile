@@ -19,6 +19,8 @@ COPY web/tests ./tests
 ARG SLOPWORLD_BUILD_VERSION
 RUN npm run --silent build
 
+# rustup in the base image installs the compiler pinned by rust-toolchain.toml, which
+# every release build uses; the image's own default stable is never used.
 FROM rust:1-trixie AS build
 WORKDIR /build/slopd
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -26,14 +28,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         lld \
         pkg-config \
         protobuf-compiler \
+        python3 \
     && rm -rf /var/lib/apt/lists/*
-COPY Cargo.toml Cargo.lock /build/
-COPY bench/ipc/rust/Cargo.toml /build/bench/ipc/rust/
+COPY Cargo.toml Cargo.lock rust-toolchain.toml /build/
+RUN rustup toolchain install && rustc --version
 COPY slopd/Cargo.toml ./
 # Cargo reads config from the working directory: the bundled AWS-LC pin and lld.
 COPY slopd/.cargo ./.cargo
-# Cargo parses every workspace member even when only the daemon is built.
-RUN mkdir -p /build/bench/ipc/rust/src && touch /build/bench/ipc/rust/src/main.rs
 RUN mkdir src \
     && printf 'fn main() {}\n' > src/main.rs \
     && cargo build --release --locked --bin slopd \
@@ -48,6 +49,18 @@ COPY --from=web /build/web/dist /build/web-dist
 ARG SLOPWORLD_BUILD_VERSION
 RUN touch src/main.rs src/bin/slopctl.rs \
     && SLOPWORLD_DIST=/build/web-dist cargo build --release --locked --bin slopd --bin slopctl
+
+# Third-party notices for the crates and npm packages in slopd and slopctl
+# (tools/licenses/notices.py); crate sources are in this stage's Cargo registry.
+COPY tools/__init__.py /build/tools/
+COPY tools/licenses /build/tools/licenses
+COPY assets/icons/LICENSE-Codicons /build/assets/icons/
+COPY assets/fileicons/LICENSE /build/assets/fileicons/
+COPY assets/fonts/nerd-symbols/LICENSE /build/assets/fonts/nerd-symbols/
+COPY assets/fonts/noto-emoji/OFL.txt /build/assets/fonts/noto-emoji/
+COPY --from=web /build/web/package-lock.json /build/web/
+COPY --from=web /build/web/node_modules /build/web/node_modules
+RUN cd /build && python3 -m tools.licenses.notices slopd /build/THIRD_PARTY_LICENSES
 
 FROM debian:forky-slim AS runtime
 
@@ -100,6 +113,7 @@ COPY --from=runtime / /
 COPY --from=build /build/target/release/slopd /usr/local/bin/slopd
 COPY --from=build /build/target/release/slopctl /usr/local/bin/slopctl
 COPY LICENSE /usr/share/licenses/slopworld/LICENSE
+COPY --from=build /build/THIRD_PARTY_LICENSES /usr/share/licenses/slopworld/THIRD_PARTY_LICENSES
 
 # Root-safe; the entrypoint sets HOME, PATH and XDG for slop.
 ENV SHELL=/bin/bash \

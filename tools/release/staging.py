@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tools import ROOT
 from tools import cli_completions
+from tools.licenses import notices
 from tools.utils import run
 
 NATIVE_PRODUCTS = ('slopd', 'slopctl')
@@ -53,9 +54,16 @@ def stage_system(payload: Path, binary_dir: Path, product: str) -> None:
         unit.write_text(re.sub(r'^ExecStart=.*$', 'ExecStart=/usr/bin/slopd', unit.read_text(), flags=re.MULTILINE))
 
 
-def stage_notices(payload: Path, copyright_path: str) -> None:
+def stage_notices(payload: Path, copyright_path: str, product: str) -> None:
+    """Install the SlopWorld license and, beside it, the product's third-party notices."""
     destination = payload / copyright_path
     copy_file(ROOT / 'LICENSE', destination)
+    (destination.parent / notices.FILE_NAME).write_text(third_party_notices(product), encoding='utf-8')
+
+
+def third_party_notices(product: str) -> str:
+    """Generated from the build's own Cargo registry and web/node_modules; tests replace it."""
+    return notices.generate(product)
 
 
 def normalize_permissions(directory: Path, binaries: Path, executables: tuple[Path, ...] = ()) -> None:

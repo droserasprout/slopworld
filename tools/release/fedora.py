@@ -59,7 +59,7 @@ def stage_payload(payload: Path, revision: str, version: str, binary_dir: Path |
     shared.stage_system(payload, binary_dir or ROOT / 'target/release', product)
     copy_file(ROOT / 'packaging/fedora/README.Fedora', payload / f'usr/share/doc/{product}/README.Fedora')
     shared.metadata(payload / f'usr/share/doc/{product}', revision, version)
-    shared.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE')
+    shared.stage_notices(payload, f'usr/share/licenses/{product}/LICENSE', product)
     shared.normalize_permissions(payload, payload / 'usr/bin')
 
 

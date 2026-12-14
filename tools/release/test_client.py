@@ -29,6 +29,16 @@ def test_release_build_embeds_the_prebuilt_bundle_without_rebuilding_it(tmp_path
     assert json.loads(plain[plain.index('--config') + 1]) == {'version': '1.2.3'}
 
 
+def test_release_build_installs_license_and_notices_in_deb_and_rpm(tmp_path: Path) -> None:
+    notices = tmp_path / 'THIRD_PARTY_LICENSES'
+    command = build_command('1.2.3', ('deb', 'rpm'), tmp_path, notices)
+    linux = json.loads(command[command.index('--config') + 1])['bundle']['linux']
+    assert linux['deb']['files']['/usr/share/doc/slopworld/THIRD_PARTY_LICENSES'] == str(notices)
+    assert linux['deb']['files']['/usr/share/doc/slopworld/copyright'].endswith('/LICENSE')
+    assert linux['rpm']['files']['/usr/share/licenses/slopworld/THIRD_PARTY_LICENSES'] == str(notices)
+    assert linux['rpm']['files']['/usr/share/licenses/slopworld/LICENSE'].endswith('/LICENSE')
+
+
 @pytest.mark.parametrize(
     'kind,machine,name',
     [
@@ -61,6 +71,10 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     binary.parent.mkdir(parents=True)
     binary.write_text('#!/bin/sh\n')
     binary.chmod(0o755)
+    documents = payload / 'usr/share/doc/slopworld'
+    documents.mkdir(parents=True)
+    (documents / 'copyright').write_text('license')
+    (documents / 'THIRD_PARTY_LICENSES').write_text('notices')
 
     archive = arch_bundle(payload, tmp_path, '0.2.1', 'x86_64', 1)
     assert archive.name == 'slopworld-0.2.1-1-x86_64.pkg.tar.zst'
@@ -76,4 +90,7 @@ def test_archive_keeps_executable_and_has_arch_metadata(tmp_path: Path) -> None:
     unpacked.mkdir()
     subprocess.run(['bsdtar', '-xf', str(archive)], cwd=unpacked, check=True)
     assert (unpacked / 'usr/bin/slopworld').stat().st_mode & 0o111 == 0o111
-    assert (unpacked / 'usr/share/licenses/slopworld/LICENSE').is_file()
+    # Arch keeps the Debian payload's licenses under its own license directory.
+    assert (unpacked / 'usr/share/licenses/slopworld/LICENSE').read_text() == 'license'
+    assert (unpacked / 'usr/share/licenses/slopworld/THIRD_PARTY_LICENSES').read_text() == 'notices'
+    assert not (unpacked / 'usr/share/doc/slopworld').exists()

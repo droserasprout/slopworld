@@ -110,7 +110,9 @@ def test_container_trusts_only_mounted_checkout_and_mounts_external_git_metadata
     assert f'{root}:{root}:ro' in invocation
     assert (f'{common}:{common}:ro' in invocation) == linked_worktree
     script = invocation[invocation.index('-euc') + 1]
-    assert script.startswith(f'(cd {container.DAEMON_CRATE} && cargo build --release --locked); ')
+    assert script.startswith(
+        f'{container.TOOLCHAIN_INSTALL}(cd {container.DAEMON_CRATE} && cargo build --release --locked); '
+    )
     assert archive.name == published
     assert archive.read_bytes() == b'fixture archive'
 

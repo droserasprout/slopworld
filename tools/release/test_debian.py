@@ -9,6 +9,7 @@ import pytest
 
 from tools.release import debian
 from tools.release import staging as release_staging
+from tools.release.conftest import NOTICES
 from tools.utils import run as execute
 
 
@@ -61,6 +62,7 @@ def test_package_system_paths_permissions_dependencies_and_metadata(
         assert (documentation / 'VERSION').read_text() == '0.1.0-20261005-abcdef\n'
         assert (documentation / 'REVISION').read_text() == 'revision\n'
         assert (documentation / 'copyright').is_file()
+        assert (documentation / 'THIRD_PARTY_LICENSES').read_text() == NOTICES
         assert all(p.stat().st_mode & 0o777 == 0o644 for p in documentation.rglob('*') if p.is_file())
         Path(arguments[4]).write_bytes(b'deb archive fixture')
         return None

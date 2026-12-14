@@ -73,6 +73,7 @@ def test_real_arch_package_metadata_and_safe_payload(tmp_path: Path, monkeypatch
     result = execute(['bsdtar', '-tf', str(archive)], capture_output=True, text=True)
     assert '.BUILDINFO' in result.stdout and '.MTREE' in result.stdout
     assert 'usr/share/doc/slopctl/VERSION' in result.stdout
+    assert 'usr/share/licenses/slopctl/THIRD_PARTY_LICENSES' in result.stdout
     assert 'usr/bin/slopctl' in result.stdout
     assert 'usr/bin/slopd' not in result.stdout
 

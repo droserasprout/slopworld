@@ -9,13 +9,13 @@ import json
 import os
 import platform
 import shlex
-import shutil
 import tempfile
 import time
 import tomllib
 from pathlib import Path
 
 from tools import ROOT
+from tools.licenses import notices
 from tools.release import container
 from tools.release.arch import arch_version
 from tools.utils import log
@@ -28,13 +28,17 @@ MACHINES = {'x86_64': 'amd64', 'aarch64': 'arm64'}
 ARCH_DEPENDENCIES = ('webkit2gtk-4.1', 'gtk3', 'fontconfig', 'xdg-utils')
 
 
-def build_command(version: str, formats: tuple[str, ...], frontend: Path | None = None) -> list[str]:
+def build_command(
+    version: str, formats: tuple[str, ...], frontend: Path | None = None, notices: Path | None = None
+) -> list[str]:
     arch_version(version)
     bundles = [kind for kind in ('deb', 'rpm') if kind in formats or (kind == 'deb' and 'arch' in formats)]
     config: dict[str, object] = {'version': version}
     if frontend is not None:
         # Embed the bundle the release already built; the checkout may be read-only.
         config['build'] = {'frontendDist': str(frontend.resolve()), 'beforeBuildCommand': ''}
+    if notices is not None:
+        config['bundle'] = {'linux': {kind: {'files': license_files(kind, notices)} for kind in ('deb', 'rpm')}}
     return [
         'npm',
         'exec',
@@ -50,6 +54,19 @@ def build_command(version: str, formats: tuple[str, ...], frontend: Path | None 
         '--',
         '--locked',
     ]
+
+
+def license_files(kind: str, notices: Path) -> dict[str, str]:
+    """Package path to source for the SlopWorld license and the third-party notices."""
+    if kind == 'deb':
+        return {
+            f'/usr/share/doc/{container.DESKTOP_PRODUCT}/copyright': str(ROOT / 'LICENSE'),
+            f'/usr/share/doc/{container.DESKTOP_PRODUCT}/{notices.name}': str(notices),
+        }
+    return {
+        f'/usr/share/licenses/{container.DESKTOP_PRODUCT}/LICENSE': str(ROOT / 'LICENSE'),
+        f'/usr/share/licenses/{container.DESKTOP_PRODUCT}/{notices.name}': str(notices),
+    }
 
 
 def arch_metadata(payload: Path, version: str, architecture: str, epoch: int) -> str:
@@ -73,11 +90,16 @@ def arch_metadata(payload: Path, version: str, architecture: str, epoch: int) ->
 
 
 def arch_bundle(payload: Path, output: Path, version: str, architecture: str, epoch: int) -> Path:
-    # Tauri stages the executable, desktop entry and icons in its Debian payload.
-    # Arch needs its own dependencies and package metadata around those same files.
-    license_path = payload / 'usr/share/licenses/slopworld/LICENSE'
-    license_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / 'LICENSE', license_path)
+    # Tauri stages the executable, desktop entry, icons and licenses in its Debian payload.
+    # Arch needs its own dependencies and package metadata around those same files, and
+    # keeps licenses under /usr/share/licenses rather than Debian's doc copyright.
+    documents = payload / 'usr/share/doc/slopworld'
+    licenses = payload / 'usr/share/licenses/slopworld'
+    licenses.mkdir(parents=True, exist_ok=True)
+    (documents / 'copyright').replace(licenses / 'LICENSE')
+    (documents / notices.FILE_NAME).replace(licenses / notices.FILE_NAME)
+    if not any(documents.iterdir()):
+        documents.rmdir()
     (payload / '.PKGINFO').write_text(arch_metadata(payload, version, architecture, epoch))
     archive = output / f'slopworld-{arch_version(version)}-1-{architecture}.pkg.tar.zst'
     paths = ['.PKGINFO', *sorted(path.name for path in payload.iterdir() if path.name != '.PKGINFO')]
@@ -120,7 +142,7 @@ def package(
     frontend: Path | None = None,
     release_names: bool = False,
 ) -> list[Path]:
-    command = build_command(version, formats, frontend)
+    arch_version(version)
     require_baseline()
     architecture = platform.machine()
     if 'arch' in formats and architecture not in ('x86_64', 'aarch64'):
@@ -133,6 +155,9 @@ def package(
     with tempfile.TemporaryDirectory(prefix='.client-', dir=output) as work:
         workspace = Path(work)
         target = workspace / 'target'
+        third_party = workspace / notices.FILE_NAME
+        third_party.write_text(notices.generate('desktop'), encoding='utf-8')
+        command = build_command(version, formats, frontend, third_party)
         run(command, cwd=CLIENT, env={**os.environ, 'CARGO_TARGET_DIR': str(target)})
         sources: dict[str, Path] = {}
         for kind in ('deb', 'rpm'):

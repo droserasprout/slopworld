@@ -54,4 +54,5 @@
   - [Architecture](development/architecture.md)
   - [Build from source](development/build.md)
   - [Packaging and releases](development/releases.md)
+  - [Third-party licenses](development/licenses.md)
   - [Contributing](development/contributing.md)

@@ -86,8 +86,10 @@ rebuild it in place (`SLOPWORLD_KEEP_DIST`) and it accumulates old hashed assets
 Release `daemon-install` does the same into `target/release/web`; only direct cargo
 builds fall back to `web/dist`, with a warning.
 Packages have disjoint file ownership and retain coordinated versions. Each
-native product carries the SlopWorld `LICENSE` under its own documentation/license
-path; third-party [attribution](core-attribution.md) lives on the About page.
+native product carries the SlopWorld `LICENSE` and the generated `THIRD_PARTY_LICENSES`
+under its own documentation/license path ([attribution](core-attribution.md)).
+Every release compiler is the one `rust-toolchain.toml` pins: all packaging images and the
+sidecar image build with rustup, and `rust-version` rejects older compilers.
 Arch runtime metadata and source payload ownership live in `packaging/arch/packages.sh`.
 Source installs mirror these owners: `daemon-install` includes `cli-install`, and
 `daemon-uninstall` retains the CLI.

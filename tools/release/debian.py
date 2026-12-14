@@ -46,7 +46,7 @@ def package(
         shared.stage_system(staging, binary_dir or ROOT / 'target/release', product)
         copy_file(ROOT / 'packaging/debian/README.Debian', staging / f'usr/share/doc/{product}/README.Debian')
         shared.metadata(staging / f'usr/share/doc/{product}', revision, version)
-        shared.stage_notices(staging, f'usr/share/doc/{product}/copyright')
+        shared.stage_notices(staging, f'usr/share/doc/{product}/copyright', product)
         # dpkg-shlibdeps requires a source control file even for binary-only staging.
         source_control = workspace / 'debian/control'
         source_control.parent.mkdir()

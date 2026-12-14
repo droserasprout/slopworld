@@ -167,6 +167,7 @@ def test_arch_source_packages_install_the_packaged_unit(tmp_path: Path) -> None:
     binary = source / 'target/release/slopd'
     binary.parent.mkdir(parents=True)
     binary.write_text('binary')
+    staging.copy_file(ROOT / 'LICENSE', source / 'target/notices/slopd')
     subprocess.run(
         ['bash', '-euc', 'source "$1"; _package_native slopd', 'package', str(ROOT / 'packaging/arch/packages.sh')],
         env={**os.environ, 'srcdir': str(tmp_path / 'src'), 'pkgbase': 'slopworld', 'pkgdir': str(tmp_path / 'pkg')},

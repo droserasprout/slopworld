@@ -3937,9 +3937,19 @@
   ],
   "assets": [
     {
+      "name": "Codicons",
+      "license": "CC-BY-4.0",
+      "url": "https://github.com/microsoft/vscode-codicons"
+    },
+    {
       "name": "Material Icon Theme",
       "license": "MIT",
       "url": "https://github.com/material-extensions/vscode-material-icon-theme/blob/main/LICENSE"
+    },
+    {
+      "name": "Nerd Fonts Symbols",
+      "license": "MIT",
+      "url": "https://github.com/ryanoasis/nerd-fonts"
     },
     {
       "name": "Noto Color Emoji",

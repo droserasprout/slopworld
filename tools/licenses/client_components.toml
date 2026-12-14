@@ -1,13 +1,28 @@
 # Distributed artwork and runtime tools. Package licenses are generated from the locks.
+# `license_file` is the vendored license text the notices file reproduces (tools/licenses/notices.py).
+[[assets]]
+name = "Codicons"
+license = "CC-BY-4.0"
+url = "https://github.com/microsoft/vscode-codicons"
+license_file = "assets/icons/LICENSE-Codicons"
+
 [[assets]]
 name = "Material Icon Theme"
 license = "MIT"
 url = "https://github.com/material-extensions/vscode-material-icon-theme/blob/main/LICENSE"
+license_file = "assets/fileicons/LICENSE"
+
+[[assets]]
+name = "Nerd Fonts Symbols"
+license = "MIT"
+url = "https://github.com/ryanoasis/nerd-fonts"
+license_file = "assets/fonts/nerd-symbols/LICENSE"
 
 [[assets]]
 name = "Noto Color Emoji"
 license = "SIL OFL 1.1 (font) and Apache-2.0 (artwork)"
 url = "https://github.com/googlefonts/noto-emoji#license"
+license_file = "assets/fonts/noto-emoji/OFL.txt"
 
 [[tools]]
 name = "bubblewrap"

@@ -34,4 +34,6 @@ _package_native() {
   fi
   install -Dm644 README.md "$pkgdir/usr/share/doc/$product/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$product/LICENSE"
+  # build() generates the notices with tools/licenses/notices.py.
+  install -Dm644 "target/notices/$product" "$pkgdir/usr/share/licenses/$product/THIRD_PARTY_LICENSES"
 }

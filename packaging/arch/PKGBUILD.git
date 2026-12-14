@@ -43,6 +43,11 @@ build() {
   just VERSION="$_version" client-bundle "$PWD/dist/web"
   export SLOPWORLD_DIST="$PWD/dist/web"
   UV_OFFLINE=true just BUILD=release CARGOFLAGS='--release --frozen' VERSION="$_version" build
+  # Third-party notices read the fetched crate sources and web/node_modules.
+  local _product
+  for _product in slopd slopctl; do
+    UV_OFFLINE=true uv run --frozen python -m tools.licenses.notices "$_product" "target/notices/$_product"
+  done
 }
 
 check() {

@@ -2,7 +2,10 @@
 name = "slopworld"
 version = "0.0.0"
 edition = "2024"
+# Release builds use exactly rust-toolchain.toml; an older compiler fails with a clear message.
+rust-version = "1.99"
 publish = false
+license = "MIT"
 
 # Standalone until the prototype graduates; keeps Tauri out of the root workspace lock.
 [workspace]

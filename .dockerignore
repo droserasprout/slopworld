@@ -4,13 +4,7 @@
 
 !Cargo.toml
 !Cargo.lock
-!bench/
-bench/*
-!bench/ipc/
-bench/ipc/*
-!bench/ipc/rust/
-bench/ipc/rust/*
-!bench/ipc/rust/Cargo.toml
+!rust-toolchain.toml
 
 !slopd/
 slopd/*
@@ -29,6 +23,7 @@ slopd/*
 docker/*
 !docker/entrypoint.sh
 !docker/doctor.sh
+!docker/healthcheck.sh
 
 !web/
 web/*
@@ -49,6 +44,24 @@ web/src-tauri/*
 assets/*
 !assets/fileicons/
 !assets/fileicons/**
+# Vendored license texts for the image's third-party notices (client_components.toml).
+!assets/icons/
+assets/icons/*
+!assets/icons/LICENSE-Codicons
+!assets/fonts/
+assets/fonts/*
+!assets/fonts/nerd-symbols/
+assets/fonts/nerd-symbols/*
+!assets/fonts/nerd-symbols/LICENSE
+!assets/fonts/noto-emoji/
+assets/fonts/noto-emoji/*
+!assets/fonts/noto-emoji/OFL.txt
+
+!tools/
+tools/*
+!tools/__init__.py
+!tools/licenses/
+!tools/licenses/**
 
 !shared/
 shared/*
