@@ -11,7 +11,7 @@ fn test_path() -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn activity_cache_round_trips_and_clears() {
     let (_dir, path) = test_path();
-    assert!(cache_path(&path).ends_with("session-activity.toml"));
+    assert!(cache_path().ends_with("session-activity.toml"));
 
     let cache = ActivityCache::load(path.clone());
     cache.remember("agent", State::Idle, 123).unwrap();

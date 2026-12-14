@@ -31,9 +31,8 @@ struct CacheEntry {
 }
 
 /// Fallback state ages are disposable runtime history, so they live under the XDG cache root
-/// rather than beside the daemon configuration. The argument remains for call-site symmetry
-/// and alternate-instance tests.
-pub fn cache_path(_config: &Path) -> PathBuf {
+/// rather than beside the daemon configuration.
+pub fn cache_path() -> PathBuf {
     crate::paths::cache_root().join("session-activity.toml")
 }
 

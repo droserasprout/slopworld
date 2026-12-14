@@ -39,6 +39,46 @@ fn stores_follow_their_independent_application_roots() {
     }
 }
 
+/// SW-360: a test that forgets isolated() must never reach the developer's live daemon
+/// state. Its roots are absent (a fresh install to read) and refuse every write.
+#[test]
+fn tests_outside_isolated_never_resolve_real_roots() {
+    let not_isolated = std::path::Path::new(crate::test_support::NOT_ISOLATED_ROOT);
+    let roots = [
+        config_root(),
+        config_file(),
+        data_root(),
+        cache_root(),
+        crate::endpoint::path(),
+        crate::activity::cache_path(),
+        crate::sandbox::state_root(),
+    ];
+    for path in &roots {
+        assert!(path.starts_with(not_isolated), "{}", path.display());
+        assert!(!path.exists(), "{}", path.display());
+    }
+    assert!(std::fs::create_dir_all(data_root().join("sessions")).is_err());
+    assert!(std::fs::write(config_file(), "token").is_err());
+    // Protected-path checks still work: an absent root resolves like any missing path.
+    assert!(crate::sandbox::refused(config_root().to_str().unwrap()).is_some());
+    assert!(crate::sandbox::refused("/usr").is_none());
+}
+
+/// isolated() redirects every root, configuration included, without per-test overrides.
+#[test]
+fn isolated_tests_get_every_root_under_their_temporary_directory() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    assert_eq!(config_root(), root.join("config"));
+    assert_eq!(data_root(), root.join("data"));
+    assert_eq!(cache_root(), root.join("cache"));
+    assert_eq!(
+        crate::endpoint::path(),
+        root.join("config/endpoints/local.toml")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn normalized_bindings_follow_aliases_and_keep_missing_suffixes() {

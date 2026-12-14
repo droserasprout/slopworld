@@ -14,6 +14,8 @@ use tokio::sync::Notify;
 pub(crate) struct Workspace {
     pub(crate) configuration: Transactions,
     endpoint_path: PathBuf,
+    /// Fallback session activity ages; tests give each runtime its own file.
+    activity_path: PathBuf,
     pub(crate) worktrees: WorktreeState,
 }
 
@@ -37,13 +39,19 @@ impl Workspace {
         Self::from_transactions(
             Transactions::new(Records::new(binding, stores), library_revision),
             endpoint_path,
+            crate::activity::cache_path(),
         )
     }
 
-    pub(crate) fn from_transactions(configuration: Transactions, endpoint_path: PathBuf) -> Self {
+    pub(crate) fn from_transactions(
+        configuration: Transactions,
+        endpoint_path: PathBuf,
+        activity_path: PathBuf,
+    ) -> Self {
         Self {
             configuration,
             endpoint_path,
+            activity_path,
             worktrees: WorktreeState::default(),
         }
     }
@@ -53,9 +61,7 @@ impl Workspace {
         crate::session::RuntimeStorage {
             identities: super::WorkspaceIdentities::new(&self.configuration.records.binding),
             worktrees: self.configuration.records.worktree_catalog(),
-            activity_cache: crate::activity::ActivityCache::load(crate::activity::cache_path(
-                self.settings_path(),
-            )),
+            activity_cache: crate::activity::ActivityCache::load(self.activity_path.clone()),
             #[cfg(test)]
             workspace: self.clone(),
         }

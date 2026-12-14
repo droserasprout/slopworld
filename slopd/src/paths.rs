@@ -1,10 +1,6 @@
 //! Filesystem paths, metadata and atomic publication; test_support owns test overrides.
 
-#[cfg(test)]
-use crate::test_support as env;
 use anyhow::{Context, Result};
-#[cfg(not(test))]
-use std::env;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
@@ -234,7 +230,7 @@ async fn publish_atomic_async(
 
 /// Return the daemon's user configuration directory.
 pub fn config_root() -> PathBuf {
-    crate::shared::application_paths::Root::Config.resolve_with(env::var_os)
+    application_root(crate::shared::application_paths::Root::Config)
 }
 
 /// Select the root settings document without relocating the other roots.
@@ -244,13 +240,22 @@ pub fn config_file() -> PathBuf {
 
 /// Return the daemon's cache directory. `SLOPD_CACHE` replaces the default path.
 pub fn cache_root() -> PathBuf {
-    crate::shared::application_paths::Root::Cache.resolve_with(env::var_os)
+    application_root(crate::shared::application_paths::Root::Cache)
 }
 
 /// Return the daemon's local data directory, independently of configuration.
 pub fn data_root() -> PathBuf {
-    crate::shared::application_paths::Root::Data.resolve_with(env::var_os)
+    application_root(crate::shared::application_paths::Root::Data)
 }
+
+#[cfg(not(test))]
+fn application_root(root: crate::shared::application_paths::Root) -> PathBuf {
+    root.resolve()
+}
+
+// Tests never resolve the developer's real roots; see test_support::application_root.
+#[cfg(test)]
+use crate::test_support::application_root;
 
 /// Return the latest readable modification time from the directory and its entries.
 pub fn dir_stamp(dir: &Path) -> Option<SystemTime> {

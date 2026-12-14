@@ -1,0 +1,297 @@
+//! SW-353: the route x credential matrix. Which credentials reach a handler is decided by the
+//! router group a route sits in, so this test reads the route list from router.rs itself:
+//! a new route, or one moved between groups, must match a row here or the test fails.
+use crate::config::{Config, SessionCfg};
+use crate::credentials::Level;
+use crate::shared::{protocol::TOKEN_HEADER, wire};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::middleware;
+use prost::Message;
+use std::collections::BTreeSet;
+use tower::ServiceExt;
+
+/// Routes an agent's scoped token may reach; its handler then checks the grant. Every other
+/// registered route is root-only and must refuse scoped tokens before its handler runs.
+/// Adding a row here hands that route to every agent: say why beside it in router.rs.
+const AGENT_ROUTES: &[(&str, &str)] = &[
+    // scoped_routes: session lifecycle under the exclusive session boundary.
+    ("DELETE", "SESSION"),
+    ("PUT", "WORKTREE"),
+    ("POST", "SESSION_START"),
+    ("POST", "SESSION_RESUME"),
+    ("POST", "SESSION_STOP"),
+    ("POST", "SESSION_RESTART"),
+    ("PUT", "SESSION_LABEL"),
+    ("POST", "SESSION_STATE_RESET"),
+    // worker_routes and followup_routes: the handlers check the capability themselves.
+    ("POST", "WORKERS"),
+    ("POST", "WORKTREES"),
+    ("DELETE", "WORKTREE"),
+    ("POST", "TASK_FOLLOWUP"),
+    // snapshot_routes
+    ("GET", "SESSIONS"),
+    ("GET", "SESSION"),
+    ("GET", "WS_PATH"),
+    // shared_routes
+    ("GET", "HEALTH"),
+    ("GET", "TASKS"),
+    ("POST", "TASKS"),
+    ("DELETE", "TASKS"),
+    ("POST", "TASKS_CANCEL"),
+    ("POST", "TASKS_REMOVE"),
+    ("GET", "TASK"),
+    ("POST", "TASK"),
+    ("DELETE", "TASK"),
+    ("POST", "WORKTREE_PREVIEW"),
+    ("GET", "WORKTREES"),
+    ("GET", "SESSION_CWD"),
+    ("GET", "SESSION_SANDBOX"),
+    ("GET", "SPAWNABLE_TEMPLATES"),
+    ("GET", "WORKER_QUEUE"),
+    // board_routes
+    ("GET", "BOARDS"),
+    ("POST", "BOARDS"),
+    ("GET", "BOARD_ATTACHMENT"),
+];
+
+const METHODS: [&str; 6] = ["get", "post", "put", "delete", "patch", "head"];
+
+/// Every (METHOD, constant) that router.rs registers, read from its `.route(...)` calls.
+fn registered_routes() -> BTreeSet<(String, String)> {
+    let source = include_str!("router.rs");
+    let (source, _) = source.split_once("#[cfg(test)]").unwrap_or((source, ""));
+    let mut routes = BTreeSet::new();
+    for call in source.split(".route(").skip(1) {
+        let arguments = balanced(call);
+        let (path, handlers) = arguments.split_once(',').expect("route path");
+        let path = path.trim().rsplit("::").next().unwrap().to_owned();
+        let methods = method_calls(handlers);
+        assert!(!methods.is_empty(), "no method for {path} in {handlers}");
+        for method in methods {
+            assert!(
+                routes.insert((method.to_uppercase(), path.clone())),
+                "{method} {path} registered twice"
+            );
+        }
+    }
+    routes
+}
+
+/// The text up to the parenthesis that closes an already opened call.
+fn balanced(text: &str) -> &str {
+    let mut depth = 1;
+    for (at, character) in text.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text.get(..at).unwrap();
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unbalanced route call: {text}");
+}
+
+/// Method routers named in a handler expression: `get(a).post(b)`, not `max(...)`.
+fn method_calls(handlers: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    let mut pieces = handlers.split('(').peekable();
+    while let Some(before) = pieces.next() {
+        // Only text followed by an opening parenthesis names a call.
+        if pieces.peek().is_none() {
+            break;
+        }
+        let name = before
+            .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        let preceded_by_path = before
+            .strip_suffix(name)
+            .is_some_and(|prefix| prefix.ends_with("::"));
+        if let Some(method) = METHODS.into_iter().find(|method| *method == name)
+            && !preceded_by_path
+        {
+            found.push(method);
+        }
+    }
+    found
+}
+
+/// The path a constant names, with every parameter filled by a name nothing owns.
+fn concrete_path(constant: &str) -> String {
+    let template = route_path(constant);
+    template
+        .split('/')
+        .map(|segment| {
+            if segment.starts_with(':') {
+                "unrelated"
+            } else {
+                segment
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn route_path(constant: &str) -> &'static str {
+    use crate::shared::protocol::{WS_PATH, routes::*};
+    macro_rules! lookup {
+        ($($name:ident),* $(,)?) => {
+            match constant {
+                "WS_PATH" => WS_PATH,
+                $(stringify!($name) => $name,)*
+                other => panic!("no path for routes::{other}: add it to route_path"),
+            }
+        };
+    }
+    lookup! {
+        BOARDS, BOARD_ATTACHMENT, HOST_AVATAR, HEALTH, SESSIONS, SESSION_CREATE, SESSION,
+        SESSION_UPDATE, SESSION_CWD, SESSION_SANDBOX, SESSION_START, SESSION_RESUME,
+        SESSION_STOP, SESSION_RESTART, SESSION_LABEL, SESSION_STATE_RESET, SETTINGS_PREVIEW,
+        TEMPLATES, SPAWNABLE_TEMPLATES, TEMPLATE, TEMPLATE_CREATE, TASKS, AGENT_PERMISSIONS,
+        TASK_FOLLOWUP, TASKS_CANCEL, TASKS_REMOVE, TASK, CAPABILITIES, WHEREIS, PROJECTS,
+        PROJECT_PREVIEW, PROJECT, LIBRARY, LIBRARY_ITEM, TIMER_PREVIEW, TIMER_RUN,
+        LIBRARY_ITEM_RUN, RUN, WORKTREES, WORKTREE_PREVIEW, WORKTREE, WORKERS, WORKER_QUEUE,
+        FILE_ACTION, OPEN_APPS, STATE, STATE_TRASH, STATE_ITEM, STATE_TRASH_RESTORE, PRESETS,
+        PRESET, PRESET_COPY, PROFILES, PROFILE, PROFILE_IMPORT, CONFIG, CONFIG_PATCH, USAGE,
+        AUDIO, NCSPOT, LIBRESPOT, JUKEBOX, AUDIO_OUTPUTS, JUKEBOX_PRESETS, JUKEBOX_PRESET,
+        JUKEBOX_LIKES, JUKEBOX_RECOGNIZE, BROWSE, FILE_STAT, READ, SAVE_TEXT, GIT_PATCH, IMAGE,
+        FILES, FIND_FILES, SEARCH, GIT, CLIENT_PREFERENCES, WEB_PAIR, WEB_SESSIONS, WEB_SESSION,
+        FONT_CATALOG, FONT_OBJECT, RADIO_RELAY, RADIO_RELAY_TITLE, SPOTIFY_RELAY,
+        SPOTIFY_RELAY_TITLE,
+    }
+}
+
+#[test]
+fn the_route_reader_sees_every_method_and_only_methods() {
+    assert_eq!(
+        method_calls(" get(list_tasks).post(create_task).delete(prune_tasks)"),
+        ["get", "post", "delete"]
+    );
+    assert_eq!(
+        method_calls(" put(save_text).layer(axum::extract::DefaultBodyLimit::max(2 * x))"),
+        ["put"]
+    );
+    assert_eq!(
+        method_calls(" get(font_object).layer(Extension(fonts))"),
+        ["get"]
+    );
+    let routes = registered_routes();
+    assert!(routes.contains(&("POST".into(), "RUN".into())));
+    assert!(routes.contains(&("PUT".into(), "CONFIG_PATCH".into())));
+    assert!(routes.contains(&("GET".into(), "WS_PATH".into())));
+    // Spot check against the router's size, so a reader that silently matched nothing fails.
+    assert!(routes.len() > 90, "{} routes", routes.len());
+}
+
+#[tokio::test]
+async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_wrong_token() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let routes = registered_routes();
+    for (method, constant) in AGENT_ROUTES {
+        assert!(
+            routes.contains(&((*method).to_owned(), (*constant).to_owned())),
+            "stale agent route {method} {constant}"
+        );
+    }
+
+    let owner = crate::application::test_application(Config {
+        sessions: vec![
+            SessionCfg::named("grantor"),
+            SessionCfg::named("target"),
+            SessionCfg::named("unrelated"),
+        ],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
+        .layer(middleware::from_fn(
+            super::super::protobuf::normalize_errors,
+        ));
+    let mut scoped = Vec::new();
+    for level in [Level::Ro, Level::Rw] {
+        let token = owner
+            .sessions
+            .mint_grant("grantor".into(), vec!["target".into()], level)
+            .await
+            .unwrap();
+        scoped.push((level, token));
+    }
+
+    let request = |method: &str, path: &str, token: Option<&str>| {
+        let mut request = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            request = request.header(TOKEN_HEADER, token);
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let app = app.clone();
+        let label = format!("{method} {path}");
+        async move {
+            let response =
+                tokio::time::timeout(std::time::Duration::from_secs(10), app.oneshot(request))
+                    .await
+                    .unwrap_or_else(|_| panic!("{label} stalled"))
+                    .unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+                .await
+                .unwrap();
+            let error = if status.is_client_error() || status.is_server_error() {
+                wire::Error::decode(bytes.as_ref())
+                    .map(|error| error.error)
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            (status, error)
+        }
+    };
+
+    for (method, constant) in &routes {
+        let path = concrete_path(constant);
+        let agent = AGENT_ROUTES
+            .iter()
+            .any(|(m, c)| m == method && c == constant);
+        for token in [None, Some("wrong")] {
+            let (status, _) = request(method, &path, token).await;
+            assert_eq!(
+                status,
+                StatusCode::UNAUTHORIZED,
+                "{method} {path} {token:?}"
+            );
+        }
+        for (level, token) in &scoped {
+            let (status, error) = request(method, &path, Some(token)).await;
+            if agent {
+                assert_ne!(
+                    status,
+                    StatusCode::UNAUTHORIZED,
+                    "{method} {path} {level:?}"
+                );
+                assert_ne!(error, super::ROOT_ONLY, "{method} {path} {level:?}");
+            } else {
+                // Refused by the group's root admission, so no handler ran.
+                assert_eq!(
+                    (status, error.as_str()),
+                    (StatusCode::FORBIDDEN, super::ROOT_ONLY),
+                    "{method} {path} {level:?} reached a root-only handler"
+                );
+            }
+        }
+    }
+
+    // Nothing above may have touched the session no grant names.
+    let config = owner.config_authority.snapshot().await;
+    assert!(
+        config
+            .sessions
+            .iter()
+            .any(|session| session.name == "unrelated")
+    );
+}

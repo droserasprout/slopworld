@@ -50,8 +50,11 @@ pub(crate) fn isolated_with_env(
         .args(["--exact", name, "--nocapture"])
         .env("SLOPD_ISOLATED_TEST", name)
         .env("SLOPD_TEST_ROOT", &root)
+        .env("SLOPD_CONFIG_ROOT", root.join("config"))
         .env("SLOPD_DATA", root.join("data"))
         .env("SLOPD_CACHE", root.join("cache"))
+        // An agent's own endpoint would point the child back at the live daemon's file.
+        .env_remove("SLOPD_ENDPOINT")
         .env("NO_PROXY", "*")
         .env("no_proxy", "*");
     configure(&mut command, &root);
@@ -78,6 +81,50 @@ pub(crate) fn isolated_with_env(
     cleanup.expect("clean isolated test directory");
     None
 }
+
+/// Where a test resolves `paths::{config,data,cache}_root`. A test process never sees the
+/// developer's real roots (the live daemon's config, token, credentials and sessions):
+/// - an isolated() child resolves its own temporary roots, and must stay under the temp dir;
+/// - any other test gets a root that does not exist and cannot be created: procfs refuses
+///   new entries even for root. Reads see a fresh install; the first write fails, naming
+///   this path, so a test that forgot isolated() fails instead of touching live state.
+pub(crate) fn application_root(root: crate::shared::application_paths::Root) -> PathBuf {
+    use crate::shared::application_paths::Root;
+    if !in_isolated_test() {
+        let name = match root {
+            Root::Config => "config",
+            Root::Data => "data",
+            Root::Cache => "cache",
+        };
+        return PathBuf::from(NOT_ISOLATED_ROOT).join(name);
+    }
+    inside_temp_dir(root.resolve_with(var_os))
+}
+
+/// `endpoint::path()` under the same rule as [`application_root`].
+pub(crate) fn endpoint_path() -> PathBuf {
+    if !in_isolated_test() {
+        return PathBuf::from(NOT_ISOLATED_ROOT).join("config/endpoints/local.toml");
+    }
+    inside_temp_dir(crate::shared::application_paths::Mode::Native.endpoint_path_with(var_os))
+}
+
+fn in_isolated_test() -> bool {
+    std::env::var_os("SLOPD_ISOLATED_TEST").is_some()
+}
+
+fn inside_temp_dir(path: PathBuf) -> PathBuf {
+    assert!(
+        path.is_absolute() && path.starts_with(std::env::temp_dir()),
+        "isolated test resolved a daemon path outside {}: {}",
+        std::env::temp_dir().display(),
+        path.display()
+    );
+    path
+}
+
+/// The unusable root a test outside isolated() resolves; its name says what to fix.
+pub(crate) const NOT_ISOLATED_ROOT: &str = "/proc/slopd-test-without-isolated";
 
 // Dynamic provider URLs and catalog failure fixtures use an isolated process-local
 // overlay. Native environment mutation would race with HTTP or Tokio helper threads.

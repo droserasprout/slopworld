@@ -16,8 +16,9 @@ pub(crate) fn test_manager_with_socket(
         std::process::id(),
         uuid::Uuid::new_v4()
     ));
-    // The task store is a sibling of config.toml. Caches use the XDG cache root and are
-    // independently redirected by the test environment.
+    // The task store is a sibling of config.toml, and the activity cache lives here too.
+    // Other cache and data roots resolve through test_support::application_root: only an
+    // isolated() child gets real (temporary) ones.
     std::fs::create_dir_all(&directory).expect("test manager directory");
     let socket = socket.into();
     let socket = if std::path::Path::new(&socket).is_absolute() {
@@ -36,6 +37,7 @@ pub(crate) fn test_manager_with_socket(
     let workspace = Arc::new(crate::application::Workspace::from_transactions(
         configuration,
         cfg_path.with_extension("endpoint.toml"),
+        directory.join("session-activity.toml"),
     ));
     let config_authority = Arc::new(crate::application::ConfigAuthority::new(
         config,

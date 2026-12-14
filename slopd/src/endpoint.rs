@@ -22,7 +22,11 @@ impl std::fmt::Debug for Endpoint {
 }
 
 pub fn path() -> PathBuf {
-    crate::shared::application_paths::Mode::Native.endpoint_path()
+    #[cfg(not(test))]
+    return crate::shared::application_paths::Mode::Native.endpoint_path();
+    // Tests never resolve the developer's real endpoint file and its token.
+    #[cfg(test)]
+    crate::test_support::endpoint_path()
 }
 
 pub async fn write(bind: &str, token: &str) -> Result<()> {

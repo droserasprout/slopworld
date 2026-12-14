@@ -821,7 +821,8 @@ async fn assert_rejected_managed_worktree_names(
         .unwrap_err();
         let message = invalid.to_string();
         assert!(
-            message.contains("invalid Git branch name") || message.contains("invalid worktree name"),
+            message.contains("invalid Git branch name")
+                || message.contains("invalid worktree name"),
             "{name}: {message}"
         );
         assert!(!root.join(".worktrees").exists());

@@ -16,6 +16,9 @@ use super::radio::{self, radio, radio_title};
 use super::ws::ws_upgrade;
 use super::{App, err};
 
+/// Every root-only group refuses other credentials with this message, before any handler.
+const ROOT_ONLY: &str = "Only the root token can access this route.";
+
 pub(crate) fn router(m: App) -> Router {
     scoped_routes(m.clone())
         .merge(shared_routes(m.clone()))
@@ -272,11 +275,7 @@ async fn require_root_io(
     next: Next,
 ) -> Response {
     if !cap.may_create() {
-        return err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can access this route.",
-        )
-        .into_response();
+        return err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response();
     }
     // State deletion rechecks this again once it holds the session boundary.
     if !m.config_authority.still_admits(&cap, root_generation(&req)) {
@@ -341,11 +340,7 @@ async fn require_root_shared(
     next: Next,
 ) -> Response {
     if !cap.may_create() {
-        return err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can access this route.",
-        )
-        .into_response();
+        return err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response();
     }
     // `bounded_request` rechecks root rotation under the boundary.
     bounded_request(m, req, next, true).await
@@ -370,10 +365,10 @@ async fn require_root(
             bounded_request(m, req, next, false).await
         }
     } else {
-        err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can access this route.",
-        )
-        .into_response()
+        err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response()
     }
 }
+
+#[cfg(test)]
+#[path = "router_tests.rs"]
+mod tests;
