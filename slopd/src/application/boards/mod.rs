@@ -50,7 +50,7 @@ impl Store {
         };
         self.transaction(projects, access, move |tx, revision| {
             let Some((edit, editor)) = edit else {
-                let revision = revision.current(tx)?;
+                let revision = revision.current(tx)?.revision(None);
                 return Ok(wire::BoardCatalog {
                     revision,
                     ..snapshot::read(tx)?
@@ -63,10 +63,11 @@ impl Store {
                 _ => None,
             };
             let created = apply_board_edit(tx, edit, editor, live_project)?;
-            let revision = revision.current(tx)?;
-            let shown = match created.as_deref().or(card.as_deref()) {
+            let revision = revision.current(tx)?.revision(None);
+            let touched: Option<Vec<String>> = created.clone().or(card).map(|card| vec![card]);
+            let shown = match &touched {
                 Some(card) => Filter {
-                    card: Some(card),
+                    cards: Some(card),
                     ..Filter::default()
                 },
                 None => Filter {
@@ -83,31 +84,47 @@ impl Store {
         .await
     }
 
-    /// A read, optionally of one task's linked cards and with archived cards. A `known`
-    /// revision that is still current answers `unchanged` without reading the boards.
+    /// A read as `request` asks. A `known` revision that is still current answers
+    /// `unchanged` without reading the boards; an older one of the same store and scope
+    /// answers a delta when the request asks for one.
     pub(crate) async fn read(
         &self,
         projects: Vec<(String, String)>,
-        task: Option<String>,
-        archived: bool,
-        known: Option<String>,
+        request: Read,
     ) -> Result<wire::BoardCatalog> {
         self.transaction(projects, Access::Read, move |tx, revision| {
-            let revision = revision.current(tx)?;
-            if known.as_ref() == Some(&revision) {
+            let scope = request.visible.as_deref().map(scope_tag);
+            let stamp = revision.current(tx)?;
+            let current = stamp.revision(scope.as_deref());
+            if request.known.as_ref() == Some(&current) {
                 return Ok(wire::BoardCatalog {
-                    revision,
+                    revision: current,
                     unchanged: true,
                     ..Default::default()
                 });
             }
+            let changed_since = request
+                .known
+                .as_deref()
+                .filter(|_| request.delta && request.task.is_none() && request.cards.is_empty())
+                .and_then(|known| stamp.since(known, scope.as_deref()));
+            let picked = if request.cards.is_empty() {
+                None
+            } else {
+                Some(snapshot::resolve(tx, &request.cards)?)
+            };
             Ok(wire::BoardCatalog {
-                revision,
+                revision: current,
                 ..snapshot::read_filtered(
                     tx,
                     Filter {
-                        task: task.as_deref(),
-                        archived,
+                        task: request.task.as_deref(),
+                        archived: request.archived,
+                        cards: picked.as_deref(),
+                        linked: true,
+                        visible: request.visible.as_deref(),
+                        changed_since,
+                        summary: request.summary,
                         ..Filter::default()
                     },
                 )?
@@ -180,11 +197,70 @@ impl Store {
     }
 }
 
+/// What a read shows. Everything but `known` selects content; a reader that changes
+/// any of it drops its revision.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Read {
+    /// Only cards linked to this task.
+    pub(crate) task: Option<String>,
+    /// Archived cards too.
+    pub(crate) archived: bool,
+    /// The revision of the reader's held catalog, from a read with the same options.
+    pub(crate) known: Option<String>,
+    /// Answer an older `known` revision with only the cards changed since.
+    pub(crate) delta: bool,
+    /// Leave out comments and activity.
+    pub(crate) summary: bool,
+    /// Only the cards these IDs or keys name, and summaries of the cards they link to.
+    pub(crate) cards: Vec<String>,
+    /// Only these boards: the caller's permissions. Part of the revision, so a change
+    /// of permissions is never answered `unchanged` or as a delta.
+    pub(crate) visible: Option<Vec<String>>,
+}
+
+/// A stable tag for a set of visible boards. FNV-1a over the sorted IDs: the revision
+/// persists across restarts, so the tag cannot depend on a per-process hasher.
+fn scope_tag(visible: &[String]) -> String {
+    let mut ids: Vec<&str> = visible.iter().map(String::as_str).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in ids.join("\n").bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 /// The persisted store revision. Any row change in a transaction bumps it once before
 /// commit, so equal revisions mean equal snapshots, across restarts too. It counts this
-/// connection's changes only: the daemon is the board file's sole writer.
+/// connection's changes only: the daemon is the board file's sole writer. The bump also
+/// stamps the new counter on every card the transaction changed (`cards.changed`).
 struct Revision {
     seen: Cell<u64>,
+}
+
+/// The store's identity and counter: a revision once rendered with a read's scope.
+struct Stamp {
+    store: String,
+    counter: i64,
+}
+
+impl Stamp {
+    fn revision(&self, scope: Option<&str>) -> String {
+        match scope {
+            Some(scope) => format!("{}-{}-{scope}", self.store, self.counter),
+            None => format!("{}-{}", self.store, self.counter),
+        }
+    }
+
+    /// The counter of an earlier revision of this store and scope, if a delta from it
+    /// is sound: the same store, the same scope and not ahead of this one.
+    fn since(&self, known: &str, scope: Option<&str>) -> Option<i64> {
+        let mut parts = known.splitn(3, '-');
+        let (store, counter) = (parts.next()?, parts.next()?.parse::<i64>().ok()?);
+        (store == self.store && parts.next() == scope && counter <= self.counter).then_some(counter)
+    }
 }
 
 impl Revision {
@@ -197,19 +273,26 @@ impl Revision {
     fn settle(&self, tx: &Transaction<'_>) -> Result<()> {
         if tx.total_changes() != self.seen.get() {
             tx.execute("UPDATE board_revision SET counter=counter+1", [])?;
+            tx.execute(
+                "UPDATE cards SET changed=(SELECT counter FROM board_revision) WHERE changed=-1",
+                [],
+            )?;
             self.seen.set(tx.total_changes());
         }
         Ok(())
     }
 
     /// The revision including this transaction's changes so far.
-    fn current(&self, tx: &Transaction<'_>) -> Result<String> {
+    fn current(&self, tx: &Transaction<'_>) -> Result<Stamp> {
         self.settle(tx)?;
-        Ok(tx.query_row(
-            "SELECT store || '-' || counter FROM board_revision",
-            [],
-            |r| r.get(0),
-        )?)
+        Ok(
+            tx.query_row("SELECT store,counter FROM board_revision", [], |r| {
+                Ok(Stamp {
+                    store: r.get(0)?,
+                    counter: r.get(1)?,
+                })
+            })?,
+        )
     }
 }
 
@@ -250,10 +333,30 @@ enum Access {
     Write,
 }
 
-/// `schema.sql` is idempotent, so it runs on every open.
+/// `schema.sql` is idempotent, so it runs on every open. A store from before card
+/// change stamps gains the column first, every card stamped with the current counter,
+/// and a new store identity, so no reader takes a delta across the upgrade.
 fn prepare_schema(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let unstamped: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='cards')
+         AND NOT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='changed')",
+        [],
+        |r| r.get(0),
+    )?;
+    if unstamped {
+        tx.execute(
+            "ALTER TABLE cards ADD COLUMN changed INTEGER NOT NULL DEFAULT -1",
+            [],
+        )?;
+    }
     tx.execute_batch(include_str!("schema.sql"))?;
+    if unstamped {
+        tx.execute_batch(
+            "UPDATE board_revision SET store=lower(hex(randomblob(8)));
+             UPDATE cards SET changed=(SELECT counter FROM board_revision);",
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -397,5 +500,7 @@ pub(crate) fn identities(cfg: &crate::config::Config) -> Vec<(String, String)> {
 mod archive_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 mod tests;

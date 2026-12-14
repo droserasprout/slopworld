@@ -280,6 +280,7 @@ async fn saved_board_and_attachment_permissions_apply_to_the_same_credential() {
                 task: Some("assignment".into()),
                 since: None,
                 archived: false,
+                ..Default::default()
             })
         )
         .await
@@ -310,6 +311,7 @@ async fn reverse_lookup_and_mutations_only_expose_selected_boards() {
                 task: Some("assignment".into()),
                 since: None,
                 archived: false,
+                ..Default::default()
             }),
         )
     };
@@ -492,16 +494,15 @@ async fn pictures_above_the_default_body_limit_round_trip_for_readers_of_their_b
 }
 
 #[tokio::test]
-async fn only_unscoped_reads_are_conditional() {
+async fn scoped_reads_are_conditional_within_their_scope() {
     let app = board_app().await;
     let read = |cap: Cap, since: Option<String>| {
         get_boards(
             State(app.clone()),
             Extension(cap),
             Query(BoardFilter {
-                task: None,
                 since,
-                archived: false,
+                ..Default::default()
             }),
         )
     };
@@ -512,11 +513,22 @@ async fn only_unscoped_reads_are_conditional() {
         .unwrap()
         .0;
     assert!(same.unchanged && same.boards.is_empty() && same.can_admin);
-    // Permissions shape a scoped view outside the store revision.
-    let scoped = read(scoped("reviewer"), Some(full.revision))
+    // Permissions shape a scoped view, so its revision names the scope: the host's
+    // revision is not current for it, nor is one agent's for another's view.
+    let scoped_read = read(scoped("reviewer"), Some(full.revision))
         .await
         .unwrap()
         .0;
-    assert!(!scoped.unchanged && scoped.revision.is_empty());
-    assert_eq!(scoped.boards.len(), 1);
+    assert!(!scoped_read.unchanged && scoped_read.boards.len() == 1);
+    assert!(!scoped_read.revision.is_empty());
+    let again = read(scoped("reviewer"), Some(scoped_read.revision.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert!(again.unchanged && again.boards.is_empty() && !again.can_admin);
+    let other = read(scoped("moderator"), Some(scoped_read.revision))
+        .await
+        .unwrap()
+        .0;
+    assert!(!other.unchanged && other.boards.len() == 2);
 }

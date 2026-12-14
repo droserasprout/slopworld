@@ -1461,6 +1461,12 @@ message BoardCatalog {
   bool unchanged = 5;
   // The ID of the card an add-card edit created; empty for every other reply.
   string created = 6;
+  // A reply to a read with `delta`: columns list only cards changed since the
+  // read's `since`, and every card's place in `card_ids` and `archived_card_ids`.
+  // Cards the reader holds keep their content; IDs it does not hold need a full read.
+  bool delta = 7;
+  // Cards carry no comments or activity; `comment_count` still counts comments.
+  bool summary = 8;
 }
 message ProjectBoard {
   string id = 1;
@@ -1476,6 +1482,10 @@ message BoardColumn {
   // Cards archived from this column, most recently archived first. Present only
   // when the read asks for archived cards.
   repeated BoardCard archived_cards = 4;
+  // Delta replies only: every card of the column in display order, and the archived
+  // ones when the read asks for them, whether or not `cards` carries them.
+  repeated string card_ids = 5;
+  repeated string archived_card_ids = 6;
 }
 message BoardCard {
   string id = 1;
@@ -1497,6 +1507,8 @@ message BoardCard {
   repeated BoardAttachment attachments = 13;
   // When the card was archived; zero while it is on the board.
   int64 archived_ms = 14;
+  // How many comments the card has, also in summary reads that leave them out.
+  int64 comment_count = 15;
 }
 message BoardAttachment {
   string id = 1;

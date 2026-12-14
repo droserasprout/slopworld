@@ -1,7 +1,7 @@
 //! Shared, authenticated board operations. The session read lease stabilizes the
 //! project catalog through commit even when the caller disconnects.
 use super::{ApiResult, App, Cap, Proto, err, wire};
-use crate::application::boards::{Action, Editor, WorktreeTarget};
+use crate::application::boards::{Action, Editor, Read, WorktreeTarget};
 use crate::config::{AgentPermissions, BoardAccess};
 use axum::{
     Extension,
@@ -12,7 +12,7 @@ use axum::{
 /// An agent's board permissions and its own project; `None` for the host.
 type Scope = Option<(AgentPermissions, Option<String>)>;
 
-#[derive(serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 pub(crate) struct BoardFilter {
     pub(crate) task: Option<String>,
     /// A revision from an earlier read; an equal current one answers `unchanged`.
@@ -20,6 +20,15 @@ pub(crate) struct BoardFilter {
     /// Include archived cards, under each column's `archived_cards`.
     #[serde(default)]
     pub(crate) archived: bool,
+    /// Answer an older `since` with only the cards changed since it.
+    #[serde(default)]
+    pub(crate) delta: bool,
+    /// Leave out comments and activity.
+    #[serde(default)]
+    pub(crate) summary: bool,
+    /// Comma-separated card IDs or keys: only those cards, and summaries of the cards
+    /// they link to.
+    pub(crate) card: Option<String>,
 }
 pub(crate) async fn get_boards(
     State(app): State<App>,
@@ -58,15 +67,31 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                 Request::Read(_) => None,
             };
             let scope = agent_scope(&app, &cap, &projects, edit).await?;
+            let is_edit = edit.is_some();
             let boards = &app.services.boards;
             let mut catalog = match request {
-                // A scoped view also depends on the agent's permissions, which the
-                // store revision does not cover, so it is never conditional.
+                // A scoped read names the boards the agent sees, so the store filters
+                // them and folds them into the revision.
                 Request::Read(filter) => {
-                    let known = filter.since.filter(|_| scope.is_none());
-                    boards
-                        .read(projects, filter.task, filter.archived, known)
-                        .await
+                    let read = Read {
+                        task: filter.task,
+                        archived: filter.archived,
+                        known: filter.since,
+                        delta: filter.delta,
+                        summary: filter.summary,
+                        cards: filter
+                            .card
+                            .iter()
+                            .flat_map(|list| list.split(','))
+                            .map(str::trim)
+                            .filter(|reference| !reference.is_empty())
+                            .map(str::to_owned)
+                            .collect(),
+                        visible: scope.as_ref().map(|(permissions, project)| {
+                            visible_boards(permissions, project.as_deref())
+                        }),
+                    };
+                    boards.read(projects, read).await
                 }
                 Request::Edit(edit) => {
                     let editor = Editor {
@@ -82,7 +107,9 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                 .map_or(BoardAccess::Admin, |(p, _)| p.board_access);
             catalog.can_write = level >= BoardAccess::Write;
             catalog.can_admin = level == BoardAccess::Admin;
-            if let Some((permissions, project)) = scope {
+            // Reads are filtered in the store; an edit's reply is filtered here and
+            // carries no revision, as its scope is not part of it.
+            if let Some((permissions, project)) = scope.filter(|_| is_edit) {
                 catalog.revision.clear();
                 catalog
                     .boards
@@ -117,6 +144,17 @@ fn link_worktrees(app: &App, config: &crate::config::Config, board: &str) -> Vec
             path: tree.path,
         });
     std::iter::once(main).chain(trees).collect()
+}
+
+/// The boards an agent's permissions show it, which `sees_board` decides.
+fn visible_boards(permissions: &AgentPermissions, project: Option<&str>) -> Vec<String> {
+    let mut boards: Vec<String> = permissions.visible_boards.iter().cloned().collect();
+    if permissions.own_project_board
+        && let Some(project) = project
+    {
+        boards.push(project.to_owned());
+    }
+    boards
 }
 
 /// Check an agent caller against the access an edit (or a read) needs and the edit's board.

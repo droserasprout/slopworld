@@ -625,7 +625,13 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     let reads = async {
         let catalog = store.run(projects.clone(), None).await.unwrap();
         store
-            .read(projects.clone(), Some("task".into()), false, None)
+            .read(
+                projects.clone(),
+                Read {
+                    task: Some("task".into()),
+                    ..Read::default()
+                },
+            )
             .await
             .unwrap();
         store.sync_projects(projects.clone()).await.unwrap();
@@ -735,7 +741,18 @@ async fn conditional_reads_skip_unchanged_boards_across_restarts() {
     let catalog = enable_project_boards(&store, &projects).await;
     let read = |store: Store, known: Option<String>| {
         let projects = projects.clone();
-        async move { store.read(projects, None, false, known).await.unwrap() }
+        async move {
+            store
+                .read(
+                    projects,
+                    Read {
+                        known,
+                        ..Read::default()
+                    },
+                )
+                .await
+                .unwrap()
+        }
     };
     let first = read(store.clone(), None).await;
     assert_eq!(first.revision, catalog.revision);
@@ -771,7 +788,13 @@ async fn conditional_reads_skip_unchanged_boards_across_restarts() {
 
     // Archiving during a read changes the boards, so it moves the revision too.
     let archived = store
-        .read(Vec::new(), None, false, Some(renamed.revision.clone()))
+        .read(
+            Vec::new(),
+            Read {
+                known: Some(renamed.revision.clone()),
+                ..Read::default()
+            },
+        )
         .await
         .unwrap();
     assert!(!archived.unchanged && archived.boards[0].archived);

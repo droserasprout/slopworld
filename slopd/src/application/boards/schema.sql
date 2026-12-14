@@ -14,13 +14,21 @@ CREATE TABLE IF NOT EXISTS cards (
     position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
     assignee TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT '',
     -- Zero on the board; the archive time otherwise. An archived card keeps its column.
-    archived_ms INTEGER NOT NULL DEFAULT 0
+    archived_ms INTEGER NOT NULL DEFAULT 0,
+    -- The store revision at which the card or any of its details last changed; -1 while
+    -- the open transaction has changed it and not yet stamped the revision. Position and
+    -- column are not content: delta reads list every card's place.
+    changed INTEGER NOT NULL DEFAULT -1
 );
 CREATE INDEX IF NOT EXISTS cards_location ON cards(col, position);
+CREATE INDEX IF NOT EXISTS cards_changed ON cards(changed);
+-- Reference reads match keys as slopctl does, case-insensitively.
+CREATE INDEX IF NOT EXISTS cards_key_nocase ON cards(public_key COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS card_key_aliases (
     public_key TEXT PRIMARY KEY NOT NULL, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS aliases_card ON card_key_aliases(card);
+CREATE INDEX IF NOT EXISTS aliases_key_nocase ON card_key_aliases(public_key COLLATE NOCASE);
 CREATE TRIGGER IF NOT EXISTS recycle_card_key AFTER UPDATE OF public_key ON cards
 WHEN OLD.public_key != NEW.public_key
 BEGIN
@@ -63,3 +71,51 @@ CREATE TABLE IF NOT EXISTS board_revision (
     id INTEGER PRIMARY KEY CHECK (id = 0), store TEXT NOT NULL, counter INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO board_revision(id,store,counter) VALUES(0, lower(hex(randomblob(8))), 0);
+-- A new card starts at -1. Mark a card changed when it or a detail table changes. `changed` is not among the
+-- watched columns, so marking never fires these triggers again.
+CREATE TRIGGER IF NOT EXISTS card_content_changed
+AFTER UPDATE OF title, description, assignee, priority, archived_ms, public_key ON cards
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.id AND changed!=-1; END;
+
+CREATE TRIGGER IF NOT EXISTS comments_added AFTER INSERT ON comments
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS comments_edited AFTER UPDATE ON comments
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS comments_removed AFTER DELETE ON comments
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_activity_added AFTER INSERT ON card_activity
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_activity_edited AFTER UPDATE ON card_activity
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_activity_removed AFTER DELETE ON card_activity
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_labels_added AFTER INSERT ON card_labels
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_labels_edited AFTER UPDATE ON card_labels
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_labels_removed AFTER DELETE ON card_labels
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS checklist_items_added AFTER INSERT ON checklist_items
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS checklist_items_edited AFTER UPDATE ON checklist_items
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS checklist_items_removed AFTER DELETE ON checklist_items
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS attachments_added AFTER INSERT ON attachments
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS attachments_edited AFTER UPDATE ON attachments
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS attachments_removed AFTER DELETE ON attachments
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS links_added AFTER INSERT ON links
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS links_edited AFTER UPDATE ON links
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS links_removed AFTER DELETE ON links
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_key_aliases_added AFTER INSERT ON card_key_aliases
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_key_aliases_edited AFTER UPDATE ON card_key_aliases
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS card_key_aliases_removed AFTER DELETE ON card_key_aliases
+BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
