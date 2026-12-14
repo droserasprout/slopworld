@@ -206,7 +206,11 @@ fn prime_reads_the_injected_task_and_boards_and_survives_refusals() {
         "{requests}"
     );
     assert!(requests.contains("GET /api/tasks/t-7 "), "{requests}");
-    assert!(requests.contains("GET /api/boards "), "{requests}");
+    // Open cards need no discussion.
+    assert!(
+        requests.contains("GET /api/boards?summary=true "),
+        "{requests}"
+    );
 }
 
 #[test]

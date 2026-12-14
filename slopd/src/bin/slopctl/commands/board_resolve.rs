@@ -176,7 +176,11 @@ fn writable_card_target<'a>(
     session: &str,
     reference: &'a str,
 ) -> Result<LinkTarget<'a>, String> {
-    let catalog = fetch(endpoint, session, false)?;
+    let catalog = fetch(
+        endpoint,
+        session,
+        &super::board::Fetch::cards([&reference.to_owned()]),
+    )?;
     if !catalog.can_write {
         return Err("board write access required".into());
     }

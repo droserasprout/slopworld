@@ -119,8 +119,8 @@ pub(super) fn run_prime(
             (None, None) => Tasks::None,
         },
     };
-    let cards =
-        fetch(endpoint, session, false).map(|catalog| open_cards(&catalog, session, &tasks.ids()));
+    let cards = fetch(endpoint, session, &super::board::Fetch::summaries())
+        .map(|catalog| open_cards(&catalog, session, &tasks.ids()));
     let text = render(&Briefing {
         session,
         project: project.as_deref(),

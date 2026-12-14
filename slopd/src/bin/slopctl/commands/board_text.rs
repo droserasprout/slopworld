@@ -75,8 +75,9 @@ fn card_traits(card: &BoardCard) -> String {
         let done = card.checklist.iter().filter(|item| item.done).count();
         line.push_str(&format!("  {done}/{} done", card.checklist.len()));
     }
-    if !card.comments.is_empty() {
-        let count = card.comments.len();
+    // Summary reads carry the count without the comments.
+    if card.comment_count > 0 {
+        let count = card.comment_count;
         let noun = if count == 1 { "comment" } else { "comments" };
         line.push_str(&format!("  {count} {noun}"));
     }

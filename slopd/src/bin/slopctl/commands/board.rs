@@ -1,7 +1,8 @@
 //! Board commands. Cards are named by key (SW-42), an earlier key or ID; boards and
 //! columns by name or ID. One catalog read resolves them to stable IDs, and the daemon
 //! still validates membership under its transaction. `board_text` owns the text output.
-//! Archived cards are read only by commands that can name or list them.
+//! The read holds only what the command needs (`Fetch`): the cards it names, or every
+//! card as a summary. Archived cards are read only by commands that can name or list them.
 use super::super::{
     format::print_json,
     http::{Endpoint, request},
@@ -367,16 +368,7 @@ pub(super) fn run(
     if let Attachment { id, output } = args {
         return save_attachment(endpoint, session, &id, &output, json_output);
     }
-    // Listing and layout never meet archived cards; anything naming a card may.
-    let archived = !matches!(
-        args,
-        List | Layout(_)
-            | Show {
-                archived: false,
-                ..
-            }
-    );
-    let catalog = fetch(endpoint, session, archived)?;
+    let catalog = fetch(endpoint, session, &Fetch::for_command(&args))?;
     let (body, shows) = match args {
         List => {
             board_text::list(&catalog, json_output);
@@ -825,15 +817,118 @@ fn new_card<'a>(
     }
 }
 
+/// What a command reads before it edits. A command that names cards reads only those
+/// (and summaries of the cards they link to); one that lists reads every card as a
+/// summary, without comments or activity, unless it searches them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Fetch {
+    /// Card IDs or keys; empty reads every card.
+    pub(super) cards: Vec<String>,
+    pub(super) archived: bool,
+    pub(super) summary: bool,
+}
+
+impl Fetch {
+    /// Every card as a summary: boards, columns, keys and titles, no discussion.
+    pub(super) fn summaries() -> Self {
+        Self {
+            summary: true,
+            ..Self::default()
+        }
+    }
+
+    /// The named cards, archived ones too.
+    pub(super) fn cards<'a>(cards: impl IntoIterator<Item = &'a String>) -> Self {
+        Self {
+            cards: cards.into_iter().cloned().collect(),
+            archived: true,
+            summary: false,
+        }
+    }
+
+    fn for_command(args: &BoardArgs) -> Self {
+        use BoardArgs::*;
+        let named = |card: &String| Self::cards([card]);
+        match args {
+            List | Layout(_) | DeleteArchive { .. } | Attachment { .. } => Self::summaries(),
+            // A search reads comments, so it reads every card in full.
+            Show {
+                archived, search, ..
+            } => Self {
+                cards: Vec::new(),
+                archived: *archived,
+                summary: search.is_none(),
+            },
+            Card { card, .. } => named(card),
+            Cards(CardArgs::MoveCard { card, before, .. }) => {
+                Self::cards(std::iter::once(card).chain(before))
+            }
+            Cards(
+                CardArgs::RemoveCard { card }
+                | CardArgs::Title { card, .. }
+                | CardArgs::Describe { card, .. }
+                | CardArgs::Assign { card, .. }
+                | CardArgs::Unassign { card }
+                | CardArgs::Link { card, .. }
+                | CardArgs::Unlink { card, .. },
+            ) => named(card),
+            Discussion(
+                DiscussionArgs::Comment { card, .. }
+                | DiscussionArgs::EditComment { card, .. }
+                | DiscussionArgs::RemoveComment { card, .. }
+                | DiscussionArgs::RemoveActivity { card, .. },
+            ) => named(card),
+            Metadata(
+                CardMetadataArgs::Priority { card, .. }
+                | CardMetadataArgs::Label { card, .. }
+                | CardMetadataArgs::Unlabel { card, .. }
+                | CardMetadataArgs::CheckAdd { card, .. }
+                | CardMetadataArgs::Check { card, .. }
+                | CardMetadataArgs::Uncheck { card, .. }
+                | CardMetadataArgs::CheckEdit { card, .. }
+                | CardMetadataArgs::CheckRemove { card, .. },
+            ) => named(card),
+            Pictures(AttachmentArgs::Attach { card, .. } | AttachmentArgs::Detach { card, .. }) => {
+                named(card)
+            }
+            Archive(ArchiveArgs::Archive { cards, column, .. }) => match column {
+                Some(_) => Self::summaries(),
+                None => Self::cards(cards),
+            },
+            Archive(ArchiveArgs::Restore { card, .. }) => named(card),
+        }
+    }
+
+    fn query(&self) -> String {
+        let mut query = Vec::new();
+        if !self.cards.is_empty() {
+            let cards: Vec<_> = self
+                .cards
+                .iter()
+                .map(|card| super::common::encode_component(card))
+                .collect();
+            query.push(format!("card={}", cards.join(",")));
+        }
+        if self.archived {
+            query.push("archived=true".into());
+        }
+        if self.summary {
+            query.push("summary=true".into());
+        }
+        query.join("&")
+    }
+}
+
 pub(super) fn fetch(
     endpoint: &Endpoint,
     session: &str,
-    archived: bool,
+    fetch: &Fetch,
 ) -> Result<BoardCatalog, String> {
-    let path = if archived {
-        format!("{}?archived=true", routes::BOARDS)
-    } else {
+    let query = fetch.query();
+    let path = if query.is_empty() {
         routes::BOARDS.to_owned()
+    } else {
+        format!("{}?{query}", routes::BOARDS)
     };
     let value = request(endpoint, session, "GET", &path, None)?;
     serde_json::from_value(value).map_err(|e| e.to_string())

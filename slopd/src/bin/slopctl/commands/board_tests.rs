@@ -434,10 +434,11 @@ fn archive_posts_cards_or_a_column_and_restore_finds_archived_cards() {
         let (endpoint, server) = serve("200 OK", CATALOG);
         let error = command(line).run(&endpoint, "agent", true).unwrap_err();
         assert!(error.contains(expected), "{line}: {error}");
-        // Reads that may name an archived card ask for them.
+        // Reads name their cards, and archived ones may be among them.
         let request = server.join().unwrap().unwrap();
+        let line = request.lines().next().unwrap();
         assert!(
-            request.starts_with("GET /api/boards?archived=true "),
+            line.starts_with("GET /api/boards?card=SW-") && line.contains("&archived=true "),
             "{request}"
         );
     }
@@ -524,4 +525,39 @@ fn add_card_sends_its_details_in_the_same_edit() {
         panic!("expected add-card")
     };
     assert!(details.fields("agent").unwrap_err().contains("KIND:TARGET"));
+}
+
+#[test]
+fn each_command_reads_only_the_cards_it_needs() {
+    let fetch = |line: &str| match command(line) {
+        RemoteCommand::Board(args) => Fetch::for_command(&args),
+        _ => panic!("expected a board command: {line}"),
+    };
+    for line in [
+        "board list",
+        "board show",
+        "board show --archived",
+        "board add-card Todo x",
+    ] {
+        let read = fetch(line);
+        assert!(read.summary && read.cards.is_empty(), "{line}: {read:?}");
+    }
+    // A search matches comments, so it reads them.
+    assert!(!fetch("board show --search slow").summary);
+    for (line, cards) in [
+        ("board card SW-1", &["SW-1"][..]),
+        ("board comment SW-1 hi", &["SW-1"]),
+        ("board check SW-1 3", &["SW-1"]),
+        ("board move-card SW-1 Done --before SW-2", &["SW-1", "SW-2"]),
+        ("board archive SW-1 SW-2", &["SW-1", "SW-2"]),
+        ("board restore SW-1", &["SW-1"]),
+    ] {
+        let read = fetch(line);
+        assert_eq!(read.cards, cards, "{line}");
+        assert!(read.archived && !read.summary, "{line}");
+    }
+    assert_eq!(
+        Fetch::cards([&"SW-1".to_owned(), &"a b".to_owned()]).query(),
+        "card=SW-1,a%20b&archived=true"
+    );
 }
