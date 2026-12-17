@@ -6,6 +6,9 @@
 <style>
   body {margin:0;background:#080f12;display:grid;place-items:center;height:100dvh}
   canvas {display:block;image-rendering:pixelated;width:min(100vw, calc(100dvh * var(--ratio)))}
+  /* ?bg: fill the frame, cropping around --focus, for use behind a page. */
+  .bg {background:none;display:block;overflow:hidden}
+  .bg canvas {width:100vw;height:100vh;object-fit:cover;object-position:var(--focus, 72%) 100%}
 </style>
 <canvas aria-label="A bearded lookout with tea and a smoking pipe watches from a forest tower. Little robots walk down a forest trail, lighting the path with their headlamps."></canvas>
 <script type="module" src="forest.js"></script>
