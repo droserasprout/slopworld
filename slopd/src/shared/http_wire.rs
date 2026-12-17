@@ -3,6 +3,10 @@
     dead_code,
     reason = "not every generated route adapter has a daemon reader"
 )]
+#![allow(
+    clippy::too_many_lines,
+    reason = "the adapters are one match arm per message kind"
+)]
 use super::wire;
 use prost::Message;
 use serde_json::Value;
@@ -56,6 +60,7 @@ enum RequestKind {
     SessionConfig,
     SettingsPreviewRequest,
     SpawnWorkerReq,
+    StartChecksReq,
     Station,
     TimerConfig,
     UpdateTaskReq,
@@ -73,6 +78,8 @@ enum ResponseKind {
     BrowserPairing,
     BrowserSessions,
     Capabilities,
+    CheckLog,
+    CheckRuns,
     ClientPreferences,
     ConfigResult,
     DoctorReport,
@@ -101,6 +108,7 @@ enum ResponseKind {
     SessionView,
     SessionsReply,
     SettingsPreview,
+    StartChecksReply,
     StoredStates,
     TaskBatchResult,
     TaskResult,
@@ -190,6 +198,12 @@ const ROUTES: &[Route] = &[
         "POST /api/worktrees/preview",
         Req::CreateWorktreeReq,
         Resp::WorktreeBase,
+    ),
+    ("GET /api/checks", Req::Empty, Resp::CheckRuns),
+    (
+        "POST /api/checks",
+        Req::StartChecksReq,
+        Resp::StartChecksReply,
     ),
     ("POST /api/workers", Req::SpawnWorkerReq, Resp::WorkerResult),
     ("GET /api/workers/queue", Req::Empty, Resp::WorkerQueueReply),
@@ -308,6 +322,7 @@ const ROUTES: &[Route] = &[
         Req::LandReq,
         Resp::LandReply,
     ),
+    ("GET /api/checks/:id/log", Req::Empty, Resp::CheckLog),
     (
         "POST /api/state/trash/:key/restore",
         Req::Empty,
@@ -392,6 +407,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::SessionConfig => encode_wire::<wire::SessionConfig>(value),
         RequestKind::SettingsPreviewRequest => encode_wire::<wire::SettingsPreviewRequest>(value),
         RequestKind::SpawnWorkerReq => encode_wire::<wire::SpawnWorkerReq>(value),
+        RequestKind::StartChecksReq => encode_wire::<wire::StartChecksReq>(value),
         RequestKind::Station => encode_wire::<wire::Station>(value),
         RequestKind::TimerConfig => encode_wire::<wire::TimerConfig>(value),
         RequestKind::UpdateTaskReq => encode_wire::<wire::UpdateTaskReq>(value),
@@ -417,6 +433,8 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             Ok(serde_json::to_value(wire::BrowserSessions::decode(value)?)?)
         }
         ResponseKind::Capabilities => Ok(serde_json::to_value(wire::Capabilities::decode(value)?)?),
+        ResponseKind::CheckLog => Ok(serde_json::to_value(wire::CheckLog::decode(value)?)?),
+        ResponseKind::CheckRuns => Ok(serde_json::to_value(wire::CheckRuns::decode(value)?)?),
         ResponseKind::ClientPreferences => Ok(serde_json::to_value(
             wire::ClientPreferences::decode(value)?,
         )?),
@@ -471,6 +489,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::SettingsPreview => {
             Ok(serde_json::to_value(wire::SettingsPreview::decode(value)?)?)
         }
+        ResponseKind::StartChecksReply => Ok(serde_json::to_value(
+            wire::StartChecksReply::decode(value)?,
+        )?),
         ResponseKind::StoredStates => Ok(serde_json::to_value(wire::StoredStates::decode(value)?)?),
         ResponseKind::TaskBatchResult => {
             Ok(serde_json::to_value(wire::TaskBatchResult::decode(value)?)?)
@@ -579,6 +600,9 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::SpawnWorkerReq => {
             Ok(serde_json::to_value(wire::SpawnWorkerReq::decode(value)?)?)
         }
+        RequestKind::StartChecksReq => {
+            Ok(serde_json::to_value(wire::StartChecksReq::decode(value)?)?)
+        }
         RequestKind::Station => Ok(serde_json::to_value(wire::Station::decode(value)?)?),
         RequestKind::TimerConfig => Ok(serde_json::to_value(wire::TimerConfig::decode(value)?)?),
         RequestKind::UpdateTaskReq => {
@@ -603,6 +627,8 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::BrowserPairing => encode_wire::<wire::BrowserPairing>(value),
         ResponseKind::BrowserSessions => encode_wire::<wire::BrowserSessions>(value),
         ResponseKind::Capabilities => encode_wire::<wire::Capabilities>(value),
+        ResponseKind::CheckLog => encode_wire::<wire::CheckLog>(value),
+        ResponseKind::CheckRuns => encode_wire::<wire::CheckRuns>(value),
         ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
         ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
         ResponseKind::DoctorReport => encode_wire::<wire::DoctorReport>(value),
@@ -631,6 +657,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::SessionView => encode_wire::<wire::SessionView>(value),
         ResponseKind::SessionsReply => encode_wire::<wire::SessionsReply>(value),
         ResponseKind::SettingsPreview => encode_wire::<wire::SettingsPreview>(value),
+        ResponseKind::StartChecksReply => encode_wire::<wire::StartChecksReply>(value),
         ResponseKind::StoredStates => encode_wire::<wire::StoredStates>(value),
         ResponseKind::TaskBatchResult => encode_wire::<wire::TaskBatchResult>(value),
         ResponseKind::TaskResult => encode_wire::<wire::TaskResult>(value),

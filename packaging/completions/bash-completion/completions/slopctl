@@ -22,6 +22,9 @@ _slopctl() {
             slopctl,board)
                 cmd="slopctl__subcmd__board"
                 ;;
+            slopctl,check)
+                cmd="slopctl__subcmd__check"
+                ;;
             slopctl,completions)
                 cmd="slopctl__subcmd__completions"
                 ;;
@@ -337,6 +340,30 @@ _slopctl() {
             slopctl__subcmd__board__subcmd__help,unlink)
                 cmd="slopctl__subcmd__board__subcmd__help__subcmd__unlink"
                 ;;
+            slopctl__subcmd__check,help)
+                cmd="slopctl__subcmd__check__subcmd__help"
+                ;;
+            slopctl__subcmd__check,list)
+                cmd="slopctl__subcmd__check__subcmd__list"
+                ;;
+            slopctl__subcmd__check,log)
+                cmd="slopctl__subcmd__check__subcmd__log"
+                ;;
+            slopctl__subcmd__check,run)
+                cmd="slopctl__subcmd__check__subcmd__run"
+                ;;
+            slopctl__subcmd__check__subcmd__help,help)
+                cmd="slopctl__subcmd__check__subcmd__help__subcmd__help"
+                ;;
+            slopctl__subcmd__check__subcmd__help,list)
+                cmd="slopctl__subcmd__check__subcmd__help__subcmd__list"
+                ;;
+            slopctl__subcmd__check__subcmd__help,log)
+                cmd="slopctl__subcmd__check__subcmd__help__subcmd__log"
+                ;;
+            slopctl__subcmd__check__subcmd__help,run)
+                cmd="slopctl__subcmd__check__subcmd__help__subcmd__run"
+                ;;
             slopctl__subcmd__config,get)
                 cmd="slopctl__subcmd__config__subcmd__get"
                 ;;
@@ -378,6 +405,9 @@ _slopctl() {
                 ;;
             slopctl__subcmd__help,board)
                 cmd="slopctl__subcmd__help__subcmd__board"
+                ;;
+            slopctl__subcmd__help,check)
+                cmd="slopctl__subcmd__help__subcmd__check"
                 ;;
             slopctl__subcmd__help,completions)
                 cmd="slopctl__subcmd__help__subcmd__completions"
@@ -555,6 +585,15 @@ _slopctl() {
                 ;;
             slopctl__subcmd__help__subcmd__board,unlink)
                 cmd="slopctl__subcmd__help__subcmd__board__subcmd__unlink"
+                ;;
+            slopctl__subcmd__help__subcmd__check,list)
+                cmd="slopctl__subcmd__help__subcmd__check__subcmd__list"
+                ;;
+            slopctl__subcmd__help__subcmd__check,log)
+                cmd="slopctl__subcmd__help__subcmd__check__subcmd__log"
+                ;;
+            slopctl__subcmd__help__subcmd__check,run)
+                cmd="slopctl__subcmd__help__subcmd__check__subcmd__run"
                 ;;
             slopctl__subcmd__help__subcmd__config,get)
                 cmd="slopctl__subcmd__help__subcmd__config__subcmd__get"
@@ -860,7 +899,7 @@ _slopctl() {
 
     case "${cmd}" in
         slopctl)
-            opts="-h -V --json --sidecar --endpoint --help --version completions worker agent project board template worktree task peers status doctor prime sandbox config web logs endpoint paths help"
+            opts="-h -V --json --sidecar --endpoint --help --version completions worker agent project board template worktree check task peers status doctor prime sandbox config web logs endpoint paths help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2433,6 +2472,168 @@ _slopctl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        slopctl__subcmd__check)
+            opts="-h --json --sidecar --endpoint --help run list log help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__help)
+            opts="run list log help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__help__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__help__subcmd__log)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__help__subcmd__run)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__list)
+            opts="-h --project --worktree --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --project)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --worktree)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__log)
+            opts="-h --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__check__subcmd__run)
+            opts="-h --project --worktree --check --wait --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --project)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --worktree)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --check)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         slopctl__subcmd__completions)
             opts="-h --json --sidecar --endpoint --help bash elvish fish powershell zsh"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -2690,7 +2891,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help)
-            opts="completions worker agent project board template worktree task peers status doctor prime sandbox config web logs endpoint paths help"
+            opts="completions worker agent project board template worktree check task peers status doctor prime sandbox config web logs endpoint paths help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3306,6 +3507,62 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__board__subcmd__unlink)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__check)
+            opts="run list log"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__check__subcmd__list)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__check__subcmd__log)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__check__subcmd__run)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

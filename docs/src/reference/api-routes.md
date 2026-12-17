@@ -19,6 +19,9 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `POST` | `/api/boards` | `scoped` | `BoardEdit` | `BoardCatalog` |
 | `GET` | `/api/boards/attachments/:id` | `scoped` | `Empty` | `BoardAttachmentData` |
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
+| `GET` | `/api/checks` | `scoped` | `Empty` | `CheckRuns` |
+| `POST` | `/api/checks` | `scoped` | `StartChecksReq` | `StartChecksReply` |
+| `GET` | `/api/checks/:id/log` | `scoped` | `Empty` | `CheckLog` |
 | `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
 | `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
 | `GET` | `/api/doctor` | `root-only` | `Empty` | `DoctorReport` |

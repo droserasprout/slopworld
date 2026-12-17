@@ -12,6 +12,7 @@ Paths are relative to `slopd/src/`. Module declarations own the file inventory.
 | `config/`, `config/transactions/`, `storage/` | Configuration validation, accepted records, persistence, and recovery. See [configuration stores](daemon-config-stores.md). |
 | `files/`, `git/` | Host file operations and restricted Git inspection. See [file access](daemon-file-access.md) and [Git](daemon-git.md). |
 | `worktrees/` | Checkout records, Git effects, and rollback guards. Application coordinates operations; see [worktrees](daemon-worktrees.md). |
+| `checks/` | Project check runs: records (`checks.json`, last 20 per worktree), the runner (process group, time limit, log tail) and the Git snapshot that fails a check which changed tracked files. `application/checks.rs` owns the one host-wide slot and the background run; `sandbox::prepare_check` the headless sandbox (worker identity, no credential or host control, no network unless asked, Git metadata read-only). Commands come from the daemon config only. |
 | `sandbox/`, `presets.rs`, `presets/` | Sandbox construction, private state, and preset catalogs. See [sandbox isolation](sandbox-isolation.md) and [presets](daemon-presets.md). |
 | `agent_templates/`, `prompt/` | Portable templates and prompt substitution. Application owns catalog and launch coordination; see [templates](daemon-agent-templates.md) and [library](daemon-library.md). |
 | `application/boards/` | [Project boards](project-boards.md), card operations and SQLite persistence. |

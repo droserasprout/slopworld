@@ -290,6 +290,19 @@ http:
       path: "/api/worktrees/:id/land"
       methods: [POST]
       scope: scoped
+    checks:
+      protobuf:
+        GET: [Empty, CheckRuns]
+        POST: [StartChecksReq, StartChecksReply]
+      path: "/api/checks"
+      methods: [GET, POST]
+      scope: scoped
+    check_log:
+      protobuf:
+        GET: [Empty, CheckLog]
+      path: "/api/checks/:id/log"
+      methods: [GET]
+      scope: scoped
     workers:
       protobuf:
         POST: [SpawnWorkerReq, WorkerResult]

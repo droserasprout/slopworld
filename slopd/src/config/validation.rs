@@ -94,6 +94,7 @@ pub(crate) fn validate_loaded(cfg: &Config) -> Result<()> {
     validate_project_names(&cfg.projects)?;
     for project in &cfg.projects {
         validate_mount_paths(project)?;
+        validate_checks(project)?;
     }
 
     let mut state_ids = HashSet::new();
@@ -393,6 +394,7 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     }
     for p in &cfg.projects {
         validate_mount_paths(p)?;
+        validate_checks(p)?;
     }
     crate::runtime::validate_config(cfg)?;
     Ok(())
@@ -425,6 +427,38 @@ pub(crate) fn check_default_presets(old: Option<&Config>, new: &Config) -> Resul
         if table.command(name).is_none() && !(field == "shell" && crate::shells::runs(name)) {
             bail!("Command preset {name:?} does not exist.");
         }
+    }
+    Ok(())
+}
+
+/// Check names are unique words, so `slopctl check run --check NAME` and run records name one.
+pub(crate) fn validate_checks(project: &ProjectCfg) -> Result<()> {
+    let mut names = HashSet::new();
+    for check in &project.checks {
+        let name = check.name.as_str();
+        anyhow::ensure!(
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+            "Project {:?} has a check named {name:?}; use letters, digits, '-', '_' or '.'.",
+            project.name
+        );
+        anyhow::ensure!(
+            names.insert(name),
+            "Project {:?} has two checks named {name:?}.",
+            project.name
+        );
+        anyhow::ensure!(
+            !check.command.trim().is_empty(),
+            "Check {name:?} of project {:?} has no command.",
+            project.name
+        );
+        anyhow::ensure!(
+            (1..=86_400).contains(&check.timeout_s),
+            "Check {name:?} of project {:?} needs a timeout from 1 to 86400 seconds.",
+            project.name
+        );
     }
     Ok(())
 }

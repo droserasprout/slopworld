@@ -64,6 +64,29 @@ pub struct ProjectCfg {
     /// Literal host/sandbox path pairs. Project shortcuts copy paths once, never references.
     #[serde(default)]
     pub mounts: Vec<Mount>,
+    /// Commands that check a worktree in a headless sandbox (`checks/`). They live in the
+    /// daemon config, never in checkout files, which a worker could edit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckCfg>,
+}
+
+/// One project check: `sh -c command` in the worktree, with a time limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckCfg {
+    pub name: String,
+    pub command: String,
+    /// Path prefixes that make the check needed; empty means every change does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default = "default_check_timeout")]
+    pub timeout_s: u64,
+    /// The private network; checks run with none by default.
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub network: bool,
+}
+
+fn default_check_timeout() -> u64 {
+    1800
 }
 
 /// An agent is a command preset plus its process settings. Workspace mounts belong to the project

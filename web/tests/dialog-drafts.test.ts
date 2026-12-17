@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AgentTemplateSchema,
   CommandPresetSchema,
+  ProjectCheckSchema,
   SandboxPresetSchema,
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
@@ -187,8 +188,14 @@ describe("project drafts", () => {
       ...fields,
       name: "work",
       mounts: [primary, cache],
+      checks: [],
     });
     expect(projectRequest(fields, { ...primary, mode: "rw" }, [cache]).mounts).toEqual([cache]);
+    // A save replaces the project, so the saved checks ride along with other edits.
+    const check = create(ProjectCheckSchema, { name: "client", command: "just client-test", paths: ["web/"] });
+    expect(projectRequest(fields, primary, [cache], [check]).checks).toEqual([
+      { name: "client", command: "just client-test", paths: ["web/"], timeoutS: undefined, network: undefined },
+    ]);
   });
 
   it("rejects stale temporary paths and validates mounts even when General is selected", () => {

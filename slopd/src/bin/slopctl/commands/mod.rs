@@ -6,6 +6,8 @@ mod board;
 mod board_resolve;
 mod board_text;
 pub(crate) use board::BoardArgs;
+mod check;
+pub(crate) use check::CheckArgs;
 mod common;
 mod config;
 mod diagnostics;
@@ -39,6 +41,7 @@ pub(crate) use worktree::WorktreeArgs;
 pub(crate) enum RemoteCommand {
     Config(config::ConfigArgs),
     Worktree(worktree::WorktreeArgs),
+    Check(check::CheckArgs),
     Web(WebCommand),
     Delegate {
         card: Option<String>,
@@ -113,6 +116,7 @@ impl RemoteCommand {
         match self {
             Self::Config(args) => config::run(endpoint, session, json_output, args),
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
+            Self::Check(args) => check::run(endpoint, session, json_output, args),
             Self::Web(command) => command.run(endpoint, session, json_output),
             Self::Delegate { to, body, card } => {
                 task::run_delegate(endpoint, session, json_output, &to, &body, card.as_deref())

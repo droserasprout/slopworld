@@ -347,3 +347,68 @@ fn nested_private_roots_fail_before_preparation_in_either_order() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_check_sandbox_has_no_credential_no_network_and_read_only_git_metadata() {
+    let root = crate::worktrees::tests::repo();
+    let tree = root.with_extension("trees").join("feature");
+    std::fs::create_dir_all(tree.parent().unwrap()).unwrap();
+    crate::test_support::run_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            tree.to_str().unwrap(),
+        ],
+    );
+    let common = root.join(".git").canonicalize().unwrap();
+    let project = ProjectCfg {
+        worktree_repository: Some(common.clone()),
+        ..ProjectCfg::at("repo", tree.to_string_lossy().into_owned())
+    };
+    let mut cfg = Config::default();
+    cfg.daemon.token = "root-secret".into();
+    let table = crate::presets::table();
+    for network in [false, true] {
+        let session = check_session(&project, "checks-test", "just check", network);
+        let presets = presets_for(&cfg, &session, &project, &table).unwrap();
+        let plan = build_check_plan(
+            &cfg,
+            &session,
+            &project,
+            &presets,
+            &crate::worktrees::Store::default(),
+            &Environment::inherited(),
+        )
+        .unwrap();
+        let argv = plan.lower_resolved();
+        assert!(
+            !argv
+                .iter()
+                .any(|arg| arg.contains("SLOPD_TOKEN") || arg.contains("root-secret"))
+        );
+        assert!(!argv.iter().any(|arg| arg == "SLOPD_URL"));
+        assert_eq!(argv.iter().any(|arg| arg == "--share-net"), network);
+        assert_eq!(argv.iter().any(|arg| arg == "pasta"), network);
+        assert!(argv.ends_with(&["/bin/sh".into(), "-c".into(), "just check".into()]));
+        let tree_path = tree.to_string_lossy().into_owned();
+        assert!(
+            argv.windows(3)
+                .any(|w| w[0] == "--bind" && w[1] == tree_path && w[2] == tree_path),
+            "the worktree is writable"
+        );
+        let common = common.to_string_lossy().into_owned();
+        assert!(
+            argv.windows(2)
+                .any(|w| w[0] == "--ro-bind" && w[1] == common),
+            "the Git common dir is read-only: {argv:?}"
+        );
+        assert!(
+            !argv.windows(2).any(|w| w[0] == "--bind" && w[1] == common),
+            "{argv:?}"
+        );
+    }
+}

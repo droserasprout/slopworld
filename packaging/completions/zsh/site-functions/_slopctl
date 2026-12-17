@@ -1110,6 +1110,93 @@ esac
     ;;
 esac
 ;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_slopctl__subcmd__check_commands" \
+"*::: :->check" \
+&& ret=0
+
+    case $state in
+    (check)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-check-command-$line[1]:"
+        case $line[1] in
+            (run)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project name; an agent'\''s own project by default]:PROJECT:_default' \
+'--worktree=[Worktree ID or name; an agent'\''s own worktree by default]:WORKTREE:_default' \
+'--check=[Run this check even if the changes do not need it]:CHECK:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--wait[Wait for the runs to end; fails unless every one passes]' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--project=[]:PROJECT:_default' \
+'--worktree=[Only this worktree'\''s runs]:WORKTREE:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':run -- Run ID, from `check run` or `check list`:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__check__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-check-help-command-$line[1]:"
+        case $line[1] in
+            (run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (task)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -1988,6 +2075,34 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__check_commands" \
+"*::: :->check" \
+&& ret=0
+
+    case $state in
+    (check)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-check-command-$line[1]:"
+        case $line[1] in
+            (run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (task)
 _arguments "${_arguments_options[@]}" : \
 ":: :_slopctl__subcmd__help__subcmd__task_commands" \
@@ -2195,6 +2310,7 @@ _slopctl_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
+'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
@@ -2752,6 +2868,61 @@ _slopctl__subcmd__board__subcmd__unlink_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board unlink commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__check_commands] )) ||
+_slopctl__subcmd__check_commands() {
+    local commands; commands=(
+'run:Run the project'\''s checks on a worktree, each in a sandbox, one at a time' \
+'list:List recent check runs, newest first' \
+'log:Print a run'\''s output (the end of a long log)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__help_commands] )) ||
+_slopctl__subcmd__check__subcmd__help_commands() {
+    local commands; commands=(
+'run:Run the project'\''s checks on a worktree, each in a sandbox, one at a time' \
+'list:List recent check runs, newest first' \
+'log:Print a run'\''s output (the end of a long log)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl check help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__check__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__help__subcmd__list_commands] )) ||
+_slopctl__subcmd__check__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check help list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__help__subcmd__log_commands] )) ||
+_slopctl__subcmd__check__subcmd__help__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check help log commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__help__subcmd__run_commands] )) ||
+_slopctl__subcmd__check__subcmd__help__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check help run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__list_commands] )) ||
+_slopctl__subcmd__check__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__log_commands] )) ||
+_slopctl__subcmd__check__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check log commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__check__subcmd__run_commands] )) ||
+_slopctl__subcmd__check__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl check run commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__completions_commands] )) ||
 _slopctl__subcmd__completions_commands() {
     local commands; commands=()
@@ -2858,6 +3029,7 @@ _slopctl__subcmd__help_commands() {
 'board:Collaborate on project boards and archives' \
 'template:Discover and inspect agent templates' \
 'worktree:Manage project worktrees; mutations require worktree management permission' \
+'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
@@ -3136,6 +3308,30 @@ _slopctl__subcmd__help__subcmd__board__subcmd__unlabel_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__unlink_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board unlink commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__check_commands] )) ||
+_slopctl__subcmd__help__subcmd__check_commands() {
+    local commands; commands=(
+'run:Run the project'\''s checks on a worktree, each in a sandbox, one at a time' \
+'list:List recent check runs, newest first' \
+'log:Print a run'\''s output (the end of a long log)' \
+    )
+    _describe -t commands 'slopctl help check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__check__subcmd__list_commands] )) ||
+_slopctl__subcmd__help__subcmd__check__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help check list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__check__subcmd__log_commands] )) ||
+_slopctl__subcmd__help__subcmd__check__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help check log commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__check__subcmd__run_commands] )) ||
+_slopctl__subcmd__help__subcmd__check__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help check run commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__completions_commands] )) ||
 _slopctl__subcmd__help__subcmd__completions_commands() {

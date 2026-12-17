@@ -2,8 +2,8 @@
 //! Command and log modules own reusable argument schemas and execution.
 
 use super::commands::{
-    AgentAction, BoardArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand, SpawnArgs,
-    TaskRef, UpdateAction, WebCommand, WorktreeArgs,
+    AgentAction, BoardArgs, CheckArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand,
+    SpawnArgs, TaskRef, UpdateAction, WebCommand, WorktreeArgs,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -68,6 +68,9 @@ enum CliCommand {
     /// Manage project worktrees; mutations require worktree management permission
     #[command(subcommand)]
     Worktree(WorktreeArgs),
+    /// Run the project's checks on a worktree in a sandbox, list runs and read their logs
+    #[command(subcommand)]
+    Check(CheckArgs),
     /// Manage delegated tasks; without an ID, show and updates act on your one open task
     #[command(subcommand)]
     Task(TaskCommand),
@@ -429,6 +432,7 @@ impl CliCommand {
                 RemoteCommand::SandboxInspect { name }
             }
             Self::Worktree(args) => RemoteCommand::Worktree(args),
+            Self::Check(args) => RemoteCommand::Check(args),
             Self::Config(args) => RemoteCommand::Config(args),
             Self::Web(command) => RemoteCommand::Web(command),
             Self::Peers => RemoteCommand::Peers,

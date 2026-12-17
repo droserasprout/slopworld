@@ -6,6 +6,7 @@ mod api;
 mod application;
 mod audio;
 mod benchmark;
+mod checks;
 mod cli;
 #[path = "shared/cli_styles.rs"]
 mod cli_styles;

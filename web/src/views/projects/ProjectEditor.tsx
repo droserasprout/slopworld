@@ -164,6 +164,7 @@ function ProjectEditor(props: {
           },
           directoryMount(),
           mounts(),
+          existing?.checks,
         );
         const value = board();
         if (

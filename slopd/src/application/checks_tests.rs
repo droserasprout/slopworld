@@ -1,0 +1,231 @@
+//! Check runs end to end on a real repository, with commands run unsandboxed: which checks
+//! are needed, the verdicts, the tree a run vouches for, the slot, and cancellation.
+use super::*;
+use crate::config::{Config, SessionCfg};
+use crate::test_support::run_git;
+use crate::worktrees::Store as WorktreeStore;
+use std::time::Instant;
+
+const PROJECT: &str = "2222222222222222";
+const TREE: &str = "1111111111111111";
+
+struct Fixture {
+    app: Application,
+    path: PathBuf,
+}
+
+fn check(name: &str, command: &str, paths: &[&str]) -> CheckCfg {
+    CheckCfg {
+        name: name.into(),
+        command: command.into(),
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+        timeout_s: 30,
+        network: false,
+    }
+}
+
+impl Fixture {
+    /// A project with `checks` and one ready worktree `feature` that changed `web/a.txt`.
+    async fn new(checks: Vec<CheckCfg>, sessions: Vec<SessionCfg>) -> Self {
+        let root = crate::worktrees::tests::repo();
+        let path = root.with_extension("trees").join("feature");
+        std::fs::create_dir_all(&path).unwrap();
+        let project = ProjectCfg {
+            checks,
+            ..ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id(PROJECT)
+        };
+        let manager = crate::session::test_manager(Config {
+            projects: vec![project],
+            sessions,
+            ..Default::default()
+        });
+        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        crate::worktrees::allocate(&root, &path, "feature", &base)
+            .await
+            .unwrap();
+        manager
+            .save_worktrees(&WorktreeStore {
+                worktrees: vec![Worktree {
+                    id: TREE.into(),
+                    project_id: PROJECT.into(),
+                    name: "feature".into(),
+                    path: path.to_string_lossy().into_owned(),
+                    repository: root
+                        .join(".git")
+                        .canonicalize()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    managed: true,
+                    initial_branch: "feature".into(),
+                    base,
+                    phase: WorktreePhase::Ready,
+                    ..Default::default()
+                }],
+            })
+            .await
+            .unwrap();
+        std::fs::create_dir_all(path.join("web")).unwrap();
+        std::fs::write(path.join("web/a.txt"), "a").unwrap();
+        run_git(&path, &["add", "web/a.txt"]);
+        run_git(&path, &["commit", "-qm", "Change web"]);
+        Self {
+            app: Application::from_runtime(&manager),
+            path,
+        }
+    }
+
+    async fn start(&self, check: &str) -> Result<Started> {
+        Checks::new(&self.app)
+            .start(StartRequest {
+                project: "repo".into(),
+                worktree: "feature".into(),
+                check: check.into(),
+                trigger: Trigger::Manual,
+                only_worktree: None,
+            })
+            .await
+    }
+
+    async fn settled(&self, id: &str) -> CheckRun {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let run = Checks::new(&self.app).get(id).await.unwrap();
+            if run.status.is_terminal() {
+                return run;
+            }
+            assert!(Instant::now() < deadline, "run {id} never ended: {run:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn needed_checks_run_and_a_clean_pass_vouches_for_its_tree() {
+    let fixture = Fixture::new(
+        vec![
+            check("client", "echo client ok", &["web/"]),
+            check("daemon", "true", &["slopd/"]),
+        ],
+        Vec::new(),
+    )
+    .await;
+    let started = fixture.start("").await.unwrap();
+    assert_eq!(started.not_needed, ["daemon"]);
+    assert_eq!(started.runs.len(), 1);
+    assert_eq!(started.runs[0].status, RunStatus::Queued);
+    let run = fixture.settled(&started.runs[0].id).await;
+    assert_eq!(run.status, RunStatus::Passed, "{run:?}");
+    assert_eq!(run.exit, Some(0));
+    assert_eq!(
+        run.head,
+        run_git(&fixture.path, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(
+        run.tree,
+        run_git(&fixture.path, &["rev-parse", "HEAD^{tree}"]).trim()
+    );
+    assert_eq!(run.tail, "client ok\n");
+    assert_eq!(
+        run.command_sha,
+        crate::checks::command_sha("echo client ok")
+    );
+    let (log, _) = Checks::new(&fixture.app).log(&run.id).await.unwrap();
+    assert_eq!(log, "client ok\n");
+    // Naming a check runs it even when nothing it watches changed.
+    let named = fixture.start("daemon").await.unwrap();
+    assert_eq!(named.runs.len(), 1);
+    assert!(named.not_needed.is_empty());
+    let listed = Checks::new(&fixture.app)
+        .list("repo", "feature")
+        .await
+        .unwrap();
+    assert_eq!(listed.first().map(|run| run.check.as_str()), Some("daemon"));
+}
+
+#[tokio::test]
+async fn a_check_that_edits_tracked_files_fails_and_a_dirty_run_vouches_for_no_tree() {
+    let fixture = Fixture::new(
+        vec![
+            check("edit", "echo changed > web/a.txt", &[]),
+            check("plain", "true", &[]),
+        ],
+        Vec::new(),
+    )
+    .await;
+    let edit = fixture.start("edit").await.unwrap();
+    let run = fixture.settled(&edit.runs[0].id).await;
+    assert_eq!(run.status, RunStatus::Failed);
+    assert_eq!(run.detail, "check changed tracked files");
+    // The worktree is now dirty: a pass there names its HEAD but no tree.
+    let plain = fixture.start("plain").await.unwrap();
+    let run = fixture.settled(&plain.runs[0].id).await;
+    assert_eq!(run.status, RunStatus::Passed);
+    assert!(run.tree.is_empty(), "{run:?}");
+    assert!(!run.head.is_empty());
+}
+
+#[tokio::test]
+async fn one_slot_runs_checks_one_after_another_and_a_queued_run_can_be_canceled() {
+    let fixture = Fixture::new(
+        vec![
+            check("first", "sleep 0.3", &[]),
+            check("second", "sleep 0.3", &[]),
+            check("third", "true", &[]),
+        ],
+        Vec::new(),
+    )
+    .await;
+    let first = fixture.start("first").await.unwrap().runs.remove(0);
+    let second = fixture.start("second").await.unwrap().runs.remove(0);
+    let third = fixture.start("third").await.unwrap().runs.remove(0);
+    assert!(Checks::new(&fixture.app).cancel(&third.id).await);
+    let first = fixture.settled(&first.id).await;
+    let second = fixture.settled(&second.id).await;
+    assert_eq!(
+        (first.status, second.status),
+        (RunStatus::Passed, RunStatus::Passed)
+    );
+    assert!(second.started_ms >= first.ended_ms, "{first:?} {second:?}");
+    let third = fixture.settled(&third.id).await;
+    assert_eq!(third.status, RunStatus::Canceled);
+    assert_eq!(third.detail, "canceled while queued");
+    assert!(!Checks::new(&fixture.app).cancel(&third.id).await);
+}
+
+#[tokio::test]
+async fn refusals_name_what_is_missing() {
+    let none = Fixture::new(Vec::new(), Vec::new()).await;
+    let error = none.start("").await.unwrap_err().to_string();
+    assert!(error.contains("has no checks"), "{error}");
+    let fixture = Fixture::new(vec![check("client", "true", &[])], Vec::new()).await;
+    let error = fixture.start("other").await.unwrap_err().to_string();
+    assert!(error.contains("has no check other"), "{error}");
+    let confined = Checks::new(&fixture.app)
+        .start(StartRequest {
+            project: "repo".into(),
+            worktree: "feature".into(),
+            check: String::new(),
+            trigger: Trigger::Manual,
+            only_worktree: Some("elsewhere".into()),
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        confined.contains("only on the worktree it is attached to"),
+        "{confined}"
+    );
+    let main = Checks::new(&fixture.app)
+        .start(StartRequest {
+            project: "repo".into(),
+            worktree: "main".into(),
+            check: String::new(),
+            trigger: Trigger::Manual,
+            only_worktree: None,
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(main.contains("checks run on worktrees"), "{main}");
+}

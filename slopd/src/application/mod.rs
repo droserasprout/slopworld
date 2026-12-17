@@ -11,6 +11,7 @@ pub(crate) use state::Application;
 pub(crate) use state::{test_application, test_application_with_socket};
 pub(crate) mod browser_sessions;
 pub(crate) mod catalogs;
+pub(crate) mod checks;
 pub(crate) mod client_preferences;
 pub(crate) mod file_actions;
 pub(crate) mod landing;
@@ -62,6 +63,7 @@ pub(crate) struct Services {
     pub(crate) notifications: notifications::Notifications,
     /// Spawns waiting for a slot under `daemon.workers.max_running`.
     pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
+    pub(crate) checks: checks::CheckState,
 }
 
 impl Services {
@@ -83,6 +85,9 @@ impl Services {
             services.events.clone(),
         );
         services.catalogs = Arc::new(catalogs::CatalogState::load());
+        services.checks = checks::CheckState::load(data.join("checks.json"))
+            .await
+            .with_context(|| format!("loading check runs in {}", data.display()))?;
         Ok(Arc::new(services))
     }
 
@@ -117,6 +122,10 @@ impl Services {
             usage: RwLock::new(Default::default()),
             usage_viewers: tokio::sync::watch::Sender::new(0),
             worker_queue: Arc::default(),
+            #[cfg(not(test))]
+            checks: checks::CheckState::new(data.join("checks.json")),
+            #[cfg(test)]
+            checks: checks::CheckState::plain(data.join("checks.json")),
         }
     }
 

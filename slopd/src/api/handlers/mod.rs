@@ -96,3 +96,6 @@ mod tests;
 
 mod worktrees;
 pub(crate) use worktrees::*;
+
+mod checks;
+pub(crate) use checks::*;

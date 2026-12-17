@@ -1,0 +1,90 @@
+//! Run records survive a restart as interrupted, and only the newest finished runs stay.
+use super::*;
+use crate::checks::{CheckRun, RunStatus};
+
+fn run(id: &str, worktree: &str, queued_ms: u64, status: RunStatus) -> CheckRun {
+    CheckRun {
+        id: id.into(),
+        project_id: "p".into(),
+        worktree_id: worktree.into(),
+        queued_ms,
+        status,
+        ..CheckRun::default()
+    }
+}
+
+#[tokio::test]
+async fn a_restart_marks_unfinished_runs_interrupted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("checks.json");
+    let mut store = Store::empty(path.clone());
+    store
+        .insert(run("a", "w", 1, RunStatus::Running))
+        .await
+        .unwrap();
+    store
+        .insert(run("b", "w", 2, RunStatus::Queued))
+        .await
+        .unwrap();
+    store
+        .insert(run("c", "w", 3, RunStatus::Passed))
+        .await
+        .unwrap();
+
+    let reloaded = Store::load(path.clone()).await.unwrap();
+    let statuses: Vec<_> = reloaded
+        .list("p", None)
+        .into_iter()
+        .map(|r| (r.id, r.status))
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ("c".into(), RunStatus::Passed),
+            ("b".into(), RunStatus::Interrupted),
+            ("a".into(), RunStatus::Interrupted),
+        ]
+    );
+    // The change was saved, so a second restart finds nothing to settle.
+    let again = Store::load(path).await.unwrap();
+    assert_eq!(
+        again.get("a").unwrap().detail,
+        "the daemon stopped during the run"
+    );
+}
+
+#[tokio::test]
+async fn only_the_newest_finished_runs_of_each_worktree_are_kept_with_their_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::empty(dir.path().join("checks.json"));
+    std::fs::create_dir_all(dir.path().join("checks")).unwrap();
+    store
+        .insert(run("live", "w", 0, RunStatus::Running))
+        .await
+        .unwrap();
+    for index in 1..=KEEP as u64 + 2 {
+        let id = format!("r{index:02}");
+        std::fs::write(store.log_path(&id), "out").unwrap();
+        store
+            .insert(run(&id, "w", index, RunStatus::Passed))
+            .await
+            .unwrap();
+    }
+    store
+        .insert(run("other", "x", 0, RunStatus::Failed))
+        .await
+        .unwrap();
+    let kept = store.list("p", Some("w"));
+    assert_eq!(kept.len(), KEEP + 1, "the running run is never pruned");
+    assert!(store.get("r01").is_none() && store.get("r02").is_none());
+    assert!(!store.log_path("r01").exists());
+    assert!(store.log_path("r03").exists());
+    assert!(store.get("live").is_some() && store.get("other").is_some());
+    assert!(
+        store
+            .update("r22", |run| run.detail = "x".into())
+            .await
+            .unwrap()
+    );
+    assert!(!store.update("gone", |_| {}).await.unwrap());
+}

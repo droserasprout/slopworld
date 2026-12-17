@@ -1,0 +1,398 @@
+//! Start, list and cancel project check runs. Owns the run records' lock, the slot that
+//! serialises runs across the host (SW-469: parallel builds ran it out of memory), and the
+//! background task of each run: wait for the slot, snapshot the worktree, run the check in
+//! its headless sandbox, then judge it against a second snapshot.
+//!
+//! `checks/` owns the record types, the runner and the Git reads; `sandbox::prepare_check`
+//! the plan. A request returns once its runs are queued: no caller ever waits on a check
+//! (agent tool timeouts would kill a long wait), and land never runs one.
+
+use super::Application;
+use crate::checks::runner::{self, Ended, Job};
+use crate::checks::store::Store;
+use crate::checks::{CheckRun, RunStatus, TAIL_BYTES, Trigger, tree};
+use crate::config::{CheckCfg, ProjectCfg, expand};
+use crate::worktrees::{Worktree, WorktreePhase};
+use anyhow::{Result, anyhow, bail};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, Semaphore, watch};
+
+/// Concurrent check runs per host. SW-509 later shares these slots with other heavy work.
+const CHECK_SLOTS: usize = 1;
+
+/// How much of a log one read returns.
+pub(crate) const LOG_READ_BYTES: usize = 1024 * 1024;
+
+/// How a run's process starts. Tests run the command unsandboxed: nested sandboxes are
+/// not available everywhere tests run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Launch {
+    Sandbox,
+    #[cfg(test)]
+    Plain,
+}
+
+/// Daemon-wide check state. Lock order: `store`, then `cancels`; neither is held across a
+/// run, Git or the sandbox build.
+pub(crate) struct CheckState {
+    store: Mutex<Store>,
+    slots: Arc<Semaphore>,
+    /// A sender per unfinished run; `true` cancels it.
+    cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
+    launch: Launch,
+}
+
+impl CheckState {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self::with(Store::empty(path))
+    }
+
+    /// Reads `checks.json`; runs an earlier daemon left unfinished become interrupted.
+    pub(crate) async fn load(path: PathBuf) -> Result<Self> {
+        Ok(Self::with(Store::load(path).await?))
+    }
+
+    fn with(store: Store) -> Self {
+        Self {
+            store: Mutex::new(store),
+            slots: Arc::new(Semaphore::new(CHECK_SLOTS)),
+            cancels: Mutex::default(),
+            launch: Launch::Sandbox,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plain(path: PathBuf) -> Self {
+        Self {
+            launch: Launch::Plain,
+            ..Self::new(path)
+        }
+    }
+}
+
+/// What to check. `only_worktree` confines a worker to its own worktree.
+pub(crate) struct StartRequest {
+    pub project: String,
+    pub worktree: String,
+    /// One check by name, run even when not needed; empty starts every needed check.
+    pub check: String,
+    pub trigger: Trigger,
+    pub only_worktree: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Started {
+    pub runs: Vec<CheckRun>,
+    pub not_needed: Vec<String>,
+}
+
+/// The worktree a run checks, as selected when it was queued.
+#[derive(Clone)]
+struct Target {
+    project: ProjectCfg,
+    worktree: Worktree,
+}
+
+pub(crate) struct Checks {
+    app: Application,
+}
+
+impl Checks {
+    pub(crate) fn new(app: &Application) -> Self {
+        Self { app: app.clone() }
+    }
+
+    fn state(&self) -> &CheckState {
+        &self.app.services.checks
+    }
+
+    /// Queues the needed checks (or the named one) and returns at once.
+    pub(crate) async fn start(&self, request: StartRequest) -> Result<Started> {
+        let target = self.select(&request.project, &request.worktree).await?;
+        if let Some(own) = &request.only_worktree
+            && *own != target.worktree.id
+        {
+            bail!("a worker runs checks only on the worktree it is attached to");
+        }
+        let checks = &target.project.checks;
+        if checks.is_empty() {
+            bail!(
+                "project {} has no checks; add them in the project's settings",
+                target.project.name
+            );
+        }
+        let named = (!request.check.is_empty()).then_some(request.check.as_str());
+        if let Some(name) = named
+            && !checks.iter().any(|check| check.name == name)
+        {
+            bail!("project {} has no check {name}", target.project.name);
+        }
+        let changed = tree::changed_paths(
+            Path::new(&expand(&target.project.dir)),
+            Path::new(&target.worktree.path),
+        )
+        .await?;
+        let inputs_changed = crate::checks::inputs_changed(&changed);
+        let mut started = Started::default();
+        for check in checks {
+            if named.is_some_and(|name| name != check.name) {
+                continue;
+            }
+            if named.is_none() && !crate::checks::needed(&check.paths, &changed) {
+                started.not_needed.push(check.name.clone());
+                continue;
+            }
+            let run = self
+                .queue(&target, check, request.trigger, inputs_changed)
+                .await?;
+            started.runs.push(run);
+        }
+        Ok(started)
+    }
+
+    /// Newest first; `worktree` empty lists the whole project.
+    pub(crate) async fn list(&self, project: &str, worktree: &str) -> Result<Vec<CheckRun>> {
+        let config = self.app.config_authority.read_config().await;
+        let project = config
+            .project(project)
+            .ok_or_else(|| anyhow!("no project {project}"))?
+            .clone();
+        drop(config);
+        let id = if worktree.is_empty() {
+            None
+        } else {
+            let store = self.app.workspace.configuration.records.worktrees();
+            Some(crate::worktrees::resolution::selected_id(
+                &store, &project, worktree,
+            )?)
+        };
+        Ok(self
+            .state()
+            .store
+            .lock()
+            .await
+            .list(&project.id, id.as_deref()))
+    }
+
+    pub(crate) async fn get(&self, id: &str) -> Option<CheckRun> {
+        self.state().store.lock().await.get(id).cloned()
+    }
+
+    /// The end of the run's log; `true` when earlier output was left out.
+    pub(crate) async fn log(&self, id: &str) -> Result<(String, bool)> {
+        let path = {
+            let store = self.state().store.lock().await;
+            store.get(id).ok_or_else(|| anyhow!("no check run {id}"))?;
+            store.log_path(id)
+        };
+        runner::tail(&path, LOG_READ_BYTES).await
+    }
+
+    /// Cancels a queued or running run; `false` when it already ended.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the finish gate cancels its runs (SW-518)")
+    )]
+    pub(crate) async fn cancel(&self, id: &str) -> bool {
+        self.state()
+            .cancels
+            .lock()
+            .await
+            .get(id)
+            .is_some_and(|sender| sender.send(true).is_ok())
+    }
+
+    async fn select(&self, project: &str, selector: &str) -> Result<Target> {
+        let config = self.app.config_authority.read_config().await;
+        let project = config
+            .project(project)
+            .ok_or_else(|| anyhow!("no project {project}"))?
+            .clone();
+        drop(config);
+        let store = self.app.workspace.configuration.records.worktrees();
+        let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
+        if id == "main" || id.is_empty() {
+            bail!("checks run on worktrees; name one");
+        }
+        let worktree = store
+            .worktrees
+            .into_iter()
+            .find(|w| w.id == id && w.project_id == project.id && !project.id.is_empty())
+            .ok_or_else(|| anyhow!("no worktree {selector} in project {}", project.name))?;
+        if worktree.phase != WorktreePhase::Ready {
+            bail!("worktree {} is {}", worktree.name, worktree.phase);
+        }
+        Ok(Target { project, worktree })
+    }
+
+    /// Records the run as queued, then starts its task, which owns the run from here.
+    async fn queue(
+        &self,
+        target: &Target,
+        check: &CheckCfg,
+        trigger: Trigger,
+        inputs_changed: bool,
+    ) -> Result<CheckRun> {
+        let (sender, receiver) = watch::channel(false);
+        let run = {
+            let mut store = self.state().store.lock().await;
+            let id = crate::storage_id::allocate(|id| Ok(store.get(id).is_some()))?;
+            let run = CheckRun {
+                id,
+                project_id: target.project.id.clone(),
+                worktree_id: target.worktree.id.clone(),
+                check: check.name.clone(),
+                command_sha: crate::checks::command_sha(&check.command),
+                trigger,
+                status: RunStatus::Queued,
+                queued_ms: crate::clock::unix_ms(),
+                inputs_changed,
+                ..CheckRun::default()
+            };
+            store.insert(run.clone()).await?;
+            self.state()
+                .cancels
+                .lock()
+                .await
+                .insert(run.id.clone(), sender);
+            run
+        };
+        let task = RunTask {
+            app: self.app.clone(),
+            id: run.id.clone(),
+            target: target.clone(),
+            check: check.clone(),
+            cancel: receiver,
+        };
+        tokio::spawn(task.run());
+        Ok(run)
+    }
+}
+
+/// One run's background task: it alone updates its record after queueing.
+struct RunTask {
+    app: Application,
+    id: String,
+    target: Target,
+    check: CheckCfg,
+    cancel: watch::Receiver<bool>,
+}
+
+impl RunTask {
+    async fn run(self) {
+        let state = &self.app.services.checks;
+        let (status, exit, detail) = match self.execute().await {
+            Ok(verdict) => verdict,
+            Err(error) => (RunStatus::Failed, None, format!("{error:#}")),
+        };
+        let log = state.store.lock().await.log_path(&self.id);
+        let tail = runner::tail(&log, TAIL_BYTES)
+            .await
+            .map(|(text, _)| text)
+            .unwrap_or_default();
+        let saved = state
+            .store
+            .lock()
+            .await
+            .update(&self.id, |run| {
+                run.status = status;
+                run.exit = exit;
+                run.detail = detail;
+                run.tail = tail;
+                run.ended_ms = crate::clock::unix_ms();
+            })
+            .await;
+        if let Err(error) = saved {
+            tracing::warn!(run = %self.id, "saving the check run failed: {error:#}");
+        }
+        state.cancels.lock().await.remove(&self.id);
+    }
+
+    /// Waits for the slot, then runs the check: `(status, exit, detail)`.
+    async fn execute(&self) -> Result<(RunStatus, Option<i32>, String)> {
+        let state = &self.app.services.checks;
+        let mut cancel = self.cancel.clone();
+        let slots = state.slots.clone();
+        let _slot = tokio::select! {
+            slot = slots.acquire_owned() => slot?,
+            _ = cancel.wait_for(|canceled| *canceled) => {
+                return Ok((RunStatus::Canceled, None, "canceled while queued".into()));
+            }
+        };
+        let worktree = PathBuf::from(&self.target.worktree.path);
+        let before = tree::snapshot(&worktree).await?;
+        let job = self.job(&worktree).await?;
+        state
+            .store
+            .lock()
+            .await
+            .update(&self.id, |run| {
+                run.status = RunStatus::Running;
+                run.started_ms = crate::clock::unix_ms();
+                run.head.clone_from(&before.head);
+                run.tree = before.tree.clone().unwrap_or_default();
+            })
+            .await?;
+        let ended = runner::execute(job, self.cancel.clone()).await?;
+        let after = if matches!(ended, Ended::Exited(_)) {
+            tree::snapshot(&worktree).await.ok()
+        } else {
+            None
+        };
+        Ok(crate::checks::judge(ended, &before, after.as_ref()))
+    }
+
+    async fn job(&self, worktree: &Path) -> Result<Job> {
+        let log = self
+            .app
+            .services
+            .checks
+            .store
+            .lock()
+            .await
+            .log_path(&self.id);
+        let timeout = Duration::from_secs(self.check.timeout_s);
+        match self.app.services.checks.launch {
+            Launch::Sandbox => {
+                let config = self.app.config_authority.read_config().await.clone();
+                let resolved = self
+                    .app
+                    .sessions
+                    .resolve_worktree(&self.target.project, &self.target.worktree.id)
+                    .await?;
+                let state_id = format!("checks-{}", self.target.project.id);
+                let session = crate::sandbox::check_session(
+                    &resolved,
+                    &state_id,
+                    &self.check.command,
+                    self.check.network,
+                );
+                let worktrees = self.app.workspace.configuration.records.worktrees();
+                let plan =
+                    crate::sandbox::prepare_check(&config, &resolved, worktrees, session).await?;
+                Ok(Job {
+                    argv: plan.lower(),
+                    secrets: plan.secrets,
+                    cwd: worktree.to_owned(),
+                    log,
+                    timeout,
+                })
+            }
+            #[cfg(test)]
+            Launch::Plain => Ok(Job {
+                argv: vec!["/bin/sh".into(), "-c".into(), self.check.command.clone()],
+                secrets: None,
+                cwd: worktree.to_owned(),
+                log,
+                timeout,
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "checks_tests.rs"]
+mod tests;

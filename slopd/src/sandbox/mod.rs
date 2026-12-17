@@ -155,6 +155,108 @@ pub(crate) fn build_plan(
     })
 }
 
+/// The session a check sandbox launches as: a worker (so no host control or daemon
+/// credential), a standalone command line (so no agent app's presets or private state),
+/// and no network unless the check asks for the private one. `state_id` names the private
+/// state checks reuse between runs.
+pub(crate) fn check_session(
+    p: &ProjectCfg,
+    state_id: &str,
+    command: &str,
+    network: bool,
+) -> SessionCfg {
+    SessionCfg {
+        name: format!("check {state_id}"),
+        state_id: state_id.to_owned(),
+        project: p.name.clone(),
+        worker: true,
+        cmd: Some(command.to_owned()),
+        daemon_token: None,
+        network: if network {
+            crate::config::NetworkMode::Private
+        } else {
+            crate::config::NetworkMode::None
+        },
+        ..SessionCfg::default()
+    }
+}
+
+/// A headless check (`checks/`): the project's presets and mounts with the worktree
+/// read-write, Git metadata read-only, no daemon credential and no network unless asked.
+/// `p` is the project resolved to the worktree. The plan holds raw values.
+pub(crate) async fn prepare_check(
+    cfg: &Config,
+    p: &ProjectCfg,
+    worktrees: crate::worktrees::Store,
+    session: SessionCfg,
+) -> Result<LaunchPlan> {
+    let environment = crate::desktop::Environment::current().await;
+    let table = crate::presets::table();
+    let (cfg, p) = (cfg.clone(), p.clone());
+    tokio::task::spawn_blocking(move || {
+        let presets = presets_with_environment(&cfg, &session, &p, &table, &environment)?;
+        network::prepare(&cfg, &session, &p, &presets, &environment)?;
+        let plan = build_check_plan(&cfg, &session, &p, &presets, &worktrees, &environment)?;
+        prepare_empty_file(&session)?;
+        Ok(plan)
+    })
+    .await
+    .context("check preparation task failed")?
+}
+
+/// [`build_plan`] for a check: `sh -c COMMAND`, with the Git metadata mounts read-only so
+/// a check cannot move refs or rewrite the index.
+pub(crate) fn build_check_plan(
+    cfg: &Config,
+    s: &SessionCfg,
+    p: &ProjectCfg,
+    presets: &[&SandboxPreset],
+    worktrees: &crate::worktrees::Store,
+    environment: &crate::desktop::Environment,
+) -> Result<LaunchPlan> {
+    crate::config::project_name_component(&p.name)?;
+    crate::config::state_id_component(&s.state_id)?;
+    anyhow::ensure!(
+        s.worker && s.daemon_token.is_none(),
+        "a check runs without credentials"
+    );
+    let command = s.cmd.clone().unwrap_or_default();
+    anyhow::ensure!(!command.trim().is_empty(), "the check has no command");
+    let dns = cfg.dns_of(s, p);
+    let agent_shell = agent_shell_path(cfg)?;
+    let dir = expand(&p.dir);
+    let home = dirs::home_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/root".into());
+    let mut mounts = resolve_mounts(cfg, p, &dir, presets, environment)?;
+    let metadata: Vec<String> = crate::worktrees::validated_metadata_paths(
+        Path::new(&dir),
+        p.worktree_repository.as_deref(),
+    )?
+    .into_iter()
+    .map(|path| path.to_string_lossy().into_owned())
+    .collect();
+    for mount in mounts.iter_mut().skip(1) {
+        if metadata.contains(&mount.host_dir) {
+            mount.mode = MountMode::Ro;
+        }
+    }
+    bind::assemble_plan(bind::BuildArgs {
+        cfg,
+        s,
+        p,
+        network: cfg.network_of(s, p),
+        dns: &dns,
+        agent_shell: &agent_shell,
+        agent_argv: vec!["/bin/sh".into(), "-c".into(), command],
+        presets,
+        home: &home,
+        mounts: &mounts,
+        worktrees,
+        environment,
+    })
+}
+
 /// Private overlays protect a containing project at its original path.
 /// An alias or a project inside private state could expose the original files at another path.
 fn check_primary_source(

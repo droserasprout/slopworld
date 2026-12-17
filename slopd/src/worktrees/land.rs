@@ -102,7 +102,7 @@ impl GitLog {
     }
 
     /// A read that must succeed; its output without the trailing newline.
-    async fn read(&mut self, cwd: &Path, args: &[&str]) -> Result<String> {
+    pub(crate) async fn read(&mut self, cwd: &Path, args: &[&str]) -> Result<String> {
         let ran = self.run(cwd, args, &[], READ_TIMEOUT, 1024 * 1024).await?;
         let stderr = self
             .calls

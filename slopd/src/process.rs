@@ -95,7 +95,7 @@ impl ChildGroup {
 }
 
 /// Signal a process group whose leader has not been reaped yet, so the ID is still ours.
-fn signal_group(group: i32, signal: nix::libc::c_int) {
+pub(crate) fn signal_group(group: i32, signal: nix::libc::c_int) {
     // SAFETY: the positive ID was obtained from our child, which starts its
     // own process group. A negative PID signals only that process group.
     let result = unsafe { nix::libc::kill(-group, signal) };

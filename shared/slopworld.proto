@@ -84,6 +84,19 @@ message Project {
   optional string expanded_dir = 5;
   optional string id = 6;
   optional string worktree_root = 7;
+  // Commands that check a worktree in a headless sandbox; daemon config only.
+  repeated ProjectCheck checks = 8;
+}
+
+message ProjectCheck {
+  string name = 1;
+  // Run as `sh -c COMMAND` in the worktree.
+  string command = 2;
+  // Path prefixes that make the check needed; empty means every change does.
+  repeated string paths = 3;
+  optional uint64 timeout_s = 4;
+  // The private network; none by default.
+  optional bool network = 5;
 }
 
 message AgentPermissions {
@@ -1472,6 +1485,59 @@ message GitCall {
   int32 exit = 3;
   string stderr_tail = 4;
 }
+// One run of a project check against a worktree (`checks/`).
+message CheckRun {
+  string id = 1;
+  string project_id = 2;
+  string worktree_id = 3;
+  // HEAD before the run.
+  string head = 4;
+  // HEAD^{tree} when the worktree was clean before the run; empty otherwise, so a dirty
+  // run never vouches for a commit.
+  string tree = 5;
+  string check = 6;
+  // SHA-256 of the command, so a changed command needs a new run.
+  string command_sha = 7;
+  // manual, finish or land.
+  string trigger = 8;
+  // queued, running, passed, failed, timed_out, canceled or interrupted.
+  string status = 9;
+  optional int32 exit = 10;
+  uint64 queued_ms = 11;
+  uint64 started_ms = 12;
+  uint64 ended_ms = 13;
+  // The last 64 KiB of output.
+  string tail = 14;
+  // The branch changed a check input (justfile, just/, Cargo.toml, package.json).
+  bool inputs_changed = 15;
+  // Why the run failed beyond its exit code, such as "check changed tracked files".
+  string detail = 16;
+}
+
+message CheckRuns {
+  repeated CheckRun runs = 1;
+}
+
+message StartChecksReq {
+  string project = 1;
+  // Worktree ID or name; empty is the caller's own worktree.
+  string worktree = 2;
+  // One check by name; empty starts every needed check.
+  string check = 3;
+}
+
+message StartChecksReply {
+  repeated CheckRun runs = 1;
+  // Checks whose paths the worktree's changes do not touch.
+  repeated string not_needed = 2;
+}
+
+message CheckLog {
+  string text = 1;
+  // Only the end of a longer log is returned.
+  bool truncated = 2;
+}
+
 message CreateWorktreeReq {
   string project = 1;
   optional string name = 2;

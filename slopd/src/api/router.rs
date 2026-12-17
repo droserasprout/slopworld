@@ -53,13 +53,14 @@ fn scoped_routes(m: App) -> Router<App> {
 
 // Worker spawns and worktree creation, removal and landing take the boundary per stage,
 // never across Git or the checkout's recursive delete. Land checks the agent's `land`
-// permission itself.
+// permission itself. Starting checks reads Git before it queues the runs.
 fn worker_routes() -> Router<App> {
     Router::new()
         .route(routes::WORKERS, post(spawn_worker))
         .route(routes::WORKTREES, post(create_worktree))
         .route(routes::WORKTREE, delete(remove_worktree))
         .route(routes::WORKTREE_LAND, post(land_worktree))
+        .route(routes::CHECKS, post(start_checks))
 }
 
 fn snapshot_routes(m: App) -> Router<App> {
@@ -97,6 +98,8 @@ fn shared_routes(m: App) -> Router<App> {
         )
         .route(routes::WORKTREE_PREVIEW, post(preview_worktree))
         .route(routes::WORKTREES, get(list_worktrees))
+        .route(routes::CHECKS, get(list_checks))
+        .route(routes::CHECK_LOG, get(check_log))
         // Reads of one session or catalog: a queued exclusive waiter would stall every
         // later shared request behind a tmux query or a /proc walk.
         .route(routes::SESSION_CWD, get(cwd))
