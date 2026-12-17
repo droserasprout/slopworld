@@ -681,10 +681,7 @@ function render(t) {
 }
 window.renderFrame = render;
 render(0);
-if (
-  !params.has("still") &&
-  !matchMedia("(prefers-reduced-motion: reduce)").matches
-) {
+if (!params.has("still")) {
   const fps = view?.name === "hollow" ? 24 : 16;
   let last = -1;
   function tick(ms) {
