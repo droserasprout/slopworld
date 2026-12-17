@@ -31,7 +31,8 @@ function play(scene, replay = false) {
 }
 
 frame.addEventListener("load", () => {
-  loaded = frame.contentWindow.location.pathname.endsWith("/demo.html");
+  // Cloudflare Pages serves demo.html as /app/demo.
+  loaded = /\/demo(\.html)?$/.test(frame.contentWindow.location.pathname);
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();
   });
