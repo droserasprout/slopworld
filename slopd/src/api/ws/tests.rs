@@ -2070,15 +2070,15 @@ async fn send_wire_command(
 }
 
 #[tokio::test]
-async fn only_root_sockets_keep_usage_polling_and_release_it_on_close() {
+async fn only_root_sockets_keep_root_polls_and_release_it_on_close() {
     let (manager, client, _server, driving) = live_intake_socket().await;
-    assert_eq!(manager.services.usage_viewer_count(), 1);
+    assert_eq!(manager.services.root_viewer_count(), 1);
     drop(client);
     tokio::time::timeout(Duration::from_secs(2), driving)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(manager.services.usage_viewer_count(), 0);
+    assert_eq!(manager.services.root_viewer_count(), 0);
 
     let (socket, mut client, _server) = raw_socket_pair().await;
     let running = manager.clone();
@@ -2098,7 +2098,7 @@ async fn only_root_sockets_keep_usage_polling_and_release_it_on_close() {
         receive(&mut client).await,
         crate::shared::wire::event::Payload::Sessions(_)
     ));
-    assert_eq!(manager.services.usage_viewer_count(), 0);
+    assert_eq!(manager.services.root_viewer_count(), 0);
     scoped_run.abort();
 }
 

@@ -10,6 +10,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 #[derive(Default)]
 pub(super) struct Player {
     session: Option<String>,
+    /// Set once the session's marker is gone. The exited state is then reported without
+    /// asking tmux again; only Open Spotify (relaunch) or Stop clears it (SW-638).
+    exited: bool,
     socket: Option<PathBuf>,
     volume: f32,
     applied_volume: Option<f32>,
@@ -53,6 +56,7 @@ impl Music {
             shared.volume = volume;
             *player = Player {
                 session: Some(session),
+                exited: false,
                 socket: Some(root.join("slopworld-ncspot/ncspot/ncspot.sock")),
                 volume,
                 applied_volume,
@@ -90,11 +94,13 @@ impl Music {
                 if let Some(volume) = volume {
                     player.volume = volume.clamp(0.0, 1.0);
                 }
+                player.exited = false;
                 player.socket = Some(root.join("slopworld-ncspot/ncspot/ncspot.sock"));
                 self.audio.stop();
                 return Ok(name);
             }
             player.session = None;
+            player.exited = false;
         }
         let output = crate::process::run_bounded(
             tokio::process::Command::new("ncspot").arg("--version"),
@@ -127,6 +133,7 @@ impl Music {
         }
         self.audio.stop();
         player.session = Some(session.clone());
+        player.exited = false;
         player.socket = Some(socket);
         player.volume = volume.unwrap_or(1.0).clamp(0.0, 1.0);
         player.applied_volume = None;
@@ -170,7 +177,8 @@ impl Player {
             volume: self.volume,
             ..Default::default()
         };
-        if !tmux.is_ncspot(name).await {
+        if self.exited || !tmux.is_ncspot(name).await {
+            self.exited = true;
             state.error = Some("ncspot exited. Open Spotify again to restart it.".into());
             return Some(state);
         }

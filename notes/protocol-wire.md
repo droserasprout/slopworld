@@ -104,6 +104,10 @@ Jukebox stop requests may carry a unique `stop_token`. The daemon echoes it as
 A client requires its current token before starting local OST playback. Broadcast
 playback snapshots do not retain acknowledgments. A failed direct reply closes the socket
 so the client can repeat its handoff after reconnecting.
+Broadcast audio snapshots come from a poll that runs only while a root WebSocket is
+connected (a new one reads state in its initial snapshot): every 500 ms while playing,
+2 s otherwise, and at once after any selection. Each poll can query tmux and dial ncspot,
+so a player whose session is gone is latched as exited until Open Spotify or Stop.
 
 WebSocket audio decoding maps the Protobuf command directly into a music change and its reply metadata.
 Rejected commands pass through the same admission check before a caller receives an error.

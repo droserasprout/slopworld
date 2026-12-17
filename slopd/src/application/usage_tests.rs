@@ -69,7 +69,7 @@ async fn usage_loop_runs_without_sessions_and_releases_settings_on_shutdown() {
         crate::config::Config::default(),
     )));
     let weak = Arc::downgrade(&config);
-    let _viewer = services.usage_viewer();
+    let _viewer = services.root_viewer();
     let poll = services.spawn_usage_poll(DaemonSettings::new(config));
     let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
         .await
@@ -126,8 +126,8 @@ async fn usage_polls_only_while_a_root_client_is_connected() {
     assert_no_lap(&mut events).await;
 
     // The first connect does not wait out the 30 s idle look-ahead.
-    let first = services.usage_viewer();
-    let second = services.usage_viewer();
+    let first = services.root_viewer();
+    let second = services.root_viewer();
     expect_lap(&mut events).await;
 
     // One remaining client keeps the loop on its normal schedule (next lap after 30 s).
@@ -142,7 +142,7 @@ async fn usage_polls_only_while_a_root_client_is_connected() {
     // The last disconnect idles the loop; a reconnect polls again promptly.
     drop(second);
     assert_no_lap(&mut events).await;
-    let _again = services.usage_viewer();
+    let _again = services.root_viewer();
     expect_lap(&mut events).await;
     poll.abort();
 }

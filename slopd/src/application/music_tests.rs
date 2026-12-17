@@ -71,3 +71,72 @@ async fn music_poll_task_publishes_initial_state_and_accepts_shutdown() {
     poll.abort();
     assert!(poll.await.unwrap_err().is_cancelled());
 }
+
+/// The next Audio event's volume within `limit`, skipping unrelated events.
+async fn next_audio_volume(
+    events: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<crate::application::EventMessage>>,
+    limit: std::time::Duration,
+) -> Option<f32> {
+    tokio::time::timeout(limit, async {
+        loop {
+            if let crate::application::Event::Audio { audio } = events.recv().await.unwrap().event()
+            {
+                return audio.volume;
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
+async fn set_volume(services: &crate::application::Services, volume: f32) {
+    let request = crate::shared::wire::AudioRequest {
+        volume: Some(volume),
+        ..Default::default()
+    }
+    .into();
+    services.music.select(&NoHosts, request).await;
+}
+
+/// With no root client connected the poll stays parked (no tmux or ncspot queries), and
+/// the first viewer resumes it (SW-638).
+#[tokio::test]
+async fn music_poll_idles_until_a_root_viewer_connects() {
+    let fixture = Fixture::new();
+    let services = &fixture.services;
+    let mut events = services.subscribe();
+    let poll = services.spawn_music_poll();
+    let second = std::time::Duration::from_secs(1);
+    assert!(next_audio_volume(&mut events, 3 * second).await.is_some());
+
+    set_volume(services, 0.5).await;
+    // An ungated poll would have published this within its 500 ms period.
+    assert!(
+        next_audio_volume(&mut events, second + second / 5)
+            .await
+            .is_none()
+    );
+
+    let _viewer = services.root_viewer();
+    let resumed = next_audio_volume(&mut events, 3 * second).await;
+    assert_eq!(resumed.map(f32::to_bits), Some(0.5_f32.to_bits()));
+    poll.abort();
+}
+
+/// A change made through SlopWorld wakes the poll before its idle period elapses.
+#[tokio::test]
+async fn music_poll_wakes_on_selection_while_idle() {
+    let fixture = Fixture::new();
+    let services = &fixture.services;
+    let _viewer = services.root_viewer();
+    let mut events = services.subscribe();
+    let poll = services.spawn_music_poll();
+    let second = std::time::Duration::from_secs(1);
+    assert!(next_audio_volume(&mut events, 3 * second).await.is_some());
+
+    set_volume(services, 0.3).await;
+    // Nothing plays, so only the change notification explains a publish inside the 2 s period.
+    let woken = next_audio_volume(&mut events, second).await;
+    assert_eq!(woken.map(f32::to_bits), Some(0.3_f32.to_bits()));
+    poll.abort();
+}

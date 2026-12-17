@@ -42,6 +42,7 @@ mod maintenance;
 pub(crate) mod startup;
 pub(crate) mod timers;
 mod usage;
+mod viewers;
 use crate::tasks::io::TaskStore;
 use anyhow::{Context, Result};
 pub(crate) use events::{Event, EventMessage, EventPublisher};
@@ -59,7 +60,7 @@ pub(crate) struct Services {
     pub(crate) radio_listeners: Arc<crate::audio::relay::Listeners>,
     pub(crate) music: crate::music::Music,
     usage: RwLock<crate::usage::Snapshot>,
-    usage_viewers: tokio::sync::watch::Sender<usize>,
+    root_viewers: tokio::sync::watch::Sender<usize>,
     events: EventPublisher,
     pub(crate) notifications: notifications::Notifications,
     /// Spawns waiting for a slot under `daemon.workers.max_running`.
@@ -122,7 +123,7 @@ impl Services {
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),
             usage: RwLock::new(Default::default()),
-            usage_viewers: tokio::sync::watch::Sender::new(0),
+            root_viewers: tokio::sync::watch::Sender::new(0),
             worker_queue: Arc::default(),
             #[cfg(not(test))]
             checks: checks::CheckState::new(data.join("checks.json")),

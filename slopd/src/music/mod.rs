@@ -51,6 +51,9 @@ pub(crate) struct Music {
     /// The marked librespot terminal, while one runs.
     librespot: tokio::sync::Mutex<Option<String>>,
     spotify_feed: std::sync::Arc<crate::audio::spotify::SpotifyFeed>,
+    /// Wakes the publication poll after a selection or player change, so a backed-off
+    /// poll republishes (and applies a pending ncspot volume) promptly.
+    changed: tokio::sync::Notify,
 }
 
 impl Music {
@@ -62,6 +65,7 @@ impl Music {
             ncspot: Default::default(),
             librespot: Default::default(),
             spotify_feed: Default::default(),
+            changed: tokio::sync::Notify::new(),
         }
     }
 
@@ -106,6 +110,11 @@ impl Music {
         self.snapshot(&shared, true).await
     }
 
+    /// Resolves after the next `select` or `open_spotify` (a stored permit if one already ran).
+    pub(crate) async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
     pub(crate) async fn recover(&self, sessions: &impl HostSessions) {
         if let Ok(root) = ncspot::runtime() {
             self.recover_ncspot(sessions, &root).await;
@@ -120,9 +129,11 @@ impl Music {
         rows: Option<u16>,
     ) -> Result<String> {
         let mut shared = self.transition.lock().await;
-        let session = self
+        let opened = self
             .open_ncspot(sessions, cols, rows, Some(shared.volume))
-            .await?;
+            .await;
+        self.changed.notify_one();
+        let session = opened?;
         shared.selection = Some(Source::Spotify);
         Ok(session)
     }
@@ -137,6 +148,7 @@ impl Music {
             Ok(change) => self.apply(sessions, &mut shared, change, req.volume).await,
             Err(error) => Err(error),
         };
+        self.changed.notify_one();
         if let Err(error) = result {
             let mut reply = self.snapshot(&shared, false).await;
             reply.error = Some(format!("{error:#}"));

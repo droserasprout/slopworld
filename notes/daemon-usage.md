@@ -3,8 +3,9 @@
 `usage/` owns provider reads, parsing, row policy, and scheduling with caller-supplied
 monotonic time. `application/usage.rs` owns the background loop, retained snapshot,
 and change-only publication. It reads accepted settings without retaining the session
-manager. The loop polls only while a root WebSocket is connected; idling keeps due times,
-so the first connect polls only providers that came due. `GET /api/usage` is open to
+manager. The loop polls only while a root WebSocket is connected
+(`application/viewers.rs` counts them; the music poll shares the gate); idling keeps due
+times, so the first connect polls only providers that came due. `GET /api/usage` is open to
 scoped agent tokens (`slopctl usage`, SW-235) and returns the retained snapshot without
 waking polling, so agent reads never multiply upstream requests.
 Wire fields and units belong to the shared protocol.

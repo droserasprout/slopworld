@@ -270,3 +270,41 @@ async fn check_recovery(saved_volume: Option<f32>) {
     assert!(!tmux.exists("player").await);
     assert!(music.state().await.session.is_none());
 }
+
+/// A player whose session is gone must not query tmux on every later poll (SW-638).
+/// Respawning a marked session under the same name proves the latch answers alone.
+#[tokio::test]
+async fn exited_player_is_reported_without_asking_tmux_again() {
+    let socket_owner = crate::test_support::TmuxSocket::new();
+    let tmux = crate::tmux::Tmux::new(&socket_owner.path);
+    let root = crate::test_support::fixture("music-exited");
+    let spawn_marked = || async {
+        tmux.spawn(
+            "player",
+            root.to_str().unwrap(),
+            80,
+            24,
+            &["sleep".into(), "60".into()],
+            true,
+        )
+        .await
+        .unwrap();
+        tmux.mark_ncspot("player").await.unwrap();
+    };
+    spawn_marked().await;
+    let mut player = Player {
+        session: Some("player".into()),
+        ..Default::default()
+    };
+    let live = player.state(&tmux, true).await.unwrap();
+    assert!(live.active && live.error.is_none());
+
+    tmux.kill("player").await.unwrap();
+    let exited = player.state(&tmux, true).await.unwrap();
+    assert!(exited.error.as_deref().unwrap().contains("exited"));
+    assert_eq!(exited.session.as_deref(), Some("player"));
+
+    spawn_marked().await;
+    assert_eq!(player.state(&tmux, true).await.unwrap(), exited);
+    assert_eq!(player.state(&tmux, false).await.unwrap(), exited);
+}

@@ -125,8 +125,15 @@ fn root_preview_routes(m: App) -> Router<App> {
 fn board_routes(m: App) -> Router<App> {
     // Shared like `shared_routes`. A board edit may carry a pasted picture, so the body
     // limit sits outside `bounded_request`, which buffers the body before routing.
+    // Reads and edits both reply with a catalog, up to megabytes on a busy board; pictures
+    // are already compressed, so attachments skip gzip.
     Router::new()
-        .route(routes::BOARDS, get(get_boards).post(edit_board))
+        .route(
+            routes::BOARDS,
+            get(get_boards)
+                .post(edit_board)
+                .layer(middleware::from_fn(gzip_remote)),
+        )
         .route(routes::BOARD_ATTACHMENT, get(get_attachment))
         .layer(middleware::from_fn_with_state(m, shared_request))
         .layer(axum::extract::DefaultBodyLimit::max(

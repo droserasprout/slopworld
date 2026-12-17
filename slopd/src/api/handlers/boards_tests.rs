@@ -532,3 +532,47 @@ async fn scoped_reads_are_conditional_within_their_scope() {
         .0;
     assert!(!other.unchanged && other.boards.len() == 2);
 }
+
+/// Catalog reads are the largest replies a client fetches; a remote peer that accepts gzip
+/// gets them compressed, a loopback peer as is (SW-646).
+#[tokio::test]
+async fn catalog_reads_are_gzipped_for_remote_peers() {
+    let app = board_app().await;
+    let root = call(&app, &Cap::Root, None).await;
+    let board = &root["boards"][0];
+    let description = "a long card description that repeats\n".repeat(1024);
+    let add = json!({"board":board["id"],"action":"add-card","column":board["columns"][0]["id"],"text":"Big","description":description});
+    call(&app, &Cap::Root, Some(add)).await;
+
+    let fetch = |peer: &str| {
+        let mut request = Request::builder()
+            .method("GET")
+            .uri(routes::BOARDS)
+            .header("accept-encoding", "gzip")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(
+            peer.parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        crate::api::router(app.clone())
+            .layer(Extension(Cap::Root))
+            .oneshot(request)
+    };
+    let remote = fetch("192.0.2.7:4000").await.unwrap();
+    assert_eq!(remote.status(), StatusCode::OK);
+    assert_eq!(remote.headers()["content-encoding"], "gzip");
+    let packed = axum::body::to_bytes(remote.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let mut data = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&packed[..]), &mut data).unwrap();
+    assert!(packed.len() < data.len() / 4);
+    let catalog = http_wire::decode_response("GET", routes::BOARDS, &data).unwrap();
+    let cards = catalog["boards"][0]["columns"][0]["cards"]
+        .as_array()
+        .unwrap();
+    assert!(cards.iter().any(|card| card["description"] == description));
+
+    let local = fetch("127.0.0.1:4000").await.unwrap();
+    assert!(!local.headers().contains_key("content-encoding"));
+}
