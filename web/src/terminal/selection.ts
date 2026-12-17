@@ -24,6 +24,9 @@ export interface RowRange {
 
 export type SelectionMode = "cell" | "word" | "line";
 
+/** Rows a selection reads: row `i` of `lines` is bottom-relative row `i - off`. */
+type Rows = Pick<Frame, "cols" | "off" | "lines">;
+
 /** A daemon cluster stays together even when hit on a continuation column. */
 export function rowGlyphs(line: string, cols: number): (Glyph | undefined)[] {
   const cells = new Array<Glyph | undefined>(cols);
@@ -91,7 +94,7 @@ export class Selection {
   #extended: boolean;
 
   constructor(
-    frame: Frame,
+    frame: Rows,
     cell: Cell,
     private readonly mode: SelectionMode,
   ) {
@@ -104,18 +107,28 @@ export class Selection {
 
   readonly cols: number;
 
-  #point(frame: Frame, cell: Cell) {
+  /**
+   * Whole lines from bottom-relative row `from` through `to`. Rows not in `rows` are
+   * selected too, but the selection cannot be copied until they are known.
+   */
+  static lines(rows: Rows, from: number, to: number): Selection {
+    const selection = new Selection(rows, { row: from + rows.off, col: 0 }, "line");
+    selection.extend(rows, { row: to + rows.off, col: rows.cols - 1 });
+    return selection;
+  }
+
+  #point(frame: Rows, cell: Cell) {
     return {
       row: cell.row - frame.off,
       range: bounds(frame.lines[cell.row] ?? "", cell.col, frame.cols, this.mode),
     };
   }
 
-  #remember(frame: Frame): void {
+  #remember(frame: Rows): void {
     for (const [row, line] of frame.lines.entries()) this.#rows.set(row - frame.off, line);
   }
 
-  extend(frame: Frame, cell: Cell): void {
+  extend(frame: Rows, cell: Cell): void {
     if (frame.cols !== this.cols) return;
     this.#remember(frame);
     this.#focus = this.#point(frame, cell);

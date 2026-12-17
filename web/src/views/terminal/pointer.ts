@@ -4,7 +4,7 @@
 //! Holding a finger still raises a bubble that offers selection or the pane menu; in
 //! selection, a drag extends the selection instead of scrolling.
 
-import type { TerminalFeed } from "../../hub/terminal";
+import type { BufferRows, TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
 import type { Frame } from "../../terminal/frames";
 import { type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
@@ -94,6 +94,10 @@ export class TerminalPointer {
   #bubble: TouchBubble | null = null;
   #click: { time: number; cell: Cell; count: number } | null = null;
   #edgeTimer = 0;
+  /** Cancels the history rows Select all is waiting for. */
+  #stopCollect: (() => void) | null = null;
+  /** Copy asked for while Select all waited: copy when the rows arrive. */
+  #copyWhenCollected = false;
 
   constructor(private readonly pane: Pane) {}
 
@@ -116,6 +120,7 @@ export class TerminalPointer {
   }
 
   clear(): void {
+    this.#stopCollecting();
     this.#touchSelecting = false;
     if (this.#bubble?.kind === "selected") this.#showBubble(null);
     if (!this.#selection) return;
@@ -123,7 +128,12 @@ export class TerminalPointer {
     this.pane.schedule();
   }
 
+  /** Copy the selection; true when it is copied or will be once Select all has its rows. */
   copy(): boolean {
+    if (this.#stopCollect) {
+      this.#copyWhenCollected = true;
+      return true;
+    }
     const text = this.#selection?.copy();
     if (text == null) return false;
     this.pane.copy(text, "clipboard");
@@ -374,18 +384,66 @@ export class TerminalPointer {
   }
 
   /**
-   * Select every displayed row. Like a drag, it publishes PRIMARY (trailing blank rows
-   * dropped); the clipboard is left alone until Copy.
+   * Select the whole buffer: the history the pane can scroll to and the live screen.
+   * History lives in the daemon, so the highlight comes at once and the text when the
+   * feed has fetched every row; then, like a drag, it publishes PRIMARY (trailing blank
+   * rows dropped). The clipboard is left alone until Copy. If the rows are lost first,
+   * the shown screen is selected instead.
    */
   selectAll(): void {
     const page = this.pane.shown();
     if (!page) return;
     this.cancel();
-    this.#selection = new Selection(page, { row: 0, col: 0 }, "line");
-    this.#selection.extend(page, { row: page.rows - 1, col: page.cols - 1 });
-    const text = this.#selection.copy()?.replace(/\n+$/u, "");
+    this.#stopCollecting();
+    const feed = this.pane.feed();
+    const live = feed?.live.get();
+    if (!feed || !live || live.cols !== page.cols) {
+      this.#selectRows(page, -page.off, page.rows - 1 - page.off);
+      return;
+    }
+    // Only highlighted: PRIMARY waits for the whole text.
+    const waiting = this.#selectRows(page, -feed.historyMax, live.rows - 1, false);
+    let sync = true;
+    let rows: BufferRows | null | undefined;
+    const stop = feed.collectAll((collected) => {
+      if (sync) rows = collected;
+      else this.#collected(waiting, page, collected);
+    });
+    sync = false;
+    if (rows !== undefined) this.#collected(waiting, page, rows);
+    else this.#stopCollect = stop;
+  }
+
+  #collected(waiting: Selection, page: Frame, rows: BufferRows | null): void {
+    const copy = this.#copyWhenCollected;
+    this.#stopCollect = null;
+    this.#copyWhenCollected = false;
+    // A click, a new selection or changed rows replaced the one waiting.
+    if (this.#selection !== waiting) return;
+    if (rows && rows.cols === waiting.cols) {
+      const buffer = { cols: rows.cols, off: -rows.first, lines: rows.lines };
+      this.#selectRows(buffer, rows.first, rows.first + rows.lines.length - 1);
+    } else {
+      this.#selectRows(page, -page.off, page.rows - 1 - page.off);
+    }
+    if (copy) this.copy();
+  }
+
+  /** Select whole bottom-relative rows `from..to`, publishing them to PRIMARY. */
+  #selectRows(rows: Pick<Frame, "cols" | "off" | "lines">, from: number, to: number, publish = true): Selection {
+    const selection = Selection.lines(rows, from, to);
+    this.#selection = selection;
+    const text = publish ? selection.copy()?.replace(/\n+$/u, "") : undefined;
     if (text) this.pane.copy(text, "primary");
     this.pane.schedule();
+    return selection;
+  }
+
+  #stopCollecting(): void {
+    const stop = this.#stopCollect;
+    this.#stopCollect = null;
+    this.#copyWhenCollected = false;
+    stop?.();
   }
 
   #showBubble(bubble: TouchBubble | null): void {

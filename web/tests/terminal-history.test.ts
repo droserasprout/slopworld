@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { anchorShift, TerminalFeed } from "../src/hub/terminal";
 import { ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
@@ -298,6 +298,98 @@ describe("history view (TerminalPanel.Scrolling)", () => {
         .slice(sent)
         .map((request) => request.off),
     ).toContain(10);
+  });
+});
+
+describe("whole buffer for Select all (TerminalFeed.collectAll)", () => {
+  function setup(history: number, rows = 4) {
+    const sent: { off: number; requestId: bigint }[] = [];
+    const feed = new TerminalFeed(
+      "agent",
+      (message) => {
+        if (message?.case === "scroll") sent.push(message.value as { off: number; requestId: bigint });
+        return true;
+      },
+      { setTimeout: () => 0, clearTimeout: () => {} },
+      () => 1000,
+    );
+    let total = history;
+    let seq = 1n;
+    const screen = () => Array.from({ length: rows }, (_, i) => `l${total + i}`);
+    const showLive = (props = {}) =>
+      feed.receive(view(screen(), { history: total, scrolled: BigInt(total), rows, seq, cy: rows - 1, ...props }));
+    showLive();
+    let answered = 0;
+    /** Answer every capture asked for so far, and those the answers ask for. */
+    const answerAll = () => {
+      while (answered < sent.length) {
+        const request = sent[answered++]!;
+        const top = total - request.off;
+        const lines = Array.from({ length: rows }, (_, i) => `l${top + i}`);
+        feed.receive(
+          view(lines, {
+            history: total,
+            scrolled: BigInt(total),
+            rows,
+            seq,
+            off: request.off,
+            requestId: request.requestId,
+          }),
+        );
+      }
+    };
+    const output = (lines: number) => {
+      seq++;
+      total += lines;
+      showLive();
+    };
+    return { feed, sent, answerAll, output, showLive };
+  }
+
+  const names = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `l${from + i}`);
+
+  it("fetches the oldest missing rows within the in-flight budget, then hands over history and screen", () => {
+    const { feed, sent, answerAll } = setup(10);
+    const done = vi.fn();
+    feed.collectAll(done);
+    // The warm-up window, then the oldest holes.
+    expect(sent.map((request) => request.off)).toEqual([2, 10, 6]);
+    expect(done).not.toHaveBeenCalled();
+    answerAll();
+    expect(done.mock.calls).toEqual([[{ first: -10, cols: 20, lines: names(0, 14) }]]);
+  });
+
+  it("also fetches rows that scroll in meanwhile", () => {
+    const { feed, answerAll, output } = setup(10);
+    const done = vi.fn();
+    feed.collectAll(done);
+    output(3);
+    answerAll();
+    expect(done.mock.calls).toEqual([[{ first: -13, cols: 20, lines: names(0, 17) }]]);
+  });
+
+  it("gives up when the rows are dropped, and a cancel stays quiet", () => {
+    const { feed, answerAll, showLive } = setup(10);
+    const dropped = vi.fn();
+    const cancelled = vi.fn();
+    feed.collectAll(dropped);
+    feed.collectAll(cancelled)();
+    // Cleared history: the rows asked for no longer exist.
+    showLive({ history: 0 });
+    answerAll();
+    expect(dropped.mock.calls).toEqual([[null]]);
+    expect(cancelled).not.toHaveBeenCalled();
+  });
+
+  it("answers at once on the alternate screen or without history", () => {
+    const alt = setup(10);
+    alt.showLive({ altScreen: true, history: 0 });
+    const done = vi.fn();
+    alt.feed.collectAll(done);
+    expect(done.mock.calls).toEqual([[{ first: 0, cols: 20, lines: names(10, 14) }]]);
+    const empty = setup(0);
+    empty.feed.collectAll(done);
+    expect(done).toHaveBeenLastCalledWith({ first: 0, cols: 20, lines: names(0, 4) });
   });
 });
 

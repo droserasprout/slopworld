@@ -36,6 +36,13 @@ function setup(lines = ["hello world", "second line", "", ""], props: Record<str
     reset: new Value(0),
     mouse: vi.fn((_action: string, _col: number, _row: number) => true),
     scrollBy: vi.fn(),
+    historyMax: 0,
+    /** By default the buffer is the live screen, at once. */
+    collectAll: vi.fn((done: (rows: { first: number; cols: number; lines: readonly string[] } | null) => void) => {
+      const live = feed.live.get()!;
+      done({ first: 0, cols: live.cols, lines: live.lines });
+      return () => undefined;
+    }),
   };
   const pane = {
     host: () => ({
@@ -167,6 +174,48 @@ describe("mouse selection", () => {
     pointer.selectAll();
     expect(pane.copy.mock.calls).toEqual([["hello world\nsecond line", "primary"]]);
     expect(pointer.range(1)).toEqual({ start: 0, end: 20 });
+  });
+
+  it("selects history with the screen once the feed has every row, and copies then", () => {
+    const { pointer, pane, feed } = setup();
+    feed.historyMax = 2;
+    let collected: (rows: { first: number; cols: number; lines: readonly string[] } | null) => void = () => {};
+    const stop = vi.fn();
+    feed.collectAll.mockImplementation((done) => {
+      collected = done;
+      return stop;
+    });
+    pointer.selectAll();
+    // Highlighted at once, from the oldest history row; the text waits for the rows.
+    expect(pointer.range(-2)).toEqual({ start: 0, end: 20 });
+    expect(pane.copy).not.toHaveBeenCalled();
+    // Ctrl+C is taken, not sent to the terminal, and copies when the rows arrive.
+    expect(pointer.copy()).toBe(true);
+    collected({ first: -2, cols: 20, lines: ["old one", "old two", "hello world", "second line", "", ""] });
+    const text = "old one\nold two\nhello world\nsecond line";
+    expect(pane.copy.mock.calls).toEqual([
+      [text, "primary"],
+      [`${text}\n\n`, "clipboard"],
+    ]);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the shown screen when the history rows are lost, and stops waiting on a click", () => {
+    const { pointer, pane, feed } = setup();
+    feed.historyMax = 2;
+    const waits: ((rows: null) => void)[] = [];
+    const stop = vi.fn();
+    feed.collectAll.mockImplementation((done) => {
+      waits.push(done);
+      return stop;
+    });
+    pointer.selectAll();
+    waits[0]!(null);
+    expect(pane.copy.mock.calls).toEqual([["hello world\nsecond line", "primary"]]);
+    expect(pointer.range(-1)).toBeUndefined();
+    pointer.selectAll();
+    drag(pointer, [0, 0], [0, 0]);
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("pastes the primary selection on a middle click", () => {

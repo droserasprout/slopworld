@@ -2,7 +2,8 @@
 //! terminal input. The hub owns socket and session identity.
 //!
 //! History scrolls locally over received rows (`HistoryRows`), with up to three captures
-//! per terminal in flight within the hub's socket budget.
+//! per terminal in flight within the hub's socket budget. `collectAll` fetches every
+//! history row within the client cap, for Select all.
 
 import type { ClientPayload } from "../protocol/wire";
 import type { Frame } from "../terminal/frames";
@@ -42,6 +43,22 @@ const UNLIMITED: ScrollBudget = { acquire: () => true, release: () => undefined 
 let nextRequestId = 0n;
 
 const MAX_HISTORY = 10_000;
+/** A collection that has not completed by then gives up: the daemon stopped answering. */
+const COLLECT_TIMEOUT_MS = 30_000;
+
+/** The whole buffer: history rows within the client cap, oldest first, then the live screen. */
+export interface BufferRows {
+  /** Bottom-relative row of `lines[0]`: 0 is the live top, history rows are negative. */
+  readonly first: number;
+  readonly cols: number;
+  readonly lines: readonly string[];
+}
+
+interface Collector {
+  readonly epoch: number;
+  readonly done: (rows: BufferRows | null) => void;
+  readonly timer: unknown;
+}
 
 /**
  * Where a closed terminal was reading history: reopening the
@@ -104,6 +121,7 @@ export class TerminalFeed {
   #misfit = false;
   /** A saved reading position, applied to the first live frame. */
   #restore: HistoryAnchor | undefined;
+  readonly #collectors = new Set<Collector>();
 
   constructor(
     readonly name: string,
@@ -171,6 +189,7 @@ export class TerminalFeed {
     this.reset.set(this.reset.get() + 1);
     this.history.set(null);
     if (!keepLive) this.live.set(null);
+    this.#finishCollectors();
   }
 
   receive(frame: Frame): void {
@@ -185,6 +204,7 @@ export class TerminalFeed {
     const live = this.live.get();
     if (pending.epoch !== this.#epoch || !live) {
       this.#pump();
+      this.#finishCollectors();
       return;
     }
     if (live.altScreen || frame.cols !== live.cols || frame.rows !== live.rows) {
@@ -207,6 +227,7 @@ export class TerminalFeed {
     // Captures fill a missing view; a shown one stays pinned.
     if (!this.#shownAtPosition()) this.#compose();
     this.#pump();
+    this.#finishCollectors();
   }
 
   #maxHistory(): number {
@@ -253,6 +274,8 @@ export class TerminalFeed {
       this.#compose();
     }
     this.#pump();
+    // Last, after listeners moved their bottom-relative rows with this frame.
+    this.#finishCollectors();
   }
 
   /** The whole-row history offset of the reading position. */
@@ -402,6 +425,8 @@ export class TerminalFeed {
     if (!live || live.altScreen || !this.#freshScreen) return;
     const max = Math.min(live.history, this.#maxHistory());
     if (!max) return;
+    // The view's own gaps come first while reading history; a collection takes what remains.
+    if (this.#collectors.size && !this.#pos) this.#pumpCollect(live.rows, max);
     if (!this.#pos) {
       if (this.#pending.size || this.#warmed || live.appMouse || live.rows < 2) return;
       const offset = this.#rows.prefetchOffset(0, live.rows, true, max);
@@ -410,14 +435,76 @@ export class TerminalFeed {
     }
     while (this.#pending.size < HISTORY_IN_FLIGHT) {
       const offset = this.#nextCapture(live.rows, max);
-      if (offset === undefined || !this.#request(offset)) return;
+      if (offset === undefined) break;
+      if (!this.#request(offset)) return;
+    }
+    if (this.#collectors.size) this.#pumpCollect(live.rows, max);
+  }
+
+  /** Ask for the oldest missing history rows until the in-flight budget is spent. */
+  #pumpCollect(rows: number, max: number): void {
+    while (this.#pending.size < HISTORY_IN_FLIGHT) {
+      const gap = this.#rows.firstMissing(-max, 0, this.#coming(rows));
+      // A capture at `off` holds global rows [-off, -off + rows).
+      if (gap === undefined || !this.#request(Math.max(1, Math.min(max, -gap)))) return;
     }
   }
 
-  #nextCapture(rows: number, max: number): number | undefined {
-    // Rows already asked for in this epoch count as coming.
+  /** Rows already asked for in this epoch. */
+  #coming(rows: number): (global: number) => boolean {
     const asked = [...this.#pending.values()].filter((pending) => pending.epoch === this.#epoch);
-    const coming = (global: number) => asked.some((pending) => global >= -pending.off && global < -pending.off + rows);
+    return (global) => asked.some((pending) => global >= -pending.off && global < -pending.off + rows);
+  }
+
+  /**
+   * Fetch every history row within the client cap, then call `done` with the whole
+   * buffer; null when the rows were dropped first (new run, size or screen mode, cleared
+   * history, reconnect) or the daemon stopped answering. Rows that scroll in meanwhile are
+   * fetched too. The alternate screen has no history: its buffer is the screen. Returns
+   * a cancel that drops the request without calling `done`.
+   */
+  collectAll(done: (rows: BufferRows | null) => void): () => void {
+    const collector: Collector = {
+      epoch: this.#epoch,
+      done,
+      timer: this.clock.setTimeout(() => this.#endCollector(collector, null), COLLECT_TIMEOUT_MS),
+    };
+    this.#collectors.add(collector);
+    this.#pump();
+    this.#finishCollectors();
+    return () => this.#endCollector(collector, undefined);
+  }
+
+  /** Complete or fail every collector the current rows decide. */
+  #finishCollectors(): void {
+    if (!this.#collectors.size) return;
+    const live = this.live.get();
+    const rows = live ? this.#buffer(live) : null;
+    for (const collector of [...this.#collectors]) {
+      if (!live || collector.epoch !== this.#epoch) this.#endCollector(collector, null);
+      else if (rows) this.#endCollector(collector, rows);
+    }
+  }
+
+  /** The whole buffer when every row is known, else undefined. */
+  #buffer(live: Frame): BufferRows | undefined {
+    const max = live.altScreen ? 0 : Math.min(live.history, this.#maxHistory());
+    if (this.#rows.firstMissing(-max, 0) !== undefined) return undefined;
+    const lines: string[] = [];
+    for (let global = -max; global < 0; global++) lines.push(this.#rows.line(global)!);
+    lines.push(...live.lines);
+    return { first: max ? -max : 0, cols: live.cols, lines };
+  }
+
+  /** `rows` undefined cancels quietly. */
+  #endCollector(collector: Collector, rows: BufferRows | null | undefined): void {
+    if (!this.#collectors.delete(collector)) return;
+    this.clock.clearTimeout(collector.timer);
+    if (rows !== undefined) collector.done(rows);
+  }
+
+  #nextCapture(rows: number, max: number): number | undefined {
+    const coming = this.#coming(rows);
     const off = Math.ceil(this.#pos - 1e-6);
     // A capture at `off` holds global rows [-off, -off + rows): ask from the first hole.
     const gap = this.#rows.firstMissing(-off, -off + rows + (off > this.#pos ? 1 : 0), coming);

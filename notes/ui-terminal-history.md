@@ -33,3 +33,9 @@ connection, and screen mode; pending requests do not survive the switch. A pinne
 scroll snapshot freezes its rows while the cache can warm and live growth translates
 its anchor. Returning live releases it. Selection/copy belongs to
 `web/src/terminal/selection.ts`.
+
+Select all covers the whole buffer: every history row within the client cap and the
+live screen. Most of it is only in the daemon, so `TerminalFeed.collectAll` captures
+the missing rows (oldest first, within the in-flight budget) and the pointer highlights
+at once but publishes PRIMARY, and copies, only when every row has arrived. Lost rows
+(new run, size or screen mode, cleared history) fall back to the shown screen.
