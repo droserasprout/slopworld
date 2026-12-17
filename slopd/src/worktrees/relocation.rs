@@ -202,12 +202,7 @@ pub(crate) async fn recover(w: &mut Worktree) -> Result<bool> {
     // A move never rewrites the checkout's gitfile: it must already point into the
     // recorded repository, so repair never follows a foreign gitfile.
     super::validated_metadata_paths(checkout, Some(repository))?;
-    super::git_command(
-        repository,
-        &["worktree", "repair", &settled],
-        &[repository, checkout],
-    )
-    .await?;
+    super::git(repository, &["worktree", "repair", &settled]).await?;
     let top = super::git(checkout, &["rev-parse", "--show-toplevel"]).await?;
     if Path::new(&top).canonicalize()? != checkout.canonicalize()? {
         anyhow::bail!("{settled} has no Git metadata of its own");

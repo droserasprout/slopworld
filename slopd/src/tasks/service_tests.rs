@@ -973,7 +973,13 @@ fn checking_task_refuses_progress_and_finish_but_lets_the_worker_fail_it() {
     }
     let failed = f
         .tasks
-        .update("worker", "worker", &task.id, Status::Failed, Some("gave up".into()))
+        .update(
+            "worker",
+            "worker",
+            &task.id,
+            Status::Failed,
+            Some("gave up".into()),
+        )
         .unwrap();
     assert_eq!(failed.status, Status::Failed);
     // The watcher of that round finds the task gone from `checking` and changes nothing.
@@ -1027,7 +1033,13 @@ fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload(
     assert_eq!(working.gate.as_ref().unwrap().attempts, 1);
     // The worker can report again, and the attempts outlive a daemon restart.
     f.tasks
-        .update("worker", "worker", &task.id, Status::Working, Some("fixing".into()))
+        .update(
+            "worker",
+            "worker",
+            &task.id,
+            Status::Working,
+            Some("fixing".into()),
+        )
         .unwrap();
     let reloaded = Tasks::load_records(&f.root).unwrap();
     let gate = reloaded.get_any(&task.id).unwrap().gate.unwrap();

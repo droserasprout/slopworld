@@ -609,7 +609,6 @@ impl Landing {
             log,
             &selected.checkout,
             Path::new(&selected.worktree.path),
-            Path::new(&selected.worktree.repository),
             target,
             &git.tip,
         )

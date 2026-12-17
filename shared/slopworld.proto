@@ -498,7 +498,8 @@ message Capabilities {
   bool host_terminals_are_container = 7;
   TerminalCapabilities terminal = 8;
   bool ncspot = 9;
-  optional bool landlock_available = 10;
+  reserved 10;
+  reserved "landlock_available";
   string hostname = 11;
   bool radio_relay = 12;
   // Supports shared selection, relative transport, and correlated Spotify replies.

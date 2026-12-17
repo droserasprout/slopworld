@@ -328,7 +328,9 @@ impl RunTask {
             tracing::warn!(run = %self.id, "saving the check run failed: {error:#}");
         }
         state.cancels.lock().await.remove(&self.id);
-        state.ended.send_modify(|ended| *ended = ended.wrapping_add(1));
+        state
+            .ended
+            .send_modify(|ended| *ended = ended.wrapping_add(1));
     }
 
     /// Waits for the slot, then runs the check: `(status, exit, detail)`.

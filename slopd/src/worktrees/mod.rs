@@ -9,7 +9,6 @@ pub(crate) mod inspection;
 pub(crate) mod land;
 pub(crate) mod relocation;
 pub(crate) mod resolution;
-pub(crate) mod write_guard;
 
 /// Lifecycle values retain their existing spelling in storage and client views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +66,30 @@ pub(crate) struct Store {
 }
 /// Limit host Git output and execution time. Apply the repository inspection restrictions.
 pub(crate) async fn git(path: &Path, args: &[&str]) -> Result<String> {
-    git_command(path, args, &[]).await
+    let mut command = tokio::process::Command::from(repository_command(path));
+    command.args(args);
+    let output = crate::process::run_bounded(
+        &mut command,
+        Duration::from_secs(30),
+        crate::process::CaptureLimits {
+            stdout: 1024 * 1024,
+            stderr: 8192,
+        },
+    )
+    .await?;
+    if !output.status.success() {
+        bail!(
+            "Git {}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    if output.stdout_truncated || output.stderr_truncated {
+        bail!("Git output exceeded limit");
+    }
+    Ok(String::from_utf8(output.stdout)?
+        .trim_end_matches('\n')
+        .to_string())
 }
 
 /// Worktree names become directory names that sessions start in and, for managed
@@ -115,10 +137,10 @@ pub(crate) async fn validate_new_branch(root: &Path, branch: &str) -> Result<()>
     Ok(())
 }
 
-/// Both captured and streamed Git reads use the selected checkout, never ambient
-/// repository/index overrides. Callers add write authority only for explicit mutations.
-fn repository_command(path: &Path, writable: Option<&[&Path]>) -> std::process::Command {
-    let mut command = crate::git::repository_std_command(path, writable);
+/// Both captured and streamed Git commands use the selected checkout, never ambient
+/// repository/index overrides.
+fn repository_command(path: &Path) -> std::process::Command {
+    let mut command = crate::git::repository_std_command(path);
     command
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -127,59 +149,19 @@ fn repository_command(path: &Path, writable: Option<&[&Path]>) -> std::process::
     command
 }
 
-async fn git_command(path: &Path, args: &[&str], writable: &[&Path]) -> Result<String> {
-    let writable = (!writable.is_empty()).then_some(writable);
-    let mut command = tokio::process::Command::from(repository_command(path, writable));
-    command.args(args);
-    let output = crate::process::run_bounded(
-        &mut command,
-        Duration::from_secs(30),
-        crate::process::CaptureLimits {
-            stdout: 1024 * 1024,
-            stderr: 8192,
-        },
-    )
-    .await?;
-    if !output.status.success() {
-        bail!(
-            "Git {}: {}",
-            args.first().unwrap_or(&""),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    if output.stdout_truncated || output.stderr_truncated {
-        bail!("Git output exceeded limit");
-    }
-    Ok(String::from_utf8(output.stdout)?
-        .trim_end_matches('\n')
-        .to_string())
-}
-
 /// Git's `worktree add -b` starts helper processes. Register the worktree without a checkout.
 /// Then run Git's built-in commands directly under the repository inspection restrictions.
 pub(crate) async fn allocate(root: &Path, path: &Path, branch: &str, base: &str) -> Result<()> {
     let target = path.to_str().context("worktree path is not UTF-8")?;
-    let repository = PathBuf::from(
-        git(
-            root,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-        .await?,
-    )
-    .canonicalize()?;
-    // The empty checkout directory already exists. Grant writes to this checkout only,
-    // never to its parent (which may contain sibling worktrees).
-    let writable = [repository.as_path(), path];
-    git_command(
+    git(
         root,
         &["worktree", "add", "--detach", "--no-checkout", target, base],
-        &writable,
     )
     .await?;
     let reference = format!("refs/heads/{branch}");
-    git_command(root, &["update-ref", &reference, base, ""], &writable).await?;
-    git_command(path, &["symbolic-ref", "HEAD", &reference], &writable).await?;
-    git_command(path, &["read-tree", "--reset", "-u", "HEAD"], &writable).await?;
+    git(root, &["update-ref", &reference, base, ""]).await?;
+    git(path, &["symbolic-ref", "HEAD", &reference]).await?;
+    git(path, &["read-tree", "--reset", "-u", "HEAD"]).await?;
     Ok(())
 }
 
@@ -265,12 +247,7 @@ async fn relocate_tree_inner(
     .await
     .map_err(MoveFailure::restored)?;
     std::fs::rename(source, destination).map_err(MoveFailure::restored)?;
-    let repair = git_command(
-        &repo,
-        &["worktree", "repair", destination_arg],
-        &[&repo, destination],
-    )
-    .await;
+    let repair = git(&repo, &["worktree", "repair", destination_arg]).await;
     // Inject after real repair so rollback must undo partially committed Git metadata.
     #[cfg(test)]
     let repair = if let Some(failure) = failure {
@@ -293,7 +270,7 @@ async fn relocate_tree_inner(
             if matches!(failure, Some(RepairFailure::RestoreRegistration)) {
                 bail!("injected original registration repair failure");
             }
-            git_command(&repo, &["worktree", "repair", &w.path], &[&repo, source]).await
+            git(&repo, &["worktree", "repair", &w.path]).await
         };
         restore
             .await
@@ -472,8 +449,8 @@ pub(crate) async fn delete_tombstone(w: &Worktree) -> Result<()> {
 }
 
 /// Retry an authorized removal after the checkout no longer exists.
-/// Restrict this command's writes to Git metadata.
-/// If another process recreates the checkout, Git cannot delete its files.
+/// Git checks the path's `.git` link before deleting anything, so it refuses a plain
+/// directory recreated in the checkout's place.
 /// Git needs `--force` twice to retire a locked registration.
 pub(crate) async fn forget_missing(w: &Worktree, force: bool) -> Result<()> {
     let repo = Path::new(&w.repository);
@@ -482,6 +459,6 @@ pub(crate) async fn forget_missing(w: &Worktree, force: bool) -> Result<()> {
         args.extend(["--force", "--force"]);
     }
     args.push(&w.path);
-    git_command(repo, &args, &[repo]).await?;
+    git(repo, &args).await?;
     Ok(())
 }

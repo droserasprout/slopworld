@@ -342,7 +342,11 @@ impl Tasks {
 
     /// Records the runs a gate round started; `None` when the task left `checking`.
     pub(crate) fn set_gate_runs(&mut self, id: &str, runs: Vec<String>) -> Result<Option<Task>> {
-        let Some(entry) = self.by_id.get(id).filter(|e| e.task.status == Status::Checking) else {
+        let Some(entry) = self
+            .by_id
+            .get(id)
+            .filter(|e| e.task.status == Status::Checking)
+        else {
             return Ok(None);
         };
         let mut task = entry.task.clone();

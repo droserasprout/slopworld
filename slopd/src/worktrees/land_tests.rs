@@ -79,7 +79,6 @@ impl Fixture {
             &mut GitLog::default(),
             &self.checkout,
             &self.worktree,
-            &self.repository,
             observation.target.as_ref().unwrap(),
             &observation.tip,
         )
@@ -181,18 +180,13 @@ async fn a_commit_landing_between_the_recheck_and_the_merge_refuses_the_merge() 
         .unwrap()
         .push((fixture.checkout.clone(), reached.clone(), release.clone()));
     let landing = {
-        let (checkout, worktree, repository) = (
-            fixture.checkout.clone(),
-            fixture.worktree.clone(),
-            fixture.repository.clone(),
-        );
+        let (checkout, worktree) = (fixture.checkout.clone(), fixture.worktree.clone());
         let seen = seen.clone();
         tokio::spawn(async move {
             fast_forward(
                 &mut GitLog::default(),
                 &checkout,
                 &worktree,
-                &repository,
                 seen.target.as_ref().unwrap(),
                 &seen.tip,
             )

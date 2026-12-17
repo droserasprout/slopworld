@@ -326,7 +326,7 @@ const accessSearch: readonly SearchEntry[] = [
 ];
 
 const sandboxSearch: readonly SearchEntry[] = [
-  { label: "System presets", keywords: ["sandbox", "landlock", "bubblewrap"] },
+  { label: "System presets", keywords: ["sandbox", "bubblewrap"] },
   { label: "User presets", keywords: ["sandbox", "custom"] },
 ];
 

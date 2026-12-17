@@ -1,5 +1,5 @@
-//! Git children may inspect repositories but may not fork repository-selected helpers;
-//! mutations may also write only beneath their grant ([`crate::worktrees::write_guard`]).
+//! Git children may inspect and change repositories but may not fork repository-selected
+//! helpers.
 //!
 //! The daemon never installs these restrictions in a `pre_exec` hook: std forks instead of
 //! using `posix_spawn` when a command has one, copying the page tables of the whole daemon
@@ -8,43 +8,24 @@
 //! restrictions to its own small process and execs the program, which inherits them.
 
 use std::ffi::{CStr, OsStr};
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 use std::process::Command;
 
 /// First argument of the wrapper mode. No daemon or test-harness flag matches it.
 const MODE: &str = "--slopd-git-exec";
-/// Starts the list of write grants; its absence leaves writes unconfined.
-const CONFINE_WRITES: &str = "--confine-writes";
 /// Ends the wrapper's own arguments; the program and its arguments follow.
 const PROGRAM: &str = "--";
 
-/// What the wrapper applies before exec.
-#[derive(Debug, PartialEq, Eq)]
-struct Plan<'a> {
-    /// `Some` confines writes to these paths with Landlock; `None` leaves writes alone.
-    writable: Option<Vec<&'a Path>>,
-    /// The program and its arguments, `argv[0]` first, looked up on `PATH`.
-    program: &'a [&'a CStr],
-}
-
 /// A restricted `program` that std can start with `posix_spawn`. Callers append its
-/// arguments. `writable` additionally confines its writes to those absolute paths.
+/// arguments.
 #[cfg(all(
     target_os = "linux",
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-pub(crate) fn command(program: impl AsRef<OsStr>, writable: Option<&[&Path]>) -> Command {
+pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
     // The magic link names the running image, even after an upgrade replaced the file.
     let mut command = Command::new("/proc/self/exe");
-    command.arg(MODE);
-    if let Some(paths) = writable {
-        // Absolute paths can never be mistaken for the `--` that ends the grants.
-        debug_assert!(paths.iter().all(|path| path.is_absolute()));
-        command.arg(CONFINE_WRITES).args(paths);
-    }
-    command.arg(PROGRAM).arg(program);
+    command.arg(MODE).arg(PROGRAM).arg(program);
     command
 }
 
@@ -53,7 +34,7 @@ pub(crate) fn command(program: impl AsRef<OsStr>, writable: Option<&[&Path]>) ->
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-pub(crate) fn command(program: impl AsRef<OsStr>, _writable: Option<&[&Path]>) -> Command {
+pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
     use std::os::unix::process::CommandExt;
     let mut command = Command::new(program);
     // SAFETY: the callback only returns an error; the child never execs.
@@ -63,25 +44,11 @@ pub(crate) fn command(program: impl AsRef<OsStr>, _writable: Option<&[&Path]>) -
     command
 }
 
-/// Read the wrapper's arguments after [`MODE`]; `None` for anything [`command`] never builds.
-fn plan<'a>(args: &'a [&'a CStr]) -> Option<Plan<'a>> {
-    let path = |arg: &&'a CStr| Path::new(OsStr::from_bytes(arg.to_bytes()));
-    let end = args
-        .iter()
-        .position(|arg| arg.to_bytes() == PROGRAM.as_bytes())?;
-    let (options, rest) = args.split_at(end);
-    let program = rest.get(1..)?;
-    let writable = match options.split_first() {
-        None => None,
-        Some((first, paths)) if first.to_bytes() == CONFINE_WRITES.as_bytes() => {
-            Some(paths.iter().map(path).collect())
-        }
-        Some(_) => return None,
-    };
-    if program.is_empty() {
-        return None;
-    }
-    Some(Plan { writable, program })
+/// Read the wrapper's arguments after [`MODE`]: the program and its arguments, `argv[0]`
+/// first, looked up on `PATH`. `None` for anything [`command`] never builds.
+fn program<'a>(args: &'a [&'a CStr]) -> Option<&'a [&'a CStr]> {
+    let (first, program) = args.split_first()?;
+    (first.to_bytes() == PROGRAM.as_bytes() && !program.is_empty()).then_some(program)
 }
 
 // glibc passes argc, argv and envp to `.init_array` functions, so the hook reads the
@@ -130,8 +97,8 @@ extern "C" fn wrapper(
     if mode.to_bytes() != MODE.as_bytes() {
         return;
     }
-    let error = match plan(rest) {
-        Some(plan) => exec(&plan),
+    let error = match program(rest) {
+        Some(program) => exec(program),
         None => std::io::Error::new(std::io::ErrorKind::InvalidInput, "malformed arguments"),
     };
     let message = format!("slopd git exec: {error}\n");
@@ -147,22 +114,15 @@ extern "C" fn wrapper(
     target_env = "gnu",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn exec(plan: &Plan<'_>) -> std::io::Error {
-    // Landlock opens the granted paths, so confine writes before seccomp is installed.
-    if let Some(paths) = &plan.writable
-        && let Err(error) = crate::worktrees::write_guard::confine(paths)
-    {
-        return error;
-    }
+fn exec(program: &[&CStr]) -> std::io::Error {
     if let Err(error) = install() {
         return error;
     }
-    let mut argv: Vec<*const nix::libc::c_char> =
-        plan.program.iter().map(|arg| arg.as_ptr()).collect();
+    let mut argv: Vec<*const nix::libc::c_char> = program.iter().map(|arg| arg.as_ptr()).collect();
     let file = argv.first().copied().unwrap_or(std::ptr::null());
     argv.push(std::ptr::null());
     // SAFETY: `file` and `argv` point to NUL-terminated strings (and a NULL-terminated
-    // array) that outlive the call; `plan` guarantees a program name.
+    // array) that outlive the call; `program` guarantees a program name.
     unsafe { nix::libc::execvp(file, argv.as_ptr()) };
     std::io::Error::last_os_error()
 }

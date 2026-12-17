@@ -116,7 +116,12 @@ impl Fixture {
 
     async fn finish(&self, id: &str, skip: Option<&str>) -> Option<Task> {
         FinishGates::new(&self.app)
-            .finish(&worker(), id, Some("Built it.".into()), skip.map(Into::into))
+            .finish(
+                &worker(),
+                id,
+                Some("Built it.".into()),
+                skip.map(Into::into),
+            )
             .await
             .unwrap()
     }
@@ -183,7 +188,10 @@ async fn failed_checks_without_retries_settle_done_with_the_output() {
         "{note}"
     );
     // The escape sequences are gone; the output stays.
-    assert!(note.ends_with("--- client (end of output) ---\nboom"), "{note}");
+    assert!(
+        note.ends_with("--- client (end of output) ---\nboom"),
+        "{note}"
+    );
 }
 
 #[tokio::test]

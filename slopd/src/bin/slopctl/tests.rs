@@ -1858,7 +1858,9 @@ fn wait_follows_a_moved_descriptor_during_an_outage() {
 #[test]
 fn finish_skips_checks_with_a_reason_before_the_result_text() {
     assert_eq!(
-        parse_command(&words("task finish --id t1 --skip-checks docs Updated the guide --skip-checks x")),
+        parse_command(&words(
+            "task finish --id t1 --skip-checks docs Updated the guide --skip-checks x"
+        )),
         Ok(Command::Remote(RemoteCommand::Update {
             action: UpdateAction::Finish,
             id: "t1".into(),

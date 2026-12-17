@@ -92,21 +92,14 @@ pub(crate) fn inspection_args() -> &'static [&'static str] {
 }
 
 pub(crate) fn inspection_command(root: &Path) -> Command {
-    let mut command = Command::from(inspection_std_command(root));
+    let mut command = Command::from(repository_std_command(root));
     command.kill_on_drop(true);
     command
 }
 
-pub(crate) fn inspection_std_command(root: &Path) -> std::process::Command {
-    repository_std_command(root, None)
-}
-
-/// Git in `root` under the inspection restrictions; `writable` also confines its writes.
-pub(crate) fn repository_std_command(
-    root: &Path,
-    writable: Option<&[&Path]>,
-) -> std::process::Command {
-    let mut command = exec::command("git", writable);
+/// Git in `root` under the inspection restrictions.
+pub(crate) fn repository_std_command(root: &Path) -> std::process::Command {
+    let mut command = exec::command("git");
     command.args(inspection_args()).arg("-C").arg(root);
     command
         .env("GIT_PAGER", "cat")

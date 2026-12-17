@@ -207,10 +207,9 @@ async fn checked_out_branch(worktree: &Worktree) -> Result<CheckedOutBranch> {
 /// The expected tip makes Git refuse a branch that moved after it was judged.
 async fn delete_branch(worktree: &Worktree, branch: &CheckedOutBranch) -> Result<()> {
     let repository = Path::new(&worktree.repository);
-    super::git_command(
+    super::git(
         repository,
         &["update-ref", "-d", &branch.reference, &branch.tip],
-        &[repository],
     )
     .await?;
     Ok(())

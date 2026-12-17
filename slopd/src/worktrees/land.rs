@@ -43,13 +43,11 @@ impl GitLog {
         std::mem::take(&mut self.calls)
     }
 
-    /// Run Git in `cwd` under the inspection restrictions. `writable` grants Landlock
-    /// writes; an empty list keeps the command read-only.
+    /// Run Git in `cwd` under the inspection restrictions.
     async fn run(
         &mut self,
         cwd: &Path,
         args: &[&str],
-        writable: &[&Path],
         timeout: Duration,
         stdout_limit: usize,
     ) -> Result<Ran> {
@@ -63,11 +61,7 @@ impl GitLog {
             stderr_tail: String::new(),
         };
         let result = async {
-            let mut command = super::repository_command(cwd);
-            if !writable.is_empty() {
-                super::write_guard::restrict(&mut command, writable)?;
-            }
-            let mut command = tokio::process::Command::from(command);
+            let mut command = tokio::process::Command::from(super::repository_command(cwd));
             command.args(args).env("GIT_MERGE_AUTOEDIT", "no");
             crate::process::run_bounded(
                 &mut command,
@@ -103,7 +97,7 @@ impl GitLog {
 
     /// A read that must succeed; its output without the trailing newline.
     pub(crate) async fn read(&mut self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let ran = self.run(cwd, args, &[], READ_TIMEOUT, 1024 * 1024).await?;
+        let ran = self.run(cwd, args, READ_TIMEOUT, 1024 * 1024).await?;
         let stderr = self
             .calls
             .last()
@@ -120,7 +114,7 @@ impl GitLog {
 
     /// A yes/no question Git answers with exit 0 or 1, such as `merge-base --is-ancestor`.
     async fn test(&mut self, cwd: &Path, args: &[&str]) -> Result<bool> {
-        let ran = self.run(cwd, args, &[], READ_TIMEOUT, 4096).await?;
+        let ran = self.run(cwd, args, READ_TIMEOUT, 4096).await?;
         match ran.exit {
             0 => Ok(true),
             1 => Ok(false),
@@ -148,7 +142,6 @@ impl GitLog {
                     "--untracked-files=normal",
                     "--ignore-submodules=none",
                 ],
-                &[],
                 READ_TIMEOUT,
                 64 * 1024,
             )
@@ -317,7 +310,6 @@ async fn symbolic_head(log: &mut GitLog, path: &Path) -> Result<Option<String>> 
         .run(
             path,
             &["symbolic-ref", "--quiet", "HEAD"],
-            &[],
             READ_TIMEOUT,
             4096,
         )
@@ -408,13 +400,11 @@ async fn checked_out_elsewhere(
 /// still points at `old`, the checkout still has it checked out, and the worktree's HEAD
 /// is still `tip`, then runs `merge --ff-only`, which refuses to overwrite local changes.
 /// Hooks, fsmonitor, auto-stash and auto-gc are off and helpers cannot be forked, so a
-/// filter or LFS driver fails the merge instead of running. Writes are confined to the
-/// checkout and the repository.
+/// filter or LFS driver fails the merge instead of running.
 pub(crate) async fn fast_forward(
     log: &mut GitLog,
     checkout: &Path,
     worktree: &Path,
-    repository: &Path,
     target: &Target,
     tip: &str,
 ) -> Result<()> {
@@ -441,8 +431,6 @@ pub(crate) async fn fast_forward(
     );
     #[cfg(test)]
     tests::pause_before_merge(checkout).await;
-    let checkout_dir = checkout.canonicalize()?;
-    let repository = repository.canonicalize()?;
     let ran = log
         .run(
             checkout,
@@ -459,7 +447,6 @@ pub(crate) async fn fast_forward(
                 "--no-edit",
                 tip,
             ],
-            &[checkout_dir.as_path(), repository.as_path()],
             MERGE_TIMEOUT,
             64 * 1024,
         )
@@ -486,17 +473,10 @@ pub(crate) async fn fast_forward(
 }
 
 /// Delete the worktree's ignored files (build output), which removal otherwise counts as
-/// local files. Tracked and untracked files stay; writes stay inside the worktree.
+/// local files. Tracked and untracked files stay.
 pub(crate) async fn sweep_ignored(log: &mut GitLog, worktree: &Path) -> Result<()> {
-    let path = worktree.canonicalize()?;
     let ran = log
-        .run(
-            worktree,
-            &["clean", "-fdX"],
-            &[path.as_path()],
-            MERGE_TIMEOUT,
-            64 * 1024,
-        )
+        .run(worktree, &["clean", "-fdX"], MERGE_TIMEOUT, 64 * 1024)
         .await?;
     ensure!(
         ran.exit == 0,

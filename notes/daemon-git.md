@@ -7,8 +7,9 @@ policy is separate; see [sandbox](sandbox-isolation.md).
 
 Every Git child starts through `git/exec.rs`: the daemon spawns its own running image
 (`/proc/self/exe`) in a wrapper mode that a pre-main hook catches. The wrapper applies the
-seccomp filter (no new processes) and, for worktree mutations, the Landlock write grant to
-itself, then execs Git. Never restrict a Git child with `pre_exec`: std then forks the
+seccomp filter (no new processes) to itself, then execs Git. Worktree mutations run under
+the same filter with no write confinement: refusing writes through agent-planted metadata
+symlinks would guard against a deliberate attack, which is outside the sandbox threat model. Never restrict a Git child with `pre_exec`: std then forks the
 whole daemon instead of using `posix_spawn`, which stalls every daemon thread for
 milliseconds per child and grows with the daemon's memory.
 

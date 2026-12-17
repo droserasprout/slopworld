@@ -1566,7 +1566,9 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
     let m = crate::application::test_application(crate::config::Config {
         sessions: ["alice", "bob"]
             .into_iter()
-            .map(|name| crate::config::SessionCfg::named(name).with_state_id(mailbox_identity(name)))
+            .map(|name| {
+                crate::config::SessionCfg::named(name).with_state_id(mailbox_identity(name))
+            })
             .collect(),
         ..Default::default()
     });

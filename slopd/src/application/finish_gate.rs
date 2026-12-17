@@ -97,7 +97,14 @@ impl FinishGates {
         );
         let task = store()
             .run(move |tasks| {
-                tasks.update_gated(&identity, &sender, &id, Status::Checking, running, Some(gate))
+                tasks.update_gated(
+                    &identity,
+                    &sender,
+                    &id,
+                    Status::Checking,
+                    running,
+                    Some(gate),
+                )
             })
             .await?;
         self.app.sessions.notify_task(&task).await;
@@ -159,7 +166,11 @@ impl FinishGates {
                 })
                 .await
         };
-        let stale = task.gate.as_ref().map(|gate| gate.runs.clone()).unwrap_or_default();
+        let stale = task
+            .gate
+            .as_ref()
+            .map(|gate| gate.runs.clone())
+            .unwrap_or_default();
         let verdict = match started {
             Err(error) => format!("Checks did not run: {error:#}."),
             Ok(started) if started.runs.is_empty() => {
@@ -262,8 +273,7 @@ impl Watcher {
             .ok()
             .flatten();
         task.is_some_and(|task| {
-            task.status == Status::Checking
-                && task.gate.is_some_and(|gate| gate.runs == self.runs)
+            task.status == Status::Checking && task.gate.is_some_and(|gate| gate.runs == self.runs)
         })
     }
 
@@ -288,7 +298,9 @@ impl Watcher {
         let output = failure_output(&failed);
         if gate.worker_exited {
             let verdict = format!("Worker exited; checks failed: {summary}.{output}");
-            return self.settle(GateSettle::Settle(Status::Failed, verdict)).await;
+            return self
+                .settle(GateSettle::Settle(Status::Failed, verdict))
+                .await;
         }
         if gate.attempts >= self.retries {
             let rounds = gate.attempts.saturating_add(1);
@@ -300,9 +312,13 @@ impl Watcher {
             "Checks failed (attempt {attempt} of {}): {summary}.",
             self.retries
         );
-        let Some(task) =
-            settle_round(&self.app, &self.task, &self.runs, GateSettle::Retry(headline.clone()))
-                .await?
+        let Some(task) = settle_round(
+            &self.app,
+            &self.task,
+            &self.runs,
+            GateSettle::Retry(headline.clone()),
+        )
+        .await?
         else {
             return Ok(());
         };
@@ -490,7 +506,10 @@ fn failure_output(failed: &[&CheckRun]) -> String {
         if tail.trim().is_empty() {
             continue;
         }
-        text.push_str(&format!("\n\n--- {} (end of output) ---\n{tail}", run.check));
+        text.push_str(&format!(
+            "\n\n--- {} (end of output) ---\n{tail}",
+            run.check
+        ));
     }
     text
 }

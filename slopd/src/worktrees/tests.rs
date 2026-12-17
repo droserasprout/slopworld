@@ -1053,45 +1053,6 @@ async fn external_checkouts_and_interrupted_teardown_have_independent_records() 
 }
 
 #[tokio::test]
-async fn git_mutations_cannot_follow_metadata_symlinks_outside_the_worktree_grant() {
-    let root = repo();
-    let outside = root.join("outside");
-    std::fs::create_dir(&outside).unwrap();
-    std::os::unix::fs::symlink(&outside, root.join(".git/escape")).unwrap();
-    let path = root.join(".git/escape/config");
-    let result = git_command(
-        &root,
-        &[
-            "config",
-            "--file",
-            path.to_str().unwrap(),
-            "test.value",
-            "unsafe",
-        ],
-        &[&root.join(".git")],
-    )
-    .await;
-    result.unwrap_err();
-    assert!(!outside.join("config").exists());
-    let allowed = root.join(".git/allowed-config");
-    git_command(
-        &root,
-        &[
-            "config",
-            "--file",
-            allowed.to_str().unwrap(),
-            "test.value",
-            "safe",
-        ],
-        &[&root.join(".git")],
-    )
-    .await
-    .unwrap();
-    assert!(std::fs::read_to_string(allowed).unwrap().contains("safe"));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[tokio::test]
 async fn worktree_resolution_mounts_metadata_and_keeps_project_scope() {
     use crate::application::worktrees::WorktreeRequest;
     use crate::config::{Config, Mount, MountMode, NetworkMode, ProjectCfg, SessionCfg};
