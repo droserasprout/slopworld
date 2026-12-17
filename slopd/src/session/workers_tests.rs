@@ -1413,6 +1413,105 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
 }
 
 #[tokio::test]
+async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
+    use crate::config::{AgentPermissions, BoardAccess};
+    use crate::storage::{target::StorageBinding, workspace::Store};
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let recursive = crate::config::WorkerPolicy {
+        enabled: true,
+        recursive: true,
+        ..Default::default()
+    };
+    // A durable worker's record needs a persisted parent with a real identity.
+    manager
+        .edits()
+        .add(SessionCfg {
+            name: "caller".into(),
+            project: "repo".into(),
+            workers: recursive.clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    manager
+        .application
+        .templates
+        .store_for_test()
+        .write()
+        .await
+        .templates[0]
+        .defaults
+        .workers = recursive;
+    let running = workers
+        .create_worker(worker_request(
+            false,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let queued = workers
+        .create_worker(WorkerRequest {
+            durable: true,
+            ..agent_request()
+        })
+        .await
+        .unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    let before = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(before.permissions.board_access, BoardAccess::Write);
+    assert!(before.workers.enabled);
+
+    // Root restricts the waiting worker; then its parent loses follow-up permission.
+    let mut permissions = AgentPermissions {
+        board_access: BoardAccess::Read,
+        ..before.permissions
+    };
+    let mut policy = before.workers;
+    policy.enabled = false;
+    workers
+        .set_access(
+            &queued.session,
+            &queued.task.id,
+            permissions.clone(),
+            Some(policy.clone()),
+        )
+        .await
+        .unwrap();
+    let denied = AgentPermissions::default().terminal;
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions
+        .followup = denied;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    permissions.followup = denied;
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions, permissions);
+    assert_eq!(started.workers, policy);
+    let settings = manager.cfg_path();
+    let config = settings.parent().unwrap();
+    let binding = StorageBinding::new(config, &config.join("data"), settings).unwrap();
+    let records = Store::<SessionCfg>::load(&binding).await.unwrap();
+    let saved = records.get(&started.state_id).unwrap();
+    assert_eq!(saved.permissions, permissions);
+    assert_eq!(saved.workers, policy);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn queued_spawn_fails_when_its_parent_name_now_names_another_agent() {
     let Some(_) = isolated_worker_runtime() else {
         return;

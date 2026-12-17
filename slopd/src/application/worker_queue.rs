@@ -21,7 +21,15 @@ pub(crate) struct QueuedStart {
     pub(super) queued_ms: u64,
     /// The original request, so the start can recheck the caller's current authority.
     pub(super) request: WorkerRequest,
+    /// The worker's own access as queued; a difference at dispatch is an editor change.
+    pub(super) granted: QueuedAccess,
     pub(super) worktree: Option<NewWorktree>,
+}
+
+/// A queued worker's own permissions and delegation policy.
+pub(crate) struct QueuedAccess {
+    pub(super) permissions: crate::config::AgentPermissions,
+    pub(super) workers: crate::config::WorkerPolicy,
 }
 
 impl std::fmt::Debug for QueuedStart {

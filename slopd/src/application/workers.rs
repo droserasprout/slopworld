@@ -1,7 +1,7 @@
 //! Worker policy and checkout/task/session orchestration, including cancellation rollback
 //! and admission under the running-worker cap (`worker_queue.rs` holds the waiting spawns).
 //! Session owns caller facts, identity reservation, registration and lifecycle guards.
-use super::worker_queue::{QueuedKey, QueuedStart};
+use super::worker_queue::{QueuedAccess, QueuedKey, QueuedStart};
 use super::worktrees::WorktreeRequest;
 use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
@@ -156,6 +156,31 @@ pub(crate) fn template(
         .ok_or_else(|| anyhow!("no such agent template: {requested}"))
 }
 
+/// Limit a worker's own access to what its parent agent may hand down now.
+fn cap_by_parent(
+    session: &mut SessionCfg,
+    permissions: &crate::config::AgentPermissions,
+    policy: &crate::config::WorkerPolicy,
+    project: &str,
+) {
+    session.permissions = std::mem::take(&mut session.permissions).intersect(permissions, project);
+    session.workers.enabled &= policy.recursive;
+    session.workers.recursive &= policy.recursive;
+    if !policy.all_templates {
+        session.workers.templates = if session.workers.all_templates {
+            policy.templates.clone()
+        } else {
+            session
+                .workers
+                .templates
+                .intersection(&policy.templates)
+                .cloned()
+                .collect()
+        };
+        session.workers.all_templates = false;
+    }
+}
+
 pub(crate) fn prepare(
     cfg: &Config,
     context: &Caller,
@@ -197,22 +222,7 @@ pub(crate) fn prepare(
     } = context
     {
         session.parent_id.clone_from(identity);
-        session.permissions = session.permissions.intersect(permissions, &p.id);
-        session.workers.enabled &= policy.recursive;
-        session.workers.recursive &= policy.recursive;
-        if !policy.all_templates {
-            session.workers.templates = if session.workers.all_templates {
-                policy.templates.clone()
-            } else {
-                session
-                    .workers
-                    .templates
-                    .intersection(&policy.templates)
-                    .cloned()
-                    .collect()
-            };
-            session.workers.all_templates = false;
-        }
+        cap_by_parent(&mut session, permissions, policy, &p.id);
     } else {
         session.parent_id = crate::tasks::HOST.into();
         session.workers.enabled = false;
@@ -621,6 +631,10 @@ impl Workers {
                 template: request.template.trim().to_owned(),
                 durable,
                 queued_ms: crate::clock::unix_ms(),
+                granted: QueuedAccess {
+                    permissions: session.permissions.clone(),
+                    workers: session.workers.clone(),
+                },
                 request,
                 worktree: None,
             };
@@ -975,7 +989,8 @@ impl Workers {
 
     /// The spawn waited without bound, so check its authority again as a new spawn would
     /// (SW-305): the same parent identity, an unrotated root credential, current policy.
-    /// The worker gets the access a spawn would get now.
+    /// The worker gets the access a spawn would get now, except where the worker editor
+    /// changed it during the wait.
     async fn recheck_queued(
         &self,
         config: &Config,
@@ -1034,14 +1049,34 @@ impl Workers {
         sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
-        if current.session.permissions != session.permissions
-            || current.session.workers != session.workers
-        {
+        // Inherited access follows current policy. Access the worker editor saved while
+        // the worker waited stays, within what the parent agent may hand down now.
+        let mut next = current.session;
+        let edited_permissions = session.permissions != entry.granted.permissions;
+        let edited_workers = session.workers != entry.granted.workers;
+        if edited_permissions || edited_workers {
+            let mut edited = session.clone();
+            if let Caller::Agent {
+                permissions,
+                policy,
+                ..
+            } = &context
+            {
+                cap_by_parent(&mut edited, permissions, policy, &project.id);
+            }
+            if edited_permissions {
+                next.permissions = edited.permissions;
+            }
+            if edited_workers {
+                next.workers = edited.workers;
+            }
+        }
+        if next.permissions != session.permissions || next.workers != session.workers {
             self.set_access(
                 &session.name,
                 &session.task_id,
-                current.session.permissions,
-                Some(current.session.workers),
+                next.permissions,
+                Some(next.workers),
             )
             .await?;
         }

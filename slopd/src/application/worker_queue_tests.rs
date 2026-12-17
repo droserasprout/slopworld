@@ -23,6 +23,10 @@ fn queued(task: &str) -> QueuedStart {
             durable: false,
             checkout: WorkerCheckout::Existing(String::new()),
         },
+        granted: QueuedAccess {
+            permissions: Default::default(),
+            workers: Default::default(),
+        },
         worktree: None,
     }
 }
