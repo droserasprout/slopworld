@@ -71,6 +71,7 @@ fn editor(worktrees: &[(&str, &str, &str)]) -> Editor {
                 id: (*id).into(),
                 name: (*name).into(),
                 path: (*path).into(),
+                head: format!("head-of-{id}"),
             })
             .collect(),
     }
@@ -189,4 +190,62 @@ fn worktree_links_store_the_id_and_unlink_by_name_path_or_stale_text() {
     // A removed worktree no longer resolves; its link still unlinks by the stored text.
     edits::apply(&tx, &link("unlink", "SW-1", "worktree", "wt-c"), "agent").unwrap();
     assert!(card(&tx, "SW-1").links.is_empty());
+}
+
+#[test]
+fn entering_review_pins_each_linked_worktree_head_and_reentering_repins() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let tx = board_with_cards(&mut db, &["Feature"]);
+    let columns = snapshot::read(&tx).unwrap().boards[0].columns.clone();
+    let (backlog, review) = (&columns[0].id, &columns[3].id);
+    assert_eq!(columns[3].role, "review");
+    let trees = [("wt-1", "feature", "/src/feature")];
+    edits::apply(
+        &tx,
+        &link("link", "SW-1", "worktree", "feature"),
+        editor(&trees),
+    )
+    .unwrap();
+    let pinned = |tx: &Transaction<'_>| card(tx, "SW-1").links[0].reviewed_head.clone();
+    // Outside review, linking pins nothing.
+    assert_eq!(pinned(&tx), "");
+    let move_to = |column: &str, head: &str| {
+        let edit = BoardEdit {
+            board: "root".into(),
+            action: "move-card".into(),
+            card: "SW-1".into(),
+            column: column.into(),
+            ..Default::default()
+        };
+        let editor = Editor {
+            author: "agent".into(),
+            worktrees: vec![WorktreeTarget {
+                id: "wt-1".into(),
+                name: "feature".into(),
+                path: "/src/feature".into(),
+                head: head.into(),
+            }],
+        };
+        edits::apply(&tx, &edit, editor).unwrap();
+    };
+    move_to(review, "aaa");
+    assert_eq!(pinned(&tx), "aaa");
+    // A reorder inside review keeps the pin; leaving and re-entering re-pins.
+    move_to(review, "bbb");
+    assert_eq!(pinned(&tx), "aaa");
+    move_to(backlog, "ccc");
+    assert_eq!(pinned(&tx), "aaa");
+    move_to(review, "ddd");
+    assert_eq!(pinned(&tx), "ddd");
+    // A worktree linked while the card is in review is pinned at once; one whose HEAD
+    // the editor did not read is left unpinned.
+    edits::apply(
+        &tx,
+        &link("link", "SW-1", "worktree", "other"),
+        editor(&[("wt-2", "other", "/src/other")]),
+    )
+    .unwrap();
+    let card = card(&tx, "SW-1");
+    let other = card.links.iter().find(|l| l.target == "wt-2").unwrap();
+    assert_eq!(other.reviewed_head, "head-of-wt-2");
 }

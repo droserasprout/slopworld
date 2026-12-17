@@ -33,3 +33,15 @@ fn worker_visibility_intersects_explicit_and_dynamic_project_selections() {
         );
     }
 }
+
+#[test]
+fn spawned_workers_never_inherit_land() {
+    let granted = AgentPermissions {
+        land: true,
+        worktrees: true,
+        ..AgentPermissions::default()
+    };
+    let worker = granted.clone().intersect(&granted, "project");
+    assert!(worker.worktrees);
+    assert!(!worker.land, "a worker must not land its own work");
+}

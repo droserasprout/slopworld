@@ -284,6 +284,12 @@ http:
       path: "/api/worktrees/:id"
       methods: [DELETE, PUT]
       scope: scoped
+    worktree_land:
+      protobuf:
+        POST: [LandReq, LandReply]
+      path: "/api/worktrees/:id/land"
+      methods: [POST]
+      scope: scoped
     workers:
       protobuf:
         POST: [SpawnWorkerReq, WorkerResult]

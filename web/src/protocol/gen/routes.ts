@@ -41,6 +41,8 @@ import {
   JukeboxLikesSchema,
   JukeboxLikesEditSchema,
   LabelReqSchema,
+  LandReplySchema,
+  LandReqSchema,
   LibraryItemSchema,
   LibraryReplySchema,
   LibrespotResultSchema,
@@ -331,6 +333,11 @@ export const routes = {
     scope: "scoped",
     DELETE: [EmptySchema, AckSchema],
     PUT: [CreateWorktreeReqSchema, WorktreeSchema],
+  },
+  worktreeLand: {
+    path: "/api/worktrees/:id/land",
+    scope: "scoped",
+    POST: [LandReqSchema, LandReplySchema],
   },
   workers: {
     path: "/api/workers",

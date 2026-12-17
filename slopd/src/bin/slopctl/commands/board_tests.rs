@@ -323,6 +323,7 @@ fn card_links_read_as_the_linked_cards_key_and_title() {
         .map(|(target, kind)| crate::shared::wire::BoardLink {
             kind: kind.into(),
             target: target.into(),
+            ..Default::default()
         })
         .collect();
     let board = &catalog.boards[0];
@@ -543,7 +544,8 @@ fn add_card_sends_its_details_in_the_same_edit() {
     );
     assert_eq!(
         body["links"],
-        json!([{"kind":"card","target":"SW-42"},{"kind":"task","target":"t1"}])
+        json!([{"kind":"card","target":"SW-42","reviewed_head":""},
+            {"kind":"task","target":"t1","reviewed_head":""}])
     );
     let RemoteCommand::Board(BoardArgs::Layout(LayoutArgs::AddCard { details, .. })) =
         command("board add-card todo X --link nocolon")

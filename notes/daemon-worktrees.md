@@ -86,3 +86,17 @@ reconciliation uses prepared checkout paths. User procedures belong to
 Host Git mutations require Landlock ABI v3. Runtime capabilities probe the same
 policy in a disposable child once per daemon lifetime; the client warns when unavailable.
 The probe never restricts daemon threads, and mutation enforcement remains mandatory.
+
+Landing (`application/landing.rs` coordinates, `worktrees/land.rs` runs Git) fast-forwards
+the original checkout's current branch to a worktree's HEAD, records it on linked cards,
+then sweeps ignored files and removes the worktree and its branch through the ordinary
+removal. It holds the gate-free `landing` mutex, not the session boundary or gate, so one
+lander runs at a time and Git runs unguarded. It reports every blocker at once; only
+`checklist_open` and `review_moved` are overridable, and only by root. It never stashes:
+any dirty or untracked file in the main checkout is `target_dirty`. The merge rechecks the
+target ref, the symbolic HEAD and the worktree tip immediately before `merge --ff-only`
+(hooks off, autostash off), so a concurrent commit refuses instead of being overwritten.
+Land is resumable: a rerun that finds the tip already on the target (and not the recorded
+base) skips the merge and the board comment and finishes cleanup. Entering a review-role
+column pins the worktree HEAD per card (`reviewed_heads`); a moved or rewritten branch is
+`review_moved`. The Land permission is never inherited by spawned workers.

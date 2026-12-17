@@ -47,6 +47,35 @@ pub(crate) enum WorktreeArgs {
         #[command(flatten)]
         options: RemoveOptions,
     },
+    /// Fast-forward the project's branch to a worktree, close its cards and remove it
+    #[command(
+        after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks and attached sessions.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist and --force-review need the root token."
+    )]
+    Land {
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        project: String,
+        /// Worktree ID or name
+        #[arg(value_name = "NAME|ID", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        target: String,
+        #[command(flatten)]
+        options: LandOptions,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Args)]
+pub(crate) struct LandOptions {
+    /// Show blockers, commits and planned steps without changing anything
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Keep the worktree and its branch after landing
+    #[arg(long)]
+    pub keep_worktree: bool,
+    /// Land although a linked card has unchecked checklist items (root only)
+    #[arg(long)]
+    pub force_checklist: bool,
+    /// Land although the branch moved since a linked card entered review (root only)
+    #[arg(long)]
+    pub force_review: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Args)]
@@ -90,6 +119,11 @@ pub(super) fn run(
             targets,
             options,
         } => return remove(endpoint, session, json_output, &project, &targets, options),
+        WorktreeArgs::Land {
+            project,
+            target,
+            options,
+        } => return land(endpoint, session, json_output, &project, &target, options),
         WorktreeArgs::List { project } => ("GET", collection(&project), None),
         WorktreeArgs::Create {
             project,
@@ -121,6 +155,171 @@ pub(super) fn run(
         out!("{}", render_worktrees(&value));
     }
     Ok(())
+}
+
+/// Land one worktree and print the daemon's report. Any blocker or failed step fails the
+/// command, so scripts and agents see a refusal as an error.
+fn land(
+    endpoint: &Endpoint,
+    session: &str,
+    json_output: bool,
+    project: &str,
+    target: &str,
+    options: LandOptions,
+) -> Result<(), String> {
+    let url = routes::WORKTREE_LAND.replace(":id", &encode_component(target));
+    let body = json!({"project": project, "dry_run": options.dry_run,
+        "keep_worktree": options.keep_worktree, "force_checklist": options.force_checklist,
+        "force_review": options.force_review});
+    let report = request(endpoint, session, "POST", &url, Some(body))?;
+    if json_output {
+        print_json(&report);
+    } else {
+        out!("{}", render_land(&report, options.dry_run));
+    }
+    let failed = report
+        .get("steps")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|step| matches!(text(step, "state"), "refused" | "failed"));
+    if failed {
+        Err(if !landed(&report) {
+            format!("{target} was not landed")
+        } else {
+            format!("{target} was landed, but a step failed; run land again to finish")
+        })
+    } else {
+        Ok(())
+    }
+}
+
+fn text<'a>(value: &'a Value, field: &str) -> &'a str {
+    value.get(field).and_then(Value::as_str).unwrap_or("")
+}
+
+fn landed(report: &Value) -> bool {
+    report
+        .get("landed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// The commits, then blockers with their fixes, then each step; failed steps show the Git
+/// commands they ran.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_land(report: &Value, dry_run: bool) -> String {
+    let mut out = String::new();
+    let list = |field: &str| -> Vec<Value> {
+        report
+            .get(field)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    let commits = list("commits");
+    if !commits.is_empty() {
+        writeln!(
+            out,
+            "{} → {}  ({}..{})",
+            text(report, "target"),
+            short(text(report, "to")),
+            short(text(report, "from")),
+            short(text(report, "to"))
+        )
+        .expect("writing to a String cannot fail");
+        for commit in &commits {
+            let signed = if commit.get("signed").and_then(Value::as_bool) == Some(true) {
+                "  signed"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {}  {}{signed}",
+                short(text(commit, "sha")),
+                text(commit, "subject")
+            )
+            .expect("writing to a String cannot fail");
+        }
+    }
+    let blockers = list("blockers");
+    if !blockers.is_empty() {
+        writeln!(out, "Blocked:").expect("writing to a String cannot fail");
+        for blocker in &blockers {
+            let flag = match text(blocker, "code") {
+                "checklist_open" => " (--force-checklist)",
+                "review_moved" => " (--force-review)",
+                _ => "",
+            };
+            let flag = if blocker.get("overridable").and_then(Value::as_bool) == Some(true) {
+                flag
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {}: {}{flag}",
+                text(blocker, "code"),
+                text(blocker, "message")
+            )
+            .expect("writing to a String cannot fail");
+        }
+    }
+    for step in list("steps") {
+        let state = text(&step, "state");
+        writeln!(
+            out,
+            "{:<12} {:<8} {}",
+            text(&step, "name"),
+            state,
+            text(&step, "detail")
+        )
+        .expect("writing to a String cannot fail");
+        if state == "failed" {
+            render_calls(&mut out, &step);
+        }
+    }
+    if dry_run && blockers.is_empty() {
+        writeln!(out, "Dry run: nothing changed.").expect("writing to a String cannot fail");
+    } else if landed(report) {
+        writeln!(out, "Landed on {}.", text(report, "target"))
+            .expect("writing to a String cannot fail");
+    }
+    out
+}
+
+/// The Git commands a failed step ran, with their exit codes and stderr tails.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_calls(out: &mut String, step: &Value) {
+    for call in step
+        .get("calls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let argv: Vec<&str> = call
+            .get("argv")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        writeln!(
+            out,
+            "  $ {}  (in {}, exit {})",
+            argv.join(" "),
+            text(call, "cwd"),
+            call.get("exit").and_then(Value::as_i64).unwrap_or(-1)
+        )
+        .expect("writing to a String cannot fail");
+        let stderr = text(call, "stderr_tail");
+        if !stderr.is_empty() {
+            writeln!(out, "    {}", stderr.replace('\n', "\n    "))
+                .expect("writing to a String cannot fail");
+        }
+    }
 }
 
 /// One worktree selected for removal: what the daemon resolves, and what the user reads.

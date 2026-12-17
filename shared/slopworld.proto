@@ -97,6 +97,8 @@ message AgentPermissions {
   optional bool own_project_board = 11;
   repeated string visible_boards = 12;
   optional bool worktrees = 6;
+  // Land worktrees: move the project's base branch. Never inherited by spawned workers.
+  optional bool land = 13;
 }
 
 message AgentPermissionsReq {
@@ -1408,6 +1410,65 @@ message Worktree {
   repeated string attachments = 13;
 }
 message WorktreesReply { repeated Worktree worktrees = 1; }
+
+// Land a worktree: fast-forward the original checkout's branch to the worktree's HEAD,
+// record it on the linked cards, then remove the worktree and its branch.
+message LandReq {
+  string project = 1;
+  // Report blockers, commits and planned steps without changing anything.
+  bool dry_run = 2;
+  // Keep the worktree and its branch after the fast-forward.
+  bool keep_worktree = 4;
+  // Root only: land although a linked card has unchecked checklist items.
+  bool force_checklist = 5;
+  // Root only: land although the branch moved since a linked card entered review.
+  bool force_review = 7;
+}
+message LandReply {
+  // The target branch now contains the worktree's HEAD.
+  bool landed = 1;
+  // The original checkout's branch, such as main.
+  string target = 2;
+  // The target's commit before landing and the worktree HEAD it moves to.
+  string from = 3;
+  string to = 4;
+  // The commits the fast-forward adds, newest first; at most 100.
+  repeated LandCommit commits = 5;
+  // Everything that stops the land. Any blocker not overridden refuses it.
+  repeated LandBlocker blockers = 6;
+  // What ran (or, for a dry run, would run), in order.
+  repeated LandStep steps = 7;
+}
+message LandCommit {
+  string sha = 1;
+  string subject = 2;
+  // The commit carries a signature header; its validity is not checked.
+  bool signed = 3;
+}
+message LandBlocker {
+  // not_ready, dirty, detached, nothing_to_land, not_fast_forward, target_detached,
+  // target_elsewhere, target_dirty, checklist_open, review_moved, task_running, attached.
+  string code = 1;
+  string message = 2;
+  // The root token may land anyway with the matching request flag.
+  bool overridable = 3;
+}
+message LandStep {
+  // check, fast_forward, board, sweep or remove.
+  string name = 1;
+  // planned, ok, skipped, refused or failed.
+  string state = 2;
+  string detail = 3;
+  repeated GitCall calls = 4;
+}
+// One Git command land ran, so a failure can be read without a host shell.
+message GitCall {
+  string cwd = 1;
+  repeated string argv = 2;
+  // -1 when Git did not start or was stopped.
+  int32 exit = 3;
+  string stderr_tail = 4;
+}
 message CreateWorktreeReq {
   string project = 1;
   optional string name = 2;
@@ -1552,6 +1613,9 @@ message BoardComment {
 message BoardLink {
   string kind = 1;
   string target = 2;
+  // Worktree links only: the worktree HEAD pinned when the card last entered the
+  // review-role column; land refuses a branch that moved since. Empty when unpinned.
+  string reviewed_head = 3;
 }
 // Board and column identify the destination. Empty before means append.
 message BoardEdit {

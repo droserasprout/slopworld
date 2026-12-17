@@ -42,6 +42,8 @@ pub struct AgentPermissions {
     pub own_project_board: bool,
     pub visible_boards: std::collections::BTreeSet<String>,
     pub worktrees: bool,
+    /// Land worktrees, which moves the project's base branch. Never inherited.
+    pub land: bool,
 }
 
 impl Default for AgentPermissions {
@@ -56,6 +58,7 @@ impl Default for AgentPermissions {
             own_project_board: true,
             visible_boards: Default::default(),
             worktrees: false,
+            land: false,
         }
     }
 }
@@ -86,6 +89,9 @@ impl AgentPermissions {
             own_project_board: self.own_project_board && ceiling.own_project_board,
             visible_boards,
             worktrees: self.worktrees && ceiling.worktrees,
+            // A spawned worker never lands, whatever its template or parent allows: it
+            // would otherwise merge its own work into the base branch.
+            land: false,
         }
     }
 }

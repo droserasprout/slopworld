@@ -1050,6 +1050,21 @@ _arguments "${_arguments_options[@]}" : \
 '*::targets -- Worktree IDs, names, or name globs:_default' \
 && ret=0
 ;;
+(land)
+_arguments "${_arguments_options[@]}" : \
+'--project=[]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--dry-run[Show blockers, commits and planned steps without changing anything]' \
+'--keep-worktree[Keep the worktree and its branch after landing]' \
+'--force-checklist[Land although a linked card has unchecked checklist items (root only)]' \
+'--force-review[Land although the branch moved since a linked card entered review (root only)]' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Worktree ID or name:_default' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_slopctl__subcmd__worktree__subcmd__help_commands" \
@@ -1075,6 +1090,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(land)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1957,6 +1976,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(land)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -3364,6 +3387,7 @@ _slopctl__subcmd__help__subcmd__worktree_commands() {
 'create:Allocate a worktree or register an existing checkout' \
 'rename:Rename a registered worktree (requires worktree management permission)' \
 'remove:Remove worktrees by ID, name or name glob; branches and external files stay unless asked' \
+'land:Fast-forward the project'\''s branch to a worktree, close its cards and remove it' \
     )
     _describe -t commands 'slopctl help worktree commands' commands "$@"
 }
@@ -3371,6 +3395,11 @@ _slopctl__subcmd__help__subcmd__worktree_commands() {
 _slopctl__subcmd__help__subcmd__worktree__subcmd__create_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help worktree create commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__worktree__subcmd__land_commands] )) ||
+_slopctl__subcmd__help__subcmd__worktree__subcmd__land_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help worktree land commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__worktree__subcmd__list_commands] )) ||
 _slopctl__subcmd__help__subcmd__worktree__subcmd__list_commands() {
@@ -3797,6 +3826,7 @@ _slopctl__subcmd__worktree_commands() {
 'create:Allocate a worktree or register an existing checkout' \
 'rename:Rename a registered worktree (requires worktree management permission)' \
 'remove:Remove worktrees by ID, name or name glob; branches and external files stay unless asked' \
+'land:Fast-forward the project'\''s branch to a worktree, close its cards and remove it' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl worktree commands' commands "$@"
@@ -3813,6 +3843,7 @@ _slopctl__subcmd__worktree__subcmd__help_commands() {
 'create:Allocate a worktree or register an existing checkout' \
 'rename:Rename a registered worktree (requires worktree management permission)' \
 'remove:Remove worktrees by ID, name or name glob; branches and external files stay unless asked' \
+'land:Fast-forward the project'\''s branch to a worktree, close its cards and remove it' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'slopctl worktree help commands' commands "$@"
@@ -3826,6 +3857,11 @@ _slopctl__subcmd__worktree__subcmd__help__subcmd__create_commands() {
 _slopctl__subcmd__worktree__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl worktree help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__worktree__subcmd__help__subcmd__land_commands] )) ||
+_slopctl__subcmd__worktree__subcmd__help__subcmd__land_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl worktree help land commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__worktree__subcmd__help__subcmd__list_commands] )) ||
 _slopctl__subcmd__worktree__subcmd__help__subcmd__list_commands() {
@@ -3841,6 +3877,11 @@ _slopctl__subcmd__worktree__subcmd__help__subcmd__remove_commands() {
 _slopctl__subcmd__worktree__subcmd__help__subcmd__rename_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl worktree help rename commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__worktree__subcmd__land_commands] )) ||
+_slopctl__subcmd__worktree__subcmd__land_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl worktree land commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__worktree__subcmd__list_commands] )) ||
 _slopctl__subcmd__worktree__subcmd__list_commands() {

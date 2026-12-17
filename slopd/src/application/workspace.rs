@@ -25,6 +25,9 @@ pub(crate) struct WorktreeState {
     /// Removal-only: the branch retention recheck and its deletion, taken with no session
     /// boundary or `mutation` held (see `remove_worktree_checkout`).
     pub(crate) branch_deletion: tokio::sync::Mutex<()>,
+    /// One lander at a time (`application/landing.rs`), taken with no session boundary or
+    /// `mutation` held; removal takes those itself.
+    pub(crate) landing: tokio::sync::Mutex<()>,
     #[cfg(test)]
     pub(crate) relocation_pause: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
 }

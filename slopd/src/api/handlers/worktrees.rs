@@ -140,6 +140,65 @@ pub(crate) async fn remove_worktree(
     )
 }
 
+/// Landing moves the project's base branch: it needs worktree management and the `land`
+/// permission (root has both). Overrides are root-only. Admission takes the shared
+/// boundary briefly; the land itself holds neither guard across Git.
+pub(crate) async fn land_worktree(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+    headers: HeaderMap,
+    Path(selector): Path<String>,
+    Proto(q): Proto<wire::LandReq>,
+) -> ApiResult<wire::LandReply> {
+    use crate::application::landing::{LandOptions, LandRequest, Lander, Landing};
+    let generation = generation.map(|g| g.0.0);
+    let caller = worktree_principal(&cap, &headers)?;
+    let project = crate::application::Configuration::new(&m)
+        .session_read_request(async {
+            if !m.config_authority.still_admits(&cap, generation) {
+                return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+            }
+            require_manage(&m, &cap).await?;
+            if !m.sessions.land_worktrees_ok(&cap).await {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "Landing is denied: it needs the Land permission.",
+                ));
+            }
+            if (q.force_checklist || q.force_review) && !cap.may_create() {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "Only the root token can land past an open checklist or a moved review.",
+                ));
+            }
+            Workers::new(&m)
+                .worker_project(&caller, &q.project)
+                .await
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+        })
+        .await?;
+    let request = LandRequest {
+        project,
+        selector,
+        lander: Lander {
+            name: cap.principal().unwrap_or(crate::tasks::HOST).to_owned(),
+            root: cap.may_create(),
+        },
+        options: LandOptions {
+            dry_run: q.dry_run,
+            keep_worktree: q.keep_worktree,
+            force_checklist: q.force_checklist,
+            force_review: q.force_review,
+        },
+    };
+    let admit = manage_admission(&m, &cap, generation);
+    let report = Box::pin(Landing::new(&m).land(request, admit))
+        .await
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Proto(domain(report)?))
+}
+
 pub(crate) async fn rename_worktree(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,

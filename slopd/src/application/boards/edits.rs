@@ -41,12 +41,14 @@ impl From<String> for Editor {
     }
 }
 
-/// A worktree a link may name by ID, name or checkout path. Links store the ID.
+/// A worktree a link may name by ID, name or checkout path. Links store the ID. `head`
+/// is its HEAD commit when the edit may pin it for review (moves and links), else empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WorktreeTarget {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) path: String,
+    pub(crate) head: String,
 }
 
 /// Apply one edit; answers the ID of the card an add-card created.
@@ -135,8 +137,19 @@ pub(super) fn apply(
         | Action::MoveColumn
         | Action::RemoveColumn
         | Action::ArchiveColumn
-        | Action::SetColumnRole
-        | Action::MoveCard => edit_column(tx, action, e, author)?,
+        | Action::SetColumnRole => edit_column(tx, action, e, author)?,
+        Action::MoveCard => {
+            let entered: bool = tx.query_row(
+                "SELECT col!=?2 FROM cards WHERE id=?1",
+                params![e.card, e.column],
+                |r| r.get(0),
+            )?;
+            edit_column(tx, action, e, author)?;
+            // Entering review pins what was reviewed; a reorder inside it does not.
+            if entered {
+                pin_reviewed(tx, &e.card, &editor.worktrees, None)?;
+            }
+        }
         Action::ArchiveCard => archive(tx, "cards.id=?1", &e.card, author)?,
         Action::RestoreCard => restore(tx, e, author)?,
         Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
@@ -533,6 +546,9 @@ fn edit_link(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Edito
             "INSERT OR IGNORE INTO links(card,kind,target) VALUES(?,?,?)",
             params![e.card, e.kind, target.stored],
         )?;
+        if e.kind == "worktree" {
+            pin_reviewed(tx, &e.card, &editor.worktrees, Some(&target.stored))?;
+        }
         // Rewriting an older form of the same link is no new attachment.
         added > 0 && removed == 0
     };
@@ -540,6 +556,47 @@ fn edit_link(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Edito
         tx.execute(
             "INSERT INTO card_activity(card,author,text,timestamp_ms) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
             params![e.card, editor.author, activity],
+        )?;
+    }
+    Ok(())
+}
+
+/// While the card sits in the board's review-role column, record each linked worktree's
+/// HEAD (or only `only`'s) as reviewed. Land refuses a branch that moved since. Worktrees
+/// whose HEAD the editor did not read keep their earlier pin.
+fn pin_reviewed(
+    tx: &Transaction<'_>,
+    card: &str,
+    worktrees: &[WorktreeTarget],
+    only: Option<&str>,
+) -> Result<()> {
+    let in_review: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM cards JOIN column_roles ON column_roles.col=cards.col
+         WHERE cards.id=? AND column_roles.role='review')",
+        [card],
+        |r| r.get(0),
+    )?;
+    if !in_review {
+        return Ok(());
+    }
+    let linked: Vec<String> = tx
+        .prepare_cached("SELECT target FROM links WHERE card=? AND kind='worktree'")?
+        .query_map([card], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for target in linked
+        .iter()
+        .filter(|target| only.is_none_or(|only| only == target.as_str()))
+    {
+        let Some(tree) = worktrees
+            .iter()
+            .find(|tree| &tree.id == target && tree.id != "main" && !tree.head.is_empty())
+        else {
+            continue;
+        };
+        tx.execute(
+            "INSERT INTO reviewed_heads(card,worktree,head) VALUES(?1,?2,?3)
+             ON CONFLICT(card,worktree) DO UPDATE SET head=excluded.head WHERE head!=excluded.head",
+            params![card, tree.id, tree.head],
         )?;
     }
     Ok(())

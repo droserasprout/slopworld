@@ -386,11 +386,15 @@ impl CardDetails {
             )?,
             links: shown.grouped(
                 tx,
-                "SELECT card,kind,target FROM links WHERE card IN (SELECT id FROM shown) ORDER BY kind,target",
+                "SELECT links.card,links.kind,links.target,COALESCE(reviewed_heads.head,'') FROM links
+                     LEFT JOIN reviewed_heads ON links.kind='worktree'
+                     AND reviewed_heads.card=links.card AND reviewed_heads.worktree=links.target
+                     WHERE links.card IN (SELECT id FROM shown) ORDER BY links.kind,links.target",
                 |r| {
                     Ok(BoardLink {
                         kind: r.get(1)?,
                         target: r.get(2)?,
+                        reviewed_head: r.get(3)?,
                     })
                 },
             )?,

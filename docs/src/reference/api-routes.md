@@ -122,6 +122,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `POST` | `/api/worktrees` | `scoped` | `CreateWorktreeReq` | `Worktree` |
 | `DELETE` | `/api/worktrees/:id` | `scoped` | `Empty` | `Ack` |
 | `PUT` | `/api/worktrees/:id` | `scoped` | `CreateWorktreeReq` | `Worktree` |
+| `POST` | `/api/worktrees/:id/land` | `scoped` | `LandReq` | `LandReply` |
 | `POST` | `/api/worktrees/preview` | `scoped` | `CreateWorktreeReq` | `WorktreeBase` |
 
 ## Sessions and permissions

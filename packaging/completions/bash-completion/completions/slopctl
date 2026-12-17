@@ -637,6 +637,9 @@ _slopctl() {
             slopctl__subcmd__help__subcmd__worktree,create)
                 cmd="slopctl__subcmd__help__subcmd__worktree__subcmd__create"
                 ;;
+            slopctl__subcmd__help__subcmd__worktree,land)
+                cmd="slopctl__subcmd__help__subcmd__worktree__subcmd__land"
+                ;;
             slopctl__subcmd__help__subcmd__worktree,list)
                 cmd="slopctl__subcmd__help__subcmd__worktree__subcmd__list"
                 ;;
@@ -820,6 +823,9 @@ _slopctl() {
             slopctl__subcmd__worktree,help)
                 cmd="slopctl__subcmd__worktree__subcmd__help"
                 ;;
+            slopctl__subcmd__worktree,land)
+                cmd="slopctl__subcmd__worktree__subcmd__land"
+                ;;
             slopctl__subcmd__worktree,list)
                 cmd="slopctl__subcmd__worktree__subcmd__list"
                 ;;
@@ -834,6 +840,9 @@ _slopctl() {
                 ;;
             slopctl__subcmd__worktree__subcmd__help,help)
                 cmd="slopctl__subcmd__worktree__subcmd__help__subcmd__help"
+                ;;
+            slopctl__subcmd__worktree__subcmd__help,land)
+                cmd="slopctl__subcmd__worktree__subcmd__help__subcmd__land"
                 ;;
             slopctl__subcmd__worktree__subcmd__help,list)
                 cmd="slopctl__subcmd__worktree__subcmd__help__subcmd__list"
@@ -3899,7 +3908,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__worktree)
-            opts="list create rename remove"
+            opts="list create rename remove land"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3913,6 +3922,20 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__worktree__subcmd__create)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__worktree__subcmd__land)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -5103,7 +5126,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worktree)
-            opts="-h --json --sidecar --endpoint --help list create rename remove help"
+            opts="-h --json --sidecar --endpoint --help list create rename remove land help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5155,7 +5178,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worktree__subcmd__help)
-            opts="list create rename remove help"
+            opts="list create rename remove land help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5183,6 +5206,20 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worktree__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__worktree__subcmd__help__subcmd__land)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -5231,6 +5268,28 @@ _slopctl() {
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__worktree__subcmd__land)
+            opts="-h --project --dry-run --keep-worktree --force-checklist --force-review --json --sidecar --endpoint --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --project)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;

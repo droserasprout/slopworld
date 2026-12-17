@@ -13,6 +13,7 @@ pub(crate) mod browser_sessions;
 pub(crate) mod catalogs;
 pub(crate) mod client_preferences;
 pub(crate) mod file_actions;
+pub(crate) mod landing;
 pub(crate) mod worker_queue;
 pub(crate) mod worker_tasks;
 pub(crate) mod workers;

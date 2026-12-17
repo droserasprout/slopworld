@@ -336,3 +336,70 @@ fn literal_targets_settle_only_on_one_listed_worktree() {
         assert_eq!(listed_id(&listed, target), None, "{target}");
     }
 }
+
+#[test]
+fn land_posts_its_options_and_fails_on_any_blocker() {
+    let (endpoint, server) = serve(
+        "200 OK",
+        r#"{"landed":false,"target":"main","from":"aaaaaaa1","to":"bbbbbbb2",
+            "commits":[{"sha":"bbbbbbb2","subject":"Add it","signed":true}],
+            "blockers":[{"code":"checklist_open","message":"SW-1 has 1 unchecked item: docs","overridable":true}],
+            "steps":[{"name":"check","state":"refused","detail":"1 blocker"}]}"#,
+    );
+    let error = run(
+        &endpoint,
+        "lead",
+        false,
+        WorktreeArgs::Land {
+            project: "repo".into(),
+            target: "feature x".into(),
+            options: LandOptions {
+                dry_run: true,
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, "feature x was not landed");
+    let request = server.join().unwrap().unwrap();
+    assert!(
+        request.starts_with("POST /api/worktrees/feature%20x/land HTTP/1.1\r\n"),
+        "{request}"
+    );
+    let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["project"], "repo");
+    assert_eq!(body["dry_run"], true);
+    assert_eq!(body["force_checklist"], false);
+}
+
+#[test]
+fn land_reports_name_commits_blockers_and_the_git_calls_of_failed_steps() {
+    let report = json!({"landed": true, "target": "main", "from": "aaaaaaa111", "to": "bbbbbbb222",
+        "commits": [{"sha": "bbbbbbb222", "subject": "Add it", "signed": true}],
+        "blockers": [],
+        "steps": [
+            {"name": "fast_forward", "state": "ok", "detail": "main: aaaaaaa..bbbbbbb (1 commit)"},
+            {"name": "remove", "state": "failed", "detail": "attached",
+             "calls": [{"cwd": "/w", "argv": ["git", "clean", "-fdX"], "exit": 1, "stderr_tail": "no"}]}]});
+    let text = render_land(&report, false);
+    assert!(
+        text.starts_with("main → bbbbbbb  (aaaaaaa..bbbbbbb)\n  bbbbbbb  Add it  signed\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "remove       failed   attached\n  $ git clean -fdX  (in /w, exit 1)\n    no\n"
+        ),
+        "{text}"
+    );
+    assert!(text.ends_with("Landed on main.\n"), "{text}");
+    let blocked = render_land(
+        &json!({"blockers": [{"code": "review_moved", "message": "moved", "overridable": true},
+            {"code": "dirty", "message": "files", "overridable": false}]}),
+        true,
+    );
+    assert!(
+        blocked.contains("  review_moved: moved (--force-review)\n  dirty: files\n"),
+        "{blocked}"
+    );
+}

@@ -40,6 +40,7 @@ enum RequestKind {
     JukeboxLike,
     JukeboxLikesEdit,
     LabelReq,
+    LandReq,
     LibraryItem,
     PresetRequest,
     Project,
@@ -83,6 +84,7 @@ enum ResponseKind {
     ImageResult,
     JukeboxCatalog,
     JukeboxLikes,
+    LandReply,
     LibraryReply,
     LibrespotResult,
     OutputResult,
@@ -302,6 +304,11 @@ const ROUTES: &[Route] = &[
         Resp::Worktree,
     ),
     (
+        "POST /api/worktrees/:id/land",
+        Req::LandReq,
+        Resp::LandReply,
+    ),
+    (
         "POST /api/state/trash/:key/restore",
         Req::Empty,
         Resp::SessionResult,
@@ -369,6 +376,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
         RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
         RequestKind::LabelReq => encode_wire::<wire::LabelReq>(value),
+        RequestKind::LandReq => encode_wire::<wire::LandReq>(value),
         RequestKind::LibraryItem => encode_wire::<wire::LibraryItem>(value),
         RequestKind::PresetRequest => encode_wire::<wire::PresetRequest>(value),
         RequestKind::Project => encode_wire::<wire::Project>(value),
@@ -428,6 +436,7 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
         }
         ResponseKind::JukeboxLikes => Ok(serde_json::to_value(wire::JukeboxLikes::decode(value)?)?),
+        ResponseKind::LandReply => Ok(serde_json::to_value(wire::LandReply::decode(value)?)?),
         ResponseKind::LibraryReply => Ok(serde_json::to_value(wire::LibraryReply::decode(value)?)?),
         ResponseKind::LibrespotResult => {
             Ok(serde_json::to_value(wire::LibrespotResult::decode(value)?)?)
@@ -538,6 +547,7 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
             value,
         )?)?),
         RequestKind::LabelReq => Ok(serde_json::to_value(wire::LabelReq::decode(value)?)?),
+        RequestKind::LandReq => Ok(serde_json::to_value(wire::LandReq::decode(value)?)?),
         RequestKind::LibraryItem => Ok(serde_json::to_value(wire::LibraryItem::decode(value)?)?),
         RequestKind::PresetRequest => {
             Ok(serde_json::to_value(wire::PresetRequest::decode(value)?)?)
@@ -604,6 +614,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
         ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),
+        ResponseKind::LandReply => encode_wire::<wire::LandReply>(value),
         ResponseKind::LibraryReply => encode_wire::<wire::LibraryReply>(value),
         ResponseKind::LibrespotResult => encode_wire::<wire::LibrespotResult>(value),
         ResponseKind::OutputResult => encode_wire::<wire::OutputResult>(value),

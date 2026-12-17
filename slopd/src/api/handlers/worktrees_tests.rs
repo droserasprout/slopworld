@@ -293,3 +293,65 @@ async fn only_root_may_delete_external_files_or_force_a_removal() {
         assert_eq!(refusal.0, StatusCode::BAD_REQUEST);
     }
 }
+
+#[tokio::test]
+async fn land_needs_the_land_permission_and_overrides_need_root() {
+    use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
+    let agent = |name: &str, land: bool| SessionCfg {
+        name: name.into(),
+        project: "own".into(),
+        permissions: AgentPermissions {
+            worktrees: true,
+            land,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let manager = crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("own", "/tmp")],
+        sessions: vec![agent("plain", false), agent("lander", true)],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let land = |grantor: &str, request: wire::LandReq| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            crate::shared::protocol::SESSION_HEADER,
+            grantor.parse().unwrap(),
+        );
+        Box::pin(land_worktree(
+            State(manager.clone()),
+            Extension(Cap::Scoped(crate::credentials::AgentCredential {
+                grantor: grantor.into(),
+                sessions: Default::default(),
+                level: crate::credentials::Level::Rw,
+                revoked: Default::default(),
+            })),
+            None,
+            headers,
+            Path("missing".into()),
+            Proto(wire::LandReq {
+                project: "own".into(),
+                ..request
+            }),
+        ))
+    };
+    let denied = land("plain", wire::LandReq::default()).await.unwrap_err();
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+    for request in [
+        wire::LandReq {
+            force_checklist: true,
+            ..Default::default()
+        },
+        wire::LandReq {
+            force_review: true,
+            ..Default::default()
+        },
+    ] {
+        let refusal = land("lander", request).await.unwrap_err();
+        assert_eq!(refusal.0, StatusCode::FORBIDDEN);
+    }
+    // Admitted: the catalog has no such worktree.
+    let missing = land("lander", wire::LandReq::default()).await.unwrap_err();
+    assert_eq!(missing.0, StatusCode::BAD_REQUEST);
+}

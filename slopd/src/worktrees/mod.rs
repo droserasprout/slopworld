@@ -6,6 +6,7 @@ use std::time::Duration;
 pub(crate) mod checkout;
 pub(crate) mod directories;
 pub(crate) mod inspection;
+pub(crate) mod land;
 pub(crate) mod relocation;
 pub(crate) mod resolution;
 pub(crate) mod write_guard;
@@ -385,7 +386,7 @@ fn metadata_paths(path: &Path) -> Result<Vec<PathBuf>> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Remove only the selected checkout in the daemon, then retire its Git registration.
 /// Cleanliness and retained HEAD are checked by checkout before this filesystem stage.

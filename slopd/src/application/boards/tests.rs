@@ -104,6 +104,7 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
                 id: "wt-1".into(),
                 name: "checkout".into(),
                 path: "/src/checkout".into(),
+                ..Default::default()
             }],
         };
         store
@@ -870,6 +871,7 @@ async fn add_card_reply_names_the_created_card_and_sets_its_details_in_one_edit(
                     links: vec![wire::BoardLink {
                         kind: "card".into(),
                         target: "ROOT-1".into(),
+                        ..Default::default()
                     }],
                     ..add("Mine")
                 },

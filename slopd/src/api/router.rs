@@ -51,13 +51,15 @@ fn scoped_routes(m: App) -> Router<App> {
         .layer(middleware::from_fn_with_state(m, scoped_request))
 }
 
-// Worker spawns and worktree creation and removal take the boundary per stage, never
-// across Git or the checkout's recursive delete.
+// Worker spawns and worktree creation, removal and landing take the boundary per stage,
+// never across Git or the checkout's recursive delete. Land checks the agent's `land`
+// permission itself.
 fn worker_routes() -> Router<App> {
     Router::new()
         .route(routes::WORKERS, post(spawn_worker))
         .route(routes::WORKTREES, post(create_worktree))
         .route(routes::WORKTREE, delete(remove_worktree))
+        .route(routes::WORKTREE_LAND, post(land_worktree))
 }
 
 fn snapshot_routes(m: App) -> Router<App> {

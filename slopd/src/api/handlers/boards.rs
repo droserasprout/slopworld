@@ -57,11 +57,16 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
         .owned_session_read_operation(async move {
             let config = app.config_authority.read_config().await;
             let projects = crate::application::boards::identities(&config);
-            let worktrees = match &request {
+            let mut worktrees = match &request {
                 Request::Edit(edit) => link_worktrees(&app, &config, &edit.board),
                 Request::Read(_) => Vec::new(),
             };
             drop(config);
+            if let Request::Edit(edit) = &request
+                && matches!(edit.action.as_str(), "move-card" | "link")
+            {
+                read_heads(&app, &mut worktrees).await;
+            }
             let edit = match &request {
                 Request::Edit(edit) => Some(&**edit),
                 Request::Read(_) => None,
@@ -133,6 +138,7 @@ fn link_worktrees(app: &App, config: &crate::config::Config, board: &str) -> Vec
         id: "main".into(),
         name: "main".into(),
         path: crate::config::expand(&project.dir),
+        head: String::new(),
     };
     let records = app.workspace.configuration.records.worktrees().worktrees;
     let trees = records
@@ -142,8 +148,48 @@ fn link_worktrees(app: &App, config: &crate::config::Config, board: &str) -> Vec
             id: tree.id,
             name: tree.name,
             path: tree.path,
+            head: String::new(),
         });
     std::iter::once(main).chain(trees).collect()
+}
+
+/// The HEAD of each ready worktree, which a move into the review column or a link made
+/// there pins as reviewed. Other checkouts, and ones Git cannot read, keep an empty head
+/// and are not pinned: Git would answer for the enclosing checkout of a half-made one.
+async fn read_heads(app: &App, worktrees: &mut [WorktreeTarget]) {
+    use futures::StreamExt;
+    let ready: std::collections::HashSet<String> = app
+        .workspace
+        .configuration
+        .records
+        .worktrees()
+        .worktrees
+        .into_iter()
+        .filter(|tree| tree.phase == crate::worktrees::WorktreePhase::Ready)
+        .map(|tree| tree.id)
+        .collect();
+    let mut paths: Vec<Option<String>> = Vec::with_capacity(worktrees.len());
+    for tree in worktrees.iter() {
+        paths.push(ready.contains(&tree.id).then(|| tree.path.clone()));
+    }
+    let heads: Vec<String> = futures::stream::iter(paths)
+        .map(|path| async move {
+            let Some(path) = path else {
+                return String::new();
+            };
+            crate::worktrees::git(
+                std::path::Path::new(&path),
+                &["rev-parse", "--verify", "HEAD^{commit}"],
+            )
+            .await
+            .unwrap_or_default()
+        })
+        .buffered(8)
+        .collect()
+        .await;
+    for (tree, head) in worktrees.iter_mut().zip(heads) {
+        tree.head = head;
+    }
 }
 
 /// The boards an agent's permissions show it, which `sees_board` decides.

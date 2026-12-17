@@ -1,0 +1,799 @@
+//! Land a worktree in one gated step: fast-forward the original checkout's branch to the
+//! worktree's HEAD, record it on the linked cards, then remove the worktree and its branch.
+//!
+//! Stages: prepare (select the record), observe (Git, board, sessions and tasks, with no
+//! session boundary or worktree gate held), validate (collect every blocker), commit (the
+//! fast-forward, which rechecks the commits it depends on), publish, board, clean up.
+//! The `landing` mutex makes it one lander at a time; it is taken with neither guard held,
+//! and removal takes them itself. Land is idempotent instead of persisting a phase: a
+//! rerun finds the tip already in the target and goes on with the board and cleanup, so a
+//! crash anywhere is recovered by landing again. A failure after the fast-forward never
+//! rolls Git back; the report says which step failed.
+//! `worktrees/land.rs` owns the Git commands, `boards/landing.rs` the card reads and
+//! records, `worktrees.rs` the removal.
+use crate::application::Application;
+use crate::application::boards::LandingCard;
+use crate::config::{ProjectCfg, expand};
+use crate::worktrees::checkout::RemovalOptions;
+use crate::worktrees::land::{self, GitCall, GitLog, LandCommit, Observation, PATH_LIMIT};
+use crate::worktrees::{Worktree, WorktreePhase};
+use anyhow::{Result, anyhow, bail};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Who lands. Only the root token may override blockers.
+#[derive(Clone, Debug)]
+pub(crate) struct Lander {
+    /// The agent's session name, or `host`; cards record it as the author.
+    pub name: String,
+    pub root: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LandOptions {
+    pub dry_run: bool,
+    pub keep_worktree: bool,
+    pub force_checklist: bool,
+    pub force_review: bool,
+}
+
+pub(crate) struct LandRequest {
+    pub project: String,
+    pub selector: String,
+    pub lander: Lander,
+    pub options: LandOptions,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub(crate) struct LandReport {
+    pub landed: bool,
+    pub target: String,
+    pub from: String,
+    pub to: String,
+    pub commits: Vec<LandCommit>,
+    pub blockers: Vec<Blocker>,
+    pub steps: Vec<Step>,
+}
+
+impl LandReport {
+    fn step(&mut self, name: &str, state: StepState, detail: impl Into<String>) {
+        self.traced(name, state, detail, Vec::new());
+    }
+
+    /// A step with the Git calls it ran.
+    fn traced(
+        &mut self,
+        name: &str,
+        state: StepState,
+        detail: impl Into<String>,
+        calls: Vec<GitCall>,
+    ) {
+        self.steps.push(Step {
+            name: name.into(),
+            state,
+            detail: detail.into(),
+            calls,
+        });
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Blocker {
+    pub code: &'static str,
+    pub message: String,
+    pub overridable: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StepState {
+    Planned,
+    Ok,
+    Skipped,
+    Refused,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Step {
+    pub name: String,
+    pub state: StepState,
+    pub detail: String,
+    pub calls: Vec<GitCall>,
+}
+
+/// The worktree and the checkout it lands on, as selected under no guard.
+struct Selected {
+    project: ProjectCfg,
+    worktree: Worktree,
+    checkout: PathBuf,
+}
+
+/// Everything readiness judges, read before any change.
+struct Readiness {
+    worktree: Worktree,
+    git: Observation,
+    cards: Vec<LandingCard>,
+    attached: Vec<String>,
+    /// Unfinished tasks linked to the cards or held by an attached session: (id, line).
+    tasks: Vec<(String, String)>,
+    /// Cards whose reviewed head is not the tip: (key, commits since, or None if rewritten).
+    moved: Vec<(String, Option<u32>)>,
+}
+
+impl Readiness {
+    /// The tip is already in the target and is not merely the commit the worktree
+    /// started from, so an earlier land got as far as the fast-forward.
+    fn already_landed(&self) -> bool {
+        self.git.contained && !self.worktree.base.is_empty() && self.git.tip != self.worktree.base
+    }
+
+    fn cleanup(&self, options: LandOptions) -> bool {
+        !options.keep_worktree && self.worktree.managed
+    }
+
+    fn target_name(&self) -> &str {
+        self.git.target.as_ref().map_or("", |t| t.name.as_str())
+    }
+
+    /// Every blocker, not only the first, so the caller can fix them all at once.
+    fn blockers(&self, options: LandOptions, lander: &Lander) -> Vec<Blocker> {
+        let mut found = Vec::new();
+        self.worktree_blockers(options, &mut found);
+        self.target_blockers(&mut found);
+        if !self.already_landed() {
+            self.review_blockers(&mut found);
+        }
+        for (_, line) in &self.tasks {
+            block(&mut found, "task_running", line.clone(), false);
+        }
+        self.session_blockers(options, lander, &mut found);
+        // Overrides are root-only; the handler refuses them for anyone else.
+        for blocker in &mut found {
+            blocker.overridable &= lander.root;
+        }
+        found
+    }
+
+    fn worktree_blockers(&self, options: LandOptions, found: &mut Vec<Blocker>) {
+        let cleanup = self.cleanup(options);
+        if self.worktree.phase != WorktreePhase::Ready {
+            let message = format!(
+                "The worktree is {}. {}",
+                self.worktree.phase, self.worktree.error
+            );
+            block(found, "not_ready", message.trim().to_owned(), false);
+        }
+        if !self.git.dirty.0.is_empty() && (cleanup || !self.already_landed()) {
+            block(
+                found,
+                "dirty",
+                format!(
+                    "The worktree has uncommitted changes: {}. Commit or discard them first.",
+                    paths(&self.git.dirty)
+                ),
+                false,
+            );
+        }
+        if self.git.branch.is_none() && cleanup {
+            block(
+                found,
+                "detached",
+                "The worktree has no branch checked out, so there is no branch to delete.".into(),
+                false,
+            );
+        }
+    }
+
+    fn target_blockers(&self, found: &mut Vec<Blocker>) {
+        let target = self.target_name();
+        if self.git.target.is_none() {
+            block(
+                found,
+                "target_detached",
+                "The project's checkout has no branch checked out, so there is nothing to land on."
+                    .into(),
+                false,
+            );
+            return;
+        }
+        if self.already_landed() {
+            return;
+        }
+        if self.git.contained {
+            block(
+                found,
+                "nothing_to_land",
+                format!("The worktree has no commits that {target} lacks."),
+                false,
+            );
+            return;
+        }
+        if !self.git.fast_forward {
+            block(
+                found,
+                "not_fast_forward",
+                format!(
+                    "{target} has {} commit{} the worktree lacks. Rebase onto {target} first.",
+                    self.git.behind,
+                    plural(self.git.behind)
+                ),
+                false,
+            );
+        }
+        if let Some(path) = &self.git.target_elsewhere {
+            block(
+                found,
+                "target_elsewhere",
+                format!("{target} is also checked out in {path}."),
+                false,
+            );
+        }
+        if !self.git.target_dirty.0.is_empty() {
+            block(
+                found,
+                "target_dirty",
+                format!(
+                    "The project's checkout has uncommitted or untracked files: {}. \
+                     Commit or remove them yourself; land never stashes.",
+                    paths(&self.git.target_dirty)
+                ),
+                false,
+            );
+        }
+    }
+
+    fn review_blockers(&self, found: &mut Vec<Blocker>) {
+        for card in self.cards.iter().filter(|c| !c.open_items.is_empty()) {
+            block(
+                found,
+                "checklist_open",
+                format!(
+                    "{} has {} unchecked item{}: {}",
+                    card.key,
+                    card.open_items.len(),
+                    plural(card.open_items.len()),
+                    card.open_items.join("; ")
+                ),
+                true,
+            );
+        }
+        for (key, since) in &self.moved {
+            let message = match since {
+                Some(count) => format!(
+                    "The branch moved since {key} entered review ({count} new commit{}). \
+                     Review it again: move the card out of review and back.",
+                    plural(*count)
+                ),
+                None => format!(
+                    "The branch was rewritten since {key} entered review. Review it again: \
+                     move the card out of review and back."
+                ),
+            };
+            block(found, "review_moved", message, true);
+        }
+    }
+
+    /// Sessions only matter while the land still changes the worktree.
+    fn session_blockers(&self, options: LandOptions, lander: &Lander, found: &mut Vec<Blocker>) {
+        let cleanup = self.cleanup(options);
+        if !cleanup && self.already_landed() {
+            return;
+        }
+        if !lander.root && self.attached.contains(&lander.name) {
+            block(
+                found,
+                "attached",
+                "You are attached to this worktree; an agent cannot land its own checkout.".into(),
+                false,
+            );
+        }
+        let others: Vec<&str> = self
+            .attached
+            .iter()
+            .filter(|name| lander.root || **name != lander.name)
+            .map(String::as_str)
+            .collect();
+        if !others.is_empty() && cleanup {
+            block(
+                found,
+                "attached",
+                format!(
+                    "Sessions use the worktree: {}. Stop or move them first.",
+                    others.join(", ")
+                ),
+                false,
+            );
+        }
+    }
+}
+
+fn block(found: &mut Vec<Blocker>, code: &'static str, message: String, overridable: bool) {
+    found.push(Blocker {
+        code,
+        message,
+        overridable,
+    });
+}
+
+/// Whether the request's flags let a blocker through.
+fn overridden(blocker: &Blocker, options: LandOptions) -> bool {
+    blocker.overridable
+        && match blocker.code {
+            "checklist_open" => options.force_checklist,
+            "review_moved" => options.force_review,
+            _ => false,
+        }
+}
+
+fn paths((paths, more): &(Vec<String>, bool)) -> String {
+    let mut text = paths.join(", ");
+    if *more {
+        text.push_str(&format!(" and more (first {PATH_LIMIT} shown)"));
+    }
+    text
+}
+
+fn plural<T: Copy + PartialEq + From<u8>>(count: T) -> &'static str {
+    if count == T::from(1) { "" } else { "s" }
+}
+
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
+}
+
+pub(crate) struct Landing {
+    app: Application,
+}
+
+impl Landing {
+    pub(crate) fn new(app: &Application) -> Self {
+        Self { app: app.clone() }
+    }
+
+    /// Owned: a dropped request cannot stop the merge or the removal half-way.
+    /// `admit` rechecks the requester before the removal claims its record.
+    pub(crate) async fn land<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
+        let landing = Self {
+            app: self.app.clone(),
+        };
+        Box::pin(
+            self.app
+                .sessions
+                .owned_staged_operation(async move { landing.run(request, admit).await }),
+        )
+        .await
+    }
+
+    async fn run<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
+        let _landing = self.app.workspace.worktrees.landing.lock().await;
+        let options = request.options;
+        let selected = self.select(&request.project, &request.selector).await?;
+        let mut report = LandReport::default();
+        let mut log = GitLog::default();
+
+        // Observe and validate.
+        let Some(readiness) = self.check(&mut report, &mut log, &selected, &request).await else {
+            return Ok(report);
+        };
+        if options.dry_run {
+            self.plan(&mut report, &readiness, &selected, options);
+            return Ok(report);
+        }
+
+        // Commit: the fast-forward, unless an earlier land got that far.
+        let Some(merged) = Self::merge(&mut report, &mut log, &readiness, &selected).await else {
+            return Ok(report);
+        };
+        report.landed = true;
+
+        // Publish, then the board before cleanup, so the record survives a failed removal.
+        crate::application::projects::publish(&self.app.config_authority, &self.app.services).await;
+        self.record_on_board(&mut report, &readiness, &request, merged)
+            .await;
+
+        // Clean up.
+        if !readiness.cleanup(options) {
+            let why = if options.keep_worktree {
+                "kept as asked"
+            } else {
+                "an external checkout keeps its files; remove it with `slopctl worktree remove`"
+            };
+            report.step("sweep", StepState::Skipped, why);
+            report.step("remove", StepState::Skipped, why);
+            return Ok(report);
+        }
+        self.clean_up(&mut report, &mut log, &readiness, selected, admit)
+            .await;
+        Ok(report)
+    }
+
+    /// Observes the worktree and reports the check step; `None` when landing stops here.
+    async fn check(
+        &self,
+        report: &mut LandReport,
+        log: &mut GitLog,
+        selected: &Selected,
+        request: &LandRequest,
+    ) -> Option<Readiness> {
+        let options = request.options;
+        let readiness = self.observe(selected, log).await;
+        let calls = log.take();
+        let readiness = match readiness {
+            Ok(readiness) => readiness,
+            Err(error) => {
+                report.traced("check", StepState::Failed, format!("{error:#}"), calls);
+                return None;
+            }
+        };
+        let git = &readiness.git;
+        readiness.target_name().clone_into(&mut report.target);
+        report.from = git
+            .target
+            .as_ref()
+            .map(|t| t.old.clone())
+            .unwrap_or_default();
+        report.to.clone_from(&git.tip);
+        report.commits.clone_from(&git.commits);
+        report.blockers = readiness.blockers(options, &request.lander);
+        let refused = report.blockers.iter().any(|b| !overridden(b, options));
+        let (state, detail) = match (refused, readiness.already_landed()) {
+            (true, _) => (
+                StepState::Refused,
+                format!(
+                    "{} blocker{}",
+                    report.blockers.len(),
+                    plural(report.blockers.len())
+                ),
+            ),
+            (false, true) => (StepState::Ok, format!("already on {}", report.target)),
+            (false, false) => (
+                StepState::Ok,
+                format!(
+                    "{} commit{} to land on {}",
+                    git.ahead,
+                    plural(git.ahead),
+                    report.target
+                ),
+            ),
+        };
+        report.traced("check", state, detail, calls);
+        (!refused).then_some(readiness)
+    }
+
+    /// The fast-forward step: `Some(true)` when it moved the target, `Some(false)` when an
+    /// earlier land already had, `None` when it failed.
+    async fn merge(
+        report: &mut LandReport,
+        log: &mut GitLog,
+        readiness: &Readiness,
+        selected: &Selected,
+    ) -> Option<bool> {
+        let git = &readiness.git;
+        let Some(target) = &git.target else {
+            report.step("fast_forward", StepState::Failed, "no target branch");
+            return None;
+        };
+        if readiness.already_landed() {
+            report.step(
+                "fast_forward",
+                StepState::Skipped,
+                format!("{} is already on {}", short(&git.tip), target.name),
+            );
+            return Some(false);
+        }
+        let result = land::fast_forward(
+            log,
+            &selected.checkout,
+            Path::new(&selected.worktree.path),
+            Path::new(&selected.worktree.repository),
+            target,
+            &git.tip,
+        )
+        .await;
+        let calls = log.take();
+        match result {
+            Ok(()) => {
+                let detail = format!(
+                    "{}: {}..{} ({} commit{})",
+                    target.name,
+                    short(&target.old),
+                    short(&git.tip),
+                    git.ahead,
+                    plural(git.ahead)
+                );
+                report.traced("fast_forward", StepState::Ok, detail, calls);
+                Some(true)
+            }
+            Err(error) => {
+                report.traced(
+                    "fast_forward",
+                    StepState::Failed,
+                    format!("{error:#}"),
+                    calls,
+                );
+                None
+            }
+        }
+    }
+
+    /// Sweeps ignored files, then removes the worktree and its branch.
+    async fn clean_up<A, F>(
+        &self,
+        report: &mut LandReport,
+        log: &mut GitLog,
+        readiness: &Readiness,
+        selected: Selected,
+        admit: A,
+    ) where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
+        let swept = land::sweep_ignored(log, Path::new(&selected.worktree.path)).await;
+        let calls = log.take();
+        if let Err(error) = swept {
+            report.traced("sweep", StepState::Failed, format!("{error:#}"), calls);
+            report.step(
+                "remove",
+                StepState::Skipped,
+                "run land again, or `slopctl worktree remove --delete-branch`",
+            );
+            return;
+        }
+        report.traced("sweep", StepState::Ok, "removed ignored files", calls);
+        let removed = crate::application::worktrees::Worktrees::new(&self.app)
+            .remove_selected_worktree(
+                selected.project.name,
+                selected.worktree.id,
+                RemovalOptions {
+                    delete_branch: true,
+                    ..RemovalOptions::default()
+                },
+                admit,
+            )
+            .await;
+        match removed {
+            Ok(()) => report.step(
+                "remove",
+                StepState::Ok,
+                format!(
+                    "removed the worktree and branch {}",
+                    readiness
+                        .git
+                        .branch
+                        .as_deref()
+                        .map_or("", |b| b.strip_prefix("refs/heads/").unwrap_or(b))
+                ),
+            ),
+            Err(error) => report.step(
+                "remove",
+                StepState::Failed,
+                format!("{error:#}. Run land again, or `slopctl worktree remove --delete-branch`."),
+            ),
+        }
+    }
+
+    /// The record and its project. The main checkout has nothing to land onto.
+    async fn select(&self, project: &str, selector: &str) -> Result<Selected> {
+        let config = self.app.config_authority.read_config().await;
+        let project = config
+            .project(project)
+            .ok_or_else(|| anyhow!("no project {project}"))?
+            .clone();
+        drop(config);
+        let store = self.app.workspace.configuration.records.worktrees();
+        let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
+        if id == "main" || id.is_empty() {
+            bail!("the main checkout is what land moves; name a worktree");
+        }
+        let worktree = store
+            .worktrees
+            .into_iter()
+            .find(|w| w.id == id && w.project_id == project.id && !project.id.is_empty())
+            .ok_or_else(|| anyhow!("no worktree {selector} in project {}", project.name))?;
+        let checkout = PathBuf::from(expand(&project.dir));
+        Ok(Selected {
+            project,
+            worktree,
+            checkout,
+        })
+    }
+
+    async fn observe(&self, selected: &Selected, log: &mut GitLog) -> Result<Readiness> {
+        let worktree = &selected.worktree;
+        let git = land::observe(
+            log,
+            &selected.checkout,
+            Path::new(&worktree.path),
+            Path::new(&worktree.repository),
+        )
+        .await?;
+        let projects =
+            crate::application::boards::identities(&*self.app.config_authority.read_config().await);
+        let cards = self
+            .app
+            .services
+            .boards
+            .landing_cards(
+                projects,
+                worktree.id.clone(),
+                vec![
+                    worktree.id.clone(),
+                    worktree.name.clone(),
+                    worktree.path.clone(),
+                ],
+            )
+            .await?;
+        let attached = self.app.sessions.worktree_attachments(worktree).await;
+        let tasks = self
+            .app
+            .sessions
+            .task_store()
+            .all_tasks_async()
+            .await?
+            .into_iter()
+            .filter(|task| !task.status.is_terminal())
+            .filter(|task| {
+                cards.iter().any(|card| card.tasks.contains(&task.id))
+                    || attached.contains(&task.to)
+            })
+            .map(|task| {
+                let status = serde_json::to_value(task.status)
+                    .ok()
+                    .and_then(|status| status.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                let line = format!("Task {} to {} is still {status}.", task.id, task.to);
+                (task.id, line)
+            })
+            .collect();
+        let mut moved = Vec::new();
+        for card in &cards {
+            if card.reviewed_head.is_empty() || card.reviewed_head == git.tip {
+                continue;
+            }
+            let since =
+                land::commits_since(log, &selected.checkout, &card.reviewed_head, &git.tip).await?;
+            moved.push((card.key.clone(), since));
+        }
+        Ok(Readiness {
+            worktree: worktree.clone(),
+            git,
+            cards,
+            attached,
+            tasks,
+            moved,
+        })
+    }
+
+    /// A dry run's planned steps, in the order a land would run them.
+    fn plan(
+        &self,
+        report: &mut LandReport,
+        readiness: &Readiness,
+        selected: &Selected,
+        options: LandOptions,
+    ) {
+        let git = &readiness.git;
+        if readiness.already_landed() {
+            report.step(
+                "fast_forward",
+                StepState::Skipped,
+                format!("already on {}", report.target),
+            );
+        } else {
+            report.step(
+                "fast_forward",
+                StepState::Planned,
+                format!(
+                    "{}: {}..{} ({} commit{})",
+                    report.target,
+                    short(&report.from),
+                    short(&git.tip),
+                    git.ahead,
+                    plural(git.ahead)
+                ),
+            );
+        }
+        let cards: Vec<&str> = readiness.cards.iter().map(|c| c.key.as_str()).collect();
+        if cards.is_empty() {
+            report.step("board", StepState::Skipped, "no linked cards");
+        } else {
+            report.step(
+                "board",
+                StepState::Planned,
+                format!("comment on and move to done: {}", cards.join(", ")),
+            );
+        }
+        if readiness.cleanup(options) {
+            report.step(
+                "sweep",
+                StepState::Planned,
+                format!("git clean -fdX in {}", selected.worktree.path),
+            );
+            report.step(
+                "remove",
+                StepState::Planned,
+                "remove the worktree and delete its branch",
+            );
+        } else {
+            report.step("sweep", StepState::Skipped, "the worktree is kept");
+            report.step("remove", StepState::Skipped, "the worktree is kept");
+        }
+    }
+
+    /// Best effort: a failure is reported and never rolls Git back. A rerun after the
+    /// fast-forward comments only on cards not yet in their done column.
+    async fn record_on_board(
+        &self,
+        report: &mut LandReport,
+        readiness: &Readiness,
+        request: &LandRequest,
+        merged: bool,
+    ) {
+        if readiness.cards.is_empty() {
+            report.step("board", StepState::Skipped, "no linked cards");
+            return;
+        }
+        let git = &readiness.git;
+        let mut comment = format!(
+            "Landed {}..{} on {} ({} commit{}).",
+            short(&report.from),
+            short(&git.tip),
+            report.target,
+            git.ahead,
+            plural(git.ahead)
+        );
+        if !merged {
+            comment = format!("Landed {} on {}.", short(&git.tip), report.target);
+        }
+        let options = request.options;
+        let projects =
+            crate::application::boards::identities(&*self.app.config_authority.read_config().await);
+        let mut lines = Vec::new();
+        let mut failed = false;
+        for card in &readiness.cards {
+            let mut text = comment.clone();
+            if options.force_checklist && !card.open_items.is_empty() {
+                text.push_str(" Checklist forced.");
+            }
+            if options.force_review && readiness.moved.iter().any(|(key, _)| *key == card.key) {
+                text.push_str(" Landed although the branch moved since review.");
+            }
+            let comment = (merged || !card.done).then_some(text);
+            let result = self
+                .app
+                .services
+                .boards
+                .record_landing(projects.clone(), card, &request.lander.name, comment)
+                .await;
+            lines.push(match result {
+                Err(error) => {
+                    failed = true;
+                    format!("{}: {error:#}", card.key)
+                }
+                Ok(()) if card.done_column.is_empty() => {
+                    format!("{}: commented; the board has no done column", card.key)
+                }
+                Ok(()) => format!("{}: done", card.key),
+            });
+        }
+        let state = if failed {
+            StepState::Failed
+        } else {
+            StepState::Ok
+        };
+        report.step("board", state, lines.join("; "));
+    }
+}
+
+#[cfg(test)]
+#[path = "landing_tests.rs"]
+mod tests;

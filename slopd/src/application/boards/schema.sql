@@ -55,6 +55,12 @@ CREATE TABLE IF NOT EXISTS links (
     PRIMARY KEY(card,kind,target)
 );
 CREATE INDEX IF NOT EXISTS task_link_targets ON links(target,card) WHERE kind='task';
+-- The HEAD of a linked worktree when its card last entered the review-role column. Land
+-- refuses a branch that moved since. Kept when the link goes, so relinking keeps it.
+CREATE TABLE IF NOT EXISTS reviewed_heads (
+    card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE, worktree TEXT NOT NULL, head TEXT NOT NULL,
+    PRIMARY KEY(card,worktree)
+);
 CREATE TABLE IF NOT EXISTS card_activity (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
     author TEXT NOT NULL, text TEXT NOT NULL, timestamp_ms INTEGER NOT NULL DEFAULT 0
@@ -123,6 +129,10 @@ CREATE TRIGGER IF NOT EXISTS links_edited AFTER UPDATE ON links
 BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
 CREATE TRIGGER IF NOT EXISTS links_removed AFTER DELETE ON links
 BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS reviewed_heads_added AFTER INSERT ON reviewed_heads
+BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
+CREATE TRIGGER IF NOT EXISTS reviewed_heads_edited AFTER UPDATE ON reviewed_heads
+BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
 CREATE TRIGGER IF NOT EXISTS card_key_aliases_added AFTER INSERT ON card_key_aliases
 BEGIN UPDATE cards SET changed=-1 WHERE id=NEW.card AND changed!=-1; END;
 CREATE TRIGGER IF NOT EXISTS card_key_aliases_edited AFTER UPDATE ON card_key_aliases

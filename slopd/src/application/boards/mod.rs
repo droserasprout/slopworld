@@ -4,6 +4,8 @@ mod action;
 pub(crate) use action::Action;
 mod edits;
 pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, WorktreeTarget};
+mod landing;
+pub(crate) use landing::LandingCard;
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
