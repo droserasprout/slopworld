@@ -100,3 +100,7 @@ Land is resumable: a rerun that finds the tip already on the target (and not the
 base) skips the merge and the board comment and finishes cleanup. Entering a review-role
 column pins the worktree HEAD per card (`reviewed_heads`); a moved or rewritten branch is
 `review_moved`. The Land permission is never inherited by spawned workers.
+Attachment is configuration (a session's `worktree`), not a running process, so
+`stop_sessions` stops the other attached sessions (each rechecked for lifecycle access and
+no unfinished task) but cannot detach them: the land goes through and the worktree is
+kept until they are moved or removed. Cleanup rechecks attachments before sweeping.

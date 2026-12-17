@@ -184,9 +184,11 @@ pub(crate) async fn land_worktree(
         lander: Lander {
             name: cap.principal().unwrap_or(crate::tasks::HOST).to_owned(),
             root: cap.may_create(),
+            cap: cap.clone(),
         },
         options: LandOptions {
             dry_run: q.dry_run,
+            stop_sessions: q.stop_sessions,
             keep_worktree: q.keep_worktree,
             force_checklist: q.force_checklist,
             force_review: q.force_review,

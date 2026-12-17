@@ -460,6 +460,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l project -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l dry-run -d 'Show blockers, commits and planned steps without changing anything'
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l stop-sessions -d 'Stop the other sessions attached to the worktree; they stay attached, so the worktree is kept until they are moved or removed'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l keep-worktree -d 'Keep the worktree and its branch after landing'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l force-checklist -d 'Land although a linked card has unchecked checklist items (root only)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l force-review -d 'Land although the branch moved since a linked card entered review (root only)'

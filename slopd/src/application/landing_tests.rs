@@ -188,6 +188,7 @@ fn host() -> Lander {
     Lander {
         name: crate::tasks::HOST.into(),
         root: true,
+        cap: crate::credentials::Cap::Root,
     }
 }
 
@@ -195,6 +196,12 @@ fn agent(name: &str) -> Lander {
     Lander {
         name: name.into(),
         root: false,
+        cap: crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
+            grantor: name.into(),
+            sessions: Default::default(),
+            level: crate::credentials::Level::Rw,
+            revoked: Default::default(),
+        }),
     }
 }
 
@@ -424,6 +431,96 @@ async fn attached_sessions_and_unfinished_tasks_block_and_an_agent_cannot_land_i
         )
         .await;
     assert_eq!(codes(&kept), ["task_running"]);
+}
+
+fn attached_worker() -> SessionCfg {
+    let mut worker = SessionCfg::named("worker");
+    worker.project = "repo".into();
+    worker.worktree = TREE.into();
+    worker
+}
+
+/// An agent with the Land permission and the given lifecycle scope.
+fn lead(lifecycle: &str) -> SessionCfg {
+    let mut lead = SessionCfg::named("lead");
+    lead.project = "repo".into();
+    lead.permissions.land = true;
+    lead.permissions.lifecycle = serde_json::from_value(serde_json::json!(lifecycle)).unwrap();
+    lead
+}
+
+fn stopping() -> LandOptions {
+    LandOptions {
+        stop_sessions: true,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn stop_sessions_stops_idle_attached_sessions_lands_and_keeps_the_worktree() {
+    let fixture = Fixture::new(vec![attached_worker()]).await;
+    let refused = fixture.land(host(), LandOptions::default()).await;
+    assert_eq!(codes(&refused), ["attached"]);
+    assert!(refused.blockers[0].overridable, "{refused:?}");
+    assert!(refused.blockers[0].message.contains("--stop-sessions"));
+
+    let planned = fixture
+        .land(
+            host(),
+            LandOptions {
+                dry_run: true,
+                stop_sessions: true,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(step(&planned, "stop_sessions").state, StepState::Planned);
+    assert_eq!(step(&planned, "remove").state, StepState::Skipped);
+
+    let report = fixture.land(host(), stopping()).await;
+    assert!(report.landed, "{report:?}");
+    assert_eq!(step(&report, "stop_sessions").state, StepState::Ok);
+    assert_eq!(step(&report, "stop_sessions").detail, "worker: stopped");
+    // Stopped sessions stay attached, so the worktree and its branch are kept.
+    let remove = step(&report, "remove");
+    assert_eq!(remove.state, StepState::Skipped);
+    assert!(
+        remove.detail.contains("worker still attached"),
+        "{remove:?}"
+    );
+    assert!(fixture.path.exists());
+    assert_eq!(
+        run_git(&fixture.root, &["rev-parse", "HEAD"]).trim(),
+        report.to
+    );
+}
+
+#[tokio::test]
+async fn stop_sessions_never_stops_a_busy_session_or_one_the_lander_may_not_stop() {
+    // A session with an unfinished task is not stoppable, even for root.
+    let busy = Fixture::new(vec![attached_worker()]).await;
+    busy.manager
+        .task_store()
+        .create_task("lead".into(), "worker".into(), "Build it".into())
+        .await
+        .unwrap();
+    let report = busy.land(host(), stopping()).await;
+    assert_eq!(codes(&report), ["task_running", "attached"]);
+    assert!(!report.blockers[1].overridable);
+    assert!(!report.landed);
+    assert_eq!(step(&report, "check").state, StepState::Refused);
+
+    // An agent lander needs lifecycle access to every attached session.
+    let fixture = Fixture::new(vec![attached_worker(), lead("deny")]).await;
+    let report = fixture.land(agent("lead"), stopping()).await;
+    assert_eq!(codes(&report), ["attached"]);
+    assert!(!report.blockers[0].overridable);
+    assert!(!report.landed);
+
+    let fixture = Fixture::new(vec![attached_worker(), lead("project_agents")]).await;
+    let report = fixture.land(agent("lead"), stopping()).await;
+    assert!(report.landed, "{report:?}");
+    assert_eq!(step(&report, "stop_sessions").detail, "worker: stopped");
 }
 
 #[tokio::test]

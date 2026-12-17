@@ -355,6 +355,7 @@ fn land_posts_its_options_and_fails_on_any_blocker() {
             target: "feature x".into(),
             options: LandOptions {
                 dry_run: true,
+                stop_sessions: true,
                 ..Default::default()
             },
         },
@@ -370,6 +371,7 @@ fn land_posts_its_options_and_fails_on_any_blocker() {
     assert_eq!(body["project"], "repo");
     assert_eq!(body["dry_run"], true);
     assert_eq!(body["force_checklist"], false);
+    assert_eq!(body["stop_sessions"], true);
 }
 
 #[test]
@@ -395,11 +397,14 @@ fn land_reports_name_commits_blockers_and_the_git_calls_of_failed_steps() {
     assert!(text.ends_with("Landed on main.\n"), "{text}");
     let blocked = render_land(
         &json!({"blockers": [{"code": "review_moved", "message": "moved", "overridable": true},
-            {"code": "dirty", "message": "files", "overridable": false}]}),
+            {"code": "dirty", "message": "files", "overridable": false},
+            {"code": "attached", "message": "worker", "overridable": true}]}),
         true,
     );
     assert!(
-        blocked.contains("  review_moved: moved (--force-review)\n  dirty: files\n"),
+        blocked.contains(
+            "  review_moved: moved (--force-review)\n  dirty: files\n  attached: worker (--stop-sessions)\n"
+        ),
         "{blocked}"
     );
 }

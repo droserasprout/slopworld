@@ -1055,6 +1055,7 @@ _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--dry-run[Show blockers, commits and planned steps without changing anything]' \
+'--stop-sessions[Stop the other sessions attached to the worktree; they stay attached, so the worktree is kept until they are moved or removed]' \
 '--keep-worktree[Keep the worktree and its branch after landing]' \
 '--force-checklist[Land although a linked card has unchecked checklist items (root only)]' \
 '--force-review[Land although the branch moved since a linked card entered review (root only)]' \

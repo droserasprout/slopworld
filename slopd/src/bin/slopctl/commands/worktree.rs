@@ -67,6 +67,10 @@ pub(crate) struct LandOptions {
     /// Show blockers, commits and planned steps without changing anything
     #[arg(long)]
     pub dry_run: bool,
+    /// Stop the other sessions attached to the worktree; they stay attached, so the
+    /// worktree is kept until they are moved or removed
+    #[arg(long)]
+    pub stop_sessions: bool,
     /// Keep the worktree and its branch after landing
     #[arg(long)]
     pub keep_worktree: bool,
@@ -170,7 +174,7 @@ fn land(
     let url = routes::WORKTREE_LAND.replace(":id", &encode_component(target));
     let body = json!({"project": project, "dry_run": options.dry_run,
         "keep_worktree": options.keep_worktree, "force_checklist": options.force_checklist,
-        "force_review": options.force_review});
+        "force_review": options.force_review, "stop_sessions": options.stop_sessions});
     let report = request(endpoint, session, "POST", &url, Some(body))?;
     if json_output {
         print_json(&report);
@@ -250,6 +254,7 @@ fn render_land(report: &Value, dry_run: bool) -> String {
         for blocker in &blockers {
             let flag = match text(blocker, "code") {
                 "checklist_open" => " (--force-checklist)",
+                "attached" => " (--stop-sessions)",
                 "review_moved" => " (--force-review)",
                 _ => "",
             };

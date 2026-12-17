@@ -21,17 +21,20 @@ use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// Who lands. Only the root token may override blockers.
+/// Who lands. Only the root token may force a checklist or a moved review; stopping
+/// attached sessions needs lifecycle access to each, checked against `cap`.
 #[derive(Clone, Debug)]
 pub(crate) struct Lander {
     /// The agent's session name, or `host`; cards record it as the author.
     pub name: String,
     pub root: bool,
+    pub cap: crate::credentials::Cap,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct LandOptions {
     pub dry_run: bool,
+    pub stop_sessions: bool,
     pub keep_worktree: bool,
     pub force_checklist: bool,
     pub force_review: bool,
@@ -115,6 +118,10 @@ struct Readiness {
     git: Observation,
     cards: Vec<LandingCard>,
     attached: Vec<String>,
+    /// Attached sessions other than the lander that the lander may stop.
+    stoppable: Vec<String>,
+    /// Attached sessions that hold an unfinished task; they are never stopped.
+    busy: Vec<String>,
     /// Unfinished tasks linked to the cards or held by an attached session: (id, line).
     tasks: Vec<(String, String)>,
     /// Cards whose reviewed head is not the tip: (key, commits since, or None if rewritten).
@@ -132,6 +139,24 @@ impl Readiness {
         !options.keep_worktree && self.worktree.managed
     }
 
+    /// The attached sessions other than the lander; root counts every one.
+    fn others(&self, lander: &Lander) -> Vec<String> {
+        self.attached
+            .iter()
+            .filter(|name| lander.root || **name != lander.name)
+            .cloned()
+            .collect()
+    }
+
+    /// `--stop-sessions` applies: the worktree would be removed and sessions use it.
+    fn stops(&self, options: LandOptions, lander: &Lander) -> Vec<String> {
+        if options.stop_sessions && self.cleanup(options) {
+            self.others(lander)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn target_name(&self) -> &str {
         self.git.target.as_ref().map_or("", |t| t.name.as_str())
     }
@@ -142,16 +167,12 @@ impl Readiness {
         self.worktree_blockers(options, &mut found);
         self.target_blockers(&mut found);
         if !self.already_landed() {
-            self.review_blockers(&mut found);
+            self.review_blockers(lander.root, &mut found);
         }
         for (_, line) in &self.tasks {
             block(&mut found, "task_running", line.clone(), false);
         }
         self.session_blockers(options, lander, &mut found);
-        // Overrides are root-only; the handler refuses them for anyone else.
-        for blocker in &mut found {
-            blocker.overridable &= lander.root;
-        }
         found
     }
 
@@ -243,7 +264,8 @@ impl Readiness {
         }
     }
 
-    fn review_blockers(&self, found: &mut Vec<Blocker>) {
+    /// Overriding these is root-only; the handler refuses the flags for anyone else.
+    fn review_blockers(&self, root: bool, found: &mut Vec<Blocker>) {
         for card in self.cards.iter().filter(|c| !c.open_items.is_empty()) {
             block(
                 found,
@@ -255,7 +277,7 @@ impl Readiness {
                     plural(card.open_items.len()),
                     card.open_items.join("; ")
                 ),
-                true,
+                root,
             );
         }
         for (key, since) in &self.moved {
@@ -270,7 +292,7 @@ impl Readiness {
                      move the card out of review and back."
                 ),
             };
-            block(found, "review_moved", message, true);
+            block(found, "review_moved", message, root);
         }
     }
 
@@ -288,23 +310,28 @@ impl Readiness {
                 false,
             );
         }
-        let others: Vec<&str> = self
-            .attached
-            .iter()
-            .filter(|name| lander.root || **name != lander.name)
-            .map(String::as_str)
-            .collect();
-        if !others.is_empty() && cleanup {
-            block(
-                found,
-                "attached",
-                format!(
-                    "Sessions use the worktree: {}. Stop or move them first.",
-                    others.join(", ")
-                ),
-                false,
-            );
+        let others = self.others(lander);
+        if others.is_empty() || !cleanup {
+            return;
         }
+        // Stoppable only when the lander may stop every one and none is mid-task.
+        let stoppable = others
+            .iter()
+            .all(|name| self.stoppable.contains(name) && !self.busy.contains(name));
+        let hint = if stoppable {
+            " Stopped sessions stay attached, so --stop-sessions lands and keeps the worktree."
+        } else {
+            ""
+        };
+        block(
+            found,
+            "attached",
+            format!(
+                "Sessions use the worktree: {}. Move or remove them first.{hint}",
+                others.join(", ")
+            ),
+            stoppable,
+        );
     }
 }
 
@@ -322,6 +349,7 @@ fn overridden(blocker: &Blocker, options: LandOptions) -> bool {
         && match blocker.code {
             "checklist_open" => options.force_checklist,
             "review_moved" => options.force_review,
+            "attached" => options.stop_sessions,
             _ => false,
         }
 }
@@ -385,7 +413,7 @@ impl Landing {
             return Ok(report);
         };
         if options.dry_run {
-            self.plan(&mut report, &readiness, &selected, options);
+            Self::plan(&mut report, &readiness, &selected, &request);
             return Ok(report);
         }
 
@@ -400,7 +428,12 @@ impl Landing {
         self.record_on_board(&mut report, &readiness, &request, merged)
             .await;
 
-        // Clean up.
+        // Clean up: stop sessions as asked, then sweep and remove a worktree nobody uses.
+        let stops = readiness.stops(options, &request.lander);
+        if !stops.is_empty() {
+            self.stop_sessions(&mut report, &request.lander, stops)
+                .await;
+        }
         if !readiness.cleanup(options) {
             let why = if options.keep_worktree {
                 "kept as asked"
@@ -425,7 +458,7 @@ impl Landing {
         request: &LandRequest,
     ) -> Option<Readiness> {
         let options = request.options;
-        let readiness = self.observe(selected, log).await;
+        let readiness = self.observe(selected, &request.lander, log).await;
         let calls = log.take();
         let readiness = match readiness {
             Ok(readiness) => readiness,
@@ -537,6 +570,21 @@ impl Landing {
         A: Fn() -> F + Send + Sync + 'static,
         F: std::future::Future<Output = Result<()>> + Send,
     {
+        // Stopped sessions stay attached, and one may have attached since the check.
+        let users = self
+            .app
+            .sessions
+            .worktree_attachments(&selected.worktree)
+            .await;
+        if !users.is_empty() {
+            let why = format!(
+                "{} still attached; move or remove them, then `slopctl worktree remove --delete-branch`",
+                users.join(", ")
+            );
+            report.step("sweep", StepState::Skipped, why.clone());
+            report.step("remove", StepState::Skipped, why);
+            return;
+        }
         let swept = land::sweep_ignored(log, Path::new(&selected.worktree.path)).await;
         let calls = log.take();
         if let Err(error) = swept {
@@ -581,6 +629,50 @@ impl Landing {
         }
     }
 
+    /// Stops each session through the lifecycle path, rechecking first that the lander
+    /// may still stop it and that it took no task since the check.
+    async fn stop_sessions(&self, report: &mut LandReport, lander: &Lander, names: Vec<String>) {
+        let mut lines = Vec::new();
+        let mut failed = false;
+        for name in names {
+            let busy = match self.app.sessions.task_store().all_tasks_async().await {
+                Ok(tasks) => tasks
+                    .iter()
+                    .any(|task| !task.status.is_terminal() && task.to == name),
+                Err(error) => {
+                    failed = true;
+                    lines.push(format!("{name}: {error:#}"));
+                    continue;
+                }
+            };
+            let result = if busy {
+                Err(anyhow!("took a task since the check; not stopped"))
+            } else if !self
+                .app
+                .sessions
+                .worker_lifecycle_ok(&lander.cap, &name)
+                .await
+            {
+                Err(anyhow!("no longer yours to stop"))
+            } else {
+                self.app.sessions.stop(&name).await
+            };
+            match result {
+                Ok(()) => lines.push(format!("{name}: stopped")),
+                Err(error) => {
+                    failed = true;
+                    lines.push(format!("{name}: {error:#}"));
+                }
+            }
+        }
+        let state = if failed {
+            StepState::Failed
+        } else {
+            StepState::Ok
+        };
+        report.step("stop_sessions", state, lines.join("; "));
+    }
+
     /// The record and its project. The main checkout has nothing to land onto.
     async fn select(&self, project: &str, selector: &str) -> Result<Selected> {
         let config = self.app.config_authority.read_config().await;
@@ -607,7 +699,12 @@ impl Landing {
         })
     }
 
-    async fn observe(&self, selected: &Selected, log: &mut GitLog) -> Result<Readiness> {
+    async fn observe(
+        &self,
+        selected: &Selected,
+        lander: &Lander,
+        log: &mut GitLog,
+    ) -> Result<Readiness> {
         let worktree = &selected.worktree;
         let git = land::observe(
             log,
@@ -633,7 +730,7 @@ impl Landing {
             )
             .await?;
         let attached = self.app.sessions.worktree_attachments(worktree).await;
-        let tasks = self
+        let unfinished: Vec<_> = self
             .app
             .sessions
             .task_store()
@@ -645,6 +742,25 @@ impl Landing {
                 cards.iter().any(|card| card.tasks.contains(&task.id))
                     || attached.contains(&task.to)
             })
+            .collect();
+        let busy: Vec<String> = attached
+            .iter()
+            .filter(|name| unfinished.iter().any(|task| task.to == **name))
+            .cloned()
+            .collect();
+        let mut stoppable = Vec::new();
+        for name in attached.iter().filter(|name| **name != lander.name) {
+            if self
+                .app
+                .sessions
+                .worker_lifecycle_ok(&lander.cap, name)
+                .await
+            {
+                stoppable.push(name.clone());
+            }
+        }
+        let tasks = unfinished
+            .into_iter()
             .map(|task| {
                 let status = serde_json::to_value(task.status)
                     .ok()
@@ -668,6 +784,8 @@ impl Landing {
             git,
             cards,
             attached,
+            stoppable,
+            busy,
             tasks,
             moved,
         })
@@ -675,12 +793,12 @@ impl Landing {
 
     /// A dry run's planned steps, in the order a land would run them.
     fn plan(
-        &self,
         report: &mut LandReport,
         readiness: &Readiness,
         selected: &Selected,
-        options: LandOptions,
+        request: &LandRequest,
     ) {
+        let options = request.options;
         let git = &readiness.git;
         if readiness.already_landed() {
             report.step(
@@ -712,7 +830,15 @@ impl Landing {
                 format!("comment on and move to done: {}", cards.join(", ")),
             );
         }
-        if readiness.cleanup(options) {
+        let stops = readiness.stops(options, &request.lander);
+        if readiness.cleanup(options) && !readiness.attached.is_empty() {
+            if !stops.is_empty() {
+                report.step("stop_sessions", StepState::Planned, stops.join(", "));
+            }
+            let why = "stopped sessions stay attached, so the worktree is kept";
+            report.step("sweep", StepState::Skipped, why);
+            report.step("remove", StepState::Skipped, why);
+        } else if readiness.cleanup(options) {
             report.step(
                 "sweep",
                 StepState::Planned,

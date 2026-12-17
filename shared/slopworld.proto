@@ -1417,6 +1417,9 @@ message LandReq {
   string project = 1;
   // Report blockers, commits and planned steps without changing anything.
   bool dry_run = 2;
+  // Stop the other attached sessions the caller may stop; they stay attached, so the
+  // worktree is kept until they are moved or removed.
+  bool stop_sessions = 3;
   // Keep the worktree and its branch after the fast-forward.
   bool keep_worktree = 4;
   // Root only: land although a linked card has unchecked checklist items.
