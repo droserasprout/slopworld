@@ -3,19 +3,29 @@ const statusText = document.querySelector("[role=status]");
 const scenes = document.querySelectorAll("[data-scene]");
 const expand = document.querySelector("#expand");
 
+let loaded = false;
 function play(scene) {
   for (const button of scenes) {
     button.setAttribute("aria-pressed", button.dataset.scene === scene);
   }
   statusText.textContent = "Demo playing";
+  const sidebar = !(frame.clientWidth < 820 && scene === "hero");
+  // Once the client is up, it switches scenes in place instead of loading again.
+  if (loaded) {
+    frame.contentWindow.postMessage(
+      { type: "slop-demo-scene", scene, sidebar },
+      location.origin,
+    );
+    return;
+  }
   const url = new URL("../../app/demo.html", location.href);
   url.searchParams.set("scene", scene);
-  if (frame.clientWidth < 820 && scene === "hero")
-    url.searchParams.set("sidebar", "0");
+  if (!sidebar) url.searchParams.set("sidebar", "0");
   frame.contentWindow.location.replace(url.href);
 }
 
 frame.addEventListener("load", () => {
+  loaded = frame.contentWindow.location.pathname.endsWith("/demo.html");
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();
   });

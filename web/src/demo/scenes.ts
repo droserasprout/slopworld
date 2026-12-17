@@ -5,6 +5,7 @@ import type { AppContext } from "../app/context";
 import { gentleTips } from "../app/tips";
 import { openSessionEditor } from "../views/agents/SessionEditor";
 import { openFileView } from "../views/readers/targets";
+import { groups } from "../workspace/layout";
 import { bold, dim, fileText, green, orange, red } from "./content";
 import type { Run } from "./daemon";
 import {
@@ -371,7 +372,7 @@ function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude"
           mine.tokens += Math.floor(Math.random() * 46);
           if (busy === mine) daemon.foot(session);
         }
-      })();
+      })().catch(ended);
     },
     rest() {
       busy = null;
@@ -526,7 +527,7 @@ function arrange(stage: Stage): void {
     app.workspace.focus(lead);
   }
   earlier(tui(stage, "lead", "claude", "Opus 5.5"));
-  void ambient(stage);
+  void ambient(stage).catch(ended);
 }
 
 /** The lead takes SW-42: it fixes the bug, hands the review to a worker and waits on the
@@ -916,7 +917,7 @@ const scenes: Record<string, Scene> = {
     setup(stage) {
       stage.app.workspace.showSidebarTab("git");
       openFiles(stage);
-      void ambient(stage);
+      void ambient(stage).catch(ended);
     },
     async play(stage) {
       const { app, world, wait, replaying } = stage;
@@ -984,44 +985,108 @@ const DRIVE = "slop-demo-drive";
 /** What the page posts to the frame it brings forward, and to the one it puts away. */
 const SHOW = "slop-demo-show";
 const HIDE = "slop-demo-hide";
+/** `{ type: SCENE, scene, sidebar }` from the page: play another scene in this client, from its start. */
+const SCENE = "slop-demo-scene";
+
+/** Thrown into a scene's waits once another scene has started, to end its timeline and loops. */
+class Switched extends Error {}
+/** For timelines left running in the background: a switched scene ends them quietly. */
+const ended = (error: unknown) => {
+  if (!(error instanceof Switched)) throw error;
+};
 
 export async function runScene(name: string, app: AppContext, world: World): Promise<void> {
-  const scene = scenes[name] ?? scenes.hero!;
   const query = new URLSearchParams(location.search);
   // A replay runs only while its frame is on screen and, where the page stacks several
   // frames in one place, while the page says it is the one showing (`?paused=1`, then SHOW and HIDE).
   let onScreen = true;
   let shown = query.get("paused") !== "1";
-  let resume: (() => void) | null = null;
+  const waiting = new Set<() => void>();
   const running = () => onScreen && shown;
+  const wake = () => {
+    if (!running()) return;
+    for (const resume of waiting) resume();
+    waiting.clear();
+  };
   new IntersectionObserver(([entry]) => {
     onScreen = entry?.isIntersecting ?? true;
-    if (running()) resume?.();
+    wake();
   }).observe(document.documentElement);
   addEventListener("message", (event) => {
     if (event.origin !== location.origin || (event.data !== SHOW && event.data !== HIDE)) return;
     shown = event.data === SHOW;
-    if (running()) resume?.();
+    wake();
   });
-  // Reduced motion does not hold the replay: what changes here is the client's content,
-  // not animation.
-  const wait = async (ms: number) => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-    while (!running()) await new Promise<void>((resolve) => (resume = resolve));
-  };
   // The replay yields to a visitor at their first click or key, or when the page says so.
   let driving = false;
   for (const type of ["pointerdown", "keydown"]) {
     addEventListener(type, (event) => (driving ||= event.isTrusted), { capture: true });
   }
   addEventListener("message", (event) => (driving ||= event.origin === location.origin && event.data === DRIVE));
-  const replaying = () => (driving ? new Promise<void>(() => undefined) : Promise.resolve());
-  const stage: Stage = { app, world, wait, driving: () => driving, replaying };
-  // Let the first catalog arrive before arranging panes.
-  await wait(300);
-  await scene.setup(stage);
-  backstage(stage);
-  // `?sidebar=0` folds the sidebar away, as a phone visitor would.
-  if (query.get("sidebar") === "0" && app.workspace.sidebarVisible.get()) app.workspace.toggleSidebar();
-  while (scene.play) await scene.play(stage);
+
+  // What the scenes change, as it was before the first one: a switch starts the next from here.
+  const initial = structuredClone({
+    sessions: world.sessions,
+    gitFiles: world.gitFiles,
+    tasks: world.tasks,
+    cards: world.cards,
+  });
+  let generation = 0;
+  const play = async (name: string, sidebar: boolean) => {
+    const scene = scenes[name] ?? scenes.hero!;
+    const mine = ++generation;
+    const current = () => {
+      if (mine !== generation) throw new Switched();
+    };
+    // Reduced motion does not hold the replay: what changes here is the client's content,
+    // not animation.
+    const wait = async (ms: number) => {
+      current();
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      while (!running()) await new Promise<void>((resolve) => waiting.add(resolve));
+      current();
+    };
+    const replaying = async () => {
+      current();
+      if (driving) await new Promise<void>(() => undefined);
+    };
+    const stage: Stage = { app, world, wait, driving: () => driving, replaying };
+    // Let the first catalog arrive before arranging panes.
+    await wait(300);
+    await scene.setup(stage);
+    backstage(stage);
+    // `sidebar=0` folds the sidebar away, as a phone visitor would.
+    if (!sidebar && app.workspace.sidebarVisible.get()) app.workspace.toggleSidebar();
+    while (scene.play) await scene.play(stage);
+  };
+
+  addEventListener("message", (event) => {
+    const data = event.data as { type?: unknown; scene?: unknown; sidebar?: unknown } | null;
+    if (event.origin !== location.origin || data?.type !== SCENE || typeof data.scene !== "string") return;
+    // The old timeline ends at its next wait; this one starts from the opening state.
+    generation++;
+    driving = false;
+    reset(app, world, structuredClone(initial));
+    void play(data.scene, data.sidebar !== false).catch(ended);
+  });
+  await play(name, query.get("sidebar") !== "0").catch(ended);
+}
+
+/** Back to the workspace and data the page opened on: no dialog, no panes, the sidebar out. */
+function reset(app: AppContext, world: World, initial: Pick<World, "sessions" | "gitFiles" | "tasks" | "cards">): void {
+  for (const dialog of document.querySelectorAll(".dialog")) {
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  }
+  // A draft's guard would ask before closing; a replay's drafts are not worth keeping.
+  app.workspace.closeGuards.clear();
+  const root = app.workspace.layout.get();
+  for (const pane of root ? groups(root).flatMap((each) => each.panes) : []) app.workspace.close(pane.id);
+  if (!app.workspace.sidebarVisible.get()) app.workspace.toggleSidebar();
+  Object.assign(world, initial);
+  world.settle();
+  world.spend();
+  world.publishSessions();
+  void app.services.tasks.feed.refresh();
+  void app.services.boards.catalog.refresh();
+  app.services.git.requestRefresh();
 }
