@@ -34,9 +34,9 @@ mouse selection, links, and scrollback behavior.
 ## Panes
 
 Right-click a terminal and choose **Open beside** or **Open below** to open another
-session in a new pane to the right of the focused one or under it; selecting a
-session already on screen focuses it instead. Both menus also list the open viewers,
-and picking one moves it there. Alt+Shift+\ splits the focused pane right and Alt+Shift+- splits it down.
+session in a new pane to the right of the focused one or under it; a session already
+open in another pane moves there. Both menus also list the open viewers, which move
+the same way. Alt+Shift+\ splits the focused pane right and Alt+Shift+- splits it down.
 Drag a row from the Agents tree onto a pane to stack it there, or near a pane's edge
 to split beside it.
 

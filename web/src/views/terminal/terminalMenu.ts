@@ -9,7 +9,7 @@ import type { AppContext } from "../../app/context";
 import { sessionOrder } from "../../sidebar/tree/nodes";
 import { openViewNodes } from "../../sidebar/tree/policy";
 import type { MenuItem } from "../../ui/kit/overlay";
-import { findPane, type Side } from "../../workspace/layout";
+import { findPane, findView, type Side } from "../../workspace/layout";
 import { openLabelDialog } from "../agents/SessionDialogs";
 import { showActionError } from "../agents/sessionUi";
 import { editLibraryItem } from "../library/LibraryEditor";
@@ -116,13 +116,24 @@ function openBesideItems(app: AppContext, session: string, paneId: string, side:
     .filter((name) => name !== session)
     .map((name) => ({
       label: name,
-      // A session already on screen is focused rather than opened twice.
-      run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side }),
+      run: () => openSessionBeside(app, paneId, name, side),
     }));
   const views: MenuItem[] = openBesideViews(app, paneId, side);
   return sessions.length && views.length
     ? [...sessions, { separator: true, label: "" }, ...views]
     : [...sessions, ...views];
+}
+
+/**
+ * Shows `name` in a split at `side` of the terminal pane. A session already open in
+ * another pane moves there, as a viewer does, rather than being opened twice.
+ */
+export function openSessionBeside(app: AppContext, paneId: string, name: string, side: Side): void {
+  const layout = app.workspace.layout.get();
+  const group = layout && findPane(layout, paneId)?.group.id;
+  const existing = layout && findView(layout, "terminal", { session: name });
+  if (group && existing) app.workspace.move(existing.id, group, side);
+  else app.workspace.open("terminal", { session: name }, { side });
 }
 
 /** The open viewers (the sidebar's Open section) that can move beside a terminal pane. */

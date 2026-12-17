@@ -10,7 +10,7 @@ import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
 import { focusSettingsSearch, openSettings, settingsFocused } from "../views/settings/SettingsView";
 import { searchIndex } from "../views/settings/search";
-import { openBesideOrder, openBesideViews } from "../views/terminal/terminalMenu";
+import { openBesideOrder, openBesideViews, openSessionBeside } from "../views/terminal/terminalMenu";
 import type { Command, CommandChoice } from "../workspace/commands";
 import type { Side } from "../workspace/layout";
 import type { AppContext } from "./context";
@@ -66,6 +66,8 @@ export function shellCommands(app: AppContext): Command[] {
   // Same order and reuse as the terminal menu.
   const besideChoices = (side: Side): CommandChoice[] => {
     const current = focusedTerminal();
+    const terminal = workspace.focused.get();
+    if (!terminal) return [{ label: "(no other sessions or viewers)", enabled: () => false }];
     const sessions = app.hub.sessions.get();
     const rows: CommandChoice[] = openBesideOrder(app)
       .filter((name) => name !== current)
@@ -74,11 +76,10 @@ export function shellCommands(app: AppContext): Command[] {
         return {
           label: name,
           detail: session ? visibleAgentState(session) : undefined,
-          run: () => workspace.open("terminal", { session: name }, { reuseBy: ["session"], side }),
+          run: () => openSessionBeside(app, terminal, name, side),
         };
       });
-    const terminal = workspace.focused.get();
-    const choices = [...rows, ...(terminal ? openBesideViews(app, terminal, side) : [])];
+    const choices = [...rows, ...openBesideViews(app, terminal, side)];
     return choices.length ? choices : [{ label: "(no other sessions or viewers)", enabled: () => false }];
   };
 

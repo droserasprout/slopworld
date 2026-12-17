@@ -290,6 +290,23 @@ describe("session navigation", () => {
     const layout = workspace.layout.get()!;
     expect(layout.kind === "split" && layout.direction).toBe("column");
   });
+
+  it("moves a session already open in another tab into the split", () => {
+    const { command, workspace, rows } = setup();
+    const busy = workspace.open("terminal", { session: "busy" });
+    workspace.open("terminal", { session: "waiting" });
+    expect(workspace.layout.get()!.kind).toBe("group");
+    rows.set(
+      ["busy", "waiting"].map((name) => ({
+        node: { kind: "session", id: `s:${name}`, name, kids: [] },
+        depth: 0,
+      })),
+    );
+    command("terminal.open-below").children!()[0]!.run!();
+    const layout = workspace.layout.get()!;
+    expect(layout.kind === "split" && layout.direction).toBe("column");
+    expect(workspace.focused.get()).toBe(busy);
+  });
 });
 
 describe("view commands", () => {
