@@ -7,14 +7,29 @@ const ink = "#08141c",
 const tau = 2 * Math.PI;
 const { round: R, sin, cos } = Math;
 const haulers = [
-  // Direction, starting phase, cargo and helmet.
+  // Direction, starting phase, cargo, helmet, and where on the trail (a fraction of
+  // the width) it trips once a loop.
   [1, 0.16, "planks", brass],
-  [1, 0.49, "pack", jade],
+  [1, 0.49, "pack", jade, 0.6],
   [1, 0.84, "crate", rust],
   [-1, 0.28, "pack", brass],
-  [-1, 0.63, "crate", jade],
+  [-1, 0.63, "crate", jade, 0.42],
   [-1, 0.91, "planks", rust],
 ];
+
+/** A fall, in seconds: it pitches forward, lies face down, tries once, and stands back up. */
+const FALL = 4.2;
+function fallAngle(s) {
+  const flat = Math.PI / 2;
+  const ease = (x) => x * x * (3 - 2 * x);
+  if (s < 0.45) return flat * (s / 0.45) ** 2;
+  // A small bounce as it lands.
+  if (s < 0.6) return flat - 0.14 * sin((Math.PI * (s - 0.45)) / 0.15);
+  // One failed push-up while it lies there.
+  if (s > 2.3 && s < 2.7) return flat - 0.18 * sin((Math.PI * (s - 2.3)) / 0.4);
+  if (s < FALL - 0.6) return flat;
+  return flat * (1 - ease((s - (FALL - 0.6)) / 0.6));
+}
 
 // One 24-pixel stride. During stance, distance + offset is the
 // unchanging position of the foot on the trail, even on a slope.
@@ -27,7 +42,8 @@ export function stride(distance, phase) {
   };
 }
 
-function load({ box, line }, kind) {
+/** Cargo and the gripper under it; `part` draws one of them, for a hauler who dropped its load. */
+function load({ box, line }, kind, part = "all") {
   if (kind === "pack") {
     box(ink, -15, -17, 9, 13);
     box("#724434", -14, -16, 7, 11);
@@ -43,7 +59,9 @@ function load({ box, line }, kind) {
     box("#39443b", -9, -19, 1, 3);
     return;
   }
-  if (kind === "crate") {
+  if (part === "arm") {
+    // Only the gripper, below.
+  } else if (kind === "crate") {
     box(ink, 5, -15, 14, 13);
     box("#9e5a32", 6, -14, 12, 11);
     box("#e7ac60", 6, -14, 12);
@@ -62,6 +80,7 @@ function load({ box, line }, kind) {
       box("#ffbe6d", 18 + j * 3, y + 1, 3, 3);
     }
   }
+  if (part === "cargo") return;
   // Gripper wraps under the cargo.
   line(ink, -5, -11, 1, -6, 3);
   line(steel, -5, -11, 2, -6, 2);
@@ -72,8 +91,22 @@ function load({ box, line }, kind) {
 
 function haul(t, i, tools, width, ground) {
   const { ctx, box, line, oval, body, helmet, beam } = tools;
-  const [direction, start, cargo, color] = haulers[i];
-  const f = (t + start) % 1;
+  const [direction, start, cargo, color, trips] = haulers[i];
+  let f = (t + start) % 1;
+  let down = 0;
+  if (trips !== undefined) {
+    // The lap still takes one loop: it stops where it trips and walks a little faster
+    // for the rest of the lap.
+    const length = FALL / 24;
+    const at =
+      (direction > 0 ? trips * width + 32 : width + 32 - trips * width) /
+      (width + 64);
+    const since = (t - at + start + 2) % 1;
+    if (since < length) {
+      f = at;
+      down = fallAngle(since * 24);
+    } else f = (at + (since - length) / (1 - length)) % 1;
+  }
   const distance = R((width + 64) * f);
   const x = direction > 0 ? distance - 32 : width + 32 - distance;
   const y = ground(x) + (direction > 0 ? -4 : 5);
@@ -83,6 +116,12 @@ function haul(t, i, tools, width, ground) {
   ctx.translate(x, y);
   ctx.scale(direction, 1);
   oval("#060e1177", 0, 0, 11, 2);
+  // Face down: pitch forward about the front foot.
+  if (down) {
+    ctx.translate(6, 0);
+    ctx.rotate(down);
+    ctx.translate(-6, 0);
+  }
   for (const phase of [0, 12]) {
     const { offset, lift } = stride(distance, phase);
     const bottom = slope(offset) - lift;
@@ -95,11 +134,27 @@ function haul(t, i, tools, width, ground) {
   }
   ctx.translate(0, -bob);
   const head = -22;
-  beam(t, i, f, head, bob, slope);
+  // Face down, the lamp lights only the patch of trail under it.
+  if (down < 0.3) beam(t, i, f, head, bob, slope);
   body(color, R(-cos((tau * distance) / 24) * 4));
   helmet(t, i, head, color);
-  load(tools, cargo);
+  // A pack stays on its back; what it carried in front lands on the trail ahead.
+  const drops = down > 0 && cargo !== "pack";
+  load(tools, cargo, drops ? "arm" : "all");
+  if (down >= 0.3) tools.glow(12, head + 6, 12, "#ffd98066");
   ctx.restore();
+  if (drops) {
+    const k = Math.min(1, down / (Math.PI / 2));
+    ctx.save();
+    // Thrown clear of its head as it falls, tossed back into its hands as it stands.
+    ctx.translate(
+      x + direction * R(44 * k),
+      y + R(2 * k - 10 * sin(Math.PI * k)),
+    );
+    ctx.scale(direction, 1);
+    load(tools, cargo, "cargo");
+    ctx.restore();
+  }
 }
 
 // Two stationary carpenters share a trestle. One holds the roof steady
@@ -166,10 +221,15 @@ function workshop(t, tools, x, y) {
   const cycle = (t * 12) % 1;
   const hit = cycle < 0.6 ? (cycle % 0.3) / 0.3 : 0;
   const rise = Math.pow(sin(Math.PI * hit), 2);
-  const hx = R(9 + rise * 7),
-    hy = R(-26 - rise * 9);
-  line("#794023", 16, -15, hx, hy, 2);
-  line("#f5b358", 16, -15, hx, hy);
+  // The handle turns about the right carpenter's hand: raised beside its helmet, then
+  // down until the head rests on the roof.
+  const px = 10,
+    py = -15 + R(sin(t * tau * 6 + 1));
+  const angle = -1.85 + rise * 0.55;
+  const hx = R(px + cos(angle) * 14),
+    hy = R(py + sin(angle) * 14);
+  line("#794023", px, py, hx, hy, 2);
+  line("#f5b358", px, py, hx, hy);
   box(ink, hx - 3, hy - 2, 7, 5);
   box("#a9bfbc", hx - 2, hy - 1, 6, 3);
   box("#e9ead8", hx - 2, hy - 1, 6);
