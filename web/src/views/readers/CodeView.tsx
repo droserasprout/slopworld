@@ -50,7 +50,7 @@ function CodeView(props: ViewProps) {
   let pendingLine: number | undefined;
   let jumped = "";
   let loaded: string | undefined;
-  let owner: { root: string; endpoint: number | undefined } | undefined;
+  let owner: { scope: string; root: string; endpoint: number | undefined } | undefined;
   let host!: HTMLDivElement;
   createEffect(
     () => dirty() || saving(),
@@ -99,6 +99,7 @@ function CodeView(props: ViewProps) {
   );
   createEffect(source, ([scope, path, intent, patch, repo, checkout, generation, endpoint]) => {
     let active = true;
+    const currentLoad = () => active && generation === hub.generation && endpoint === hub.endpointIdentity.get();
     // Reconnection or a refreshed catalog must never throw away a draft.
     if (intent === "edit" && untrack(dirty)) return;
     // A reload keeps the current view until its replacement is ready, so the pane
@@ -110,9 +111,12 @@ function CodeView(props: ViewProps) {
     setError("");
     setBusy(false);
     if (!scope || generation !== hub.generation || !hub.connected) return replace();
-    // Another file never shows through while this one loads.
-    if (loaded !== path) replace();
-    setBusy(!untrack(widget));
+    // A different file or checkout must never show through while this one loads.
+    const sameFile =
+      loaded === path && owner?.scope === scope.key && owner.root === scope.root && owner.endpoint === endpoint;
+    const previous = sameFile ? untrack(widget) : undefined;
+    if (!previous) replace();
+    setBusy(!previous);
     const load = async () => {
       const current = untrack(() => projects.current(scope));
       if (intent === "diff" && checkout !== current.root)
@@ -122,19 +126,13 @@ function CodeView(props: ViewProps) {
           ? await hub.call("gitPatch", "POST", { body: { ...JSON.parse(patch ?? "{}"), root: repo } })
           : await files.text({ scope: current, path: path ?? "" });
       const { mountCode } = await import("./codeMirror");
-      if (!active || generation !== hub.generation) return;
+      if (!currentLoad()) return;
       // Typing into the still-shown view while the reload travelled makes it a draft.
       if (intent === "edit" && untrack(dirty)) return;
       // A reload of the same file keeps the reader's place: its scroll and its cursor,
       // which a line jump may have moved while the file travelled.
-      const previous = untrack(widget);
-      const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
-      const cursor = previous && loaded === path ? previous.cursor() : undefined;
-      replace();
-      baseline = content;
-      loaded = path;
-      setTruncated(head);
-      owner = { root: current.root, endpoint };
+      const scroll = previous?.scrollTop();
+      const cursor = previous?.cursor();
       replace(
         mountCode(host, {
           text: content,
@@ -147,16 +145,22 @@ function CodeView(props: ViewProps) {
           cursor,
         }),
       );
+      baseline = content;
+      loaded = path;
+      setTruncated(head);
+      owner = { scope: current.key, root: current.root, endpoint };
     };
     void load()
       .catch((e) => {
-        if (!active) return;
-        replace();
+        if (!currentLoad()) return;
+        // A failed editable reload leaves the original buffer and its undo history.
+        if (intent === "edit" && previous) setDirty(previous.text() !== baseline);
+        else replace();
         noteFailedImport(e);
         setError(isFailedImport(e) ? FAILED_PART : describeError(e));
       })
       .finally(() => {
-        if (active) setBusy(false);
+        if (currentLoad()) setBusy(false);
       });
     return () => {
       active = false;
@@ -186,7 +190,7 @@ function CodeView(props: ViewProps) {
     setError("");
     try {
       const current = projects.current(scope);
-      if (!owner || owner.root !== current.root || owner.endpoint !== endpoint())
+      if (!owner || owner.scope !== current.key || owner.root !== current.root || owner.endpoint !== endpoint())
         throw new Error("The checkout changed. Copy your edits before reopening this file.");
       const text = view.text();
       await files.saveText({ scope, path: props.pane.props.path ?? "" }, baseline, text);

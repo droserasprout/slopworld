@@ -226,6 +226,39 @@ test("a code pane views, diffs and saves edits only against the file the user re
   }
 });
 
+test("a failed reload keeps edits typed while the request was in flight", async ({ page }) => {
+  const { pane, editor } = await openEditable(page);
+  const file = process.env.SLOPWORLD_E2E_EDIT_FILE!;
+  const original = await readFile(file, "utf8");
+  let releaseRead!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const read = "**/api/read?*";
+  await page.route(
+    read,
+    async (route) => {
+      await held;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
+  try {
+    await Promise.all([page.waitForRequest(read), pane.getByRole("button", { name: "Reload" }).click()]);
+    await editor.press("Control+a");
+    await page.keyboard.insertText("draft typed during reload");
+    releaseRead();
+    await expect(pane.locator(".status-line")).toContainText("HTTP 503");
+    await expect(editor).toHaveText("draft typed during reload");
+    await pane.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => readFile(file, "utf8")).toBe("draft typed during reload");
+  } finally {
+    releaseRead();
+    await page.unroute(read);
+    await writeFile(file, original);
+  }
+});
+
 test("Cut keeps the document if writing to the clipboard fails", async ({ page }) => {
   const { editor } = await openEditable(page);
   const original = await editor.textContent();

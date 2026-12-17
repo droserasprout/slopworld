@@ -48,5 +48,6 @@ Appearance > Code stores only the line-number preference. Code panes
 the scoped file and Git routes and highlight in the client with one Lezer
 `tagHighlighter` shared with Markdown fences. Each pane keeps its file's line separator.
 A pane with unsaved edits registers a close guard; replacing it opens a new tab instead.
+A failed reload of the same editable file retains its buffer, undo history and save baseline.
 Edit config.toml is a dialog: its `DraftEditor` registers with the dialog frame
 (`ui/kit/draftGuard.ts`), so Escape or the close cross asks before dropping edits.
