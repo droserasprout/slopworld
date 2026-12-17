@@ -59,8 +59,9 @@ export class SearchService {
   #roots = "";
   /** The run in flight. */
   #abort: AbortController | undefined;
-  /** A run was stopped before it answered; the next `retain` runs it again. */
-  #stopped = false;
+  #readers = 0;
+  /** The submitted search needs a run when both a reader and the current catalog are ready. */
+  #stale = false;
 
   constructor(
     hub: Hub,
@@ -91,26 +92,23 @@ export class SearchService {
 
   /** Held while the results are shown. The last release stops a run in flight. */
   retain(): () => void {
-    if (this.#stopped && this.submitted.get()) this.refresh();
-    return () => this.stop();
-  }
-
-  /** Abort the run in flight, leaving the results it would have replaced empty. */
-  stop(): void {
-    if (!this.#abort) return;
-    this.#abort.abort();
-    this.#abort = undefined;
-    this.#stopped = true;
-    this.results.publish([]);
+    if (++this.#readers === 1 && this.#stale) this.refresh();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.#readers === 0 && this.#abort) this.refresh();
+    };
   }
 
   refresh(): void {
     this.#abort?.abort();
     this.#abort = undefined;
-    this.#stopped = false;
+    this.#stale = this.submitted.get() !== null;
     this.#roots = searchedRoots(this.projects.selected.get());
     this.results.publish([]);
-    if (this.submitted.get() && this.projects.acceptedGeneration.get() === this.projects.hub.generation) {
+    if (this.#readers && this.#stale && this.projects.hasCurrentCatalog()) {
+      this.#stale = false;
       void this.results.refresh();
     }
   }

@@ -54,8 +54,9 @@ plain browsers.
   `refreshOn`; use `applyPush` only when the push carries the full value.
   A refresh during a read in flight joins one trailing read, so a burst of pushes
   costs at most two reads. A read a `publish` superseded is never joined, so a
-  service that aborts its own read (Search) publishes first and its next refresh
-  starts at once.
+  service that aborts its own read (Search) publishes first so a new run can start
+  at once. Search only runs while its tab is shown. Closing it stops an active
+  run, and checkout or connection changes while closed are picked up on reopen.
 - **Services own state, views present it.** A view never calls a route for state
   that a service owns; mutations go through the service, which republishes.
 - **Persist stable IDs,** never labels or positions (views, tabs, themes, commands).

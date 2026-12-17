@@ -207,6 +207,7 @@ describe("shared checkout browsing", () => {
     await projects.catalog.refresh();
     const [main, topic] = projects.scopes.get();
     expect(projects.selected.get()).toEqual([main, topic]);
+    search.retain();
     search.update({ q: "needle" });
     search.submit();
     await tick();
@@ -282,6 +283,7 @@ describe("shared checkout browsing", () => {
     const old = deferred<Uint8Array>();
     transport.search = (query) =>
       query.get("q") === "old" ? old.promise : Promise.resolve(matches(query.get("path")!, "new result"));
+    search.retain();
     search.update({ q: "old" });
     search.submit();
     search.update({ q: "new", include: "src", useInclude: true });
@@ -329,10 +331,38 @@ describe("shared checkout browsing", () => {
     expect(search.results.value.get()?.[0]?.matches[0]?.text).toBe("rerun");
   });
 
+  it("waits for Search to reopen before rerunning a canceled scan for new checkouts or a new connection", async () => {
+    const { transport, hub, projects, search } = await setup();
+    const pending = deferred<Uint8Array>();
+    transport.search = () => pending.promise;
+    const release = search.retain();
+    search.update({ q: "needle" });
+    search.submit();
+    release();
+    expect(transport.searchSignals[0]?.aborted).toBe(true);
+    transport.search = (query) => Promise.resolve(matches(query.get("path")!, "rerun"));
+
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    hub.stop();
+    hub.start();
+    await tick();
+    expect(projects.hasCurrentCatalog()).toBe(true);
+    expect(transport.searchRequests.map((query) => query.get("path"))).toEqual(["/repo"]);
+
+    const reopen = search.retain();
+    await tick();
+    expect(transport.searchRequests.map((query) => query.get("path"))).toEqual(["/repo", "/repo", "/repo-topic"]);
+    expect(search.results.value.get()?.map((group) => group.matches[0]?.text)).toEqual(["rerun", "rerun"]);
+    reopen();
+    hub.stop();
+  });
+
   it("waits for the new catalog before searching again after reconnect", async () => {
     const { transport, hub, projects, search } = await setup();
     const old = deferred<Uint8Array>();
     transport.search = () => old.promise;
+    search.retain();
     search.update({ q: "needle" });
     search.submit();
     hub.stop();
@@ -352,6 +382,7 @@ describe("shared checkout browsing", () => {
     transport.worktrees.push("topic");
     await projects.catalog.refresh();
     const release = files.listing({ scope: projects.selected.get()[0]!, path: "" }).retain();
+    search.retain();
     search.update({ q: "needle" });
     search.submit();
     await tick();

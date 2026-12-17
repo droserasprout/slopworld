@@ -42,7 +42,15 @@ export function browseCommands(app: AppContext): Command[] {
       group: "View",
       run: () => app.workspace.revealSidebarTab("search"),
     },
-    { id: "search.run", title: "Run Search", category: "Search", run: () => search.submit() },
+    {
+      id: "search.run",
+      title: "Run Search",
+      category: "Search",
+      run: () => {
+        app.workspace.revealSidebarTab("search");
+        search.submit();
+      },
+    },
     {
       id: "git.refresh",
       title: "Refresh",
