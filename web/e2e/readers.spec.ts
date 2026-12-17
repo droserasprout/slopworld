@@ -22,6 +22,19 @@ async function openDoc(page: Page, name: string) {
 
 const body = (page: Page) => page.locator(".pane-host:not(.hidden) .reader-body");
 
+async function openEditable(page: Page) {
+  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
+  const files = page.getByRole("region", { name: "Files" });
+  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+  const pane = page.locator(".pane-host:not(.hidden)");
+  const editor = pane.locator(".cm-content");
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+  return { pane, editor };
+}
+
 test("Markdown renders GFM, keeps HTML safe, and loads only checkout images", async ({ page }) => {
   const web: string[] = [];
   await page.route("https://example.com/**", (route) => {
@@ -211,6 +224,26 @@ test("a code pane views, diffs and saves edits only against the file the user re
   } finally {
     await writeFile(file, original);
   }
+});
+
+test("Cut keeps the document if writing to the clipboard fails", async ({ page }) => {
+  const { editor } = await openEditable(page);
+  const original = await editor.textContent();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("Clipboard denied");
+        },
+      },
+    });
+  });
+  await editor.press("Control+a");
+  await editor.dispatchEvent("contextmenu");
+  await page.getByRole("menuitem", { name: "Cut", exact: true }).click();
+  await expect(page.getByText("Could not copy to the clipboard")).toBeVisible();
+  await expect(editor).toHaveText(original ?? "");
 });
 
 test("a code pane has its own text menu and a legible search panel", async ({ page }) => {

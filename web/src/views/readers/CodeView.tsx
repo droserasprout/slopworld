@@ -209,18 +209,26 @@ function CodeView(props: ViewProps) {
     event.preventDefault();
     const clipboard = hub.transport.kind;
     const selected = view.selection();
-    const copy = () =>
-      writeClipboard(clipboard, "clipboard", selected).catch(() =>
-        showNotice("Could not copy to the clipboard", "danger"),
-      );
+    const copy = async () => {
+      try {
+        await writeClipboard(clipboard, "clipboard", selected.text);
+        return true;
+      } catch {
+        showNotice("Could not copy to the clipboard", "danger");
+        return false;
+      }
+    };
     const items: MenuItem[] = [];
     if (view.editable)
       items.push({
         label: "Cut",
-        disabled: !selected,
-        run: () => void copy().then(() => view.replaceSelection("")),
+        disabled: !selected.text,
+        run: () =>
+          void copy().then((copied) => {
+            if (copied) selected.cut();
+          }),
       });
-    items.push({ label: "Copy", disabled: !selected, run: () => void copy() });
+    items.push({ label: "Copy", disabled: !selected.text, run: () => void copy() });
     if (view.editable)
       items.push({
         label: "Paste",

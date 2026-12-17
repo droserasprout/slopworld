@@ -3,7 +3,7 @@
 import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { diff } from "@codemirror/legacy-modes/mode/diff";
 import { openSearchPanel } from "@codemirror/search";
-import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { noteFailedImport } from "../../app/bundleUpdates";
@@ -17,6 +17,15 @@ import { codeTheme } from "./codeTheme";
  */
 export function lineSeparatorOf(text: string): "\r\n" | "\n" {
   return text.includes("\r\n") && !/(?<!\r)\n/.test(text) ? "\r\n" : "\n";
+}
+
+/**
+ * Deletes the selection captured in `captured` from `current`, or nothing once the
+ * document or the selection has moved on: an asynchronous Cut removes only what it copied.
+ */
+export function cutCaptured(captured: EditorState, current: EditorState): TransactionSpec | undefined {
+  if (current.doc !== captured.doc || !current.selection.eq(captured.selection)) return undefined;
+  return current.replaceSelection("");
 }
 
 export interface CodeOptions {
@@ -93,12 +102,23 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
   return {
     editable,
     text: () => view.state.sliceDoc(),
-    /** The selected text, ranges joined by line breaks. */
-    selection: () =>
-      view.state.selection.ranges
+    /** The selection captured for the clipboard and its guarded deletion. */
+    selection() {
+      const state = view.state;
+      const text = state.selection.ranges
         .filter((range) => !range.empty)
-        .map((range) => view.state.sliceDoc(range.from, range.to))
-        .join(view.state.lineBreak),
+        .map((range) => state.sliceDoc(range.from, range.to))
+        .join(state.lineBreak);
+      return {
+        text,
+        cut() {
+          const spec = alive && editable ? cutCaptured(state, view.state) : undefined;
+          if (!spec) return;
+          view.dispatch(spec, { scrollIntoView: true, userEvent: "delete.cut" });
+          view.focus();
+        },
+      };
+    },
     selectAll() {
       view.dispatch({ selection: EditorSelection.single(0, view.state.doc.length) });
       view.focus();

@@ -1,6 +1,6 @@
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { lineSeparatorOf } from "../src/views/readers/codeMirror";
+import { cutCaptured, lineSeparatorOf } from "../src/views/readers/codeMirror";
 import { Workspace } from "../src/workspace/workspace";
 
 describe("code panes", () => {
@@ -14,6 +14,19 @@ describe("code panes", () => {
     }
     expect(lineSeparatorOf("a\r\nb\r\n")).toBe("\r\n");
     expect(lineSeparatorOf("a\r\nb\n")).toBe("\n");
+  });
+
+  it("cut only the selection captured for the clipboard, and only while it is unchanged", () => {
+    const captured = EditorState.create({ doc: "alpha beta", selection: EditorSelection.single(0, 5) });
+    const cut = (current: EditorState) => {
+      const spec = cutCaptured(captured, current);
+      return spec ? current.update(spec).state.sliceDoc() : undefined;
+    };
+    expect(cut(captured)).toBe(" beta");
+    // The reader selected other text while the clipboard write was pending.
+    expect(cut(captured.update({ selection: EditorSelection.single(6, 10) }).state)).toBeUndefined();
+    // Or typed, leaving the same selection over a different document.
+    expect(cut(captured.update({ changes: { from: 10, insert: "!" } }).state)).toBeUndefined();
   });
 
   it("never replace a pane holding unsaved work in place", () => {
