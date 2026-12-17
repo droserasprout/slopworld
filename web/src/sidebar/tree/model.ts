@@ -32,16 +32,26 @@ const visitKey = ({ id, view, props }: PaneRef) => JSON.stringify([id, view, { .
 
 export class Navigation {
   #session: string | undefined;
+  /** The session remembered before `#session`. */
+  #previousSession: string | undefined;
   #file: string | undefined;
 
   remember(id: string, file: boolean): void {
     if (!id) return;
     if (file) this.#file = id;
-    else this.#session = id;
+    else if (id !== this.#session) {
+      this.#previousSession = this.#session;
+      this.#session = id;
+    }
   }
 
   last(file: boolean): string | undefined {
     return file ? this.#file : this.#session;
+  }
+
+  /** The session focused before the last one. */
+  previousSession(): string | undefined {
+    return this.#previousSession;
   }
 
   /** Next target in `order`; outside the group, resume at the remembered one. */
@@ -212,6 +222,16 @@ export class SidebarModel {
   focusedSession(): string | undefined {
     const pane = this.workspace.focusedPane();
     return pane?.view === "terminal" ? pane.props.session : undefined;
+  }
+
+  /**
+   * The session a click on `name`'s row shows. The focused session toggles back to the
+   * one focused before it, as Alt+Tab does; any other row shows itself.
+   */
+  pickSession(name: string): string {
+    if (name !== this.focusedSession()) return name;
+    const previous = this.navigation.previousSession();
+    return previous !== undefined && previous !== name && this.services.sessions.find(previous) ? previous : name;
   }
 
   /** Alt+Z / Alt+X over visible session rows in tree order. */

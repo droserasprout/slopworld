@@ -59,6 +59,33 @@ describe("sidebar navigation", () => {
     expect(model.stepSession(1)).toBe("b");
   });
 
+  it("a click on the focused session toggles back to the previous one", () => {
+    const { model, workspace } = setup();
+    // Nothing before the first session: it stays.
+    model.selectPosition(1);
+    expect(model.pickSession("a")).toBe("a");
+    model.selectPosition(2);
+    // Another row shows itself; the focused one goes back, and back again.
+    expect(model.pickSession("c")).toBe("c");
+    expect(model.pickSession("b")).toBe("a");
+    workspace.show("terminal", { session: "a" });
+    expect(model.pickSession("a")).toBe("b");
+    // Leaving for a file and coming back keeps the pair.
+    workspace.open("reader", { scope: "k", path: "a.md", source: "files" });
+    expect(model.pickSession("a")).toBe("a");
+    model.stepSession(1);
+    expect(session(workspace)).toBe("a");
+    expect(model.pickSession("a")).toBe("b");
+  });
+
+  it("does not toggle back to a session that is gone", () => {
+    const { model, sessions } = setup();
+    model.selectPosition(1);
+    model.selectPosition(2);
+    sessions.splice(0, 1);
+    expect(model.pickSession("b")).toBe("b");
+  });
+
   it("steps through open files only", () => {
     const { model, workspace } = setup();
     const first = workspace.open("reader", { scope: "k", path: "a.md", source: "files" });

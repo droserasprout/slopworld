@@ -5,7 +5,8 @@ The workspace has a sidebar, an active terminal or content view, and a top bar.
 ## Sidebar
 
 Use the sidebar to switch sessions and browse project work; drag its grip to
-resize it. Session context menus open the [terminal](../terminals/terminal-interface.md)
+resize it. Clicking the session already shown switches back to the one shown
+before it. Session context menus open the [terminal](../terminals/terminal-interface.md)
 and an [agent shell](../terminals/agent-shells.md).
 **Tasks** (**F5**) is the global mailbox: filter assignments by status, direction,
 or agent, and select a row to read its feed.

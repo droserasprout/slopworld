@@ -390,7 +390,8 @@ function SessionRow(props: {
       style={{ "--depth": String(props.row.depth) }}
       onClick={() => {
         props.onPick();
-        pickFromSidebar(app, () => openSession(session().name, false));
+        // Clicking the focused agent toggles back to the previous one.
+        pickFromSidebar(app, () => openSession(app.sidebar.pickSession(session().name), false));
       }}
       draggable="true"
       onDragStart={(event) => {
