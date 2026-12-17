@@ -5,7 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardHost } from "../platform/clipboard";
-import type { Frame } from "./frames";
+import { type Frame, shownLine, shownRowCount } from "./frames";
 import { pathAt } from "./pathScan";
 import { type Cell, rowGlyphs } from "./selection";
 
@@ -70,7 +70,7 @@ interface Scanned {
 }
 
 function scanRow(frame: Frame, row: number, hitCol = -1): Scanned {
-  const glyphs = rowGlyphs(frame.lines[row] ?? "", frame.cols);
+  const glyphs = rowGlyphs(shownLine(frame, row) ?? "", frame.cols);
   let text = "";
   let hit = -1;
   const cells: LinkSpan[] = [];
@@ -99,7 +99,7 @@ function spansOf(cells: readonly LinkSpan[]): LinkSpan[] {
 
 /** An OSC 8 link covers the cells carrying its target, wherever SGR splits them. */
 function explicitSpans(frame: Frame, cell: Cell, href: string): LinkSpan[] {
-  const glyphs = rowGlyphs(frame.lines[cell.row] ?? "", frame.cols);
+  const glyphs = rowGlyphs(shownLine(frame, cell.row) ?? "", frame.cols);
   let start = glyphs[cell.col]?.col ?? cell.col;
   let end = glyphs[cell.col]?.end ?? cell.col + 1;
   while (start > 0 && glyphs[start - 1]?.url === href) start = glyphs[start - 1]!.col;
@@ -127,7 +127,8 @@ export function urlAt(frame: Frame, cell: Cell): { href: string; spans: LinkSpan
     cells = [...previous.cells, ...cells];
     hit += previous.text.length;
   }
-  for (let row = cell.row + 1; row < frame.rows && /\S$/u.test(text); row++) {
+  const count = shownRowCount(frame);
+  for (let row = cell.row + 1; row < count && /\S$/u.test(text); row++) {
     const next = scanRow(frame, row);
     if (!/^\S/u.test(next.text)) break;
     text += next.text;

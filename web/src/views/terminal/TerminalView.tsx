@@ -206,12 +206,17 @@ function TerminalView(props: ViewProps) {
     const frame = shown();
     if (!metrics || !frame) return [];
     const lift = (frame.shift ?? 0) * metrics.height;
-    return spans.map((span) => ({
-      left: canvas.offsetLeft + span.start * metrics.width,
-      top: canvas.offsetTop + span.row * metrics.height - lift,
-      width: (span.end - span.start) * metrics.width,
-      height: metrics.height,
-    }));
+    return spans.map((span) => {
+      const rowTop = span.row * metrics.height - lift;
+      const top = Math.max(0, rowTop);
+      const bottom = Math.min(frame.rows * metrics.height, rowTop + metrics.height);
+      return {
+        left: canvas.offsetLeft + span.start * metrics.width,
+        top: canvas.offsetTop + top,
+        width: (span.end - span.start) * metrics.width,
+        height: bottom - top,
+      };
+    });
   }
 
   function applyScroll() {

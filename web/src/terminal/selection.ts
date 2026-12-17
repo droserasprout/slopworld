@@ -1,7 +1,7 @@
 //! Cell-based selection and copy. The row parser supplies occupied columns and
 //! cluster boundaries. Selection across unavailable rows cannot be copied.
 
-import type { Frame } from "./frames";
+import { type Frame, shownLine, shownRowCount } from "./frames";
 import { isNarrowRun, parseLine, type Run } from "./sgr";
 import { defaultTheme } from "./theme";
 
@@ -24,8 +24,8 @@ export interface RowRange {
 
 export type SelectionMode = "cell" | "word" | "line";
 
-/** Rows a selection reads: row `i` of `lines` is bottom-relative row `i - off`. */
-type Rows = Pick<Frame, "cols" | "off" | "lines">;
+/** Row `i` of a viewport or collected buffer is bottom-relative row `i - off`. */
+type Rows = Pick<Frame, "cols" | "off" | "rows" | "lines" | "shift" | "below">;
 
 /** A daemon cluster stays together even when hit on a continuation column. */
 export function rowGlyphs(line: string, cols: number): (Glyph | undefined)[] {
@@ -120,12 +120,16 @@ export class Selection {
   #point(frame: Rows, cell: Cell) {
     return {
       row: cell.row - frame.off,
-      range: bounds(frame.lines[cell.row] ?? "", cell.col, frame.cols, this.mode),
+      range: bounds(shownLine(frame, cell.row) ?? "", cell.col, frame.cols, this.mode),
     };
   }
 
   #remember(frame: Rows): void {
-    for (const [row, line] of frame.lines.entries()) this.#rows.set(row - frame.off, line);
+    const count = shownRowCount(frame);
+    for (let row = 0; row < count; row++) {
+      const line = shownLine(frame, row);
+      if (line !== undefined) this.#rows.set(row - frame.off, line);
+    }
   }
 
   extend(frame: Rows, cell: Cell): void {
@@ -161,11 +165,14 @@ export class Selection {
   /** A changed live row invalidates the selection; pinned history stays readable. */
   matches(frame: Frame): boolean {
     if (frame.cols !== this.cols) return false;
-    return frame.lines.every((line, i) => {
+    const count = shownRowCount(frame);
+    for (let i = 0; i < count; i++) {
+      const line = shownLine(frame, i);
       const row = i - frame.off;
       const selected = this.#rows.get(row);
-      return !this.range(row) || selected === undefined || selected === line;
-    });
+      if (line !== undefined && selected !== undefined && selected !== line && this.range(row)) return false;
+    }
+    return true;
   }
 
   copy(): string | null {

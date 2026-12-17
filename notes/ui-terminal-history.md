@@ -31,8 +31,11 @@ socket at the daemon's four queued captures; a freed slot lets a starved pane as
 Returning live retains indexed rows. Tab reuse requires matching run, viewport,
 connection, and screen mode; pending requests do not survive the switch. A pinned
 scroll snapshot freezes its rows while the cache can warm and live growth translates
-its anchor. Returning live releases it. Selection/copy belongs to
-`web/src/terminal/selection.ts`.
+its anchor. Returning live releases it.
+
+Selection/copy belongs to `web/src/terminal/selection.ts`. Drawing, pointer hit
+testing, links and selection read the same shown rows, including the partial bottom
+row during fractional scrolling.
 
 Select all covers the whole buffer: every history row within the client cap and the
 live screen. Most of it is only in the daemon, so `TerminalFeed.collectAll` captures

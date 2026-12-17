@@ -6,7 +6,7 @@
 
 import type { BufferRows, TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
-import type { Frame } from "../../terminal/frames";
+import { type Frame, shownLine, shownRowCount } from "../../terminal/frames";
 import { type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
 import type { TerminalRenderer } from "../../terminal/renderer";
 import { type Cell, contentColumns, Selection } from "../../terminal/selection";
@@ -111,7 +111,7 @@ export class TerminalPointer {
     const row = Math.floor((position.clientY - box.top + lift) / metrics.height);
     return {
       col: Math.max(0, Math.min(frame.cols - 1, col)),
-      row: Math.max(0, Math.min(frame.rows - 1, row)),
+      row: Math.max(0, Math.min(shownRowCount(frame) - 1, row)),
     };
   }
 
@@ -211,7 +211,7 @@ export class TerminalPointer {
       const count = nearby && event.timeStamp - click.time <= 450 ? (click.count % 3) + 1 : 1;
       this.#click = { cell, time: event.timeStamp, count };
       // A double-click past the row's text selects nothing.
-      const blank = count === 2 && cell.col >= contentColumns(frame.lines[cell.row] ?? "", frame.cols);
+      const blank = count === 2 && cell.col >= contentColumns(shownLine(frame, cell.row) ?? "", frame.cols);
       this.#selection = new Selection(frame, cell, count === 1 || blank ? "cell" : count === 2 ? "word" : "line");
       this.pane.schedule();
     }
@@ -398,7 +398,7 @@ export class TerminalPointer {
     const feed = this.pane.feed();
     const live = feed?.live.get();
     if (!feed || !live || live.cols !== page.cols) {
-      this.#selectRows(page, -page.off, page.rows - 1 - page.off);
+      this.#selectRows(page, -page.off, shownRowCount(page) - 1 - page.off);
       return;
     }
     // Only highlighted: PRIMARY waits for the whole text.
@@ -421,16 +421,16 @@ export class TerminalPointer {
     // A click, a new selection or changed rows replaced the one waiting.
     if (this.#selection !== waiting) return;
     if (rows && rows.cols === waiting.cols) {
-      const buffer = { cols: rows.cols, off: -rows.first, lines: rows.lines };
+      const buffer = { cols: rows.cols, off: -rows.first, rows: rows.lines.length, lines: rows.lines };
       this.#selectRows(buffer, rows.first, rows.first + rows.lines.length - 1);
     } else {
-      this.#selectRows(page, -page.off, page.rows - 1 - page.off);
+      this.#selectRows(page, -page.off, shownRowCount(page) - 1 - page.off);
     }
     if (copy) this.copy();
   }
 
   /** Select whole bottom-relative rows `from..to`, publishing them to PRIMARY. */
-  #selectRows(rows: Pick<Frame, "cols" | "off" | "lines">, from: number, to: number, publish = true): Selection {
+  #selectRows(rows: Parameters<typeof Selection.lines>[0], from: number, to: number, publish = true): Selection {
     const selection = Selection.lines(rows, from, to);
     this.#selection = selection;
     const text = publish ? selection.copy()?.replace(/\n+$/u, "") : undefined;
@@ -459,7 +459,7 @@ export class TerminalPointer {
     if (!bubble || !frame) return;
     this.clear();
     const cell = this.cellAt(bubble, frame);
-    const blank = cell.col >= contentColumns(frame.lines[cell.row] ?? "", frame.cols);
+    const blank = cell.col >= contentColumns(shownLine(frame, cell.row) ?? "", frame.cols);
     this.#selection = new Selection(frame, cell, blank ? "cell" : "word");
     this.#selection.extend(frame, cell);
     this.#touchSelecting = true;

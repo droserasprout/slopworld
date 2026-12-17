@@ -15,7 +15,7 @@
 //! A hidden pane `release`s its surfaces and caches; the next paint rebuilds them. All
 //! renderers share one scratch surface, since a row move is synchronous.
 
-import type { Frame } from "./frames";
+import { type Frame, shownLine } from "./frames";
 import { liveShift } from "./historyRows";
 import type { RowRange } from "./selection";
 import { isNarrowRun, parseLine, type Run, scalarUnits } from "./sgr";
@@ -188,9 +188,7 @@ export class TerminalRenderer {
     }
     const oldCursor = this.#paintedCursor;
     // The layer's last row is the one below a view between lines.
-    const lines = Array.from({ length: frame.rows + 1 }, (_, row) =>
-      row < frame.rows ? (frame.lines[row] ?? "") : (frame.below ?? ""),
-    );
+    const lines = Array.from({ length: frame.rows + 1 }, (_, row) => shownLine(frame, row) ?? "");
     const dirty = new Set<number>();
     const ranges = new Map<number, RowRange>();
     for (let row = 0; row < lines.length; row++) {

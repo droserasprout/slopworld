@@ -138,6 +138,27 @@ describe("mouse selection", () => {
     expect(pane.copy).toHaveBeenLastCalledWith("hello", "clipboard");
   });
 
+  it.each([
+    { startY: 39, text: "thir" },
+    { startY: 25, text: "second\nthir" },
+  ])("copies a drag from y=$startY to the partial bottom row", ({ startY, text }) => {
+    const { pointer, pane, show } = setup(["first", "second"]);
+    const shown = { ...page(["first", "second"], { off: 2 }), shift: 0.5, below: "third" };
+    show(shown);
+    pointer.down(at(0, 0, { clientY: startY }));
+    pointer.move(at(3, 0, { clientY: 39 }));
+    pointer.up(at(3, 0, { clientY: 39 }));
+
+    expect(pointer.copy()).toBe(true);
+    expect(pane.copy.mock.calls).toEqual([
+      [text, "primary"],
+      [text, "clipboard"],
+    ]);
+    expect(pointer.range(0)).toEqual({ start: 0, end: 4 });
+    pointer.historyChanged({ ...shown, below: "changed" });
+    expect(pointer.copy()).toBe(false);
+  });
+
   it("copies nothing after a plain click, which also drops an earlier selection", () => {
     const { pointer, pane } = setup();
     drag(pointer, [0, 0], [4, 0]);
