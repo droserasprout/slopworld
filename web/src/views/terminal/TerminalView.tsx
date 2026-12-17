@@ -324,8 +324,7 @@ function TerminalView(props: ViewProps) {
     });
     const offReset = target.reset.subscribe(() => {
       pendingScroll.stop();
-      pointer.cancel(false);
-      pointer.clear();
+      pointer.streamReset();
       keyboard.reset();
       textInput.reset();
       update();

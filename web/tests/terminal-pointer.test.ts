@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TerminalFeed } from "../src/hub/terminal";
 import { Value } from "../src/hub/value";
 import { ScreenViewSchema } from "../src/protocol/gen/slopworld_pb";
 import { type Frame, toFrame } from "../src/terminal/frames";
@@ -25,9 +26,39 @@ const page = (lines: string[], props: Record<string, unknown> = {}): Frame =>
     lines,
   );
 
+function setupPane(shown: () => Frame | null, feed: () => unknown, rows: number) {
+  const captured = new Set<number>();
+  const pane = {
+    host: () => ({
+      setPointerCapture: (id: number) => captured.add(id),
+      hasPointerCapture: (id: number) => captured.has(id),
+      releasePointerCapture: (id: number) => captured.delete(id),
+    }),
+    canvas: () => ({
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: rows * CELL.height }),
+    }),
+    renderer: () => ({ metrics: CELL }),
+    feed,
+    shown,
+    schedule: vi.fn(),
+    focus: vi.fn(),
+    swipe: vi.fn(),
+    sendText: vi.fn(),
+    paste: vi.fn(),
+    copy: vi.fn(),
+    openUrl: vi.fn(),
+    openPath: vi.fn(),
+    hover: vi.fn(),
+    menu: vi.fn((_parts: Record<string, unknown>): MenuItem[] => []),
+    bubble: vi.fn(),
+    platform: "browser",
+  };
+  const pointer = new TerminalPointer(pane as unknown as ConstructorParameters<typeof TerminalPointer>[0]);
+  return { pointer, pane, captured };
+}
+
 function setup(lines = ["hello world", "second line", "", ""], props: Record<string, unknown> = {}) {
   let frame: Frame | null = page(lines, props);
-  const captured = new Set<number>();
   const feed = {
     historyOff: 0,
     lastShift: undefined as number | undefined,
@@ -44,32 +75,11 @@ function setup(lines = ["hello world", "second line", "", ""], props: Record<str
       return () => undefined;
     }),
   };
-  const pane = {
-    host: () => ({
-      setPointerCapture: (id: number) => captured.add(id),
-      hasPointerCapture: (id: number) => captured.has(id),
-      releasePointerCapture: (id: number) => captured.delete(id),
-    }),
-    canvas: () => ({
-      getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: lines.length * CELL.height }),
-    }),
-    renderer: () => ({ metrics: CELL }),
-    feed: vi.fn(() => feed as typeof feed | null),
-    shown: () => frame,
-    schedule: vi.fn(),
-    focus: vi.fn(),
-    swipe: vi.fn(),
-    sendText: vi.fn(),
-    paste: vi.fn(),
-    copy: vi.fn(),
-    openUrl: vi.fn(),
-    openPath: vi.fn(),
-    hover: vi.fn(),
-    menu: vi.fn((_parts: Record<string, unknown>): MenuItem[] => []),
-    bubble: vi.fn(),
-    platform: "browser",
-  };
-  const pointer = new TerminalPointer(pane as unknown as ConstructorParameters<typeof TerminalPointer>[0]);
+  const { pointer, pane, captured } = setupPane(
+    () => frame,
+    () => feed,
+    lines.length,
+  );
   return {
     pointer,
     pane,
@@ -237,6 +247,51 @@ describe("mouse selection", () => {
     pointer.selectAll();
     drag(pointer, [0, 0], [0, 0]);
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { when: "history clears", next: page(["one", "two"], { seq: 2n }), text: "one\ntwo", cols: 20 },
+    { when: "the terminal resizes", next: page(["reflowed"], { seq: 2n, cols: 30 }), text: "reflowed", cols: 30 },
+    {
+      when: "the alternate screen opens",
+      next: page(["editor"], { seq: 2n, altScreen: true }),
+      text: "editor",
+      cols: 20,
+    },
+    { when: "the feed resets", next: null, text: "one\ntwo", cols: 20 },
+  ])("copies the shown screen once when $when during Select All", ({ next, text, cols }) => {
+    const feed = new TerminalFeed(
+      "agent",
+      () => true,
+      { setTimeout: () => 0, clearTimeout: () => {} },
+      () => undefined,
+    );
+    const { pointer, pane } = setupPane(
+      () => feed.history.get() ?? feed.live.get(),
+      () => feed,
+      2,
+    );
+    let previous = feed.live.get();
+    feed.live.subscribe((frame) => {
+      pointer.liveChanged(previous, frame);
+      previous = frame;
+    });
+    feed.history.subscribe((frame) => pointer.historyChanged(frame));
+    feed.reset.subscribe(() => pointer.streamReset());
+    feed.receive(page(["one", "two"], { history: 8 }));
+    pointer.selectAll();
+    expect(pointer.copy()).toBe(true);
+    expect(pane.copy).not.toHaveBeenCalled();
+
+    if (next) feed.receive(next);
+    else feed.connectionReset();
+
+    expect(pane.copy.mock.calls).toEqual([
+      [text, "primary"],
+      [text, "clipboard"],
+    ]);
+    expect(pointer.range(-1)).toBeUndefined();
+    expect(pointer.range(0)).toEqual({ start: 0, end: cols });
   });
 
   it("pastes the primary selection on a middle click", () => {

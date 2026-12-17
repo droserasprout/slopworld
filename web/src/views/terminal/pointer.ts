@@ -317,6 +317,12 @@ export class TerminalPointer {
     if (host.hasPointerCapture(gesture.id)) host.releasePointerCapture(gesture.id);
   }
 
+  streamReset(): void {
+    this.cancel(false);
+    // The feed resolves a pending Select All after announcing the reset.
+    if (!this.#stopCollect) this.clear();
+  }
+
   liveChanged(previous: Frame | null, next: Frame | null): void {
     if (!previous || !next) return;
     if (
@@ -326,18 +332,20 @@ export class TerminalPointer {
       next.history < previous.history
     ) {
       this.cancel();
-      this.clear();
+      if (!this.#stopCollect) this.clear();
       return;
     }
     // Selection rows are bottom-relative: move them with the rows that scrolled.
     this.#selection?.shift(this.pane.feed()?.lastShift ?? next.history - previous.history);
-    if (!this.pane.feed()?.history.get() && this.#selection && !this.#selection.matches(next)) {
+    if (!this.#stopCollect && !this.pane.feed()?.history.get() && this.#selection && !this.#selection.matches(next)) {
       this.cancel();
       this.clear();
     }
   }
 
   historyChanged(frame: Frame | null): void {
+    // While Select All waits, the feed owns buffer validity. The highlight is provisional.
+    if (this.#stopCollect) return;
     const shown = frame ?? this.pane.shown();
     if (shown && this.#selection && !this.#selection.matches(shown)) {
       this.cancel();
@@ -418,13 +426,14 @@ export class TerminalPointer {
     const copy = this.#copyWhenCollected;
     this.#stopCollect = null;
     this.#copyWhenCollected = false;
-    // A click, a new selection or changed rows replaced the one waiting.
+    // A click or a new selection replaced the one waiting.
     if (this.#selection !== waiting) return;
     if (rows && rows.cols === waiting.cols) {
       const buffer = { cols: rows.cols, off: -rows.first, rows: rows.lines.length, lines: rows.lines };
       this.#selectRows(buffer, rows.first, rows.first + rows.lines.length - 1);
     } else {
-      this.#selectRows(page, -page.off, shownRowCount(page) - 1 - page.off);
+      const shown = this.pane.shown() ?? page;
+      this.#selectRows(shown, -shown.off, shownRowCount(shown) - 1 - shown.off);
     }
     if (copy) this.copy();
   }
