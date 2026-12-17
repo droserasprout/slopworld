@@ -4,16 +4,22 @@ const scenes = document.querySelectorAll("[data-scene]");
 const expand = document.querySelector("#expand");
 
 let loaded = false;
-function play(scene) {
+let showing = "hero";
+/** Scenes the visitor has taken over: they stay as left until Replay. */
+const taken = new Set();
+function play(scene, replay = false) {
+  showing = scene;
+  if (replay) taken.clear();
   for (const button of scenes) {
     button.setAttribute("aria-pressed", button.dataset.scene === scene);
   }
-  statusText.textContent = "Demo playing";
+  statusText.textContent = taken.has(scene) ? "Your turn" : "Demo playing";
   const sidebar = !(frame.clientWidth < 820 && scene === "hero");
-  // Once the client is up, it switches scenes in place instead of loading again.
+  // Once the client is up, a tab brings its scene forward as it was left, and Replay
+  // starts it over: neither loads the client again.
   if (loaded) {
     frame.contentWindow.postMessage(
-      { type: "slop-demo-scene", scene, sidebar },
+      { type: "slop-demo-scene", scene, sidebar, replay },
       location.origin,
     );
     return;
@@ -30,15 +36,16 @@ frame.addEventListener("load", () => {
     if (event.key === "Escape") expand.focus();
   });
   function takeOver(event) {
-    if (event.isTrusted) statusText.textContent = "Your turn";
+    if (!event.isTrusted) return;
+    taken.add(showing);
+    statusText.textContent = "Your turn";
   }
   for (const type of ["pointerdown", "keydown"]) {
     frame.contentWindow.addEventListener(type, takeOver, { capture: true });
   }
 });
 for (const button of scenes) button.onclick = () => play(button.dataset.scene);
-document.querySelector("#replay").onclick = () =>
-  play(document.querySelector("[aria-pressed=true]").dataset.scene);
+document.querySelector("#replay").onclick = () => play(showing, true);
 expand.onclick = () => {
   const full = document.body.classList.toggle("expanded");
   expand.title = full ? "Restore demo" : "Expand demo";

@@ -90,8 +90,11 @@ function wrap(lines: readonly Line[], cols: number): { rows: string[]; lastWidth
   return { rows, lastWidth };
 }
 
+/** Rows a terminal keeps above its screen, as a real one keeps scrollback. */
+const HISTORY = 2000;
+
 /** A terminal the demo writes to: scrolling text over an optional pinned footer,
- * rendered into `ScreenView` rows. */
+ * rendered into `ScreenView` rows, with the rows that scrolled off kept as history. */
 class Terminal {
   cols = 100;
   rows = 30;
@@ -100,27 +103,78 @@ class Terminal {
   footer: Footer | null = null;
   /** Completed lines, oldest first; the last entry is the line being written. */
   readonly lines: Line[] = [[]];
+  /** Wrapped rows above the screen. Like a real terminal's, they only grow until a clear:
+   * a footer that shrinks leaves blank rows instead of pulling history back down. */
+  #top = 0;
+  #topCols = 0;
+  /** Rows scrolled off that are no longer kept: trimmed from history or cleared away. */
+  #gone = 0;
 
-  frame(name: string): MessageInitShape<typeof ScreenViewSchema> {
+  #layout(): {
+    foot: ReturnType<Footer> | undefined;
+    rows: string[];
+    lastWidth: number;
+    visible: string[];
+    screen: string[];
+  } {
     const foot = this.footer?.(this.cols);
     const footRows = foot ? foot.lines.flatMap((line) => wrap([line], this.cols).rows.slice(0, 1)) : [];
     // Under a footer the line being written is not shown until it has text.
     const body = foot && this.lines.at(-1)?.length === 0 ? this.lines.slice(0, -1) : this.lines;
     const { rows, lastWidth } = wrap(body, this.cols);
     const room = Math.max(this.rows - footRows.length, 0);
-    const visible = room ? rows.slice(-room) : [];
-    const shown = [...visible, ...footRows].slice(0, this.rows);
+    // A new width rewraps everything; the client starts its history over then too.
+    if (this.#topCols !== this.cols) {
+      this.#topCols = this.cols;
+      this.#top = 0;
+    }
+    this.#top = Math.min(Math.max(this.#top, rows.length - room), rows.length);
+    if (this.#top > HISTORY + 200) {
+      let dropped = 0;
+      let count = 0;
+      while (this.#top - dropped > HISTORY && count < this.lines.length - 1) {
+        dropped += wrap([this.lines[count]!], this.cols).rows.length;
+        count++;
+      }
+      this.lines.splice(0, count);
+      this.#top -= dropped;
+      this.#gone += dropped;
+      return this.#layout();
+    }
+    const visible = rows.slice(this.#top, this.#top + room);
+    const screen = [...visible, ...footRows].slice(0, this.rows);
+    return { foot, rows, lastWidth, visible, screen };
+  }
+
+  /** Forget everything written, history included. */
+  clear(): void {
+    this.#gone += this.#top;
+    this.#top = 0;
+    this.lines.length = 0;
+    this.lines.push([]);
+  }
+
+  /** The live screen, or with `off` the screen scrolled that many rows back into history. */
+  frame(name: string, off = 0, requestId = 0n): MessageInitShape<typeof ScreenViewSchema> {
+    const { foot, rows, lastWidth, visible, screen } = this.#layout();
+    const history = Math.min(this.#top, HISTORY);
+    const back = Math.min(off, history);
+    const shown = back ? [...rows.slice(this.#top - back, this.#top), ...screen].slice(0, this.rows) : screen;
     const lines = [...shown, ...Array<string>(this.rows - shown.length).fill("")];
     const [cy, cx] = foot?.cursor
       ? [visible.length + foot.cursor[0], foot.cursor[1]]
       : [Math.max(visible.length - 1, 0), lastWidth];
     return {
       name,
-      seq: BigInt(++this.seq),
+      seq: BigInt(back ? this.seq : ++this.seq),
       cols: this.cols,
       rows: this.rows,
       cx: Math.min(cx, this.cols - 1),
       cy: Math.min(cy, this.rows - 1),
+      off: back,
+      history,
+      scrolled: BigInt(this.#gone + this.#top),
+      requestId,
       title: this.title,
       lines,
     };
@@ -205,6 +259,14 @@ export class DemoDaemon implements Transport {
       terminal.cols = payload.value.cols || terminal.cols;
       terminal.rows = payload.value.rows || terminal.rows;
       this.#draw(name);
+    } else if (payload.case === "scroll") {
+      // Answer after the call returns, as a socket would: the client files the request once sent.
+      const { off, requestId } = payload.value;
+      queueMicrotask(() => {
+        if (this.#subscribed.has(name)) {
+          this.emit({ case: "screen", value: this.terminal(name).frame(name, off ?? 0, requestId ?? 0n) });
+        }
+      });
     } else if (payload.case === "redraw") {
       this.#draw(name);
     } else if (payload.case === "keys") {
@@ -280,9 +342,7 @@ export class DemoDaemon implements Transport {
   }
 
   clear(name: string): void {
-    const { lines } = this.terminal(name);
-    lines.length = 0;
-    lines.push([]);
+    this.terminal(name).clear();
     this.#draw(name);
   }
 }
