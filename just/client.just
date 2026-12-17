@@ -69,16 +69,11 @@ client-build:
 client-demo:
     cd {{client_dir}} && npx vite build --config demo.vite.config.ts
 
-# Compare the landing concepts with the scripted client
+# Serve the Ridgeline landing concept with the scripted client
 [group('client')]
 landing-preview port="8176": client-demo
-    @echo "Open http://127.0.0.1:{{port}}/variants/?all"
+    @echo "Open http://127.0.0.1:{{port}}/variants/ridgeline/"
     python3 -m http.server {{port}} --bind 127.0.0.1 --directory site
-
-# Refresh gallery screenshots against a running landing-preview server
-[group('client')]
-landing-thumbnails *concepts:
-    node web/landing-previews.mjs {{concepts}}
 
 # Build the client into an emptied directory for slopd to embed (release packaging)
 [group('client')]
