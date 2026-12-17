@@ -12,6 +12,7 @@ import { focusSettingsSearch, openSettings, settingsFocused } from "../views/set
 import { searchIndex } from "../views/settings/search";
 import { openBesideOrder, openBesideViews } from "../views/terminal/terminalMenu";
 import type { Command, CommandChoice } from "../workspace/commands";
+import type { Side } from "../workspace/layout";
 import type { AppContext } from "./context";
 import { visibleAgentState } from "./services/sessions";
 
@@ -63,7 +64,7 @@ export function shellCommands(app: AppContext): Command[] {
     return pane?.view === "terminal" ? pane.props.session : undefined;
   };
   // Same order and reuse as the terminal menu.
-  const besideChoices = (): CommandChoice[] => {
+  const besideChoices = (side: Side): CommandChoice[] => {
     const current = focusedTerminal();
     const sessions = app.hub.sessions.get();
     const rows: CommandChoice[] = openBesideOrder(app)
@@ -73,11 +74,11 @@ export function shellCommands(app: AppContext): Command[] {
         return {
           label: name,
           detail: session ? visibleAgentState(session) : undefined,
-          run: () => workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
+          run: () => workspace.open("terminal", { session: name }, { reuseBy: ["session"], side }),
         };
       });
     const terminal = workspace.focused.get();
-    const choices = [...rows, ...(terminal ? openBesideViews(app, terminal) : [])];
+    const choices = [...rows, ...(terminal ? openBesideViews(app, terminal, side) : [])];
     return choices.length ? choices : [{ label: "(no other sessions or viewers)", enabled: () => false }];
   };
 
@@ -155,8 +156,16 @@ export function shellCommands(app: AppContext): Command[] {
       title: "Open Beside",
       category: "Terminal",
       enabled: () => !!focusedTerminal(),
-      children: besideChoices,
-      run: () => openPaletteAt(app, { title: "Terminal: Open Beside", entries: besideChoices }),
+      children: () => besideChoices("right"),
+      run: () => openPaletteAt(app, { title: "Terminal: Open Beside", entries: () => besideChoices("right") }),
+    },
+    {
+      id: "terminal.open-below",
+      title: "Open Below",
+      category: "Terminal",
+      enabled: () => !!focusedTerminal(),
+      children: () => besideChoices("down"),
+      run: () => openPaletteAt(app, { title: "Terminal: Open Below", entries: () => besideChoices("down") }),
     },
     {
       id: "terminal.close-pane",

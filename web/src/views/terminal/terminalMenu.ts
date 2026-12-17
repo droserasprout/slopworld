@@ -1,15 +1,15 @@
 //! The terminal pane's context menu.
 //!
 //! Order: a link's actions first when the pointer is on
-//! one, then the selection commands, Label, Prompts, Select all, Open beside, Close
-//! pane, and "Back to the live view" while reading history. The Ctrl+click file menu
+//! one, then the selection commands, Label, Prompts, Select all, Open beside, Open
+//! below, Close pane, and "Back to the live view" while reading history. The Ctrl+click file menu
 //! is separate (`pathMenu.ts`).
 
 import type { AppContext } from "../../app/context";
 import { sessionOrder } from "../../sidebar/tree/nodes";
 import { openViewNodes } from "../../sidebar/tree/policy";
 import type { MenuItem } from "../../ui/kit/overlay";
-import { findPane } from "../../workspace/layout";
+import { findPane, type Side } from "../../workspace/layout";
 import { openLabelDialog } from "../agents/SessionDialogs";
 import { showActionError } from "../agents/sessionUi";
 import { editLibraryItem } from "../library/LibraryEditor";
@@ -100,32 +100,36 @@ export function terminalMenuItems(context: TerminalMenuContext): MenuItem[] {
   });
   items.push({ label: "Select all", run: current(context.selectAll) });
 
-  items.push({
-    label: "Open beside",
-    children: () => {
-      const sessions: MenuItem[] = openBesideOrder(app)
-        .filter((name) => name !== session)
-        .map((name) => ({
-          label: name,
-          // A session already on screen is focused rather than opened twice.
-          run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side: "right" }),
-        }));
-      const views: MenuItem[] = openBesideViews(app, context.paneId);
-      return sessions.length && views.length
-        ? [...sessions, { separator: true, label: "" }, ...views]
-        : [...sessions, ...views];
-    },
-  });
+  items.push(
+    { label: "Open beside", children: () => openBesideItems(app, session, context.paneId, "right") },
+    { label: "Open below", children: () => openBesideItems(app, session, context.paneId, "down") },
+  );
   items.push({ label: "Close pane", run: () => app.workspace.close(context.paneId) });
 
   if (context.scrolled) items.push({ label: "Back to the live view", run: current(context.backToLive) });
   return items;
 }
 
+/** Other running sessions, then open viewers, to split to `side` of the terminal pane. */
+function openBesideItems(app: AppContext, session: string, paneId: string, side: Side): MenuItem[] {
+  const sessions: MenuItem[] = openBesideOrder(app)
+    .filter((name) => name !== session)
+    .map((name) => ({
+      label: name,
+      // A session already on screen is focused rather than opened twice.
+      run: () => app.workspace.open("terminal", { session: name }, { reuseBy: ["session"], side }),
+    }));
+  const views: MenuItem[] = openBesideViews(app, paneId, side);
+  return sessions.length && views.length
+    ? [...sessions, { separator: true, label: "" }, ...views]
+    : [...sessions, ...views];
+}
+
 /** The open viewers (the sidebar's Open section) that can move beside a terminal pane. */
 export function openBesideViews(
   app: AppContext,
   paneId: string,
+  side: Side,
 ): { label: string; detail?: string; run: () => void }[] {
   const layout = app.workspace.layout.get();
   const group = layout && findPane(layout, paneId)?.group.id;
@@ -136,8 +140,8 @@ export function openBesideViews(
     return {
       label: readerStatus(kind, props, { scope })?.title ?? viewDefinition(kind)?.title(props) ?? kind,
       detail: scope?.label,
-      // Moves the viewer into a split right of the terminal; a viewer has one pane.
-      run: () => app.workspace.move(view, group, "right"),
+      // Moves the viewer into a split at `side` of the terminal; a viewer has one pane.
+      run: () => app.workspace.move(view, group, side),
     };
   });
 }

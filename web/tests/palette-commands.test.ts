@@ -275,6 +275,21 @@ describe("session navigation", () => {
     expect(layout.kind).toBe("split");
     expect(workspace.focused.get()).toBe(reader);
   });
+
+  it("opens a session or moves a viewer below the focused terminal", () => {
+    const { command, workspace, rows } = setup();
+    const below = command("terminal.open-below");
+    workspace.open("terminal", { session: "waiting" });
+    rows.set(
+      ["busy", "waiting"].map((name) => ({
+        node: { kind: "session", id: `s:${name}`, name, kids: [] },
+        depth: 0,
+      })),
+    );
+    below.children!()[0]!.run!();
+    const layout = workspace.layout.get()!;
+    expect(layout.kind === "split" && layout.direction).toBe("column");
+  });
 });
 
 describe("view commands", () => {
