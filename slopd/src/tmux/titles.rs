@@ -43,13 +43,24 @@ impl Tmux {
         self.run(&["set-option", "-g", "-w", "allow-rename", "on"])
             .await
             .context("enabling application titles on the private tmux server")?;
+        // The server's version, not the client's: a running server may predate an upgrade.
+        let version = self
+            .run(&["display-message", "-p", "#{version}"])
+            .await
+            .context("reading the private tmux server's version")?;
+        self.keeps_titles.store(
+            server_keeps_titles(version.trim()),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         Ok(())
     }
 
-    /// Whether tmux 3.7 can hold this title itself. It ignores an empty OSC 0/2 title or
-    /// `ESC k` name, and replaces `#` in either with `_`; tmux 3.8 keeps both.
-    pub(crate) fn title_needs_mark(title: &str) -> bool {
-        title.is_empty() || title.contains('#')
+    /// Whether tmux may not hold this title itself, so recovery needs a mark. tmux 3.7
+    /// ignores an empty OSC 0/2 title or `ESC k` name, and replaces `#` in either with
+    /// `_`; tmux 3.8 keeps both, so on its server no title needs one.
+    pub(crate) fn title_needs_mark(&self, title: &str) -> bool {
+        !self.keeps_titles.load(std::sync::atomic::Ordering::Relaxed)
+            && (title.is_empty() || title.contains('#'))
     }
 
     /// Record the mirror's title for recovery when tmux may hold a different one. The
@@ -57,24 +68,25 @@ impl Tmux {
     /// that state is unchanged, and any later title event tmux sees makes it stale.
     pub(crate) async fn mark_title(&self, name: &str, title: &str) -> Result<()> {
         let target = super::window_target(name);
-        let mut args = Vec::new();
+        let mut commands: Vec<[&str; 6]> = Vec::new();
         for (option, format) in [
             ("@slopworld_marked_source", "#{@slopworld_title_source}"),
             ("@slopworld_marked_pane", "#{pane_title}"),
             ("@slopworld_marked_window", "#{window_name}"),
         ] {
-            args.extend(["set-option", "-wF", "-t", &target, option, format, ";"]);
+            commands.push(["set-option", "-wF", "-t", &target, option, format]);
         }
         // Without -F: the title is stored as text, never expanded.
-        let title = super::literal(title);
         for (option, value) in [
-            ("@slopworld_title_mark", title.as_ref()),
+            ("@slopworld_title_mark", title),
             ("@slopworld_title_marked", "1"),
         ] {
-            args.extend(["set-option", "-w", "-t", &target, option, value, ";"]);
+            commands.push(["set-option", "-w", "-t", &target, option, value]);
         }
-        args.pop();
-        self.run(&args)
+        let commands: Vec<&[&str]> = commands.iter().map(|command| command.as_slice()).collect();
+        // A spinner may change the title every frame, and the reader awaits this: the
+        // control client answers without spawning a tmux process each time.
+        self.run_control(name, &commands)
             .await
             .context("marking the application title")?;
         Ok(())
@@ -83,17 +95,26 @@ impl Tmux {
     /// tmux holds the application's title again: drop the mark.
     pub(crate) async fn unmark_title(&self, name: &str) -> Result<()> {
         let target = super::window_target(name);
-        self.run(&[
-            "set-option",
-            "-wqu",
-            "-t",
-            &target,
-            "@slopworld_title_marked",
-        ])
+        self.run_control(
+            name,
+            &[&[
+                "set-option",
+                "-wqu",
+                "-t",
+                &target,
+                "@slopworld_title_marked",
+            ]],
+        )
         .await
         .context("removing the application title mark")?;
         Ok(())
     }
+}
+
+/// tmux 3.8 keeps every title; an unknown version (a `master` build) is treated as one
+/// that may not.
+fn server_keeps_titles(version: &str) -> bool {
+    super::version_number(version).is_some_and(|version| version >= (3, 8))
 }
 
 #[cfg(test)]

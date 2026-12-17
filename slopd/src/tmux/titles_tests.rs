@@ -160,4 +160,47 @@ async fn a_title_mark_goes_stale_at_the_next_title_tmux_sees() {
     tmux.unmark_title(name).await.unwrap();
     let own = tmux.capture(name, 0).await.unwrap().title;
     assert!(own.is_empty() || own == "new", "{own}");
+    // Marks follow spinner frames: each runs on the control client, never as a process.
+    assert_eq!(
+        tmux.commands
+            .test
+            .fallbacks
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+}
+
+#[test]
+fn only_servers_before_tmux_3_8_need_title_marks() {
+    for (version, keeps) in [
+        ("3.7", false),
+        ("3.7c", false),
+        ("3.8", true),
+        ("3.8a", true),
+        ("next-3.9", true),
+        ("10.0", true),
+        ("master", false),
+        ("", false),
+    ] {
+        assert_eq!(server_keeps_titles(version), keeps, "{version}");
+    }
+}
+
+#[tokio::test]
+async fn titles_need_marks_only_until_the_server_is_known_to_keep_them() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = Tmux::new(&socket.path);
+    // Unprobed: assume the server may lose the title.
+    assert!(tmux.title_needs_mark("Fix #42"));
+    assert!(tmux.title_needs_mark(""));
+    assert!(!tmux.title_needs_mark("plain"));
+    tmux.ensure_server().await.unwrap();
+    let version = tmux
+        .run(&["display-message", "-p", "#{version}"])
+        .await
+        .unwrap();
+    let keeps = server_keeps_titles(version.trim());
+    assert_eq!(tmux.title_needs_mark("Fix #42"), !keeps, "{version}");
+    assert_eq!(tmux.title_needs_mark(""), !keeps, "{version}");
+    assert!(!tmux.title_needs_mark("plain"));
 }

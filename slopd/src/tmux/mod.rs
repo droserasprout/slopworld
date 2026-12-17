@@ -58,6 +58,9 @@ pub(crate) struct TerminalColors {
 pub struct Tmux {
     socket: String,
     verbatim_paste: Arc<tokio::sync::OnceCell<bool>>,
+    /// Whether the server holds every title itself (tmux 3.8), so none needs a mark.
+    /// Probed with the title hooks; until then titles are marked.
+    keeps_titles: Arc<std::sync::atomic::AtomicBool>,
     commands: Arc<commands::CommandClient>,
     terminal_colors: Arc<tokio::sync::Mutex<Option<TerminalColors>>>,
     /// Names this daemon process's startup-input records apart from a previous daemon's.
@@ -184,6 +187,15 @@ fn literal(value: &str) -> Cow<'_, str> {
     }
 }
 
+/// A tmux version as `#{version}` or `tmux -V` spells it: `3.7`, `3.6a` and `next-3.8`
+/// give (major, minor); `master` gives none.
+pub(crate) fn version_number(version: &str) -> Option<(u32, u32)> {
+    let version = version.strip_prefix("next-").unwrap_or(version);
+    let (major, rest) = version.split_once('.')?;
+    let minor: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
 /// A `-c` start directory for `new-session` and `respawn-pane`. tmux format-expands it,
 /// and a `#(...)` there runs a shell job on the tmux server, outside any sandbox; `##`,
 /// `#H` or `#{...}` change the path, and tmux then starts the pane in $HOME instead.
@@ -196,6 +208,7 @@ impl Tmux {
         Self {
             socket: socket.into(),
             verbatim_paste: Arc::default(),
+            keeps_titles: Arc::default(),
             commands: Arc::default(),
             terminal_colors: Arc::default(),
             instance: uuid::Uuid::new_v4().simple().to_string().into(),
@@ -219,6 +232,47 @@ impl Tmux {
             return ["-u", "-S", &self.socket, "-f", "/dev/null"];
         }
         ["-u", "-L", &self.socket, "-f", "/dev/null"]
+    }
+
+    /// Run a command list in order on the persistent control client, which quotes every
+    /// byte. A list it never started runs as one tmux process, where an argument ending
+    /// in `;` would end its command, so each such argument is escaped there.
+    pub(super) async fn run_control(&self, session: &str, commands: &[&[&str]]) -> Result<String> {
+        let lines: Vec<Vec<&[u8]>> = commands
+            .iter()
+            .map(|args| args.iter().map(|arg| arg.as_bytes()).collect())
+            .collect();
+        let lines: Vec<&[&[u8]]> = lines.iter().map(Vec::as_slice).collect();
+        match self
+            .commands
+            .run(&self.socket_args(), session, &lines)
+            .await
+        {
+            commands::Delivery::Replied(result) => result,
+            commands::Delivery::NotSent => {
+                self.note_control_fallback();
+                let escaped: Vec<Vec<Cow<'_, str>>> = commands
+                    .iter()
+                    .map(|args| args.iter().map(|arg| literal(arg)).collect())
+                    .collect();
+                let mut args: Vec<&str> = Vec::new();
+                for command in &escaped {
+                    if !args.is_empty() {
+                        args.push(";");
+                    }
+                    args.extend(command.iter().map(AsRef::as_ref));
+                }
+                self.run(&args).await
+            }
+        }
+    }
+
+    fn note_control_fallback(&self) {
+        #[cfg(test)]
+        self.commands
+            .test
+            .fallbacks
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     async fn run(&self, args: &[&str]) -> Result<String> {

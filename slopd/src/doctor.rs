@@ -411,11 +411,7 @@ pub(crate) fn tmux_check(probe: &Probe) -> Check {
 
 /// `tmux 3.7`, `tmux 3.6a` and `tmux next-3.8` give (major, minor); `tmux master` gives none.
 pub(crate) fn tmux_version(line: &str) -> Option<(u32, u32)> {
-    let version = line.split_whitespace().nth(1)?;
-    let version = version.strip_prefix("next-").unwrap_or(version);
-    let (major, rest) = version.split_once('.')?;
-    let minor: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    Some((major.parse().ok()?, minor.parse().ok()?))
+    crate::tmux::version_number(line.split_whitespace().nth(1)?)
 }
 
 /// Resource limits run each launch in a `systemd-run --user` scope; agents without limits

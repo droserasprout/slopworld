@@ -16,39 +16,17 @@ impl Tmux {
     /// Input runs on the persistent control client; a request it never started runs as
     /// its own tmux process instead.
     async fn run_input(&self, session: &str, args: &[&str]) -> Result<String> {
-        let command: Vec<&[u8]> = args.iter().map(|arg| arg.as_bytes()).collect();
-        match self
-            .commands
-            .run(&self.socket_args(), session, &[&command])
-            .await
-        {
-            commands::Delivery::Replied(result) => result,
-            commands::Delivery::NotSent => {
-                self.note_input_fallback();
-                self.run(args).await
-            }
-        }
-    }
-
-    fn note_input_fallback(&self) {
-        #[cfg(test)]
-        self.commands
-            .test
-            .fallbacks
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.run_control(session, &[args]).await
     }
 
     /// `keys` are tmux key names (Enter, C-c, Up) or literal text when `literal`.
     pub async fn send_keys(&self, name: &str, keys: &[String], literal: bool) -> Result<()> {
         if literal {
-            // Keep text out of tmux's argv parser: even after `--`, a trailing
-            // semicolon can start another command. Do not add paste-mode markers
-            // to ordinary key input, even when the application enables them.
             let text = keys.concat();
             if text.is_empty() {
                 return Ok(());
             }
-            return self.paste_buffer(name, text.as_bytes(), false).await;
+            return self.send_text(name, &text).await;
         }
         // Validate the whole batch before sending anything. tmux recognizes
         // trailing semicolons (including `;` and `;;`) before parsing key names.
@@ -91,6 +69,36 @@ impl Tmux {
         Ok(())
     }
 
+    /// Typed text as one `send-keys -l` on the control client, whose quoting keeps every
+    /// byte literal. A buffer would serve too, but tmux announces each buffer change to
+    /// every control client on the server, waking every session's pane reader per key.
+    /// Text too long for one control line, or one the client never sent, pastes through
+    /// a buffer instead: in a process's argv even a quoted trailing semicolon can start
+    /// another command. Neither path adds paste-mode markers to ordinary key input.
+    ///
+    /// `send-keys -l` writes C0 bytes verbatim while the pane's key mode is VT10x, which
+    /// it always is on the private server (`extended-keys off`). With extended keys
+    /// enabled, tmux 3.8a drops them for an application in modifyOtherKeys mode 2.
+    async fn send_text(&self, name: &str, text: &str) -> Result<()> {
+        if text.len() <= CONTROL_PASTE_LIMIT {
+            let target = pane_target(name);
+            let send: &[&[u8]] = &[
+                b"send-keys",
+                b"-l",
+                b"-t",
+                target.as_bytes(),
+                b"--",
+                text.as_bytes(),
+            ];
+            match self.commands.run(&self.socket_args(), name, &[send]).await {
+                commands::Delivery::Replied(result) => return result.map(drop),
+                commands::Delivery::NotSent => self.note_control_fallback(),
+            }
+        }
+        let paste = self.paste_args(name, false).await?;
+        self.load_and_paste(name, text.as_bytes(), &paste).await
+    }
+
     /// `send-keys -H` is hex, so mouse reports and escape sequences reach the app
     /// verbatim.
     pub async fn send_bytes(&self, name: &str, bytes: &[u8]) -> Result<()> {
@@ -121,8 +129,26 @@ impl Tmux {
         bytes: &[u8],
         bracketed: bool,
     ) -> Result<()> {
-        use tokio::io::AsyncWriteExt;
+        let paste = self.paste_args(name, bracketed).await?;
+        // Small pastes fit one control line; larger ones stream through stdin below.
+        if !bytes.is_empty() && bytes.len() <= CONTROL_PASTE_LIMIT {
+            let buf = paste_buffer_name(name);
+            let set: &[&[u8]] = &[b"set-buffer", b"-b", buf.as_bytes(), b"--", bytes];
+            let paste: Vec<&[u8]> = paste.iter().map(|arg| arg.as_bytes()).collect();
+            match self
+                .commands
+                .run(&self.socket_args(), name, &[set, &paste])
+                .await
+            {
+                commands::Delivery::Replied(result) => return result.map(drop),
+                commands::Delivery::NotSent => self.note_control_fallback(),
+            }
+        }
+        self.load_and_paste(name, bytes, &paste).await
+    }
 
+    /// `paste-buffer` from the session's buffer, deleting it after use.
+    async fn paste_args(&self, name: &str, bracketed: bool) -> Result<Vec<String>> {
         // tmux 3.8 escapes control bytes by default; older servers paste them raw.
         // Query the connected server's command contract rather than the client version.
         let verbatim = self
@@ -132,34 +158,28 @@ impl Tmux {
                 Ok::<bool, anyhow::Error>(paste_supports_verbatim(&commands))
             })
             .await?;
-        let buf = format!("slopworld-{name}");
-        let target = pane_target(name);
         let flags: &[&str] = match (*verbatim, bracketed) {
             (true, true) => &["-S", "-p"],
             (true, false) => &["-S"],
             (false, true) => &["-p"],
             (false, false) => &[],
         };
-        let mut paste = vec!["paste-buffer", "-d", "-r", "-b", &buf, "-t", &target];
-        paste.extend(flags);
-        // Typed text is small; larger pastes stream through stdin below.
-        if !bytes.is_empty() && bytes.len() <= CONTROL_PASTE_LIMIT {
-            let set: &[&[u8]] = &[b"set-buffer", b"-b", buf.as_bytes(), b"--", bytes];
-            let paste: Vec<&[u8]> = paste.iter().map(|arg| arg.as_bytes()).collect();
-            match self
-                .commands
-                .run(&self.socket_args(), name, &[set, &paste])
-                .await
-            {
-                commands::Delivery::Replied(result) => return result.map(drop),
-                commands::Delivery::NotSent => self.note_input_fallback(),
-            }
-        }
+        let mut paste: Vec<String> = ["paste-buffer", "-d", "-r", "-b"].map(String::from).into();
+        paste.extend([paste_buffer_name(name), "-t".into(), pane_target(name)]);
+        paste.extend(flags.iter().map(|flag| flag.to_string()));
+        Ok(paste)
+    }
+
+    /// Load `bytes` from a tmux process's stdin and paste them in one ordered command list.
+    async fn load_and_paste(&self, name: &str, bytes: &[u8], paste: &[String]) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+
+        let buf = paste_buffer_name(name);
         let mut child = Command::new("tmux")
             .args(self.socket_args())
             .args(["load-buffer", "-b", buf.as_str(), "-"])
             .arg(";")
-            .args(&paste)
+            .args(paste)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -180,6 +200,10 @@ impl Tmux {
         }
         Ok(())
     }
+}
+
+fn paste_buffer_name(name: &str) -> String {
+    format!("slopworld-{name}")
 }
 
 pub(super) fn shift_enter_key(mode: &str, command: &str) -> &'static str {

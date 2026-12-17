@@ -1,5 +1,6 @@
-//! Persistent `tmux -C` command client for per-keystroke input. `mod.rs` builds the
-//! commands and owns the per-call process fallback; `control` decodes reader output.
+//! Persistent `tmux -C` command client for per-keystroke input and title marks. `mod.rs`
+//! builds the commands and owns the per-call process fallback; `control` decodes reader
+//! output.
 
 use std::collections::VecDeque;
 use std::process::Stdio;

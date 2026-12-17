@@ -40,13 +40,16 @@ impl FrameDelta {
 
 /// Mark a changed title tmux may not hold; unmark when the previous one was marked.
 /// The first frame after attachment was seeded from tmux's answer, so it is not a change.
-fn title_mark(previous: &FrameSnapshot, title: &str) -> Option<TitleMark> {
-    use crate::tmux::Tmux;
+fn title_mark(
+    tmux: &crate::tmux::Tmux,
+    previous: &FrameSnapshot,
+    title: &str,
+) -> Option<TitleMark> {
     if previous.initial || title == previous.meta.title {
         None
-    } else if Tmux::title_needs_mark(title) {
+    } else if tmux.title_needs_mark(title) {
         Some(TitleMark::Mark(title.to_owned()))
-    } else if Tmux::title_needs_mark(&previous.meta.title) {
+    } else if tmux.title_needs_mark(&previous.meta.title) {
         Some(TitleMark::Unmark)
     } else {
         None
@@ -202,7 +205,7 @@ impl SessionRuntime {
             screen_changed,
             next_state,
             title_moved: meta.title != previous.meta.title,
-            title_mark: title_mark(previous, &meta.title),
+            title_mark: title_mark(&self.tmux, previous, &meta.title),
             bell: frame.bell,
         }
     }

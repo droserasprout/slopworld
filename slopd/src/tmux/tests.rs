@@ -732,8 +732,8 @@ async fn send_keys_rejects_command_separators_before_sending_named_keys() {
 
 #[tokio::test]
 async fn send_keys_delivers_literal_data_and_named_keys_in_order() {
-    // Raw input distinguishes exact bytes, named-key translation, and unwanted
-    // bracketed-paste wrappers. Exercise both application paste modes.
+    // Raw input distinguishes exact bytes (C0 too, in `kill` on the control line), named-key
+    // translation, and unwanted bracketed-paste wrappers, in both application paste modes.
     for bracketed in [false, true] {
         let socket = crate::test_support::TmuxSocket::new();
         let root = std::path::Path::new(&socket.path).parent().unwrap();
@@ -795,7 +795,7 @@ time.sleep(60)
             format!("touch '{}'", marker.display()),
         ];
         tmux.send_keys("keys", &attack, true).await.unwrap();
-        let kill = vec![";".into(), "kill-server".into()];
+        let kill = vec![";".into(), "kill-server\x1b[A\t\x7f\x01\x08λ\r\n;".into()];
         tmux.send_keys("keys", &kill, true).await.unwrap();
         let text = vec![
             "\x1b[13;2u\t\x7f".into(),
@@ -834,6 +834,85 @@ time.sleep(60)
             0
         );
     }
+}
+
+#[tokio::test]
+async fn typed_text_sends_no_buffer_notifications_to_other_control_clients() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(&socket.path);
+    tmux.spawn("typed", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    tmux.spawn("watched", "/tmp", 80, 24, &["cat".into()], false)
+        .await
+        .unwrap();
+    // Another session's pane reader: tmux tells every control client of buffer changes.
+    let mut reader = tokio::process::Command::new("tmux")
+        .args(tmux.socket_args())
+        .args([
+            "-C",
+            "attach-session",
+            "-f",
+            "ignore-size",
+            "-t",
+            "=watched",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = reader.stdin.take().unwrap();
+    let mut lines = tokio::io::BufReader::new(reader.stdout.take().unwrap()).lines();
+    stdin
+        .write_all(b"display-message -p reader-ready\n")
+        .await
+        .unwrap();
+    read_control_until(&mut lines, "reader-ready").await;
+
+    for key in ["a", "b;", "c\x01"] {
+        tmux.send_keys("typed", &[key.into()], true).await.unwrap();
+    }
+    stdin
+        .write_all(b"display-message -p typed-done\n")
+        .await
+        .unwrap();
+    let seen = read_control_until(&mut lines, "typed-done").await;
+    assert!(
+        !seen.iter().any(|line| line.starts_with("%paste-buffer")),
+        "typed text touched a tmux buffer: {seen:?}"
+    );
+    assert_eq!(
+        tmux.commands
+            .test
+            .fallbacks
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    let buffers = tmux.run(&["list-buffers", "-F", "#{buffer_name}"]).await;
+    assert_eq!(buffers.unwrap().trim(), "");
+}
+
+/// Control-mode lines up to the one that is exactly `marker`.
+async fn read_control_until(
+    lines: &mut tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
+    marker: &str,
+) -> Vec<String> {
+    let mut seen = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line == marker {
+                return;
+            }
+            seen.push(line);
+        }
+        panic!("control reader closed before {marker}");
+    })
+    .await
+    .expect("control reader did not answer");
+    seen
 }
 
 async fn wait_for_input_file(path: &std::path::Path) {

@@ -777,6 +777,17 @@ async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
     assert_eq!(recovered().await, "");
     output(b"\x1b]2;issue #12\x07").await;
     assert_eq!(recovered().await, "issue #12");
+    // A server that keeps the title itself is left unmarked: no tmux work per frame.
+    let marked = query(&[
+        "show-options",
+        "-wqv",
+        "-t",
+        "=agent:",
+        "@slopworld_title_marked",
+    ])
+    .await;
+    let needs_mark = manager.tmux.title_needs_mark("issue #12");
+    assert_eq!(marked == "1", needs_mark, "marked {marked:?}");
     output(b"\x1b]2;plain\x07").await;
     assert_eq!(recovered().await, "plain");
     assert_eq!(

@@ -17,13 +17,17 @@ Outside it only the socket name (the sandbox debug bind, the sessions API) and
 with a second backend, such as an owned PTY for errands.
 
 Terminal input must stay data at the tmux boundary: `--` does not disable tmux's
-command-separator parsing. Literal keys travel through a paste buffer,
-without bracketed-paste markers; named-key batches reject trailing semicolons before
-dispatch. Byte input uses hexadecimal arguments. Application paste alone requests
+command-separator parsing. Literal keys go as one quoted `send-keys -l` on the
+control client below; longer text, or text the client never sent, travels through a
+paste buffer instead, both without bracketed-paste markers. Typed text must not use a
+buffer on the control path: tmux sends `%paste-buffer-changed`/`-deleted` to every
+control client, waking every session's pane reader per keystroke. `send-keys -l` stays
+byte-exact only while `extended-keys` is off, as on the private server. Named-key
+batches reject trailing semicolons before dispatch. Byte input uses hexadecimal arguments. Application paste alone requests
 bracketed-paste wrapping according to the pane's current mode.
 
-Input commands (`send-keys`, literal text and pastes up to 4 KiB via `set-buffer`)
-run on one persistent `tmux -C` client per `Tmux` handle (`tmux/commands.rs`),
+Input commands (`send-keys`, literal text up to 4 KiB, pastes up to 4 KiB via
+`set-buffer`) and title marks run on one persistent `tmux -C` client per `Tmux` handle (`tmux/commands.rs`),
 attached to a target session with `ignore-size,no-output` (it counts as an attached
 client there) and restarted on demand. A client that exits without answering
 holds input on the process path for 2 s, doubling to 60 s, until a start succeeds.
@@ -46,6 +50,8 @@ the reader marks it (`Tmux::mark_title`): the exact text plus a snapshot of tmux
 title source, `pane_title` and window name. Capture reports the marked text while
 that snapshot still matches, so any later title tmux sees wins; a later title tmux
 can hold removes the mark. A title cleared while no reader is attached is lost on 3.7.
+Server setup reads `#{version}`; on 3.8 or newer no title is marked. Marks run on the
+control client, since the reader awaits one per spinner frame of a `#` title.
 
 Programs ask the terminal for its colors to pick a light or dark theme. tmux answers
 those queries itself, and control clients have no colors, so it would report black.
