@@ -584,6 +584,68 @@ describe("renderer and latency", () => {
     expect(ctx.fillText.mock.calls.map((call) => call[0])).toEqual(["z"]);
   });
 
+  describe("device pixel rows", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("keeps rows whole device pixels at a fractional scale, so a one-row scroll paints one row", () => {
+      // 14px at line height 1.25 is an 18px cell: 22.5 device pixels at 125%.
+      vi.stubGlobal("devicePixelRatio", 1.25);
+      const { ctx, renderer, surfaces } = mockRenderer();
+      renderer.setFont({ family: "monospace", size: 14, lineHeight: 1.25 });
+      expect(renderer.metrics.height * 1.25).toBe(23);
+      const live = (scrolled: number) =>
+        frame(
+          Array.from({ length: 50 }, (_, row) => `line ${row + scrolled}`),
+          { seq: BigInt(scrolled), history: scrolled, cx: 0, cy: 49 },
+        );
+      renderer.paint(live(0), true);
+      expect(surfaces[0]!.height).toBe(50 * 23);
+      ctx.fillText.mockClear();
+      ctx.drawImage.mockClear();
+      renderer.paint(live(1), true);
+      // The new row, the row the cursor left, and the cursor's glyph (glyph by glyph
+      // under the mock): no other row is painted again.
+      expect(ctx.fillText.mock.calls.map((call) => call[0]).join("")).toBe("line49line50l");
+      // The ring rotated: the only copy is the composite.
+      expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    });
+
+    it("composites only the bands of rows it painted", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const { ctx, renderer, surfaces } = mockRenderer();
+      const pitch = renderer.metrics.height;
+      renderer.paint(frame(["a", "b", "c", "d"]), false);
+      const width = surfaces[0]!.width;
+      ctx.drawImage.mockClear();
+      renderer.paint(frame(["a", "b", "C", "d"]), false);
+      expect(ctx.drawImage.mock.calls).toEqual([[surfaces[1], 0, 2 * pitch, width, pitch, 0, 2 * pitch, width, pitch]]);
+    });
+
+    it("paints and composites rows from their ring slots after a scroll", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const { ctx, renderer, surfaces } = mockRenderer();
+      const pitch = renderer.metrics.height;
+      const live = (scrolled: number, lines: string[]) => frame(lines, { seq: BigInt(scrolled), history: scrolled });
+      renderer.paint(live(10, ["a", "b", "c", "d"]), false);
+      renderer.paint(live(11, ["b", "c", "d", "e"]), false);
+      const width = surfaces[0]!.width;
+      ctx.drawImage.mockClear();
+      ctx.setTransform.mockClear();
+      // Screen row 3 now lives in slot 4 (five slots, origin 1).
+      renderer.paint(live(11, ["b", "c", "d", "E"]), false);
+      expect(ctx.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 0, 4 * pitch);
+      expect(ctx.drawImage.mock.calls).toEqual([[surfaces[1], 0, 4 * pitch, width, pitch, 0, 3 * pitch, width, pitch]]);
+      ctx.drawImage.mockClear();
+      // Scrolled into history by half a row: the band wraps past the last slot.
+      renderer.paint({ ...live(11, ["b", "c", "d", "E"]), off: 0, shift: 0.5, below: "" }, false);
+      const lift = Math.round(pitch / 2);
+      expect(ctx.drawImage.mock.calls).toEqual([
+        [surfaces[1], 0, pitch + lift, width, 4 * pitch - lift, 0, 0, width, 4 * pitch - lift],
+        [surfaces[1], 0, 0, width, lift, 0, 4 * pitch - lift, width, lift],
+      ]);
+    });
+  });
+
   it("joins a coalesced paint and reports client and daemon timings in their own clock domains", () => {
     const latency = new TerminalLatency();
     latency.enabled = true;

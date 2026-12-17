@@ -5,15 +5,19 @@
 //! Geometry, font or theme changes repaint everything.
 //!
 //! Rows are painted into an offscreen layer one row taller than the screen (the row
-//! below a history view between lines) and composited with one copy. A fractional
-//! history scroll only moves that copy; crossing whole rows moves painted rows inside
-//! the layer and paints the new ones. Glyph painting is the expensive part, and a
-//! scroll that repainted every glyph each frame could not keep up with a wheel.
-//! Scrolled live output moves painted rows by `scrolled` and paints only the new ones.
+//! below a history view between lines). Every row is the same whole number of device
+//! pixels tall (the pitch; the CSS cell height is derived from it), so at a fractional
+//! device pixel ratio rows still line up. The layer is a ring of row slots: crossing
+//! whole rows, by a history scroll or by `scrolled` live output, rotates the ring's
+//! origin and paints only the new rows, without copying a pixel. Glyph painting is the
+//! expensive part, and a scroll that repainted every glyph each frame could not keep up
+//! with a wheel; on a software canvas even moving rows inside the layer cost more than
+//! it saved. A fractional history scroll only offsets the composite.
 //! A history view pinned under streaming output keeps its rows: nothing moves or repaints.
 //!
-//! A hidden pane `release`s its surfaces and caches; the next paint rebuilds them. All
-//! renderers share one scratch surface, since a row move is synchronous.
+//! The composite copies only the bands of rows painted this frame, unless the ring
+//! rotated or the offset changed. A hidden pane `release`s its surfaces and caches; the
+//! next paint rebuilds them.
 
 import type { Frame } from "./frames";
 import { liveShift } from "./historyRows";
@@ -22,10 +26,18 @@ import { isNarrowRun, parseLine, type Run, scalarUnits } from "./sgr";
 import { css, type Theme } from "./theme";
 
 export interface CellMetrics {
-  /** CSS pixels. */
+  /** CSS pixels. The height is a whole number of device pixels at the current scale. */
   readonly width: number;
   readonly height: number;
   readonly baseline: number;
+}
+
+/** The font's own cell in CSS pixels, before the row is fitted to device pixels. */
+interface FontCell {
+  readonly width: number;
+  readonly height: number;
+  readonly ascent: number;
+  readonly descent: number;
 }
 
 export interface FontSpec {
@@ -61,13 +73,6 @@ function createLayer(): Layer {
   return typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
 }
 
-/**
- * The copy of a layer while its rows move (a canvas drawn onto itself is snapshotted
- * whole per call). One for every renderer: a move runs start to end within one paint.
- * It only grows, so panes of different sizes moving in turn do not reallocate it.
- */
-let sharedScratch: Layer | null = null;
-
 export class TerminalRenderer {
   readonly #canvas: HTMLCanvasElement;
   readonly #screen: CanvasRenderingContext2D;
@@ -76,8 +81,16 @@ export class TerminalRenderer {
   readonly #ctx: LayerContext;
   #theme: Theme;
   #font: FontSpec;
-  #metrics: CellMetrics;
+  #cell: FontCell;
+  /** `#cell` fitted to `#metricsDpr`; `#scale` refits it when the ratio changes. */
+  #metrics!: CellMetrics;
+  #metricsDpr = 0;
+  /** Device pixels per row: every row, at every scale, so rows move as whole slots. */
+  #pitch = 1;
+  /** The device pixel ratio the surfaces are sized for. */
   #dpr = 1;
+  /** The layer slot holding screen row 0; screen row `r` is in slot `(origin + r) % slots`. */
+  #origin = 0;
   /** Text painted in each layer row; undefined where nothing current is painted. */
   #painted: readonly (string | undefined)[] = [];
   #paintedCursor: { x: number; y: number; shape: number } | null = null;
@@ -107,10 +120,12 @@ export class TerminalRenderer {
     this.#ctx = ctx;
     this.#theme = theme;
     this.#font = font;
-    this.#metrics = this.#measure();
+    this.#cell = this.#measure();
+    this.#scale();
   }
 
   get metrics(): CellMetrics {
+    this.#scale();
     return this.#metrics;
   }
 
@@ -123,7 +138,9 @@ export class TerminalRenderer {
 
   setFont(font: FontSpec): void {
     this.#font = font;
-    this.#metrics = this.#measure();
+    this.#cell = this.#measure();
+    this.#metricsDpr = 0;
+    this.#scale();
     this.#advances.clear();
     this.#asciiGrid.clear();
     this.#full = true;
@@ -131,6 +148,7 @@ export class TerminalRenderer {
 
   /** Grid that fits a CSS-pixel box. */
   fit(width: number, height: number): { cols: number; rows: number } {
+    this.#scale();
     return {
       cols: Math.max(1, Math.floor(width / this.#metrics.width)),
       rows: Math.max(1, Math.floor(height / this.#metrics.height)),
@@ -139,19 +157,43 @@ export class TerminalRenderer {
 
   /** Size the backing store to the frame's grid at the current device pixel ratio. */
   #ensureSize(cols: number, rows: number): void {
-    const dpr = globalThis.devicePixelRatio || 1;
+    this.#scale();
+    const dpr = this.#metricsDpr;
     const width = Math.ceil(cols * this.#metrics.width * dpr);
-    const height = Math.ceil(rows * this.#metrics.height * dpr);
-    if (this.#canvas.width !== width || this.#canvas.height !== height || this.#dpr !== dpr) {
+    const height = rows * this.#pitch;
+    const ring = (rows + 1) * this.#pitch;
+    if (
+      this.#canvas.width !== width ||
+      this.#canvas.height !== height ||
+      this.#layer.height !== ring ||
+      this.#dpr !== dpr
+    ) {
       this.#canvas.width = width;
       this.#canvas.height = height;
       this.#layer.width = width;
-      this.#layer.height = Math.ceil((rows + 1) * this.#metrics.height * dpr);
+      this.#layer.height = ring;
       this.#canvas.style.width = `${width / dpr}px`;
       this.#canvas.style.height = `${height / dpr}px`;
       this.#dpr = dpr;
+      this.#origin = 0;
       this.#full = true;
     }
+  }
+
+  /**
+   * Fit the cell to the current device pixel ratio: the row height rounds to whole
+   * device pixels, and the CSS height follows from it, so hit testing and `fit` agree
+   * with where rows are painted.
+   */
+  #scale(): void {
+    const dpr = globalThis.devicePixelRatio || 1;
+    if (dpr === this.#metricsDpr) return;
+    const { width, height, ascent, descent } = this.#cell;
+    this.#pitch = Math.max(1, Math.round(height * dpr));
+    const rowHeight = this.#pitch / dpr;
+    const baseline = Math.round((rowHeight - (ascent + descent)) / 2 + ascent);
+    this.#metrics = { width, height: rowHeight, baseline };
+    this.#metricsDpr = dpr;
   }
 
   paint(
@@ -179,11 +221,17 @@ export class TerminalRenderer {
     // The same rows republished under a new `off` (a history view pinned while live
     // output scrolls) are already where they belong.
     const sameRows = !!previous && previous.lines === frame.lines && previous.below === frame.below;
+    let moved = false;
     if (previous && !full && !sameRows) {
-      if (previous.off !== frame.off) this.#moveRows(frame.off - previous.off, frame.rows + 1);
-      else {
+      if (previous.off !== frame.off) {
+        this.#moveRows(frame.off - previous.off, frame.rows + 1);
+        moved = true;
+      } else {
         const scrolled = liveShift(previous, frame);
-        if (scrolled > 0 && scrolled < frame.rows) this.#moveRows(-scrolled, frame.rows + 1);
+        if (scrolled > 0 && scrolled < frame.rows) {
+          this.#moveRows(-scrolled, frame.rows + 1);
+          moved = true;
+        }
       }
     }
     const oldCursor = this.#paintedCursor;
@@ -206,16 +254,25 @@ export class TerminalRenderer {
       if (cursor) dirty.add(cursor.y);
     }
 
-    for (const row of dirty) this.#paintRow(row, lines[row]!, frame.cols, ranges.get(row), selectionColor);
-    if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y);
+    const slot = (row: number) => (this.#origin + row) % lines.length;
+    for (const row of dirty) this.#paintRow(slot(row), lines[row]!, frame.cols, ranges.get(row), selectionColor);
+    if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y, slot(cursor.y));
 
     // Whole device pixels: a fractional source offset would resample every glyph.
-    const lift = Math.round((frame.shift ?? 0) * this.#metrics.height * this.#dpr);
-    if (dirty.size || lift !== this.#composedLift) {
-      const { width, height } = this.#canvas;
-      this.#screen.setTransform(1, 0, 0, 1, 0, 0);
-      this.#screen.drawImage(this.#layer, 0, lift, width, height, 0, 0, width, height);
+    const lift = Math.round((frame.shift ?? 0) * this.#pitch);
+    this.#screen.setTransform(1, 0, 0, 1, 0, 0);
+    if (full || moved || lift !== this.#composedLift) {
+      this.#composite(lift, 0, lines.length);
       this.#composedLift = lift;
+    } else {
+      // The screen still shows everything else: copy only the bands painted now.
+      const rows = [...dirty].sort((a, b) => a - b);
+      for (let first = 0; first < rows.length; ) {
+        let last = first;
+        while (last + 1 < rows.length && rows[last + 1] === rows[last]! + 1) last++;
+        this.#composite(lift, rows[first]!, rows[last]! + 1);
+        first = last + 1;
+      }
     }
 
     this.#painted = lines;
@@ -226,32 +283,21 @@ export class TerminalRenderer {
   }
 
   /**
-   * Move painted rows down by `by` (up when negative) inside the layer. Only rows of
-   * the same device height are copied; the rest stay unpainted and are drawn fresh.
+   * Move painted rows down by `by` (up when negative) by rotating the ring: each row
+   * keeps its slot and pixels. Rows that came in from beyond either end hold whatever
+   * the slot last showed, so they stay unpainted and are drawn fresh.
    */
   #moveRows(by: number, total: number): void {
     const painted: (string | undefined)[] = new Array(total).fill(undefined);
     const selection = new Map<number, RowRange>();
-    const scratch = Math.abs(by) < total ? this.#scratchCopy() : null;
-    if (scratch) {
-      const ctx = this.#ctx;
-      const width = this.#layer.width;
-      const edge = (row: number) => Math.round(row * this.#metrics.height * this.#dpr);
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      for (let row = 0; row < total; row++) {
-        const from = row - by;
-        const line = this.#painted[from];
-        if (from < 0 || from >= total || line === undefined) continue;
-        const height = edge(row + 1) - edge(row);
-        if (edge(from + 1) - edge(from) !== height) continue;
-        ctx.drawImage(scratch, 0, edge(from), width, height, 0, edge(row), width, height);
-        painted[row] = line;
-        const range = this.#paintedSelection.get(from);
-        if (range) selection.set(row, range);
-      }
-      ctx.restore();
+    for (let row = 0; row < total; row++) {
+      const from = row - by;
+      if (from < 0 || from >= total) continue;
+      painted[row] = this.#painted[from];
+      const range = this.#paintedSelection.get(from);
+      if (range) selection.set(row, range);
     }
+    this.#origin = (((this.#origin - by) % total) + total) % total;
     // The cursor moved with its row; paint that row again without it.
     const cursor = this.#paintedCursor;
     if (cursor && cursor.y + by >= 0 && cursor.y + by < total) painted[cursor.y + by] = undefined;
@@ -275,8 +321,27 @@ export class TerminalRenderer {
     this.#paintedCursor = null;
     this.#paintedSelection = new Map();
     this.#paintedFrame = null;
+    this.#origin = 0;
     this.#full = true;
     this.#composedLift = -1;
+  }
+
+  /**
+   * Copy screen rows `[from, to)` from the layer to the screen, `lift` device pixels
+   * up and clipped to it. A band that wraps past the ring's last slot takes two copies.
+   */
+  #composite(lift: number, from: number, to: number): void {
+    const { width, height } = this.#canvas;
+    const ring = this.#layer.height;
+    const pitch = this.#pitch;
+    let top = Math.max(from * pitch, lift);
+    const bottom = Math.min(to * pitch, lift + height);
+    while (top < bottom) {
+      const source = (this.#origin * pitch + top) % ring;
+      const span = Math.min(bottom - top, ring - source);
+      this.#screen.drawImage(this.#layer, 0, source, width, span, 0, top - lift, width, span);
+      top += span;
+    }
   }
 
   invalidate(): void {
@@ -303,46 +368,39 @@ export class TerminalRenderer {
    * One row: background, run backgrounds, the selection over them, then the glyphs, so
    * selected text stays readable: the selection tints rather than covers.
    */
-  #paintRow(row: number, line: string, cols: number, range?: RowRange, selectionColor = ""): void {
+  /**
+   * Place the context at the top of a layer slot. The offset is whole device pixels,
+   * so a row paints the same pixels in any slot and rows meet without seams.
+   */
+  #enterSlot(slot: number): void {
+    this.#ctx.setTransform(this.#dpr, 0, 0, this.#dpr, 0, slot * this.#pitch);
+  }
+
+  #paintRow(slot: number, line: string, cols: number, range?: RowRange, selectionColor = ""): void {
     const ctx = this.#ctx;
     const { width: cw, height: ch } = this.#metrics;
-    const y = row * ch;
-    const top = this.#snap(y);
-    const bottom = this.#snap(y + ch);
     const left = (col: number) => this.#snap(col * cw);
+    ctx.save();
+    this.#enterSlot(slot);
     ctx.fillStyle = css(this.#theme.bg);
-    ctx.fillRect(0, top, left(cols), bottom - top);
+    ctx.fillRect(0, 0, left(cols), ch);
     const runs = this.#runs(line);
     for (const run of runs) {
       if (!run.bg) continue;
       ctx.fillStyle = css(run.bg);
-      ctx.fillRect(left(run.col), top, left(run.col + run.cells) - left(run.col), bottom - top);
+      ctx.fillRect(left(run.col), 0, left(run.col + run.cells) - left(run.col), ch);
     }
     if (range && selectionColor) {
       ctx.fillStyle = selectionColor;
-      ctx.fillRect(left(range.start), top, left(range.end) - left(range.start), bottom - top);
+      ctx.fillRect(left(range.start), 0, left(range.end) - left(range.start), ch);
     }
-    ctx.save();
+    // Glyphs that overhang the cell stay in their slot: a neighbouring slot may hold
+    // the other end of the ring.
     ctx.beginPath();
-    ctx.rect(0, top, left(cols), bottom - top);
+    ctx.rect(0, 0, left(cols), ch);
     ctx.clip();
-    for (const run of runs) this.#paintRunText(run, y, run.fg);
+    for (const run of runs) this.#paintRunText(run, run.fg);
     ctx.restore();
-  }
-
-  /** The layer copied into the top left of the shared scratch canvas, or null when unavailable. */
-  #scratchCopy(): Layer | null {
-    const { width, height } = this.#layer;
-    if (!width || !height) return null;
-    sharedScratch ??= this.makeLayer();
-    const scratch = sharedScratch;
-    if (scratch.width < width) scratch.width = width;
-    if (scratch.height < height) scratch.height = height;
-    const ctx = scratch.getContext("2d") as LayerContext | null;
-    if (!ctx) return null;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.#layer, 0, 0);
-    return scratch;
   }
 
   /**
@@ -396,7 +454,7 @@ export class TerminalRenderer {
     );
   }
 
-  #paintRunText(run: Run, y: number, color: Theme["fg"]): void {
+  #paintRunText(run: Run, color: Theme["fg"]): void {
     const ctx = this.#ctx;
     const { width: cw, baseline } = this.#metrics;
     ctx.fillStyle = css(color);
@@ -410,7 +468,7 @@ export class TerminalRenderer {
       this.#asciiFits(font, cw)
     ) {
       // One call per run: placing each glyph separately dominated scroll frames.
-      ctx.fillText(run.text, run.col * cw, y + baseline);
+      ctx.fillText(run.text, run.col * cw, baseline);
       return;
     }
     if (isNarrowRun(run)) {
@@ -420,7 +478,7 @@ export class TerminalRenderer {
       let batch = "";
       let batchCol = col;
       const flush = () => {
-        if (batch.trim()) ctx.fillText(batch, batchCol * cw, y + baseline);
+        if (batch.trim()) ctx.fillText(batch, batchCol * cw, baseline);
         batch = "";
       };
       for (let i = 0; i < run.text.length; ) {
@@ -431,7 +489,7 @@ export class TerminalRenderer {
           batch += glyph;
         } else {
           flush();
-          this.#fillGlyph(glyph, font, col * cw, y + baseline, cw);
+          this.#fillGlyph(glyph, font, col * cw, baseline, cw);
         }
         col++;
         i += units;
@@ -440,7 +498,7 @@ export class TerminalRenderer {
       return;
     }
     // One wide glyph or cluster spanning `cells`.
-    this.#fillGlyph(run.text.normalize("NFC"), font, run.col * cw, y + baseline, run.cells * cw);
+    this.#fillGlyph(run.text.normalize("NFC"), font, run.col * cw, baseline, run.cells * cw);
   }
 
   /**
@@ -497,7 +555,7 @@ export class TerminalRenderer {
     ctx.restore();
   }
 
-  #paintCursor(frame: Frame, cx: number, cy: number): void {
+  #paintCursor(frame: Frame, cx: number, cy: number, slot: number): void {
     const ctx = this.#ctx;
     const { width: cw, height: ch, baseline } = this.#metrics;
     const runs = this.#runs(frame.lines[cy] ?? "");
@@ -505,37 +563,35 @@ export class TerminalRenderer {
     const wide = under && !isNarrowRun(under);
     const col = wide ? under.col : cx;
     const cells = wide ? under.cells : 1;
-    // The row's own device-pixel edges: an unsnapped edge at a fractional scale
-    // antialiases into the neighbouring row, which a blink does not repaint, and
-    // leaves a hairline there.
-    const y = cy * ch;
-    const top = this.#snap(y);
-    const bottom = this.#snap(y + ch);
+    // The slot's own device-pixel edges (the pitch is whole device pixels): an edge
+    // past them antialiases into the neighbouring row, which a blink does not repaint,
+    // and leaves a hairline there.
     const left = this.#snap(col * cw);
     const right = this.#snap((col + cells) * cw);
     const line = Math.max(1 / this.#dpr, this.#snap(2));
     ctx.save();
+    this.#enterSlot(slot);
     ctx.beginPath();
-    ctx.rect(left, top, right - left, bottom - top);
+    ctx.rect(left, 0, right - left, ch);
     ctx.clip();
     ctx.fillStyle = css(this.#theme.cursor);
     switch (frame.cursorShape) {
       case 1: // underline
-        ctx.fillRect(left, bottom - line, right - left, line);
+        ctx.fillRect(left, ch - line, right - left, line);
         break;
       case 2: // beam
-        ctx.fillRect(left, top, line, bottom - top);
+        ctx.fillRect(left, 0, line, ch);
         break;
       default: {
         // A block cursor is a reversed cell: put the glyph back over it.
-        ctx.fillRect(left, top, right - left, bottom - top);
+        ctx.fillRect(left, 0, right - left, ch);
         if (!under) break;
         const glyph = wide ? under.text : glyphAt(under, cx);
         if (!glyph || glyph === " ") break;
         ctx.fillStyle = css(this.#theme.cursorText);
         const font = this.#fontString(under.bold);
         ctx.font = font;
-        this.#fillGlyph(glyph, font, col * cw, y + baseline, cells * cw);
+        this.#fillGlyph(glyph, font, col * cw, baseline, cells * cw);
       }
     }
     ctx.restore();
@@ -545,7 +601,7 @@ export class TerminalRenderer {
     return `${bold ? "bold " : ""}${this.#font.size}px ${this.#font.family}`;
   }
 
-  #measure(): CellMetrics {
+  #measure(): FontCell {
     const ctx = this.#ctx;
     ctx.font = this.#fontString(false);
     const sample = ctx.measureText("M");
@@ -553,8 +609,7 @@ export class TerminalRenderer {
     const ascent = sample.fontBoundingBoxAscent || this.#font.size * 0.8;
     const descent = sample.fontBoundingBoxDescent || this.#font.size * 0.2;
     const height = Math.ceil((ascent + descent) * (this.#font.lineHeight ?? 1.1));
-    const baseline = Math.round((height - (ascent + descent)) / 2 + ascent);
-    return { width, height, baseline };
+    return { width, height, ascent, descent };
   }
 }
 
