@@ -59,7 +59,7 @@ Usage polling reads host credentials separately; see [Usage polling](../agents/u
 Shared credential mountpoints cannot be unlinked from inside the sandbox.
 Recursive deletion of their parent directory can still remove neighboring private
 files before failing at a mountpoint. Restart does not reseed an existing private
-copy. Repair the missing files or [reset the agent's private state](../agents/configuring-agents.md#private-state).
+copy. Repair the missing files or [reset the agent's private state](../agents/session-lifecycle.md#private-state-and-recovery).
 
 Presets and switches can expose host capabilities. The SlopWorld control switch
 exposes the root token in non-worker sessions through a read-only endpoint bind, and

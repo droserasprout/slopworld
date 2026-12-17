@@ -59,11 +59,6 @@ that adopts an existing terminal does not submit the resume command again. Codex
 and Pi resume only when their private state contains a nonempty transcript. Other commands
 start fresh. If resume times out, the daemon dismisses the picker and logs a warning.
 
-## Private state
-
-See [Session lifecycle](session-lifecycle.md#private-state-and-recovery) for restart,
-reset, deletion, and restoring trash.
-
 ## Network {#network}
 
 Choose network and DNS in the agent editor. See

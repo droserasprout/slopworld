@@ -83,6 +83,7 @@ These keys act inside the terminal pane.
 | Shift+Enter | Send a newline-without-submit sequence to compatible applications. |
 | Ctrl+C | Copy selected text. Without a selection, send SIGINT. |
 | Ctrl+V | Paste from clipboard. |
+| Ctrl+Shift+C / Ctrl+Shift+V | Not sent to the application; left to the browser's clipboard handling. |
 | Shift+PgUp / Shift+PgDn | Scroll the client's own scrollback (primary screen only). |
 | Shift+F1..F12 | Forward F1..F12 to the application without Shift. Ctrl and Alt are preserved. |
 | Shift+Alt+A/S/Z/X, Shift+Alt+0..9 | Forward the corresponding Alt combo to the application without Shift, bypassing navigation. |

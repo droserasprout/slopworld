@@ -66,7 +66,7 @@ autostart enabled start by themselves; start the others from the sidebar.
 ## Agent private-state recovery
 
 Resetting or deleting a configured agent moves its state to trash, kept for at
-least 14 days; see [Private state](../agents/configuring-agents.md#private-state)
+least 14 days; see [Private state](../agents/session-lifecycle.md#private-state-and-recovery)
 for the full lifecycle.
 
 To restore a trash entry:
