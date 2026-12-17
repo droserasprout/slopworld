@@ -14,15 +14,21 @@ pub(crate) use snapshot::Filter;
 use std::{
     cell::Cell,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
-/// One shared connection, opened lazily so `prepare_cached` statements carry across calls.
+/// A writer connection and a reader connection, each opened lazily so `prepare_cached`
+/// statements carry across calls. Reads that change nothing use the reader, so in WAL
+/// mode they read the last commit instead of queuing behind a write's sync.
 #[derive(Clone)]
 pub(crate) struct Store {
     path: PathBuf,
     db: Arc<Mutex<Option<Connection>>>,
+    reader: Arc<Mutex<Option<Connection>>>,
+    /// Set once the writer has prepared the schema: whether the file keeps a write-ahead
+    /// log. Without one a reader would block on the writer's lock, so reads use the writer.
+    wal: Arc<OnceLock<bool>>,
 }
 
 impl Store {
@@ -30,6 +36,8 @@ impl Store {
         Self {
             path,
             db: Arc::default(),
+            reader: Arc::default(),
+            wal: Arc::default(),
         }
     }
 
@@ -167,16 +175,26 @@ impl Store {
         access: Access,
         operation: impl FnOnce(&Transaction<'_>, &Revision) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let (path, db) = (self.path.clone(), Arc::clone(&self.db));
+        let store = self.clone();
         tokio::task::spawn_blocking(move || {
-            let mut slot = db.lock().unwrap_or_else(|poisoned| {
-                let mut slot = poisoned.into_inner();
-                *slot = None;
-                slot
-            });
+            let operation = match access {
+                Access::Read if store.wal.get() == Some(&true) => {
+                    match store.read_only(&projects, operation)? {
+                        Ok(result) => return Ok(result),
+                        Err(operation) => operation,
+                    }
+                }
+                _ => operation,
+            };
+            let mut slot = connection(&store.db);
             let db = match slot.as_mut() {
                 Some(db) => db,
-                None => slot.insert(open(&path)?),
+                None => {
+                    let (db, wal) = open(&store.path)?;
+                    // A reopen after a dropped connection finds the same file mode.
+                    store.wal.get_or_init(|| wal);
+                    slot.insert(db)
+                }
             };
             // SQLite fails a SHARED to RESERVED upgrade beside a writer at once, so a read
             // that must archive restarts as IMMEDIATE, which waits in the busy handler.
@@ -197,6 +215,38 @@ impl Store {
         })
         .await?
     }
+
+    /// Run a read on the reader connection, which never takes the writer's mutex or
+    /// SQLite's write lock. A read that finds a board to archive hands its operation back
+    /// for the writer, which reconciles under its lock.
+    fn read_only<T, F>(&self, projects: &[(String, String)], operation: F) -> Result<Result<T, F>>
+    where
+        F: FnOnce(&Transaction<'_>, &Revision) -> Result<T>,
+    {
+        let mut slot = connection(&self.reader);
+        let db = match slot.as_mut() {
+            Some(db) => db,
+            None => slot.insert(open_reader(&self.path)?),
+        };
+        let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        if !stale_boards(&tx, projects)?.is_empty() {
+            return Ok(Err(operation));
+        }
+        // The reader changes nothing, so the revision only reports the writer's last commit.
+        let revision = Revision::since(&tx);
+        let result = operation(&tx, &revision)?;
+        tx.commit()?;
+        Ok(Ok(result))
+    }
+}
+
+/// A connection slot. A panic mid-transaction drops the connection; the next call reopens it.
+fn connection(slot: &Mutex<Option<Connection>>) -> MutexGuard<'_, Option<Connection>> {
+    slot.lock().unwrap_or_else(|poisoned| {
+        let mut slot = poisoned.into_inner();
+        *slot = None;
+        slot
+    })
 }
 
 /// What a read shows. Everything but `known` selects content; a reader that changes
@@ -236,7 +286,7 @@ fn scope_tag(visible: &[String]) -> String {
 
 /// The persisted store revision. Any row change in a transaction bumps it once before
 /// commit, so equal revisions mean equal snapshots, across restarts too. It counts this
-/// connection's changes only: the daemon is the board file's sole writer. The bump also
+/// connection's changes only: the daemon's writer connection is the board file's sole writer. The bump also
 /// stamps the new counter on every card the transaction changed (`cards.changed`).
 struct Revision {
     seen: Cell<u64>,
@@ -298,7 +348,8 @@ impl Revision {
     }
 }
 
-fn open(path: &Path) -> Result<Connection> {
+/// The writer connection, after it prepares the schema, and whether it keeps a write-ahead log.
+fn open(path: &Path) -> Result<(Connection, bool)> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let parent = path
         .parent()
@@ -320,12 +371,28 @@ fn open(path: &Path) -> Result<Connection> {
     db.pragma_update(None, "foreign_keys", true)?;
     // One sync per commit instead of a rollback journal's several. Saves still survive power
     // loss: `synchronous` stays FULL. Some filesystems cannot hold a write-ahead log.
-    match db.pragma_update_and_check(None, "journal_mode", "wal", |r| r.get::<_, String>(0)) {
-        Ok(mode) if mode == "wal" => {}
-        Ok(mode) => tracing::warn!("board database journal stays in {mode} mode"),
-        Err(error) => tracing::warn!("board database journal mode: {error}"),
-    }
+    let wal =
+        match db.pragma_update_and_check(None, "journal_mode", "wal", |r| r.get::<_, String>(0)) {
+            Ok(mode) if mode == "wal" => true,
+            Ok(mode) => {
+                tracing::warn!("board database journal stays in {mode} mode");
+                false
+            }
+            Err(error) => {
+                tracing::warn!("board database journal mode: {error}");
+                false
+            }
+        };
     prepare_schema(&mut db)?;
+    Ok((db, wal))
+}
+
+/// The reader connection. The writer has already prepared the schema and the log; the
+/// reader refuses writes, so `Revision` counts the writer's changes only.
+fn open_reader(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path).context("opening board database for reads")?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.pragma_update(None, "query_only", true)?;
     Ok(db)
 }
 

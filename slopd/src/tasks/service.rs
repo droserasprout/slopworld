@@ -1,12 +1,14 @@
 //! Task policy, authority and accepted indexes. Persistence owns file formats.
-//! One blocking owner serializes validation, disk commit and publication. Batches
-//! prevalidate completely, then stop at the first failed independent record write.
+//! One blocking writer serializes validation and disk commit, then publishes into the
+//! accepted [`Index`]. Readers take only the index, so they never wait on a disk sync.
+//! Batches prevalidate completely, then stop at the first failed independent record write.
 use super::*;
 use crate::clock::unix_ms;
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
+    sync::{Arc, PoisonError, RwLock, RwLockReadGuard},
 };
 
 /// How a finish gate round ends.
@@ -54,6 +56,7 @@ fn untaken_reopen(task: &Task) -> bool {
         && matches!(result.status, Status::Done | Status::Failed)
 }
 
+#[derive(Clone)]
 struct Entry {
     task: Task,
     order: u64,
@@ -70,17 +73,94 @@ enum BatchChange {
     Remove,
 }
 
-pub(crate) struct Tasks {
-    disk: super::records::Records,
+/// Accepted tasks: only committed records, published after their disk sync. The writer
+/// holds the write lock just to publish, never across I/O, so readers wait at most for
+/// an in-memory update.
+pub(crate) struct Index {
     by_id: HashMap<String, Entry>,
     order: BTreeMap<u64, String>,
-    next_order: u64,
-    incarnation: u64,
-    reserved: HashSet<String>,
     /// Random per load, so a revision never matches across restarts.
     epoch: String,
     changes: u64,
 }
+
+/// The accepted index shared between the writer and lock-free-of-I/O readers.
+pub(crate) type Accepted = Arc<RwLock<Index>>;
+
+/// The writer: disk records and allocation state. Only the blocking task owner holds it,
+/// behind the store's write mutex.
+pub(crate) struct Tasks {
+    disk: super::records::Records,
+    accepted: Accepted,
+    next_order: u64,
+    incarnation: u64,
+    reserved: HashSet<String>,
+}
+
+impl Index {
+    #[expect(
+        clippy::expect_used,
+        reason = "the ordinal and ID indexes publish together; a missing entry is an internal invariant failure"
+    )]
+    fn indexed(&self, id: &str) -> &Entry {
+        self.by_id
+            .get(id)
+            .expect("task order index refers to a missing identity")
+    }
+
+    /// Changes whenever a listed task is published or retired.
+    pub(crate) fn revision(&self) -> String {
+        format!("{}-{}", self.epoch, self.changes)
+    }
+    pub(crate) fn all(&self) -> Vec<Task> {
+        self.order
+            .values()
+            .map(|id| self.indexed(id).task.clone())
+            .collect()
+    }
+    /// Every task as a list row (`Task::summary`), without copying bodies or histories.
+    pub(crate) fn summaries(&self) -> Vec<Task> {
+        self.order
+            .values()
+            .map(|id| self.indexed(id).task.summary())
+            .collect()
+    }
+    pub(crate) fn visible(&self, who: &str) -> Vec<Task> {
+        self.order
+            .values()
+            .filter_map(|id| {
+                let task = &self.indexed(id).task;
+                task.visible_to(who).then(|| task.clone())
+            })
+            .collect()
+    }
+    pub(crate) fn get(&self, who: &str, id: &str) -> Option<Task> {
+        self.by_id
+            .get(id)
+            .map(|e| &e.task)
+            .filter(|task| task.visible_to(who))
+            .cloned()
+    }
+    /// Operator lookup; transport must establish root authority before calling.
+    pub(crate) fn get_any(&self, id: &str) -> Option<Task> {
+        self.by_id.get(id).map(|entry| entry.task.clone())
+    }
+    pub(crate) fn participant_identities(&self) -> HashSet<String> {
+        self.by_id
+            .values()
+            .flat_map(|e| [&e.task.from_id, &e.task.to_id])
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect()
+    }
+}
+
+/// Read the accepted index. A poisoned lock means a publication panicked, which already
+/// stops the daemon (see `TaskIo::run`); readers until then see the last state.
+pub(crate) fn read_index(accepted: &Accepted) -> RwLockReadGuard<'_, Index> {
+    accepted.read().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Tasks {
     #[cfg(test)]
     pub(crate) fn load(config: &Path) -> Result<Self> {
@@ -93,33 +173,51 @@ impl Tasks {
     fn loaded(disk: super::records::Records, values: Vec<(u64, Task)>) -> Result<Self> {
         let mut store = Self {
             disk,
-            by_id: HashMap::new(),
-            order: BTreeMap::new(),
+            accepted: Arc::new(RwLock::new(Index {
+                by_id: HashMap::new(),
+                order: BTreeMap::new(),
+                epoch: uuid::Uuid::new_v4().simple().to_string(),
+                changes: 0,
+            })),
             next_order: 0,
             incarnation: 0,
             reserved: HashSet::new(),
-            epoch: uuid::Uuid::new_v4().simple().to_string(),
-            changes: 0,
         };
         for (order, task) in values {
-            ensure!(
-                !store.by_id.contains_key(&task.id),
-                "duplicate task identity"
-            );
-            ensure!(
-                !store.order.contains_key(&order),
-                "duplicate task storage_order"
-            );
+            {
+                let index = store.view();
+                ensure!(
+                    !index.by_id.contains_key(&task.id),
+                    "duplicate task identity"
+                );
+                ensure!(
+                    !index.order.contains_key(&order),
+                    "duplicate task storage_order"
+                );
+            }
             store.publish(task, order)?;
         }
         Ok(store)
     }
+
+    /// The index readers share; the store hands it to them once at construction.
+    pub(crate) fn accepted(&self) -> Accepted {
+        Arc::clone(&self.accepted)
+    }
+
+    /// The writer's view of accepted state. Drop it before `persist` or `retire`, which
+    /// take the write lock to publish.
+    fn view(&self) -> RwLockReadGuard<'_, Index> {
+        read_index(&self.accepted)
+    }
+
     fn publish(&mut self, task: Task, order: u64) -> Result<()> {
         self.next_order = self
             .next_order
             .max(order.checked_add(1).context("task order exhausted")?);
-        let incarnation = match self.by_id.get(&task.id) {
-            Some(entry) => entry.incarnation,
+        let known = self.view().by_id.get(&task.id).map(|e| e.incarnation);
+        let incarnation = match known {
+            Some(incarnation) => incarnation,
             None => {
                 self.incarnation = self
                     .incarnation
@@ -129,9 +227,13 @@ impl Tasks {
             }
         };
         self.reserved.insert(task.id.clone());
-        self.changes += 1;
-        self.order.insert(order, task.id.clone());
-        self.by_id.insert(
+        let mut index = self
+            .accepted
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        index.changes += 1;
+        index.order.insert(order, task.id.clone());
+        index.by_id.insert(
             task.id.clone(),
             Entry {
                 task,
@@ -141,22 +243,28 @@ impl Tasks {
         );
         Ok(())
     }
+    /// Commit to disk first, with no index lock held, so readers keep reading the
+    /// previous accepted state through the sync; publish only after it succeeds.
     fn persist(&mut self, task: Task, order: u64) -> Result<Task> {
         // Reserve infallible publication before the disk commit.
         ensure!(
             order < i64::MAX as u64 && self.incarnation < u64::MAX,
             "task metadata exhausted"
         );
-        self.disk
-            .put(&task, order, self.by_id.contains_key(&task.id))?;
+        let exists = self.view().by_id.contains_key(&task.id);
+        self.disk.put(&task, order, exists)?;
         self.publish(task.clone(), order)?;
         Ok(task)
     }
     fn retire(&mut self, id: &str) -> Result<()> {
         self.disk.retire(id)?;
-        if let Some(old) = self.by_id.remove(id) {
-            self.order.remove(&old.order);
-            self.changes += 1;
+        let mut index = self
+            .accepted
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(old) = index.by_id.remove(id) {
+            index.order.remove(&old.order);
+            index.changes += 1;
         }
         Ok(())
     }
@@ -228,60 +336,33 @@ impl Tasks {
             Some(worker),
         )
     }
-    #[expect(
-        clippy::expect_used,
-        reason = "the ordinal and ID indexes publish together; a missing entry is an internal invariant failure"
-    )]
-    fn indexed(&self, id: &str) -> &Entry {
-        self.by_id
-            .get(id)
-            .expect("task order index refers to a missing identity")
+    /// One accepted entry, copied out so no index lock is held into the write.
+    fn entry(&self, id: &str) -> Option<Entry> {
+        self.view().by_id.get(id).cloned()
     }
 
-    /// Changes whenever a listed task is published or retired.
-    pub(crate) fn revision(&self) -> String {
-        format!("{}-{}", self.epoch, self.changes)
-    }
+    /// Writer-side reads of accepted state, for operations that read and write together.
     pub(crate) fn all(&self) -> Vec<Task> {
-        self.order
-            .values()
-            .map(|id| self.indexed(id).task.clone())
-            .collect()
+        self.view().all()
     }
-    /// Every task as a list row (`Task::summary`), without copying bodies or histories.
-    pub(crate) fn summaries(&self) -> Vec<Task> {
-        self.order
-            .values()
-            .map(|id| self.indexed(id).task.summary())
-            .collect()
-    }
-    pub(crate) fn visible(&self, who: &str) -> Vec<Task> {
-        self.order
-            .values()
-            .filter_map(|id| {
-                let task = &self.indexed(id).task;
-                task.visible_to(who).then(|| task.clone())
-            })
-            .collect()
-    }
-    pub(crate) fn get(&self, who: &str, id: &str) -> Option<Task> {
-        self.by_id
-            .get(id)
-            .map(|e| &e.task)
-            .filter(|task| task.visible_to(who))
-            .cloned()
-    }
-    /// Operator lookup; transport must establish root authority before calling.
     pub(crate) fn get_any(&self, id: &str) -> Option<Task> {
-        self.by_id.get(id).map(|entry| entry.task.clone())
+        self.view().get_any(id)
     }
+    #[cfg(test)]
+    pub(crate) fn revision(&self) -> String {
+        self.view().revision()
+    }
+    #[cfg(test)]
+    pub(crate) fn visible(&self, who: &str) -> Vec<Task> {
+        self.view().visible(who)
+    }
+    #[cfg(test)]
+    pub(crate) fn get(&self, who: &str, id: &str) -> Option<Task> {
+        self.view().get(who, id)
+    }
+    /// Read on the writer, so a write in flight cannot hide an identity from allocation.
     pub(crate) fn participant_identities(&self) -> HashSet<String> {
-        self.by_id
-            .values()
-            .flat_map(|e| [&e.task.from_id, &e.task.to_id])
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect()
+        self.view().participant_identities()
     }
     pub(crate) fn update(
         &mut self,
@@ -306,7 +387,7 @@ impl Tasks {
         note: Option<String>,
         gate: Option<super::Gate>,
     ) -> Result<Task> {
-        let entry = self.by_id.get(id).context("Task does not exist")?;
+        let entry = self.entry(id).context("Task does not exist")?;
         // The recipient owns the work, so only it may revise a final result; root acts as it.
         ensure!(
             entry.task.recipient_is(who),
@@ -328,7 +409,7 @@ impl Tasks {
             "Checks are running on your finish. A failure arrives as your next input; wait for it."
         );
         if status == Status::Canceled {
-            let plan = CancellationPlan::prepare(entry, who, false, false)?;
+            let plan = CancellationPlan::prepare(&entry, who, false, false)?;
             return self.cancel(plan, sender.into(), note);
         }
         let mut task = entry.task.clone();
@@ -342,11 +423,7 @@ impl Tasks {
 
     /// Records the runs a gate round started; `None` when the task left `checking`.
     pub(crate) fn set_gate_runs(&mut self, id: &str, runs: Vec<String>) -> Result<Option<Task>> {
-        let Some(entry) = self
-            .by_id
-            .get(id)
-            .filter(|e| e.task.status == Status::Checking)
-        else {
+        let Some(entry) = self.entry(id).filter(|e| e.task.status == Status::Checking) else {
             return Ok(None);
         };
         let mut task = entry.task.clone();
@@ -363,7 +440,7 @@ impl Tasks {
         runs: &[String],
         settle: GateSettle,
     ) -> Result<Option<Task>> {
-        let Some(entry) = self.by_id.get(id).filter(|e| {
+        let Some(entry) = self.entry(id).filter(|e| {
             e.task.status == Status::Checking
                 && e.task.gate.as_ref().is_some_and(|gate| gate.runs == runs)
         }) else {
@@ -400,7 +477,7 @@ impl Tasks {
         expected_recipient: &str,
         sender: &str,
     ) -> Result<Option<Reopened>> {
-        let entry = self.by_id.get(id).context("Task is unavailable.")?;
+        let entry = self.entry(id).context("Task is unavailable.")?;
         ensure!(
             entry.task.to_id == expected_recipient,
             "Worker identity changed."
@@ -425,7 +502,7 @@ impl Tasks {
 
     /// Undo a reopen whose delivery failed, unless the task changed since.
     pub(crate) fn restore_reopened(&mut self, reopened: Reopened) -> Result<bool> {
-        let unchanged = self.by_id.get(&reopened.previous.id).is_some_and(|e| {
+        let unchanged = self.entry(&reopened.previous.id).is_some_and(|e| {
             e.incarnation == reopened.incarnation
                 && e.order == reopened.order
                 && e.task.history.len() == reopened.history
@@ -455,8 +532,7 @@ impl Tasks {
         note: String,
     ) -> Result<Option<Task>> {
         let Some(entry) = self
-            .by_id
-            .get(id)
+            .entry(id)
             .filter(|e| e.task.worker.is_some() && e.task.to_id == expected)
         else {
             return Ok(None);
@@ -496,9 +572,8 @@ impl Tasks {
     }
     pub(crate) fn remove(&mut self, who: &str, id: &str, force: bool) -> Result<Task> {
         let task = self
-            .by_id
-            .get(id)
-            .map(|e| e.task.clone())
+            .entry(id)
+            .map(|e| e.task)
             .filter(|t| force || t.visible_to(who))
             .context("Task does not exist")?;
         ensure!(
@@ -540,15 +615,17 @@ impl Tasks {
         self.batch(who, ids, force, None, &[])
     }
     pub(crate) fn prune(&mut self, who: &str, all: bool) -> Result<BatchResult> {
-        let ids = self
+        let index = self.view();
+        let ids = index
             .order
             .values()
             .filter(|id| {
-                let t = &self.indexed(id).task;
+                let t = &index.indexed(id).task;
                 t.status.is_terminal() && (all || t.sent_by(who))
             })
             .cloned()
             .collect::<Vec<_>>();
+        drop(index);
         self.batch(who, &ids, all, None, &[])
     }
     fn batch(
@@ -566,11 +643,13 @@ impl Tasks {
             .collect::<Vec<_>>();
         selected.sort();
         selected.dedup();
+        // Plans copy what they commit, so the index read ends before the first write.
+        let index = self.view();
         // Stable persisted listing order first; missing IDs sort lexically last.
-        selected.sort_by_key(|id| self.by_id.get(id).map_or(u64::MAX, |e| e.order));
+        selected.sort_by_key(|id| index.by_id.get(id).map_or(u64::MAX, |e| e.order));
         let mut plans = Vec::with_capacity(selected.len());
         for id in &selected {
-            let Some(entry) = self.by_id.get(id) else {
+            let Some(entry) = index.by_id.get(id) else {
                 plans.push(BatchChange::Absent);
                 continue;
             };
@@ -603,6 +682,7 @@ impl Tasks {
             };
             plans.push(plan);
         }
+        drop(index);
         let mut result = BatchResult::default();
         for (at, (id, plan)) in selected.iter().zip(plans).enumerate() {
             let change = match plan {

@@ -1,19 +1,24 @@
-//! Async task-store access. Blocking workers serialize policy, persistence and publication.
+//! Async task-store access. Blocking workers serialize policy, persistence and publication;
+//! readers take only the accepted index, so a write's disk sync never delays them.
 //! Callers supply an owned lease; this owner has no knowledge of session guards or identities.
+use super::service::{Accepted, Index, read_index};
 use super::{Participant, Status, Task, WorkerTask};
 use anyhow::{Context, Result, anyhow};
 use std::sync::Arc;
 
-/// Blocking workers own task-file access and retain this mutex through accepted
-/// publication. Test seeding uses the same blocking owner.
+/// Blocking workers own task-file access and retain the writer mutex through accepted
+/// publication. Readers share the accepted index instead. Test seeding uses the writer.
 #[derive(Clone)]
-pub(crate) struct TaskStore(Arc<std::sync::Mutex<crate::tasks::Tasks>>);
+pub(crate) struct TaskStore {
+    writer: Arc<std::sync::Mutex<crate::tasks::Tasks>>,
+    accepted: Accepted,
+}
 
 impl TaskStore {
     /// Bind an operation to the caller's lease before entering the blocking pool.
     pub(crate) fn access(&self, lease: impl Send + 'static) -> TaskIo {
         TaskIo {
-            store: self.0.clone(),
+            store: self.clone(),
             lease: Box::new(lease),
         }
     }
@@ -26,13 +31,16 @@ impl TaskStore {
     }
 
     pub(crate) fn new(tasks: crate::tasks::Tasks) -> Self {
-        Self(Arc::new(std::sync::Mutex::new(tasks)))
+        Self {
+            accepted: tasks.accepted(),
+            writer: Arc::new(std::sync::Mutex::new(tasks)),
+        }
     }
 }
 
 /// One operation retaining caller-owned authorization through disk and memory commit.
 pub(crate) struct TaskIo {
-    store: Arc<std::sync::Mutex<crate::tasks::Tasks>>,
+    store: TaskStore,
     lease: Box<dyn Send>,
 }
 
@@ -48,7 +56,7 @@ impl TaskIo {
         self,
         operation: impl FnOnce(&mut crate::tasks::Tasks) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let store = self.store;
+        let store = self.store.writer;
         let guards = self.lease;
         // A panic inside `operation` may leave the store half-mutated, and its lock stays
         // poisoned: every task call would fail until restart. Restart now; startup reloads it.
@@ -68,6 +76,13 @@ impl TaskIo {
         })
         .context("task I/O owner panicked")?
     }
+
+    /// Read accepted state without the writer: a write holds the index only to publish,
+    /// never across its disk sync. The read sees every write that has answered its caller.
+    fn read<T>(self, operation: impl FnOnce(&Index) -> T) -> T {
+        let index = read_index(&self.store.accepted);
+        operation(&index)
+    }
     pub(crate) async fn create_owned_async(
         self,
         from: Participant,
@@ -83,7 +98,7 @@ impl TaskIo {
         .await
     }
     pub(crate) async fn all_tasks_async(self) -> Result<Vec<Task>> {
-        self.run(|tasks| Ok(tasks.all())).await
+        Ok(self.read(Index::all))
     }
     /// The current revision, with every task unless it equals `known`; as list rows
     /// (`Task::summary`) when `summary` is set.
@@ -92,7 +107,7 @@ impl TaskIo {
         known: Option<String>,
         summary: bool,
     ) -> Result<(String, Option<Vec<Task>>)> {
-        self.run(move |tasks| {
+        Ok(self.read(move |tasks| {
             let revision = tasks.revision();
             let changed = known.as_deref() != Some(revision.as_str());
             let listed = changed.then(|| {
@@ -102,22 +117,19 @@ impl TaskIo {
                     tasks.all()
                 }
             });
-            Ok((revision, listed))
-        })
-        .await
+            (revision, listed)
+        }))
     }
     pub(crate) async fn tasks_for_async(self, who: &str) -> Result<Vec<Task>> {
-        let who = who.to_owned();
-        self.run(move |tasks| Ok(tasks.visible(&who))).await
+        Ok(self.read(|tasks| tasks.visible(who)))
     }
     pub(crate) async fn task_for_async(self, who: &str, id: &str) -> Result<Option<Task>> {
-        let (who, id) = (who.to_owned(), id.to_owned());
-        self.run(move |tasks| Ok(tasks.get(&who, &id))).await
+        Ok(self.read(|tasks| tasks.get(who, id)))
     }
     pub(crate) async fn task_any_async(self, id: &str) -> Result<Option<Task>> {
-        let id = id.to_owned();
-        self.run(move |tasks| Ok(tasks.get_any(&id))).await
+        Ok(self.read(|tasks| tasks.get_any(id)))
     }
+    /// On the writer: identity allocation must also see a task whose write is in flight.
     pub(crate) async fn participant_identities_async(
         self,
     ) -> Result<std::collections::HashSet<String>> {

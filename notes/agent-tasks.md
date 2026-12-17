@@ -1,7 +1,9 @@
 # Agent task mailboxes
 
 `tasks/service.rs` owns policy and participant authority; `tasks/io.rs` owns serialized
-persistence and accepted state. Session/API adapters resolve callers. Sandboxes use
+persistence and accepted state. Writes serialize on one writer and publish into the
+accepted index only after their disk sync; reads take the index alone, so they never
+wait on a write's sync. Identity allocation still reads on the writer. Session/API adapters resolve callers. Sandboxes use
 APIs, never task files. Arrival does not wake an agent, and reads do not consume tasks.
 Explicit follow-ups use [worker delivery](daemon-workers.md); a sender's follow-up
 reopens a finished task (see Cancellation).

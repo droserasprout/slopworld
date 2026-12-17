@@ -645,6 +645,69 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
     drop(held);
 }
 
+/// A write stalled in its commit's sync holds the store's writer connection. Reads use
+/// the reader connection, answer from the last commit meanwhile, and see the write after.
+#[tokio::test]
+async fn reads_proceed_while_the_stores_writer_is_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path().join("boards.sqlite"));
+    let projects = vec![("root".to_owned(), "Root".to_owned())];
+    let enabled = enable_project_boards(&store, &projects).await;
+    let column = enabled.boards[0].columns[0].id.clone();
+    let before = store.run(projects.clone(), None).await.unwrap().revision;
+    let (held, wait_held) = std::sync::mpsc::channel();
+    let (release, wait_release) = std::sync::mpsc::channel::<()>();
+    let writer = std::thread::spawn({
+        let db = Arc::clone(&store.db);
+        move || {
+            let _busy = db.lock().unwrap();
+            held.send(()).unwrap();
+            wait_release.recv().unwrap();
+        }
+    });
+    wait_held.recv().unwrap();
+    let edit = tokio::spawn({
+        let (store, projects) = (store.clone(), projects.clone());
+        async move {
+            let edit = BoardEdit {
+                board: "root".into(),
+                column,
+                action: "add-card".into(),
+                text: "Written after the stall".into(),
+                ..Default::default()
+            };
+            store.run(projects, Some((edit, "host".into()))).await
+        }
+    });
+    let reads = async {
+        let catalog = store.run(projects.clone(), None).await.unwrap();
+        let unchanged = store
+            .read(
+                projects.clone(),
+                Read {
+                    known: Some(before.clone()),
+                    ..Read::default()
+                },
+            )
+            .await
+            .unwrap();
+        store.sync_projects(projects.clone()).await.unwrap();
+        (catalog, unchanged)
+    };
+    let (catalog, unchanged) = tokio::time::timeout(Duration::from_secs(3), reads)
+        .await
+        .expect("a read waited for the store's writer");
+    assert_eq!(catalog.revision, before);
+    assert!(catalog.boards[0].columns[0].cards.is_empty());
+    assert!(unchanged.unchanged);
+    release.send(()).unwrap();
+    writer.join().unwrap();
+    edit.await.unwrap().unwrap();
+    let after = store.run(projects, None).await.unwrap();
+    assert_ne!(after.revision, before);
+    assert_eq!(after.boards[0].columns[0].cards.len(), 1);
+}
+
 #[tokio::test]
 async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
     let dir = tempfile::tempdir().unwrap();
