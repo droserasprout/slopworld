@@ -344,10 +344,12 @@ impl SessionRuntime {
         if let Some(activity) = effects.activity {
             self.persist_activity(name, activity).await;
         }
-        if effects.announce
-            || (effects.title_moved && self.title_pushes.admit(tokio::time::Instant::now()))
-        {
+        // A list carries every title; a title move alone sends only the moved titles.
+        if effects.announce {
             self.announce_sessions().await;
+        } else if effects.title_moved {
+            let moved = self.title_pushes.moved(name, tokio::time::Instant::now());
+            self.announce_titles(moved).await;
         }
         // Keep tmux's recovery title in step where it cannot hold the title itself.
         let marked = match &effects.title_mark {

@@ -273,6 +273,54 @@ describe("Hub", () => {
     expect(hub.status.get().kind).toBe("offline");
   });
 
+  it("applies a title delta to listed titles alone, leaving the catalog and its rows untouched", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const { handlers } = transport.sockets[0]!;
+    const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+      handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+    };
+    push({
+      payload: {
+        case: "sessions",
+        value: {
+          sessions: [
+            { name: "agent", runtime: { runId: 2n, title: "⠋ Working" } },
+            { name: "other", runtime: { runId: 5n, title: "idle" } },
+          ],
+        },
+      },
+    });
+    const catalog = hub.sessions.get();
+    let catalogs = 0;
+    let titleChanges = 0;
+    hub.sessions.subscribe(() => catalogs++);
+    hub.listedTitles.subscribe(() => titleChanges++);
+    const titles = (...titles: { name: string; runId: bigint; title: string }[]) =>
+      push({ payload: { case: "sessionTitles", value: { titles } } });
+
+    titles({ name: "agent", runId: 2n, title: "⠙ Working" });
+    // Another run's title and an unlisted name are stale: they change nothing.
+    titles({ name: "other", runId: 4n, title: "old run" }, { name: "gone", runId: 1n, title: "x" });
+    expect(hub.listedTitles.get()).toEqual(
+      new Map([
+        ["agent", "⠙ Working"],
+        ["other", "idle"],
+      ]),
+    );
+    expect(titleChanges).toBe(1);
+    expect(catalogs).toBe(0);
+    expect(hub.sessions.get()).toBe(catalog);
+
+    // The next catalog carries every title again.
+    push({
+      payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n, title: "done" } }] } },
+    });
+    expect(hub.listedTitles.get()).toEqual(new Map([["agent", "done"]]));
+  });
+
   it("writes an OSC clipboard event only for the open terminal's current run", async () => {
     const transport = new FakeTransport();
     const hub = new Hub(transport, new FakeClock());

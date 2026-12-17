@@ -184,9 +184,11 @@ impl SessionRuntime {
             notices.extend(notice);
         }
 
-        dirty_list |= self.title_pushes.take_due(activity_now);
         if dirty_list {
             self.announce_sessions().await;
+        } else {
+            let moved = self.title_pushes.take_due(activity_now);
+            self.announce_titles(moved).await;
         }
         for notice in notices {
             self.raise_session_notice(notice).await;

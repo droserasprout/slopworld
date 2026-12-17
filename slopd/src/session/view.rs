@@ -50,6 +50,16 @@ pub struct SessionRuntimeView {
     pub seq: u64,
 }
 
+/// A listed title that moved without any other catalog change (`Event::SessionTitles`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionTitle {
+    pub name: String,
+    pub run_id: u64,
+    pub title: String,
+    /// Scoped sockets never see host rows; not sent.
+    pub host: bool,
+}
+
 /// Command selection and effective settings for launching the session.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionLaunchView {

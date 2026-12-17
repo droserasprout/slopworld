@@ -68,7 +68,9 @@ pub use runtime::SessionRuntime;
 #[cfg(test)]
 pub(crate) use runtime::{test_manager, test_manager_with_socket};
 pub(crate) use view::FrameViewArgs;
-pub use view::{ScreenView, SessionLaunchView, SessionRuntimeView, SessionView, SessionWorkerView};
+pub use view::{
+    ScreenView, SessionLaunchView, SessionRuntimeView, SessionTitle, SessionView, SessionWorkerView,
+};
 
 use crate::emu::strip_sgr;
 use input::merge_input;

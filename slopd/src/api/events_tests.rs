@@ -122,6 +122,17 @@ async fn every_event_encodes_its_protobuf_payload() {
             },
             "files_changed",
         ),
+        (
+            Event::SessionTitles {
+                titles: vec![crate::session::SessionTitle {
+                    name: "agent".into(),
+                    run_id: 3,
+                    title: "⠙ Working".into(),
+                    host: false,
+                }],
+            },
+            "session_titles",
+        ),
         (Event::Heartbeat, "heartbeat"),
         (
             Event::CommandFailed {
@@ -143,6 +154,14 @@ async fn every_event_encodes_its_protobuf_payload() {
                 "capabilities"
             }
             Payload::Sessions(_) => "sessions",
+            Payload::SessionTitles(titles) => {
+                let title = &titles.titles[0];
+                assert_eq!(
+                    (title.name.as_str(), title.run_id, title.title.as_str()),
+                    ("agent", 3, "⠙ Working")
+                );
+                "session_titles"
+            }
             Payload::Projects(_) => "projects",
             Payload::Library(_) => "library",
             Payload::Screen(_) => "screen",

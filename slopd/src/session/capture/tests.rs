@@ -215,22 +215,24 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     assert!(
         matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
     );
-    assert!(
-        matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Sessions { .. }))
-    );
+    assert!(matches!(
+        events.try_recv(),
+        Ok(event) if matches!(event.event(), Event::SessionTitles { titles } if titles[0].title == "new")
+    ));
     assert!(events.try_recv().is_err());
 }
 
+/// Drop any waiting title move and age the last delta past the interval.
 fn title_push_interval_passed(manager: &SessionRuntime) {
     let now = tokio::time::Instant::now();
     let interval = crate::session::title_pushes::TITLE_PUSH_INTERVAL;
     manager
         .title_pushes
-        .published(now.checked_sub(interval).unwrap_or(now));
+        .sent_at(now.checked_sub(interval).unwrap_or(now));
 }
 
 #[tokio::test]
-async fn title_animation_announces_sessions_only_when_the_listed_title_changes() {
+async fn title_animation_sends_title_deltas_only_when_the_listed_title_changes_and_never_a_list() {
     use crate::session::title_pushes::TITLE_PUSH_INTERVAL;
     for (label, announced) in [(None, true), (Some("Named"), false)] {
         let manager = crate::session::test_manager(Config::default());
@@ -249,12 +251,22 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
             title: title.into(),
             ..test_frame("same", 7)
         };
-        let lists = |events: &mut tokio::sync::broadcast::Receiver<_>| {
-            std::iter::from_fn(|| events.try_recv().ok())
-                .filter(|event: &std::sync::Arc<crate::application::EventMessage>| {
-                    matches!(event.event(), Event::Sessions { .. })
-                })
-                .count()
+        // (lists, title deltas) published since the last look.
+        let pushes = |events: &mut tokio::sync::broadcast::Receiver<_>| {
+            std::iter::from_fn(|| events.try_recv().ok()).fold(
+                (0, 0),
+                |(lists, deltas), event: std::sync::Arc<crate::application::EventMessage>| {
+                    match event.event() {
+                        Event::Sessions { .. } => (lists + 1, deltas),
+                        Event::SessionTitles { titles } => {
+                            assert_eq!(titles.len(), 1);
+                            assert_eq!(titles[0].name, "agent");
+                            (lists, deltas + 1)
+                        }
+                        _ => (lists, deltas),
+                    }
+                },
+            )
         };
         // Settle the activity transition first, so only the title moves afterwards.
         manager.apply_frame("agent", frame("⠋ Working")).await;
@@ -266,18 +278,25 @@ async fn title_animation_announces_sessions_only_when_the_listed_title_changes()
         assert!(
             matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Screen { .. }))
         );
-        assert_eq!(lists(&mut events) > 0, announced, "label {label:?}");
+        assert_eq!(
+            pushes(&mut events),
+            (0, usize::from(announced)),
+            "label {label:?}"
+        );
 
         for step in 0..20 {
             let spinner = ["⠸ Working", "⠼ Working"][step % 2];
             manager.apply_frame("agent", frame(spinner)).await;
         }
-        assert_eq!(lists(&mut events), 0, "label {label:?}");
+        assert_eq!(pushes(&mut events), (0, 0), "label {label:?}");
+        let due = manager
+            .title_pushes
+            .take_due(tokio::time::Instant::now() + TITLE_PUSH_INTERVAL);
+        assert_eq!(!due.is_empty(), announced, "label {label:?}");
+        manager.announce_titles(due).await;
         assert_eq!(
-            manager
-                .title_pushes
-                .take_due(tokio::time::Instant::now() + TITLE_PUSH_INTERVAL),
-            announced,
+            pushes(&mut events),
+            (0, usize::from(announced)),
             "label {label:?}"
         );
     }

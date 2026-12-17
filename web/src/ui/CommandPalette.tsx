@@ -162,6 +162,7 @@ export function CommandPalette() {
 function PaletteBody() {
   const app = useApp();
   const sessions = useValue(app.hub.sessions);
+  const listedTitles = useValue(app.hub.listedTitles);
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
@@ -401,7 +402,7 @@ function PaletteBody() {
               key: `session:${session.name}`,
               label,
               hits: match.hits,
-              detail: session.runtime?.title ?? "",
+              detail: listedTitles().get(session.name) ?? "",
               keys: "",
               score: 0,
               choose: () => {

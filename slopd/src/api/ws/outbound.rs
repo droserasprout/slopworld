@@ -45,6 +45,22 @@ pub(super) async fn scope_live_event(
                 None => ev,
             })
         }
+        // Only rows the scoped list shows; nothing at all when none of them moved.
+        Event::SessionTitles { titles } => {
+            let mut visible = Vec::new();
+            for title in titles {
+                if !title.host && sessions.worker_diagnostics_ok(cap, &title.name).await {
+                    visible.push(title.clone());
+                }
+            }
+            if visible.is_empty() {
+                None
+            } else if visible.len() == titles.len() {
+                Some(ev)
+            } else {
+                Some(EventMessage::new(Event::SessionTitles { titles: visible }))
+            }
+        }
         Event::Screen { screen } => sessions
             .terminal_cap_ok(cap, &screen.name, crate::credentials::Level::Ro)
             .await
@@ -142,7 +158,8 @@ pub(super) const QUEUED_CONTROL_EVENTS: usize = 256;
 
 /// Drained from the broadcast without waiting on writes, so a slow peer cannot lag the ring.
 /// Keeps the latest frame per watched pane between control events, which keep their order,
-/// and one session list: a newer list takes the waiting one's place.
+/// one session list (a newer list takes the waiting one's place) and one title delta
+/// (newer titles merge into it), so neither can fill the queue of a stalled peer.
 #[derive(Default)]
 struct Outbox {
     queue: std::sync::Mutex<OutboxQueue>,
@@ -196,19 +213,34 @@ impl Outbox {
     /// Queue a control event; false once the writer is too far behind.
     /// A session list replaces one still waiting, in its earlier place: each list is
     /// whole, and events queued after the older one (a Notification naming a new
-    /// session) must still follow a list that holds it.
+    /// session) must still follow a list that holds it. A title delta merges into one
+    /// still waiting unless a list waits after that one.
     fn control(&self, event: Arc<EventMessage>) -> bool {
         let mut queue = self.queue();
-        if matches!(event.event(), Event::Sessions { .. })
-            && let Some(waiting) = queue.items.iter_mut().find_map(|item| match item {
-                Outgoing::Control(waiting) if matches!(waiting.event(), Event::Sessions { .. }) => {
-                    Some(waiting)
+        match event.event() {
+            Event::Sessions { .. } => {
+                if let Some((list, waiting)) = queue.waiting(is_list) {
+                    *waiting = event;
+                    // Title deltas queued after the older list are older than this one,
+                    // which carries every title.
+                    queue.remove_after(list, is_titles);
+                    return true;
                 }
-                _ => None,
-            })
-        {
-            *waiting = event;
-            return true;
+            }
+            Event::SessionTitles { titles } => {
+                let list = queue.waiting(is_list).map(|(list, _)| list);
+                if let Some((index, waiting)) = queue.waiting(is_titles) {
+                    if list.is_none_or(|list| list < index) {
+                        *waiting = merge_titles(waiting, titles);
+                        return true;
+                    }
+                    // A list queued after the waiting delta supersedes it; this newer
+                    // delta goes after that list.
+                    queue.items.remove(index);
+                    queue.controls -= 1;
+                }
+            }
+            _ => {}
         }
         if queue.controls >= QUEUED_CONTROL_EVENTS {
             return false;
@@ -251,6 +283,55 @@ impl Outbox {
             }
         }
     }
+}
+
+impl OutboxQueue {
+    /// The waiting control event `matches` picks, and its position; at most one waits.
+    fn waiting(&mut self, matches: fn(&Event) -> bool) -> Option<(usize, &mut Arc<EventMessage>)> {
+        self.items
+            .iter_mut()
+            .enumerate()
+            .find_map(|(index, item)| match item {
+                Outgoing::Control(event) if matches(event.event()) => Some((index, event)),
+                _ => None,
+            })
+    }
+
+    fn remove_after(&mut self, index: usize, matches: fn(&Event) -> bool) {
+        let mut position = 0;
+        let mut removed = 0;
+        self.items.retain(|item| {
+            let later = position > index;
+            position += 1;
+            let drop = later && matches!(item, Outgoing::Control(event) if matches(event.event()));
+            removed += usize::from(drop);
+            !drop
+        });
+        self.controls -= removed;
+    }
+}
+
+fn is_list(event: &Event) -> bool {
+    matches!(event, Event::Sessions { .. })
+}
+
+fn is_titles(event: &Event) -> bool {
+    matches!(event, Event::SessionTitles { .. })
+}
+
+/// One delta with the newer title of each session both name.
+fn merge_titles(older: &EventMessage, newer: &[crate::session::SessionTitle]) -> Arc<EventMessage> {
+    let older = match older.event() {
+        Event::SessionTitles { titles } => titles.as_slice(),
+        _ => &[],
+    };
+    let mut titles: Vec<_> = older
+        .iter()
+        .filter(|old| !newer.iter().any(|new| new.name == old.name))
+        .cloned()
+        .collect();
+    titles.extend_from_slice(newer);
+    EventMessage::new(Event::SessionTitles { titles })
 }
 
 /// Input traces ride on one frame only, so a replaced frame hands its traces on.

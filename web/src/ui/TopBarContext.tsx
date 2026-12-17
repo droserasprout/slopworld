@@ -91,6 +91,7 @@ export function TopBarContext() {
   // daemons or items stay apart.
   const host = useValue(app.hub.health);
   const liveTitles = useValue(app.hub.terminalTitles);
+  const listedTitles = useValue(app.hub.listedTitles);
   const tabTitle = () => {
     const current = pane();
     const name =
@@ -143,7 +144,11 @@ export function TopBarContext() {
                 <span class="topbar-name">{current().name}</span>
                 <span class="topbar-tail">
                   {[
-                    rowSummary(current(), host()?.hostname ?? "", liveTitles().get(current().name)) || state(),
+                    rowSummary(
+                      current(),
+                      host()?.hostname ?? "",
+                      liveTitles().get(current().name) || listedTitles().get(current().name),
+                    ) || state(),
                     checkout(),
                   ]
                     .filter(Boolean)

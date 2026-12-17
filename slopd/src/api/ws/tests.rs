@@ -439,6 +439,36 @@ async fn a_scoped_grant_sees_only_the_sessions_it_names() {
     );
 }
 
+/// A title delta reaches a scoped socket only for rows its list shows, and not at all when
+/// none of them moved.
+#[tokio::test]
+async fn a_scoped_grant_sees_only_the_titles_of_sessions_it_names() {
+    let title = |name: &str, host: bool| crate::session::SessionTitle {
+        name: name.into(),
+        run_id: 1,
+        title: "⠙".into(),
+        host,
+    };
+    let cap = scoped(&["a", "host"], Level::Ro);
+    let ev = message(Event::SessionTitles {
+        titles: vec![title("a", false), title("b", false), title("host", true)],
+    });
+    let scoped_event = scope_event(&cap, ev).await.expect("a visible title moved");
+    let Event::SessionTitles { titles } = scoped_event.event() else {
+        panic!("expected a title delta");
+    };
+    assert_eq!(titles, &[title("a", false)]);
+
+    let unseen = message(Event::SessionTitles {
+        titles: vec![title("b", false)],
+    });
+    assert!(scope_event(&cap, unseen).await.is_none());
+    let all = message(Event::SessionTitles {
+        titles: vec![title("b", false)],
+    });
+    assert!(scope_event(&Cap::Root, all).await.is_some());
+}
+
 /// A grant that names nothing present gets an empty list rather than nothing at all - the
 /// socket still hears that a sessions update happened.
 #[tokio::test]

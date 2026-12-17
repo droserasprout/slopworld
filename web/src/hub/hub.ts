@@ -10,6 +10,9 @@
 //! - The session catalog has one owner, `sessions`. Every socket's first messages carry
 //!   it and the daemon pushes it whole after each change, so it is applied directly; an
 //!   HTTP read is only for a caller that needs one started after its own request.
+//! - Listed titles have their own owner, `listedTitles`: each catalog seeds it and a
+//!   title delta (an agent's spinner) updates it alone, so `sessions` changes only when
+//!   the catalog does.
 //! - A catalog push supersedes any HTTP read that started before it.
 //! - Messages reaching a connecting attempt before its commit are replayed after it.
 //! - Row-delta baselines are per socket and track every live frame, shown or not.
@@ -27,6 +30,7 @@ import {
   type Health,
   HealthSchema,
   type ScreenView,
+  type SessionTitle,
   type SessionView,
 } from "../protocol/gen/slopworld_pb";
 import { type CallOptions, call, type ReplyOf, type RouteMethod, type RouteName } from "../protocol/rpc";
@@ -128,6 +132,8 @@ export class Hub {
   readonly health = new Value<Health | null>(null);
   readonly endpointIdentity = new Value<number | undefined>(undefined);
   readonly terminalTitles = new Value<ReadonlyMap<string, string>>(new Map());
+  /** Each listed session's title, by name: the catalog's, then its title deltas. */
+  readonly listedTitles = new Value<ReadonlyMap<string, string>>(new Map());
   /** The latest terminal clipboard write waiting for the user; a newer one replaces it. */
   readonly clipboardRequest = new Value<ClipboardRequest | null>(null);
 
@@ -244,6 +250,7 @@ export class Hub {
       this.sessions.set([]);
       this.#lastFrames.clear();
       this.terminalTitles.set(new Map());
+      this.listedTitles.set(new Map());
       this.endpointIdentity.set(socket.endpointIdentity);
     }
     // Backoff resets only once the connection stays up, so repeated protocol errors back off.
@@ -403,6 +410,9 @@ export class Hub {
         this.#publishSessions(payload.value.sessions);
         this.#releaseInput(live);
         break;
+      case "sessionTitles":
+        this.#listedTitlesMoved(payload.value.titles);
+        break;
       case "screen":
         this.#screen(live, payload.value);
         break;
@@ -511,8 +521,23 @@ export class Hub {
     // can follow for them. A subscribed name keeps its baseline: an HTTP catalog read can
     // predate a session whose frames this socket already carries.
     this.#live?.deltas.retain((name) => runs.has(name) || this.#active.has(name));
+    this.#setListedTitles(new Map(sessions.map((session) => [session.name, session.runtime?.title ?? ""])));
     this.sessions.set(sessions);
     this.sessionsKnown.set(true);
+  }
+
+  /** A title delta names rows of the current catalog; a row on another run ignores it. */
+  #listedTitlesMoved(titles: readonly SessionTitle[]): void {
+    const runs = new Map(this.sessions.get().map((session) => [session.name, session.runtime?.runId ?? 0n]));
+    const next = new Map(this.listedTitles.get());
+    for (const { name, runId, title } of titles) if (runs.get(name) === runId) next.set(name, title);
+    this.#setListedTitles(next);
+  }
+
+  #setListedTitles(next: ReadonlyMap<string, string>): void {
+    const previous = this.listedTitles.get();
+    const same = previous.size === next.size && [...next].every(([name, title]) => previous.get(name) === title);
+    if (!same) this.listedTitles.set(next);
   }
 
   /**

@@ -2,7 +2,7 @@
 
 use super::projects::ProjectView;
 use crate::config::LibraryItemCfg;
-use crate::session::{ScreenView, SessionView};
+use crate::session::{ScreenView, SessionTitle, SessionView};
 use std::sync::{Arc, OnceLock};
 
 /// Producers share one channel and one encoded message per publication.
@@ -30,6 +30,10 @@ pub enum Event {
     },
     Sessions {
         sessions: Vec<SessionView>,
+    },
+    /// Listed titles that moved since the previous push; nothing else in the catalog did.
+    SessionTitles {
+        titles: Vec<SessionTitle>,
     },
     /// `checkouts` is aligned with `projects`: one entry per project.
     Projects {

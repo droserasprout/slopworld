@@ -110,10 +110,36 @@ impl SessionRuntime {
 
     pub(crate) async fn announce_sessions(&self) {
         // Before reading the views, so a title committed meanwhile pushes again.
-        self.title_pushes.published(tokio::time::Instant::now());
+        self.title_pushes.published();
         self.emit(Event::Sessions {
             sessions: self.views().await,
         });
+    }
+
+    /// Publish the current listed titles of sessions whose title alone moved
+    /// (`title_pushes.rs`). Names gone since are skipped: their removal pushes a list.
+    pub(crate) async fn announce_titles(&self, names: Vec<String>) {
+        if names.is_empty() {
+            return;
+        }
+        let titles: Vec<SessionTitle> = {
+            let live = self.live.read().await;
+            names
+                .into_iter()
+                .filter_map(|name| {
+                    let l = live.get(&name)?;
+                    Some(SessionTitle {
+                        title: shown_title(l).to_owned(),
+                        run_id: l.run_id,
+                        host: l.role.is_host(),
+                        name,
+                    })
+                })
+                .collect()
+        };
+        if !titles.is_empty() {
+            self.emit(Event::SessionTitles { titles });
+        }
     }
 }
 

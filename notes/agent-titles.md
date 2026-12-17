@@ -1,12 +1,17 @@
 # Agent titles
 
 The session list shows a non-blank label, then the terminal title
-(`session/views.rs` `shown_title`). Frames re-announce sessions for a title move only
-when that listed title changes, so an animated terminal title behind a label
-travels in screen events alone. An unlabeled spinner title would still push the whole
-list every frame, so a title-only change pushes at most once a second
-(`session/title_pushes.rs`); a deferred one goes out with the next maintenance tick
-(`retick`) or any other list push. Shown panes take the title from their frames.
+(`session/views.rs` `shown_title`). A frame publishes a title move only when that
+listed title changes, so an animated terminal title behind a label travels in screen
+events alone. An unlabeled spinner's move never re-sends the list: it goes out as a
+`SessionTitles` delta (name, run, title) batching every session that moved, at most
+once a second (`session/title_pushes.rs`); deferred moves go out with the next
+maintenance tick (`retick`), and any list push carries them instead. A socket's outbox
+keeps one waiting delta, merging newer titles into it, and drops deltas a newer list
+supersedes (`api/ws/outbound.rs`). The client keeps listed titles in `hub.listedTitles`,
+seeded by each catalog and updated by deltas for the listed run only, so `hub.sessions`
+changes only with the catalog. Shown panes take the title from their frames
+(`hub.terminalTitles`).
 
 The terminal mirror and tmux capture remove control strings before publishing a
 title. The mirror consumes APC payloads across read boundaries, including inside

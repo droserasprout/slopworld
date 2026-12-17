@@ -73,3 +73,78 @@ async fn other_control_events_still_queue_in_order_up_to_the_limit() {
     // With no list waiting to absorb it, a list counts against the limit like any event.
     assert!(!outbox.control(sessions()));
 }
+
+fn titles(moved: &[(&str, &str)]) -> Arc<EventMessage> {
+    EventMessage::new(Event::SessionTitles {
+        titles: moved
+            .iter()
+            .map(|(name, title)| crate::session::SessionTitle {
+                name: (*name).into(),
+                run_id: 1,
+                title: (*title).into(),
+                host: false,
+            })
+            .collect(),
+    })
+}
+
+fn title_pairs(event: &EventMessage) -> Vec<(String, String)> {
+    match event.event() {
+        Event::SessionTitles { titles } => titles
+            .iter()
+            .map(|t| (t.name.clone(), t.title.clone()))
+            .collect(),
+        other => panic!("expected a title delta, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_behind_socket_merges_title_deltas_into_one_with_the_newest_title_per_session() {
+    let outbox = Outbox::default();
+    for step in 0..=QUEUED_CONTROL_EVENTS * 2 {
+        assert!(outbox.control(titles(&[("a", &format!("a{step}"))])));
+    }
+    assert!(outbox.control(titles(&[("b", "b0")])));
+    assert_eq!(outbox.queue().controls, 1);
+    let last = format!("a{}", QUEUED_CONTROL_EVENTS * 2);
+    assert_eq!(
+        title_pairs(&*next_control(&outbox).await),
+        [("a".into(), last), ("b".into(), "b0".into())]
+    );
+    assert_eq!(outbox.queue().controls, 0);
+}
+
+#[tokio::test]
+async fn a_session_list_drops_the_title_deltas_queued_after_the_list_it_replaces() {
+    let outbox = Outbox::default();
+    let earlier = titles(&[("a", "before")]);
+    let catalog = projects();
+    let newer = sessions();
+    assert!(outbox.control(Arc::clone(&earlier)));
+    assert!(outbox.control(sessions()));
+    assert!(outbox.control(titles(&[("a", "stale")])));
+    assert!(outbox.control(Arc::clone(&catalog)));
+    assert!(outbox.control(Arc::clone(&newer)));
+    // The older delta, the newer list in the older one's place, then the rest in order.
+    assert_eq!(outbox.queue().controls, 3);
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &earlier));
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &newer));
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &catalog));
+    assert_eq!(outbox.queue().controls, 0);
+}
+
+#[tokio::test]
+async fn a_title_delta_never_merges_ahead_of_a_waiting_list() {
+    let outbox = Outbox::default();
+    let list = sessions();
+    assert!(outbox.control(titles(&[("a", "old"), ("b", "old")])));
+    assert!(outbox.control(Arc::clone(&list)));
+    assert!(outbox.control(titles(&[("a", "new")])));
+    // The list supersedes the earlier delta; the newer one follows the list.
+    assert_eq!(outbox.queue().controls, 2);
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &list));
+    assert_eq!(
+        title_pairs(&*next_control(&outbox).await),
+        [("a".into(), "new".into())]
+    );
+}

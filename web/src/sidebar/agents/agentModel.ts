@@ -64,17 +64,17 @@ export function labelError(label: string): string | null {
 
 /** SidebarRowRenderer suppresses machine titles, expands truncated shell paths
  * and keeps a fixed label visible even when an agent stops. A label replaces the
- * live title rather than joining it. `liveTitle` is a fresher title from a
- * subscribed terminal's frames; the catalog's runtime title is the fallback. */
-export function rowSummary(session: SessionView, hostname: string, liveTitle = ""): string {
+ * title rather than joining it. `title` is the caller's freshest one: a subscribed
+ * terminal's frames, else the hub's `listedTitles`. */
+export function rowSummary(session: SessionView, hostname: string, title: string | undefined): string {
   const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
   const label = clean(session.label);
   if (label) return label;
   if (!session.runtime?.alive && !session.host && !session.ephemeral) return "";
-  const title = clean(liveTitle || session.runtime?.title || "");
-  if (title.toLowerCase() === hostname.toLowerCase() || title.toLowerCase() === "localhost") return "";
-  const suffix = /^[.…]+(.{3,})$/.exec(title)?.[1];
-  return session.host && suffix && session.dir.endsWith(suffix) ? session.dir : title;
+  const shown = clean(title ?? "");
+  if (shown.toLowerCase() === hostname.toLowerCase() || shown.toLowerCase() === "localhost") return "";
+  const suffix = /^[.…]+(.{3,})$/.exec(shown)?.[1];
+  return session.host && suffix && session.dir.endsWith(suffix) ? session.dir : shown;
 }
 
 export function processName(session: SessionView): string {

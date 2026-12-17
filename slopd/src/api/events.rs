@@ -56,6 +56,7 @@ impl Event {
         match self {
             Self::Screen { .. } => "websocket-event-bytes-screen",
             Self::Sessions { .. } => "websocket-event-bytes-sessions",
+            Self::SessionTitles { .. } => "websocket-event-bytes-session-titles",
             Self::Capabilities { .. }
             | Self::Projects { .. }
             | Self::Library { .. }
@@ -82,6 +83,16 @@ impl Event {
                 }
                 Self::Sessions { sessions } => Payload::Sessions(wire::SessionsReply {
                     sessions: project(sessions)?,
+                }),
+                Self::SessionTitles { titles } => Payload::SessionTitles(wire::SessionTitles {
+                    titles: titles
+                        .iter()
+                        .map(|t| wire::SessionTitle {
+                            name: t.name.clone(),
+                            run_id: t.run_id,
+                            title: t.title.clone(),
+                        })
+                        .collect(),
                 }),
                 Self::Projects {
                     projects,

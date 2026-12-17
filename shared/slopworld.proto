@@ -897,6 +897,18 @@ message SessionsReply {
   repeated SessionView sessions = 1;
 }
 
+// Listed titles that moved since the previous push, with no other change to the catalog.
+// A later `SessionsReply` carries every title; a row whose run differs ignores its entry.
+message SessionTitles {
+  repeated SessionTitle titles = 1;
+}
+
+message SessionTitle {
+  string name = 1;
+  uint64 run_id = 2;
+  string title = 3;
+}
+
 // The project catalog. The `projects` push and `GET /api/projects?checkouts=true`
 // carry each project's checkouts, inspected once per push for every client.
 message ProjectsReply {
@@ -1383,6 +1395,7 @@ message Event {
     FilesChanged files_changed = 13;
     Heartbeat heartbeat = 14;
     CommandFailed command_failed = 15;
+    SessionTitles session_titles = 16;
   }
 }
 

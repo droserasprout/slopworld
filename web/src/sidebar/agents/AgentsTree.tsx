@@ -364,8 +364,9 @@ function SessionRow(props: {
 }) {
   const app = useApp();
   const health = useValue(app.hub.health);
+  const listedTitles = useValue(app.hub.listedTitles);
   const session = () => props.node.session;
-  const summary = () => rowSummary(session(), health()?.hostname ?? "");
+  const summary = () => rowSummary(session(), health()?.hostname ?? "", listedTitles().get(session().name));
   const title = () => summary() || session().name;
   const context = () => processName(session());
   const state = () => visibleAgentState(session());

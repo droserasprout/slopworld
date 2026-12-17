@@ -73,16 +73,18 @@ describe("Agent actions and row labels", () => {
       dir: "/tmp/checkout",
       runtime: { alive: true, title: "..checkout" },
     });
-    expect(rowSummary(shell, "tank")).toBe("/tmp/checkout");
+    expect(rowSummary(shell, "tank", "..checkout")).toBe("/tmp/checkout");
     expect(processName(shell)).toBe("zsh");
-    expect(rowSummary(create(SessionViewSchema, { ...shell, label: " ..checkout " }), "tank")).toBe("..checkout");
-    expect(rowSummary(create(SessionViewSchema, { host: true, runtime: { title: "Tank" } }), "tank")).toBe("");
+    expect(rowSummary(create(SessionViewSchema, { ...shell, label: " ..checkout " }), "tank", "..checkout")).toBe(
+      "..checkout",
+    );
+    expect(rowSummary(create(SessionViewSchema, { host: true, runtime: { alive: true } }), "tank", "Tank")).toBe("");
   });
 
-  it("lets a label replace the live title and prefers a frame's title to the catalog's", () => {
+  it("lets a label replace the title and shows the title the caller resolved", () => {
     const agent = create(SessionViewSchema, { name: "dev", runtime: { alive: true, title: "old" } });
     expect(rowSummary(agent, "tank", "✳ Fixing tests")).toBe("✳ Fixing tests");
-    expect(rowSummary(agent, "tank")).toBe("old");
+    expect(rowSummary(agent, "tank", undefined)).toBe("");
     expect(rowSummary(create(SessionViewSchema, { ...agent, label: "Docs" }), "tank", "✳ Fixing tests")).toBe("Docs");
     expect(rowSummary(agent, "tank", "tank")).toBe("");
   });
