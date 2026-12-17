@@ -1,12 +1,12 @@
 # Build the book, validate navigation, links and anchors, and assemble the site
-# in docs/site: the book under docs/; the installer, the OST (docs/src/ost) and
-# site-root files at the root.
+# in docs/site: the landing page (site/, with its demo) at the root, the book
+# under docs/, the installer and the OST (docs/src/ost).
 [group('docs')]
-docs-build:
+docs-build: client-demo
     cd docs && mdbook build
     uv run --locked python -m tools.docs.check_book
     rm -rf docs/site
-    cp -R docs/site-root docs/site
+    cp -R site docs/site
     cp -R docs/book docs/site/docs
     mv docs/site/docs/ost docs/site/ost
     cp docs/book/404.html docs/site/404.html

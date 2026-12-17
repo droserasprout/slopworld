@@ -1,187 +1,57 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SlopWorld: let the agents run, stay in the loop</title>
-<meta name="description" content="A self-hosted workspace where every coding agent gets a sandbox, a set of permissions and a paper trail.">
-<meta name="theme-color" content="#16170e">
-<link rel="icon" href="favicon.png">
-<link rel="stylesheet" href="fonts/options.css">
-<link rel="stylesheet" href="site.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SlopWorld · Run agents on your terms</title>
+  <meta name="description" content="Self-hosted on Linux: Claude Code, Codex and any CLI in sandboxed tmux sessions, with a task board and Git review in one browser tab.">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="demo.js"></script>
+  <script defer src="pins.js"></script>
 </head>
 <body>
-
-<header class="nav">
-  <a class="brand" href="#top"><img src="logo.webp" alt="" width="32" height="32"><span>SlopWorld</span></a>
-  <nav>
-    <a href="https://slopworld.space/">Docs</a>
-    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
-    <a class="btn small" href="#install">Install</a>
+<header class="hero">
+  <iframe class="scene" src="afterhours/?hollow&amp;bg&amp;focus=66" title="A forest fire lookout at night. A developer with tea and a pipe stands on the balcony while small robots carry planks, crates and packs along a lamp-lit trail, and two build a birdhouse at a workbench." tabindex="-1" loading="eager"></iframe>
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" aria-label="SlopWorld home" href="./">
+      <svg viewBox="0 0 22 20" fill="currentColor" aria-hidden="true">
+        <path d="M10 8V6H6V5H4V2h5v1h2v2h1V2h2V1h5v3h-2v1h-3v1h-2v2Z"/>
+        <path fill-rule="evenodd" d="M1 7H21V20H1ZM3 9V18H19V9Z"/>
+        <path d="M5 10h2v1h1v1h2v2H8v1H7v1H5v-2h2v-2H5Zm6 5h5v1h-5Z"/>
+      </svg><span>SlopWorld</span>
+    </a>
+    <a class="docs" href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install</a>
   </nav>
+  <div class="intro wrap">
+    <h1>Run agents on your&nbsp;terms.<br>Stay in the loop.</h1>
+    <p>Self-hosted on Linux. Each agent runs in a Bubblewrap sandbox and its own tmux session, the work is a card on the board, and you read the diff before you commit.</p>
+    <div class="cta"><a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install on Linux</a><a class="ghost" href="#demo">Try the demo ↓</a></div>
+  </div>
+  <ol class="pins">
+    <li class="l" data-x="598" data-y="140"><b>You</b>Any browser, phone included</li>
+    <li class="l" data-x="556" data-y="270"><b>Lead</b>Assigns tasks, reads the reports</li>
+    <li data-x="336" data-y="328"><b>Workers</b>Sandboxed, each in its own worktree</li>
+  </ol>
 </header>
-
-<main id="top">
-
-<section class="hero">
-  <p class="eyebrow">Self-hosted on Linux</p>
-  <h1>Many coding agents.<br><span>One workspace.</span></h1>
-  <p class="lede">Run Codex, Claude Code and other CLIs in separate sandboxes. Assign tasks, watch terminals and review diffs from one browser tab.</p>
-  <div class="cta">
-    <a class="btn" href="app/demo.html?scene=tour" target="_blank" rel="noopener">Try the demo ↗</a>
-    <a class="btn ghost" href="#install">Install locally</a>
-  </div>
-</section>
-
-<section class="first">
-  <div class="frame" data-scene="tour" data-w="1280" data-h="720" data-mw="390" data-mh="640" data-mquery="sidebar=0" data-title="A tour of the client: agents, a worker and its task, the board, the sandbox and Git"></div>
-  <p class="first-note"><i class="live"></i>Interactive demo with sample data. Select the window to take control.</p>
-</section>
-
-<section class="walk" id="walk">
-  <div class="walk-body">
-    <ol class="steps">
-      <li class="step" data-show="0">
-        <p class="num">1 · Agents</p>
-        <h2>Claude Code, Codex or any CLI, each in its own tmux session.</h2>
-        <p>The sidebar shows which agents are working, which are idle and which are waiting for you. From a shell on the daemon's machine, <code>tmux -L slopworld attach -t NAME</code> opens the same session.</p>
-        <p>Here the lead fixes a bug, then spawns a worker to review the change. Delegation is off until you allow it, per agent and per worker template. A task keeps every progress report its worker sent.</p>
-        <ul class="features" aria-label="Features">
-          <li>Claude Code</li>
-          <li>Codex</li>
-          <li>tmux</li>
-          <li>Workers</li>
-        </ul>
-      </li>
-      <li class="step" data-show="1">
-        <p class="num">2 · Sandbox</p>
-        <h2>Each agent starts in a sandbox, with no VM.</h2>
-        <p>A sandbox is a set of Linux namespaces set up by Bubblewrap. There is no virtual machine to boot and no image to build, and the agent uses the toolchains already on your machine.</p>
-        <p>The agent sees your machine and can write where you can, except: keys, tokens, browser profiles, other projects and other agents' state are hidden, and shell startup files and <code>~/.config</code> are read-only. Network is private, host or none, set per agent. Before a launch, the agent editor lists what the next start will get.</p>
-        <p class="aside">It guards against an agent's mistakes, not against one working to escape. <a href="https://slopworld.space/sandbox/security.html">Read the security model →</a></p>
-        <ul class="features" aria-label="Features">
-          <li>Bubblewrap</li>
-          <li>Namespaces</li>
-          <li>Network modes</li>
-        </ul>
-      </li>
-      <li class="step" data-show="2">
-        <p class="num">3 · Board</p>
-        <h2>The work is a card on the board.</h2>
-        <p>Each project has a kanban board. Agents read cards, comment on them and move them with <code>slopctl</code>.</p>
-        <p>A card carries a checklist, pictures, comments and its history, and links to tasks, worktrees and other cards. The state of the work is on the board, not in terminal scrollback.</p>
-        <ul class="features" aria-label="Features">
-          <li>Kanban</li>
-          <li>Checklists</li>
-          <li>Comments</li>
-          <li>slopctl</li>
-        </ul>
-      </li>
-      <li class="step" data-show="3">
-        <p class="num">4 · Files and Git</p>
-        <h2>You read the diff, then commit.</h2>
-        <p>The Git tab lists what changed in the checkout. Open a file to see its diff, search the tree with ripgrep, stage what you accept and commit from the same tab.</p>
-        <p>Each agent can work in its own worktree, so parallel changes stay apart.</p>
-        <ul class="features" aria-label="Features">
-          <li>Git</li>
-          <li>Worktrees</li>
-          <li>Diffs</li>
-          <li>CodeMirror</li>
-        </ul>
-      </li>
-      <li class="step" data-show="0 4">
-        <p class="num">5 · Any device</p>
-        <h2>The same sessions open on any device.</h2>
-        <p>The daemon stays on your Linux machine. Pair a browser once with <code>slopctl web pair</code>, and the workspace opens on a laptop, a tablet or a phone, with nothing to install there.</p>
-        <p>A notice tells you when an agent finishes a turn, asks for input or exits. Sessions survive closing the client and restarting the daemon.</p>
-        <ul class="features" aria-label="Features">
-          <li>Browser</li>
-          <li>Desktop</li>
-          <li>Phone</li>
-          <li>Pairing</li>
-        </ul>
-      </li>
-    </ol>
-    <div class="stage">
-      <div class="screen">
-        <div class="frame" data-scene="hero" data-w="1180" data-h="664" data-mw="390" data-mh="560" data-mquery="sidebar=0" data-title="An agent fixes a bug and delegates the review to a worker"></div>
-        <div class="frame" data-scene="preview" data-w="1180" data-h="664" data-mw="680" data-mh="560" data-title="The launch preview in the agent editor"></div>
-        <div class="frame" data-scene="card" data-w="1180" data-h="664" data-mw="520" data-mh="560" data-title="The project board with a card opened"></div>
-        <div class="frame" data-scene="git" data-w="1180" data-h="664" data-mw="600" data-mh="500" data-title="The Git tab beside a diff"></div>
-        <div class="frame tall" data-scene="hero" data-query="sidebar=0" data-w="390" data-h="700" data-title="The same sessions in the client at phone width"></div>
+<main class="wrap">
+  <section class="demo" id="demo" aria-label="Interactive demo">
+    <div class="bar">
+      <span role="status">Demo playing</span>
+      <div class="scenes" role="group" aria-label="Demo scenes">
+        <button data-scene="hero" aria-pressed="true"><svg class="i" viewBox="0 0 18 18"><path d="M2 4l5 5-5 5m7 0h7"/></svg>Execute</button>
+        <button data-scene="board"><svg class="i" viewBox="0 0 18 18"><path d="M3 3v12M9 3v7M15 3v10" stroke-width="3"/></svg>Plan</button>
+        <button data-scene="git"><svg class="i" viewBox="0 0 18 18"><path d="M3 5v8m12-8v1q0 4-6 4t-6 3"/><circle cx="3" cy="3" r="2"/><circle cx="3" cy="15" r="2"/><circle cx="15" cy="3" r="2"/></svg>Review</button>
+        
       </div>
+      <button id="replay"><svg class="i" viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/></svg>Replay</button>
+      <button id="expand" aria-label="Expand demo" title="Expand demo"><svg class="i" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
     </div>
-  </div>
-</section>
-
-<section class="perks">
-  <h3>Not in<br>this task</h3>
-  <dl>
-    <div><dt>Permissions</dt><dd>Per agent: delegation, follow-ups, terminals, lifecycle, and board access from off to admin.</dd></div>
-    <div><dt>Library and timers</dt><dd>Saved prompts and shell errands, run once or on a schedule.</dd></div>
-    <div><dt>Presets as files</dt><dd>Sandbox and command presets are plain TOML, reloaded live.</dd></div>
-    <div><dt>Provider quota</dt><dd>What is left of your subscriptions, in the top bar.</dd></div>
-    <div><dt>Image paste</dt><dd>Clipboard screenshots reach Claude and Codex, even on a remote daemon.</dd></div>
-    <div><dt>A soundtrack</dt><dd>An original OST and internet radio in the status bar.</dd></div>
-  </dl>
-</section>
-
-<section class="compare" id="compare">
-  <h3>Other agent workspaces</h3>
-  <h2>A sandbox, the agent's own terminal, a board and a phone with no relay. The others have two at most.</h2>
-  <div class="compare-scroll" tabindex="0" role="region" aria-label="SlopWorld next to other agent workspaces">
-  <table>
-    <thead>
-      <tr><th scope="col"></th><th scope="col">Sandbox per agent</th><th scope="col">The agent's own TUI, any CLI</th><th scope="col">A board the agents work on</th><th scope="col">Phone with no vendor relay</th><th scope="col">Daemon on macOS</th></tr>
-    </thead>
-    <tbody>
-      <tr class="us"><th scope="row">SlopWorld<small>MIT · beta, one maintainer</small></th><td><b class="m y" aria-label="Yes">✓</b><small>Bubblewrap, private network</small></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m y" aria-label="Yes">✓</b><small>Cards, tasks, <code>slopctl</code></small></td><td><b class="m y" aria-label="Yes">✓</b><small>Any browser, HTTPS you set up</small></td><td><b class="m n" aria-label="No">—</b><small>Linux only; reach it from a Mac browser</small></td></tr>
-      <tr><th scope="row">Herdr<small>Apache-2.0 · very active</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Plugins</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Native apps over SSH</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Orca<small>MIT, hosted cloud · very active</small></th><td><b class="m n" aria-label="No">—</b><small>Bypass flags</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Or chat</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Worktree board</small></td><td><b class="m n" aria-label="No">—</b><small>Relayed through Orca Cloud</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Paseo<small>Apache-2.0 · very active</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through agent SDKs</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b><small>Optional end-to-end relay</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Corgi<small>MIT · alpha</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Six CLIs</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>SSH from a terminal</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Gas Town, Gas City<small>MIT · Town in maintenance</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>Fixed roles</small></td><td><b class="m y" aria-label="Yes">✓</b><small>Beads issue graph</small></td><td><b class="m n" aria-label="No">—</b><small>Local dashboard</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Vibe Kanban<small>Apache-2.0 · company closed Apr 2026</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through adapters</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Kanban you drive</small></td><td><b class="m p" aria-label="Partly">◐</b><small>Relay you host</small></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Claude Squad<small>AGPL-3.0 · rare releases</small></th><td><b class="m n" aria-label="No">—</b><small>Auto-yes</small></td><td><b class="m y" aria-label="Yes">✓</b></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m y" aria-label="Yes">✓</b></td></tr>
-      <tr><th scope="row">Conductor<small>Proprietary · joined Meta Nov 2026</small></th><td><b class="m n" aria-label="No">—</b></td><td><b class="m n" aria-label="No">—</b><small>Chat through the Claude Agent SDK</small></td><td><b class="m n" aria-label="No">—</b></td><td><b class="m p" aria-label="Partly">◐</b><small>iOS app</small></td><td><b class="m y" aria-label="Yes">✓</b><small>macOS only</small></td></tr>
-    </tbody>
-  </table>
-  </div>
-  <p class="compare-note">✓ yes · ◐ partly · — no. From each project's code and docs, read 13 December 2026. SlopWorld's sandbox guards against an agent's mistakes, not against one working to escape (<a href="https://slopworld.space/sandbox/security.html">security model</a>). Names identify the products; none of them endorses SlopWorld.</p>
-</section>
-
-<section class="install" id="install">
-  <img src="logo.webp" alt="" width="128" height="128">
-  <div class="pitch">
-    <h2>Install</h2>
-    <p>One line on Debian 13+ (with tmux from trixie-backports), Ubuntu 26.10+, Fedora 43 or Arch (x86_64), with systemd. Prefer a container? The <a href="https://slopworld.space/installation/sidecar.html">Docker sidecar</a> is experimental.</p>
-  </div>
-  <div class="act">
-    <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
-      <span class="prompt">$</span><code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
-      <button type="button" aria-label="Copy install command">Copy</button>
-    </div>
-    <div class="cta">
-      <a class="btn" href="https://slopworld.space/getting-started/quickstart.html">Read the quickstart</a>
-      <a class="btn ghost" href="https://github.com/droserasprout/slopworld">★ Star on GitHub</a>
-    </div>
-    <p class="fineprint">MIT licensed and free. No account, no telemetry.</p>
-    <p class="fineprint">Beta: fit for daily use, still changing between releases. Back up what you mount.</p>
-  </div>
-</section>
-
+    <iframe title="SlopWorld demo workspace" allowfullscreen></iframe>
+  </section>
+  <footer>Sample data. Click inside the demo to take over; Replay starts over.<span>Open source · MIT · <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a></span></footer>
 </main>
-
-<footer>
-  <span>Made by <a href="https://github.com/droserasprout">droserasprout</a>.</span>
-  <nav>
-    <a href="https://slopworld.space/">Docs</a>
-    <a href="https://slopworld.space/resources/changelog.html">Changelog</a>
-    <a href="https://slopworld.space/sandbox/security.html">Security</a>
-    <a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT</a>
-  </nav>
-</footer>
-
-<script src="site.js"></script>
 </body>
 </html>

@@ -26,8 +26,9 @@ cargo install mdbook --version 0.5.4 --locked
 `just docs-build` builds the book into `docs/book/` and checks local links, rendered
 anchors, and that every page appears once in `docs/src/SUMMARY.md`; it also checks
 that local links in repository READMEs and `notes/` point at existing files. It then
-assembles the site in `docs/site/`: the book under `/docs/`, plus `install.py`, the
-OST and the root files from `docs/site-root/`. `just docs-check` reruns the checks on
+assembles the site in `docs/site/`: the landing page from `site/` at the root, with
+the demo client built into `site/app/` (so it needs `just client-install` first), the
+book under `/docs/`, `install.py` and the OST. `just docs-check` reruns the checks on
 an already built book, `just tools-test tools/docs` tests the checker, and
 `just docs-serve` serves the book locally.
 

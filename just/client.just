@@ -69,10 +69,10 @@ client-build:
 client-demo:
     cd {{client_dir}} && npx vite build --config demo.vite.config.ts
 
-# Serve the Ridgeline landing concept with the scripted client
+# Serve the landing page with the scripted client
 [group('client')]
 landing-preview port="8176": client-demo
-    @echo "Open http://127.0.0.1:{{port}}/variants/ridgeline/"
+    @echo "Open http://127.0.0.1:{{port}}/"
     python3 -m http.server {{port}} --bind 127.0.0.1 --directory site
 
 # Build the client into an emptied directory for slopd to embed (release packaging)

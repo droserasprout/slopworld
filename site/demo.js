@@ -24,7 +24,7 @@ function play(scene, replay = false) {
     );
     return;
   }
-  const url = new URL("../../app/demo.html", document.baseURI);
+  const url = new URL("app/demo.html", document.baseURI);
   url.searchParams.set("scene", scene);
   if (!sidebar) url.searchParams.set("sidebar", "0");
   frame.contentWindow.location.replace(url.href);
