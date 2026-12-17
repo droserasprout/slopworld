@@ -9,7 +9,7 @@ const W = view ? view.w * 2 : night ? 320 : 432,
 const towerX = view ? view.x * 2 : night ? 94 : 132,
   roof = view ? (51 + view.dy) * 2 : night ? 82 : 63;
 const canvas = document.querySelector("canvas");
-// Embedded behind a page: crop to cover and honour reduced motion.
+// Embedded behind a page: crop to cover around --focus.
 const backdrop = params.has("bg");
 if (backdrop) {
   document.body.classList.add("bg");
@@ -688,10 +688,7 @@ function render(t) {
 }
 window.renderFrame = render;
 render(0);
-if (
-  !params.has("still") &&
-  !(backdrop && matchMedia("(prefers-reduced-motion: reduce)").matches)
-) {
+if (!params.has("still")) {
   const fps = view?.name === "hollow" ? 24 : 16;
   let last = -1;
   function tick(ms) {
