@@ -31,8 +31,10 @@ pub enum Event {
     Sessions {
         sessions: Vec<SessionView>,
     },
+    /// `checkouts` is aligned with `projects`: one entry per project.
     Projects {
         projects: Vec<ProjectView>,
+        checkouts: Vec<crate::application::worktrees::ProjectCheckouts>,
     },
     Library {
         library: Vec<LibraryItemCfg>,

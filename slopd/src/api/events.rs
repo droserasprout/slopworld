@@ -83,9 +83,10 @@ impl Event {
                 Self::Sessions { sessions } => Payload::Sessions(wire::SessionsReply {
                     sessions: project(sessions)?,
                 }),
-                Self::Projects { projects } => Payload::Projects(wire::ProjectsReply {
-                    projects: project(projects)?,
-                }),
+                Self::Projects {
+                    projects,
+                    checkouts,
+                } => Payload::Projects(projects_reply(projects, checkouts)?),
                 Self::Library { library } => Payload::Library(wire::LibraryReply {
                     library: project(library)?,
                 }),
@@ -132,6 +133,43 @@ impl Event {
                 }),
             }),
         })
+    }
+}
+
+/// The project catalog for the `projects` push and `GET /api/projects`.
+pub(super) fn projects_reply(
+    projects: &[crate::application::projects::ProjectView],
+    checkouts: &[crate::application::worktrees::ProjectCheckouts],
+) -> anyhow::Result<wire::ProjectsReply> {
+    Ok(wire::ProjectsReply {
+        projects: project(projects)?,
+        checkouts: checkouts
+            .iter()
+            .map(|entry| wire::ProjectCheckouts {
+                project: entry.project.clone(),
+                worktrees: entry.worktrees.iter().cloned().map(worktree_view).collect(),
+            })
+            .collect(),
+    })
+}
+
+/// An inspected checkout; recovery fields stay in durable records.
+pub(super) fn worktree_view(view: crate::application::worktrees::WorktreeView) -> wire::Worktree {
+    let worktree = view.worktree;
+    wire::Worktree {
+        id: worktree.id,
+        project_id: worktree.project_id,
+        name: worktree.name,
+        path: worktree.path,
+        repository: worktree.repository,
+        managed: worktree.managed,
+        initial_branch: worktree.initial_branch,
+        base: worktree.base,
+        phase: worktree.phase.to_string(),
+        error: worktree.error,
+        branch: view.branch,
+        head: view.head,
+        attachments: view.attachments,
     }
 }
 

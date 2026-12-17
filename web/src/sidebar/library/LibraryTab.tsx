@@ -188,20 +188,7 @@ function LibraryTab() {
   });
 
   const stamp = (seconds: bigint) => formatLocal(new Date(Number(seconds) * 1000), layers().device);
-  // Worktree errors show only while the Worktrees section can list them.
-  const error = () => {
-    const worktreeError =
-      !type() || type() === "Worktrees"
-        ? (catalog() ?? []).find((entry) => entry.error && filter().contains(entry.project.name ?? ""))
-        : undefined;
-    return (
-      itemsError() ??
-      templatesError() ??
-      presetsError() ??
-      catalogError() ??
-      (worktreeError ? `${worktreeError.project.name}: ${worktreeError.error}` : null)
-    );
-  };
+  const error = () => itemsError() ?? templatesError() ?? presetsError() ?? catalogError();
   const empty = () =>
     status().kind !== "connected"
       ? `daemon ${status().kind}`

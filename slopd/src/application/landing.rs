@@ -505,7 +505,7 @@ impl Landing {
         report.landed = true;
 
         // Publish, then the board before cleanup, so the record survives a failed removal.
-        crate::application::projects::publish(&self.app.config_authority, &self.app.services).await;
+        crate::application::projects::publish(&self.app).await;
         self.record_on_board(&mut report, &readiness, &request, merged)
             .await;
 

@@ -14,7 +14,6 @@ import {
   ProjectsReplySchema,
   SearchResultSchema,
   SessionViewSchema,
-  WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { fileActionCommand } from "../src/views/files/fileActionCommands";
@@ -51,22 +50,39 @@ class BrowseTransport implements Transport {
   /** The abort signal of each search request, in order. */
   readonly searchSignals: (AbortSignal | undefined)[] = [];
   readonly directories: string[] = [];
-  projectList = (): Promise<Uint8Array> =>
-    Promise.resolve(
-      toBinary(
-        ProjectsReplySchema,
-        create(ProjectsReplySchema, {
-          projects: [{ id: "project-id", name: "repo", dir: this.root }],
-        }),
-      ),
-    );
+  /** Catalog reads over HTTP; pushes cost none. */
+  catalogReads = 0;
+  /** The connect snapshot waits for this before it is pushed. */
+  snapshotGate: Promise<void> | null = null;
+  failCatalog = false;
+  /** The catalog as the daemon pushes it and answers `GET /api/projects?checkouts=true`. */
+  catalog = () =>
+    create(ProjectsReplySchema, {
+      projects: [{ id: "project-id", name: "repo", dir: this.root }],
+      checkouts: [
+        {
+          project: "repo",
+          worktrees: this.worktrees.map((id) => ({
+            id,
+            projectId: "project-id",
+            name: id,
+            path: id === "main" ? this.root : this.root + "-" + id,
+            phase: this.phase,
+            branch: id === "main" ? this.branch : id,
+          })),
+        },
+      ],
+    });
+  projectList = (): Promise<Uint8Array> => {
+    if (this.failCatalog) return Promise.reject(new Error("catalog unavailable"));
+    return Promise.resolve(toBinary(ProjectsReplySchema, this.catalog()));
+  };
   root = "/repo";
   worktrees = ["main"];
   phase = "ready";
   /** The main checkout's branch; other worktrees are on a branch named after them. */
   branch = "main";
   failMutation = false;
-  failWorktreeList = false;
   failBrowse = false;
   emptyDirs: string[] = [];
   #handlers: SocketHandlers | undefined;
@@ -74,6 +90,13 @@ class BrowseTransport implements Transport {
 
   filesChanged(value: MessageInitShape<typeof FilesChangedSchema>): void {
     this.#handlers!.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "filesChanged", value } })));
+  }
+
+  /** The daemon's `projects` push after a project or worktree change. */
+  pushCatalog(handlers = this.#handlers!): void {
+    handlers.message(
+      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: this.catalog() } })),
+    );
   }
 
   watching() {
@@ -94,22 +117,10 @@ class BrowseTransport implements Transport {
     const url = new URL(target, "http://example.test");
     switch (url.pathname) {
       case "/api/projects":
+        // Without `checkouts` the daemon answers projects only.
+        expect(url.searchParams.get("checkouts")).toBe("true");
+        this.catalogReads++;
         return this.projectList();
-      case "/api/worktrees":
-        if (this.failWorktreeList) throw new Error("worktrees unavailable");
-        return toBinary(
-          WorktreesReplySchema,
-          create(WorktreesReplySchema, {
-            worktrees: this.worktrees.map((id) => ({
-              id,
-              projectId: "project-id",
-              name: id,
-              path: id === "main" ? this.root : this.root + "-" + id,
-              phase: this.phase,
-              branch: id === "main" ? this.branch : id,
-            })),
-          }),
-        );
       case "/api/search":
         this.searchRequests.push(url.searchParams);
         this.searchSignals.push(signal);
@@ -132,18 +143,9 @@ class BrowseTransport implements Transport {
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
     this.#handlers = handlers;
     // Like `send_initial_snapshot`: the projects push follows the open socket.
-    setTimeout(
-      () =>
-        handlers.message(
-          toBinary(
-            EventSchema,
-            create(EventSchema, {
-              payload: { case: "projects", value: {} },
-            }),
-          ),
-        ),
-      0,
-    );
+    const push = () => setTimeout(() => this.pushCatalog(handlers), 0);
+    if (this.snapshotGate) void this.snapshotGate.then(push);
+    else push();
     return { send: (bytes) => void this.#sent.push(fromBinaryClient(bytes).payload), close() {} };
   }
 }
@@ -174,6 +176,20 @@ describe("shared checkout browsing", () => {
     expect(tabs.find((tab) => tab.id === "search")?.key).toBe("F4");
     expect(viewDefinition("projects")).toBeDefined();
     expect(viewDefinition("reader")).toBeDefined();
+  });
+
+  it("applies the connect snapshot and later pushes without reading the catalog", async () => {
+    const { transport, hub, projects } = await setup();
+    expect(projects.hasCurrentCatalog()).toBe(true);
+    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main"]);
+    transport.worktrees.push("topic");
+    transport.pushCatalog();
+    expect(projects.selected.get().map(({ worktree }) => worktree)).toEqual(["main", "topic"]);
+    expect(projects.selected.get()[1]?.branch).toBe("topic");
+    hub.reconnect("test");
+    for (let i = 0; i < 5; i++) await tick();
+    expect(projects.hasCurrentCatalog()).toBe(true);
+    expect(transport.catalogReads).toBe(0);
   });
 
   it("shows every ready checkout of a project, including ones created later", async () => {
@@ -237,21 +253,22 @@ describe("shared checkout browsing", () => {
 
   it("requires a current catalog before expanding All into individual project IDs", async () => {
     const transport = new BrowseTransport();
-    const reply = await transport.projectList();
-    let pending = deferred<Uint8Array>();
-    transport.projectList = () => pending.promise;
+    let pending = deferred<void>();
+    transport.snapshotGate = pending.promise;
     const { projects, hub } = await setup(transport);
     for (const reconnect of [false, true]) {
       if (reconnect) {
         hub.stop();
-        pending = deferred<Uint8Array>();
+        pending = deferred<void>();
+        transport.snapshotGate = pending.promise;
         hub.start();
         await tick();
       }
       expect(projects.hasCurrentCatalog()).toBe(false);
       projects.toggleProject("project-id");
       expect(projects.projectFilter.get()).toBeNull();
-      pending.resolve(reply);
+      pending.resolve();
+      await tick();
       await tick();
       expect(projects.hasCurrentCatalog()).toBe(true);
       projects.toggleProject("project-id");
@@ -372,15 +389,17 @@ describe("shared checkout browsing", () => {
     release();
   });
 
-  it("surfaces an unavailable checkout list and recovers on retry", async () => {
+  it("surfaces a failed catalog read, keeps the checkouts and recovers on retry", async () => {
     const { transport, projects } = await setup();
-    transport.failWorktreeList = true;
+    transport.failCatalog = true;
     await projects.catalog.refresh();
-    expect(projects.catalog.value.get()?.[0]?.error).toBe("worktrees unavailable");
-    expect(projects.selected.get()).toEqual([]);
-    transport.failWorktreeList = false;
-    await projects.catalog.refresh();
+    expect(projects.catalog.error.get()).toContain("catalog unavailable");
     expect(projects.selected.get()).toHaveLength(1);
+    transport.failCatalog = false;
+    transport.worktrees.push("topic");
+    await projects.catalog.refresh();
+    expect(projects.catalog.error.get()).toBeNull();
+    expect(projects.selected.get()).toHaveLength(2);
   });
 
   it("explains an empty checkout list while the daemon is still creating one, but not for an interrupted move", async () => {

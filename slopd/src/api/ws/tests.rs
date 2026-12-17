@@ -406,6 +406,7 @@ async fn root_sees_every_event_unfiltered() {
     for ev in [
         message(Event::Projects {
             projects: Vec::new(),
+            checkouts: Vec::new(),
         }),
         message(Event::Usage {
             usage: Default::default(),
@@ -503,6 +504,7 @@ async fn a_scoped_grant_is_denied_host_wide_categories() {
         }),
         message(Event::Projects {
             projects: Vec::new(),
+            checkouts: Vec::new(),
         }),
         message(Event::Library {
             library: Vec::new(),
@@ -1294,7 +1296,10 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
     let pump = spawn_frame_pump(rx, socket.tx.clone(), WsSubs::default(), Cap::Root);
     for _ in 0..=super::outbound::QUEUED_CONTROL_EVENTS + 1 {
         events
-            .send(message(Event::Projects { projects: vec![] }))
+            .send(message(Event::Projects {
+                projects: vec![],
+                checkouts: vec![],
+            }))
             .ok()
             .unwrap();
     }
@@ -1862,7 +1867,10 @@ async fn root_snapshot_and_live_sends_recheck_rotation_after_waiting_for_writer(
         let manager = crate::application::test_application(crate::config::Config::default());
         let mut socket = socket_pair_for(&manager).await;
         let writer = socket.tx.lock().await;
-        let event = message(Event::Projects { projects: vec![] });
+        let event = message(Event::Projects {
+            projects: vec![],
+            checkouts: vec![],
+        });
         let publishing = async {
             if snapshot {
                 send_initial_snapshot(&socket.tx, &manager, &Cap::Root).await
@@ -2584,7 +2592,10 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
     send(
         &tx,
         &Cap::Root,
-        &message(Event::Projects { projects: vec![] }),
+        &message(Event::Projects {
+            projects: vec![],
+            checkouts: vec![],
+        }),
     )
     .await
     .unwrap();

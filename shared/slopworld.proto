@@ -897,8 +897,17 @@ message SessionsReply {
   repeated SessionView sessions = 1;
 }
 
+// The project catalog. The `projects` push and `GET /api/projects?checkouts=true`
+// carry each project's checkouts, inspected once per push for every client.
 message ProjectsReply {
   repeated Project projects = 1;
+  repeated ProjectCheckouts checkouts = 2;
+}
+
+// One project's checkouts, main first, by project name.
+message ProjectCheckouts {
+  string project = 1;
+  repeated Worktree worktrees = 2;
 }
 
 message LibraryReply {

@@ -92,7 +92,7 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
     );
 
   createEffect(
-    () => [(entries() ?? []).find((entry) => entry.project.name === project() && !entry.error), worktree()] as const,
+    () => [(entries() ?? []).find((entry) => entry.project.name === project()), worktree()] as const,
     ([entry, id]) => {
       if (entry && id === "@new" && !canCreateWorktree(entry.worktrees)) setWorktree("");
       if (entry && id && id !== "@new" && !entry.worktrees.some((tree) => tree.id === id && tree.phase === "ready")) {

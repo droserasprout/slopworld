@@ -8,11 +8,11 @@ import type {
   CheckRun,
   LandReply,
   Project,
+  ProjectsReply,
   StartChecksReply,
   Worktree,
 } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
-import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
 
 // The filter lists project IDs. Null includes future projects; an empty array hides every
@@ -52,7 +52,12 @@ export interface LandOptions {
 interface ProjectEntry {
   project: Project;
   worktrees: Worktree[];
-  error?: string;
+}
+
+/** Pair each project with its inspected checkouts; the daemon lists them by project name. */
+function catalogEntries({ projects, checkouts }: ProjectsReply): ProjectEntry[] {
+  const byProject = new Map(checkouts.map(({ project, worktrees }) => [project, worktrees]));
+  return projects.map((project) => ({ project, worktrees: byProject.get(project.name ?? "") ?? [] }));
 }
 
 /** A checkout's identity: project ID and worktree ID. */
@@ -73,7 +78,7 @@ function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
 }
 
 export class ProjectsService {
-  readonly catalog: Resource<ProjectEntry[]>;
+  readonly catalog: Resource<ProjectEntry[], "projects">;
   readonly acceptedGeneration = new Value(-1);
   readonly scopes = new Value<readonly BrowseScope[]>([]);
   readonly selected = new Value<readonly BrowseScope[]>([]);
@@ -99,24 +104,14 @@ export class ProjectsService {
       this.projectFilter.set(next);
       this.#selectScopes();
     });
-    // The pushed list has no worktrees, so a push triggers a read. The daemon pushes
-    // `projects` after every worktree change, so no poll is needed.
-    this.catalog = new Resource<ProjectEntry[]>(hub, {
+    // The daemon pushes the whole catalog, checkouts included, on connect and after every
+    // project or worktree change, so a push is applied as is and no poll is needed. A read
+    // (Refresh, a mutation's reload, a missing snapshot) asks for the same catalog.
+    this.catalog = new Resource<ProjectEntry[], "projects">(hub, {
       refreshOn: ["projects"],
       snapshot: true,
-      load: async (hub) => {
-        const { projects } = await hub.call("projects", "GET");
-        return Promise.all(
-          projects.map(async (project) => {
-            try {
-              const { worktrees } = await hub.call("worktrees", "GET", { query: { project: project.name } });
-              return { project, worktrees };
-            } catch (error) {
-              return { project, worktrees: [], error: describeError(error) };
-            }
-          }),
-        );
-      },
+      applyPush: (_kind, reply) => catalogEntries(reply),
+      load: async (hub) => catalogEntries(await hub.call("projects", "GET", { query: { checkouts: true } })),
     });
     this.catalog.value.subscribe((catalog) => {
       // A read with the same checkouts keeps the same scope objects and publishes nothing,
@@ -220,7 +215,6 @@ export class ProjectsService {
     const filter = this.projectFilter.get();
     const visible = catalog.filter(({ project }) => filter === null || (!!project.id && filter.includes(project.id)));
     if (!visible.length) return "No projects match the sidebar filter.";
-    if (visible.some((entry) => entry.error)) return "Unable to load checkouts. Check the project filter for details.";
     // A persisted `relocating` record is an interrupted move waiting for the user, not a load.
     if (visible.some((entry) => entry.worktrees.some((tree) => tree.phase === "allocating")))
       return "Loading checkouts…";

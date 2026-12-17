@@ -25,11 +25,19 @@ pub(crate) struct WorktreeRequest {
     pub path: String,
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct WorktreeView {
     pub worktree: Worktree,
     pub branch: String,
     pub head: String,
     pub attachments: Vec<String>,
+}
+
+/// One project's inspected checkouts, main first, as the `projects` push carries them.
+#[derive(Clone, Debug)]
+pub(crate) struct ProjectCheckouts {
+    pub project: String,
+    pub worktrees: Vec<WorktreeView>,
 }
 
 struct PreparedWorktree {
@@ -61,55 +69,80 @@ impl<'a> Coordinator<'a> {
         let p = cfg
             .project(project)
             .ok_or_else(|| anyhow!("no project {project}"))?;
-        let mut rows = vec![Worktree {
-            id: "main".into(),
-            project_id: p.id.clone(),
-            name: "main".into(),
-            path: expand(&p.dir),
-            phase: WorktreePhase::Ready,
-            ..Default::default()
-        }];
-        rows.extend(
-            self.runtime
-                .worktree_records()
-                .worktrees
-                .into_iter()
-                .filter(|w| !p.id.is_empty() && w.project_id == p.id),
-        );
+        let mut listed = self.inspect_projects(std::slice::from_ref(p)).await;
+        Ok(listed.pop().map(|p| p.worktrees).unwrap_or_default())
+    }
+
+    /// Every project's checkouts, main first, from one record and session snapshot.
+    /// Inspection overlaps across projects, so the catalog costs one pass of Git children.
+    async fn inspect_projects(&self, projects: &[ProjectCfg]) -> Vec<ProjectCheckouts> {
+        let records = self.runtime.worktree_records().worktrees;
+        // Rows stay grouped by project, each group led by its main checkout.
+        let mut rows = Vec::new();
+        for (index, p) in projects.iter().enumerate() {
+            rows.push((
+                index,
+                p.name.clone(),
+                Worktree {
+                    id: "main".into(),
+                    project_id: p.id.clone(),
+                    name: "main".into(),
+                    path: expand(&p.dir),
+                    phase: WorktreePhase::Ready,
+                    ..Default::default()
+                },
+            ));
+            rows.extend(
+                records
+                    .iter()
+                    .filter(|w| !p.id.is_empty() && w.project_id == p.id)
+                    .map(|w| (index, p.name.clone(), w.clone())),
+            );
+        }
         // Each inspection runs Git children; a project with many worktrees must not pay for
         // them one after another. `buffered` keeps the catalog order.
         let inspected: Vec<_> = futures::stream::iter(rows)
-            .map(|mut w| async move {
+            .map(|(index, project, mut w)| async move {
                 let (branch, head) = crate::worktrees::inspection::inspect(&mut w).await;
-                (w, branch, head)
+                (index, project, w, branch, head)
             })
             .buffered(INSPECTION_CONCURRENCY)
             .collect()
             .await;
-        let mut result = Vec::new();
-        for (w, branch, head) in inspected {
-            let path = Path::new(&w.path);
-            let mut attachments = self.runtime.app.sessions.worktree_attachments(&w).await;
-            if w.id == "main" {
-                attachments = self
-                    .runtime
-                    .app
-                    .sessions
-                    .views()
-                    .await
-                    .into_iter()
-                    .filter(|s| s.project == project && Path::new(&expand(&s.dir)) == path)
-                    .map(|s| s.name)
-                    .collect();
+        // A main checkout's users are the project's sessions in its directory.
+        let sessions = if projects.is_empty() {
+            Vec::new()
+        } else {
+            self.runtime.app.sessions.views().await
+        };
+        let mut result: Vec<ProjectCheckouts> = Vec::with_capacity(projects.len());
+        for (index, project, w, branch, head) in inspected {
+            if result.len() == index {
+                result.push(ProjectCheckouts {
+                    project: project.clone(),
+                    worktrees: Vec::new(),
+                });
             }
-            result.push(WorktreeView {
-                worktree: w,
-                branch,
-                head,
-                attachments,
-            });
+            let attachments = if w.id == "main" {
+                let path = Path::new(&w.path);
+                sessions
+                    .iter()
+                    .filter(|s| s.project == project && Path::new(&expand(&s.dir)) == path)
+                    .map(|s| s.name.clone())
+                    .collect()
+            } else {
+                self.runtime.app.sessions.worktree_attachments(&w).await
+            };
+            if let Some(entry) = result.last_mut() {
+                entry.worktrees.push(WorktreeView {
+                    worktree: w,
+                    branch,
+                    head,
+                    attachments,
+                });
+            }
         }
-        Ok(result)
+        result
     }
 
     /// Under the exclusive boundary and catalog guard: no session may attach to the
@@ -526,9 +559,9 @@ impl Worktrees {
         }
     }
 
-    /// Clients re-read checkouts on a `projects` push.
+    /// The `projects` push carries the checkouts, so clients read nothing after it.
     async fn publish_projects(&self) {
-        crate::application::projects::publish(&self.app.config_authority, &self.app.services).await;
+        crate::application::projects::publish(&self.app).await;
     }
 
     pub(crate) async fn rename_worktree(
@@ -588,6 +621,11 @@ impl Worktrees {
         project: &str,
     ) -> Result<Vec<crate::application::worktrees::WorktreeView>> {
         Coordinator::new(self).list(project).await
+    }
+
+    /// The checkouts of exactly these projects, in their order.
+    pub(crate) async fn project_checkouts(&self, projects: &[ProjectCfg]) -> Vec<ProjectCheckouts> {
+        Coordinator::new(self).inspect_projects(projects).await
     }
 
     pub(crate) async fn create_worktree(&self, q: WorktreeRequest) -> Result<Worktree> {

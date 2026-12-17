@@ -65,6 +65,7 @@ pub(crate) struct Services {
     /// Spawns waiting for a slot under `daemon.workers.max_running`.
     pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
     pub(crate) checks: checks::CheckState,
+    pub(crate) projects_push: projects::CatalogPush,
 }
 
 impl Services {
@@ -127,6 +128,7 @@ impl Services {
             checks: checks::CheckState::new(data.join("checks.json")),
             #[cfg(test)]
             checks: checks::CheckState::plain(data.join("checks.json")),
+            projects_push: projects::CatalogPush::default(),
         }
     }
 

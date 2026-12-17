@@ -3,7 +3,7 @@ use crate::application::launch::Launches;
 use crate::application::library::Library;
 use crate::application::projects::Projects;
 use crate::shared::wire;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 
 use serde_json::json;
 
@@ -13,8 +13,28 @@ use crate::session::RunWhere;
 use super::super::types::*;
 use super::{ApiResult, App, err};
 
-pub(crate) async fn list_projects(State(m): State<App>) -> ApiResult<wire::ProjectsReply> {
-    reply(json!({ "projects": Projects::new(&m).projects().await }))
+#[derive(Default, serde::Deserialize)]
+pub(crate) struct ProjectsQuery {
+    /// Also inspect every project's checkouts, as the `projects` push carries them.
+    #[serde(default)]
+    checkouts: bool,
+}
+
+pub(crate) async fn list_projects(
+    State(m): State<App>,
+    Query(q): Query<ProjectsQuery>,
+) -> ApiResult<wire::ProjectsReply> {
+    let catalog = if q.checkouts {
+        crate::application::projects::catalog(&m).await
+    } else {
+        crate::application::projects::Catalog {
+            projects: Projects::new(&m).projects().await,
+            checkouts: Vec::new(),
+        }
+    };
+    crate::api::events::projects_reply(&catalog.projects, &catalog.checkouts)
+        .map(Proto)
+        .map_err(|e| err(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 pub(crate) async fn one_project(

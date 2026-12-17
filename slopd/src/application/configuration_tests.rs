@@ -298,14 +298,21 @@ async fn configuration_entry_points_preserve_notification_scope() {
 
     let text = toml::to_string_pretty(&manager.config().await.settings).unwrap();
     manager.configuration().replace_config(&text).await.unwrap();
-    assert!(matches!(
-        events.try_recv().unwrap().event(),
-        Event::Projects { .. }
-    ));
-    assert!(matches!(
-        events.try_recv().unwrap().event(),
-        Event::Library { .. }
-    ));
+    // The projects push follows from its detached catalog build, so it may trail the library.
+    let (mut projects, mut library) = (0, 0);
+    for _ in 0..2 {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match event.event() {
+            Event::Projects { .. } => projects += 1,
+            Event::Library { .. } => library += 1,
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+    assert_eq!((projects, library), (1, 1));
+    tokio::task::yield_now().await;
     assert!(events.try_recv().is_err());
 
     // External root edits are ignored; library reloads announce only the library.

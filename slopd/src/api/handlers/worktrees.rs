@@ -50,12 +50,7 @@ pub(crate) async fn list_worktrees(
     Ok(Proto(wire::WorktreesReply {
         worktrees: views
             .into_iter()
-            .map(|view| wire::Worktree {
-                branch: view.branch,
-                head: view.head,
-                attachments: view.attachments,
-                ..worktree_reply(view.worktree)
-            })
+            .map(crate::api::events::worktree_view)
             .collect(),
     }))
 }

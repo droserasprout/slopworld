@@ -176,7 +176,7 @@ impl Configuration {
             .music
             .configure_output(self.config().await.daemon.audio_output.clone());
         self.app.sessions.sync_from_config().await;
-        super::projects::publish(&self.app.config_authority, &self.app.services).await;
+        super::projects::publish(&self.app).await;
         self.app
             .services
             .announce_library(&*self.config().await)
@@ -196,7 +196,7 @@ impl LibraryRuntime for Configuration {
             .await
     }
     async fn announce_projects(&self) {
-        super::projects::publish(&self.app.config_authority, &self.app.services).await;
+        super::projects::publish(&self.app).await;
     }
 }
 

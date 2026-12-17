@@ -19,6 +19,14 @@ Configured temporary projects persist until removed. Library errands use in-memo
 project records discarded with the session. Their directories follow the host's `/tmp`
 cleanup policy rather than session deletion.
 
+The `projects` push carries the whole catalog: every project with its inspected
+checkouts (`ProjectCheckouts`, main first), so clients apply it and read nothing after a
+change or a connect. `projects::publish` only requests it: `CatalogPush` builds it
+detached, outside the caller's guards, and coalesces requests that land during a build
+into one more build, so the last push follows the last change and each push costs one
+inspection (two Git children per checkout) for all clients. The connect snapshot builds
+its own. `GET /api/projects?checkouts=true` answers the same catalog for a client's read.
+
 Projects and worktrees allocate opaque IDs under the session boundary and worktree
 gate. Allocation accounts for retained storage and references; edits preserve identity.
 The format belongs to `storage_id.rs`. Mount safety belongs to

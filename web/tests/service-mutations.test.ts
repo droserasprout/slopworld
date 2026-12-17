@@ -22,10 +22,18 @@ const tree = (id: string, extra: object = {}) => ({
   ...extra,
 });
 
+/** The catalog with checkouts, as the push and `GET projects?checkouts=true` carry it. */
+const catalog = (projects: Project[], worktrees: object[] = [tree("main")]) => ({
+  projects,
+  checkouts: projects.map(({ name }) => ({ project: name, worktrees })),
+});
+
 async function projectsSetup(replies: Parameters<typeof fakeHub>[0] = {}) {
   const fake = fakeHub({
-    "GET projects": () => ({ projects: [repo] }),
-    "GET worktrees": () => ({ worktrees: [tree("main")] }),
+    "GET projects": ({ query }) => {
+      expect(query).toEqual({ checkouts: true });
+      return catalog([repo]);
+    },
     ...replies,
   });
   const layers = new Value<{ device: Record<string, unknown>; shared: Record<string, unknown> }>({
@@ -65,7 +73,7 @@ describe("project mutations", () => {
   it("reads the catalog after a refused change too, and reports the refusal", async () => {
     const { projects, routes } = await projectsSetup({ "DELETE worktree": deny });
     await expect(projects.removeWorktree("repo", "w")).rejects.toThrow("denied");
-    expect(routes().at(-2)).toBe("GET projects");
+    expect(routes().slice(-2)).toEqual(["DELETE worktree", "GET projects"]);
   });
 
   it("shows the project of a new worktree through the filter, not of an edited one", async () => {
@@ -111,15 +119,17 @@ describe("project mutations", () => {
 describe("checkouts", () => {
   it("offers only ready checkouts of the project at absolute paths", async () => {
     const { projects } = await projectsSetup({
-      "GET worktrees": () => ({
-        worktrees: [
-          tree("main"),
-          tree("topic"),
-          tree("busy", { phase: "allocating" }),
-          tree("relative", { path: "x" }),
-          tree("foreign", { projectId: "q" }),
-        ],
-      }),
+      "GET projects": () =>
+        catalog(
+          [repo],
+          [
+            tree("main"),
+            tree("topic"),
+            tree("busy", { phase: "allocating" }),
+            tree("relative", { path: "x" }),
+            tree("foreign", { projectId: "q" }),
+          ],
+        ),
     });
     expect(projects.scopes.get().map(({ label, name }) => [label, name])).toEqual([
       ["repo", "Main checkout"],
@@ -148,21 +158,14 @@ describe("checkouts", () => {
     expect(projects.knownScopes.get()).toBe(projects.scopes.get());
   });
 
-  it.each<[string, object[] | Error, Project[], readonly string[] | null]>([
+  it.each<[string, object[], Project[], readonly string[] | null]>([
     ["No projects are available.", [], [], null],
     ["No projects match the sidebar filter.", [], [repo], []],
-    ["Unable to load checkouts. Check the project filter for details.", new Error("x"), [repo], null],
     ["Loading checkouts…", [tree("w", { phase: "allocating" })], [repo], null],
     ["No project has a directory yet.", [], [{ ...repo, dir: "" } as Project], null],
     ["No ready checkouts are available.", [tree("w", { phase: "broken" })], [repo], null],
   ])("says why there are none: %s", async (message, worktrees, list, filter) => {
-    const { projects } = await projectsSetup({
-      "GET projects": () => ({ projects: list }),
-      "GET worktrees": () => {
-        if (worktrees instanceof Error) throw worktrees;
-        return { worktrees };
-      },
-    });
+    const { projects } = await projectsSetup({ "GET projects": () => catalog(list, worktrees) });
     projects.setProjectFilter(filter);
     expect(projects.emptyReason()).toBe(message);
   });

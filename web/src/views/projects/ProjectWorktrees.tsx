@@ -129,7 +129,7 @@ export function ProjectWorktrees(props: { project: Project }) {
           Refresh
         </Button>
       </div>
-      <Status busy={disabled()} error={submit.error() ?? entry()?.error ?? catalogError()} />
+      <Status busy={disabled()} error={submit.error() ?? catalogError()} />
       <Table rows={rows()} columns={columns} empty="No worktrees available." />
     </div>
   );

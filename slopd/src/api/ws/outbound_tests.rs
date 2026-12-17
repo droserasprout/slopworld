@@ -5,7 +5,10 @@ fn sessions() -> Arc<EventMessage> {
 }
 
 fn projects() -> Arc<EventMessage> {
-    EventMessage::new(Event::Projects { projects: vec![] })
+    EventMessage::new(Event::Projects {
+        projects: vec![],
+        checkouts: vec![],
+    })
 }
 
 async fn next_control(outbox: &Outbox) -> Arc<EventMessage> {

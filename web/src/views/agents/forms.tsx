@@ -60,7 +60,7 @@ export function WorktreeField(props: {
   const entry = () => entries()?.find(({ project }) => project.name === props.project);
   const worktrees = () => entry()?.worktrees.filter(({ id }) => id !== "main");
   return (
-    <Field label="Worktree" error={entry()?.error}>
+    <Field label="Worktree">
       <Selector
         value={() => props.value}
         onChange={props.onChange}

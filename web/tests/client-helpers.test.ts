@@ -72,7 +72,7 @@ describe("project filter menu", () => {
       catalog: {
         value: new Value([
           { project: { id: "2", name: "zeta" } },
-          { project: { id: "1", name: "alpha" }, error: "gone" },
+          { project: { id: "1", name: "alpha" } },
           { project: { id: "3" } },
         ]),
       },
@@ -85,7 +85,7 @@ describe("project filter menu", () => {
     const ticks = () => items().map(({ label, checked }) => [label, checked]);
     expect(ticks()).toEqual([
       ["All projects", true],
-      ["alpha (unavailable)", true],
+      ["alpha", true],
       ["zeta", true],
     ]);
     items()[0]!.run!();

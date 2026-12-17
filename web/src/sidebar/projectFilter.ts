@@ -21,12 +21,10 @@ function projectFilterItems(projects: ProjectsService): MenuItem[] {
       run: () => projects.setProjectFilter(filter === null ? [] : null),
     },
   ];
-  for (const { project, error } of entries) {
+  for (const { project } of entries) {
     const id = project.id!;
-    const label = error ? `${project.name} (unavailable)` : project.name!;
     items.push({
-      label,
-      tip: error || undefined,
+      label: project.name!,
       checked: projects.passes(id),
       keepOpen: true,
       run: () => projects.toggleProject(id),

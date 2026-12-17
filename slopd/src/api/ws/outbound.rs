@@ -3,7 +3,6 @@
 //! EventMessage owns shared encoding; per-send latency stamps stay local to this socket.
 
 use crate::application::library::Library;
-use crate::application::projects::Projects;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -95,8 +94,14 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     if send(tx, cap, &ev).await.is_err() {
         return false;
     }
+    // The catalog carries the checkouts, so the client reads nothing after connecting.
+    let crate::application::projects::Catalog {
+        projects,
+        checkouts,
+    } = crate::application::projects::catalog(m).await;
     let ev = EventMessage::new(Event::Projects {
-        projects: Projects::new(m).projects().await,
+        projects,
+        checkouts,
     });
     if send(tx, cap, &ev).await.is_err() {
         return false;

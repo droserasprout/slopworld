@@ -18,6 +18,7 @@ fn project_paths_keep_config_and_daemon_expansion_separate() {
     );
     let event = crate::application::Event::Projects {
         projects: vec![view],
+        checkouts: Vec::new(),
     }
     .to_protobuf()
     .unwrap();
@@ -160,4 +161,52 @@ fn worker_timer_project_references_follow_renames_and_block_removal() {
     assert!(remove(&mut cfg, "renamed").is_err());
     cfg.library.clear();
     remove(&mut cfg, "renamed").unwrap();
+}
+
+#[test]
+fn catalog_pushes_coalesce_requests_made_during_a_build_into_one_more_build() {
+    let push = CatalogPush::default();
+    assert!(push.claim(), "the first request starts a build");
+    assert!(push.take_request());
+    // Three changes land while the build inspects checkouts: none starts another build.
+    assert!(!push.claim());
+    assert!(!push.claim());
+    assert!(!push.claim());
+    assert!(
+        push.take_request(),
+        "one more build covers every request it missed"
+    );
+    assert!(!push.take_request(), "the build ends once it has caught up");
+    assert!(push.claim(), "a later request starts a new build");
+}
+
+#[tokio::test]
+async fn publish_pushes_the_catalog_with_checkouts_after_returning() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("repo", dir.path().to_str().unwrap()).with_id("p")],
+        ..Default::default()
+    });
+    let mut events = app.services.subscribe();
+    publish(&app).await;
+    publish(&app).await;
+    let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let crate::application::Event::Projects {
+        projects,
+        checkouts,
+    } = event.event()
+    else {
+        panic!("expected the projects push")
+    };
+    assert_eq!(projects.len(), 1);
+    assert_eq!(checkouts.len(), 1);
+    assert_eq!(checkouts[0].project, "repo");
+    assert_eq!(checkouts[0].worktrees[0].worktree.id, "main");
+    assert_eq!(
+        checkouts[0].worktrees[0].worktree.path,
+        dir.path().to_str().unwrap()
+    );
 }

@@ -170,11 +170,87 @@ async fn removing_a_worktree_publishes_the_projects_catalog() {
         .remove_worktree("repo".into(), TREE.into())
         .await
         .unwrap();
-    let mut published = false;
-    while let Ok(event) = events.try_recv() {
-        published |= matches!(event.event(), crate::application::Event::Projects { .. });
-    }
-    assert!(published, "other clients keep the removed checkout");
+    // Pushes coalesce, but the last one follows the removal and no longer lists it.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if let crate::application::Event::Projects { checkouts, .. } = event.event()
+                && checkouts[0]
+                    .worktrees
+                    .iter()
+                    .all(|view| view.worktree.id != TREE)
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("other clients keep the removed checkout");
+}
+
+#[tokio::test]
+async fn the_catalog_lists_each_projects_checkouts_main_first_in_project_order() {
+    let manager = crate::session::test_manager(Config {
+        projects: vec![
+            ProjectCfg::at("repo", "/tmp").with_id(PROJECT),
+            ProjectCfg::at("other", "/tmp/other").with_id(SIBLING),
+        ],
+        ..Default::default()
+    });
+    let record = |id: &str, project: &str, name: &str| Worktree {
+        id: id.into(),
+        project_id: project.into(),
+        name: name.into(),
+        path: format!("/tmp/{name}"),
+        phase: crate::worktrees::WorktreePhase::Allocating,
+        ..Default::default()
+    };
+    manager
+        .save_worktrees(&Store {
+            worktrees: vec![
+                record(TREE, SIBLING, "of-other"),
+                record(LEADING, PROJECT, "of-repo"),
+                record("5555555555555555", "gone", "orphan"),
+            ],
+        })
+        .await
+        .unwrap();
+    let application = crate::application::Application::from_runtime(&manager);
+    let catalog = crate::application::projects::catalog(&application).await;
+    let names: Vec<_> = catalog
+        .projects
+        .iter()
+        .map(|p| p.config.name.as_str())
+        .collect();
+    assert_eq!(names, ["repo", "other"]);
+    let listed: Vec<(&str, Vec<&str>)> = catalog
+        .checkouts
+        .iter()
+        .map(|entry| {
+            (
+                entry.project.as_str(),
+                entry
+                    .worktrees
+                    .iter()
+                    .map(|view| view.worktree.id.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("repo", vec!["main", LEADING]),
+            ("other", vec!["main", TREE])
+        ]
+    );
+    // One project's listing is the same rows the catalog carries for it.
+    let repo = Worktrees::new(&application)
+        .worktree_list("repo")
+        .await
+        .unwrap();
+    let ids: Vec<_> = repo.iter().map(|view| view.worktree.id.as_str()).collect();
+    assert_eq!(ids, ["main", LEADING]);
 }
 
 #[tokio::test]

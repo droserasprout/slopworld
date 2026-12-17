@@ -382,7 +382,7 @@ impl Projects {
         self.configuration()
             .update_cfg(ConfigMutation::Projects, |cfg| add(cfg, p))
             .await?;
-        publish(&self.app.config_authority, &self.app.services).await;
+        publish(&self.app).await;
         Ok(())
     }
 
@@ -396,7 +396,7 @@ impl Projects {
             .owned_session_operation(Box::pin(async move {
                 manager.configuration().reload_if_changed().await;
                 manager.update_project_inner(&name, p).await?;
-                publish(&manager.app.config_authority, &manager.app.services).await;
+                publish(&manager.app).await;
                 manager.app.sessions.announce_sessions().await;
                 manager
                     .app
@@ -446,24 +446,115 @@ impl Projects {
         self.configuration()
             .update_cfg(ConfigMutation::ProjectReferences, |cfg| remove(cfg, name))
             .await?;
-        publish(&self.app.config_authority, &self.app.services).await;
+        publish(&self.app).await;
         Ok(())
     }
 }
 
 /// Publish from accepted configuration, including callers holding runtime transaction guards.
-pub(crate) async fn publish(authority: &super::ConfigAuthority, services: &super::Services) {
-    let projects = list(&*authority.read_config().await);
+/// Board identities follow at once; the `projects` push follows from a detached build
+/// (see [`CatalogPush`]), so no caller holds its guards through checkout inspection.
+pub(crate) async fn publish(app: &super::Application) {
+    let projects = list(&*app.config_authority.read_config().await);
     // Project configuration is already committed. Publish it even if SQLite is
     // temporarily unavailable. Startup and every board access repeat this projection.
     let ids = projects
         .iter()
         .map(|p| (p.config.id.clone(), p.config.name.clone()))
         .collect();
-    if let Err(error) = services.boards.sync_projects(ids).await {
+    if let Err(error) = app.services.boards.sync_projects(ids).await {
         tracing::warn!("refreshing project boards: {error:#}");
     }
-    services.emit(super::Event::Projects { projects });
+    app.services.projects_push.request(app);
+}
+
+/// The project catalog with every project's inspected checkouts, from one configuration
+/// snapshot. Each call runs two Git children per checkout.
+pub(crate) async fn catalog(app: &super::Application) -> Catalog {
+    let projects = list(&*app.config_authority.read_config().await);
+    let configs: Vec<_> = projects.iter().map(|p| p.config.clone()).collect();
+    let checkouts = super::worktrees::Worktrees::new(app)
+        .project_checkouts(&configs)
+        .await;
+    Catalog {
+        projects,
+        checkouts,
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Catalog {
+    pub projects: Vec<ProjectView>,
+    /// Aligned with `projects`; empty where a reader asked for projects only.
+    pub checkouts: Vec<super::worktrees::ProjectCheckouts>,
+}
+
+/// Coalesces `projects` pushes. A request starts one detached build when none runs; a
+/// request during a build makes it build again once it emits, so the last push always
+/// follows the last change and a burst of changes costs at most two inspections.
+#[derive(Default)]
+pub(crate) struct CatalogPush {
+    state: std::sync::Mutex<PushState>,
+}
+
+#[derive(Default)]
+struct PushState {
+    building: bool,
+    requested: bool,
+}
+
+impl CatalogPush {
+    fn request(&self, app: &super::Application) {
+        if !self.claim() {
+            return;
+        }
+        let app = app.clone();
+        tokio::spawn(async move {
+            let _reset = ResetOnPanic(app.services.clone());
+            while app.services.projects_push.take_request() {
+                let Catalog {
+                    projects,
+                    checkouts,
+                } = catalog(&app).await;
+                app.services.emit(super::Event::Projects {
+                    projects,
+                    checkouts,
+                });
+            }
+        });
+    }
+
+    /// Records a request; true when the caller must start the build.
+    fn claim(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.requested = true;
+        !std::mem::replace(&mut state.building, true)
+    }
+
+    /// Claims the pending request, or ends the build when there is none.
+    /// Called only by the build, which owns `building` while it runs.
+    fn take_request(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.building = std::mem::take(&mut state.requested);
+        state.building
+    }
+}
+
+/// A panicking build must not leave every later request waiting on it.
+struct ResetOnPanic(std::sync::Arc<super::Services>);
+
+impl Drop for ResetOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let mut state = self
+                .0
+                .projects_push
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            state.building = false;
+        }
+    }
 }
 
 #[cfg(test)]

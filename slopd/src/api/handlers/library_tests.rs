@@ -135,7 +135,11 @@ async fn project_crud_returns_not_found_and_persists_rename() {
             .0,
         StatusCode::NOT_FOUND
     );
-    let projects = list_projects(State(m.clone())).await.unwrap().0.projects;
+    let projects = list_projects(State(m.clone()), Query(ProjectsQuery::default()))
+        .await
+        .unwrap()
+        .0
+        .projects;
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0].name.as_deref(), Some("renamed-project"));
     assert_eq!(
@@ -149,7 +153,14 @@ async fn project_crud_returns_not_found_and_persists_rename() {
             .0
             .ok
     );
-    assert!(list_projects(State(m)).await.unwrap().0.projects.is_empty());
+    assert!(
+        list_projects(State(m), Query(ProjectsQuery::default()))
+            .await
+            .unwrap()
+            .0
+            .projects
+            .is_empty()
+    );
 }
 
 #[tokio::test]
