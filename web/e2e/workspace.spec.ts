@@ -176,6 +176,24 @@ test("the command palette splits a terminal right and closes the new pane", asyn
   await expectTerminalLine(page, "fixture-ready");
 });
 
+for (const [item, direction, axis] of [
+  ["Open beside", "row", "x"],
+  ["Open below", "column", "y"],
+] as const) {
+  test(`the terminal menu's ${item} opens another session in a split`, async ({ page }) => {
+    await openShell(page);
+    await page.locator(".terminal-body").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: item, exact: true }).hover();
+    await page.getByRole("menuitem", { name: otherShellName, exact: true }).click();
+
+    const groups = page.locator(`.split.${direction} > .split-cell > .group`);
+    await expect(groups).toHaveCount(2);
+    const first = await groups.nth(0).boundingBox();
+    const second = await groups.nth(1).boundingBox();
+    expect(second![axis]).toBeGreaterThan(first![axis]);
+  });
+}
+
 test("splitting and closing panes keep the surviving terminal mounted where it was reading", async ({ page }) => {
   await openShell(page);
   const input = terminalInput(page);
