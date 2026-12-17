@@ -53,6 +53,17 @@ pub(super) const AGENT: &[&str] = &[
 const LIMITS: &[&str] = &["memory_mb", "pids", "nofile", "cpu_pct"];
 const DNS: &[&str] = &["mode", "servers"];
 const WORKERS: &[&str] = &["enabled", "templates", "all_templates", "recursive"];
+const PERMISSIONS: &[&str] = &[
+    "followup",
+    "cancel",
+    "terminal",
+    "lifecycle",
+    "delete",
+    "board_access",
+    "own_project_board",
+    "visible_boards",
+    "worktrees",
+];
 
 // Field metadata stays explicit because disk extension lifetimes are not part of
 // the API model. Tests compare every known-key set to Serde's complete field list,
@@ -73,14 +84,7 @@ enum ExtensionShape {
 const NESTED_FIELDS: &[NestedField] = &[
     NestedField {
         name: "permissions",
-        known: &[
-            "followup",
-            "cancel",
-            "terminal",
-            "lifecycle",
-            "delete",
-            "worktrees",
-        ],
+        known: PERMISSIONS,
         shape: ExtensionShape::Table,
     },
     NestedField {

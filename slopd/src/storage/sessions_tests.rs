@@ -81,6 +81,34 @@ async fn initial_prompt_edits_and_clearing_survive_reload() {
     }
 }
 
+#[tokio::test]
+async fn board_permission_edits_and_clearing_survive_record_reload() {
+    use crate::config::{AgentPermissions, BoardAccess};
+
+    let mut f = Fixture::<SessionCfg>::new();
+    f.change(|rows| rows.push(agent(FIRST, "agent")))
+        .await
+        .unwrap();
+    for permissions in [
+        AgentPermissions {
+            board_access: BoardAccess::Read,
+            own_project_board: false,
+            visible_boards: ["shared".into()].into(),
+            ..Default::default()
+        },
+        AgentPermissions {
+            board_access: BoardAccess::Off,
+            ..Default::default()
+        },
+    ] {
+        f.change(|rows| rows[0].permissions.clone_from(&permissions))
+            .await
+            .unwrap();
+        f.reload().await.unwrap();
+        assert_eq!(f.value(FIRST).permissions, permissions);
+    }
+}
+
 #[test]
 fn serialized_agent_fields_are_owned_by_the_record_schema() {
     // Populate optional fields too: treating a modeled field as an extension

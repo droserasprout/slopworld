@@ -62,6 +62,7 @@ fn document_field_metadata_covers_complete_serde_models() {
         ],
     );
     check::<crate::config::HostTerminalCfg>(HOST, &["storage_order"]);
+    check::<crate::config::AgentPermissions>(nested("permissions"), &[]);
     check::<crate::config::Limits>(nested("limits"), &[]);
     check::<crate::config::WorkerPolicy>(nested("workers"), &[]);
     check::<crate::config::DnsConfig>(nested("dns"), &[]);
