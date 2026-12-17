@@ -12,6 +12,8 @@ use crate::presets::SandboxPreset;
 use crate::sandbox::paths::refused_in_place;
 use crate::sandbox::{private_path, refused};
 
+use super::access::Access;
+
 pub(super) fn private_bind_paths(
     s: &SessionCfg,
     presets: &[&SandboxPreset],
@@ -138,22 +140,41 @@ pub(super) fn resolver_target() -> Option<String> {
         .filter(|target| target != "/etc/resolv.conf")
 }
 
-/// Expand paths. Omit missing paths and remove duplicates.
+/// Preserve preset order across access modes. Within one preset, binds can expose
+/// its hides, and device binds can override ordinary binds.
+pub(super) fn preset_access(
+    preset: &SandboxPreset,
+    environment: &crate::desktop::Environment,
+) -> Vec<(String, Access)> {
+    let mut rules: Vec<_> = preset
+        .hide
+        .iter()
+        .flat_map(|raw| crate::sandbox::paths::expand_bind_paths(raw, environment))
+        .filter(|path| Path::new(path).is_absolute())
+        .map(|path| (path, Access::Hide))
+        .collect();
+    for (fields, access) in [
+        (&preset.ro, Access::Ro),
+        (&preset.rw, Access::Rw),
+        (&preset.cache, Access::Rw),
+        (&preset.dev, Access::Dev),
+    ] {
+        rules.extend(
+            paths(fields, environment)
+                .into_iter()
+                .map(|path| (path, access)),
+        );
+    }
+    rules
+}
+
+/// Expand bind sources and omit missing paths.
 /// Apply the guard here as well as during preset validation.
 /// Configuration and preset data can remain after replacement of the binary that first accepted them.
-pub(super) fn paths(
-    presets: &[&crate::presets::SandboxPreset],
-    pick: fn(&crate::presets::SandboxPreset) -> &[String],
-    environment: &crate::desktop::Environment,
-) -> Vec<String> {
-    let from_presets: Vec<String> = presets
-        .iter()
-        .flat_map(|pr| pick(pr).iter().cloned())
-        .collect();
-
+pub(super) fn paths(paths: &[String], environment: &crate::desktop::Environment) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for path in from_presets {
-        for path in super::super::paths::expand_bind_paths(&path, environment) {
+    for raw in paths {
+        for path in super::super::paths::expand_bind_paths(raw, environment) {
             if path.is_empty() || out.contains(&path) {
                 continue;
             }

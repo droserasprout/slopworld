@@ -10,7 +10,6 @@ use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
 use crate::config::ProjectCfg;
 use crate::config::{Config, expand};
-use crate::presets::SandboxPreset;
 use crate::sandbox::ResolvedMount;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,45 +28,9 @@ pub(crate) struct Rule {
     pub(crate) dir: bool,
 }
 
-/// Paths in the order a rule should take effect, before resolution.
-pub(super) struct Requested<'a> {
-    pub(super) other_projects: &'a [PathBuf],
-    pub(super) presets: &'a [&'a SandboxPreset],
-    pub(super) ro: &'a [String],
-    pub(super) rw: &'a [String],
-    pub(super) dev: &'a [String],
-    pub(super) environment: &'a crate::desktop::Environment,
-}
-
-pub(super) fn rules(requested: &Requested<'_>) -> Vec<Rule> {
-    let mut ordered: Vec<(PathBuf, Access)> = Vec::new();
-    for path in requested.other_projects {
-        ordered.push((path.clone(), Access::Hide));
-    }
-    // Hides come per preset so a later preset can re-expose an earlier one's path.
-    // The bind lists are already validated, expanded and filtered by policy::paths.
-    for preset in requested.presets {
-        for raw in &preset.hide {
-            for path in crate::sandbox::paths::expand_bind_paths(raw, requested.environment) {
-                if Path::new(&path).is_absolute() {
-                    ordered.push((PathBuf::from(path), Access::Hide));
-                }
-            }
-        }
-    }
-    for (paths, access) in [
-        (requested.ro, Access::Ro),
-        (requested.rw, Access::Rw),
-        (requested.dev, Access::Dev),
-    ] {
-        ordered.extend(paths.iter().map(|path| (PathBuf::from(path), access)));
-    }
-    resolve(ordered)
-}
-
 /// Resolve to real paths, keep the last rule per path, sort by depth. Missing paths are
 /// dropped: nothing hides them, so they need no rule.
-fn resolve(ordered: Vec<(PathBuf, Access)>) -> Vec<Rule> {
+pub(super) fn resolve(ordered: impl IntoIterator<Item = (PathBuf, Access)>) -> Vec<Rule> {
     let mut out: Vec<Rule> = Vec::new();
     for (path, access) in ordered {
         let Ok(real) = std::fs::canonicalize(&path) else {
@@ -190,8 +153,7 @@ pub(super) fn protected() -> Vec<Rule> {
     let rules = resolve(
         crate::sandbox::paths::protected_paths()
             .into_iter()
-            .map(|(_, path)| (path, Access::Hide))
-            .collect(),
+            .map(|(_, path)| (path, Access::Hide)),
     );
     let mut out: Vec<Rule> = Vec::new();
     for rule in rules {

@@ -38,6 +38,45 @@ fn at(a: &[String], needle: &str) -> usize {
 }
 
 #[test]
+fn later_presets_win_at_the_same_resolved_path_across_access_modes() {
+    let root = tempfile::tempdir().unwrap();
+    let checkout = root.path().join("checkout");
+    let target = root.path().join("shared");
+    let alias = root.path().join("alias");
+    std::fs::create_dir(&checkout).unwrap();
+    std::fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    let checkout = ProjectCfg::at("repo", checkout.to_str().unwrap());
+    let session = SessionCfg::named("agent").in_project("repo");
+    let expose = SandboxPreset {
+        rw: vec![target.to_str().unwrap().into()],
+        ..Default::default()
+    };
+    let hide = SandboxPreset {
+        hide: vec![alias.to_str().unwrap().into()],
+        ..Default::default()
+    };
+    let target = target.canonicalize().unwrap();
+    let target = target.to_str().unwrap();
+    for (presets, expected) in [
+        ([&expose, &hide], ["--tmpfs", target].as_slice()),
+        ([&hide, &expose], ["--bind", target, target].as_slice()),
+    ] {
+        let plan = crate::sandbox::build_plan(
+            &Config::default(),
+            &session,
+            &checkout,
+            &presets,
+            &crate::worktrees::Store::default(),
+            &Environment::inherited(),
+        )
+        .unwrap();
+        let end = plan.mounts.iter().rposition(|arg| arg == target).unwrap() + 1;
+        assert_eq!(&plan.mounts[end - expected.len()..end], expected);
+    }
+}
+
+#[test]
 fn arbitrary_mounts_keep_paths_modes_and_missing_sources_fail_launch() {
     use crate::config::{Mount, MountMode};
     let root = crate::test_support::fixture("path-mount");
@@ -649,7 +688,7 @@ fn a_preset_asking_for_the_world_does_not_get_it() {
         ro: asked,
         ..Default::default()
     };
-    let out = paths(&[&preset], |pr| &pr.ro, &Environment::inherited());
+    let out = paths(&preset.ro, &Environment::inherited());
     assert_eq!(out, vec!["/usr".to_string()], "got {out:?}");
 }
 
@@ -677,9 +716,9 @@ fn relative_preset_sources_cannot_change_meaning_in_the_project_directory() {
         ..Default::default()
     };
     let environment = Environment::inherited();
-    assert!(paths(&[&preset], |pr| &pr.ro, &environment).is_empty());
-    assert!(paths(&[&preset], |pr| &pr.rw, &environment).is_empty());
-    assert!(paths(&[&preset], |pr| &pr.dev, &environment).is_empty());
+    assert!(paths(&preset.ro, &environment).is_empty());
+    assert!(paths(&preset.rw, &environment).is_empty());
+    assert!(paths(&preset.dev, &environment).is_empty());
     let session = SessionCfg {
         name: "agent".into(),
         project: "repo".into(),

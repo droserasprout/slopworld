@@ -249,26 +249,35 @@ fn access_rules(
     mounts: &[ResolvedMount],
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<access::Rule>> {
-    // Global presets come first, so a later preset's rule wins for the same path.
-    let ro = policy::paths(presets, |pr| &pr.ro, environment);
-    let mut rw = policy::paths(presets, |pr| &pr.rw, environment);
-    rw.extend(policy::paths(presets, |pr| &pr.cache, environment));
-    let dev = policy::paths(presets, |pr| &pr.dev, environment);
-    policy::validate_private_sources(presets, ro.iter().chain(&rw).chain(&dev), environment)?;
-    Ok(access::rules(&access::Requested {
-        other_projects: &access::other_projects(
-            cfg,
-            worktrees,
-            &p.id,
-            p.worktree_repository.as_deref(),
-            mounts,
-        ),
+    let requested: Vec<_> = presets
+        .iter()
+        .flat_map(|preset| policy::preset_access(preset, environment))
+        .collect();
+    policy::validate_private_sources(
         presets,
-        ro: &ro,
-        rw: &rw,
-        dev: &dev,
+        requested
+            .iter()
+            .filter(|(_, mode)| *mode != access::Access::Hide)
+            .map(|(path, _)| path),
         environment,
-    }))
+    )?;
+    let other_projects = access::other_projects(
+        cfg,
+        worktrees,
+        &p.id,
+        p.worktree_repository.as_deref(),
+        mounts,
+    );
+    Ok(access::resolve(
+        other_projects
+            .into_iter()
+            .map(|path| (path, access::Access::Hide))
+            .chain(
+                requested
+                    .into_iter()
+                    .map(|(path, mode)| (path.into(), mode)),
+            ),
+    ))
 }
 
 /// Define the complete environment after all mounts.
