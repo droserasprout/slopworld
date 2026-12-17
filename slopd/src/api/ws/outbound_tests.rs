@@ -120,14 +120,25 @@ async fn a_session_list_drops_the_title_deltas_queued_after_the_list_it_replaces
     let earlier = titles(&[("a", "before")]);
     let catalog = projects();
     let newer = sessions();
+    // A delta waiting before the list survives it: a newer list takes the older one's
+    // place and drops only what follows it.
     assert!(outbox.control(Arc::clone(&earlier)));
+    assert!(outbox.control(sessions()));
+    assert!(outbox.control(Arc::clone(&catalog)));
+    assert!(outbox.control(Arc::clone(&newer)));
+    assert_eq!(outbox.queue().controls, 3);
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &earlier));
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &newer));
+    assert!(Arc::ptr_eq(&next_control(&outbox).await, &catalog));
+    assert_eq!(outbox.queue().controls, 0);
+
+    // A delta queued after the older list is older than the newer list, which
+    // carries every title.
     assert!(outbox.control(sessions()));
     assert!(outbox.control(titles(&[("a", "stale")])));
     assert!(outbox.control(Arc::clone(&catalog)));
     assert!(outbox.control(Arc::clone(&newer)));
-    // The older delta, the newer list in the older one's place, then the rest in order.
-    assert_eq!(outbox.queue().controls, 3);
-    assert!(Arc::ptr_eq(&next_control(&outbox).await, &earlier));
+    assert_eq!(outbox.queue().controls, 2);
     assert!(Arc::ptr_eq(&next_control(&outbox).await, &newer));
     assert!(Arc::ptr_eq(&next_control(&outbox).await, &catalog));
     assert_eq!(outbox.queue().controls, 0);

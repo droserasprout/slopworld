@@ -284,11 +284,16 @@ async fn title_animation_sends_title_deltas_only_when_the_listed_title_changes_a
             "label {label:?}"
         );
 
+        // Look after every frame: each streams a Screen, and 20 of them would overflow
+        // the test bus, whose lag ends `pushes` early and hides later events.
+        let mut animated = (0, 0);
         for step in 0..20 {
             let spinner = ["⠸ Working", "⠼ Working"][step % 2];
             manager.apply_frame("agent", frame(spinner)).await;
+            let (lists, deltas) = pushes(&mut events);
+            animated = (animated.0 + lists, animated.1 + deltas);
         }
-        assert_eq!(pushes(&mut events), (0, 0), "label {label:?}");
+        assert_eq!(animated, (0, 0), "label {label:?}");
         let due = manager
             .title_pushes
             .take_due(tokio::time::Instant::now() + TITLE_PUSH_INTERVAL);
