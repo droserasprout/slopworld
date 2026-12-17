@@ -817,11 +817,23 @@ describe("Hub held input", () => {
 });
 
 describe("Hub history budget", () => {
+  const scrolls = (sent: Uint8Array[]) =>
+    sent.flatMap((b) => {
+      const payload = fromBinaryClient(b).payload;
+      return payload.case === "scroll" ? [payload.value] : [];
+    });
   const live = (name: string) =>
     event({
       payload: {
         case: "screen",
         value: { name, seq: 1n, cols: 20, rows: 4, history: 50, lines: ["a", "b", "c", "d"] },
+      },
+    });
+  const capture = ({ name, off, requestId }: ReturnType<typeof scrolls>[number]) =>
+    event({
+      payload: {
+        case: "screen",
+        value: { name, seq: 1n, cols: 20, rows: 4, history: 50, off, requestId, lines: ["0", "1", "2", "3"] },
       },
     });
 
@@ -831,35 +843,55 @@ describe("Hub history budget", () => {
     hub.start();
     await tick();
     const socket = transport.sockets[0]!;
-    const scrolls = () =>
-      socket.sent.flatMap((b) => {
-        const payload = fromBinaryClient(b).payload;
-        return payload.case === "scroll" ? [payload.value] : [];
-      });
     const names = ["a", "b", "c", "d", "e"];
     for (const name of names) hub.openTerminal(name);
     for (const name of names) socket.handlers.message(live(name));
-    expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
-    const first = scrolls()[0]!;
-    socket.handlers.message(
-      event({
-        payload: {
-          case: "screen",
-          value: {
-            name: "a",
-            seq: 1n,
-            cols: 20,
-            rows: 4,
-            history: 50,
-            off: first.off,
-            requestId: first.requestId,
-            lines: ["0", "1", "2", "3"],
-          },
-        },
-      }),
-    );
-    expect(scrolls().map((s) => s.name)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(scrolls(socket.sent).map((s) => s.name)).toEqual(["a", "b", "c", "d"]);
+    socket.handlers.message(capture(scrolls(socket.sent)[0]!));
+    expect(scrolls(socket.sent).map((s) => s.name)).toEqual(["a", "b", "c", "d", "e"]);
   });
+
+  it.each(["tab", "page"])(
+    "suspends captures while the %s is hidden and resumes at the same position",
+    async (scope) => {
+      const transport = new FakeTransport();
+      const clock = new FakeClock();
+      const page = new ManualVisibility();
+      const hub = new Hub(transport, clock, page);
+      hub.start();
+      await tick();
+      const socket = transport.sockets[0]!;
+      const a = hub.openTerminal("a");
+      const b = hub.openTerminal("b");
+      const aRequests = () => scrolls(socket.sent).filter(({ name }) => name === "a");
+      const bRequests = () => scrolls(socket.sent).filter(({ name }) => name === "b");
+      const show = (shown: boolean) => (scope === "tab" ? a.show(shown) : page.set(!shown));
+      socket.handlers.message(live("a"));
+      a.feed.scrollTo(20);
+      expect(aRequests()).toHaveLength(3);
+      show(false);
+      expect(socket.sent.map((bytes) => fromBinaryClient(bytes).payload)).toContainEqual({
+        case: "unsub",
+        value: expect.objectContaining({ name: "a" }),
+      });
+
+      socket.handlers.message(live("b"));
+      b.feed.scrollTo(20);
+      if (scope === "tab") expect(bRequests()).toHaveLength(1);
+      b.feed.followLive();
+      socket.handlers.message(capture(aRequests()[0]!));
+      expect(aRequests()).toHaveLength(3);
+      b.feed.scrollTo(20);
+      expect(bRequests()).toHaveLength(scope === "tab" ? 2 : 0);
+      clock.fire();
+      expect(aRequests()).toHaveLength(3);
+      expect(a.feed.position).toBe(20);
+
+      show(true);
+      expect(aRequests().length).toBeGreaterThan(3);
+      expect(a.feed.position).toBe(20);
+    },
+  );
 });
 
 describe("Hub connection failures", () => {

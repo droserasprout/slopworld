@@ -28,10 +28,12 @@ pending-request, mismatched-dimension, alternate-screen, and application-mouse p
 cannot warm. Each owner keeps up to three requests in flight, and the hub caps the
 socket at the daemon's four queued captures; a freed slot lets a starved pane ask.
 
-Returning live retains indexed rows. Tab reuse requires matching run, viewport,
-connection, and screen mode; pending requests do not survive the switch. A pinned
-scroll snapshot freezes its rows while the cache can warm and live growth translates
-its anchor. Returning live releases it.
+Returning live retains indexed rows. Reusing a closed pane's position requires a
+matching run, viewport, connection, and screen mode. A mounted feed schedules
+captures only while the hub keeps it subscribed. When hidden, outstanding requests
+hold their socket slots until reply or timeout. Showing the feed resumes captures
+at its reading position. A pinned scroll snapshot freezes its rows while the cache
+can warm and live growth translates its anchor. Returning live releases it.
 
 Selection/copy belongs to `web/src/terminal/selection.ts`. Drawing, pointer hit
 testing, links and selection read the same shown rows, including the partial bottom

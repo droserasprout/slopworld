@@ -544,6 +544,7 @@ export class Hub {
         this.clock,
         () => this.capabilities.get()?.terminal?.scrollbackLines,
         this.#scrollBudget,
+        () => this.#active.has(name),
       );
       feed.setRun(this.sessions.get().find((session) => session.name === name)?.runtime?.runId);
       this.#feeds.set(name, feed);
@@ -592,11 +593,14 @@ export class Hub {
 
   /** A hidden feed's frame title would go stale, so its pane falls back to the list's. */
   #syncActivity(name: string): void {
-    const wanted = this.#feeds.has(name) && (this.#shown.get(name) ?? 0) > 0 && !this.page.hidden();
+    const feed = this.#feeds.get(name);
+    if (!feed) return;
+    const wanted = (this.#shown.get(name) ?? 0) > 0 && !this.page.hidden();
     if (wanted === this.#active.has(name)) return;
     if (wanted) {
       this.#active.add(name);
       this.#send({ case: "sub", value: { name, rowDelta: true } });
+      feed.pumpHistory();
     } else {
       this.#active.delete(name);
       this.#terminalTitle(name, "");
