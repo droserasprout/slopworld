@@ -4,7 +4,7 @@ SlopWorld uses binary Protobuf over HTTP for requests and WebSocket for live
 updates and terminal input. Use [API routes](api-routes.md) to find methods,
 paths, access groups, and message types; use
 [`shared/slopworld.proto`](https://github.com/droserasprout/slopworld/blob/main/shared/slopworld.proto)
-for fields. This page covers transport and behavior beyond the schema.
+for fields.
 
 ## Connect to the daemon
 
@@ -16,11 +16,10 @@ or its compressed variant.
 
 ### Authorization {#authorization}
 
-The daemon token provides root authority. Agent tokens identify a stable agent;
-its current saved permissions authorize CLI and API actions on other agents and
-worktrees. Manual session grants are unavailable. Saving permissions applies to
-existing workers and open connections without restart. Already admitted operations
-finish under their operation guards.
+The daemon token has root authority. An agent token identifies a stable agent,
+whose current saved permissions authorize its actions on other agents and worktrees.
+Saved permissions apply to running workers and open connections at once; operations
+already admitted finish under the old ones.
 
 Creating agents, changing permissions/configuration, external checkout registration,
 and host-terminal access require root. Removing, renaming, or replacing an identity
@@ -29,8 +28,7 @@ revokes its credentials and closes affected WebSockets. See
 
 ### Public routes {#public-routes}
 
-These routes answer without a token or a paired browser. Every other route,
-`/api/health` included, needs a token or a browser session.
+Every route not listed here, `/api/health` included, needs a token or a browser session.
 
 | Method | Path | Serves |
 | --- | --- | --- |
@@ -45,14 +43,13 @@ These routes answer without a token or a paired browser. Every other route,
 `POST /pair/exchange` takes a form field `code`. It answers 403 unless `Origin` is
 the `SLOPD_WEB_URL` origin, or an `http` loopback origin equal to `Host`. A wrong
 code answers 401, and a full session table (128 browsers) answers 409; revoke a
-browser first. On success the response sets the session cookie and its body is the
-proof the client sends later.
+browser first. Success sets the session cookie and returns the proof in the body.
 
 Pairing codes are six digits and expire after five minutes. At most 64 are
 outstanding. Five wrong codes in a row withdraw every outstanding code; a correct
-code or a newly minted one resets that count. There is no time-based rate limit.
+code or a newly minted one resets that count; there is no time-based rate limit.
 Codes come only from `slopctl web pair`, which needs the root token. These routes
-are reachable on whatever address the daemon binds; see
+answer on every address the daemon binds; see
 [Remote connection](../installation/linux.md#remote-connection) before binding to
 a LAN or overlay address.
 
@@ -72,9 +69,9 @@ Fetch Metadata, `Content-Type: application/x-protobuf`. Writes and WebSocket
 upgrades must carry a trusted `Origin`. The cookie alone opens only `/media/*` and
 `/api/fonts/*`, which the client loads as audio and font elements.
 
-A session lasts 30 days. A write or socket upgrade past half that time renews it.
-Sessions survive daemon restarts and end when the root token changes or the browser
-is revoked with `slopctl web revoke ID`. A browser session has root authority.
+A browser session has root authority and lasts 30 days; a write or socket upgrade
+past half that time renews it. Sessions survive daemon restarts and end when the root
+token changes or the browser is revoked with `slopctl web revoke ID`.
 
 A cookie request that no session admits answers 401 with an `Error` body whose
 `error` is a reason code: `browser-proof-missing` when the cookie belongs to a live
@@ -84,9 +81,9 @@ a root token rotation). The client shows the reason and pairs again in place.
 
 ## HTTP
 
-For `/api/` routes, send Protobuf bodies with `Content-Type: application/x-protobuf`. Responses,
-including `Error` messages, are Protobuf. Routes without a request message take
-no body. Query parameters remain text.
+`/api/` routes take Protobuf bodies with `Content-Type: application/x-protobuf` and
+answer in Protobuf, errors included as `Error`. Routes without a request message take
+no body. Query parameters are text.
 
 ### Radio relay
 
@@ -96,8 +93,7 @@ catalog and a fresh listener UUID for each playback attempt. An active duplicate
 receives HTTP 409. Closing the response releases this listener's station socket.
 
 `GET /media/radio/title?listener=UUID` returns JSON with the current ICY `title`
-(string or null). HTTP 404 means the listener is absent. Both endpoints require root
-authorization.
+(string or null), or 404 for an unknown listener. Both need root.
 
 ## WebSocket
 
@@ -111,8 +107,7 @@ For compressed server messages, offer
 (no spaces). If the daemon selects the deflate variant, each server message is the
 next segment of one raw-deflate stream per connection: append `00 00 FF FF` and
 inflate it with the decompressor used for earlier messages. Close the connection on
-any decoding error. Client messages stay uncompressed. A client that offers only
-`slopworld.protobuf.v2` receives uncompressed messages.
+any decoding error. Client messages stay uncompressed.
 
 ### Server events
 
@@ -178,15 +173,16 @@ Browser server controls require both `shared_audio_transport` and `audio_playbac
 
 ### Clipboard
 
-The client owns its desktop clipboard and applies subscribed OSC 52 events. It applies one
-at once only shortly after its own input to that terminal; otherwise it asks first.
-There are no daemon-host clipboard HTTP routes.
+The client owns its desktop clipboard and applies subscribed OSC 52 events: at once
+shortly after its own input to that terminal, otherwise after asking. The daemon host's
+clipboard has no routes.
 
 `paste.text` is literal, including file URIs. `image_data` takes precedence over
 text and accepts PNG, JPEG, GIF, or WebP bytes up to 20 MiB and 8192 pixels per
 dimension. Uploads require root, a current `run_id`, and a Codex or Claude agent with its
-private image mount. The daemon stages the bytes and pastes their mounted path;
-this also works remotely and in sidecars. Failures appear in daemon logs.
+private image mount. The daemon stages the bytes and pastes their mounted path,
+which also works remotely and in sidecars. A refused or failed paste answers
+`command_failed`.
 
 Ordinary `paste` and `keys` may include `run_id` to discard input for a replaced run.
 
@@ -204,15 +200,15 @@ host, `<caller>-worker` for agents, with numeric suffixes when needed. An explic
 name must be valid and unused; duplicate names fail without creating a task.
 
 Workers receive the template's captured settings and fresh private state. The
-caller determines task and sidebar parentage and limits the child’s permissions
-and delegation policy. See [Parent-worker access](../agents/agent-collaboration.md#parent-worker-access)
+caller becomes the task and sidebar parent and bounds the child's permissions and
+delegation policy. See [Parent-worker access](../agents/agent-collaboration.md#parent-worker-access)
 for inheritance rules; host-owned workers have delegation disabled.
 
 ### Sandbox inspection
 
-`GET /api/sessions/:name/sandbox` checks self or current diagnostic access. It returns a
-sanitized saved launch plan and a best-effort live process tree. The plan survives
-process exit and does not prove startup succeeded. Host terminals have no plan.
+`GET /api/sessions/:name/sandbox` needs self or diagnostic access. It returns the
+sanitized saved launch plan and a best-effort live process tree. The plan outlives
+the process and does not prove startup succeeded. Host terminals have no plan.
 
 ### Ephemeral errands
 
@@ -220,11 +216,11 @@ process exit and does not prove startup succeeded. Host terminals have no plan.
 
 | Field | Context |
 | --- | --- |
-| `host: true` | Outside bwrap, using tmux's environment plus `TERM`, `COLORTERM`, and `SLOPWORLD_*`. |
+| `host: true` | Outside bwrap, with tmux's environment plus terminal settings and `SLOPWORLD_*`. |
 | `agent_template` | A named template. |
 | `like` | A named session's presets, network, DNS, and limits. |
 
-Conflicting choices or missing sandbox settings are rejected. Projects supply
+Conflicting choices or missing sandbox settings are rejected. The project supplies
 mounts. An empty host shell command uses the daemon's `$SHELL`, falling back to
 its configured shell. Sandboxed shell errands use `defaults.shell`. Only an empty
 host shell command attached to a project without `temp` creates a saved host tab.
@@ -246,18 +242,53 @@ must not filter on them. A direction does not combine with `all`.
 ### Task batch operations
 
 Cancellation and removal validate the whole selection before changing it.
-Disk failures can still leave partial completion: replies distinguish committed,
-unchanged or absent, failed, and unattempted IDs. Clients can refresh their task lists after partial failure.
+A disk failure can still leave it partly done: replies separate committed,
+unchanged or absent, failed, and unattempted IDs.
 
-Only a task's sender removes or prunes it, and only once it is terminal: the result is
-the sender's to read. Root may remove any task.
+Only a task's sender removes or prunes it, and only once it is terminal. Root may
+remove any task.
 
 Retries are safe: canceled tasks stay canceled and removed tasks stay absent.
 Storage requests may finish after the client disconnects.
 
 ### Project boards
 
-`GET /api/boards` returns a `BoardCatalog`. Use `?task=TASK_ID` to return only linked cards and their containing columns and boards. Archived cards are left out unless the read passes `?archived=true`. Each column then lists them in `archived_cards`, most recently archived first, with `archived_ms` set. Mutation replies never include them. `?summary=true` leaves comments and activity out of every card; `comment_count` still counts the comments. `?card=REF` (comma-separated card IDs, keys or earlier keys, keys matched case-insensitively) returns only those cards in full, plus summaries of the cards they link to; add `archived=true` to find archived ones. Reads and edits carry the store's `revision`, which persists across restarts; `?since=REVISION` answers `unchanged` with no boards while it is current. An agent's read carries a revision that also names the boards its permissions show, so it is current only for the same selection; edit replies to agents carry none. With `?delta=true`, an older `since` from the same read answers `delta`: every board and column, each column's card order in `card_ids` (and `archived_card_ids` when the read asks for archived cards), and only the cards changed since that revision. Reordering a column and adding or removing other cards change only the order. A reader keeps the cards it holds, takes the carried ones, and reads again without `since` when the order names a card it does not hold. A `since` from another store, scope or a later revision, a task read and a `card` read answer in full. Array order is display order. Reads and mutation replies contain only the caller’s selected boards. The catalog reports effective write and admin capabilities. Off denies board requests, Read permits queries, and Write permits card and column edits and link changes. Admin is required to change prefixes or delete cards, columns, discussion entries, or archives. `POST /api/boards` accepts one `BoardEdit` and returns the committed catalog with every visible board and column but only the cards the edit touched: the edited or created card, or the edited board's cards for a column, prefix or board edit. Read the boards again to show the rest. After `add-card`, `created` holds the new card's ID. Only `add-card` takes card details. Card references accept either an internal ID or the issued public key. Moves stay within one board. A move identifies its destination board, column and optional insertion anchor by ID. A stale destination fails the transaction.
+`GET /api/boards` returns a `BoardCatalog` with the caller's selected boards in
+display order. It reports effective write and admin capabilities. Board access Off
+denies board requests, Read permits queries, and Write permits card and column edits
+and link changes. Admin is required to change prefixes or delete cards, columns,
+discussion entries, or archives.
+
+Read filters:
+
+- `?task=TASK_ID` returns only linked cards and their columns and boards.
+- `?archived=true` adds archived cards to each column's `archived_cards`, most
+  recently archived first, with `archived_ms` set. Mutation replies never include them.
+- `?summary=true` leaves comments and activity out of every card; `comment_count`
+  still counts them.
+- `?card=REF` (comma-separated card IDs, keys or earlier keys; keys match
+  case-insensitively) returns only those cards in full, plus summaries of the cards
+  they link to. Add `archived=true` to find archived ones.
+
+Reads and edits carry the store's `revision`, which persists across restarts;
+`?since=REVISION` answers `unchanged` with no boards while it is current. An agent's
+revision also names the boards its permissions show, so it is current only for the
+same selection; edit replies to agents carry none. With `?delta=true`, an older
+`since` from the same read answers `delta`: every board and column, each column's
+card order in `card_ids` (and `archived_card_ids` when archived cards are read), and
+only the cards changed since that revision. Reordering a column and adding or
+removing other cards change only the order. Keep the cards you hold, take the carried
+ones, and read again without `since` when the order names a card you do not hold.
+A `since` from another store, scope or a later revision, a `task` read and a `card`
+read answer in full.
+
+`POST /api/boards` accepts one `BoardEdit` and returns every visible board and
+column but only the cards the edit touched: the edited or created card, or the
+edited board's cards for a column, prefix or board edit. Read the boards again to
+show the rest. After `add-card`, `created` holds the new card's ID; only `add-card`
+takes card details. Card references accept an internal ID or the issued public key.
+Moves stay within one board and name the destination board, column and optional
+insertion anchor by ID; a stale destination fails the transaction.
 
 | Action | Fields in addition to `action` and `board` |
 | --- | --- |
@@ -269,7 +300,7 @@ Storage requests may finish after the client disconnects.
 | `add-column` | Name in `text`, optional column ID in `before` |
 | `rename-column`, `remove-column` | `column`, new name in `text` for rename. Removal requires no unarchived cards. Archived cards move to the board's first remaining column; the last column cannot be removed while it holds any. |
 | `move-column` | `column`, optional column ID in `before` |
-| `add-card` | `column`, title in `text`, optional card ID in `before`; optional `description`, `labels`, `priority`, `assignee` and `links`, set in the same transaction. The reply's `created` names the new card |
+| `add-card` | `column`, title in `text`, optional card ID in `before`; optional `description`, `labels`, `priority`, `assignee` and `links`, set in the same transaction |
 | `move-card` | `card`, destination `column`, optional card ID in `before` |
 | `title`, `describe`, `assign`, `comment` | `card`, value in `text`. Empty assignment clears the assignee. Comments use the authenticated author. `title` and `describe` take an optional `if_title`: the edit fails, changing nothing, unless the card's current title is exactly that. |
 | `link`, `unlink` | `card`, resource `kind`, target in `text` |
@@ -309,7 +340,7 @@ characters, including `$`, are literal.
 
 Root can create, rename, and recursively delete files. Names must be single,
 nonempty path components; `.`, `..`, slash, backslash, and NUL are rejected.
-Other dots are allowed. Existing targets are preserved.
+Existing targets are never overwritten.
 
 ### File actions
 
@@ -327,8 +358,8 @@ With `host: true` and no project, an absolute host path is accepted.
 
 `GET /api/config` separates editable `values` from response-only `metadata`:
 factory defaults, usage catalog, temporary-root policy, terminal limits, and
-`auto_commands`. Auto reader commands resolve against the daemon's PATH while
-editable values retain `auto`. Clients enforce their own allocation limits.
+`auto_commands`, the daemon's PATH resolution of reader commands whose editable
+value stays `auto`. Clients enforce their own allocation limits.
 
 ### Configuration patching
 
@@ -364,9 +395,9 @@ and returns project context without filtering the catalog.
 | Replace or rename | `PUT /api/templates/:name`: complete definition and expected `version`. For renames, the path may name the old definition. Replacement is atomic. |
 | Delete | `DELETE /api/templates/:name?version=N`: expected version required. |
 
-Templates exclude project settings and have daemon-owned, increasing versions.
-Stale edits/deletes return `409 Conflict`; missing targets return `404`.
-Duplicate destinations are rejected; conflicts are never retried automatically.
+Templates exclude project settings and carry daemon-owned, increasing versions.
+A stale edit or delete answers 409 and is not retried; a missing target answers 404.
+Duplicate destinations are rejected.
 See [Configuring agents](../agents/configuring-agents.md) for defaults.
 
 ### Preview settings and projects
@@ -375,16 +406,13 @@ Root-only `POST /api/settings/preview` accepts a complete `session` draft,
 `existing` agent name, `project` draft, and/or `template`.
 For a recipe without a destination project, use `recipe: true` and omit `session`.
 
-It returns display `title`, `subtitle`, `notes`, and `fields` (`label`, `values`),
-plus captured command and sandbox `definitions`. Launch resolvers supply effective
-values and their sources. Preview neither saves nor launches: it describes the
-next launch, whose paths are still checked before execution.
+It returns display `title`, `subtitle`, `notes`, and `fields` (`label`, `values`)
+with effective values and their sources, plus captured command and sandbox
+`definitions`. Preview neither saves nor launches; the next launch still checks its
+paths.
 
-`POST /api/projects/preview` accepts `name` and `temp: true`. It returns the
-prospective temporary directory using the same normalization as project writes,
-without creating the project.
-
-### Settings discovery
+`POST /api/projects/preview` accepts `name` and `temp: true` and returns the
+temporary directory a project write would choose, without creating the project.
 
 Root-only `GET /api/whereis` resolves executables against the daemon's PATH.
 
