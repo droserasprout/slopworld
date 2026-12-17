@@ -42,11 +42,11 @@ protects a writable path, or makes a path inside a hidden or read-only one visib
 and writable.
 
 Other projects are hidden from a project's agents, including worktrees added
-from an existing checkout elsewhere on disk. **Add project** exposes
-another project's directory at its original path. Its additional rows are not
-copied, and later directory changes do not update this row. Select **Remove** to
-remove a row.
-Use the agent editor's **Preview** tab to check access.
+from an existing checkout elsewhere on disk. **Add project** exposes another
+project's directory at its original path. Its additional rows are not copied, and
+later directory changes do not update this row.
+
+**Remove** deletes a row. The agent editor's **Preview** tab shows the resulting access.
 
 ## Shared cache mounts
 
@@ -62,7 +62,7 @@ agents already share them with the host.
 
 1. Select **Add path** and choose **Cache**.
 2. Leave **From** blank for managed storage, or enter an absolute cache directory
-   outside the project and its worktrees. SlopWorld creates it if needed.
+   outside the project and its worktrees; SlopWorld creates it if needed.
 3. Set **To** to the cache directory required by the tool.
 4. Select **Save** and restart running agents.
 

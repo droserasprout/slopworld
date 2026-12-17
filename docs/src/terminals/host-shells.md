@@ -1,29 +1,27 @@
 # Host shells
 
-Host shells run commands on the daemon host, outside agent sandboxes. In sidecar deployments, the daemon host is the Linux container.
-Use an [agent shell](agent-shells.md) when you need an agent's sandbox settings.
+Host shells run commands on the daemon host, outside agent sandboxes; in sidecar
+deployments, that is the Linux container. Use an [agent shell](agent-shells.md)
+for an agent's sandbox settings.
 
 ## Open a shell
 
 In the sidebar, open **+ > Host shell**, then select `~` or a project.
-The terminal opens in the selected directory. See [Input and panes](terminal-interface.md)
-for typing, splitting the view, and closing panes.
+The terminal opens in that directory.
 
 ## Stop, restart, or remove a shell
 
-Host shells appear as session rows in the Agents tree. Use the row's context menu to
-stop a project shell while keeping its saved row and working directory. Starting it
-again uses that directory. **Remove** ends the shell and deletes the saved row.
+Host shells appear as session rows in the Agents tree. **Stop** in the row's
+context menu ends a project shell but keeps its row and working directory for the
+next start. **Remove** ends the shell and deletes the row.
 
-The unscoped `~` shell is temporary: its row disappears when stopped or exited.
-A project shell you close yourself (`exit`, Ctrl-D) is removed like **Remove**: it
-does not come back. Stopped project shells, and shells killed by a signal such as
-the hangup at logout or shutdown, keep their rows. After a reboot or a daemon
-restart, saved project shells start automatically when autostart is enabled (the
-default). Otherwise, they return as stopped rows.
+The `~` shell is temporary: its row disappears when it stops or exits. A project
+shell you exit yourself (`exit`, Ctrl-D) is removed like **Remove**. Stopped
+project shells, and shells killed by a signal such as the hangup at logout or
+shutdown, keep their rows. After a reboot or daemon restart, saved project shells
+start again when autostart is enabled (the default); otherwise they return stopped.
 
 ## Label a shell
 
-Host shell rows show the terminal application's title. Choose **Edit label** from the
-row's context menu to save a fixed title; clear the label to restore the application's
-title.
+Host shell rows show the terminal application's title. **Edit label** in the row's
+context menu saves a fixed title; clearing it restores the application's title.

@@ -1,8 +1,12 @@
 # Library items and errands
 
-Use the Library to save prompts and commands you run repeatedly. Errands open
+The Library saves prompts and commands you run repeatedly. Errands open
 temporary sessions; prompts can also insert text into an existing terminal; file
-actions run against a selected path. Timers send prompts, create workers, or run shell scripts on a schedule.
+actions run against a selected path; Timers send prompts, create workers, or run
+shell scripts on a schedule. The Library also stores
+[agent templates](../agents/configuring-agents.md#templates).
+
+<a id="library-management"></a>
 
 ## Prompt errands
 
@@ -12,8 +16,7 @@ Use **+ > Library** to create a prompt named `Explain this project`. Enter:
 
 Choose your agent template under **Run using**. Set **Run location** to **Saved
 project**, select the project, then save. In Library, right-click the entry and
-select **Run**. A temporary agent terminal opens with that prompt. Read its response
-there. Set **Run location** to **Ask when running** to reuse one entry across
+select **Run**. A temporary agent terminal opens with that prompt. Set **Run location** to **Ask when running** to reuse one entry across
 projects, or to **Temporary project** to run it in an empty temporary project.
 
 Choose **Run using > Reusable text only** for prompts used by terminals, Timers, or
@@ -30,12 +33,9 @@ Use the same pattern for a project's build or test command.
 
 ## Where errands run
 
-Choose the project and execution settings before starting an errand. The project
-supplies its working directory and mounts; a temporary project starts empty.
-
-Choose **Host** only when the errand should run outside the sandbox. Choose an
-agent template to give it that template's execution settings and sandbox access.
-
+The project supplies an errand's working directory and mounts; a temporary
+project starts empty. **Host** runs the errand outside the sandbox; an agent
+template gives it that template's execution settings and sandbox access.
 Shell errands keep their shell executable. Prompt errands use the template's
 command unless you supply an override.
 
@@ -52,8 +52,8 @@ Create a prompt with **Run using > Reusable text only** named `Review instructio
 > Review the changes for correctness and missing tests. Report findings with file paths.
 
 Save it, open an agent terminal, and choose it under **Prompts** in the terminal's
-context menu. This pastes the text without pressing Enter, so you can edit it before
-submitting. All prompts appear here, including prompts configured to run as errands.
+context menu. The text is pasted without Enter, so you can edit it before
+submitting. All prompts appear there, including those configured as errands.
 
 ## File actions
 
@@ -82,19 +82,14 @@ Set **After choosing the file action** by whether the command needs interaction:
 **Open terminal** runs it in a terminal you can type into. **Ask every time**, the
 default, offers Show result or Open terminal on each run; that choice is not saved.
 
-## Library management
-
-The Library also stores [agent templates](../agents/configuring-agents.md#templates).
-Manage [command presets](command-presets.md) in **Settings > Commands**.
-
 ## Timers
 
 Create **+ > Library > Timer** using a saved prompt or shell script. Send a prompt
 to an existing agent when it needs that conversation's context; spawn a worker
 when each occurrence should start a separate task.
 
-Worker actions create a new one-shot, host-owned worker for each occurrence. The
-selected Prompt supplies its task, with placeholders resolved for the new worker.
+A worker action creates a new one-shot, host-owned worker for each occurrence;
+the selected prompt supplies its task, with placeholders resolved for that worker.
 Shell actions use the selected item's execution settings and saved project or
 temporary location. Set a saved location on scripts configured to **Ask** before
 using them with a Timer.
@@ -102,8 +97,8 @@ using them with a Timer.
 Choose a calendar schedule for work tied to local clock time. Use a delay or
 interval for work tied to daemon startup or timer activation.
 
-Durations accept `s`, `min`, `h`, and `d`, including combinations such as `1h 30min`.
-Use a duration between one second and 366 days. The first interval occurs after a
+Durations accept `s`, `min`, `h`, and `d`, including combinations such as `1h 30min`,
+from one second to 366 days. The first interval occurs after a
 full duration. Activation delays and intervals restart when you enable the Timer,
 change its trigger, schedule, or time zone, or restart the daemon; other edits keep
 the schedule. A startup timer enabled after its startup deadline
@@ -119,22 +114,24 @@ a daylight-saving transition is skipped; a repeated time fires only at its earli
 instant. **Preview schedule** shows upcoming triggers as if activated now, displayed
 in your Settings time zone. It does not save or run the Timer.
 
-Enable the Timer to schedule it. Its Library menu offers **Enable**, **Disable**, and
-**Run now**. Run now executes the action even when disabled and leaves the scheduled
-deadline unchanged. Check its details for the last attempt, outcome, and next occurrence.
+A Timer runs only while enabled. Its Library menu offers **Enable**, **Disable**, and
+**Run now**; Run now executes the action even when disabled and leaves the scheduled
+deadline unchanged. Its details show the last attempt, outcome, and next occurrence.
 
-The daemon schedules Timers independently of clients, checking at approximately
-one-second resolution. Calendar schedules use wall time; delays and intervals use
-elapsed monotonic time, unaffected by system clock corrections. Prompt actions skip
-busy, stopped, shell, and unready targets. A calendar time runs once if a delayed check
-reaches it within five minutes; longer gaps and downtime are not replayed;
-relative timers start fresh after daemon restart. A delayed interval check makes at
-most one attempt and preserves its original cadence. Multiple Timers due in one
-scheduler pass submit at most one prompt to the same agent.
+The daemon runs Timers without any client open, checking about once a second.
+Calendar schedules use wall time; delays and intervals use monotonic time,
+unaffected by system clock corrections. A calendar time runs once if a delayed
+check reaches it within five minutes; longer gaps and downtime are not replayed.
+A delayed interval check makes at most one attempt and keeps the original cadence.
 
-Prompt and shell script edits affect the next occurrence without restarting the Timer;
-Timers reference live Library items. Missing prompts, templates, scripts, projects, or
-targets withhold the action. Renaming an agent preserves its Timers; deleting and recreating it with the same name does not. Submission means
-the input was queued, not accepted by the agent. Uncertain actions are not retried.
-A prompt Timer skips its occurrence while the target agent shows a permission, question,
-or trust dialog, so its Enter never answers that dialog; the Timer history names it.
+Timers reference live Library items, so prompt and shell script edits apply to the
+next occurrence. A missing prompt, template, script, project, or target withholds
+the action. Renaming an agent keeps its Timers; deleting and recreating it with the
+same name does not.
+
+Prompt actions skip busy, stopped, shell, and unready targets, and skip an
+occurrence while the target shows a permission, question, or trust dialog, so the
+Timer's Enter never answers it; the Timer history names the dialog. Timers due in
+the same scheduler pass submit at most one prompt to each agent. Submission means
+the input was queued, not that the agent accepted it. Uncertain actions are not
+retried.

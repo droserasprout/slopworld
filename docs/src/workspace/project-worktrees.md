@@ -1,8 +1,7 @@
 # Project worktrees
 
-Worktrees let agents use separate checkouts of the same Git repository. Several
-agents can share a worktree. Completing a task or removing a worker leaves its
-worktree in place.
+Worktrees are separate checkouts of the project's Git repository. Several agents
+can share one. Completing a task or removing a worker leaves its worktree in place.
 
 <a id="create-and-use-a-worktree"></a>
 
@@ -48,8 +47,8 @@ For an external checkout, **Unregister** only removes it from SlopWorld; its fil
 and Git registration stay in place. Remove registered worktrees before removing
 the project.
 
-`slopctl worktree remove` can tear a checkout down in one step. It takes
-worktree names, IDs, or quoted name globs:
+`slopctl worktree remove` takes worktree names, IDs, or quoted name globs, and can
+tear a checkout down in one step:
 
 ```sh
 slopctl worktree remove review --project repo --delete-branch
