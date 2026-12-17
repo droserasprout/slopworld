@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::SessionCfg;
 
+use super::mount_args::{MountArg, mount_args};
+
 /// One host file a single-file bind depends on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Pin {
@@ -44,63 +46,25 @@ impl Pin {
     }
 }
 
-/// Where a guest path's dentry lives once the mounts before it apply.
-enum Layer {
-    /// A host directory bound at a guest path: its files are host dentries.
-    Host { guest: PathBuf, host: PathBuf },
-    /// A tmpfs or bwrap-made directory: nothing the host can rename.
-    Private { guest: PathBuf },
-}
-
-impl Layer {
-    fn guest(&self) -> &Path {
-        match self {
-            Self::Host { guest, .. } | Self::Private { guest } => guest,
-        }
-    }
-}
-
-/// The pins of every single-file bind in bwrap's mount arguments, in order. Arguments the
-/// walk does not know take no value; the launch sections hold only the options listed here.
+/// The pins of every single-file bind in bwrap's mount arguments, in order.
 pub(crate) fn from_args<'a>(args: impl IntoIterator<Item = &'a String>) -> Vec<Pin> {
-    let args: Vec<&String> = args.into_iter().collect();
-    let mut layers: Vec<Layer> = Vec::new();
+    let mut layers = Vec::new();
     let mut pins: Vec<Pin> = Vec::new();
-    let mut i = 0;
-    while let Some(arg) = args.get(i) {
-        let value = |at: usize| args.get(i + at).map(|value| PathBuf::from(value.as_str()));
-        match arg.as_str() {
-            "--bind" | "--ro-bind" | "--dev-bind" | "--bind-try" | "--ro-bind-try"
-            | "--dev-bind-try" => {
-                let (Some(source), Some(guest)) = (value(1), value(2)) else {
-                    break;
-                };
-                if source.is_dir() {
-                    layers.push(Layer::Host {
-                        guest,
-                        host: source,
-                    });
-                } else if super::bind::resolver_service_file(&source) {
-                    // Host mode binds the host's own resolver, which its service rewrites by
-                    // rename on every network change. The detached mount then shows that
-                    // same host file, so a lapse would only be noise.
-                } else if let Some(pin) = Pin::of(&source) {
+    for mount in mount_args(args) {
+        match mount {
+            MountArg::Bind { source, guest } if !source.is_dir() => {
+                // A host resolver rewritten by its service exposes the same file after
+                // detachment, so a lapse would only be noise.
+                if !super::bind::resolver_service_file(source)
+                    && let Some(pin) = Pin::of(source)
+                {
                     pins.push(pin);
-                    if let Some(pin) = host_dentry(&layers, &guest).as_deref().and_then(Pin::of) {
+                    if let Some(pin) = host_dentry(&layers, guest).as_deref().and_then(Pin::of) {
                         pins.push(pin);
                     }
                 }
-                i += 3;
             }
-            "--tmpfs" | "--dir" | "--proc" | "--dev" => {
-                if let Some(guest) = value(1) {
-                    layers.push(Layer::Private { guest });
-                }
-                i += 2;
-            }
-            "--perms" | "--uid" | "--gid" | "--chdir" | "--remount-ro" | "--args" => i += 2,
-            "--setenv" => i += 3,
-            _ => i += 1,
+            _ => layers.push(mount),
         }
     }
     pins.sort_by(|a, b| a.path.cmp(&b.path));
@@ -110,14 +74,17 @@ pub(crate) fn from_args<'a>(args: impl IntoIterator<Item = &'a String>) -> Vec<P
 
 /// The host path of the dentry a guest mount point sits on: the latest mount over one of
 /// its ancestors decides, whatever its depth. `None` inside a tmpfs.
-fn host_dentry(layers: &[Layer], guest: &Path) -> Option<PathBuf> {
+fn host_dentry(layers: &[MountArg<'_>], guest: &Path) -> Option<PathBuf> {
     match layers
         .iter()
         .rev()
         .find(|layer| guest.starts_with(layer.guest()))?
     {
-        Layer::Host { guest: root, host } => Some(host.join(guest.strip_prefix(root).ok()?)),
-        Layer::Private { .. } => None,
+        MountArg::Bind {
+            source,
+            guest: root,
+        } => Some(source.join(guest.strip_prefix(root).ok()?)),
+        MountArg::Private(_) => None,
     }
 }
 

@@ -178,7 +178,7 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
         home,
         s,
         p,
-        mounts,
+        cwd,
         presets,
         agent_shell,
         environment,
@@ -189,7 +189,6 @@ pub(super) fn push_env(a: &mut Vec<String>, args: EnvArgs<'_>) -> Vec<String> {
     if !s.task_id.trim().is_empty() {
         push_args(a, &["--setenv", "SLOPWORLD_TASK_ID", &s.task_id]);
     }
-    let cwd = mounts.first().map(|m| m.guest_dir.as_str()).unwrap_or("/");
     push_args(a, &["--chdir", cwd]);
 
     // Set terminal values explicitly because slopd does not inherit them from a terminal.

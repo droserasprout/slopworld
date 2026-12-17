@@ -8,6 +8,7 @@ fn lowering_preserves_wrappers_and_section_order() {
         limits: vec!["systemd-run".into(), "--".into()],
         pasta: vec!["pasta".into(), "--".into()],
         bwrap: vec!["bwrap".into(), "--clearenv".into()],
+        cwd: "/".into(),
         environment: vec!["--setenv".into(), "EMPTY".into(), String::new()],
         mounts: vec!["--bind".into(), "/host".into(), "/guest".into()],
         command: vec!["agent".into(), "two words".into()],
@@ -43,6 +44,7 @@ fn log_line_is_one_redacted_line() {
         limits: Vec::new(),
         pasta: Vec::new(),
         bwrap: vec!["bwrap".into()],
+        cwd: "/".into(),
         environment: vec![
             "--setenv".into(),
             "SLOPD_TOKEN".into(),
@@ -69,6 +71,7 @@ fn environment_and_sensitive_command_values_are_redacted_structurally() {
         limits: Vec::new(),
         pasta: Vec::new(),
         bwrap: Vec::new(),
+        cwd: "/".into(),
         environment: vec![
             "--setenv".into(),
             "SLOPD_TOKEN".into(),
@@ -183,6 +186,7 @@ async fn saved_projection_is_private_and_replaces_atomically() {
         limits: Vec::new(),
         pasta: Vec::new(),
         bwrap: Vec::new(),
+        cwd: "/".into(),
         environment: vec![
             "--setenv".into(),
             "SLOPD_TOKEN".into(),
@@ -240,6 +244,7 @@ fn known_secrets_in_session_and_assignment_keys_are_redacted() {
         limits: vec![],
         pasta: vec![],
         bwrap: vec![],
+        cwd: "/".into(),
         mounts: vec![],
         environment: vec!["SECRET_KEY=value".into()],
         command: vec!["SECRET_KEY=value".into(), "SECRET_KEY=value".into()],

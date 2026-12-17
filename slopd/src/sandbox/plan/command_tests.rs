@@ -12,6 +12,7 @@ fn plan(command: &str, environment: &[&str], descriptor: Option<&[&str]>) -> Lau
         limits: Vec::new(),
         pasta: Vec::new(),
         bwrap: Vec::new(),
+        cwd: "/".into(),
         environment: strings(environment),
         mounts: Vec::new(),
         command: vec![command.to_owned(), "--flag".to_owned()],
@@ -26,6 +27,48 @@ fn bin_with(name: &str) -> tempfile::TempDir {
     std::fs::write(&path, "#!/bin/sh\n").expect("write executable");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     dir
+}
+
+#[test]
+fn relative_path_entries_resolve_in_the_checkout_and_defer_when_unmapped() {
+    use crate::config::{Config, ProjectCfg, SessionCfg};
+    use crate::desktop::Environment;
+    use crate::presets::SandboxPreset;
+
+    let checkout = bin_with("root-agent");
+    let bin = checkout.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::hard_link(checkout.path().join("root-agent"), bin.join("bin-agent")).unwrap();
+    let project = ProjectCfg::at("repo", checkout.path().to_str().unwrap());
+    let plan_for = |executable: &str, path: &str| {
+        let session = SessionCfg {
+            cmd: Some(executable.into()),
+            ..SessionCfg::named("agent").in_project("repo")
+        };
+        let preset = SandboxPreset {
+            setenv: [("PATH".to_owned(), path.to_owned())].into(),
+            ..Default::default()
+        };
+        crate::sandbox::build_plan(
+            &Config::default(),
+            &session,
+            &project,
+            &[&preset],
+            &crate::worktrees::Store::default(),
+            &Environment::inherited(),
+        )
+        .unwrap()
+    };
+    plan_for("bin-agent", "bin").check_command().unwrap();
+    plan_for("root-agent", "/nonexistent:")
+        .check_command()
+        .unwrap();
+    let mut missing = plan_for("missing-agent", "bin");
+    assert!(missing.check_command().is_err());
+    // A private directory over the candidate cannot be checked on the host.
+    let guest_bin = format!("{}/bin", missing.cwd);
+    missing.mounts.extend(["--tmpfs".into(), guest_bin]);
+    missing.check_command().unwrap();
 }
 
 #[test]

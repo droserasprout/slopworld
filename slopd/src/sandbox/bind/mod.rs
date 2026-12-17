@@ -199,6 +199,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         "/sys/fs/cgroup".into(),
         "/sys/fs/cgroup".into(),
     ]);
+    let cwd = mounts.first().map_or("/", |mount| mount.guest_dir.as_str());
     let descriptor = mounts::push_env(
         &mut environment,
         EnvArgs {
@@ -206,7 +207,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
             home,
             s,
             p,
-            mounts,
+            cwd,
             presets,
             agent_shell,
             environment: host_environment,
@@ -227,6 +228,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
         limits,
         pasta,
         bwrap,
+        cwd: cwd.into(),
         environment,
         mounts: mounts_args,
         command: agent_argv,
@@ -289,7 +291,7 @@ struct EnvArgs<'a> {
     home: &'a str,
     s: &'a SessionCfg,
     p: &'a ProjectCfg,
-    mounts: &'a [ResolvedMount],
+    cwd: &'a str,
     presets: &'a [&'a SandboxPreset],
     agent_shell: &'a str,
     environment: &'a crate::desktop::Environment,

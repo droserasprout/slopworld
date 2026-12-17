@@ -30,6 +30,8 @@ pub(crate) struct LaunchPlan {
     pub(crate) limits: Vec<String>,
     pub(crate) pasta: Vec<String>,
     pub(crate) bwrap: Vec<String>,
+    /// The guest directory passed to Bubblewrap before it searches for the command.
+    pub(crate) cwd: String,
     pub(crate) environment: Vec<String>,
     pub(crate) mounts: Vec<String>,
     pub(crate) command: Vec<String>,

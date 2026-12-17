@@ -134,8 +134,10 @@ namespace and fresh `/proc` hide host cmdlines from the guest.
 
 Start refuses a command bwrap could not find (`plan/command.rs`): it searches the
 launch's own `PATH` (the descriptor's last `PATH`, else execvp's default) at host
-paths, so the refusal names that `PATH`, not the daemon's. It cannot see what the
-mounts hide: a host-present command in an unmounted directory still dies in the pane.
+paths. Relative and empty entries resolve from the guest working directory using
+the planned mounts. If a relative candidate cannot be mapped confidently, execvp
+handles it inside the sandbox. Absolute paths still use host checks, so an
+absolute host path hidden by the mounts may fail in the pane.
 
 Inspection compares the saved executable with an observable pane process tree; it
 does not verify every launch-plan field. Without usable evidence, comparison is

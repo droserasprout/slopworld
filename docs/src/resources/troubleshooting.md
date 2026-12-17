@@ -47,9 +47,10 @@ recreate its private network. Its state is kept.
 
 ## The agent command is not found
 
-A start refuses an agent or worker whose command, such as `claude` or `codex`, is
-not on the daemon's `PATH`. The error names the command and the directories
-searched. The daemon looks only in its own environment, not in your login shell's.
+A start checks the launch's `PATH` for an agent or worker command such as
+`claude` or `codex`. The error names the command and the directories searched.
+The sandbox starts with the daemon's environment and applies preset overrides.
+Relative entries are based on the project's working directory.
 
 - Packaged installs search `~/.local/bin` and `~/bin` first, then the systemd user
   manager's `PATH`. For a CLI in another directory, add that directory as in
