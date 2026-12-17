@@ -50,14 +50,13 @@ Configure network access in the agent editor. See [Network configuration](../age
 
 Granular access with a DNS proxy is not available yet, but it's planned.
 
-### What are the yellow escape warnings on sandbox presets? {#escapes}
+### What are the escape warnings on sandbox presets? {#escapes}
 
-Read those warnings carefully before enabling a preset for an agent!
+Read them carefully before enabling a preset for an agent!
 
-They identify host capabilities granted by a preset outside the sandbox. See
-[Sandbox presets](../sandbox/sandbox-presets.md).
-
-For example, the "systemd" preset gives agents access to the filesystem outside the sandbox via "systemd-run".
+They name what a preset lets an agent do on the host, outside the sandbox. For
+example, the "desktop" preset lets agents start programs on the host through
+`systemd --user`. See [Sandbox presets](../sandbox/sandbox-presets.md).
 
 ### What agents and shells are supported? {#new-cli}
 
@@ -65,17 +64,15 @@ You can use any tools you like with SlopWorld.
 
 "Supported" status means the tool was somewhat tested by me, has an app/sandbox preset with defaults, and probably has some other integrations.
 
-You can add or override app or sandbox presets from Settings or put TOML definitions directly in SlopWorld's config directory.
-See [Configuring agents](../agents/configuring-agents.md).
+Add or override command and sandbox presets in Settings, or put TOML definitions in
+SlopWorld's config directory. See [Configuring agents](../agents/configuring-agents.md).
 
 ### What happens when I restart an agent or the daemon? {#restart}
 
-Restarting the daemon preserves running tmux sessions. Closing the client also
-leaves them running; see [On exit](../customization/settings.md#on-exit).
-Rebooting the host or restarting/replacing the sidecar ends them.
-
-See [Session lifecycle](../agents/session-lifecycle.md) for restart behavior and
-what survives closing the client or restarting the daemon.
+Restarting the daemon or closing the client leaves running tmux sessions alone
+(see [On exit](../customization/settings.md#on-exit)). Rebooting the host or
+restarting or replacing the sidecar ends them. See
+[Session lifecycle](../agents/session-lifecycle.md).
 
 ### What does Reset private state do? {#reset-storage}
 
@@ -100,26 +97,23 @@ See [Keyboard shortcuts](../reference/keyboard-shortcuts.md).
 
 ### How do I copy text from the terminal? {#copy}
 
-You can use the standard Ctrl+Shift+C/V shortcuts or the context menu.
-
-Ctrl+C copies selected text; without a selection, it interrupts the process.
-Ctrl+V pastes.
-
-See [Keyboard shortcuts](../reference/keyboard-shortcuts.md).
+Use Ctrl+Shift+C/V or the context menu. Ctrl+C also copies a selection; without
+one, it interrupts the process. Ctrl+V pastes. See
+[Keyboard shortcuts](../reference/keyboard-shortcuts.md).
 
 ### I have created an agent template, but agents can't spawn it as a worker
 
-Open **Edit agent > Permissions**, enable **Allow spawning workers**, and
-choose which templates it may use. Delegation is disabled by default. These choices
-can also be saved in an agent template.
+Delegation is off by default. Open **Edit agent > Permissions**, enable **Allow
+spawning workers**, and choose which templates it may use. A template can carry
+these choices too.
 
 ## Fun
 
 ### SlopWorld has an internet radio feature, but I don't see any stations in the Jukebox
 
-I would love to include presets for cool stations. But many of them explicitly ask not to include stream URLs in games, on websites, etc.
+I would love to include presets for cool stations, but many explicitly ask not to include stream URLs in games, on websites, etc.
 
-You gotta add them manually from "Settings > Audio" or by putting TOML in `~/.config/slopworld/jukebox`.
+You gotta add them yourself in **Settings > Audio** or as TOML in `~/.config/slopworld/jukebox`.
 
 I can recommend my favorite eclectic stations for a good coding sesh:
 

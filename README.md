@@ -4,7 +4,6 @@
 
 <h1 align="center">SlopWorld</h1>
 
-
 SlopWorld is an IDE and terminal multiplexer for coding agents.
 
 - Run [agent CLIs](https://slopworld.space/docs/agents/configuring-agents.html), [shells](https://slopworld.space/docs/terminals/host-shells.html), and tools in [persistent terminal sessions](https://slopworld.space/docs/terminals/terminal.html).
@@ -13,10 +12,9 @@ SlopWorld is an IDE and terminal multiplexer for coding agents.
 - [Browse files](https://slopworld.space/docs/workspace/files-and-search.html#browse-and-open-files), [search code](https://slopworld.space/docs/workspace/files-and-search.html#search-workspace-text), [review diffs](https://slopworld.space/docs/workspace/review-changes.html#change-review), and [commit changes](https://slopworld.space/docs/workspace/review-changes.html#staging-and-commits).
 - [Hand off tasks](https://slopworld.space/docs/agents/agent-collaboration.html#worker-delegation) between agents and [track completion](https://slopworld.space/docs/agents/agent-collaboration.html#task-mailboxes).
 - Customize [fonts, colors](https://slopworld.space/docs/customization/settings.html), and the [UI layout](https://slopworld.space/docs/workspace/interface.html).
-- Enjoy the [original soundtrack or tune to internet radio](https://slopworld.space/docs/customization/jukebox.html).
+- Play the [original soundtrack or internet radio](https://slopworld.space/docs/customization/jukebox.html).
 
 ## What's inside
-
 
 - **Alacritty** for [terminal emulation](https://slopworld.space/docs/terminals/terminal-interface.html).
 - **tmux** for [multiplexing and persistent sessions](https://slopworld.space/docs/terminals/terminal.html).
@@ -32,17 +30,15 @@ From a shell, use [`slopctl`](https://slopworld.space/docs/reference/slopctl.htm
 
 ## Get started
 
-
 See the [Linux installation guide](https://slopworld.space/docs/installation/linux.html) for local and remote daemons. To run the daemon in Docker, see [experimental sidecar mode](https://slopworld.space/docs/installation/sidecar.html).
 
 ### From binaries
 
-Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://github.com/droserasprout/slopworld/releases), or let the interactive installer from the Linux installation guide pick and install them.
+Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://github.com/droserasprout/slopworld/releases), or use the interactive installer from the Linux installation guide.
 Install `slopd` and `slopctl` for the daemon, and `slopworld` for the desktop app.
 Releases before 0.3.0 are the earlier RimWorld mod, not this application.
 
 ### From source
-
 
 Install the [`just`](https://github.com/casey/just#installation) command runner
 and the other [build prerequisites](https://slopworld.space/docs/development/build.html#prerequisites).
@@ -54,7 +50,6 @@ just install
 ```
 
 ## License
-
 
 SlopWorld is licensed under [MIT](LICENSE). Third-party components and their
 licenses are listed in Settings → About.

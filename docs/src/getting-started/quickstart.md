@@ -2,32 +2,26 @@
 
 Set up a project, have an agent write a file, then ask a worker to review it.
 
-First, set up the [daemon](../installation/linux.md) and
+First, set up the [daemon](../installation/linux.md), or the
+[sidecar](../installation/sidecar.md), and
 [pair a browser](../installation/linux.md#open-the-client).
-To run the daemon in a container, see [Sidecar mode](../installation/sidecar.md).
 
 ## Prepare your tools
 
-Install the optional CLI tools you want to use on the machine running the daemon, in a directory on the [daemon's `PATH`](../installation/linux.md#start-the-daemon). In sidecar mode, that means inside the container.
-
-Common choices include the following tools.
-
-- Agents: `codex`, `claude`, `pi`, `opencode`.
-- VCS, search: `git`, `rg`.
-- Shells: any listed in `/etc/shells`, such as `bash`, `zsh`, `fish`, `nu`, `pwsh`.
-
-To launch another CLI, add a [custom command preset](../workspace/command-presets.md#custom-presets).
+Install the agent CLIs you want on the machine running the daemon, in a directory
+on the [daemon's `PATH`](../installation/linux.md#start-the-daemon); in sidecar mode,
+inside the container. Built-in presets cover `codex`, `claude`, `pi`, and `opencode`,
+and any shell listed in `/etc/shells`. For another CLI, add a
+[custom command preset](../workspace/command-presets.md#custom-presets).
 
 ## Prepare the workspace
 
-The sidebar holds your agents, files, and Git changes; once you
-[create an agent](#create-an-agent), you open its terminal from there. See the
-[interface tour](../workspace/interface.md) for the other controls.
-If the workspace cannot connect to the daemon, follow
-[Troubleshooting](../resources/troubleshooting.md).
+The sidebar holds your agents, files, and Git changes. See the
+[interface tour](../workspace/interface.md) for the other controls, and
+[Troubleshooting](../resources/troubleshooting.md) if the workspace cannot connect.
 
 1. Choose a shell under **Settings > Commands > Defaults**.
-2. Visit **Appearance** to configure fonts, colors, UI scale, and cursor.
+2. Set fonts, colors, UI scale, and cursor under **Appearance**.
 
 <a id="add-your-project"></a>
 <a id="start-a-new-git-repository"></a>
@@ -36,24 +30,21 @@ If the workspace cannot connect to the daemon, follow
 
 Select **[+] > Host shell > ~** in the sidebar.
 
-This is a Linux shell attached to tmux. It keeps running when you close the
-client; see [On exit](../customization/settings.md#on-exit).
-The `~` shell's row disappears when its shell stops or exits; project shells are saved.
-
-This shell runs on the daemon host, outside the agent sandbox. In sidecar mode,
-it runs inside the container. See [Host shells](../terminals/host-shells.md) for stopping,
-restarting, and removing host shells.
+The shell runs in tmux on the daemon host (in sidecar mode, the container),
+outside the agent sandbox, and keeps running when you close the client; see
+[On exit](../customization/settings.md#on-exit) and
+[Host shells](../terminals/host-shells.md).
 
 Press **F12** to toggle the terminal. Press **?** on the main screen for keyboard shortcuts.
 
 ## Add a project
 
 1. Open **[+] > Project** in the sidebar.
-2. Give the project a name and set its directory to the absolute path of your repository on the host (or inside the container if you're in sidecar mode).
+2. Give the project a name and set its directory to the absolute path of your repository on the daemon host (in sidecar mode, inside the container).
 3. Save the project.
 
-The project directory is writable by default. For additional paths or read-only
-access, see [Configuring projects](../workspace/configuring-projects.md).
+Agents can write to the project directory. For more paths or read-only access, see
+[Configuring projects](../workspace/configuring-projects.md).
 
 ## Create an agent
 
@@ -62,15 +53,15 @@ access, see [Configuring projects](../workspace/configuring-projects.md).
 3. Leave **Worktree** at **Main checkout**. Under **Command**, select the preset
    for your installed CLI. Leave **Command line override** and **Arguments** blank
    for this walkthrough.
-4. Visit **Sandbox** to enable sandbox presets suitable for your project.
+4. Under **Sandbox**, enable the presets your project needs.
 5. Open **Preview** to inspect the settings and project mounts, then save.
 6. Select the agent in the sidebar's Agents tree. If it is stopped, press **S** or choose
    **Start** from its context menu. Press **T** or choose **Terminal** to open
    its terminal. While the terminal is open, clicking another agent switches to it.
 
-Complete any setup prompts shown by the CLI. If startup fails, use the error
-message with [Troubleshooting](../resources/troubleshooting.md). See
-[Configuring agents](../agents/configuring-agents.md) for the remaining settings.
+Complete any setup prompts shown by the CLI. If startup fails, see
+[Troubleshooting](../resources/troubleshooting.md). The other settings are in
+[Configuring agents](../agents/configuring-agents.md).
 
 <!-- Manual screenshot: agent editor with project, Main checkout, and CLI selected.
      Caption: Choose the project and the CLI this agent will run. -->
@@ -82,9 +73,8 @@ Enter a small request in the agent's terminal, for example:
 > Inspect this project and create a short hello-world.md describing its contents.
 > Do not change any other files.
 
-Interact with the CLI as you would in a normal terminal, including any approval
-prompts. **Working** and **Idle** reflect terminal activity; an idle terminal
-does not necessarily mean the task is finished.
+Answer the CLI's approval prompts as in any terminal. **Working** and **Idle**
+reflect terminal activity; an idle terminal does not mean the task is finished.
 
 <!-- Manual screenshot: agent terminal showing the request and completed response.
      Caption: Give your agent a small, concrete first task. -->
@@ -111,16 +101,14 @@ See [Git](../workspace/review-changes.md) for the full review workflow and
 2. Select **Save as template**, name it `helloworlder`, and select **Save**.
 3. Open **Library** to find your new template. Click it to inspect or edit it.
 
-The template reuses command and sandbox settings. It does not copy the agent's
-conversation or credentials, or store the project's mounts. See
-[Templates](../agents/configuring-agents.md#templates) for what is included.
+See [Templates](../agents/configuring-agents.md#templates) for what a template keeps.
 
 <!-- Manual screenshot: Save agent as template dialog with the name helloworlder.
      Caption: Turn a working agent configuration into a reusable template. -->
 
 ## Spawn a worker from the template
 
-1. In **Agents**, right-click the **project heading** and choose **Spawn worker**. (You can also do it from **[+]** menu or command palette.)
+1. In **Agents**, right-click the **project heading** and choose **Spawn worker**, or use the **[+]** menu or command palette.
 2. Leave **Caller** set to **You (host)** and choose the new template.
 3. Under **Worktree**, select the existing main checkout for this read-only task.
 4. Enter this assignment under **Task**:
@@ -131,10 +119,9 @@ conversation or credentials, or store the project's mounts. See
 5. Leave **Keep worker after exit** enabled so you can inspect it afterward,
    then select **Spawn**. Its terminal opens automatically.
 
-If you want an agent to spawn workers itself, enable delegation and choose allowed
-templates in **Edit agent > Permissions**. Spawning as **You (host)** can use any template
-in the catalog. See [Agent collaboration](../agents/agent-collaboration.md) for
-worker instructions and delegation.
+Spawning as **You (host)** can use any template. For an agent to spawn workers
+itself, enable delegation and choose its templates in **Edit agent > Permissions**;
+see [Agent collaboration](../agents/agent-collaboration.md).
 
 <!-- Manual screenshot: Spawn worker with You (host), helloworlder, main checkout,
      and the review assignment filled in.
@@ -142,12 +129,11 @@ worker instructions and delegation.
 
 ## Read the task report
 
-Choose **Task: Open** in the command palette and select the assignment to read its progress and
-final report. Check that the task finishes; an **Idle** terminal alone does not
-confirm completion. Initial worker instructions can be set under **Settings > Agents > Workers**.
+Choose **Task: Open** in the command palette and select the assignment to read its
+progress and final report. Wait for the task to finish, not for the terminal to go
+**Idle**. **Settings > Agents > Workers** sets the instructions every worker starts with.
 
-The retained worker remains available for inspection; stop and remove it
-when you are finished.
+Stop and remove the retained worker when you are done with it.
 
 ## Continue
 
