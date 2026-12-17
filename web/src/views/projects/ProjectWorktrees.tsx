@@ -11,6 +11,7 @@ import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { type Column, Table } from "../../ui/kit/Table";
 import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
+import { openLandDialog } from "./LandDialog";
 
 export function ProjectWorktrees(props: { project: Project }) {
   const app = useApp();
@@ -66,7 +67,7 @@ export function ProjectWorktrees(props: { project: Project }) {
     },
     {
       label: "Actions",
-      width: 260,
+      width: 320,
       cell: (tree) => (
         <div class="browse-toolbar">
           <Button
@@ -81,6 +82,13 @@ export function ProjectWorktrees(props: { project: Project }) {
             Terminal
           </Button>
           <Show when={tree.id !== "main"}>
+            <Button
+              disabled={disabled() || tree.phase !== "ready"}
+              title="Fast-forward the main checkout's branch to this worktree, then remove it"
+              onClick={() => openLandDialog(app, { project: projectName(), id: tree.id, label: tree.name })}
+            >
+              Land…
+            </Button>
             <Show when={tree.managed}>
               <Button
                 disabled={disabled() || !!tree.attachments.length || tree.phase !== "ready"}

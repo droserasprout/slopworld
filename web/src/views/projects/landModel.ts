@@ -1,0 +1,118 @@
+//! What the Land dialog shows for a daemon LandReply: the commits, each blocker with its
+//! fix and override, the steps with the Git commands of failed ones, and whether Land
+//! may run. The daemon decides readiness; this only reads its reply. `LandDialog.tsx`
+//! renders it; `ProjectsService.land` sends the request.
+
+import type { LandBlocker, LandReply, LandStep } from "../../protocol/gen/slopworld_pb";
+
+/** The flags that let an overridable blocker through. The daemon admits the first two for root only. */
+export interface LandOverrides {
+  readonly forceChecklist: boolean;
+  readonly forceReview: boolean;
+  readonly stopSessions: boolean;
+}
+
+export const NO_OVERRIDES: LandOverrides = { forceChecklist: false, forceReview: false, stopSessions: false };
+
+const OVERRIDES: Readonly<Record<string, { key: keyof LandOverrides; label: string }>> = {
+  checklist_open: { key: "forceChecklist", label: "Land with the checklist open" },
+  review_moved: { key: "forceReview", label: "Land although the branch moved since review" },
+  attached: { key: "stopSessions", label: "Stop these agents (the worktree is then kept)" },
+};
+
+const FIXES: Readonly<Record<string, string>> = {
+  not_ready: "Wait for the worktree to be ready, or remove it.",
+  dirty: "Commit or discard the worktree's changes.",
+  detached: "Check out a branch in the worktree.",
+  target_detached: "Check out a branch in the main checkout.",
+  nothing_to_land: "Commit something in the worktree first.",
+  not_fast_forward: "Rebase the worktree's branch onto the target.",
+  target_elsewhere: "Switch the other checkout to another branch.",
+  target_dirty: "Commit or remove the main checkout's changes; land never stashes.",
+  checklist_open: "Tick or remove the card's open checklist items.",
+  review_moved: "Review again: move the card out of review and back.",
+  task_running: "Wait for the task to end, or cancel it.",
+  attached: "Stop, move or remove the agents and terminals.",
+};
+
+export interface BlockerView {
+  readonly code: string;
+  readonly message: string;
+  readonly fix: string;
+  /** The toggle that lets it through, when the daemon offers one to this caller. */
+  readonly override?: { readonly key: keyof LandOverrides; readonly label: string };
+}
+
+export function blockerViews(reply: LandReply): BlockerView[] {
+  return reply.blockers.map((blocker) => ({
+    code: blocker.code,
+    message: blocker.message,
+    fix: FIXES[blocker.code] ?? "",
+    override: blocker.overridable ? OVERRIDES[blocker.code] : undefined,
+  }));
+}
+
+function overridden(blocker: LandBlocker, overrides: LandOverrides): boolean {
+  const override = OVERRIDES[blocker.code];
+  return blocker.overridable && !!override && overrides[override.key];
+}
+
+/**
+ * A dry run that refused nothing and failed nothing, whose blockers the current toggles
+ * all override. The dialog reruns the dry run when a toggle changes; the second test
+ * covers the moment between.
+ */
+export function canLand(reply: LandReply | undefined, overrides: LandOverrides): boolean {
+  if (!reply || reply.steps.some((step) => step.state === "failed" || step.state === "refused")) return false;
+  return reply.blockers.every((blocker) => overridden(blocker, overrides));
+}
+
+export interface StepView {
+  readonly name: string;
+  readonly state: string;
+  readonly detail: string;
+  /** The Git commands of a failed step, one block each, for debugging from anywhere. */
+  readonly calls: string[];
+}
+
+const STEP_NAMES: Readonly<Record<string, string>> = {
+  check: "Check",
+  fast_forward: "Fast-forward",
+  board: "Board",
+  stop_sessions: "Stop agents",
+  sweep: "Sweep ignored files",
+  remove: "Remove worktree",
+};
+
+export function stepViews(steps: readonly LandStep[]): StepView[] {
+  return steps.map((step) => ({
+    name: STEP_NAMES[step.name] ?? step.name,
+    state: step.state,
+    detail: step.detail,
+    calls:
+      step.state === "failed"
+        ? step.calls.map((call) => {
+            const line = `$ ${call.argv.join(" ")}  (in ${call.cwd}, exit ${call.exit})`;
+            return call.stderrTail ? `${line}\n${call.stderrTail}` : line;
+          })
+        : [],
+  }));
+}
+
+export function short(sha: string): string {
+  return sha.slice(0, 7);
+}
+
+/** The commit range heading: `main ← bbbbbbb (aaaaaaa..bbbbbbb)`. */
+export function rangeLabel(reply: LandReply): string {
+  return `${reply.target} ← ${short(reply.to)}  (${short(reply.from)}..${short(reply.to)})`;
+}
+
+/** One line on the outcome of a land (not a dry run). */
+export function outcome(reply: LandReply): string {
+  const failed = reply.steps.find((step) => step.state === "failed");
+  if (!reply.landed) return failed ? `Not landed: ${STEP_NAMES[failed.name] ?? failed.name} failed.` : "Not landed.";
+  if (failed)
+    return `Landed on ${reply.target}, but ${STEP_NAMES[failed.name] ?? failed.name} failed. Land again to finish.`;
+  return `Landed on ${reply.target}.`;
+}

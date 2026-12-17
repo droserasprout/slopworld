@@ -1,0 +1,181 @@
+//! The Land dialog: a dry run first, then Land. It shows the commits, every blocker with
+//! its fix and, where the daemon offers one, an override toggle; the planned steps; and
+//! after a land, each step with the Git commands of a failed one. The worktree row, the
+//! Git tab's checkout menu and a card's worktree link open it. `landModel.ts` reads the
+//! replies; the daemon decides readiness and rechecks everything when Land runs.
+
+import { createSignal, For, onSettled, Show } from "solid-js";
+import type { AppContext } from "../../app/context";
+import type { LandReply } from "../../protocol/gen/slopworld_pb";
+import { Button, Checkbox, Status } from "../../ui/kit/Fields";
+import { openDialog } from "../../ui/kit/overlay";
+import { useSubmission } from "../../ui/kit/submission";
+import {
+  blockerViews,
+  canLand,
+  type LandOverrides,
+  NO_OVERRIDES,
+  outcome,
+  rangeLabel,
+  short,
+  stepViews,
+} from "./landModel";
+
+export interface LandTarget {
+  /** The project's name, as requests name it. */
+  readonly project: string;
+  /** The worktree's ID. */
+  readonly id: string;
+  readonly label: string;
+}
+
+export function openLandDialog(app: AppContext, target: LandTarget): void {
+  openDialog(`Land ${target.label}`, (close) => <LandDialog app={app} target={target} close={close} />, {
+    resizable: true,
+  });
+}
+
+function LandDialog(props: { app: AppContext; target: LandTarget; close: () => void }) {
+  const projects = props.app.services.projects;
+  const submit = useSubmission();
+  const [overrides, setOverrides] = createSignal<LandOverrides>(NO_OVERRIDES);
+  const [keep, setKeep] = createSignal(false);
+  const [reply, setReply] = createSignal<LandReply>();
+  // Set once Land ran: the dialog then shows its outcome instead of the plan.
+  const [landed, setLanded] = createSignal(false);
+
+  const run = (dryRun: boolean) =>
+    void submit.run(
+      () => projects.land(props.target.project, props.target.id, { dryRun, keepWorktree: keep(), ...overrides() }),
+      (result) => {
+        setReply(result);
+        setLanded(!dryRun);
+      },
+    );
+  onSettled(() => run(true));
+  const toggle = (key: keyof LandOverrides, value: boolean) => {
+    setOverrides({ ...overrides(), [key]: value });
+    run(true);
+  };
+
+  return (
+    <div class="land-dialog" aria-busy={submit.busy() ? "true" : "false"}>
+      <Show when={reply()}>
+        {(current) => (
+          <>
+            <Show when={current().commits.length}>
+              <section aria-label="Commits">
+                <div class="land-range mono">{rangeLabel(current())}</div>
+                <ul class="land-commits">
+                  <For each={current().commits}>
+                    {(commit) => (
+                      <li>
+                        <span class="mono">{short(commit.sha)}</span> {commit.subject}
+                        <Show when={commit.signed}>
+                          <span class="land-signed" title="Has a signature">
+                            {" "}
+                            signed
+                          </span>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
+            </Show>
+            <Show when={!landed() && current().blockers.length}>
+              <section aria-label="Blockers">
+                <h4>Blocked</h4>
+                <ul class="land-blockers">
+                  <For each={blockerViews(current())}>
+                    {(blocker) => (
+                      <li>
+                        <div>{blocker.message}</div>
+                        <Show when={blocker.fix}>
+                          <div class="browse-secondary">{blocker.fix}</div>
+                        </Show>
+                        <Show when={blocker.override}>
+                          {(override) => (
+                            <Checkbox
+                              checked={() => overrides()[override().key]}
+                              label={override().label}
+                              disabled={submit.busy()}
+                              onChange={(value) => toggle(override().key, value)}
+                            />
+                          )}
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
+            </Show>
+            <section aria-label="Steps">
+              <h4>{landed() ? outcome(current()) : "Steps"}</h4>
+              <table class="land-steps">
+                <tbody>
+                  <For each={stepViews(current().steps)}>
+                    {(step) => (
+                      <>
+                        <tr class={`land-step-${step.state}`}>
+                          <td>{step.name}</td>
+                          <td>{step.state}</td>
+                          <td>{step.detail}</td>
+                        </tr>
+                        <Show when={step.calls.length}>
+                          <tr>
+                            <td colspan={3}>
+                              <pre class="land-calls mono">{step.calls.join("\n")}</pre>
+                            </td>
+                          </tr>
+                        </Show>
+                      </>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </section>
+          </>
+        )}
+      </Show>
+      <Show when={!landed()}>
+        <Checkbox
+          checked={keep}
+          label="Keep the worktree and its branch"
+          disabled={submit.busy()}
+          onChange={(value) => {
+            setKeep(value);
+            run(true);
+          }}
+        />
+        <p class="browse-secondary">If the demo VM runs this worktree, switch it first.</p>
+      </Show>
+      <div role="status">
+        <Status busy={submit.busy()} error={submit.error()} />
+      </div>
+      <footer class="dialog-actions">
+        <Button onClick={props.close} disabled={submit.busy()}>
+          {landed() ? "Close" : "Cancel"}
+        </Button>
+        <Show
+          when={landed()}
+          fallback={
+            <Button
+              kind="primary"
+              disabled={submit.busy() || !canLand(reply(), overrides())}
+              onClick={() => run(false)}
+            >
+              Land
+            </Button>
+          }
+        >
+          <Show when={reply()?.steps.some((step) => step.state === "failed")}>
+            <Button kind="primary" disabled={submit.busy()} onClick={() => run(false)}>
+              Land again
+            </Button>
+          </Show>
+        </Show>
+      </footer>
+    </div>
+  );
+}

@@ -625,6 +625,20 @@ button.card-link-label {
 .card-link-label.link:hover {
   text-decoration: underline;
 }
+.card-link-action {
+  flex: none;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.card-link-action:hover {
+  background: var(--surface-3);
+}
 .card-add-link {
   display: inline-flex;
   align-items: center;

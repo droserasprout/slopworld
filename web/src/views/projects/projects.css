@@ -73,3 +73,40 @@
   flex: 1 1 100px;
   min-width: 0;
 }
+.land-dialog {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.land-dialog h4 {
+  margin: 0 0 var(--space-2);
+}
+.land-commits,
+.land-blockers {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.land-signed {
+  color: var(--fg-muted);
+}
+.land-steps {
+  width: 100%;
+  border-collapse: collapse;
+}
+.land-steps td {
+  padding: var(--space-1) var(--space-2);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.land-step-failed td,
+.land-step-refused td {
+  color: var(--danger);
+}
+.land-calls {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

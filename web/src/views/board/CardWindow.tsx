@@ -16,6 +16,7 @@ import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
+import { openLandDialog } from "../projects/LandDialog";
 import { CardFeed } from "../tasks/CardFeed";
 import { relativeTime } from "../tasks/feed";
 import { useFullTasks } from "../tasks/fullTasks";
@@ -26,6 +27,7 @@ import {
   assigneeLabel,
   type Choice,
   type LinkContext,
+  landableWorktree,
   linkKinds,
   linkLabel,
   linkReady,
@@ -464,6 +466,20 @@ export function CardWindow(props: {
                           <ExternalLink class="card-link-label link" href={link().target}>
                             {link().target}
                           </ExternalLink>
+                        </Show>
+                        <Show when={landableWorktree(link(), context())}>
+                          {(tree) => (
+                            <button
+                              type="button"
+                              class="card-link-action"
+                              title="Fast-forward the main checkout's branch to this worktree"
+                              onClick={() =>
+                                openLandDialog(app, { project: tree().project, id: tree().id, label: tree().label })
+                              }
+                            >
+                              Land…
+                            </button>
+                          )}
                         </Show>
                         <Show when={props.writable}>
                           <BoardIconButton

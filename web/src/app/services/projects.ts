@@ -3,7 +3,7 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { Project, Worktree } from "../../protocol/gen/slopworld_pb";
+import type { LandReply, Project, Worktree } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
@@ -29,6 +29,15 @@ export interface BrowseScope {
   readonly name: string;
   /** The branch the daemon last reported for this checkout; empty when detached or unknown. */
   readonly branch: string;
+}
+
+/** A land request's flags; overrides beyond `stopSessions` are root-only in the daemon. */
+export interface LandOptions {
+  readonly dryRun: boolean;
+  readonly keepWorktree?: boolean;
+  readonly stopSessions?: boolean;
+  readonly forceChecklist?: boolean;
+  readonly forceReview?: boolean;
 }
 
 interface ProjectEntry {
@@ -283,6 +292,20 @@ export class ProjectsService {
 
   async removeWorktree(project: string, id: string): Promise<void> {
     await this.#mutate(() => this.hub.call("worktree", "DELETE", { params: { id }, query: { project } }));
+  }
+
+  /**
+   * Land a worktree. A dry run changes nothing, so it skips the catalog refresh; a land
+   * refreshes it, since the worktree may be gone.
+   */
+  async land(project: string, id: string, options: LandOptions): Promise<LandReply> {
+    const call = () => this.hub.call("worktreeLand", "POST", { params: { id }, body: { project, ...options } });
+    if (!options.dryRun) return this.#mutate(call);
+    if (!this.hub.connected) throw new Error("Waiting for the daemon connection.");
+    const generation = this.hub.generation;
+    const reply = await call();
+    this.#checkGeneration(generation);
+    return reply;
   }
 
   async #mutate<T>(run: () => Promise<T>): Promise<T> {

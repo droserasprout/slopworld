@@ -35,6 +35,7 @@ import { canView } from "../../views/files/fileTypes";
 import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
 import { diffAll, diffCommitted, openNodeDiff } from "../../views/git/gitDiffs";
 import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
+import { openLandDialog } from "../../views/projects/LandDialog";
 import {
   Figure,
   GroupActions,
@@ -519,6 +520,11 @@ function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
     if (repo.parent?.section)
       items.push({ label: `Diff against ${repo.parent.name}`, run: () => diffCommitted(app, scope) });
   }
+  if (scope.worktree && scope.worktree !== "main")
+    items.push({
+      label: "Land…",
+      run: () => openLandDialog(app, { project: scope.project, id: scope.worktree, label: scope.label }),
+    });
   items.push(...fileActionItems(app, { scope, path: "" }));
   items.push({
     label: "Terminal (host)",

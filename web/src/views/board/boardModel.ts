@@ -302,6 +302,12 @@ export interface LinkContext {
   readonly worktrees: readonly WorktreeTarget[];
 }
 
+/** The worktree a link names, when it is a known linked worktree that Land can act on. */
+export function landableWorktree(link: BoardLink, context: LinkContext): WorktreeTarget | undefined {
+  if (link.kind !== "worktree" || link.target === "main") return undefined;
+  return context.worktrees.find((tree) => tree.id === link.target && tree.id !== "main");
+}
+
 /** How a link reads on the card: card key and title, worktree label, task summary. */
 export function linkLabel(link: BoardLink, context: LinkContext): string {
   if (link.kind === "card") {

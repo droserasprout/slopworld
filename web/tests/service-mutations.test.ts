@@ -78,6 +78,21 @@ describe("project mutations", () => {
     expect(projects.projectFilter.get()).toEqual(["p"]);
   });
 
+  it("lands without a catalog read on a dry run and with one after a land", async () => {
+    const { projects, routes, last } = await projectsSetup({ "POST worktreeLand": () => ({ target: "main" }) });
+    const reads = () => routes().filter((route) => route === "GET projects").length;
+    const before = reads();
+    const plan = await projects.land("repo", "w 1", { dryRun: true, stopSessions: true });
+    expect(plan.target).toBe("main");
+    expect(last("POST worktreeLand")).toEqual({
+      params: { id: "w 1" },
+      body: { project: "repo", dryRun: true, stopSessions: true },
+    });
+    expect(reads()).toBe(before);
+    await projects.land("repo", "w 1", { dryRun: false });
+    expect(reads()).toBe(before + 1);
+  });
+
   it("does not claim success across a reconnect, and refuses offline", async () => {
     const fake = await projectsSetup({
       "POST projectPreview": () => {
