@@ -27,6 +27,10 @@ others' sandboxes but not on the host. Only conversation state stays private: re
 thread index moves to private `/tmp/codex-state` through `CODEX_SQLITE_HOME`.
 A shared index would list rollouts that this agent cannot open.
 
+Profile creation initializes an unlisted sibling directory and publishes the completed
+profile atomically. The startup sweep removes directories left by interrupted creates
+and deletes.
+
 OpenCode configuration is private and writable because its background server writes
 `service.json` there. Seed configuration subdirectories but exclude the host server
 descriptor so each agent starts its own server.

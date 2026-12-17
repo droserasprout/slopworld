@@ -220,7 +220,7 @@ async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundar
 }
 
 #[test]
-fn leftover_profile_detachments_are_found_for_the_startup_sweep() {
+fn leftover_profile_creates_and_deletes_are_found_for_the_startup_sweep() {
     let Some(_) = crate::test_support::isolated_with_env(|command, root| {
         std::fs::create_dir_all(root.join("home")).unwrap();
         command.env("HOME", root.join("home"));
@@ -232,12 +232,15 @@ fn leftover_profile_detachments_are_found_for_the_startup_sweep() {
     crate::profiles::create(&table, "codex", "crashed", false).unwrap();
     // A delete a crash interrupted after the rename.
     drop(crate::profiles::detach("codex", "crashed").unwrap());
-    let leftovers = crate::profiles::leftover_detachments();
-    assert_eq!(leftovers.len(), 1);
+    // A create a crash interrupted before publishing.
+    let kept = crate::profiles::dir("codex", "kept").unwrap();
+    std::fs::create_dir(kept.with_file_name(".creating-crashed")).unwrap();
+    let leftovers = crate::profiles::leftover_profile_dirs();
+    assert_eq!(leftovers.len(), 2);
     for leftover in leftovers {
         leftover.remove().unwrap();
     }
-    assert!(crate::profiles::leftover_detachments().is_empty());
+    assert!(crate::profiles::leftover_profile_dirs().is_empty());
     let parent = crate::profiles::dir("codex", "kept").unwrap();
     let names: Vec<_> = std::fs::read_dir(parent.parent().unwrap())
         .unwrap()

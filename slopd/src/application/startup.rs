@@ -37,7 +37,7 @@ pub(crate) async fn start_sessions(
         Ok(leftovers) => crate::sandbox::remove_in_background(leftovers),
         Err(error) => tracing::warn!("could not list detached private state: {error:#}"),
     }
-    let profiles = crate::profiles::leftover_detachments();
+    let profiles = crate::profiles::leftover_profile_dirs();
     if !profiles.is_empty() {
         let removal = std::thread::Builder::new()
             .name("slopd-profile-removal".into())
@@ -49,7 +49,7 @@ pub(crate) async fn start_sessions(
                 }
             });
         if let Err(error) = removal {
-            tracing::warn!("could not start removing deleted app profiles: {error}");
+            tracing::warn!("could not start removing leftover app profile directories: {error}");
         }
     }
     // Expired trash leaves `.trash` before configured sessions are reconciled; the

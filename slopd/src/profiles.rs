@@ -439,26 +439,59 @@ pub(crate) fn list(table: &Table) -> Vec<Profile> {
 pub(crate) fn create(table: &Table, app_name: &str, name: &str, from_host: bool) -> Result<()> {
     let preset = preset_of(table, app_name)?;
     let profile = dir(app_name, name)?;
-    anyhow::ensure!(
-        std::fs::symlink_metadata(&profile).is_err(),
-        "A profile named {name:?} already exists."
-    );
-    std::fs::create_dir_all(&profile)?;
-    let filled = (|| {
+    create_initialized(&profile, name, |profile| {
         let environment = crate::desktop::Environment::inherited();
         for host in expanded(preset, &environment) {
-            create_entry(&path_in(&profile, &host)?, &host)?;
+            create_entry(&path_in(profile, &host)?, &host)?;
         }
         if from_host {
-            import(table, app_name, name)?;
+            import_into(
+                preset,
+                app(app_name).context("unknown app")?,
+                profile,
+                &environment,
+            )?;
         }
         Ok(())
-    })();
-    // A failed create leaves nothing behind, so it can be retried under the same name.
-    if filled.is_err() {
-        drop(std::fs::remove_dir_all(&profile));
+    })
+}
+
+fn create_initialized(
+    profile: &Path,
+    name: &str,
+    initialize: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    anyhow::ensure!(
+        std::fs::symlink_metadata(profile).is_err(),
+        "A profile named {name:?} already exists."
+    );
+    let parent = profile
+        .parent()
+        .context("profile has no parent directory")?;
+    std::fs::create_dir_all(parent)?;
+    let stage = tempfile::Builder::new()
+        .prefix(CREATING)
+        .tempdir_in(parent)?;
+    initialize(stage.path())?;
+
+    // Publication owns the name. A competing create or failed import only drops its
+    // own staging directory, and launch and inventory see the profile after initialization.
+    use nix::fcntl::{RenameFlags, renameat2};
+    match renameat2(
+        None,
+        stage.path(),
+        None,
+        profile,
+        RenameFlags::RENAME_NOREPLACE,
+    ) {
+        Ok(()) => {
+            // The published directory is no longer the staging path to clean up.
+            drop(stage.keep());
+            Ok(())
+        }
+        Err(nix::errno::Errno::EEXIST) => anyhow::bail!("A profile named {name:?} already exists."),
+        Err(error) => Err(error).with_context(|| format!("publishing profile {name:?}")),
     }
-    filled
 }
 
 fn preset_of<'a>(table: &'a Table, app_name: &str) -> Result<&'a SandboxPreset> {
@@ -476,11 +509,24 @@ pub(crate) fn import(table: &Table, app_name: &str, name: &str) -> Result<()> {
     let app = app(app_name).context("unknown app")?;
     let profile = dir(app_name, name)?;
     anyhow::ensure!(profile.is_dir(), "The profile {name:?} does not exist.");
+    import_into(
+        preset,
+        app,
+        &profile,
+        &crate::desktop::Environment::inherited(),
+    )
+}
+
+fn import_into(
+    preset: &SandboxPreset,
+    app: &App,
+    profile: &Path,
+    environment: &crate::desktop::Environment,
+) -> Result<()> {
     let home = dirs::home_dir().context("no home directory")?;
     let skip: Vec<PathBuf> = app.never_import.iter().map(|rel| home.join(rel)).collect();
-    let environment = crate::desktop::Environment::inherited();
-    for host in expanded(preset, &environment) {
-        let target = path_in(&profile, &host)?;
+    for host in expanded(preset, environment) {
+        let target = path_in(profile, &host)?;
         let rel = Path::new(&host)
             .strip_prefix(&home)?
             .to_string_lossy()
@@ -532,6 +578,7 @@ fn merge_state(host: &Path, target: &Path, keys: &[&str]) -> Result<()> {
 /// Where a deleted profile waits for removal: a hidden sibling, so the rename stays on one
 /// filesystem and `list` (which skips names starting with '.') no longer shows it.
 const DETACHED: &str = ".deleting-";
+const CREATING: &str = ".creating-";
 
 /// A profile renamed out of its name, still to be removed.
 #[must_use = "a detached profile stays on disk until removed or swept at the next start"]
@@ -556,16 +603,20 @@ pub(crate) fn detach(app_name: &str, name: &str) -> Result<DetachedProfile> {
     Ok(DetachedProfile(detached))
 }
 
-/// Deletions a previous run detached but did not finish. Startup only: a delete in
-/// progress may be removing any of these.
-pub(crate) fn leftover_detachments() -> Vec<DetachedProfile> {
+/// Creations and deletions a previous run started but did not finish. Startup only:
+/// directories with these prefixes may belong to active requests during operation.
+pub(crate) fn leftover_profile_dirs() -> Vec<DetachedProfile> {
     let Ok(apps) = std::fs::read_dir(root()) else {
         return Vec::new();
     };
     apps.flatten()
         .filter_map(|app| std::fs::read_dir(app.path()).ok())
         .flat_map(|entries| entries.flatten())
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(DETACHED))
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(DETACHED) || name.starts_with(CREATING)
+        })
         .map(|entry| DetachedProfile(entry.path()))
         .collect()
 }

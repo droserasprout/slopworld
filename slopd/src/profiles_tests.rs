@@ -223,6 +223,55 @@ fn a_failed_import_leaves_no_profile_behind() {
 }
 
 #[test]
+fn overlapping_creates_publish_only_the_complete_winner() {
+    let Some(_home) = isolated_home() else { return };
+    let table = Table::builtins();
+    for (name, init_fails) in [("failed-import", true), ("late-publish", false)] {
+        let profile = dir("claude", name).unwrap();
+        let entered = std::sync::Barrier::new(2);
+        let resume = std::sync::Barrier::new(2);
+        let (listed, winner, loser) = std::thread::scope(|scope| {
+            let slow = scope.spawn(|| {
+                create_initialized(&profile, name, |stage| {
+                    entered.wait();
+                    resume.wait();
+                    anyhow::ensure!(!init_fails, "import failed");
+                    write(&stage.join("loser"), "late profile");
+                    Ok(())
+                })
+            });
+            entered.wait();
+            let listed = list(&table).iter().any(|entry| entry.name == name);
+            let winner = create(&table, "claude", name, false);
+            resume.wait();
+            (listed, winner, slow.join().unwrap())
+        });
+        assert!(!listed, "initialization stays outside the profile catalog");
+        winner.unwrap();
+        assert!(loser.unwrap_err().to_string().contains(if init_fails {
+            "import failed"
+        } else {
+            "already exists"
+        }));
+        assert!(profile.join(".claude").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(profile.join(".claude.json")).unwrap(),
+            "{}"
+        );
+        assert!(!profile.join("loser").exists());
+        assert!(
+            std::fs::read_dir(profile.parent().unwrap())
+                .unwrap()
+                .all(|entry| !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with('.'))
+        );
+    }
+}
+
+#[test]
 fn a_deeply_nested_raw_value_login_is_listed_by_path_without_overflowing_the_stack() {
     // The usage poller lists logins from files the sandboxed agent writes; serde_json
     // < 1.0.157 aborted the daemon on this one.
