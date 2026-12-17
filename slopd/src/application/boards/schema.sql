@@ -9,12 +9,13 @@ CREATE TABLE IF NOT EXISTS columns (
     position INTEGER NOT NULL, name TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS columns_location ON columns(board, position);
--- What land, prime and moves by role treat a column as. A fixed set, at most one column
--- per role on a board; an untyped column has no row.
+-- What land, prime and moves by role treat a column as, at most one column per role on a
+-- board; an untyped column has no row. The daemon validates the role (ROLES in edits.rs):
+-- no CHECK here, so adding a role needs no table rebuild.
 CREATE TABLE IF NOT EXISTS column_roles (
     col TEXT PRIMARY KEY NOT NULL REFERENCES columns ON DELETE CASCADE,
     board TEXT NOT NULL REFERENCES boards ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK(role IN ('backlog','ready','in_progress','review','blocked','done')),
+    role TEXT NOT NULL,
     UNIQUE(board, role)
 );
 CREATE TABLE IF NOT EXISTS cards (

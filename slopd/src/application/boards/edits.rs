@@ -381,7 +381,8 @@ fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str
     Ok(())
 }
 
-/// The column roles, in board order. `column_roles` checks the same set.
+/// The column roles, in board order. The only check on `column_roles.role`: the schema
+/// has none, so a new role is a code change, not a migration.
 const ROLES: [&str; 6] = [
     "backlog",
     "ready",
