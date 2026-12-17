@@ -96,3 +96,76 @@ async fn the_tail_keeps_only_the_end_of_a_long_log() {
         (String::new(), false)
     );
 }
+
+/// The real launch path, where bwrap works: the check sees no daemon credential, writes the
+/// worktree, and cannot write Git metadata.
+#[test]
+fn a_check_runs_in_the_sandbox_without_credentials_or_git_writes() {
+    let Some(_root) = crate::test_support::isolated() else {
+        return;
+    };
+    let usable = std::process::Command::new("bwrap")
+        .args(["--ro-bind", "/", "/", "--unshare-net", "true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !usable {
+        return;
+    }
+    let repo = crate::worktrees::tests::repo();
+    let tree = repo.with_extension("trees").join("feature");
+    std::fs::create_dir_all(tree.parent().unwrap()).unwrap();
+    crate::test_support::run_git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            tree.to_str().unwrap(),
+        ],
+    );
+    let common = repo.join(".git").canonicalize().unwrap();
+    let project = crate::config::ProjectCfg {
+        worktree_repository: Some(common.clone()),
+        ..crate::config::ProjectCfg::at("repo", tree.to_string_lossy().into_owned())
+    };
+    let mut cfg = crate::config::Config::default();
+    cfg.daemon.token = "root-secret".into();
+    let command = format!(
+        "echo token=$SLOPD_TOKEN; touch made; if touch {}/probe 2>/dev/null; then echo git-writable; fi",
+        common.display()
+    );
+    let session = crate::sandbox::check_session(&project, "checks-test", &command, false);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (ended, log) = runtime.block_on(async {
+        let plan = crate::sandbox::prepare_check(
+            &cfg,
+            &project,
+            crate::worktrees::Store::default(),
+            session,
+        )
+        .await
+        .unwrap();
+        let log = tree.with_extension("log");
+        let (_keep, cancel) = never_canceled();
+        let ended = execute(
+            Job {
+                argv: plan.lower(),
+                secrets: plan.secrets,
+                cwd: tree.clone(),
+                log: log.clone(),
+                timeout: Duration::from_secs(60),
+            },
+            cancel,
+        )
+        .await
+        .unwrap();
+        (ended, tail(&log, 4096).await.unwrap().0)
+    });
+    assert_eq!(ended, Ended::Exited(Some(0)), "{log}");
+    assert!(log.contains("token=\n"), "{log}");
+    assert!(!log.contains("git-writable"), "{log}");
+    assert!(tree.join("made").exists());
+    assert!(!common.join("probe").exists());
+}
