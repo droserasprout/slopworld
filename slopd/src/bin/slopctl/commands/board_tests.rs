@@ -5,7 +5,7 @@ use crate::tests::http_fixture::{serve, serve_sequence};
 
 const CATALOG: &str = r#"{"can_write":true,"boards":[
   {"id":"b1","name":"SlopWorld","prefix":"SW","columns":[
-    {"id":"c-todo","name":"TODO","cards":[
+    {"id":"c-todo","name":"TODO","role":"backlog","cards":[
       {"id":"u42","key":"SW-42","title":"Fix it","previous_keys":["OLD-7"]},
       {"id":"u43","key":"SW-43","title":"Then this"}]},
     {"id":"c-done","name":"Done","cards":[],"archived_cards":[
@@ -132,6 +132,32 @@ fn card_edits_post_stable_ids_resolved_from_keys_and_names() {
         (&body["column"], &body["text"]),
         (&json!("c-todo"), &json!("Next"))
     );
+}
+
+#[test]
+fn roles_name_columns_for_moves_and_column_role_sets_or_clears_them() {
+    let [body] = posted("board move-card SW-42 --role backlog", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(body["column"], "c-todo");
+    let (endpoint, _server) = serve("200 OK", CATALOG);
+    let error = command("board move-card SW-42 --role done")
+        .run(&endpoint, "agent", true)
+        .unwrap_err();
+    assert!(error.contains("SlopWorld has no done column"), "{error}");
+    let [body] = posted("board column-role Done done", 1).try_into().unwrap();
+    assert_eq!(
+        (&body["action"], &body["column"], &body["text"]),
+        (&json!("set-column-role"), &json!("c-done"), &json!("done"))
+    );
+    let [body] = posted("board column-role todo none", 1).try_into().unwrap();
+    assert_eq!(body["text"], "");
+    assert!(
+        parse_command(&["board", "move-card", "SW-42"].map(String::from)).is_err(),
+        "a move needs a column or a role"
+    );
+    let text = board_text::board_lines(&catalog().boards[0], false);
+    assert!(text.contains("TODO (2)  [backlog]"), "{text}");
 }
 
 #[test]
@@ -271,7 +297,7 @@ fn text_output_lists_cards_by_column_with_their_traits() {
     let text = board_text::board_lines(board, false);
     assert!(
         text.contains(
-            "TODO (2)\n  SW-42  Fix it  #ui  @slop-ol  !high  1/1 done\n  SW-43  Then this\n"
+            "TODO (2)  [backlog]\n  SW-42  Fix it  #ui  @slop-ol  !high  1/1 done\n  SW-43  Then this\n"
         ),
         "{text}"
     );

@@ -168,6 +168,6 @@ async fn enabled_board_is_archived_and_recreated_project_starts_without_a_board(
     let archived = catalog.boards.iter().find(|b| b.id == old).unwrap();
     assert!(archived.archived);
     assert_eq!(archived.name, "repo");
-    assert_eq!(archived.columns.len(), 4);
+    assert_eq!(archived.columns.len(), 6);
     assert_eq!(catalog.boards.len(), 1);
 }

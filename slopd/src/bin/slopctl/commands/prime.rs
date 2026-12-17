@@ -59,6 +59,54 @@ struct Briefing<'a> {
     project: Option<&'a str>,
     tasks: Tasks,
     cards: Result<Vec<CardLine>, String>,
+    /// The caller's board's columns by role, when the board could be read.
+    roles: Option<BoardRoles>,
+}
+
+/// The names of the caller's board columns that the flow refers to by role. An untyped
+/// board has none, and the flow keeps its generic wording.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BoardRoles {
+    typed: bool,
+    in_progress: Option<String>,
+    blocked: Option<String>,
+}
+
+impl BoardRoles {
+    /// The project's board: the active board named as the project, else the only one.
+    fn of(catalog: &BoardCatalog, project: Option<&str>) -> Option<Self> {
+        let active: Vec<_> = catalog.boards.iter().filter(|b| !b.archived).collect();
+        let board = project
+            .and_then(|name| active.iter().find(|b| b.name == name))
+            .or(match active.as_slice() {
+                [board] => Some(board),
+                _ => None,
+            })?;
+        let named = |role: &str| {
+            board
+                .columns
+                .iter()
+                .find(|column| column.role == role)
+                .map(|column| column.name.clone())
+        };
+        Some(Self {
+            typed: board.columns.iter().any(|column| !column.role.is_empty()),
+            in_progress: named("in_progress"),
+            blocked: named("blocked"),
+        })
+    }
+
+    /// The flow with role phrases replaced by the board's real column names.
+    fn flow(&self) -> String {
+        let mut flow = FLOW.to_owned();
+        if let Some(name) = &self.in_progress {
+            flow = flow.replace("the board's in-progress column", &format!("*{name}*"));
+        }
+        if let Some(name) = &self.blocked {
+            flow = flow.replace("the board's blocked column", &format!("*{name}*"));
+        }
+        flow
+    }
 }
 
 /// The caller's tasks. A durable agent can receive tasks after launch, so open received
@@ -119,13 +167,18 @@ pub(super) fn run_prime(
             (None, None) => Tasks::None,
         },
     };
-    let cards = fetch(endpoint, session, &super::board::Fetch::summaries())
-        .map(|catalog| open_cards(&catalog, session, &tasks.ids()));
+    let catalog = fetch(endpoint, session, &super::board::Fetch::summaries());
+    let roles = catalog
+        .as_ref()
+        .ok()
+        .and_then(|catalog| BoardRoles::of(catalog, project.as_deref()));
+    let cards = catalog.map(|catalog| open_cards(&catalog, session, &tasks.ids()));
     let text = render(&Briefing {
         session,
         project: project.as_deref(),
         tasks,
         cards,
+        roles,
     });
     if json_output {
         print_json(&json!({ "briefing": text }));
@@ -136,13 +189,14 @@ pub(super) fn run_prime(
 }
 
 /// Cards on active boards linked to the shown tasks, then the caller's other cards
-/// outside a column named Done, in board order.
+/// outside the done-role column, in board order. Nothing guesses a role from a column's
+/// name: on an untyped board every card is open.
 fn open_cards(catalog: &BoardCatalog, session: &str, tasks: &[&str]) -> Vec<CardLine> {
     let mut linked = Vec::new();
     let mut assigned = Vec::new();
     for board in catalog.boards.iter().filter(|board| !board.archived) {
         for column in &board.columns {
-            let done = column.name.trim().eq_ignore_ascii_case("done");
+            let done = column.role == "done";
             for card in &column.cards {
                 let line = || CardLine {
                     key: card.key.clone(),
@@ -249,8 +303,17 @@ fn render(briefing: &Briefing<'_>) -> String {
             .expect("writing to a String cannot fail"),
     }
 
+    if briefing.roles.as_ref().is_some_and(|roles| !roles.typed) {
+        out.push_str(
+            "\nYour board has no column roles, so every card counts as open. \
+             Set column roles: `slopctl board column-role COLUMN ROLE`.\n",
+        );
+    }
     out.push('\n');
-    out.push_str(FLOW);
+    match &briefing.roles {
+        Some(roles) => out.push_str(&roles.flow()),
+        None => out.push_str(FLOW),
+    }
     out
 }
 

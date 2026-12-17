@@ -5,6 +5,7 @@
 import { HOST, taskStatus, taskSummary } from "../../app/services/tasks";
 import type { BoardCard, BoardLink, ProjectBoard, SessionView, Task } from "../../protocol/gen/slopworld_pb";
 import { sessionRole } from "../../sidebar/tree/policy";
+import type { MenuItem } from "../../ui/kit/overlay";
 
 /** Link kinds the editor always offers, before any kinds the board already uses. */
 const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as const;
@@ -13,9 +14,51 @@ const LINK_KINDS = ["worktree", "task", "card", "branch", "file", "url"] as cons
 export interface ColumnView {
   readonly id: string;
   readonly name: string;
+  /** What land and prime treat the column as; empty when untyped. */
+  readonly role: string;
   readonly cards: readonly BoardCard[];
   /** Cards before filtering, for counts and the remove-empty rule. */
   readonly total: number;
+}
+
+/** Column roles in board order with their labels; the daemon accepts the same set. */
+const COLUMN_ROLES: readonly { readonly role: string; readonly label: string }[] = [
+  { role: "backlog", label: "Backlog" },
+  { role: "ready", label: "Ready" },
+  { role: "in_progress", label: "In progress" },
+  { role: "review", label: "Review" },
+  { role: "blocked", label: "Blocked" },
+  { role: "done", label: "Done" },
+];
+
+export function roleLabel(role: string): string {
+  return COLUMN_ROLES.find((each) => each.role === role)?.label ?? role;
+}
+
+/**
+ * The Role submenu of a column: each role ticked when the column holds it, and
+ * disabled with the holder named when another column does. The daemon refuses a held
+ * role rather than moving it, so the menu never offers that.
+ */
+export function columnRoleItems(
+  column: { readonly id: string; readonly role: string },
+  columns: readonly { readonly id: string; readonly name: string; readonly role: string }[],
+  set: (role: string) => void,
+): MenuItem[] {
+  const items: MenuItem[] = COLUMN_ROLES.map(({ role, label }) => {
+    const holder = columns.find((each) => each.role === role && each.id !== column.id);
+    return {
+      label,
+      checked: column.role === role,
+      disabled: !!holder,
+      tip: holder ? `${holder.name} has this role. Clear it there first.` : undefined,
+      run: () => {
+        if (column.role !== role) set(role);
+      },
+    };
+  });
+  items.push({ label: "No role", checked: !column.role, run: () => column.role && set("") });
+  return items;
 }
 
 export interface CardRef {
@@ -139,7 +182,12 @@ export function boardColumns(
   assignee: string | null,
   pending: PendingMove | null,
 ): ColumnView[] {
-  let columns = board.columns.map((column) => ({ id: column.id, name: column.name, cards: [...column.cards] }));
+  let columns = board.columns.map((column) => ({
+    id: column.id,
+    name: column.name,
+    role: column.role,
+    cards: [...column.cards],
+  }));
   if (pending?.kind === "column") {
     const moved = columns.find((column) => column.id === pending.column);
     if (moved) {

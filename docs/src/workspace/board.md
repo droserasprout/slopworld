@@ -6,7 +6,7 @@ Leaving the prefix blank generates one from the board name. Spaces and unsupport
 
 ## Organize work
 
-The board calls its columns lists; `slopctl` calls them columns. Click **Add another list**, enter a name, and click **Add list**. Click **Add a card** at the foot of a list, type a title, and press Enter. A list's **···** menu offers **Rename list…** and **Remove empty list**. Drag a header to reorder lists, or drag a card to an insertion line to reorder it or move it to another list. Hold near an edge to scroll. Escape or a release outside the destination cancels a drag.
+The board calls its columns lists; `slopctl` calls them columns. Click **Add another list**, enter a name, and click **Add list**. Click **Add a card** at the foot of a list, type a title, and press Enter. A list's **···** menu offers **Rename list…**, **Role** and **Remove empty list**. A role (Backlog, Ready, In progress, Review, Blocked or Done) tells land and agent briefings what the list is for; at most one list holds each role, and its header shows a small role chip. New boards start with all six; on an older board an Admin sets them. Drag a header to reorder lists, or drag a card to an insertion line to reorder it or move it to another list. Hold near an edge to scroll. Escape or a release outside the destination cancels a drag.
 
 On a narrow screen, swipe across lists or vertically through cards, and tap a card to open it. On touchscreens, pick up a card or header by its grab handle. A mouse wheel scrolls the list under the pointer, and Shift+wheel moves across lists.
 
@@ -34,7 +34,7 @@ Removing a project archives its board for browsing. **Delete archive…** asks f
 
 ## Work with an agent
 
-An agent's **Permissions** template sets its board access. **Read** allows browsing. **Write**, the default, adds card and column edits, comments, and task linking. **Admin** also allows deleting cards, columns and discussion entries, changing key prefixes, and deleting archives. **Off** disables access and keeps the board selections. Task visibility, delegation, and worker spawning use their own permissions.
+An agent's **Permissions** template sets its board access. **Read** allows browsing. **Write**, the default, adds card and column edits, comments, and task linking. **Admin** also allows deleting cards, columns and discussion entries, changing key prefixes, setting list roles, and deleting archives. **Off** disables access and keeps the board selections. Task visibility, delegation, and worker spawning use their own permissions.
 
 **Visible boards** defaults to **Agent’s project**, which follows the agent. Select individual boards to grant access to them too; these selections follow their boards across renames and archival. An agent without a project sees only the boards selected explicitly.
 

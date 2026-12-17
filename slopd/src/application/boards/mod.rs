@@ -448,6 +448,17 @@ fn apply_board_edit(
     Ok(None)
 }
 
+/// A new board's columns and their roles. Older boards keep what they have: nothing
+/// guesses a role from a column's name.
+const DEFAULT_COLUMNS: [(&str, &str); 6] = [
+    ("Backlog", "backlog"),
+    ("Ready", "ready"),
+    ("In progress", "in_progress"),
+    ("Review", "review"),
+    ("Blocked", "blocked"),
+    ("Done", "done"),
+];
+
 fn ensure_board(tx: &Transaction<'_>, id: &str, name: &str, requested_prefix: &str) -> Result<()> {
     let changed = tx
         .query_row(
@@ -480,10 +491,15 @@ fn ensure_board(tx: &Transaction<'_>, id: &str, name: &str, requested_prefix: &s
         params![id, name, prefix],
     )?;
     // SQLite integers are i64; rusqlite does not bind usize.
-    for (position, title) in (0_i64..).zip(["Backlog", "Ready", "In progress", "Done"]) {
+    for (position, (title, role)) in (0_i64..).zip(DEFAULT_COLUMNS) {
+        let column = uuid::Uuid::new_v4().to_string();
         tx.execute(
             "INSERT INTO columns(id,board,position,name) VALUES(?,?,?,?)",
-            params![uuid::Uuid::new_v4().to_string(), id, position, title],
+            params![column, id, position, title],
+        )?;
+        tx.execute(
+            "INSERT INTO column_roles(col,board,role) VALUES(?,?,?)",
+            params![column, id, role],
         )?;
     }
     Ok(())
@@ -502,5 +518,7 @@ mod archive_tests;
 mod link_tests;
 #[cfg(test)]
 mod read_tests;
+#[cfg(test)]
+mod role_tests;
 #[cfg(test)]
 mod tests;

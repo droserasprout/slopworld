@@ -180,6 +180,13 @@ files a card with its details in one edit and prints the new key alone on the fi
 line. Read the key from that output, or from `--json`, rather than predicting the
 next number: other writers take numbers too.
 
+Columns can hold a role: `backlog`, `ready`, `in_progress`, `review`, `blocked` or
+`done`, at most one column each. New boards give their default columns these roles;
+older boards stay untyped until someone with board Admin access runs
+`slopctl board column-role COLUMN ROLE` (or `none` to clear). `board show` prints a
+column's role beside its name, and `board move-card SW-42 --role done` moves a card to
+whichever column holds the role. Nothing guesses a role from a column's name.
+
 `slopctl board link SW-42 worktree WORKTREE` takes a worktree's ID, name or path, and
 `card` links take a key, earlier key or ID. Both are stored as IDs, so the card window
 and `board card` show the same link whoever made it. An unknown target is refused, and
@@ -267,7 +274,8 @@ resumes a saved session, `slopctl agent restart NAME` restarts it, and
 `slopctl prime` prints a short briefing for the calling agent: its name and
 project, its open tasks (or, with none open, the launch task from
 `SLOPWORLD_TASK_ID`), cards linked to those tasks or
-assigned to it outside a Done column, and how SlopWorld expects worktrees,
+assigned to it outside the board's `done`-role column (on a board without roles, every
+card counts), and how SlopWorld expects worktrees,
 delegation, tasks, and the board to be used. The `briefing` feature of the Claude
 Code and Codex apps runs it at session start and after compaction, so agents read it
 without being asked. See [App features](../sandbox/sandbox-presets.md#app-features).

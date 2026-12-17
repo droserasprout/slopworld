@@ -9,6 +9,14 @@ CREATE TABLE IF NOT EXISTS columns (
     position INTEGER NOT NULL, name TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS columns_location ON columns(board, position);
+-- What land, prime and moves by role treat a column as. A fixed set, at most one column
+-- per role on a board; an untyped column has no row.
+CREATE TABLE IF NOT EXISTS column_roles (
+    col TEXT PRIMARY KEY NOT NULL REFERENCES columns ON DELETE CASCADE,
+    board TEXT NOT NULL REFERENCES boards ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('backlog','ready','in_progress','review','blocked','done')),
+    UNIQUE(board, role)
+);
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY NOT NULL, public_key TEXT NOT NULL UNIQUE, col TEXT NOT NULL REFERENCES columns ON DELETE CASCADE,
     position INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',

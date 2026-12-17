@@ -195,8 +195,9 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
     )?;
     let mut columns = grouped(
         tx,
-        "SELECT columns.board,columns.id,columns.name FROM columns
-         JOIN boards ON boards.id=columns.board WHERE boards.archived!=2
+        "SELECT columns.board,columns.id,columns.name,COALESCE(column_roles.role,'') FROM columns
+         JOIN boards ON boards.id=columns.board
+         LEFT JOIN column_roles ON column_roles.col=columns.id WHERE boards.archived!=2
          AND (?1 IS NULL OR boards.id IN (SELECT value FROM json_each(?1)))
          ORDER BY columns.position,columns.id",
         [visible],
@@ -204,6 +205,7 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
             Ok(BoardColumn {
                 id: r.get(1)?,
                 name: r.get(2)?,
+                role: r.get(3)?,
                 ..Default::default()
             })
         },

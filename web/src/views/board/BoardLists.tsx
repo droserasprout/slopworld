@@ -18,7 +18,16 @@ import { confirmAction, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { BoardIconButton } from "./BoardIconButton";
 import type { BoardDrag, DragState } from "./boardDrag";
-import { assigneeLabel, type ColumnView, checklistProgress, initials, labelHue, priorityLabel } from "./boardModel";
+import {
+  assigneeLabel,
+  type ColumnView,
+  checklistProgress,
+  columnRoleItems,
+  initials,
+  labelHue,
+  priorityLabel,
+  roleLabel,
+} from "./boardModel";
 import { quietly } from "./cardActions";
 
 export function BoardLists(props: {
@@ -54,6 +63,16 @@ export function BoardLists(props: {
   const columnMenu = (anchor: HTMLElement, column: ColumnView) =>
     openMenuUnder(anchor, [
       { label: "Rename list…", run: () => setRenaming(column.id) },
+      {
+        label: "Role",
+        detail: column.role ? roleLabel(column.role) : undefined,
+        disabled: !props.admin || props.busy,
+        tip: !props.admin ? "Needs board admin access." : "What land and agent briefings treat this list as.",
+        children: () =>
+          columnRoleItems(column, props.columns, (role) =>
+            quietly(save)({ action: "set-column-role", column: column.id, text: role }),
+          ),
+      },
       {
         label: "Archive all cards…",
         disabled: props.busy || column.total === 0,
@@ -191,6 +210,11 @@ function List(props: {
             }
             close={props.stopRenaming}
           />
+        </Show>
+        <Show when={props.column.role}>
+          <span class="board-role-chip" title="This list's role: what land and agent briefings treat it as">
+            {roleLabel(props.column.role)}
+          </span>
         </Show>
         <span
           class="board-list-count"

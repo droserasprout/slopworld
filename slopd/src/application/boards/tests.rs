@@ -77,7 +77,7 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
     ];
     let catalog = enable_project_boards(&store, &projects).await;
     let backlog = catalog.boards[1].columns[0].id.clone();
-    let done = catalog.boards[0].columns[3].id.clone();
+    let done = catalog.boards[0].columns[5].id.clone();
     let mut edit = BoardEdit {
         action: "add-card".into(),
         board: "stable".into(),
@@ -157,7 +157,7 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
     assert!(reservations.contains(&"stable".into()));
     let reopened = reopened_store.run(root, None).await.unwrap();
     assert_eq!(reopened.boards.len(), 1);
-    assert!(reopened.boards[0].columns[3].cards.is_empty());
+    assert!(reopened.boards[0].columns[5].cards.is_empty());
     std::fs::remove_file(path).unwrap();
 }
 
@@ -270,7 +270,7 @@ fn exact_insertion_and_repeated_link_removal_preserve_neighbors() {
     }
     edit.action = "remove-column".into();
     edits::apply(&tx, &edit, "agent").unwrap();
-    assert_eq!(snapshot::read(&tx).unwrap().boards[0].columns.len(), 3);
+    assert_eq!(snapshot::read(&tx).unwrap().boards[0].columns.len(), 5);
 }
 
 #[tokio::test]
@@ -728,7 +728,7 @@ fn a_board_read_costs_the_same_queries_for_any_number_of_cards() {
         && card.checklist.len() == 1
         && card.activity.len() == 2));
     assert_eq!(board.columns[1].cards[0].title, "Card 1");
-    assert_eq!(board.columns[1].cards[1].title, "Card 5");
+    assert_eq!(board.columns[1].cards[1].title, "Card 7");
     assert!(issued <= 10, "{issued} queries");
 }
 
@@ -1033,7 +1033,7 @@ async fn edit_replies_carry_only_what_the_edit_touched() {
     let commented = edit("sw", "comment", "Project-2", "ready").await;
     assert_eq!(cards(&commented), ["Second"]);
     assert_eq!(commented.boards.len(), 2);
-    assert_eq!(commented.boards[1].columns.len(), 4);
+    assert_eq!(commented.boards[1].columns.len(), 6);
     assert_eq!(
         commented.boards[1].columns[0].cards[0].comments[0].text,
         "ready"

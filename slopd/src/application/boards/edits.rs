@@ -5,7 +5,7 @@
 use super::action::Action;
 use crate::shared::wire::BoardEdit;
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::{Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 
 fn required(value: &str, what: &str) -> Result<()> {
     ensure!(!value.trim().is_empty(), "{what} is required");
@@ -135,6 +135,7 @@ pub(super) fn apply(
         | Action::MoveColumn
         | Action::RemoveColumn
         | Action::ArchiveColumn
+        | Action::SetColumnRole
         | Action::MoveCard => edit_column(tx, action, e, author)?,
         Action::ArchiveCard => archive(tx, "cards.id=?1", &e.card, author)?,
         Action::RestoreCard => restore(tx, e, author)?,
@@ -224,7 +225,6 @@ pub(super) fn find_card(
     board: &str,
     reference: &str,
 ) -> rusqlite::Result<Option<String>> {
-    use rusqlite::OptionalExtension;
     tx.query_row("SELECT cards.id FROM cards JOIN columns ON cards.col=columns.id WHERE columns.board=?1 AND (cards.id=?2 OR cards.public_key=?2 OR cards.id=(SELECT card FROM card_key_aliases WHERE public_key=?2))", params![board,reference], |r| r.get(0)).optional()
 }
 
@@ -334,6 +334,7 @@ fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str
             tx.execute("DELETE FROM columns WHERE id=?", [&e.column])?;
         }
         Action::ArchiveColumn => archive(tx, "col=?1", &e.column, author)?,
+        Action::SetColumnRole => set_role(tx, e)?,
         Action::MoveColumn => {
             if e.before != e.column {
                 let position = column_position(tx, e)?;
@@ -364,6 +365,48 @@ fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str
         }
         _ => bail!("unknown board action"),
     }
+    Ok(())
+}
+
+/// The column roles, in board order. `column_roles` checks the same set.
+const ROLES: [&str; 6] = [
+    "backlog",
+    "ready",
+    "in_progress",
+    "review",
+    "blocked",
+    "done",
+];
+
+/// Give a column a role, or clear it with empty text. A role another column holds is
+/// refused, never moved silently: land and prime act on it.
+fn set_role(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
+    let role = e.text.trim();
+    if role.is_empty() {
+        tx.execute("DELETE FROM column_roles WHERE col=?", [&e.column])?;
+        return Ok(());
+    }
+    ensure!(
+        ROLES.contains(&role),
+        "role must be one of {}, or empty to clear",
+        ROLES.join(", ")
+    );
+    let holder: Option<String> = tx
+        .query_row(
+            "SELECT columns.name FROM column_roles JOIN columns ON columns.id=column_roles.col
+             WHERE column_roles.board=? AND column_roles.role=? AND column_roles.col!=?",
+            params![e.board, role, e.column],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(holder) = holder {
+        bail!("{holder} already has role {role}; clear it first");
+    }
+    tx.execute(
+        "INSERT INTO column_roles(col,board,role) VALUES(?1,?2,?3)
+         ON CONFLICT(col) DO UPDATE SET role=excluded.role",
+        params![e.column, e.board, role],
+    )?;
     Ok(())
 }
 
@@ -565,7 +608,6 @@ fn link_target(
 /// The card an ID, key or former key names on any board. Keys are unique across boards
 /// and match without regard to case, as prefixes do.
 fn linked_card(tx: &Transaction<'_>, reference: &str) -> Result<Option<String>> {
-    use rusqlite::OptionalExtension;
     Ok(tx
         .query_row(
             "SELECT id FROM cards WHERE id=?1 OR public_key=?1 COLLATE NOCASE

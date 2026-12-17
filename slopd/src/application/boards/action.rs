@@ -31,6 +31,7 @@ actions! {
     MoveColumn = "move-column",
     RemoveColumn = "remove-column",
     ArchiveColumn = "archive-column",
+    SetColumnRole = "set-column-role",
     AddCard = "add-card",
     MoveCard = "move-card",
     RemoveCard = "remove-card",
@@ -72,6 +73,8 @@ impl Action {
             | Self::DeleteArchive
             | Self::SetPrefix
             | Self::RemoveColumn
+            // Roles change what land and prime do, so plain writers cannot set them.
+            | Self::SetColumnRole
             | Self::RemoveCard
             | Self::EditComment
             | Self::RemoveComment
@@ -116,6 +119,7 @@ impl Action {
                 | Self::MoveColumn
                 | Self::RemoveColumn
                 | Self::ArchiveColumn
+                | Self::SetColumnRole
                 | Self::AddCard
         )
     }

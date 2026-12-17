@@ -311,10 +311,10 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
         )
         .unwrap();
     // Columns go by name and cards by key; edits answer with what they changed.
-    let added = board(&daemon, &["add-column", "Review"]);
+    let added = board(&daemon, &["add-column", "QA"]);
     let columns = added["columns"].as_array().unwrap();
     let backlog = columns[0]["id"].as_str().unwrap();
-    let review = columns[4]["id"].as_str().unwrap();
+    let review = columns[6]["id"].as_str().unwrap();
     let add = format!(
         "add-card --board Repo {backlog} Check protocol --description Steps --label wire --priority high"
     );
@@ -342,9 +342,9 @@ fn board_cli_edits_are_transactional_and_survive_restart() {
         &["link", key, "card", other["key"].as_str().unwrap()],
     );
     board(&daemon, &["comment", key, "Ready"]);
-    let moved = board(&daemon, &["move-card", key, "review"]);
-    assert_eq!(moved["column"], "Review");
-    board(&daemon, &["move-column", "Review", "--before", backlog]);
+    let moved = board(&daemon, &["move-card", key, "qa"]);
+    assert_eq!(moved["column"], "QA");
+    board(&daemon, &["move-column", "QA", "--before", backlog]);
     // Inspect through an independent connection while the daemon is live.
     {
         let db = rusqlite::Connection::open(daemon.root.join("data/boards.sqlite3")).unwrap();

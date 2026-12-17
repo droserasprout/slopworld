@@ -1486,6 +1486,10 @@ message BoardColumn {
   // ones when the read asks for them, whether or not `cards` carries them.
   repeated string card_ids = 5;
   repeated string archived_card_ids = 6;
+  // What land, prime and moves by role treat the column as: backlog, ready,
+  // in_progress, review, blocked or done; empty when untyped. At most one column of a
+  // board holds each role.
+  string role = 7;
 }
 message BoardCard {
   string id = 1;

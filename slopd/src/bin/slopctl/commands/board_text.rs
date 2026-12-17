@@ -51,7 +51,16 @@ pub(super) fn board_lines(board: &ProjectBoard, filtered: bool) -> String {
         if filtered && column.cards.is_empty() {
             continue;
         }
-        out.push_str(&format!("\n{} ({})\n", column.name, column.cards.len()));
+        let role = if column.role.is_empty() {
+            String::new()
+        } else {
+            format!("  [{}]", column.role)
+        };
+        out.push_str(&format!(
+            "\n{} ({}){role}\n",
+            column.name,
+            column.cards.len()
+        ));
         for card in &column.cards {
             out.push_str(&format!("  {:width$}  {}\n", card.key, card_traits(card)));
         }
@@ -139,6 +148,7 @@ fn card_json(board: &ProjectBoard, column: &BoardColumn, card: &BoardCard) -> Va
     if let Some(fields) = value.as_object_mut() {
         fields.insert("board".into(), json!(board.id));
         fields.insert("column".into(), json!(column.name));
+        fields.insert("column_role".into(), json!(column.role));
     }
     value
 }

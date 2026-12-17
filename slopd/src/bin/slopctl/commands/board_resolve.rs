@@ -79,6 +79,23 @@ pub(super) fn find_column<'a>(
         })
 }
 
+/// The column of a board that holds a role.
+pub(super) fn find_role_column<'a>(
+    board: &'a ProjectBoard,
+    role: &str,
+) -> Result<&'a BoardColumn, String> {
+    board
+        .columns
+        .iter()
+        .find(|column| column.role == role)
+        .ok_or_else(|| {
+            format!(
+                "{} has no {role} column; set one with `slopctl board column-role COLUMN {role}`",
+                board.name
+            )
+        })
+}
+
 fn names_card(card: &BoardCard, reference: &str) -> bool {
     card.id == reference
         || card.key.eq_ignore_ascii_case(reference)

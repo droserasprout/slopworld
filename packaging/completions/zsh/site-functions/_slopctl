@@ -430,6 +430,18 @@ _arguments "${_arguments_options[@]}" : \
 ':column:_default' \
 && ret=0
 ;;
+(column-role)
+_arguments "${_arguments_options[@]}" : \
+'--board=[]:BOARD:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':column:_default' \
+':role:(backlog ready in_progress review blocked done none)' \
+&& ret=0
+;;
 (set-prefix)
 _arguments "${_arguments_options[@]}" : \
 '--board=[]:BOARD:_default' \
@@ -443,6 +455,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (move-card)
 _arguments "${_arguments_options[@]}" : \
+'--role=[The column that holds this role instead of a named one]:ROLE:(backlog ready in_progress review blocked done)' \
 '--before=[Card to insert before]:BEFORE:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
@@ -450,7 +463,7 @@ _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
 ':card:_default' \
-':column:_default' \
+'::column:_default' \
 && ret=0
 ;;
 (remove-card)
@@ -774,6 +787,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (remove-column)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(column-role)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1775,6 +1792,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(column-role)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (set-prefix)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2267,8 +2288,9 @@ _slopctl__subcmd__board_commands() {
 'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
+'column-role:Give a column a role (what land and prime act on), or clear it with none' \
 'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
-'move-card:Move a card to a column of its board; omit --before to append' \
+'move-card:Move a card to a column of its board, named or by role; omit --before to append' \
 'remove-card:Delete a card and its discussion' \
 'title:Rename a card' \
 'describe:Replace a card'\''s description; give no text to clear it' \
@@ -2353,6 +2375,11 @@ _slopctl__subcmd__board__subcmd__check-remove_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board check-remove commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__board__subcmd__column-role_commands] )) ||
+_slopctl__subcmd__board__subcmd__column-role_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board column-role commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__comment_commands() {
     local commands; commands=()
@@ -2389,8 +2416,9 @@ _slopctl__subcmd__board__subcmd__help_commands() {
 'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
+'column-role:Give a column a role (what land and prime act on), or clear it with none' \
 'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
-'move-card:Move a card to a column of its board; omit --before to append' \
+'move-card:Move a card to a column of its board, named or by role; omit --before to append' \
 'remove-card:Delete a card and its discussion' \
 'title:Rename a card' \
 'describe:Replace a card'\''s description; give no text to clear it' \
@@ -2474,6 +2502,11 @@ _slopctl__subcmd__board__subcmd__help__subcmd__check-edit_commands() {
 _slopctl__subcmd__board__subcmd__help__subcmd__check-remove_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl board help check-remove commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__column-role_commands] )) ||
+_slopctl__subcmd__board__subcmd__help__subcmd__column-role_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl board help column-role commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__board__subcmd__help__subcmd__comment_commands] )) ||
 _slopctl__subcmd__board__subcmd__help__subcmd__comment_commands() {
@@ -2869,8 +2902,9 @@ _slopctl__subcmd__help__subcmd__board_commands() {
 'rename-column:Rename a column' \
 'move-column:Reorder a column; omit --before to append' \
 'remove-column:Remove an empty column' \
+'column-role:Give a column a role (what land and prime act on), or clear it with none' \
 'set-prefix:Change the key prefix of every card on the board, keeping their numbers' \
-'move-card:Move a card to a column of its board; omit --before to append' \
+'move-card:Move a card to a column of its board, named or by role; omit --before to append' \
 'remove-card:Delete a card and its discussion' \
 'title:Rename a card' \
 'describe:Replace a card'\''s description; give no text to clear it' \
@@ -2953,6 +2987,11 @@ _slopctl__subcmd__help__subcmd__board__subcmd__check-edit_commands() {
 _slopctl__subcmd__help__subcmd__board__subcmd__check-remove_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help board check-remove commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__column-role_commands] )) ||
+_slopctl__subcmd__help__subcmd__board__subcmd__column-role_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help board column-role commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__board__subcmd__comment_commands] )) ||
 _slopctl__subcmd__help__subcmd__board__subcmd__comment_commands() {

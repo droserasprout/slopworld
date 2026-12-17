@@ -148,6 +148,9 @@ _slopctl() {
             slopctl__subcmd__board,check-remove)
                 cmd="slopctl__subcmd__board__subcmd__check__subcmd__remove"
                 ;;
+            slopctl__subcmd__board,column-role)
+                cmd="slopctl__subcmd__board__subcmd__column__subcmd__role"
+                ;;
             slopctl__subcmd__board,comment)
                 cmd="slopctl__subcmd__board__subcmd__comment"
                 ;;
@@ -255,6 +258,9 @@ _slopctl() {
                 ;;
             slopctl__subcmd__board__subcmd__help,check-remove)
                 cmd="slopctl__subcmd__board__subcmd__help__subcmd__check__subcmd__remove"
+                ;;
+            slopctl__subcmd__board__subcmd__help,column-role)
+                cmd="slopctl__subcmd__board__subcmd__help__subcmd__column__subcmd__role"
                 ;;
             slopctl__subcmd__board__subcmd__help,comment)
                 cmd="slopctl__subcmd__board__subcmd__help__subcmd__comment"
@@ -474,6 +480,9 @@ _slopctl() {
                 ;;
             slopctl__subcmd__help__subcmd__board,check-remove)
                 cmd="slopctl__subcmd__help__subcmd__board__subcmd__check__subcmd__remove"
+                ;;
+            slopctl__subcmd__help__subcmd__board,column-role)
+                cmd="slopctl__subcmd__help__subcmd__board__subcmd__column__subcmd__role"
                 ;;
             slopctl__subcmd__help__subcmd__board,comment)
                 cmd="slopctl__subcmd__help__subcmd__board__subcmd__comment"
@@ -1106,7 +1115,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board)
-            opts="-h --json --sidecar --endpoint --help list show card add-card add-column rename-column move-column remove-column set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help"
+            opts="-h --json --sidecar --endpoint --help list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1369,6 +1378,28 @@ _slopctl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        slopctl__subcmd__board__subcmd__column__subcmd__role)
+            opts="-h --board --json --sidecar --endpoint --help backlog ready in_progress review blocked done none"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --board)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --endpoint)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         slopctl__subcmd__board__subcmd__comment)
             opts="-h --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1464,7 +1495,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__help)
-            opts="list show card add-card add-column rename-column move-column remove-column set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help"
+            opts="list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1618,6 +1649,20 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__help__subcmd__check__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__board__subcmd__help__subcmd__column__subcmd__role)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2036,12 +2081,16 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__move__subcmd__card)
-            opts="-h --before --json --sidecar --endpoint --help"
+            opts="-h --role --before --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --role)
+                    COMPREPLY=($(compgen -W "backlog ready in_progress review blocked done" -- "${cur}"))
+                    return 0
+                    ;;
                 --before)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2744,7 +2793,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__board)
-            opts="list show card add-card add-column rename-column move-column remove-column set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive"
+            opts="list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2898,6 +2947,20 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__help__subcmd__board__subcmd__check__subcmd__remove)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        slopctl__subcmd__help__subcmd__board__subcmd__column__subcmd__role)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

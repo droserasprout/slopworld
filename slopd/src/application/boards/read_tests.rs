@@ -139,7 +139,7 @@ async fn a_delta_carries_only_changed_cards_and_every_card_place() {
     assert_eq!(column.cards[1].comment_count, 1);
     assert!(column.cards[1].comments.is_empty());
     // Every column lists its places, empty ones too.
-    assert_eq!(delta.boards[0].columns.len(), 4);
+    assert_eq!(delta.boards[0].columns.len(), 6);
     assert!(delta.boards[0].columns[1].card_ids.is_empty());
 
     // A delta from the delta's own revision is unchanged; a later one carries the
@@ -326,7 +326,7 @@ async fn a_reference_read_shows_the_named_cards_and_summaries_of_their_links() {
     };
     // Keys match case-insensitively; the linked card comes without its discussion.
     let reply = board.read(read(&["sw-1"], false)).await;
-    assert_eq!(reply.boards[0].columns.len(), 4);
+    assert_eq!(reply.boards[0].columns.len(), 6);
     let cards = &reply.boards[0].columns[0].cards;
     assert_eq!(titles(cards), ["One", "Two"]);
     assert_eq!(cards[0].comments.len(), 1);

@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import { BoardCardSchema, BoardColumnSchema, ProjectBoardSchema } from "../src/protocol/gen/slopworld_pb";
+import { columnRoleItems, roleLabel } from "../src/views/board/boardModel";
 import { type CardMenuContext, cardMenuItems, selectionMenuItems } from "../src/views/board/cardMenu";
 
 const card = create(BoardCardSchema, { id: "c1", key: "B-1", title: "Fix login", assignee: "bot", priority: "high" });
@@ -154,5 +155,37 @@ describe("selection menu", () => {
 
   it("offers deletion only to board admins", () => {
     expect(selectionMenuItems(context(false)).some((item) => item.label.startsWith("Delete"))).toBe(false);
+  });
+});
+
+describe("column role menu", () => {
+  const columns = [
+    { id: "a", name: "Todo", role: "backlog" },
+    { id: "b", name: "Shipped", role: "done" },
+    { id: "c", name: "Ideas", role: "" },
+  ];
+
+  it("ticks the column's role and refuses roles another column holds", () => {
+    const set = vi.fn();
+    const items = columnRoleItems(columns[0]!, columns, set);
+    const row = (label: string) => items.find((item) => item.label === label)!;
+    expect(row("Backlog").checked).toBe(true);
+    expect(row("Done").disabled).toBe(true);
+    expect(row("Done").tip).toContain("Shipped");
+    expect(row("Review").disabled).toBe(false);
+    row("Review").run!();
+    expect(set).toHaveBeenCalledWith("review");
+    row("No role").run!();
+    expect(set).toHaveBeenLastCalledWith("");
+  });
+
+  it("does nothing for the role the column already holds", () => {
+    const set = vi.fn();
+    const items = columnRoleItems(columns[2]!, columns, set);
+    expect(items.find((item) => item.label === "No role")!.checked).toBe(true);
+    items.find((item) => item.label === "No role")!.run!();
+    items.find((item) => item.label === "Ready")!.run!();
+    expect(set.mock.calls).toEqual([["ready"]]);
+    expect(roleLabel("in_progress")).toBe("In progress");
   });
 });

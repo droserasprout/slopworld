@@ -313,6 +313,7 @@ insertion anchor by ID; a stale destination fails the transaction.
 | `detach` | `card`, attachment ID in `text` |
 | `archive-card` | `card`. Archives it in place. Until it is restored, an archived card refuses every edit except `restore-card` and `remove-card`. |
 | `archive-column` | `column`. Archives every card in it. |
+| `set-column-role` | `column`, role in `text`: `backlog`, `ready`, `in_progress`, `review`, `blocked` or `done`, or empty to clear. Requires Admin. A role another column of the board holds is refused. |
 | `restore-card` | An archived `card`, optional destination `column`. Appends it to that column, or to the column it was archived from. |
 | `remove-card` | `card` |
 | `delete-archive` | `confirm` set to true |

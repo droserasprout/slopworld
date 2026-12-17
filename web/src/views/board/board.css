@@ -176,6 +176,15 @@ button.board-tag:hover:not(:disabled) {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.board-role-chip {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
 .board-list-count {
   flex: none;
   min-width: 20px;

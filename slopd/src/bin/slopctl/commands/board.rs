@@ -8,7 +8,7 @@ use super::super::{
     http::{Endpoint, request},
 };
 use super::board_resolve::{
-    card_for, card_on, find_board, find_card, find_column, locate, writable_card,
+    card_for, card_on, find_board, find_card, find_column, find_role_column, locate, writable_card,
 };
 use super::board_text;
 use crate::shared::protocol::routes;
@@ -84,10 +84,14 @@ pub(crate) enum BoardArgs {
 /// Moving and editing cards.
 #[derive(Debug, PartialEq, Eq, clap::Subcommand)]
 pub(crate) enum CardArgs {
-    /// Move a card to a column of its board; omit --before to append
+    /// Move a card to a column of its board, named or by role; omit --before to append
     MoveCard {
         card: String,
-        column: String,
+        #[arg(required_unless_present = "role", conflicts_with = "role")]
+        column: Option<String>,
+        /// The column that holds this role instead of a named one
+        #[arg(long, value_parser = ROLES)]
+        role: Option<String>,
         /// Card to insert before
         #[arg(long)]
         before: Option<String>,
@@ -274,6 +278,14 @@ pub(crate) enum LayoutArgs {
         #[command(flatten)]
         board: BoardOpt,
     },
+    /// Give a column a role (what land and prime act on), or clear it with none
+    ColumnRole {
+        column: String,
+        #[arg(value_parser = ROLE_CHOICES)]
+        role: String,
+        #[command(flatten)]
+        board: BoardOpt,
+    },
     /// Change the key prefix of every card on the board, keeping their numbers
     SetPrefix {
         prefix: String,
@@ -281,6 +293,25 @@ pub(crate) enum LayoutArgs {
         board: BoardOpt,
     },
 }
+
+/// Column roles; the daemon checks the same set.
+pub(super) const ROLES: [&str; 6] = [
+    "backlog",
+    "ready",
+    "in_progress",
+    "review",
+    "blocked",
+    "done",
+];
+const ROLE_CHOICES: [&str; 7] = [
+    "backlog",
+    "ready",
+    "in_progress",
+    "review",
+    "blocked",
+    "done",
+    "none",
+];
 
 /// What `add-card` sets on the new card in the same edit, so no follow-up call has to
 /// name the card by key.
@@ -473,8 +504,17 @@ fn card_edit(
     let edit = |action: &str, text: String| json!({"action":action,"board":board.id,"card":card.id,"text":text});
     let shows = Shows::Card(card.id.clone());
     Ok(match args {
-        MoveCard { column, before, .. } => {
-            let column = find_column(board, &column)?;
+        MoveCard {
+            column,
+            role,
+            before,
+            ..
+        } => {
+            let column = match (column, role) {
+                (_, Some(role)) => find_role_column(board, &role)?,
+                (Some(column), None) => find_column(board, &column)?,
+                (None, None) => return Err("name a column or pass --role".into()),
+            };
             let before = before
                 .map(|other| card_on(board, &other).map(|other| other.id.clone()))
                 .transpose()?;
@@ -603,6 +643,7 @@ fn layout_edit(
     | RenameColumn { board, .. }
     | MoveColumn { board, .. }
     | RemoveColumn { board, .. }
+    | ColumnRole { board, .. }
     | SetPrefix { board, .. }) = &args;
     let board = find_board(catalog, board.board.as_deref(), false)?;
     let column_id = |name: &str| find_column(board, name).map(|column| column.id.clone());
@@ -655,6 +696,11 @@ fn layout_edit(
         ),
         RemoveColumn { column, .. } => (
             json!({"action":"remove-column","board":board.id,"column":column_id(&column)?}),
+            shows,
+        ),
+        ColumnRole { column, role, .. } => (
+            json!({"action":"set-column-role","board":board.id,"column":column_id(&column)?,
+                "text":if role == "none" { "" } else { role.as_str() }}),
             shows,
         ),
         SetPrefix { prefix, .. } => (
