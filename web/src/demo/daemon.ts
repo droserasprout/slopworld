@@ -110,6 +110,29 @@ class Terminal {
   /** Rows scrolled off that are no longer kept: trimmed from history or cleared away. */
   #gone = 0;
 
+  /** Finished lines never change, so their rows are kept per width; only the line being written is wrapped again. */
+  readonly #wrapped = new WeakMap<Line, { cols: number; rows: string[] }>();
+  #wrap(body: readonly Line[]): { rows: string[]; lastWidth: number } {
+    const rows: string[] = [];
+    let lastWidth = 0;
+    body.forEach((line, i) => {
+      if (i === this.lines.length - 1) {
+        const fresh = wrap([line], this.cols);
+        rows.push(...fresh.rows);
+        lastWidth = fresh.lastWidth;
+        return;
+      }
+      let kept = this.#wrapped.get(line);
+      if (kept?.cols !== this.cols) {
+        kept = { cols: this.cols, rows: wrap([line], this.cols).rows };
+        this.#wrapped.set(line, kept);
+      }
+      for (const row of kept.rows) rows.push(row);
+      lastWidth = 0;
+    });
+    return { rows, lastWidth };
+  }
+
   #layout(): {
     foot: ReturnType<Footer> | undefined;
     rows: string[];
@@ -121,7 +144,7 @@ class Terminal {
     const footRows = foot ? foot.lines.flatMap((line) => wrap([line], this.cols).rows.slice(0, 1)) : [];
     // Under a footer the line being written is not shown until it has text.
     const body = foot && this.lines.at(-1)?.length === 0 ? this.lines.slice(0, -1) : this.lines;
-    const { rows, lastWidth } = wrap(body, this.cols);
+    const { rows, lastWidth } = this.#wrap(body);
     const room = Math.max(this.rows - footRows.length, 0);
     // A new width rewraps everything; the client starts its history over then too.
     if (this.#topCols !== this.cols) {
@@ -251,24 +274,26 @@ export class DemoDaemon implements Transport {
     const name = payload.case && "name" in payload.value ? (payload.value.name ?? "") : "";
     if (payload.case === "sub") {
       this.#subscribed.add(name);
-      this.#draw(name);
+      this.#show(name);
     } else if (payload.case === "unsub") {
       this.#subscribed.delete(name);
     } else if (payload.case === "resize") {
       const terminal = this.terminal(name);
       terminal.cols = payload.value.cols || terminal.cols;
       terminal.rows = payload.value.rows || terminal.rows;
-      this.#draw(name);
+      this.#show(name);
     } else if (payload.case === "scroll") {
       // Answer after the call returns, as a socket would: the client files the request once sent.
       const { off, requestId } = payload.value;
       queueMicrotask(() => {
+        // The capture must not be newer than the last live frame the client has.
+        if (this.#dirty.has(name)) this.#show(name);
         if (this.#subscribed.has(name)) {
           this.emit({ case: "screen", value: this.terminal(name).frame(name, off ?? 0, requestId ?? 0n) });
         }
       });
     } else if (payload.case === "redraw") {
-      this.#draw(name);
+      this.#show(name);
     } else if (payload.case === "keys") {
       this.#inputs.get(name)?.(payload.value.keys, !!payload.value.literal);
     } else if (payload.case === "dismiss") {
@@ -289,7 +314,23 @@ export class DemoDaemon implements Transport {
     return terminal;
   }
 
+  /** Terminals written since their last frame: output goes out at most once a frame, as a
+   * real terminal's would, rather than once per character or spinner tick. */
+  readonly #dirty = new Set<string>();
+  #flushing: ReturnType<typeof setTimeout> | null = null;
+
   #draw(name: string): void {
+    if (!this.#subscribed.has(name)) return;
+    this.#dirty.add(name);
+    this.#flushing ??= setTimeout(() => {
+      this.#flushing = null;
+      for (const each of [...this.#dirty]) this.#show(each);
+    }, 16);
+  }
+
+  /** Send `name`'s screen now. */
+  #show(name: string): void {
+    this.#dirty.delete(name);
     if (this.#subscribed.has(name)) this.emit({ case: "screen", value: this.terminal(name).frame(name) });
   }
 

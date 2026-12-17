@@ -43,11 +43,25 @@ function oval(c, x, y, rx, ry = rx) {
     box(c, x - width, y + j, 2 * width + 1);
   }
 }
+// A soft light, painted once per radius and colour, then stamped: gradients are
+// slow to build every frame, in Firefox most of all.
+const glows = new Map();
 function glow(x, y, r, c) {
-  const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-  light.addColorStop(0, c);
-  light.addColorStop(1, c.slice(0, 7) + "00");
-  box(light, x - r, y - r, 2 * r, 2 * r);
+  const key = r + c;
+  let sprite = glows.get(key);
+  if (!sprite) {
+    const size = Math.max(1, R(2 * r));
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = size;
+    const g = sprite.getContext("2d");
+    const light = g.createRadialGradient(r, r, 0, r, r, r);
+    light.addColorStop(0, c);
+    light.addColorStop(1, c.slice(0, 7) + "00");
+    g.fillStyle = light;
+    g.fillRect(0, 0, size, size);
+    glows.set(key, sprite);
+  }
+  ctx.drawImage(sprite, R(x - r), R(y - r));
 }
 function vertical(top, bottom, colors) {
   const g = ctx.createLinearGradient(0, top, 0, bottom);
@@ -513,38 +527,77 @@ function walker(t, i) {
   helmet(t, i, head, shell);
   ctx.restore();
 }
+// A beam's columns fade with distance: one gradient for the outer light and one for the core.
+const beamFill = {};
+function beamGradient(color, scale) {
+  const g = ctx.createLinearGradient(9, 0, 79, 0);
+  for (let j = 1; j <= 70; j += 3) {
+    const alpha = 0.66 * scale * (1 - j / 71) ** 1.35;
+    g.addColorStop(
+      (j - 1) / 70,
+      color +
+        R(alpha * 255)
+          .toString(16)
+          .padStart(2, "0"),
+    );
+  }
+  g.addColorStop(1, color + "00");
+  return g;
+}
 function beam(t, i, f, head, bob, groundAt) {
   const tip = head + 4;
   const angle = sin(tau * t * 6 + i * 2) * 0.08 + 0.38;
-  // Volumetric beam and a soft pool where it meets the trail.
+  // Volumetric beam and a soft pool where it meets the trail: each a stepped outline
+  // on whole pixels, filled once, rather than a rectangle per column.
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   const fade = Math.min(1, f * 32);
   let spot = 12;
   while (spot < 65 && tip - bob + angle * spot < groundAt(8 + spot)) spot++;
+  const outer = [],
+    inner = [];
   for (let j = 1; j <= 70; j++) {
     const a = R(j * angle),
       r = 1 + R(j * 0.23);
-    if (view && j > spot) {
-      const ground = groundAt(8 + j);
-      if (tip - bob + a - r > ground + 2) continue;
-    }
-    ctx.globalAlpha = fade * 0.66 * (1 - j / 71) ** 1.35;
+    const x = 8 + j;
+    let top = tip + a,
+      low = top,
+      coreTop = top,
+      coreLow = top;
+    const hidden = view && j > spot && tip - bob + a - r > groundAt(8 + j) + 2;
     const depth = view ? groundAt(8 + j) + bob - tip - a + 3 : r;
-    if (depth < -r) continue;
-    box("#f2c774", 8 + j, tip + a - r, 1, r + Math.min(depth, r) + 1);
-    ctx.globalAlpha *= 0.45;
-    const core = R(r * 0.57);
-    if (depth >= -core)
-      box(
-        "#ffe4a5",
-        8 + j,
-        tip + a - core,
-        1,
-        core + Math.min(depth, core) + 1,
-      );
+    if (!hidden && depth >= -r) {
+      top = tip + a - r;
+      low = top + R(r + Math.min(depth, r) + 1);
+      const core = R(r * 0.57);
+      if (depth >= -core) {
+        coreTop = tip + a - core;
+        coreLow = coreTop + R(core + Math.min(depth, core) + 1);
+      }
+    }
+    outer.push([x, top, low]);
+    inner.push([x, coreTop, coreLow]);
   }
+  beamFill.outer ??= beamGradient("#f2c774", 1);
+  beamFill.inner ??= beamGradient("#ffe4a5", 0.45);
   ctx.globalAlpha = fade;
+  for (const [columns, fill] of [
+    [outer, beamFill.outer],
+    [inner, beamFill.inner],
+  ]) {
+    ctx.beginPath();
+    for (const [x, top] of columns) {
+      ctx.lineTo(x, top);
+      ctx.lineTo(x + 1, top);
+    }
+    for (let k = columns.length - 1; k >= 0; k--) {
+      const [x, , low] = columns[k];
+      ctx.lineTo(x + 1, low);
+      ctx.lineTo(x, low);
+    }
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
   ctx.translate(8 + spot, groundAt(8 + spot) + bob);
   ctx.scale(1, 0.22);
   glow(0, 0, 25, "#ffbf525c");
@@ -681,8 +734,13 @@ function render(t) {
     const u = x + sin(p + t * tau * 2) * 5,
       v = y + cos(p + t * tau * 3) * 3;
     ctx.globalAlpha = 0.45 + 0.4 * sin(p + t * tau * 5);
-    glow(u, v, 5, "#d3f25170");
-    box("#fff584", u, v);
+    // Halo, cross and point: a few flat rectangles are cheaper than a soft sprite.
+    const fx = R(u),
+      fy = R(v);
+    box("#d3f2512c", fx - 2, fy - 1, 5, 3);
+    box("#d3f2512c", fx - 1, fy - 2, 3, 5);
+    box("#d3f25158", fx - 1, fy - 1, 3, 3);
+    box("#fff584", fx, fy);
   }
   ctx.restore();
 }
@@ -691,11 +749,26 @@ render(0);
 if (!params.has("still")) {
   const fps = view?.name === "hollow" ? 24 : 16;
   let last = -1;
+  let shown = true;
+  let running = false;
   function tick(ms) {
+    running = shown;
+    if (!shown) return;
     const frame = floor((ms * fps) / 1000) % (24 * fps);
     if (frame !== last) render(frame / (24 * fps));
     last = frame;
     requestAnimationFrame(tick);
   }
+  // Scrolled out of view behind a page, the scene stops drawing until it is back. An
+  // observer inside a frame measures the frame's own viewport, so watch the <iframe>
+  // from the page that holds it (same origin; frameElement is null otherwise).
+  const host = window.frameElement;
+  const Observer =
+    host?.ownerDocument.defaultView.IntersectionObserver ??
+    IntersectionObserver;
+  new Observer(([entry]) => {
+    shown = entry?.isIntersecting ?? true;
+    if (shown && !running) requestAnimationFrame(tick);
+  }).observe(host ?? canvas);
   requestAnimationFrame(tick);
 }

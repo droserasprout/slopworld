@@ -1021,10 +1021,14 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     for (const resume of waiting) resume();
     waiting.clear();
   };
-  new IntersectionObserver(([entry]) => {
+  // An observer inside a frame measures the frame's own viewport: watch the <iframe> from
+  // the page that holds it (same origin; frameElement is null otherwise).
+  const host = window.frameElement;
+  const Observer = host?.ownerDocument.defaultView?.IntersectionObserver ?? IntersectionObserver;
+  new Observer(([entry]) => {
     onScreen = entry?.isIntersecting ?? true;
     wake();
-  }).observe(document.documentElement);
+  }).observe(host ?? document.documentElement);
   addEventListener("message", (event) => {
     if (event.origin !== location.origin || (event.data !== SHOW && event.data !== HIDE)) return;
     visible = event.data === SHOW;
