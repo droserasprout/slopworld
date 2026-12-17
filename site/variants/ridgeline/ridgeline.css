@@ -264,7 +264,7 @@ h1 {
   font-size: clamp(30px, 3.2vw, 52px);
   line-height: 1.06;
   letter-spacing: -0.03em;
-  max-width: 14em;
+  max-width: 16em;
   text-shadow: 0 2px 0 #0a0f0c;
 }
 .intro p {
@@ -376,6 +376,8 @@ h1 {
 .hero {
   aspect-ratio: 912 / 392;
   min-height: 560px;
+  /* Wide screens crop the sky, so the demo bar stays on the first screen. */
+  max-height: max(560px, 86svh);
   width: 100%;
 }
 main {
@@ -388,5 +390,58 @@ main {
 @media (max-width: 760px) {
   main {
     margin-top: 24px;
+  }
+}
+
+/* Label trials: ?pins=dots (a dot with a caption beside it), ?pins=plain (mono text over a marker). */
+@media (min-width: 761px) {
+  [data-pins] .pins li {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #ddd7bd;
+    text-shadow:
+      0 1px 3px #000,
+      0 0 8px #000;
+  }
+  [data-pins] .pins b::before {
+    content: none;
+  }
+  [data-pins="dots"] .pins li {
+    transform: translate(-4px, -4px);
+    padding-left: 16px;
+  }
+  [data-pins="dots"] .pins li.l {
+    transform: translate(calc(-100% + 4px), -4px);
+    padding: 0 16px 0 0;
+    text-align: right;
+  }
+  [data-pins="dots"] .pins li::after {
+    left: 0;
+    top: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d1d970;
+    box-shadow: 0 0 0 4px #d1d97033;
+  }
+  [data-pins="dots"] .pins li.l::after {
+    left: auto;
+    right: 0;
+  }
+  [data-pins="plain"] .pins li {
+    transform: translate(-50%, calc(-100% - 22px));
+    justify-items: center;
+    font: 12px / 1.4 Jet;
+  }
+  [data-pins="plain"] .pins b {
+    font-size: 12px;
+  }
+  [data-pins="plain"] .pins li::after {
+    left: calc(50% - 3px);
+    top: calc(100% + 14px);
+    width: 6px;
+    height: 6px;
+    background: #d1d970;
   }
 }
