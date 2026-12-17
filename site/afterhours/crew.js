@@ -225,14 +225,26 @@ function workshop(t, tools, x, y) {
   // down until the head rests on the roof.
   const px = 10,
     py = -15 + R(sin(t * tau * 6 + 1));
-  const angle = -1.85 + rise * 0.55;
-  const hx = R(px + cos(angle) * 14),
-    hy = R(py + sin(angle) * 14);
-  line("#794023", px, py, hx, hy, 2);
-  line("#f5b358", px, py, hx, hy);
-  box(ink, hx - 3, hy - 2, 7, 5);
-  box("#a9bfbc", hx - 2, hy - 1, 6, 3);
-  box("#e9ead8", hx - 2, hy - 1, 6);
+  // Raised over the helmet's front, then down onto the roof.
+  const angle = -1.92 + rise * 0.7;
+  const dx = cos(angle),
+    dy = sin(angle);
+  const hx = px + dx * 14,
+    hy = py + dy * 14;
+  line("#794023", px, py, R(hx), R(hy), 2);
+  line("#f5b358", px, py, R(hx), R(hy));
+  // The head, pixel by pixel across the handle's end: outline, steel, a lit striking edge.
+  for (let gy = R(hy) - 5; gy <= R(hy) + 5; gy++) {
+    for (let gx = R(hx) - 5; gx <= R(hx) + 5; gx++) {
+      const ox = gx + 0.5 - hx,
+        oy = gy + 0.5 - hy;
+      const across = -ox * dy + oy * dx,
+        along = ox * dx + oy * dy;
+      if (Math.abs(across) > 3.8 || Math.abs(along) > 2.2) continue;
+      const rim = Math.abs(across) > 2.8 || Math.abs(along) > 1.2;
+      box(rim ? ink : along > 0 ? "#e9ead8" : "#a9bfbc", gx, gy);
+    }
+  }
   if (hit < 0.32 && cycle < 0.6) {
     for (let j = 0; j < 5; j++) {
       box(
