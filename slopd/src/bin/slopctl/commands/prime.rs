@@ -32,7 +32,9 @@ built-in subagents. Keep the task ID and run `slopctl task wait ID` until the ta
 without short timeouts; do not poll `task show`, `task list` or `status`.
 - Assigned task: `slopctl task show`, then `slopctl task accept`. Report with `slopctl task \
 progress NOTE` and end with `slopctl task finish RESULT` or `slopctl task fail REASON`. \
-Without `--id ID` these act on your one open task; with several open, pass `--id ID`.
+Without `--id ID` these act on your one open task; with several open, pass `--id ID`. \
+When the project gates finishes, `task finish` runs its checks; the task shows `checking`, \
+and a failure comes back as your next input.
 - Board: read a card with `slopctl board card KEY`; take one with `slopctl board assign KEY` \
 (one assignee per card) and move it to the board's in-progress column. Plan as checklist \
 items (`board check-add`) and tick them as they land (`board check`). Link the worktree, \

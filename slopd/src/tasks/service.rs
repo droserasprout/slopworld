@@ -9,6 +9,15 @@ use std::{
     path::Path,
 };
 
+/// How a finish gate round ends.
+#[derive(Debug)]
+pub(crate) enum GateSettle {
+    /// Back to `working` with one more attempt; the note says what failed.
+    Retry(String),
+    /// A final status; the verdict follows the worker's kept result.
+    Settle(Status, String),
+}
+
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct BatchResult {
     pub committed: Vec<String>,
@@ -189,6 +198,7 @@ impl Tasks {
                 created_ms: now,
                 updated_ms: now,
                 worker,
+                gate: None,
             },
             self.next_order,
         )
@@ -281,6 +291,21 @@ impl Tasks {
         status: Status,
         note: Option<String>,
     ) -> Result<Task> {
+        self.update_gated(who, sender, id, status, note, None)
+    }
+
+    /// `update`, also replacing the finish gate record when `gate` is given. Only the
+    /// finish gate moves a task into `checking`; while it is there, the recipient may
+    /// only fail it, and the gate settles it with `settle_gate`.
+    pub(crate) fn update_gated(
+        &mut self,
+        who: &str,
+        sender: &str,
+        id: &str,
+        status: Status,
+        note: Option<String>,
+        gate: Option<super::Gate>,
+    ) -> Result<Task> {
         let entry = self.by_id.get(id).context("Task does not exist")?;
         // The recipient owns the work, so only it may revise a final result; root acts as it.
         ensure!(
@@ -297,6 +322,11 @@ impl Tasks {
             !entry.task.status.is_terminal() || status.is_terminal(),
             "Task is finished. Report a revised result with finish or fail instead."
         );
+        ensure!(
+            entry.task.status != Status::Checking
+                || matches!(status, Status::Failed | Status::Canceled),
+            "Checks are running on your finish. A failure arrives as your next input; wait for it."
+        );
         if status == Status::Canceled {
             let plan = CancellationPlan::prepare(entry, who, false, false)?;
             return self.cancel(plan, sender.into(), note);
@@ -304,7 +334,58 @@ impl Tasks {
         let mut task = entry.task.clone();
         let order = entry.order;
         task.record_update(sender.into(), status, note);
+        if gate.is_some() {
+            task.gate = gate;
+        }
         self.persist(task, order)
+    }
+
+    /// Records the runs a gate round started; `None` when the task left `checking`.
+    pub(crate) fn set_gate_runs(&mut self, id: &str, runs: Vec<String>) -> Result<Option<Task>> {
+        let Some(entry) = self.by_id.get(id).filter(|e| e.task.status == Status::Checking) else {
+            return Ok(None);
+        };
+        let mut task = entry.task.clone();
+        let order = entry.order;
+        task.gate.get_or_insert_default().runs = runs;
+        self.persist(task, order).map(Some)
+    }
+
+    /// Ends a gate round. Applies only while the task is `checking` on exactly `runs`, so
+    /// a watcher left over from a restart, a cancel or an earlier round changes nothing.
+    pub(crate) fn settle_gate(
+        &mut self,
+        id: &str,
+        runs: &[String],
+        settle: GateSettle,
+    ) -> Result<Option<Task>> {
+        let Some(entry) = self.by_id.get(id).filter(|e| {
+            e.task.status == Status::Checking
+                && e.task.gate.as_ref().is_some_and(|gate| gate.runs == runs)
+        }) else {
+            return Ok(None);
+        };
+        let mut task = entry.task.clone();
+        let order = entry.order;
+        let mut gate = task.gate.clone().unwrap_or_default();
+        let (status, note) = match settle {
+            GateSettle::Retry(note) => {
+                gate.attempts = gate.attempts.saturating_add(1);
+                (Status::Working, note)
+            }
+            GateSettle::Settle(status, verdict) => {
+                let note = if gate.finish_note.trim().is_empty() {
+                    verdict
+                } else {
+                    format!("{}\n\n{verdict}", gate.finish_note)
+                };
+                (status, note)
+            }
+        };
+        gate.runs.clear();
+        task.gate = Some(gate);
+        task.record_update("slopd".into(), status, Some(note));
+        self.persist(task, order).map(Some)
     }
 
     /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
@@ -380,6 +461,13 @@ impl Tasks {
         let order = entry.order;
         if task.status.is_terminal() {
             return Ok(Some(task));
+        }
+        // The finish gate owns a checking task: its runs end, then it settles the task,
+        // as failed when the checks failed, since the worker cannot fix them any more.
+        if task.status == Status::Checking {
+            task.gate.get_or_insert_default().worker_exited = true;
+            self.persist(task, order)?;
+            return Ok(None);
         }
         // The worker never took the reopened task: keep its earlier result.
         if untaken_reopen(&task) {

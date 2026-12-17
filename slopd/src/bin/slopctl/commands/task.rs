@@ -354,14 +354,13 @@ pub(super) fn run_update(
     action: &UpdateAction,
     id: &str,
     note: Option<&str>,
+    skip_checks: Option<&str>,
 ) -> Result<(), String> {
-    let v = request(
-        endpoint,
-        session,
-        "POST",
-        &task_path(id),
-        Some(json!({ "status": action.status(), "note": note })),
-    )?;
+    let body = match skip_checks {
+        Some(reason) => json!({ "status": action.status(), "note": note, "skip_checks": reason }),
+        None => json!({ "status": action.status(), "note": note }),
+    };
+    let v = request(endpoint, session, "POST", &task_path(id), Some(body))?;
     emit(&v, json);
     Ok(())
 }

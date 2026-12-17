@@ -98,6 +98,7 @@ impl Records {
                 "created_ms",
                 "updated_ms",
                 "worker",
+                "gate",
                 "storage_order",
             ],
         )?;

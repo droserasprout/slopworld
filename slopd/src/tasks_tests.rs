@@ -325,6 +325,7 @@ fn summary_keeps_short_bodies_whole_and_cuts_long_ones_on_a_character() {
         created_ms: 1,
         updated_ms: 2,
         worker: None,
+        gate: None,
     };
     let short = task("  two\n\tlines  ").summary();
     assert_eq!(short.body, "two lines");

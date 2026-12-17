@@ -42,6 +42,11 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
         }),
         worker_slot_ahead: None,
         recipient_held: None,
+        gate: task.gate.map(|gate| wire::TaskGate {
+            attempts: gate.attempts,
+            runs: gate.runs,
+            skipped: gate.skipped,
+        }),
     }
 }
 
@@ -60,6 +65,7 @@ fn task_status_view(status: crate::tasks::Status) -> &'static str {
         Status::Queued => task_status::QUEUED,
         Status::Accepted => task_status::ACCEPTED,
         Status::Working => task_status::WORKING,
+        Status::Checking => task_status::CHECKING,
         Status::Done => task_status::DONE,
         Status::Failed => task_status::FAILED,
         Status::Canceled => task_status::CANCELED,
@@ -388,7 +394,7 @@ pub(crate) async fn update_task(
 ) -> ApiResult<wire::TaskResult> {
     let q: UpdateTaskReq = domain(q)?;
     let who = task_participant(&m, &cap, &headers).await?;
-    let task = worker_tasks::update(&m, &cap, who, &id, q.status, q.note)
+    let task = worker_tasks::update(&m, &cap, who, &id, q.status, q.note, q.skip_checks)
         .await
         .map_err(operation_error)?;
     Ok(Proto(wire::TaskResult {

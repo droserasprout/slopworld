@@ -586,7 +586,7 @@ export const enums = {
   libraryKind: ["prompt", "shell", "fa", "timer"] as const,
   libraryLink: ["project", "temp", "ask"] as const,
   fileActionMode: ["ask", "show_result", "open_terminal", "nothing"] as const,
-  taskStatus: ["queued", "accepted", "working", "done", "failed", "canceled"] as const,
+  taskStatus: ["queued", "accepted", "working", "checking", "done", "failed", "canceled"] as const,
   usageUnit: ["pct", "usd"] as const,
   presetWarningLevel: ["none", "sensitive", "host_control"] as const,
   notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died"] as const,

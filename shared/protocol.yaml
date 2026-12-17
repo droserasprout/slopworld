@@ -623,7 +623,7 @@ enums:
   library_kind: [prompt, shell, fa, timer]
   library_link: [project, temp, ask]
   file_action_mode: [ask, show_result, open_terminal, nothing]
-  task_status: [queued, accepted, working, done, failed, canceled]
+  task_status: [queued, accepted, working, checking, done, failed, canceled]
   usage_unit: [pct, usd]
   preset_warning_level: [none, sensitive, host_control]
   notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died]

@@ -125,4 +125,45 @@ impl Store {
         }
         Ok(())
     }
+
+    /// Comments on the live cards that link the task, moving none (D4): the finish
+    /// gate's verdict. The first failure stops.
+    pub(crate) async fn comment_task_cards(
+        &self,
+        projects: Vec<(String, String)>,
+        task: String,
+        author: &str,
+        text: &str,
+    ) -> Result<usize> {
+        let cards: Vec<(String, String)> = self
+            .transaction(projects.clone(), super::Access::Read, move |tx, _| {
+                tx.prepare_cached(
+                    "SELECT DISTINCT columns.board,cards.id FROM links
+                     JOIN cards ON cards.id=links.card JOIN columns ON columns.id=cards.col
+                     JOIN boards ON boards.id=columns.board
+                     WHERE links.kind='task' AND links.target=?
+                     AND cards.archived_ms=0 AND boards.archived=0
+                     ORDER BY cards.public_key",
+                )?
+                .query_map([&task], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Into::into)
+            })
+            .await?;
+        for (board, card) in &cards {
+            let comment = BoardEdit {
+                action: "comment".into(),
+                board: board.clone(),
+                card: card.clone(),
+                text: text.to_owned(),
+                ..BoardEdit::default()
+            };
+            let editor = Editor {
+                author: author.to_owned(),
+                worktrees: Vec::new(),
+            };
+            self.run(projects.clone(), Some((comment, editor))).await?;
+        }
+        Ok(cards.len())
+    }
 }

@@ -515,7 +515,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "finish" -d 'Mark a task done, with an optional result'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "fail" -d 'Mark a task failed, with an optional reason'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'
@@ -558,6 +558,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from progress" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from progress" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from progress" -s h -l help -d 'Print help'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from finish" -l skip-checks -d 'Skip the project\'s finish gate, saying why; the sender sees the reason. Put it before the result text' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from finish" -l id -d 'Task ID (default: your one open task, else SLOPWORLD_TASK_ID; follow-ups: SLOPWORLD_TASK_ID)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from finish" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from finish" -l json -d 'Print JSON instead of human-readable output'
@@ -592,7 +593,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "finish" -d 'Mark a task done, with an optional result'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "fail" -d 'Mark a task failed, with an optional reason'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'
@@ -780,7 +781,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "finish" -d 'Mark a task done, with an optional result'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "fail" -d 'Mark a task failed, with an optional reason'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "followup" -d 'Send a follow-up prompt to the current worker run (requires follow-up permission); the words are the required message'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "cancel" -d 'Cancel a task without stopping its worker; ID is required'

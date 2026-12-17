@@ -1,6 +1,6 @@
 //! Project mount identity and request mapping for the editor.
 
-import type { Mount, Project, ProjectCheck, ProjectLand } from "../../protocol/gen/slopworld_pb";
+import type { Mount, Project, ProjectCheck, ProjectFinishGate, ProjectLand } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 
 export type DraftMount = Pick<Mount, "from" | "to" | "mode">;
@@ -24,14 +24,14 @@ export function isPrimaryMount(project: Pick<Project, "dir" | "expandedDir">, mo
 }
 
 /**
- * The whole project for a save, which replaces it. `saved` carries the saved checks and
- * land policy through, so an edit of other fields keeps them.
+ * The whole project for a save, which replaces it. `saved` carries the saved checks, land
+ * policy and finish gate through, so an edit of other fields keeps them.
  */
 export function projectRequest(
   fields: { name: string; dir: string; temp: boolean; worktreeRoot: string },
   primary: DraftMount | undefined,
   mounts: readonly DraftMount[],
-  saved: { checks?: readonly ProjectCheck[]; land?: ProjectLand } = {},
+  saved: { checks?: readonly ProjectCheck[]; land?: ProjectLand; finishGate?: ProjectFinishGate } = {},
 ): RequestOf<"projects", "POST"> {
   const name = fields.name.trim();
   if (!name) throw new Error("Enter a project name.");
@@ -54,5 +54,8 @@ export function projectRequest(
       network,
     })),
     ...(saved.land && { land: { requireChecks: saved.land.requireChecks, requireSigned: saved.land.requireSigned } }),
+    ...(saved.finishGate && {
+      finishGate: { enabled: saved.finishGate.enabled, retries: saved.finishGate.retries },
+    }),
   };
 }

@@ -4637,12 +4637,16 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__task__subcmd__finish)
-            opts="-h --id --json --sidecar --endpoint --help"
+            opts="-h --skip-checks --id --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --skip-checks)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --id)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

@@ -71,6 +71,41 @@ pub struct ProjectCfg {
     /// What landing a worktree requires beyond readiness.
     #[serde(default, skip_serializing_if = "LandPolicy::is_default")]
     pub land: LandPolicy,
+    /// Whether `task finish` from a worker runs the project checks first.
+    #[serde(default, skip_serializing_if = "FinishGate::is_default")]
+    pub finish_gate: FinishGate,
+}
+
+/// The finish gate (SW-518): a worker's finish runs the needed checks on its worktree,
+/// and failures go back to the same worker up to `retries` times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinishGate {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_finish_retries")]
+    pub retries: u32,
+}
+
+/// Most failed rounds a gate may send back before it settles anyway.
+pub const MAX_FINISH_RETRIES: u32 = 10;
+
+fn default_finish_retries() -> u32 {
+    2
+}
+
+impl Default for FinishGate {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            retries: default_finish_retries(),
+        }
+    }
+}
+
+impl FinishGate {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Land gates a project can set. Both read only the daemon config.

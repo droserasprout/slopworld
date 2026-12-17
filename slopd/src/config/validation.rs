@@ -460,6 +460,12 @@ pub(crate) fn validate_checks(project: &ProjectCfg) -> Result<()> {
             project.name
         );
     }
+    anyhow::ensure!(
+        project.finish_gate.retries <= crate::config::MAX_FINISH_RETRIES,
+        "Project {:?} allows at most {} finish gate retries.",
+        project.name,
+        crate::config::MAX_FINISH_RETRIES
+    );
     Ok(())
 }
 

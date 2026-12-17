@@ -1,0 +1,522 @@
+//! The finish gate (SW-518): a recipient's `task finish` in a gated project's worktree
+//! runs the project's needed checks before the task settles. Owns the decision to gate a
+//! finish, the watcher of each round, the verdict, and handing a failure back to the same
+//! worker as its next input.
+//!
+//! `tasks/service.rs` owns the transitions (`update_gated`, `set_gate_runs`,
+//! `settle_gate`) and refuses a stale round; `application/checks.rs` owns the runs;
+//! `session/delivery.rs` the follow-up path. No caller waits on a round: `task finish`
+//! returns once the checks are queued, as agent tool timeouts would kill a long wait.
+
+use super::checks::{Checks, StartRequest};
+use super::{Application, Configuration};
+use crate::checks::{CheckRun, RunStatus, Trigger};
+use crate::tasks::{Gate, GateSettle, Status, Task};
+use anyhow::{Context, Result};
+use std::time::Duration;
+
+/// Lines of a failed run's output a round hands back, and the bytes they may take in all.
+const FAILURE_LINES: usize = 80;
+const FAILURE_BYTES: usize = 8 * 1024;
+
+/// How often a watcher rereads its task, so a cancel or a fail stops its runs.
+const TASK_POLL: Duration = Duration::from_secs(2);
+
+/// The board author of gate verdicts.
+const AUTHOR: &str = "slopd";
+
+/// Where a gated finish runs its checks.
+#[derive(Clone, Debug)]
+struct Gated {
+    project: String,
+    /// The recipient's worktree ID; empty for the original checkout.
+    worktree: String,
+    retries: u32,
+}
+
+pub(crate) struct FinishGates {
+    app: Application,
+}
+
+impl FinishGates {
+    pub(crate) fn new(app: &Application) -> Self {
+        Self { app: app.clone() }
+    }
+
+    /// Answers a recipient's finish when its project gates it; `None` when it does not,
+    /// and the caller records the finish as usual. A revised finish of a settled task is
+    /// never gated.
+    pub(crate) async fn finish(
+        &self,
+        who: &crate::tasks::Participant,
+        id: &str,
+        note: Option<String>,
+        skip: Option<String>,
+    ) -> Result<Option<Task>> {
+        let store = || self.app.sessions.task_store();
+        let Some(task) = store().task_any_async(id).await? else {
+            return Ok(None);
+        };
+        if task.status.is_terminal() || !task.recipient_is(&who.identity) {
+            return Ok(None);
+        }
+        let Some(gated) = self.gated(&task).await else {
+            return Ok(None);
+        };
+        let attempts = task.gate.as_ref().map_or(0, |gate| gate.attempts);
+        let skipped = match (skip, gated.worktree.is_empty()) {
+            (Some(reason), _) => Some(reason),
+            (None, true) => Some("no worktree".to_owned()),
+            (None, false) => None,
+        };
+        let (identity, sender, id) = (who.identity.clone(), who.name.clone(), id.to_owned());
+        if let Some(reason) = skipped {
+            let verdict = format!("Checks skipped: {reason}.");
+            let note = Some(joined(note.as_deref(), &verdict));
+            let gate = Gate {
+                attempts,
+                skipped: reason,
+                ..Gate::default()
+            };
+            let task = store()
+                .run(move |tasks| {
+                    tasks.update_gated(&identity, &sender, &id, Status::Done, note, Some(gate))
+                })
+                .await?;
+            self.publish(&task, &verdict).await;
+            return Ok(Some(task));
+        }
+        let gate = Gate {
+            attempts,
+            finish_note: note.unwrap_or_default(),
+            ..Gate::default()
+        };
+        let running = Some(
+            "Checks running. A failure arrives as your next input; stay idle until then."
+                .to_owned(),
+        );
+        let task = store()
+            .run(move |tasks| {
+                tasks.update_gated(&identity, &sender, &id, Status::Checking, running, Some(gate))
+            })
+            .await?;
+        self.app.sessions.notify_task(&task).await;
+        self.round(task, gated).await.map(Some)
+    }
+
+    /// Restarts the rounds a stopped daemon left in `checking`, keeping their attempts.
+    pub(crate) async fn rearm(&self) {
+        let tasks = match self.app.sessions.task_store().all_tasks_async().await {
+            Ok(tasks) => tasks,
+            Err(error) => {
+                tracing::warn!("could not read tasks to restart finish gates: {error:#}");
+                return;
+            }
+        };
+        for task in tasks.into_iter().filter(|t| t.status == Status::Checking) {
+            let gated = self.gated(&task).await.unwrap_or(Gated {
+                project: String::new(),
+                worktree: String::new(),
+                retries: 0,
+            });
+            let id = task.id.clone();
+            if let Err(error) = self.round(task, gated).await {
+                tracing::warn!(task = %id, "could not restart the finish gate: {error:#}");
+            }
+        }
+    }
+
+    /// The recipient's project gate, when it is on.
+    async fn gated(&self, task: &Task) -> Option<Gated> {
+        let session = self
+            .app
+            .sessions
+            .session_cfg_by_identity(&task.to_id)
+            .await?;
+        let config = self.app.config_authority.read_config().await;
+        let project = config.project(&session.project)?;
+        project.finish_gate.enabled.then(|| Gated {
+            project: project.name.clone(),
+            worktree: session.worktree.clone(),
+            retries: project.finish_gate.retries,
+        })
+    }
+
+    /// Starts one round's runs and its watcher; settles at once when nothing runs.
+    async fn round(&self, task: Task, gated: Gated) -> Result<Task> {
+        let started = if gated.project.is_empty() {
+            Err(anyhow::anyhow!(
+                "the recipient or its project's gate is gone"
+            ))
+        } else {
+            Checks::new(&self.app)
+                .start(StartRequest {
+                    project: gated.project.clone(),
+                    worktree: gated.worktree.clone(),
+                    check: String::new(),
+                    trigger: Trigger::Finish,
+                    only_worktree: None,
+                })
+                .await
+        };
+        let stale = task.gate.as_ref().map(|gate| gate.runs.clone()).unwrap_or_default();
+        let verdict = match started {
+            Err(error) => format!("Checks did not run: {error:#}."),
+            Ok(started) if started.runs.is_empty() => {
+                format!("Checks not needed: {}.", started.not_needed.join(", "))
+            }
+            Ok(started) => {
+                let runs: Vec<String> = started.runs.into_iter().map(|run| run.id).collect();
+                let (id, recorded) = (task.id.clone(), runs.clone());
+                let armed = self
+                    .app
+                    .sessions
+                    .task_store()
+                    .run(move |tasks| tasks.set_gate_runs(&id, recorded))
+                    .await?;
+                let Some(armed) = armed else {
+                    // The task left `checking` meanwhile: nothing waits for these runs.
+                    cancel_runs(&self.app, &runs).await;
+                    let id = task.id.clone();
+                    let now = self.app.sessions.task_store().task_any_async(&id).await?;
+                    return Ok(now.unwrap_or(task));
+                };
+                let watcher = Watcher {
+                    app: self.app.clone(),
+                    task: armed.id.clone(),
+                    runs,
+                    retries: gated.retries,
+                };
+                tokio::spawn(watcher.watch());
+                return Ok(armed);
+            }
+        };
+        self.settle(&task.id, &stale, GateSettle::Settle(Status::Done, verdict))
+            .await
+            .map(|settled| settled.unwrap_or(task))
+    }
+
+    async fn settle(&self, id: &str, runs: &[String], settle: GateSettle) -> Result<Option<Task>> {
+        settle_round(&self.app, id, runs, settle).await
+    }
+
+    async fn publish(&self, task: &Task, verdict: &str) {
+        publish(&self.app, task, verdict).await;
+    }
+}
+
+/// Watches one round's runs, then settles it. Holds no lock while it waits.
+struct Watcher {
+    app: Application,
+    task: String,
+    runs: Vec<String>,
+    retries: u32,
+}
+
+impl Watcher {
+    async fn watch(self) {
+        let Some(ended) = self.wait().await else {
+            return;
+        };
+        if let Err(error) = self.conclude(&ended).await {
+            tracing::warn!(task = %self.task, "the finish gate could not settle: {error:#}");
+        }
+    }
+
+    /// The round's runs once all have ended; `None` when the task left this round, after
+    /// canceling what still runs.
+    async fn wait(&self) -> Option<Vec<CheckRun>> {
+        let checks = Checks::new(&self.app);
+        let mut ended = checks.ended();
+        loop {
+            if !self.current().await {
+                cancel_runs(&self.app, &self.runs).await;
+                return None;
+            }
+            let mut runs = Vec::new();
+            for id in &self.runs {
+                runs.extend(checks.get(id).await);
+            }
+            if runs.len() < self.runs.len() {
+                // A run record was pruned: count it as failed rather than wait forever.
+                return Some(runs);
+            }
+            if runs.iter().all(|run| run.status.is_terminal()) {
+                return Some(runs);
+            }
+            tokio::select! {
+                _changed = ended.changed() => {}
+                () = tokio::time::sleep(TASK_POLL) => {}
+            }
+        }
+    }
+
+    /// Whether the task still waits on this round.
+    async fn current(&self) -> bool {
+        let task = self
+            .app
+            .sessions
+            .task_store()
+            .task_any_async(&self.task)
+            .await
+            .ok()
+            .flatten();
+        task.is_some_and(|task| {
+            task.status == Status::Checking
+                && task.gate.is_some_and(|gate| gate.runs == self.runs)
+        })
+    }
+
+    async fn conclude(&self, runs: &[CheckRun]) -> Result<()> {
+        let failed: Vec<&CheckRun> = runs
+            .iter()
+            .filter(|run| run.status != RunStatus::Passed)
+            .collect();
+        if failed.is_empty() && runs.len() == self.runs.len() {
+            let verdict = format!("Checks passed: {}.", passed_summary(runs));
+            return self.settle(GateSettle::Settle(Status::Done, verdict)).await;
+        }
+        let task = self
+            .app
+            .sessions
+            .task_store()
+            .task_any_async(&self.task)
+            .await?
+            .context("the task is gone")?;
+        let gate = task.gate.clone().unwrap_or_default();
+        let summary = failed_summary(&failed, runs.len() < self.runs.len());
+        let output = failure_output(&failed);
+        if gate.worker_exited {
+            let verdict = format!("Worker exited; checks failed: {summary}.{output}");
+            return self.settle(GateSettle::Settle(Status::Failed, verdict)).await;
+        }
+        if gate.attempts >= self.retries {
+            let rounds = gate.attempts.saturating_add(1);
+            let verdict = format!("Checks failed after {rounds} rounds: {summary}.{output}");
+            return self.settle(GateSettle::Settle(Status::Done, verdict)).await;
+        }
+        let attempt = gate.attempts.saturating_add(1);
+        let headline = format!(
+            "Checks failed (attempt {attempt} of {}): {summary}.",
+            self.retries
+        );
+        let Some(task) =
+            settle_round(&self.app, &self.task, &self.runs, GateSettle::Retry(headline.clone()))
+                .await?
+        else {
+            return Ok(());
+        };
+        let text = format!(
+            "{headline}{output}\n\nFix it, then run `slopctl task finish --id {} \"result\"` again.",
+            task.id
+        );
+        if let Err(error) = self.hand_back(&task, &text).await {
+            self.unreachable(&task, attempt, &format!("{error:#}"))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn settle(&self, settle: GateSettle) -> Result<()> {
+        settle_round(&self.app, &self.task, &self.runs, settle)
+            .await
+            .map(drop)
+    }
+
+    /// Sends a failed round to the worker as its next input, as a follow-up would be.
+    async fn hand_back(&self, task: &Task, text: &str) -> Result<()> {
+        let name = self
+            .app
+            .sessions
+            .session_cfg_by_identity(&task.to_id)
+            .await
+            .map(|session| session.name)
+            .context("the worker is gone")?;
+        let app = &self.app;
+        let target = Configuration::new(app)
+            .session_request(async { app.sessions.prepare_followup(&name, text).await })
+            .await?;
+        app.sessions.wait_followup(&target).await?;
+        let (sessions, text) = (app.sessions.clone(), text.to_owned());
+        Configuration::new(app)
+            .session_request(async {
+                let delivering = sessions.clone();
+                sessions
+                    .owned_session_operation(async move {
+                        delivering.submit_followup(&target, &text).await
+                    })
+                    .await
+            })
+            .await
+    }
+
+    /// The worker could not get its failure: fail the task, unless it moved on already.
+    async fn unreachable(&self, task: &Task, attempt: u32, error: &str) -> Result<()> {
+        let (id, identity) = (task.id.clone(), task.to_id.clone());
+        let note = format!("Checks failed and could not reach the worker: {error}");
+        let failed = self
+            .app
+            .sessions
+            .task_store()
+            .run(move |tasks| {
+                let waiting = tasks.get_any(&id).is_some_and(|task| {
+                    task.status == Status::Working
+                        && task.gate.is_some_and(|gate| gate.attempts == attempt)
+                });
+                if !waiting {
+                    return Ok(None);
+                }
+                tasks
+                    .update(&identity, AUTHOR, &id, Status::Failed, Some(note))
+                    .map(Some)
+            })
+            .await?;
+        if let Some(task) = failed {
+            self.app.sessions.notify_task(&task).await;
+        }
+        Ok(())
+    }
+}
+
+/// Settles a round and tells the sender and the linked cards.
+async fn settle_round(
+    app: &Application,
+    id: &str,
+    runs: &[String],
+    settle: GateSettle,
+) -> Result<Option<Task>> {
+    let verdict = match &settle {
+        GateSettle::Retry(note) | GateSettle::Settle(_, note) => note.clone(),
+    };
+    let (id, runs) = (id.to_owned(), runs.to_vec());
+    let settled = app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.settle_gate(&id, &runs, settle))
+        .await?;
+    if let Some(task) = &settled {
+        publish(app, task, &verdict).await;
+    }
+    Ok(settled)
+}
+
+/// The sender learns through the task's notice; settled verdicts go on the linked cards.
+async fn publish(app: &Application, task: &Task, verdict: &str) {
+    app.sessions.notify_task(task).await;
+    if !task.status.is_terminal() {
+        return;
+    }
+    let headline = verdict.lines().next().unwrap_or_default();
+    let text = format!("Finish gate for task {}: {headline}", task.id);
+    let projects = super::boards::identities(&*app.config_authority.read_config().await);
+    if let Err(error) = app
+        .services
+        .boards
+        .comment_task_cards(projects, task.id.clone(), AUTHOR, &text)
+        .await
+    {
+        tracing::warn!(task = %task.id, "could not comment the gate verdict: {error:#}");
+    }
+}
+
+async fn cancel_runs(app: &Application, runs: &[String]) {
+    let checks = Checks::new(app);
+    for id in runs {
+        checks.cancel(id).await;
+    }
+}
+
+fn joined(note: Option<&str>, verdict: &str) -> String {
+    match note.map(str::trim).filter(|note| !note.is_empty()) {
+        Some(note) => format!("{note}\n\n{verdict}"),
+        None => verdict.to_owned(),
+    }
+}
+
+/// `client (3m12s), daemon (41s)`.
+fn passed_summary(runs: &[CheckRun]) -> String {
+    let named: Vec<String> = runs
+        .iter()
+        .map(|run| {
+            let secs = run.ended_ms.saturating_sub(run.started_ms) / 1000;
+            let took = if secs >= 60 {
+                format!("{}m{:02}s", secs / 60, secs % 60)
+            } else {
+                format!("{secs}s")
+            };
+            format!("{} ({took})", run.check)
+        })
+        .collect();
+    named.join(", ")
+}
+
+/// `client exit 101, daemon timed out`.
+fn failed_summary(failed: &[&CheckRun], missing: bool) -> String {
+    let mut named: Vec<String> = failed
+        .iter()
+        .map(|run| match (run.status, run.exit) {
+            (RunStatus::Failed, Some(code)) => format!("{} exit {code}", run.check),
+            (RunStatus::Failed, None) if !run.detail.is_empty() => {
+                format!("{} failed ({})", run.check, run.detail)
+            }
+            (RunStatus::TimedOut, _) => format!("{} timed out", run.check),
+            (status, _) => format!("{} {}", run.check, status.as_str()),
+        })
+        .collect();
+    if missing {
+        named.push("a run record is gone".to_owned());
+    }
+    named.join(", ")
+}
+
+/// The end of each failed run's output: `FAILURE_LINES` lines, `FAILURE_BYTES` in all.
+fn failure_output(failed: &[&CheckRun]) -> String {
+    let budget = FAILURE_BYTES / failed.len().max(1);
+    let mut text = String::new();
+    for run in failed {
+        let clean = printable(&run.tail);
+        let lines: Vec<&str> = clean.lines().collect();
+        let mut tail = lines
+            .get(lines.len().saturating_sub(FAILURE_LINES)..)
+            .unwrap_or_default()
+            .join("\n");
+        if tail.len() > budget {
+            let cut = tail.len() - budget;
+            let start = (cut..=tail.len())
+                .find(|&at| tail.is_char_boundary(at))
+                .unwrap_or(tail.len());
+            tail = tail.split_off(start);
+        }
+        if tail.trim().is_empty() {
+            continue;
+        }
+        text.push_str(&format!("\n\n--- {} (end of output) ---\n{tail}", run.check));
+    }
+    text
+}
+
+/// Output as plain text: escape sequences dropped, other control characters removed,
+/// since a follow-up refuses them.
+fn printable(output: &str) -> String {
+    let mut text = String::with_capacity(output.len());
+    let mut chars = output.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI: ESC [ parameters final-byte; other escapes drop their next character.
+            if chars.next_if_eq(&'[').is_some() {
+                while chars.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
+            } else {
+                chars.next();
+            }
+            continue;
+        }
+        if !c.is_control() || c == '\n' || c == '\t' {
+            text.push(c);
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+#[path = "finish_gate_tests.rs"]
+mod tests;

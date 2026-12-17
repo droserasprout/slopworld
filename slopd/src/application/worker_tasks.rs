@@ -312,9 +312,30 @@ pub(crate) async fn update(
     id: &str,
     status: crate::tasks::Status,
     note: Option<String>,
+    skip_checks: Option<String>,
 ) -> Result<crate::tasks::Task, OperationError> {
-    if status == crate::tasks::Status::Canceled {
+    use crate::tasks::Status;
+    if status == Status::Canceled {
         require_cancel_permission(m, cap, &who.identity, id).await?;
+    }
+    if status == Status::Checking {
+        return Err(err(
+            Failure::Invalid,
+            "Only the finish gate sets a task to checking; report done instead.",
+        ));
+    }
+    let skip_checks = skip_checks.filter(|reason| !reason.trim().is_empty());
+    if skip_checks.is_some() && status != Status::Done {
+        return Err(err(Failure::Invalid, "Only a finish can skip the checks."));
+    }
+    // A gated finish runs the project checks first; the gate settles the task.
+    if status == Status::Done
+        && let Some(task) = super::finish_gate::FinishGates::new(m)
+            .finish(&who, id, note.clone(), skip_checks)
+            .await
+            .map_err(|e| err(Failure::Invalid, e))?
+    {
+        return Ok(task);
     }
     let task = m
         .sessions

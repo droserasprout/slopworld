@@ -87,6 +87,14 @@ message Project {
   // Commands that check a worktree in a headless sandbox; daemon config only.
   repeated ProjectCheck checks = 8;
   ProjectLand land = 9;
+  ProjectFinishGate finish_gate = 10;
+}
+
+message ProjectFinishGate {
+  // `task finish` from a worker in a worktree runs the needed checks first (default off).
+  optional bool enabled = 1;
+  // Failed rounds sent back to the worker before the task settles anyway (default 2).
+  optional uint32 retries = 2;
 }
 
 message ProjectLand {
@@ -529,8 +537,19 @@ message Task {
   // Present while the task is open and its recipient agent shows a dialog (permission,
   // question, trust). Until someone answers it, follow-ups fail and timer prompts are skipped.
   optional string recipient_held = 13;
+  // The finish gate's record, once a finish ran the project checks.
+  optional TaskGate gate = 14;
   reserved 7;
   reserved "summary";
+}
+
+message TaskGate {
+  // Failed rounds sent back to the worker so far.
+  uint32 attempts = 1;
+  // The check runs of the current round.
+  repeated string runs = 2;
+  // Why the finish skipped the checks; empty when they ran.
+  string skipped = 3;
 }
 
 message TaskUpdate {
@@ -645,6 +664,8 @@ message SpawnWorkerReq {
 message UpdateTaskReq {
   optional string status = 1;
   optional string note = 2;
+  // A finish that skips the project's finish gate says why; the sender sees the reason.
+  optional string skip_checks = 3;
 }
 
 message RemoveTasksReq {

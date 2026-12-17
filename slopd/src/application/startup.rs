@@ -75,6 +75,9 @@ pub(crate) async fn start_sessions(
     manager.startup_sync_checked().await?;
     manager.recover_missing_worker_tasks().await?;
     manager.resume_startup_input().await;
+    super::finish_gate::FinishGates::new(&application)
+        .rearm()
+        .await;
     manager.prune_stale_credentials().await;
     Ok(application)
 }

@@ -42,6 +42,8 @@ pub(crate) struct CheckState {
     slots: Arc<Semaphore>,
     /// A sender per unfinished run; `true` cancels it.
     cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
+    /// Counts ended runs, so a waiter wakes when any run ends.
+    ended: watch::Sender<u64>,
     launch: Launch,
 }
 
@@ -60,6 +62,7 @@ impl CheckState {
             store: Mutex::new(store),
             slots: Arc::new(Semaphore::new(CHECK_SLOTS)),
             cancels: Mutex::default(),
+            ended: watch::Sender::new(0),
             launch: Launch::Sandbox,
         }
     }
@@ -206,11 +209,12 @@ impl Checks {
         runner::tail(&path, LOG_READ_BYTES).await
     }
 
+    /// Wakes when any run ends; read the runs again after each change.
+    pub(crate) fn ended(&self) -> watch::Receiver<u64> {
+        self.state().ended.subscribe()
+    }
+
     /// Cancels a queued or running run; `false` when it already ended.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the finish gate cancels its runs (SW-518)")
-    )]
     pub(crate) async fn cancel(&self, id: &str) -> bool {
         self.state()
             .cancels
@@ -324,6 +328,7 @@ impl RunTask {
             tracing::warn!(run = %self.id, "saving the check run failed: {error:#}");
         }
         state.cancels.lock().await.remove(&self.id);
+        state.ended.send_modify(|ended| *ended = ended.wrapping_add(1));
     }
 
     /// Waits for the slot, then runs the check: `(status, exit, detail)`.

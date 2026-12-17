@@ -427,6 +427,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
         Proto(wire::UpdateTaskReq {
             status: Some("accepted".into()),
             note: None,
+            skip_checks: None,
         }),
     )
     .await
@@ -441,6 +442,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
         Proto(wire::UpdateTaskReq {
             status: Some("working".into()),
             note: Some("reviewing".into()),
+            skip_checks: None,
         })
     };
     update_task(
@@ -504,6 +506,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
         Proto(wire::UpdateTaskReq {
             status: Some("done".into()),
             note: Some("verified".into()),
+            skip_checks: None,
         })
     };
     assert_eq!(
@@ -1233,6 +1236,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
             Proto(wire::UpdateTaskReq {
                 status: Some(status.into()),
                 note: Some("latest result".into()),
+                skip_checks: None,
             }),
         )
         .await
@@ -1245,6 +1249,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
             Proto(wire::UpdateTaskReq {
                 status: Some("canceled".into()),
                 note: None,
+                skip_checks: None,
             }),
         )
         .await;
@@ -1401,6 +1406,7 @@ async fn only_the_recipient_may_revise_a_final_result() {
             Proto(wire::UpdateTaskReq {
                 status: Some(status.into()),
                 note: Some(status.into()),
+                skip_checks: None,
             }),
         )
     };
@@ -1553,4 +1559,49 @@ async fn a_recipient_cannot_remove_or_prune_the_result_its_sender_reads() {
     .await
     .unwrap();
     assert_eq!(reply.task.unwrap().note.as_deref(), Some("result"));
+}
+
+#[tokio::test]
+async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
+    let m = crate::application::test_application(crate::config::Config {
+        sessions: ["alice", "bob"]
+            .into_iter()
+            .map(|name| crate::config::SessionCfg::named(name).with_state_id(mailbox_identity(name)))
+            .collect(),
+        ..Default::default()
+    });
+    let task = mailbox_task(&m, "alice", "bob", "work").await.unwrap();
+    for (status, skip) in [("checking", None), ("working", Some("docs only"))] {
+        let error = update_task(
+            State(m.clone()),
+            Extension(scoped("bob")),
+            HeaderMap::new(),
+            Path(task.id.clone()),
+            Proto(wire::UpdateTaskReq {
+                status: Some(status.into()),
+                note: None,
+                skip_checks: skip.map(Into::into),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST, "{status}");
+    }
+    // Without a gated project, a finish that skips the checks is an ordinary finish.
+    let Proto(reply) = update_task(
+        State(m.clone()),
+        Extension(scoped("bob")),
+        HeaderMap::new(),
+        Path(task.id.clone()),
+        Proto(wire::UpdateTaskReq {
+            status: Some("done".into()),
+            note: Some("result".into()),
+            skip_checks: Some("docs only".into()),
+        }),
+    )
+    .await
+    .unwrap();
+    let task = reply.task.unwrap();
+    assert_eq!(task.status, "done");
+    assert_eq!(task.note.as_deref(), Some("result"));
 }

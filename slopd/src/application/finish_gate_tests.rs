@@ -1,0 +1,314 @@
+//! The finish gate end to end on a real repository with unsandboxed check runs: the gated
+//! finish, each way a round settles, skipping, and canceling a round.
+use super::*;
+use crate::config::{CheckCfg, Config, FinishGate, ProjectCfg, SessionCfg};
+use crate::tasks::Participant;
+use crate::test_support::run_git;
+use crate::worktrees::{Store, Worktree, WorktreePhase};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+const PROJECT: &str = "2222222222222222";
+const TREE: &str = "1111111111111111";
+const STATE: &str = "3333333333333333";
+
+struct Fixture {
+    _manager: Arc<crate::session::SessionRuntime>,
+    app: Application,
+    root: PathBuf,
+    trees: PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.root));
+        drop(std::fs::remove_dir_all(&self.trees));
+    }
+}
+
+impl Fixture {
+    /// A project gated with `retries` and one check running `command`, and a worker
+    /// session in its worktree `feature`, which has a commit.
+    async fn new(command: &str, retries: u32, enabled: bool, worktree: &str) -> Self {
+        let root = crate::worktrees::tests::repo();
+        let trees = root.with_extension("trees");
+        let path = trees.join("feature");
+        std::fs::create_dir_all(&path).unwrap();
+        let project = ProjectCfg {
+            worktree_root: trees.to_string_lossy().into_owned(),
+            checks: vec![CheckCfg {
+                name: "client".into(),
+                command: command.into(),
+                paths: Vec::new(),
+                timeout_s: 60,
+                network: false,
+            }],
+            finish_gate: FinishGate { enabled, retries },
+            ..ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id(PROJECT)
+        };
+        let mut worker = SessionCfg::named("worker");
+        worker.project = "repo".into();
+        worker.worktree = worktree.into();
+        worker.state_id = STATE.into();
+        worker.worker = true;
+        let manager = crate::session::test_manager(Config {
+            projects: vec![project],
+            sessions: vec![worker],
+            ..Default::default()
+        });
+        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        crate::worktrees::allocate(&root, &path, "feature", &base)
+            .await
+            .unwrap();
+        manager
+            .save_worktrees(&Store {
+                worktrees: vec![Worktree {
+                    id: TREE.into(),
+                    project_id: PROJECT.into(),
+                    name: "feature".into(),
+                    path: path.to_string_lossy().into_owned(),
+                    repository: root
+                        .join(".git")
+                        .canonicalize()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    managed: true,
+                    initial_branch: "feature".into(),
+                    base,
+                    phase: WorktreePhase::Ready,
+                    ..Default::default()
+                }],
+            })
+            .await
+            .unwrap();
+        std::fs::write(path.join("feature.txt"), "feature").unwrap();
+        run_git(&path, &["add", "feature.txt"]);
+        run_git(&path, &["commit", "-qm", "Add the feature"]);
+        let app = Application::from_runtime(&manager);
+        Self {
+            _manager: manager,
+            app,
+            root,
+            trees,
+        }
+    }
+
+    async fn task(&self) -> Task {
+        self.app
+            .sessions
+            .task_store()
+            .run(|tasks| {
+                tasks.create_owned(
+                    Participant::named("host".into()),
+                    worker(),
+                    "Build it".into(),
+                    Some(crate::tasks::WorkerTask {
+                        session: "worker".into(),
+                        parent: "host".into(),
+                        durable: true,
+                    }),
+                )
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn finish(&self, id: &str, skip: Option<&str>) -> Option<Task> {
+        FinishGates::new(&self.app)
+            .finish(&worker(), id, Some("Built it.".into()), skip.map(Into::into))
+            .await
+            .unwrap()
+    }
+
+    async fn get(&self, id: &str) -> Task {
+        self.app
+            .sessions
+            .task_store()
+            .task_any_async(id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    /// The task once it leaves `checking`.
+    async fn settled(&self, id: &str) -> Task {
+        for _ in 0..600 {
+            let task = self.get(id).await;
+            if task.status != Status::Checking {
+                return task;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("task {id} is still checking");
+    }
+}
+
+fn worker() -> Participant {
+    Participant {
+        name: "worker".into(),
+        identity: STATE.into(),
+    }
+}
+
+#[tokio::test]
+async fn passed_checks_settle_the_finish_with_the_result_and_the_verdict() {
+    let fixture = Fixture::new("true", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let checking = fixture.finish(&task.id, None).await.unwrap();
+    assert_eq!(checking.status, Status::Checking);
+    assert_eq!(checking.gate.as_ref().unwrap().runs.len(), 1);
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done, "{:?}", done.note);
+    let note = done.note.unwrap();
+    assert!(
+        note.starts_with("Built it.\n\nChecks passed: client ("),
+        "{note}"
+    );
+    let run = &checking.gate.unwrap().runs[0];
+    let run = Checks::new(&fixture.app).get(run).await.unwrap();
+    assert_eq!(run.trigger, Trigger::Finish);
+}
+
+#[tokio::test]
+async fn failed_checks_without_retries_settle_done_with_the_output() {
+    let fixture = Fixture::new("printf '\\033[31mboom\\033[0m\\n'; exit 3", 0, true, TREE).await;
+    let task = fixture.task().await;
+    fixture.finish(&task.id, None).await.unwrap();
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done);
+    let note = done.note.unwrap();
+    assert!(
+        note.starts_with("Built it.\n\nChecks failed after 1 rounds: client exit 3."),
+        "{note}"
+    );
+    // The escape sequences are gone; the output stays.
+    assert!(note.ends_with("--- client (end of output) ---\nboom"), "{note}");
+}
+
+#[tokio::test]
+async fn a_failure_the_worker_cannot_receive_fails_the_task() {
+    // The worker is configured but not running, so the round cannot go back to it.
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    fixture.finish(&task.id, None).await.unwrap();
+    let mut failed = fixture.get(&task.id).await;
+    for _ in 0..600 {
+        if failed.status == Status::Failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        failed = fixture.get(&task.id).await;
+    }
+    assert_eq!(failed.status, Status::Failed, "{:?}", failed.note);
+    assert_eq!(failed.gate.unwrap().attempts, 1);
+    let retried = failed
+        .history
+        .iter()
+        .find(|update| update.status == Status::Working)
+        .and_then(|update| update.note.clone())
+        .unwrap();
+    assert_eq!(retried, "Checks failed (attempt 1 of 2): client exit 1.");
+    assert!(
+        failed
+            .note
+            .unwrap()
+            .starts_with("Checks failed and could not reach the worker:")
+    );
+}
+
+#[tokio::test]
+async fn a_worker_that_exited_while_checking_fails_on_failed_checks() {
+    let fixture = Fixture::new("sleep 0.3; exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    fixture.finish(&task.id, None).await.unwrap();
+    let id = task.id.clone();
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.fail_worker(&id, STATE, "exited".into()))
+        .await
+        .unwrap();
+    let failed = fixture.settled(&task.id).await;
+    assert_eq!(failed.status, Status::Failed);
+    assert!(
+        failed
+            .note
+            .unwrap()
+            .contains("Worker exited; checks failed: client exit 1.")
+    );
+}
+
+#[tokio::test]
+async fn skipped_and_ungated_finishes_settle_at_once() {
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let done = fixture.finish(&task.id, Some("docs only")).await.unwrap();
+    assert_eq!(done.status, Status::Done);
+    assert_eq!(
+        done.note.as_deref(),
+        Some("Built it.\n\nChecks skipped: docs only.")
+    );
+    assert_eq!(done.gate.unwrap().skipped, "docs only");
+    // A revised result of a settled task is not gated again.
+    assert!(fixture.finish(&task.id, None).await.is_none());
+
+    // The original checkout has nothing to check.
+    let fixture = Fixture::new("exit 1", 2, true, "").await;
+    let task = fixture.task().await;
+    let done = fixture.finish(&task.id, None).await.unwrap();
+    assert_eq!(
+        done.note.as_deref(),
+        Some("Built it.\n\nChecks skipped: no worktree.")
+    );
+
+    let fixture = Fixture::new("exit 1", 2, false, TREE).await;
+    let task = fixture.task().await;
+    assert!(fixture.finish(&task.id, None).await.is_none());
+}
+
+#[tokio::test]
+async fn canceling_a_checking_task_cancels_its_runs() {
+    let fixture = Fixture::new("sleep 30", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let checking = fixture.finish(&task.id, None).await.unwrap();
+    let ids = vec![task.id.clone()];
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.cancel_many("host", "host", &ids, true))
+        .await
+        .unwrap();
+    let checks = Checks::new(&fixture.app);
+    let run = &checking.gate.unwrap().runs[0];
+    for _ in 0..600 {
+        if checks.get(run).await.unwrap().status.is_terminal() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(checks.get(run).await.unwrap().status, RunStatus::Canceled);
+    assert_eq!(fixture.get(&task.id).await.status, Status::Canceled);
+}
+
+#[test]
+fn failure_output_keeps_the_last_lines_within_the_byte_limit() {
+    let tail: String = (0..200).map(|line| format!("line {line}\n")).collect();
+    let run = CheckRun {
+        check: "client".into(),
+        tail,
+        ..CheckRun::default()
+    };
+    let text = failure_output(&[&run]);
+    assert!(text.starts_with("\n\n--- client (end of output) ---\nline 120\n"));
+    assert!(text.ends_with("line 199"));
+    let wide = CheckRun {
+        tail: "é".repeat(FAILURE_BYTES),
+        ..run.clone()
+    };
+    let text = failure_output(&[&wide, &run]);
+    assert!(text.len() <= FAILURE_BYTES + 200, "{}", text.len());
+    assert_eq!(printable("a\u{1b}[1;31mb\u{1b}[0m\r\u{7}c"), "abc");
+}

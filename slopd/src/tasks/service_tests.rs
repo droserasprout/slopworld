@@ -929,3 +929,130 @@ fn revision_moves_with_every_listed_change_and_never_repeats_after_a_reload() {
     let reloaded = Tasks::load_records(&f.root).unwrap();
     assert_ne!(reloaded.revision(), f.tasks.revision());
 }
+
+/// Moves a worker task into `checking` as the finish gate does, on `runs`.
+fn checking(f: &mut Fixture, note: &str, runs: &[&str]) -> Task {
+    let task = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "body".into(),
+            "host".into(),
+            true,
+        )
+        .unwrap();
+    let gate = super::super::Gate {
+        finish_note: note.into(),
+        ..Default::default()
+    };
+    f.tasks
+        .update_gated(
+            "worker",
+            "worker",
+            &task.id,
+            Status::Checking,
+            Some("Checks running.".into()),
+            Some(gate),
+        )
+        .unwrap();
+    let runs = runs.iter().map(|run| (*run).to_owned()).collect();
+    f.tasks.set_gate_runs(&task.id, runs).unwrap().unwrap()
+}
+
+#[test]
+fn checking_task_refuses_progress_and_finish_but_lets_the_worker_fail_it() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "result", &["run-1"]);
+    for status in [Status::Working, Status::Done, Status::Accepted] {
+        let error = f
+            .tasks
+            .update("worker", "worker", &task.id, status, None)
+            .unwrap_err();
+        assert!(error.to_string().contains("Checks are running"), "{error}");
+    }
+    let failed = f
+        .tasks
+        .update("worker", "worker", &task.id, Status::Failed, Some("gave up".into()))
+        .unwrap();
+    assert_eq!(failed.status, Status::Failed);
+    // The watcher of that round finds the task gone from `checking` and changes nothing.
+    let stale = GateSettle::Settle(Status::Done, "Checks passed: client.".into());
+    assert!(
+        f.tasks
+            .settle_gate(&task.id, &["run-1".into()], stale)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.tasks.get_any(&task.id).unwrap().status, Status::Failed);
+}
+
+#[test]
+fn passed_gate_settles_done_with_the_kept_result_and_the_verdict() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "the result", &["run-1"]);
+    // A round on other runs is stale.
+    let other = GateSettle::Settle(Status::Done, "x".into());
+    assert!(
+        f.tasks
+            .settle_gate(&task.id, &["run-0".into()], other)
+            .unwrap()
+            .is_none()
+    );
+    let verdict = GateSettle::Settle(Status::Done, "Checks passed: client (3s).".into());
+    let done = f
+        .tasks
+        .settle_gate(&task.id, &["run-1".into()], verdict)
+        .unwrap()
+        .unwrap();
+    assert_eq!(done.status, Status::Done);
+    assert_eq!(
+        done.note.as_deref(),
+        Some("the result\n\nChecks passed: client (3s).")
+    );
+    assert!(done.gate.unwrap().runs.is_empty());
+}
+
+#[test]
+fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "result", &["run-1"]);
+    let retry = GateSettle::Retry("Checks failed (attempt 1 of 2): client exit 1.".into());
+    let working = f
+        .tasks
+        .settle_gate(&task.id, &["run-1".into()], retry)
+        .unwrap()
+        .unwrap();
+    assert_eq!(working.status, Status::Working);
+    assert_eq!(working.gate.as_ref().unwrap().attempts, 1);
+    // The worker can report again, and the attempts outlive a daemon restart.
+    f.tasks
+        .update("worker", "worker", &task.id, Status::Working, Some("fixing".into()))
+        .unwrap();
+    let reloaded = Tasks::load_records(&f.root).unwrap();
+    let gate = reloaded.get_any(&task.id).unwrap().gate.unwrap();
+    assert_eq!(gate.attempts, 1);
+    assert_eq!(gate.finish_note, "result");
+}
+
+#[test]
+fn worker_exit_while_checking_leaves_the_round_to_settle() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "result", &["run-1"]);
+    assert!(
+        f.tasks
+            .fail_worker(&task.id, "worker", "worker session stopped".into())
+            .unwrap()
+            .is_none()
+    );
+    let kept = f.tasks.get_any(&task.id).unwrap();
+    assert_eq!(kept.status, Status::Checking);
+    assert!(kept.gate.unwrap().worker_exited);
+    // A supervisor may still cancel the round.
+    let ids = std::slice::from_ref(&task.id);
+    let canceled = f
+        .tasks
+        .cancel_supervised("host", "host", ids, false, ids)
+        .unwrap();
+    assert_eq!(canceled.committed, std::slice::from_ref(&task.id));
+}

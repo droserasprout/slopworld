@@ -13,6 +13,8 @@ pub enum Status {
     Queued,
     Accepted,
     Working,
+    /// The finish gate runs the project checks; the worker's result waits in `Gate`.
+    Checking,
     Done,
     Failed,
     Canceled,
@@ -22,6 +24,7 @@ crate::wire_enum!(Status, {
     Status::Queued => crate::shared::protocol::enums::task_status::QUEUED,
     Status::Accepted => crate::shared::protocol::enums::task_status::ACCEPTED,
     Status::Working => crate::shared::protocol::enums::task_status::WORKING,
+    Status::Checking => crate::shared::protocol::enums::task_status::CHECKING,
     Status::Done => crate::shared::protocol::enums::task_status::DONE,
     Status::Failed => crate::shared::protocol::enums::task_status::FAILED,
     Status::Canceled => crate::shared::protocol::enums::task_status::CANCELED,
@@ -76,6 +79,29 @@ pub struct Task {
     /// The daemon gives the worker this task ID at startup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<WorkerTask>,
+    /// The finish gate's record (SW-518). Persisted, so a restart neither resets nor
+    /// repeats the attempts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<Gate>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gate {
+    /// Failed rounds sent back to the worker so far.
+    #[serde(default)]
+    pub attempts: u32,
+    /// The check runs of the current round.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+    /// The worker's result, kept while the checks run.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub finish_note: String,
+    /// Why the finish skipped the checks; empty when they ran.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skipped: String,
+    /// The worker exited while its checks ran: a failure cannot go back to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worker_exited: bool,
 }
 
 impl Task {
@@ -120,6 +146,7 @@ impl Task {
             created_ms: self.created_ms,
             updated_ms: self.updated_ms,
             worker: self.worker.clone(),
+            gate: self.gate.clone(),
         }
     }
 
@@ -164,6 +191,6 @@ mod service;
 #[cfg(test)]
 #[path = "tasks_tests.rs"]
 mod tests;
-pub(crate) use service::{BatchResult, Tasks};
+pub(crate) use service::{BatchResult, GateSettle, Tasks};
 
 pub(crate) mod io;

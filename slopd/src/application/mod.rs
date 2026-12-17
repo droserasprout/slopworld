@@ -14,6 +14,7 @@ pub(crate) mod catalogs;
 pub(crate) mod checks;
 pub(crate) mod client_preferences;
 pub(crate) mod file_actions;
+pub(crate) mod finish_gate;
 pub(crate) mod landing;
 pub(crate) mod worker_queue;
 pub(crate) mod worker_tasks;

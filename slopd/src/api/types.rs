@@ -45,6 +45,9 @@ pub(crate) struct UpdateTaskReq {
     pub(crate) status: crate::tasks::Status,
     #[serde(default)]
     pub(crate) note: Option<String>,
+    /// Why a finish skips the finish gate.
+    #[serde(default)]
+    pub(crate) skip_checks: Option<String>,
 }
 
 #[derive(Deserialize)]

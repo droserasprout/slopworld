@@ -250,8 +250,9 @@ enum TaskCommand {
     Accept(TaskUpdate),
     /// Set an accepted task to working, with an optional note
     Progress(TaskUpdate),
-    /// Mark a task done, with an optional result
-    Finish(TaskUpdate),
+    /// Mark a task done, with an optional result. When the project's finish gate is on,
+    /// the checks run first and a failure comes back as your next input
+    Finish(TaskFinish),
     /// Mark a task failed, with an optional reason
     Fail(TaskUpdate),
     /// Send a follow-up prompt to the current worker run (requires follow-up permission);
@@ -287,7 +288,32 @@ impl TaskUpdate {
     ) -> Result<RemoteCommand, String> {
         let id = current_or(self.id, injected);
         let note = (!self.note.is_empty()).then(|| self.note.join(" "));
-        Ok(RemoteCommand::Update { action, id, note })
+        Ok(RemoteCommand::Update {
+            action,
+            id,
+            note,
+            skip_checks: None,
+        })
+    }
+}
+
+#[derive(Debug, Args)]
+struct TaskFinish {
+    /// Skip the project's finish gate, saying why; the sender sees the reason. Put it
+    /// before the result text
+    #[arg(long, value_name = "REASON", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    skip_checks: Option<String>,
+    #[command(flatten)]
+    update: TaskUpdate,
+}
+
+impl TaskFinish {
+    fn resolve(self, injected: Option<&str>) -> Result<RemoteCommand, String> {
+        let mut command = self.update.resolve(UpdateAction::Finish, injected)?;
+        if let RemoteCommand::Update { skip_checks, .. } = &mut command {
+            *skip_checks = self.skip_checks;
+        }
+        Ok(command)
     }
 }
 
@@ -510,7 +536,7 @@ impl TaskCommand {
             },
             Self::Accept(args) => return args.resolve(UpdateAction::Accept, injected),
             Self::Progress(args) => return args.resolve(UpdateAction::Progress, injected),
-            Self::Finish(args) => return args.resolve(UpdateAction::Finish, injected),
+            Self::Finish(args) => return args.resolve(injected),
             Self::Fail(args) => return args.resolve(UpdateAction::Fail, injected),
         })
     }

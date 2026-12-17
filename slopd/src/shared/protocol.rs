@@ -179,6 +179,7 @@ pub(crate) mod enums {
         pub(crate) const QUEUED: &str = "queued";
         pub(crate) const ACCEPTED: &str = "accepted";
         pub(crate) const WORKING: &str = "working";
+        pub(crate) const CHECKING: &str = "checking";
         pub(crate) const DONE: &str = "done";
         pub(crate) const FAILED: &str = "failed";
         pub(crate) const CANCELED: &str = "canceled";

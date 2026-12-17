@@ -4,6 +4,7 @@ import {
   AgentTemplateSchema,
   CommandPresetSchema,
   ProjectCheckSchema,
+  ProjectFinishGateSchema,
   ProjectLandSchema,
   SandboxPresetSchema,
   SessionViewSchema,
@@ -197,11 +198,13 @@ describe("project drafts", () => {
     const saved = projectRequest(fields, primary, [cache], {
       checks: [check],
       land: create(ProjectLandSchema, { requireChecks: false, requireSigned: true }),
+      finishGate: create(ProjectFinishGateSchema, { enabled: true, retries: 1 }),
     });
     expect(saved.checks).toEqual([
       { name: "client", command: "just client-test", paths: ["web/"], timeoutS: undefined, network: undefined },
     ]);
     expect(saved.land).toEqual({ requireChecks: false, requireSigned: true });
+    expect(saved.finishGate).toEqual({ enabled: true, retries: 1 });
   });
 
   it("rejects stale temporary paths and validates mounts even when General is selected", () => {

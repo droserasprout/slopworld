@@ -79,6 +79,8 @@ pub(crate) enum RemoteCommand {
         action: UpdateAction,
         id: TaskRef,
         note: Option<String>,
+        /// Why a finish skips the project's finish gate.
+        skip_checks: Option<String>,
     },
     Followup {
         id: String,
@@ -156,7 +158,12 @@ impl RemoteCommand {
                 task::run_task(endpoint, session, json_output, &id)
             }
             Self::Wait { id } => task::run_wait(endpoint, session, json_output, &id),
-            Self::Update { action, id, note } => {
+            Self::Update {
+                action,
+                id,
+                note,
+                skip_checks,
+            } => {
                 let id = id.resolve(endpoint, session)?;
                 task::run_update(
                     endpoint,
@@ -165,6 +172,7 @@ impl RemoteCommand {
                     &action,
                     &id,
                     note.as_deref(),
+                    skip_checks.as_deref(),
                 )
             }
             Self::Followup { id, body } => {

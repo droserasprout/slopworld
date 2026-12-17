@@ -96,6 +96,7 @@ fn command_parser_builds_delegation_and_update_commands() {
             action: UpdateAction::Finish,
             id: "task-7".into(),
             note: Some("shipped safely".to_string()),
+            skip_checks: None,
         }))
     );
     assert_eq!(
@@ -231,6 +232,7 @@ fn task_commands_resolve_the_current_task_when_id_is_omitted() {
             action: UpdateAction::Finish,
             id: TaskRef::Current { launch: None },
             note: None,
+            skip_checks: None,
         }))
     );
     for command in ["task wait", "task cancel"] {
@@ -258,6 +260,7 @@ fn task_commands_resolve_the_current_task_when_id_is_omitted() {
                 action,
                 id: current(),
                 note: None,
+                skip_checks: None,
             }))
         );
     }
@@ -331,6 +334,7 @@ fn task_text_preserves_help_words_and_flags() {
                     action,
                     id: "task-7".into(),
                     note: Some(text.into()),
+                    skip_checks: None,
                 }))
             );
         }
@@ -823,6 +827,7 @@ fn lifecycle_commands_send_the_intended_status_and_note() {
             action,
             id: "t1".into(),
             note: note.map(str::to_owned),
+            skip_checks: None,
         }
         .run(&endpoint, "agent", true);
         let request = server.join().unwrap().unwrap();
@@ -1190,6 +1195,7 @@ fn idless_updates_act_on_the_open_received_task_not_the_finished_launch_task() {
             launch: Some("A".into()),
         },
         note: Some("B result".into()),
+        skip_checks: None,
     }
     .run(&endpoint, "agent", true)
     .unwrap();
@@ -1236,6 +1242,7 @@ fn idless_updates_fall_back_to_the_launch_task_or_refuse_to_choose() {
             launch: Some("A".into()),
         },
         note: None,
+        skip_checks: None,
     }
     .run(&endpoint, "agent", true)
     .unwrap_err();
@@ -1290,6 +1297,7 @@ fn injected_task_updates_preserve_notes_and_allow_explicit_targeting() {
                     action: actual,
                     id: actual_id,
                     note: actual_note,
+                    skip_checks: None,
                 }) => {
                     assert_eq!(actual, action);
                     assert_eq!(actual_id, id);
@@ -1474,7 +1482,8 @@ fn injected_notes_preserve_a_literal_leading_delimiter() {
             id: TaskRef::Current {
                 launch: Some("injected".into())
             },
-            note: Some("-- --help".into())
+            note: Some("-- --help".into()),
+            skip_checks: None
         })
     );
 }
@@ -1678,6 +1687,7 @@ fn task_routes_encode_ids_as_one_segment() {
                 action: UpdateAction::Finish,
                 id: "a/b".into(),
                 note: None,
+                skip_checks: None,
             },
             "POST /api/tasks/a%2Fb",
             r#"{"task":{"id":"a/b","status":"done"}}"#,
@@ -1843,4 +1853,19 @@ fn wait_follows_a_moved_descriptor_during_an_outage() {
     assert_eq!(task["task"]["status"], "done");
     old_server.join().unwrap().unwrap();
     moved_server.join().unwrap().unwrap();
+}
+
+#[test]
+fn finish_skips_checks_with_a_reason_before_the_result_text() {
+    assert_eq!(
+        parse_command(&words("task finish --id t1 --skip-checks docs Updated the guide --skip-checks x")),
+        Ok(Command::Remote(RemoteCommand::Update {
+            action: UpdateAction::Finish,
+            id: "t1".into(),
+            note: Some("Updated the guide --skip-checks x".into()),
+            skip_checks: Some("docs".into()),
+        }))
+    );
+    // Only a finish takes the flag.
+    parse_command(&words("task fail --skip-checks docs")).unwrap_err();
 }
