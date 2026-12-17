@@ -18,12 +18,10 @@ Agents see the whole host and can write anywhere your account can, except:
   agents' state, browser profiles, other projects, and the user runtime directory
   with its session bus.
 - Protected paths, which are read-only while the **Startup files** switch is off:
-  the startup files `protect-startup` lists, such as shell rc files, autostart
-  entries, user services and desktop entries, window manager configs, and Git and
-  tmux configuration. Only the listed paths are protected. The rest of `~/.config`
-  stays writable, and so do `~/bin` and `~/.local/bin`, where scripts are expected.
-  A script an agent puts there can shadow a host command on your `PATH`. See the
-  [switch table](sandbox-presets.md#global-preset-and-composition).
+  the shell, session, window manager, Git and tmux startup files `protect-startup`
+  lists. The rest of `~/.config` stays writable, and so do `~/bin` and
+  `~/.local/bin`, so a script an agent puts there can shadow a host command on your
+  `PATH`. See the [switch table](sandbox-presets.md#global-preset-and-composition).
 - The daemon's configuration and its whole data directory (records, the board
   database and every agent's private state), which no preset or project setting
   can expose.
@@ -31,7 +29,7 @@ Agents see the whole host and can write anywhere your account can, except:
 A secret stored anywhere else is visible. Add its path to a preset's `hide` list
 or to the project's [hidden paths](../workspace/project-mounts.md#hidden-paths).
 Rules resolve when the agent starts: a hidden path created later stays visible
-until the agent restarts. See [Global preset and composition](sandbox-presets.md#global-preset-and-composition).
+until the agent restarts.
 
 A rule on a single file (`~/.gitconfig`, `~/.bashrc`, `~/.git-credentials`) and a
 profile or shared file (`~/.claude.json`) hold only until the host replaces that
@@ -46,10 +44,6 @@ Each agent has its own process namespace, so it cannot read other agents' tokens
 from `/proc`. Hiding the session bus keeps agents from asking systemd or the
 secret service to run commands outside the sandbox; the Desktop services switch
 exposes it deliberately.
-
-Network mode determines whether an agent has no access, private outbound access,
-or the host network. Only private mode uses `pasta`. See
-[Network and DNS](sandbox-presets.md#network) for configuration.
 
 ## What can reach host data
 
@@ -82,15 +76,13 @@ other agents through cgroup control files.
 
 ## Daemon API authority
 
-Root authorization controls host sessions and configuration. Agent credentials
-identify callers; their current saved permissions authorize actions; see [Agent collaboration](../agents/agent-collaboration.md).
-`[daemon].token` must be nonempty and contain more than whitespace. Startup and
-settings updates reject blank tokens. First startup generates and saves a secure
-token when `config.toml` does not exist. Existing files must supply a token.
+The root token (`daemon.token`, see [Settings file](../reference/config.md))
+controls host sessions and configuration. Agent credentials identify callers, and
+their current saved permissions authorize actions; see
+[Agent collaboration](../agents/agent-collaboration.md).
 
 ## Limits
 
 Agent sandboxes have no general seccomp policy or per-agent disk quota.
 [Resource limits](../agents/configuring-agents.md) apply only when configured and
-do not create an isolation boundary. See [Sandbox presets](sandbox-presets.md)
-for access rules, environment, and special access.
+are not an isolation boundary.

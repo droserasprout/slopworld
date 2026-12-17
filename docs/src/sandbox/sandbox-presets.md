@@ -4,9 +4,9 @@
 
 Turn sandbox switches on and off under **Settings > Sandbox**. Edit sandbox presets
 under **Settings > Sandbox > Presets** and app presets under
-**Settings > Commands > Apps**. Both reload without a rebuild. The daemon checks
-preset directories every two seconds. For machine settings and workspace records,
-see [Applying changes](../customization/settings.md#applying-changes).
+**Settings > Commands > Apps**. The daemon rereads preset directories every two
+seconds; switch and preset changes apply when an agent next starts. For machine
+settings and workspace records, see [Applying changes](../customization/settings.md#applying-changes).
 
 Sandbox preset files default to `~/.config/slopworld/sandbox_presets/` and app
 presets to `~/.config/slopworld/app_presets/`.
@@ -94,25 +94,22 @@ lists are joined. Two enabled features that set the same value differently are
 rejected when the preset is saved or loaded. With every feature disabled, the app
 runs `cmd` unchanged.
 
-The supplied `codex` and `claude` apps carry SlopWorld tuning as features:
+The supplied `codex` and `claude` apps carry SlopWorld tuning as features. In both,
+`briefing` runs `slopctl prime` as a session-start hook, `calm-ui` turns off
+decorative effects (for Claude Code, motion and spinner tips), and `inline-transcript` keeps the transcript in terminal
+scrollback, where SlopWorld scrolls, selects, and copies it.
 
-- **Codex**: `auto-approve` adds `--yolo`, `inline-transcript` keeps the transcript
-  inline, and `calm-ui` turns off decorative effects. The command itself keeps
-  `--no-daemon` because SlopWorld owns the session lifecycle. `briefing` runs
-  `slopctl prime` as a session-start hook. Codex skips hooks it has not been told to
-  trust, so this feature also passes `--dangerously-bypass-hook-trust`, which runs
-  every enabled hook for that launch without review, including hooks any agent added
-  to the agent's [profile](#agent-configuration).
-- **Claude Code**: `inline-transcript` selects the classic renderer, `calm-ui` sets
-  reduced motion and no spinner tips, `privacy` turns off telemetry, error reporting,
-  and session quality surveys, and `no-attribution` removes Claude attribution
-  (`Co-Authored-By` trailers, PR footers, and session links) from commits and pull
-  requests. `briefing` runs `slopctl prime` as a session-start hook.
-  These flag settings override `/tui fullscreen` and the shared and
-  private settings files.
+For Codex, `auto-approve` adds `--yolo`; the command itself keeps `--no-daemon`
+because SlopWorld owns the session lifecycle. Codex skips hooks it has not been told
+to trust, so `briefing` also passes `--dangerously-bypass-hook-trust`, which runs
+every enabled hook for that launch without review, including hooks any agent added
+to the agent's [profile](#agent-configuration).
 
-With `inline-transcript`, the transcript stays in terminal scrollback, so SlopWorld
-scrolls, selects, and copies it. Restart running agents to apply a changed command.
+For Claude Code, `inline-transcript` selects the classic renderer. `privacy` turns off telemetry, error reporting,
+and session quality surveys, and `no-attribution` removes Claude attribution
+(`Co-Authored-By` trailers, PR footers, and session links) from commits and pull
+requests. These flag settings override `/tui fullscreen` and the shared and private
+settings files.
 
 ## Global preset and composition
 
@@ -146,16 +143,15 @@ Each app and capability preset exposes what it needs again: `claude` exposes
 
 `protect-startup` protects only the paths it lists, such as `~/.bashrc`,
 `~/.config/fish`, `~/.config/systemd`, `~/.config/autostart`, `~/.gitconfig` and
-`~/.tmux.conf`. The rest of `~/.config` is writable, and so are `~/bin` and
-`~/.local/bin`, so an agent can add a script that shadows a host command on your
-`PATH`. A tool whose configuration runs commands and is not on the list stays
-writable too; add it to a preset's `ro` list.
+`~/.tmux.conf`; see the [Security model](security.md#what-isolation-provides) for
+what stays writable. To protect another tool whose configuration runs commands, add
+it to a preset's `ro` list.
 
 Only switches apply the presets they own (`ssh`, `gpg`, `containers`, `desktop`,
 `x11`, `wayland`, `audio`, `devices`, `forges`, `cloud`, `slopworld-control`,
 `hide-forges`, `hide-cloud`, `hide-secrets`, `hide-browsers` and
-`protect-startup`). App and agent preset lists cannot name them: the daemon ignores
-such a name with a warning in its log. Turn on the switch instead.
+`protect-startup`). An app or agent preset list that names one is ignored with a
+warning in the daemon log.
 
 For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
 `~/.ssh/config` leaves only the config visible. For the same path, the later preset
@@ -177,13 +173,13 @@ override `global` the same way: copy the shipped `slopd/presets/global.toml`,
 remove the `[[sandbox]]` header, keep `name = "global"` at the top level, and keep
 its `requires` list.
 
-Sandboxes have their own `/proc`, `/dev`, and `/tmp`, which uses private session
-state when persistent `/tmp` is enabled. `requires` adds other presets. Missing
-or cyclic dependencies are rejected when saving; required presets appear as
-disabled controls in the editor.
+`requires` adds other presets. Missing or cyclic dependencies are rejected when
+saving; required presets appear as disabled controls in the editor.
 
-Use the agent editor's Preview tab to check the resolved rules. See
-[Sandboxing](sandboxing.md) for preview and inspection workflows.
+Sandboxes have their own `/proc`, `/dev`, and `/tmp`, which uses private session
+state when persistent `/tmp` is enabled. Preset mounts beneath `/tmp`, including X11
+sockets, stay available with persistent `/tmp`; private preset copies still take
+precedence.
 
 ## Private copies and credentials {#credentials}
 
@@ -264,11 +260,8 @@ NDK, Java and ADB variables come from the daemon's environment. Turn on the
 **Devices** switch for connected devices and emulators: it binds `/dev/dri`,
 `/dev/kfd`, `/dev/bus/usb` and `/dev/kvm`, skipping any that are missing. Emulator
 windows also need the Wayland or X11 display switch. With the `host` network mode,
-host and sandbox clients can use the same ADB server. Restarting that server
-affects both clients. The `private` mode does not expose a host loopback ADB server.
-
-Switch and preset changes apply to new agent processes. Restart the agent to change
-its mounts.
+host and sandbox clients share the host's ADB server, so restarting it affects
+both. The `private` mode does not expose a host loopback ADB server.
 
 ## SlopWorld development
 
@@ -293,21 +286,17 @@ name = "kube-readonly"
 ro = ["~/.kube", "${KUBECONFIG:paths}"]
 ```
 
-Preset mounts beneath `/tmp`, including X11 sockets, remain available when the
-agent enables persistent `/tmp`. Private preset copies still take precedence.
-
 ## SSH agents {#ssh-agents}
 
 Turn on the **SSH** switch. It exposes the socket named by the daemon's
 `SSH_AUTH_SOCK`, `~/.1password` for the 1Password agent, `~/.ssh/config` and
 `~/.ssh/config.d` read-only, and known hosts writable. Private keys and
-`authorized_keys` stay hidden. The `ssh` preset cannot be added to an app or agent
-preset list; only the switch applies it.
+`authorized_keys` stay hidden.
 
-An explicit `IdentityAgent` in `~/.ssh/config` overrides `SSH_AUTH_SOCK`.
-The switch does not change that configuration. Use `ssh -G HOST`
-to check the effective `identityagent` setting. `ssh-add -l` queries the agent
-named by `SSH_AUTH_SOCK`, so its success alone does not prove SSH uses that agent.
+An explicit `IdentityAgent` in `~/.ssh/config` overrides `SSH_AUTH_SOCK`, and the
+switch does not change it. Check the effective setting with `ssh -G HOST`:
+`ssh-add -l` queries the agent named by `SSH_AUTH_SOCK`, so its success alone does
+not prove SSH uses that agent.
 
 ## Network and DNS {#network}
 
@@ -319,18 +308,15 @@ Agents own their network mode:
 | `private` | `pasta` provides synthetic DNS and outbound access. It forwards only the daemon TCP port back to the host when the daemon listens on `127.0.0.1` or all IPv4 interfaces. |
 | `host` | Uses the host network and can reach local services. |
 
-With `private`, `pasta` routes DNS requests. `resolved` uses the daemon's current resolver.
-An explicit `dns` value supplies one or two IPv4 servers to `pasta`.
-
-With `host`, `resolved` uses the host resolver. The daemon writes explicit server addresses to a
-resolver file and mounts it in the sandbox. With `none`, the sandbox has no network access. DNS
-settings have no effect.
-Network and DNS changes take effect on the next agent start.
+With `private`, `pasta` routes DNS requests: `resolved` uses the daemon's current
+resolver, and an explicit `dns` value supplies one or two IPv4 servers to `pasta`.
+With `host`, `resolved` uses the host resolver, and the daemon writes explicit server
+addresses to a resolver file mounted in the sandbox. With `none`, DNS settings have
+no effect. Changes take effect on the next agent start.
 
 ## Resource limits
 
 Set process limits in the [agent editor](../agents/configuring-agents.md).
-Limits do not provide an isolation boundary.
 
 When the agent's processes exceed the memory limit, the kernel kills the largest one,
 usually a build or test, and the agent keeps running and sees that command fail.

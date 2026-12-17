@@ -10,21 +10,16 @@ sandbox sets this variable to its session name.
 
 ## Connection
 
-The [environment reference](environment.md)
-covers connection overrides and their precedence.
+`--endpoint NAME` selects a saved peer for one command, as in
+`slopctl --endpoint tank status`; the default, `local`, can be omitted. Save peers
+with `slopctl endpoint add NAME [URL]` and list them with `slopctl endpoint list`.
+See [Remote connection](../installation/linux.md#remote-connection) for setup and the
+[environment reference](environment.md) for overrides and their precedence.
 
-Use `slopctl --endpoint NAME` to select a saved peer. Save peers with
-`slopctl endpoint add NAME [URL]` and list them with `slopctl endpoint list`.
-See [Remote connection](../installation/linux.md#remote-connection) for setup.
-
-For one command, use `slopctl --endpoint tank status`. The default
-`--endpoint local` can be omitted.
 `--sidecar` selects the paths, descriptor and logs under `<CONFIG>/sidecar/`.
-`--endpoint NAME` still picks a saved peer, and `SLOPD_ENDPOINT` relocates the
-sidecar descriptor. `SLOPD_URL` with `--sidecar` is an error rather than a silent
-override. `completions` rejects both flags; `logs`, `endpoint add`, `endpoint list`,
+`SLOPD_ENDPOINT` relocates the sidecar descriptor; `SLOPD_URL` with `--sidecar` is an
+error. `completions` rejects both flags; `logs`, `endpoint add`, `endpoint list`,
 and `paths` other than `paths endpoint` reject `--endpoint`.
-`slopctl peers` continues to list live daemon sessions.
 
 Use scoped credentials for agents; see [Agent collaboration](../agents/agent-collaboration.md)
 for permissions and [Paths and files](paths.md) for endpoint locations.
@@ -54,27 +49,25 @@ systemctl --user restart slopd.service
 ```
 
 `get KEY` prints a string as plain text and other values as JSON; `--json` always
-prints JSON. Token reads remain redacted.
-`set KEY VALUE` preserves other settings and accepts individual values under
-`daemon` and `defaults`. Strings take literal text; booleans and numbers
-take JSON, for example `slopctl config set daemon.usage_items.claude.poll true`.
-Paths use dots; escape dots in map keys as `~1` and tildes as `~0`.
-[Settings file](config.md) lists every key with its type and default.
-Use `--` before a literal value that looks like an option.
+prints JSON. The token reads back redacted.
+`set KEY VALUE` changes one value under `daemon` or `defaults` and keeps the rest.
+Strings take literal text; booleans and numbers take JSON, for example
+`slopctl config set daemon.usage_items.claude_session.poll true`. Keys are dotted
+paths; escape dots in map keys as `~1` and tildes as `~0`, and put `--` before a value
+that looks like an option. [Settings file](config.md) lists every key with its type
+and default.
 
 Set `daemon.token` with `slopctl config set daemon.token -`: the CLI reads it without
-echo or from piped stdin, and refuses a token on the command line.
-Changing `daemon.bind` requires a daemon restart. Changing `daemon.token` takes
-effect immediately and invalidates the old token; reconnect saved remote peers
-with `slopctl endpoint add NAME URL` and enter the new token. The daemon updates its
-local endpoint credentials automatically. With `--json`, `set` reports `saved`,
-`restart_required`, and `token_changed` without printing the value.
+echo or from piped stdin, and refuses a token on the command line. The new token
+takes effect at once and invalidates the old one. The daemon updates its local
+endpoint credentials; reconnect saved remote peers with `slopctl endpoint add NAME URL`
+and enter the new token. `daemon.bind` needs a daemon restart. With `--json`, `set`
+reports `saved`, `restart_required`, and `token_changed` without printing the value.
 
 ## Task commands
 
-Use task commands to send work, find tasks, update status, and remove tasks.
-See [Agent collaboration](../agents/agent-collaboration.md#task-mailboxes) for permissions.
-Keep the returned task ID:
+Send work and keep the returned task ID. See
+[Agent collaboration](../agents/agent-collaboration.md#task-mailboxes) for permissions.
 
 ```sh
 slopctl task delegate AGENT "task description"
@@ -88,57 +81,67 @@ Recipients use this sequence:
 3. Report progress with `slopctl task progress --id ID "note"`.
 4. Report the result with `slopctl task finish --id ID "result"` or `slopctl task fail --id ID "reason"`.
 
-Task statuses are `queued`, `accepted`, `working`, `done`, `failed`, or `canceled`.
-A task is terminal when its status is `done`, `failed`, or `canceled`.
+For `show`, `accept`, `progress`, `finish`, and `fail`, `--id ID` (a positional ID for
+`show`) can be omitted to act on your current task: the one unfinished task addressed
+to you. A durable agent can receive tasks after its launch, so this is not always the
+task `SLOPWORLD_TASK_ID` names. With no unfinished task, the command acts on
+`SLOPWORLD_TASK_ID`; with several, it refuses and lists them. `slopctl prime` lists
+the same tasks. Positional words always become the note: `slopctl task progress
+Reviewing the code` updates the current task, while `slopctl task progress --id
+other-task Reviewing the code` updates `other-task`. `wait`, `cancel` and `remove`
+always need the ID returned by `task delegate` or `worker spawn`.
+
+Task statuses are `queued`, `accepted`, `working`, `done`, `failed`, or `canceled`;
+the last three are terminal. On a `done` or `failed` task, the recipient's `accept`
+and `progress` are refused; `finish` and `fail` can still replace the result. Only
+the recipient can change `done` to `failed` or back.
 
 `task delegate --card KEY` and `worker spawn --card KEY` link the new task to that
 board card. The task is created first; if linking fails, the error names the task
 and the `slopctl board link` command to retry.
 
-Use `slopctl task list` to find work.
-Use `slopctl task followup --id ID "message"` to send a follow-up to a
-running interactive worker. The parent must have follow-up permission. The worker receives the message
-as written, plus a line naming the task when it is not the worker's launch task.
+`slopctl task list` shows unfinished tasks that you sent or received, newest first;
+`--sent` and `--received` narrow it to one side, matched by your identity rather than
+your name. CLI help lists the other filters and options.
+
+`task wait` blocks until the task is terminal, then prints only the final task on
+stdout (including with `--json`) and exits 0 whatever the status. If the daemon cannot be
+reached at the first request, `wait` fails at once. After that it survives daemon
+restarts, token rotation and network loss: it retries, reports `daemon unreachable`
+on stderr, and re-reads the endpoint descriptor. While it waits, it writes a line to
+stderr when the status changes and at least every 30 seconds, including whether a
+dialog holds the worker. A refusal, such as the task being removed, ends it with an
+error naming the last status seen. Requests time out, so a silent daemon cannot
+stall `wait` or `status`.
+
+`slopctl task followup --id ID "message"` sends a message to a running interactive
+worker; `--id` defaults to `SLOPWORLD_TASK_ID`. The parent needs follow-up permission
+and the worker must be running. The worker receives the message as written, plus a
+line naming the task when it is not the worker's launch task. While the worker shows
+a permission, question, or trust dialog, a follow-up fails and names it; `task show`
+and `task wait` report the hold until someone answers it in the worker's terminal.
+
 A follow-up to a `done` or `failed` task reopens it as `queued` when it comes from the
 task's sender, from the root token (a host shell, whoever sent the task) or from the
-client. It then appends a notice asking the worker to `accept`, then `finish` or `fail`
-it, and `task wait ID` waits for the new result. If delivery fails, or the worker stops
-before taking up the reopened task, the earlier result stays. Any other follow-up,
-including every follow-up to an unfinished task, leaves status and history unchanged.
-Delivery requires a running agent.
-While the worker shows a permission, question, or trust dialog, a follow-up fails and
-names it; `task show` and `task wait` report the hold until someone answers it in the
-worker's terminal.
-Use `slopctl task cancel ID` to cancel a task. Parents with task cancellation permission can cancel their unfinished
-worker tasks, including working tasks; root can cancel any unfinished task; ordinary
-recipients can cancel queued or accepted tasks. Cancellation does not stop the worker process.
-Use `slopctl task remove ID` to remove a terminal task you sent. The result is the
-sender's to read, so a recipient cannot remove or prune the tasks it received. With the
-root token, `remove` skips both checks and also removes an unfinished task.
-Use `slopctl task prune` to remove every terminal task you sent. If a disk operation fails,
-completed removals remain committed. The result reports committed, failed, and
-unattempted task IDs; the command exits unsuccessfully. Retry to remove the remaining
-terminal tasks.
-`slopctl task prune --all-participants` requires the root token.
-It also removes every other participant's terminal tasks, including results a parent
-has not read yet with `task wait`. Prune never removes unfinished tasks.
-CLI help lists the current filters and options.
+client. The worker is asked to `accept`, then `finish` or `fail` it, and `task wait ID`
+waits for the new result. If delivery fails, or the worker stops before taking up the
+reopened task, the earlier result stays. Any other follow-up, including every
+follow-up to an unfinished task, leaves status and history unchanged.
 
-For `show`, `accept`, `progress`, `finish`, and `fail`, select the task with `--id ID`
-(a positional ID for `show`), or omit it to act on your current task: the one unfinished
-task addressed to you. A durable agent can receive tasks after its launch, so this is
-not always the task `SLOPWORLD_TASK_ID` names. With no unfinished task, the command acts
-on `SLOPWORLD_TASK_ID`; with several, it refuses and lists them, and you must pass
-`--id ID`. `slopctl prime` lists the same tasks. Positional words always become the note.
-For example, `slopctl task progress Reviewing the code`
-updates the current task, while `slopctl task progress --id other-task Reviewing the code`
-updates `other-task`. `followup` defaults to `SLOPWORLD_TASK_ID`.
-A follow-up about a task other than the recipient's `SLOPWORLD_TASK_ID` ends with a
-line naming the task ID. `wait`, `cancel` and `remove` always need the ID returned by
-`task delegate` or `worker spawn`; `cancel` fails for an unknown ID.
-On a `done` or `failed` task, the recipient's `accept` and `progress` are refused;
-`finish` and `fail` can still replace the result. Only the recipient can change `done`
-to `failed` or back; the sender and supervising sessions cannot.
+`slopctl task cancel ID` cancels a task; it fails for an unknown ID. Parents with
+task cancellation permission can cancel their unfinished worker tasks, including
+working ones; root can cancel any unfinished task; ordinary recipients can cancel
+queued or accepted tasks. Cancellation does not stop the worker process.
+
+`slopctl task remove ID` removes a terminal task you sent. The result is the
+sender's to read, so a recipient cannot remove or prune the tasks it received. With
+the root token, `remove` skips both checks and also removes an unfinished task.
+`slopctl task prune` removes every terminal task you sent; with the root token,
+`--all-participants` also removes every other participant's terminal tasks,
+including results a parent has not read yet with `task wait`. Prune never removes
+unfinished tasks. If a disk operation fails, completed removals stay committed; the
+result reports committed, failed, and unattempted task IDs, the command exits
+unsuccessfully, and a retry removes the rest.
 
 Put options before task text or notes. Once text starts, all following words are
 literal, including `--json`, `--endpoint`, `--sidecar`, and `--help`.
@@ -149,22 +152,38 @@ slopctl --json task delegate AGENT "Investigate --sidecar behavior"
 slopctl task progress --id ID -- --help is now working
 ```
 
-`slopctl task list` shows unfinished tasks that you sent or received, newest first;
-`--sent` and `--received` narrow it to one side, matched by your identity rather than your name.
-`wait` blocks until `done`, `failed`, or `canceled`, then prints the final task.
-Stdout (including `--json`) contains only the final task result. `wait` exits 0
-for every terminal status; read the status from the result.
-If the daemon cannot be reached at the first request, `wait` fails at once. After
-that it survives daemon restarts, token rotation and network loss: it retries,
-reports `daemon unreachable` on stderr, and re-reads the endpoint descriptor.
-While it waits, `wait` writes a line to stderr when the status changes and at least
-every 30 seconds, including whether a dialog holds the worker. A
-refusal, such as the task being removed, ends it with an error naming the last
-status seen. Requests time out, so a silent daemon cannot stall `wait` or `status`.
-
 ## Board
 
-Cards are named by key (`SW-42`), an earlier key or ID; boards and columns by name or ID. `slopctl board show` prints the columns and cards of the only active board, or of `show BOARD` when there are several; `--assignee me` and `--label NAME` narrow it. `slopctl board card SW-42` shows one card with its checklist, links, pictures and comment IDs; add `--activity` for the log. Edits print the card they changed, for example `slopctl board move-card SW-42 Review --before SW-40`. Text arguments are the rest of the line, so `slopctl board comment SW-42 Ready for review` needs no quotes. `slopctl board add-card Backlog Fix the login --description-file notes.md --label bug --priority high --assign me --link card:SW-40` files a card with its details in one edit and prints the new key alone on the first line. Read the key from that output, or from `--json`, rather than predicting the next number: other writers take numbers too. `slopctl board link SW-42 worktree WORKTREE` takes a worktree's ID, name or path, and `card` links take a key, earlier key or ID; both are stored as IDs, so the card window and `board card` show the same link whoever made it. An unknown target is refused, and `unlink` fails when nothing matched. `--description TEXT` sets a short description, `--description-file -` reads it from stdin, and `--label` and `--link KIND:TARGET` repeat. Board and column commands take `--board NAME` when several boards are active. `slopctl board title SW-42 --if-title 'Old title' New title` and `board describe` with `--if-title` change the card only while its title still matches, so an edit aimed at a card that was renamed meanwhile fails and changes nothing. `--json` prints the wire shapes instead. `board show --json` lists cards without comments or activity, with `comment_count`; `board card --json` carries them. Use `slopctl board --help` for every command. See [Board](../workspace/board.md) for a collaboration example.
+Cards are named by key (`SW-42`), an earlier key or ID; boards and columns by name or
+ID. Board and column commands take `--board NAME` when several boards are active.
+Use `slopctl board --help` for every command, and see [Board](../workspace/board.md)
+for a collaboration example.
+
+`slopctl board show` prints the columns and cards of the only active board, or of
+`show BOARD` when there are several; `--assignee me` and `--label NAME` narrow it.
+`slopctl board card SW-42` shows one card with its checklist, links, pictures and
+comment IDs; add `--activity` for the log. With `--json`, both print wire shapes:
+`board show --json` lists cards without comments or activity, with `comment_count`;
+`board card --json` carries them.
+
+Edits print the card they changed, for example
+`slopctl board move-card SW-42 Review --before SW-40`. Text arguments are the rest of
+the line, so `slopctl board comment SW-42 Ready for review` needs no quotes.
+`--description TEXT` sets a short description, `--description-file -` reads it from
+stdin, and `--label` and `--link KIND:TARGET` repeat.
+`slopctl board title SW-42 --if-title 'Old title' New title` and `board describe` with
+`--if-title` change the card only while its title still matches, so an edit aimed at a
+card renamed meanwhile fails and changes nothing.
+
+`slopctl board add-card Backlog Fix the login --description-file notes.md --label bug --priority high --assign me --link card:SW-40`
+files a card with its details in one edit and prints the new key alone on the first
+line. Read the key from that output, or from `--json`, rather than predicting the
+next number: other writers take numbers too.
+
+`slopctl board link SW-42 worktree WORKTREE` takes a worktree's ID, name or path, and
+`card` links take a key, earlier key or ID. Both are stored as IDs, so the card window
+and `board card` show the same link whoever made it. An unknown target is refused, and
+`unlink` fails when nothing matched.
 
 ## Projects
 
@@ -174,34 +193,27 @@ per line. Use `slopctl project show NAME` to print its full configuration as JSO
 
 ## Workers and templates
 
-The following are abbreviated examples; CLI help lists all options.
+`--project` defaults to `SLOPWORLD_PROJECT` when it is nonempty. CLI help lists every
+option.
 
-All `--project` options default to `SLOPWORLD_PROJECT` when it is nonempty.
-An explicit `--project` overrides that default.
-
-`slopctl worker spawn [--one-shot] --project PROJECT --template TEMPLATE "task description"` creates the
-task and child session in one daemon operation.
-The worker uses the selected template.
-
-The host user can select any template in the catalog.
-Scoped agents can select only templates that the daemon allows for worker creation.
-
-`slopctl template list [--project PROJECT]` shows the templates available to the caller.
-`slopctl template show NAME [--project PROJECT]` prints one template that the caller can use.
+`slopctl worker spawn [--one-shot] --project PROJECT --template TEMPLATE "task description"`
+creates the task and child session in one daemon operation. The host user can select
+any template in the catalog; scoped agents only those the daemon allows for worker
+creation. `slopctl template list [--project PROJECT]` shows the templates available
+to the caller, and `slopctl template show NAME [--project PROJECT]` prints one.
 
 Agent, worker, and worktree value options accept `--option=VALUE` for values beginning
-with a dash. A separate value must not be another option.
+with a dash; a separate value must not be another option. Insert `--` before task text
+whose first word looks like an option:
+`slopctl worker spawn --project repo --template review -- --help` sends the literal
+task `--help`.
 
-Insert `--` before task text that has an option as its first item.
 Use `--name NAME` before the task text to choose an exact worker name. Names must
 be unused and contain no whitespace, colon, or period. If omitted, host-owned
-workers use `<project>-worker`; agent-owned workers use
-`<caller>-worker`. Generated project prefixes are normalized for session names,
-and collisions receive `-2`, `-3`, and so on. Names stay fixed after creation;
-project membership and parent relationships are independent of the name.
-
-For example, `slopctl worker spawn --project repo --template review -- --help` sends the literal task
-`--help`.
+workers use `<project>-worker` and agent-owned workers `<caller>-worker`; generated
+project prefixes are normalized for session names, and collisions receive `-2`, `-3`,
+and so on. Names stay fixed after creation; project membership and parent
+relationships are independent of the name.
 
 To give a worker a separate checkout, create it first and pass the returned ID:
 
@@ -210,25 +222,22 @@ slopctl worktree create --project repo --name review --base HEAD
 slopctl worker spawn --project repo --template review --worktree ID "Review the changes"
 ```
 
-`slopctl worktree list --project PROJECT` lists the project's registered worktrees, and
-`slopctl worktree rename --project PROJECT ID --name NAME` renames one; renaming needs
-worktree management permission.
-`worktree create` owns checkout creation options. `worker spawn --worktree ID`
-selects an existing checkout; omitting it uses the project's main checkout.
+Without `--worktree`, the worker uses the project's main checkout. `worktree create`
+owns checkout creation options. `slopctl worktree list --project PROJECT` lists the
+project's registered worktrees, and `slopctl worktree rename --project PROJECT ID --name NAME`
+renames one; renaming needs worktree management permission.
 `worktree remove NAME|ID... [--delete-files] [--delete-branch] [--force]` removes
 checkouts by name, ID, or quoted name glob; see
-[Removal](../workspace/project-worktrees.md#remove-a-worktree).
+[Removal](../workspace/project-worktrees.md#remove-a-worktree) and
+[Project worktrees](../workspace/project-worktrees.md) for independent checkouts.
 
-The worker receives its launch task ID in `SLOPWORLD_TASK_ID`. A lifecycle command
-that omits `ID` acts on the caller's one open task, and on `SLOPWORLD_TASK_ID` only when
-none is open (see [Task commands](#task-commands)). Workers are persistent by default.
-Lifecycle permission lets an agent start, stop, restart, or resume the workers it covers,
-for example `slopctl agent stop NAME`.
-The daemon removes `--one-shot` worker sessions on exit or explicit stop.
-Persistent workers remain as stopped sessions that you can inspect.
-
-A worker exit, stop, removal, or startup failure marks its unfinished task as failed.
-To retry, create a new task or manually launch the persistent worker.
+The worker receives its launch task ID in `SLOPWORLD_TASK_ID`; lifecycle commands pick
+their task as [Task commands](#task-commands) describe. Workers are persistent by
+default and remain as stopped sessions you can inspect; the daemon removes `--one-shot`
+worker sessions on exit or explicit stop. A worker exit, stop, removal, or startup
+failure marks its unfinished task as failed. To retry, create a new task or launch the
+persistent worker by hand. Lifecycle permission lets an agent start, stop, restart, or
+resume the workers it covers, for example `slopctl agent stop NAME`.
 
 `daemon.workers.max_running` (**Settings > Agents > Workers**) caps how many workers are busy
 at once across the daemon; 0, the default, means no limit. A worker is busy while it runs with
@@ -247,14 +256,11 @@ task. `slopctl worker queue` lists the waiting spawns (agents see their own proj
 skips the queue and the cap; it still receives the worker prompt. The queue does not survive
 a daemon restart: startup recovery fails the tasks of workers that never started.
 
-Create a normal agent with `slopctl agent create NAME --project PROJECT --template TEMPLATE`.
-This command uses the same template catalog.
-Add `--start` to launch the agent immediately, or run `slopctl agent start NAME` later.
-Use `slopctl agent resume NAME` to resume a saved session, `slopctl agent restart NAME`
-to restart it, and `slopctl agent remove NAME` to remove the session.
-
-See [Project worktrees](../workspace/project-worktrees.md) for independent checkouts, worker worktrees, and
-manual removal.
+Create a normal agent from the same template catalog with
+`slopctl agent create NAME --project PROJECT --template TEMPLATE`. Add `--start` to
+launch it at once, or run `slopctl agent start NAME` later. `slopctl agent resume NAME`
+resumes a saved session, `slopctl agent restart NAME` restarts it, and
+`slopctl agent remove NAME` removes it.
 
 ## Agent briefing
 
@@ -264,17 +270,18 @@ project, its open tasks (or, with none open, the launch task from
 assigned to it outside a Done column, and how SlopWorld expects worktrees,
 delegation, tasks, and the board to be used. The `briefing` feature of the Claude
 Code and Codex apps runs it at session start and after compaction, so agents read it
-without being asked. See [App features](../sandbox/sandbox-presets.md).
+without being asked. See [App features](../sandbox/sandbox-presets.md#app-features).
 
 A section that cannot be read, such as the board without board permission, becomes a
 single line; the command still succeeds.
 
 ## Diagnostics
 
-Use `slopctl sandbox inspect NAME` to view the saved sanitized launch plan and,
-when available, the live process tree. The saved plan remains available after
-process exit or daemon restart; it records intended settings, not successful startup.
-Host shells have no sandbox plan. Live comparison is best-effort and may be unavailable.
+`slopctl sandbox inspect NAME` shows the saved sanitized launch plan and, when
+available, the live process tree. The plan survives process exit and daemon restart;
+it records intended settings, not successful startup. Host shells have no sandbox
+plan. Live comparison checks the command executable when the process tree is
+observable, and may be unavailable.
 The plan prints each option with its values on one line; environment values stay
 redacted. Live process arguments are hidden except a few fixed flags, so each process
 shows a count of hidden arguments.
@@ -323,12 +330,9 @@ unreachable daemon, and 0 otherwise; warnings do not change it. `--json` prints
 
 ## Logs
 
-`slopctl logs` shows the last 200 lines of the local daemon log.
-Use `--lines N` to set the line count.
-Use `--follow` to show new output.
-
-It reads the `slopd.service` user journal.
-Set `SLOPWORLD_DAEMON_UNIT` to use another unit. With `--sidecar`, logs
+`slopctl logs` shows the last 200 lines of the local daemon log; `--lines N` sets
+the count and `--follow` shows new output. It reads the `slopd.service` user journal;
+set `SLOPWORLD_DAEMON_UNIT` to use another unit. With `--sidecar`, logs
 come from `docker logs` for `SLOPD_CONTAINER` (default `slopd`).
 
 ## Machine-readable output
@@ -350,10 +354,8 @@ slopctl completions zsh
 slopctl completions fish
 ```
 
-SlopWorld distribution packages install Bash, Zsh, and Fish completions for `slopctl`
-under `/usr/share`. Source installation with `just daemon-install`
-installs the scripts under
-`${XDG_DATA_HOME:-$HOME/.local/share}`. Bash needs bash-completion enabled.
+Distribution packages install Bash, Zsh, and Fish completions under `/usr/share`;
+`just daemon-install` installs them under `${XDG_DATA_HOME:-$HOME/.local/share}`. Bash needs bash-completion enabled.
 For Zsh source installs, put the directory on `fpath` before `compinit` in `.zshrc`:
 
 ```zsh

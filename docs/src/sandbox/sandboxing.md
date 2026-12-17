@@ -9,8 +9,8 @@ where a tool needs them. Toolchains and local services work without extra setup.
 The sandbox keeps agents from damaging your computer by mistake; it is not a
 barrier against an agent that tries to escape. See the [Security model](security.md).
 
-In private network mode, `pasta` supplies outbound access and DNS. Agents can
-instead use the host network or have no network access.
+An agent's [network mode](sandbox-presets.md#network) gives it no network, a
+private network where `pasta` supplies outbound access and DNS, or the host network.
 
 Before starting an agent, the daemon builds a launch plan containing its command,
 environment, mounts, network setup, and optional resource limits. It runs the
@@ -30,20 +30,16 @@ The launch plan combines settings from three places:
   paths, and add environment variables, private configuration copies, shared
   credentials, and optional host capabilities.
 
-These settings determine both what the agent can use and what it can change.
 Writable project files and shared credentials remain host data, and some presets
 expose capabilities beyond the sandbox. Read the [Security model](security.md)
 when deciding which access to grant.
 
 ## Preview and apply
 
-Open the agent editor's **Preview** tab to review the settings and project mounts
-for the next start. Check that the workspace and additional paths have the access
-you intend, along with the selected network mode and presets.
-
-Save your changes, then restart the agent to apply them. Editing settings does
-not rebuild a running sandbox. See [Preview and apply](../agents/configuring-agents.md#preview-and-restart)
-for the agent editor workflow.
+The agent editor's **Preview** tab shows the resolved rules, project mounts,
+network mode and presets for the next start. Editing settings does not rebuild a
+running sandbox: save, then restart the agent. See
+[Preview and apply](../agents/configuring-agents.md#preview-and-restart).
 
 ## Inspect a launch
 
@@ -53,12 +49,7 @@ After a launch attempt, inspect the agent by name:
 slopctl sandbox inspect AGENT
 ```
 
-The output includes the saved, sanitized launch plan and, when available, the
-live process tree. Use the plan to check which command, mounts, environment, and
-network setup the daemon prepared. It remains available after the process exits
-or the daemon restarts, so it can also help diagnose a failed launch.
-
-A saved plan records intended settings; it does not prove startup succeeded or
-that every setting is enforced by the running process. Live comparison checks
-the command executable when the process tree is observable and may be unavailable.
-See [Using slopctl](../reference/slopctl.md#diagnostics) for inspection details.
+The saved plan shows the command, mounts, environment, and network setup the daemon
+prepared. It survives process exit and daemon restart, so it also helps diagnose a
+failed launch, but it does not prove the running process enforces it. See
+[Diagnostics](../reference/slopctl.md#diagnostics) for the output.

@@ -1,24 +1,23 @@
 # Settings file
 
 `<CONFIG>/config.toml` holds the daemon's machine settings in two tables, `[daemon]`
-and `[defaults]`. The daemon seeds it on first run. Projects, agents and other
-workspace records live in their own files; see [Paths and files](paths.md).
+and `[defaults]`; an absent key takes its default. The daemon creates the file on
+first run. Projects, agents and other workspace records live in their own files; see
+[Paths and files](paths.md).
 
-Change a setting with **Settings**, with `slopctl config set KEY VALUE` (see
-[Configuration](slopctl.md#configuration)), or with **Settings > General >
+Change a setting in **Settings**, with `slopctl config set KEY VALUE` (see
+[Configuration](slopctl.md#configuration)), or in **Settings > General >
 Configuration**, which edits the whole file. Each key below is the dotted path
-`slopctl config` takes; map keys with dots in them escape a dot as `~1`. To edit the
-file by hand, stop the daemon first: it reads the file at startup. Saved changes
-apply at once, except `daemon.bind`, which needs a daemon restart.
-
-An absent key takes its default.
+`slopctl config` takes. To edit the file by hand, stop the daemon first: it reads the
+file at startup. Saved changes apply at once, except `daemon.bind`, which needs a
+daemon restart.
 
 ## `[daemon]`
 
 | Key | Type | Default | Settings page | Description |
 | --- | --- | --- | --- | --- |
-| `bind` | string | `127.0.0.1:7717` | General > Configuration | HTTP listener address. Restart the daemon to apply. See [Linux installation](../installation/linux.md) before binding to another address. |
-| `token` | string | generated on first run | General > Configuration | Root API token; must not be blank. Reads return it redacted. Set it with `slopctl config set daemon.token -`. A change takes effect at once and invalidates the old token. |
+| `bind` | string | `127.0.0.1:7717` | General > Configuration | HTTP listener address. See [Linux installation](../installation/linux.md) before binding to another address. |
+| `token` | string | generated when `config.toml` does not exist | General > Configuration | Root API token; must not be blank. Reads return it redacted. Set it with `slopctl config set daemon.token -`; the old token stops working at once. |
 | `usage_poll_secs` | integer, seconds | `120` | Integrations > Usage | Global usage polling interval. Each provider's minimum interval still applies. |
 | `usage_items.<key>.poll` | boolean | `false` | Integrations > Usage | Poll and show this usage window. Keys name a window, such as `claude_session`, `claude_week` or `openai_session`. |
 | `usage_items.<key>.interval_secs` | integer, seconds | unset | Integrations > Usage | Polling interval for this window; unset uses `usage_poll_secs`. |

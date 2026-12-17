@@ -1,8 +1,7 @@
 # Keyboard and mouse shortcuts
 
-Tables show defaults. Change rebindable assignments in **Settings > Keyboard**; built-in controls cannot be rebound.
-
-Press **?** to show current shortcuts.
+Tables show defaults. Rebind them in **Settings > Keyboard**, except the built-in
+navigation and terminal keys. Press **?** to show the current shortcuts.
 
 Some commands have no default key, such as **Toggle Sidebar**, **Next tab**,
 **Previous tab**, **Close pane** and the terminal font size commands. Run them from
@@ -10,36 +9,36 @@ the command palette or bind them in **Settings > Keyboard**.
 
 ## Interface
 
-| Default | Action | Rebindable |
-| --- | --- | --- |
-| Ctrl+backquote | Command palette | yes |
-| ? | Open or leave the keyboard shortcuts view | yes |
-| F9 | Fold/unfold the **Open** section of the Agents tree | yes |
-| F10 | Open Board or bring it forward; close it when focused | yes |
-| F11 | Toggle window-manager fullscreen | yes |
-| F12 | Open/close terminal | yes |
+| Default | Action |
+| --- | --- |
+| Ctrl+backquote | Command palette |
+| ? | Open or leave the keyboard shortcuts view |
+| F9 | Fold/unfold the **Open** section of the Agents tree |
+| F10 | Open Board or bring it forward; close it when focused |
+| F11 | Toggle window-manager fullscreen |
+| F12 | Open/close terminal |
 
 ## Panes
 
-| Default | Action | Rebindable |
-| --- | --- | --- |
-| Alt+Shift+\ | Split the focused pane right | yes |
-| Alt+Shift+- | Split the focused pane down | yes |
-| Alt+Shift+Arrows | Focus the pane in that direction | yes |
+| Default | Action |
+| --- | --- |
+| Alt+Shift+\ | Split the focused pane right |
+| Alt+Shift+- | Split the focused pane down |
+| Alt+Shift+Arrows | Focus the pane in that direction |
 
 ## Navigation
 
-| Default | Action | Rebindable |
-| --- | --- | --- |
-| F1 | Focus the Agents tree | yes |
-| F2 | Sidebar: Files view | yes |
-| F3 | Sidebar: Git view | yes |
-| F4 | Sidebar: Search view | yes |
-| F5 | Sidebar: Tasks view | yes |
-| F6 | Sidebar: Library view | yes |
-| Alt+Z / Alt+X | Previous/next agent or shell session | yes |
-| Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) | yes |
-| Alt+1..9, Alt+0 | Select a session by its position in the Agents tree: switch the focused terminal pane to it; 0 is tenth | yes |
+| Default | Action |
+| --- | --- |
+| F1 | Focus the Agents tree |
+| F2 | Sidebar: Files view |
+| F3 | Sidebar: Git view |
+| F4 | Sidebar: Search view |
+| F5 | Sidebar: Tasks view |
+| F6 | Sidebar: Library view |
+| Alt+Z / Alt+X | Previous/next agent or shell session |
+| Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
+| Alt+1..9, Alt+0 | Select a session by its position in the Agents tree: switch the focused terminal pane to it; 0 is tenth |
 
 F2–F6 show or hide their view. A shown view takes keyboard focus: its list, or the
 query field for Search.
@@ -64,19 +63,19 @@ filtered out, navigation starts at the first item (next) or last item (previous)
 
 ## Agent (with agent selected)
 
-| Default | Action | Rebindable |
-| --- | --- | --- |
-| T | Open agent terminal | yes |
-| S | Start/stop agent | yes |
-| R | Resume stopped agent conversation | yes |
-| E | Edit agent | yes |
-| D | Duplicate agent | yes |
-| L | Label selected session | yes |
-| Delete | Delete agent | yes |
+| Default | Action |
+| --- | --- |
+| T | Open agent terminal |
+| S | Start/stop agent |
+| R | Resume stopped agent conversation |
+| E | Edit agent |
+| D | Duplicate agent |
+| L | Label selected session |
+| Delete | Delete agent |
 
 ## Terminal (hardcoded)
 
-These shortcuts are active inside the terminal pane and cannot be rebound.
+These keys act inside the terminal pane.
 
 | Key | Action |
 | --- | --- |
