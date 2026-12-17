@@ -184,7 +184,9 @@ fn catalog_pushes_coalesce_requests_made_during_a_build_into_one_more_build() {
 async fn publish_pushes_the_catalog_with_checkouts_after_returning() {
     let dir = tempfile::tempdir().unwrap();
     let app = crate::application::test_application(Config {
-        projects: vec![ProjectCfg::at("repo", dir.path().to_str().unwrap()).with_id("p")],
+        projects: vec![
+            ProjectCfg::at("repo", dir.path().to_str().unwrap()).with_id("2222222222222222"),
+        ],
         ..Default::default()
     });
     let mut events = app.services.subscribe();

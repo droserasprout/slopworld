@@ -202,6 +202,7 @@ async fn the_catalog_lists_each_projects_checkouts_main_first_in_project_order()
         project_id: project.into(),
         name: name.into(),
         path: format!("/tmp/{name}"),
+        repository: "/tmp".into(),
         phase: crate::worktrees::WorktreePhase::Allocating,
         ..Default::default()
     };
@@ -210,7 +211,7 @@ async fn the_catalog_lists_each_projects_checkouts_main_first_in_project_order()
             worktrees: vec![
                 record(TREE, SIBLING, "of-other"),
                 record(LEADING, PROJECT, "of-repo"),
-                record("5555555555555555", "gone", "orphan"),
+                record("5555555555555555", "6666666666666666", "orphan"),
             ],
         })
         .await
