@@ -399,17 +399,29 @@ fn hidden_mount(p: &ProjectCfg, m: &crate::config::Mount) -> Option<ResolvedMoun
 /// Codex accepts `$SHELL` only if it identifies an executable file.
 /// A preset name such as `bash` makes Codex use the account's passwd shell instead.
 pub(crate) fn agent_shell_path(cfg: &Config) -> Result<String> {
-    let configured = cfg.defaults.agent_shell.trim();
+    resolve_agent_shell(
+        cfg.defaults.agent_shell.trim(),
+        &crate::presets::table(),
+        crate::shells::listed_path,
+    )
+}
+
+fn resolve_agent_shell(
+    configured: &str,
+    table: &Table,
+    listed_path: impl FnOnce(&str) -> Option<String>,
+) -> Result<String> {
     if configured.is_empty() {
         bail!("agent shell is empty");
     }
 
-    let table = crate::presets::table();
     let command = if let Some(preset) = table.command(configured) {
         if preset.kind != crate::presets::CommandKind::Shell {
             bail!("agent shell preset {configured:?} is not a shell command");
         }
         preset.cmd.trim().to_string()
+    } else if let Some(path) = listed_path(configured) {
+        return Ok(path);
     } else {
         configured.to_string()
     };
@@ -419,7 +431,7 @@ pub(crate) fn agent_shell_path(cfg: &Config) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("agent shell {configured:?} has no executable"))?;
     let path = Path::new(&executable);
     if path.is_absolute() {
-        if is_executable_file(path) {
+        if crate::runtime::is_executable(path) {
             return Ok(executable);
         }
         bail!("agent shell {configured:?} executable {executable:?} is missing or not executable");
@@ -436,7 +448,7 @@ pub(crate) fn agent_shell_path(cfg: &Config) -> Result<String> {
         .flat_map(std::env::split_paths)
     {
         let candidate = directory.join(&executable);
-        if candidate.is_absolute() && is_executable_file(&candidate) {
+        if candidate.is_absolute() && crate::runtime::is_executable(&candidate) {
             return Ok(candidate.to_string_lossy().into_owned());
         }
     }
@@ -444,24 +456,6 @@ pub(crate) fn agent_shell_path(cfg: &Config) -> Result<String> {
     bail!(
         "The daemon PATH does not contain executable {executable:?} for agent shell {configured:?}."
     )
-}
-
-fn is_executable_file(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
 }
 
 /// Resolve selected presets and fail explicitly for missing or invalid definitions.

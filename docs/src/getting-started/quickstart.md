@@ -10,8 +10,9 @@ First, set up the [daemon](../installation/linux.md), or the
 
 Install the agent CLIs you want on the machine running the daemon, in a directory
 on the [daemon's `PATH`](../installation/linux.md#start-the-daemon); in sidecar mode,
-inside the container. Built-in presets cover `codex`, `claude`, `pi`, and `opencode`,
-and any shell listed in `/etc/shells`. For another CLI, add a
+inside the container. Built-in presets cover `codex`, `claude`, `pi`, and `opencode`.
+Shell choices come from executable entries in `/etc/shells` and use the listed path.
+For another CLI, add a
 [custom command preset](../workspace/command-presets.md#custom-presets).
 
 ## Prepare the workspace

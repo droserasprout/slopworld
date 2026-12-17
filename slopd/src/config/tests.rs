@@ -318,7 +318,10 @@ fn library_become_sessions() {
         "x".into(),
     );
     assert_eq!(shell.command, "bash");
-    assert_eq!(cfg.command_of(&shell), "bash");
+    assert_eq!(
+        crate::sandbox::shell_split(&cfg.command_of(&shell)).unwrap(),
+        [crate::shells::command("bash").unwrap()]
+    );
 
     // Preserve a custom command line without selecting an agent preset.
     // Apply only the implicit global sandbox preset.
@@ -675,7 +678,10 @@ fn a_shell_name_runs_that_shell_without_a_preset() {
         command: "zsh".into(),
         ..Default::default()
     };
-    assert_eq!(cfg.command_of(&shell), "zsh");
+    assert_eq!(
+        crate::sandbox::shell_split(&cfg.command_of(&shell)).unwrap(),
+        [crate::shells::command("zsh").unwrap()]
+    );
     let unknown = SessionCfg {
         command: "no-such-app".into(),
         ..Default::default()

@@ -275,6 +275,17 @@ fn agent_shell_presets_resolve_to_absolute_executables() {
     }
 }
 
+#[test]
+fn an_agent_shell_choice_can_resolve_outside_path() {
+    let path = "/opt/custom shells/my-shell";
+    let resolved = resolve_agent_shell("my-shell", &Table::builtins(), |name| {
+        assert_eq!(name, "my-shell");
+        Some(path.to_owned())
+    })
+    .unwrap();
+    assert_eq!(resolved, path);
+}
+
 /// Tests inspect the generated argument list. Production startup saves and executes the same launch plan.
 pub(crate) fn build_argv(cfg: &Config, s: &SessionCfg, p: &ProjectCfg) -> Result<Vec<String>> {
     build_argv_in(cfg, s, p, &crate::presets::table())

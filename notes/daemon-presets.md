@@ -13,6 +13,8 @@ copies, and source labels. Claude Code keeps only the last `--settings` flag, so
 features must not each append their own. Catalog replies carry the flattened
 `launch_cmd` so clients never merge settings.
 Test preset parsing and sandbox mechanisms, not the contents of individual shipped TOML presets.
+Shell choices keep their basenames in settings. `shells.rs` resolves each to the first
+executable path listed under that name in `/etc/shells`. Command presets take priority.
 
 The `briefing` features add a SessionStart hook running `slopctl prime`; both apps
 fire it again after compaction. Codex skips untrusted hooks, and a `-c` hook is never

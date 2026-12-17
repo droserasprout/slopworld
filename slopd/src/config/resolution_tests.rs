@@ -97,7 +97,13 @@ fn arguments_extend_preset_default_and_explicit_commands() {
     };
     assert_eq!(
         crate::sandbox::shell_split(&cfg.command_of(&session)).unwrap(),
-        ["bash", "--model", "two words", "--label", ""]
+        [
+            crate::shells::command("bash").unwrap().as_str(),
+            "--model",
+            "two words",
+            "--label",
+            ""
+        ]
     );
     session.cmd = Some("custom --flag".into());
     assert!(
@@ -114,4 +120,26 @@ fn arguments_extend_preset_default_and_explicit_commands() {
     assert_eq!(cfg.command_of(&session), format!("{default} --extra"));
     session.command = "missing-arguments-test-preset".into();
     assert!(cfg.command_of(&session).is_empty());
+}
+
+#[test]
+fn a_selected_shell_keeps_its_path_and_args_unless_an_app_preset_owns_the_name() {
+    let cfg = Config::default();
+    let session = SessionCfg {
+        command: "my-shell".into(),
+        args: Some("-l".into()),
+        ..Default::default()
+    };
+    let shell = "/opt/custom shells/my-shell";
+    let command = cfg.command_with_shell(&session, |_| None, |_| Some(shell.into()));
+    assert_eq!(
+        crate::sandbox::shell_split(&command).unwrap(),
+        [shell, "-l"]
+    );
+    let command = cfg.command_with_shell(
+        &session,
+        |_| Some("app --flag".into()),
+        |_| panic!("the app preset takes precedence"),
+    );
+    assert_eq!(command, "app --flag -l");
 }

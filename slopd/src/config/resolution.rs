@@ -71,8 +71,8 @@ impl Config {
 
     /// Return the command to execute: the explicit command line or the command preset.
     /// Append the agent's shell-quoted arguments after resolving the base command.
-    /// A shell's name (`bash`) runs that shell. A missing preset gives an empty command,
-    /// which `start` rejects.
+    /// A shell's name (`bash`) resolves through the login shell list. A missing
+    /// preset gives an empty command, which `start` rejects.
     pub fn command_of(&self, s: &SessionCfg) -> String {
         self.command_with(s, |name| {
             crate::presets::table()
@@ -88,15 +88,22 @@ impl Config {
         s: &SessionCfg,
         preset_cmd: impl FnOnce(&str) -> Option<String>,
     ) -> String {
+        self.command_with_shell(s, preset_cmd, crate::shells::command)
+    }
+
+    fn command_with_shell(
+        &self,
+        s: &SessionCfg,
+        preset_cmd: impl FnOnce(&str) -> Option<String>,
+        shell_path: impl FnOnce(&str) -> Option<String>,
+    ) -> String {
         let command = match s.command_selection() {
             CommandSelection::Explicit(command) => command.to_string(),
             CommandSelection::Selected | CommandSelection::Default => {
                 let name = self.command_name(s);
-                match preset_cmd(&name) {
-                    Some(cmd) => cmd,
-                    None if crate::shells::runs(&name) => name,
-                    None => String::new(),
-                }
+                preset_cmd(&name)
+                    .or_else(|| shell_path(&name).map(|path| crate::sandbox::shell_quote(&path)))
+                    .unwrap_or_default()
             }
         };
         // Arguments cannot turn an unavailable preset into a standalone command.
