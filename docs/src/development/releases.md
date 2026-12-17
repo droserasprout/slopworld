@@ -51,6 +51,8 @@ with incomplete assets, inspect and repair it explicitly.
 After publication, the **site** job of the same run rebuilds the book and
 `install.py` from the tagged commit and deploys them to production
 [slopworld.space](https://slopworld.space/docs/). Each deploy replaces the whole site.
+The **Documentation** workflow also deploys production on every push to `main` that
+touches the site, so between releases the site serves `main`'s book and installer.
 
 ### After the tag run
 

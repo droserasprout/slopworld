@@ -114,7 +114,7 @@ rewrite only the binary word. The source-installed unit prepends its `BIN` inste
 `tools/host/release_installer.py` is a standalone standard-library-only Python entry
 point shipped as `install.py` in native release bundles, covered by checksums and
 attestations. Keep it independent of checkout imports. It is also copied to the
-website root by `docs-build`, and the Release workflow republishes the site after each release. Argument-free piped execution
+website root by `docs-build`, and the site deploys on every push to `main` and again from each release. Argument-free piped execution
 reconnects stdin to the controlling terminal for the menu and package-manager prompts.
 It owns component selection
 and downloads; native package managers own installation and dependency resolution.
