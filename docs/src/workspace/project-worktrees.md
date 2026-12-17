@@ -34,8 +34,10 @@ External checkouts cannot be renamed here.
 
 ## Removal
 
-Move or remove all attached sessions, including stopped workers and host
-shells, then select **Remove** on the worktree row, or **Unregister** for an
+To merge a worktree's branch and remove the worktree in one step, use
+[Land](review-changes.md#land). To remove it without landing, move or remove all
+attached sessions, including stopped workers and host shells, then select
+**Remove** on the worktree row, or **Unregister** for an
 external checkout. You cannot remove **Main**.
 
 A managed checkout must have no uncommitted changes or extra files, including

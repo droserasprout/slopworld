@@ -30,6 +30,16 @@ See [workers](daemon-workers.md) for startup and failure,
 
 Project planning and informational assignments belong to [Board](project-boards.md).
 
+The finish gate (`application/finish_gate.rs`, SW-518) is the only writer of `checking`.
+It keeps the recipient's result in the task's persisted `gate` record while one round of
+checks runs, so the attempt count survives a restart, which reruns the round without
+counting it. `settle_gate` applies only while the task is `checking` on exactly that
+round's runs; a watcher left over from a cancel, a fail or a restart changes nothing.
+The recipient may only fail a `checking` task. A worker exit marks `worker_exited`
+instead of failing the task; the round then settles it. A failed round returns the task
+to `working` before the failure is delivered, so the worker's next finish is not refused
+as `checking`; if delivery fails, the task fails.
+
 `slopctl task wait` polls by ID and is the orchestrator's completion signal. After
 the first answer, connection failures, timeouts, gateway pages, 5xx and unknown
 statuses are transient; it keeps waiting and re-reads the descriptor. On 401 it

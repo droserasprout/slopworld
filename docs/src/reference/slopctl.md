@@ -91,10 +91,34 @@ Reviewing the code` updates the current task, while `slopctl task progress --id
 other-task Reviewing the code` updates `other-task`. `wait`, `cancel` and `remove`
 always need the ID returned by `task delegate` or `worker spawn`.
 
-Task statuses are `queued`, `accepted`, `working`, `done`, `failed`, or `canceled`;
-the last three are terminal. On a `done` or `failed` task, the recipient's `accept`
+Task statuses are `queued`, `accepted`, `working`, `checking`, `done`, `failed`, or
+`canceled`; the last three are terminal. Only the [finish gate](#finish-gate) sets
+`checking`. On a `done` or `failed` task, the recipient's `accept`
 and `progress` are refused; `finish` and `fail` can still replace the result. Only
 the recipient can change `done` to `failed` or back.
+
+### Finish gate {#finish-gate}
+
+When a project turns on **Run the checks when a worker finishes a task** (its
+[Checks](../workspace/review-changes.md#checks) tab), `task finish` from an agent in
+one of its worktrees does not settle the task at once. The task becomes `checking`,
+the result is kept, the needed checks are queued, and the command returns. Then:
+
+- All pass: the task is `done` with the result and `Checks passed: client (3m12s).`
+- One fails: the task returns to `working` and the worker receives, as its next input,
+  `Checks failed (attempt 1 of 2): client exit 101.`, the end of the output, and how to
+  finish again. It fixes the problem and runs `task finish` again.
+- Failures beyond the project's retries (2 by default): the task is `done` with
+  `Checks failed after 3 rounds:` and the output, so the sender decides.
+
+The verdict also goes as a comment on cards linked to the task; finishing never moves
+a card. While the task is `checking`, the recipient may only fail it. An agent in the
+main checkout, or a project with no needed checks, finishes at once with a note.
+`slopctl task finish --skip-checks REASON "result"` skips the checks; the reason is in
+the result the sender reads. Put `--skip-checks` before the result text. If the
+worker exits while checking, a pass still finishes the task and a failure fails it. A
+daemon restart runs the round's checks again without counting another attempt.
+Canceling the task cancels its runs.
 
 `task delegate --card KEY` and `worker spawn --card KEY` link the new task to that
 board card. The task is created first; if linking fails, the error names the task
@@ -237,6 +261,22 @@ renames one; renaming needs worktree management permission.
 checkouts by name, ID, or quoted name glob; see
 [Removal](../workspace/project-worktrees.md#remove-a-worktree) and
 [Project worktrees](../workspace/project-worktrees.md) for independent checkouts.
+
+`slopctl worktree land NAME|ID [--dry-run]` fast-forwards the project's branch to the
+worktree, closes its cards and removes it; see [Land a
+worktree](../workspace/review-changes.md#land). `--keep-worktree` keeps the worktree and
+its branch, and `--stop-sessions` stops the other idle sessions attached to it (it is then
+kept). With the root token, `--force-checklist`, `--force-review` and `--skip-checks
+REASON` let the matching blocker through. Landing needs the root token or the **Land**
+permission.
+
+`slopctl check run [--worktree NAME|ID] [--check NAME] [--wait]` queues the project's
+[checks](../workspace/review-changes.md#checks) on a worktree, an agent's own by default;
+without `--check`, only the checks the changes need. It returns at once unless `--wait`
+is given, which fails unless every run passes. `slopctl check list [--worktree]` lists
+recent runs and `slopctl check log RUN` prints the end of one run's output. Running
+checks needs worktree management permission, and a worker may check only its own
+worktree.
 
 The worker receives its launch task ID in `SLOPWORLD_TASK_ID`; lifecycle commands pick
 their task as [Task commands](#task-commands) describe. Workers are persistent by

@@ -42,9 +42,67 @@ to clean up first. Closing the page does not stop a running commit. When a commi
 fails, read the reported error, which includes the hooks' output, and resolve it in
 that checkout's host shell before retrying.
 
-## Worktree integration and cleanup
+## Land a worktree {#land}
 
 A finishing worker does not commit, merge, or remove its worktree. Review and
-commit there first, then use a terminal for merging or cherry-picking into another
-branch, then follow [Remove a worktree](project-worktrees.md#remove-a-worktree)
-when the checkout is no longer needed.
+commit there first, then land it: choose **Land…** on the worktree row in the
+project's **Worktrees** tab, on the checkout heading's menu in **Git**, or on a
+card's worktree link.
+
+The dialog runs a dry run first. It lists the commits, every blocker with its fix,
+the project's checks, and the steps land will take. Land fast-forwards the main
+checkout's branch to the worktree's branch, comments on the linked cards and moves
+them to their board's done column, deletes ignored files in the worktree, then
+removes the worktree and its branch. It never merges, rebases, stashes or pushes.
+
+Land refuses while:
+
+- either checkout has uncommitted or untracked files;
+- the branch is not a fast-forward of the target: rebase it first;
+- a linked card has open checklist items, or the branch moved since the card entered
+  review;
+- a task linked to the cards, or held by a session in the worktree, is unfinished;
+- other sessions are attached to the worktree;
+- a needed project check has no passed run on this exact tree;
+- the project requires signatures and a commit has none.
+
+**Run checks** runs the needed checks and judges the tree again when they end;
+**Log** shows a run's output. Root may land with open checklist items, after the
+branch moved since review, or without passed checks, giving a reason that goes on
+the cards. **Stop these agents** stops idle attached sessions; they stay attached,
+so the worktree is kept until you move or remove them.
+
+If a step after the fast-forward fails, the merge stays: the dialog shows the Git
+commands of the failed step, and **Land again** finishes the rest. If the demo VM
+runs the worktree, switch it to another checkout first. From a shell:
+
+```sh
+slopctl worktree land feature --dry-run
+slopctl worktree land feature
+```
+
+Landing needs the root token or an agent template with the **Land** permission.
+To land by hand instead, merge or cherry-pick in a terminal, then follow
+[Remove a worktree](project-worktrees.md#remove-a-worktree).
+
+## Project checks {#checks}
+
+A project's **Checks** tab (in the project editor) lists the commands that check a
+worktree, such as `just client-lint && just client-test`. Each check runs
+`sh -c COMMAND` in the worktree, in a sandbox of its own: no daemon credential, no
+network unless the check enables it, and the Git metadata read-only. A check that
+changes tracked files fails. Checks run one at a time on the host. **Paths** limits a
+check to changes under those prefixes; a check without paths runs for every change.
+
+The same tab sets the gates that use the checks:
+
+- **Land needs a passed run** (on by default): a passed run of every needed check on
+  the exact tree being landed.
+- **Land needs a signature** (off by default): a signature header on every landed
+  commit. Land does not verify the signature.
+- **Run the checks when a worker finishes a task** (off by default): see
+  [Finish gate](../reference/slopctl.md#finish-gate).
+
+Checks come from the daemon's configuration, never from the checkout, but a worker
+can still edit what a check runs, such as the justfile. A check is a quality gate, not
+a security boundary.
