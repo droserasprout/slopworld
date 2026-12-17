@@ -125,9 +125,11 @@ function CodeView(props: ViewProps) {
       if (!active || generation !== hub.generation) return;
       // Typing into the still-shown view while the reload travelled makes it a draft.
       if (intent === "edit" && untrack(dirty)) return;
-      // A reload of the same file keeps the reader's place.
+      // A reload of the same file keeps the reader's place: its scroll and its cursor,
+      // which a line jump may have moved while the file travelled.
       const previous = untrack(widget);
       const scroll = previous && loaded === path ? previous.scrollTop() : undefined;
+      const cursor = previous && loaded === path ? previous.cursor() : undefined;
       replace();
       baseline = content;
       loaded = path;
@@ -142,6 +144,7 @@ function CodeView(props: ViewProps) {
           changed: () => setDirty(widget()?.text() !== baseline),
           save: () => void save(),
           scrollTop: scroll,
+          cursor,
         }),
       );
     };

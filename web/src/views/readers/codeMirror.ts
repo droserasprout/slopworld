@@ -27,6 +27,13 @@ export interface CodeOptions {
   readonly save?: () => void;
   /** Restore a reloaded file's scroll position. */
   readonly scrollTop?: number;
+  /** Restore a reloaded file's cursor, clamped to the new text. */
+  readonly cursor?: Cursor;
+}
+
+export interface Cursor {
+  readonly anchor: number;
+  readonly head: number;
 }
 
 export function mountCode(parent: HTMLElement, options: CodeOptions) {
@@ -60,6 +67,11 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
       }),
     ],
   });
+  if (options.cursor) {
+    // Clamped to the document, which counts a CRLF break as one position.
+    const clamp = (at: number) => Math.min(Math.max(0, at), view.state.doc.length);
+    view.dispatch({ selection: EditorSelection.single(clamp(options.cursor.anchor), clamp(options.cursor.head)) });
+  }
   let alive = true;
   // Follow the color mode while open: the slot sets CodeMirror's light or dark defaults.
   const offAppearance = appearance.subscribe((slot) => view.dispatch({ effects: theme.reconfigure(codeTheme(slot)) }));
@@ -101,6 +113,10 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
       openSearchPanel(view);
     },
     scrollTop: () => view.scrollDOM.scrollTop,
+    cursor: (): Cursor => {
+      const { anchor, head } = view.state.selection.main;
+      return { anchor, head };
+    },
     jump(line: number) {
       if (!Number.isSafeInteger(line) || line < 1) return;
       const anchor = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
