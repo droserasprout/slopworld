@@ -325,6 +325,7 @@ h1 {
     border: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
+    text-align: left !important;
     color: #cbc5aa;
     font-size: 14px;
   }
@@ -345,32 +346,46 @@ h1 {
 }
 
 .pins li {
-  transform: translate(-50%, calc(-100% - 26px));
+  transform: translate(-4px, -4px);
   display: grid;
-  padding: 6px 10px 7px;
-  background: #0e1310b8;
-  border: 1px solid #f0e8c830;
-  border-radius: 4px;
+  padding-left: 16px;
   font-size: 12.5px;
   line-height: 1.35;
-  color: #c4bea4;
+  color: #ddd7bd;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 8px #000;
   white-space: nowrap;
 }
 .pins li::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 100%;
-  width: 1px;
-  height: 26px;
-  background: #d1d97099;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d1d970;
+  box-shadow: 0 0 0 4px #d1d97033;
+}
+/* .l puts the caption left of the dot. */
+.pins li.l {
+  transform: translate(calc(-100% + 4px), -4px);
+  padding: 0 16px 0 0;
+  text-align: right;
+}
+.pins li.l::after {
+  left: auto;
+  right: 0;
 }
 .pins b {
   color: #d1d970;
 }
-.pins b::before {
-  content: counter(pin) " ";
-  color: #8d8f5f;
+@media (max-width: 760px) {
+  .pins b::before {
+    content: counter(pin) " ";
+    color: #8d8f5f;
+  }
 }
 
 .hero {
@@ -390,58 +405,5 @@ main {
 @media (max-width: 760px) {
   main {
     margin-top: 24px;
-  }
-}
-
-/* Label trials: ?pins=dots (a dot with a caption beside it), ?pins=plain (mono text over a marker). */
-@media (min-width: 761px) {
-  [data-pins] .pins li {
-    padding: 0;
-    background: none;
-    border: 0;
-    color: #ddd7bd;
-    text-shadow:
-      0 1px 3px #000,
-      0 0 8px #000;
-  }
-  [data-pins] .pins b::before {
-    content: none;
-  }
-  [data-pins="dots"] .pins li {
-    transform: translate(-4px, -4px);
-    padding-left: 16px;
-  }
-  [data-pins="dots"] .pins li.l {
-    transform: translate(calc(-100% + 4px), -4px);
-    padding: 0 16px 0 0;
-    text-align: right;
-  }
-  [data-pins="dots"] .pins li::after {
-    left: 0;
-    top: 0;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #d1d970;
-    box-shadow: 0 0 0 4px #d1d97033;
-  }
-  [data-pins="dots"] .pins li.l::after {
-    left: auto;
-    right: 0;
-  }
-  [data-pins="plain"] .pins li {
-    transform: translate(-50%, calc(-100% - 22px));
-    justify-items: center;
-    font: 12px / 1.4 Jet;
-  }
-  [data-pins="plain"] .pins b {
-    font-size: 12px;
-  }
-  [data-pins="plain"] .pins li::after {
-    left: calc(50% - 3px);
-    top: calc(100% + 14px);
-    width: 6px;
-    height: 6px;
-    background: #d1d970;
   }
 }
