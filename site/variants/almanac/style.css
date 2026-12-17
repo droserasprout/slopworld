@@ -1,0 +1,96 @@
+@font-face {
+  font-family: Inter;
+  src: url(../../fonts/inter-latin-wght-normal.woff2);
+  font-display: swap;
+}
+:root {
+  --cream: #f0e8c8;
+  --gold: #dcc465;
+  --rule: #97993f88;
+  --ink: #16170e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box }
+body {
+  margin: 12px;
+  color: #d6ceb2;
+  background: var(--ink);
+  border: 1px solid var(--rule);
+  outline: 1px solid #97993f45;
+  outline-offset: -6px;
+  font: 16px/1.55 Inter, sans-serif;
+  text-align: center;
+}
+.symbols { position: absolute; width: 0; height: 0 }
+.garden, .grain { position: absolute; pointer-events: none; top: 0; left: 0 }
+.garden { width: min(27vw, 430px); z-index: -1 }
+.right { left: auto; right: 0; transform: scaleX(-1) }
+.grain { position: fixed; width: 100%; height: 100%; opacity: .065; z-index: 2 }
+main { width: min(82vw, 1160px); margin: auto }
+header { padding: clamp(25px, 3vw, 56px) 0 clamp(30px, 3.2vw, 56px) }
+.moon { width: clamp(155px, 19vw, 270px); fill: var(--gold) }
+h1 { width: min(46vw, 640px); margin: 10px auto 0; fill: var(--cream) }
+h1 svg { display: block; width: 100% }
+header p { margin: 6px auto 23px; font-size: clamp(16px, 1.32vw, 21px); letter-spacing: -.02em }
+nav, a, button, .toolbar, .chapters { display: flex; align-items: center; justify-content: center }
+nav { gap: 30px; font-weight: 550; font-size: 15px }
+a, button { color: inherit; cursor: pointer; text-decoration: none }
+button { font: inherit; background: transparent; border: none; padding: 0 }
+a:hover, button:hover { color: var(--cream); text-decoration: underline; text-underline-offset: 5px }
+.install {
+  background: #c3c65a;
+  color: var(--ink);
+  padding: 12px 21px;
+  border-radius: 4px;
+  gap: 10px;
+  font-weight: 650;
+  box-shadow: inset 0 0 0 3px #c3c65a, inset 0 0 0 4px #16170e55;
+}
+.install:hover { background: var(--gold); color: var(--ink); text-decoration: none }
+:is(button,a) svg { width: 17px; fill: none; stroke: currentColor; stroke-width: 1.65 }
+.chapters { gap: clamp(16px, 3.6vw, 64px); font: 20px Georgia, serif }
+.chapters button { gap: 10px; padding: 12px 4px 16px; border-bottom: 3px solid transparent }
+.chapters i { font-size: .8em; font-style: normal; color: var(--gold) }
+.chapters [aria-pressed=true] { border-color: var(--gold); color: var(--gold) }
+.frame { padding: 0 6px 6px; background: #26281d; border: 1px solid var(--rule); box-shadow: 0 12px 40px #0004 }
+.toolbar { gap: 18px; font-size: 13px; padding: 0 10px }
+strong { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: #c3c65a }
+strong::before { content: ''; display: inline-block; background: currentColor; width: 7px; height: 7px; border-radius: 50%; margin-right: 9px }
+.toolbar span { margin-right: auto }
+.toolbar button { height: 44px; gap: 7px }
+.viewport { position: relative; aspect-ratio: 16/9; overflow: hidden }
+iframe { position: absolute; inset: 0; border: 0; transform-origin: top left; background: var(--ink) }
+#caption { max-width: 660px; margin: 26px auto 46px; text-wrap: balance }
+footer { padding: 24px 0 32px; border-top: 1px solid var(--rule); font-size: 14px }
+footer a { display: inline; color: var(--gold) }
+body:has(.expanded) { overflow: hidden }
+.expanded { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column }
+.expanded .viewport { flex: 1; aspect-ratio: auto }
+@media(max-width: 980px) {
+  main { width: 91vw }
+  .garden { width: 24vw }
+  h1 { width: 50vw }
+  .chapters { font-size: 18px }
+  .viewport { aspect-ratio: 3/2 }
+}
+@media(max-width: 710px) {
+  body { margin: 5px }
+  header { padding: 20px 0 }
+  .garden { width: 21vw }
+  .moon { width: 34vw }
+  h1 { width: 58vw; margin-top: 4px }
+  header p { font-size: 15px; max-width: 350px; text-wrap: balance; margin: 24px auto 20px }
+  nav { gap: 4vw; font-size: 14px }
+  .install { padding: 12px; gap: 6px }
+  .chapters { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; font-size: 17px; margin-bottom: 10px }
+  .chapters button { padding: 10px 0; gap: 6px }
+  .toolbar { font-size: 12px; gap: 10px; padding: 0 5px }
+  .toolbar strong { display: none }
+  .viewport { aspect-ratio: 4/5 }
+  #caption { font-size: 15px; margin: 20px auto 32px }
+}
+@media(max-width: 380px) {
+  nav { font-size: 13px; gap: 10px }
+  .install svg { display: none }
+  .toolbar { font-size: 11px }
+}

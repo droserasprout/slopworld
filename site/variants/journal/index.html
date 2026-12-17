@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — A self-hosted IDE for coding agents</title>
+  <meta name="description" content="Follow a bug through a working SlopWorld demo. Run coding agents in persistent terminals, review Git diffs and track tasks on your own Linux machine.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="journal.css">
+  <script defer src="journal.js"></script>
+</head>
+<body>
+  <header>
+    <div class="top">
+      <span class="label"><b>✳</b> Developer’s journal <span class="edition"> / &nbsp; Vol. 01</span></span>
+      <nav>
+        <a href="https://slopworld.space/docs/">Docs ↗</a>
+        <a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+        <a class="install" href="#linux">Install<span> on Linux</span> ↓</a>
+      </nav>
+    </div>
+    <div class="mast">
+      <h1>
+        <svg viewBox="-55 -55 110 110" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35">
+          <g transform="rotate(-24)">
+            <circle r="50" stroke-width="2"/>
+            <ellipse rx="46" ry="50"/><ellipse rx="36" ry="50"/><ellipse rx="20" ry="50"/>
+            <path d="M0-50V50M-50 0H50"/>
+            <g id="lat">
+              <path d="M-48-14Q0-23 48-14M-42-27Q0-39 42-27M-31-39Q0-47 31-39"/>
+            </g>
+            <use href="#lat" transform="scale(1 -1)"/>
+          </g>
+        </svg>SlopWorld
+      </h1>
+      <p>A self-hosted IDE for <em>coding agents.</em> <span>Run agents in persistent terminals, track tasks and review changes on your own Linux machine.</span></p>
+    </div>
+  </header>
+  <main>
+    <section class="story" aria-labelledby="title">
+      <article>
+        <div class="label">Case study &nbsp; / &nbsp; SW-42</div>
+        <h2 id="title">The broken <em>link.</em></h2>
+        <p>A symlink points to a file that’s gone. Now the agent’s sandbox won’t start. Follow the fix from the first prompt to code review.</p>
+      </article>
+      <div class="chapters" role="group" aria-label="Demo chapters">
+        <button data-scene="hero" aria-pressed="true"><small>01</small>Agent session</button>
+        <button data-scene="card" aria-pressed="false"><small>02</small>Bug report</button>
+        <button data-scene="git" aria-pressed="false"><small>03</small>Git review</button>
+        <button data-scene="board" aria-pressed="false"><small>04</small>Project board</button>
+      </div>
+      <figure>
+        <div class="toolbar">
+          <span class="label" id="status" role="status">Click to take over</span>
+          <button id="replay"><svg viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 0 5"/></svg> Replay</button>
+          <a id="full" target="_blank" rel="noopener" href="../../app/demo.html?scene=hero"><svg viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg> Full size</a>
+        </div>
+        <div class="viewport">
+          <iframe title="SlopWorld interactive demo"></iframe>
+        </div>
+        <figcaption aria-live="polite"><small>Fig. 01</small><span>In this scripted session, the reviewer spots a missing test for dangling symlinks.</span></figcaption>
+      </figure>
+    </section>
+    <section id="linux">
+      <div>
+        <div class="label">Field notes &nbsp; / &nbsp; Linux</div>
+        <h2>Host it <em>yourself.</em></h2>
+        <a href="https://slopworld.space/docs/installation/linux.html">Linux installation guide ↗</a>
+      </div>
+      <div>
+        <h3>Start on one machine</h3>
+        <p>For solo development, run the daemon and client on your Linux workstation. The <a href="https://slopworld.space/install.py">interactive installer</a> selects packages for Debian, Ubuntu, Fedora or Arch. Choose <code>slopd</code> for the daemon and its command-line tool, <code>slopctl</code>.</p>
+      </div>
+      <div>
+        <h3>Keep a session running</h3>
+        <p>Run <code>slopctl web pair</code> to connect your browser. Add a Git project and launch your usual agent CLI. The daemon keeps terminals in tmux, so you can close the tab and reconnect while tests run. A headless Linux host works too.</p>
+      </div>
+    </section>
+  </main>
+  <footer><span>SlopWorld &nbsp; / &nbsp; MIT License</span><a href="#">Back to top ↑</a></footer>
+</body>
+</html>

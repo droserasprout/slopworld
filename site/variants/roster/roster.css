@@ -1,0 +1,190 @@
+@font-face{font-family:Space;src:url(../../fonts/spacegrotesk-400-700.woff2);font-weight:400 700}
+@font-face{font-family:Jet;src:url(../../fonts/jetbrains-mono-regular.woff2)}
+:root {
+  color-scheme:dark;
+  --lime:#c3c65a;
+  --amber:#e4b363;
+  --sky:#85afc7;
+  --paper:#f0e8c8;
+  --dim:#b9b49b;
+  --mute:#8a8770;
+  --edge:#ffffff1f;
+  --ink:#16170e;
+  --panel:#1e1f15;
+  --raise:#26281d;
+  --mono:Jet,monospace;
+  --pad:clamp(20px,2.2vw,46px);
+  font:16px Space,sans-serif;
+  background:var(--ink);
+  color:var(--paper);
+}
+* {box-sizing:border-box}
+body {
+  margin:0;
+  display:grid;
+  grid-template-columns:clamp(340px,27vw,460px) 1fr;
+  grid-template-rows:auto 1fr auto;
+  height:100dvh;min-height:600px;
+}
+header,nav,footer {padding-inline:var(--pad)}
+p {margin:0}
+button,a {
+  cursor:pointer;display:flex;align-items:center;gap:9px;
+  font:inherit;color:inherit;text-decoration:none;background:none;
+  border:1px solid transparent;border-radius:6px;padding:0 10px;min-height:40px;
+}
+:focus-visible {outline:2px solid var(--sky);outline-offset:2px}
+svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+kbd {padding:1px 6px;border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;color:var(--dim);font:11px/1.5 var(--mono)}
+canvas {image-rendering:pixelated;display:block}
+
+/* Masthead */
+header {padding-top:clamp(22px,4vh,56px)}
+.brand {padding:0;min-height:0;gap:10px;font-weight:700;font-size:20px;letter-spacing:-.04em;width:max-content}
+h1 {margin:clamp(16px,3vh,36px) 0 0;font-size:clamp(33px,2.7vw,48px);line-height:1.02;letter-spacing:-.055em;font-weight:700;text-wrap:balance}
+h1 em {font-style:normal;color:var(--amber)}
+header p {color:var(--dim);line-height:1.5;font-size:clamp(15px,1.05vw,18px);margin-top:16px;text-wrap:pretty}
+
+/* Roster */
+nav {position:relative;padding-block:clamp(16px,2.6vh,34px);display:flex;flex-direction:column;justify-content:center;min-height:0;overflow:auto}
+.rosterhead {display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.label {font:12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+#waiting {font:12px var(--mono);color:var(--amber);display:flex;align-items:center;gap:7px;margin-right:auto}
+#waiting:before {content:"";width:7px;height:7px;background:currentColor;animation:blink 1.6s steps(2,jump-none) infinite}
+#waiting[data-count="0"] {color:var(--lime)}
+#waiting[data-count="0"]:before {animation:none}
+#nextup {min-height:30px;font:12px var(--mono);color:var(--dim);border-color:var(--edge);padding:0 5px 0 10px;gap:7px}
+#nextup:hover {color:var(--amber);border-color:#e4b36366}
+#nextup kbd {padding:0 5px}
+ol {list-style:none;margin:0 -8px;padding:0;display:grid;gap:3px}
+#roster button {
+  position:relative;width:100%;text-align:left;padding:7px 10px 7px 8px;min-height:0;
+  display:grid;grid-template-columns:44px minmax(0,1fr) auto auto;column-gap:13px;row-gap:4px;
+  grid-template-areas:"face name tape key" "face task task pill";
+  align-items:center;
+}
+#roster button:hover {background:#ffffff09}
+#roster button[aria-current] {background:var(--raise);border-color:var(--edge)}
+#roster button[aria-current]:before {content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--lime)}
+#roster canvas {grid-area:face;width:44px;height:44px;padding:4px;background:#2e3022;border-radius:5px;box-sizing:content-box;margin:-4px}
+#roster button[data-state=attn] canvas {box-shadow:0 0 0 1px #e4b36380;animation:pulse 2.2s ease-in-out infinite}
+.name {grid-area:name;display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
+.name b {font-size:18px;letter-spacing:-.035em;font-weight:600}
+.name small {font:12px var(--mono);color:var(--mute)}
+[aria-current] .name b {color:var(--lime)}
+#roster kbd {grid-area:key;justify-self:end}
+[aria-current] kbd {color:var(--lime);border-color:#c3c65a66}
+.task {grid-area:task;color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill {white-space:nowrap;grid-area:pill;justify-self:end;display:flex;align-items:center;gap:6px;font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.pill:before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+[data-state=attn] .pill {color:var(--amber)}
+[data-state=work] .pill {color:var(--lime)}
+[data-state=seen] .pill {color:var(--sky)}
+[data-state=attn] .task {color:var(--paper)}
+.tape {grid-area:tape;display:flex;gap:2px;width:50px;height:6px;margin-right:-4px}
+.tape i {flex:1;background:#ffffff10}
+.tape [data-level="1"] {background:#c3c65a40}
+.tape [data-level="2"] {background:#c3c65a8c}
+.tape [data-level="3"] {background:var(--amber)}
+[data-state=seen] .tape [data-level="3"] {background:#e4b36355}
+[data-state=work] .tape i:last-child {animation:blink 1.4s steps(2,jump-none) infinite}
+.keys {margin-top:14px;font:12px var(--mono);color:var(--mute);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.keys kbd {padding:0 5px}
+
+/* Footer actions */
+footer {display:flex;flex-wrap:wrap;gap:8px;padding-bottom:clamp(22px,4.5vh,60px)}
+footer a {font-weight:600;justify-content:center;min-height:46px;border-color:var(--edge)}
+footer a:hover {background:#ffffff0d}
+#install {background:var(--lime);color:#14150a;flex:1}
+#install:hover {background:#d6d97a}
+#docs svg {width:15px}
+footer small {flex-basis:100%;font:11px var(--mono);color:var(--mute);letter-spacing:.04em;margin-top:4px}
+
+/* Client */
+main {
+  grid-area:1/2/4/3;min-width:0;min-height:0;
+  display:grid;grid-template-rows:auto 1fr auto;
+  background:radial-gradient(#f0e8c812 .85px,transparent 1px) center/16px 16px,var(--panel);
+  border-left:1px solid var(--edge);
+  padding:clamp(12px,2.5vh,34px) var(--pad);
+}
+.toolbar,.caption {display:flex;align-items:center;gap:8px}
+.toolbar {padding-bottom:14px}
+.toolbar button,.caption button {background:var(--raise);border-color:var(--edge);font:14px var(--mono)}
+.toolbar button:hover,.caption button:hover {background:#383a29;border-color:#97993f}
+#who {margin-right:auto;display:flex;align-items:center;gap:11px;min-width:0}
+#whoface {width:32px;height:32px;padding:3px;box-sizing:content-box;background:var(--raise);border:1px solid var(--edge);border-radius:5px}
+#who > span {display:grid;line-height:1.25;min-width:0}
+#whoname {font-weight:600;letter-spacing:-.02em;white-space:nowrap}
+#status {font:12px var(--mono);color:var(--lime);display:flex;align-items:center;gap:7px}
+#status:before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 3px #c3c65a26}
+#screen {
+  position:relative;overflow:hidden;background:var(--ink);
+  border:1px solid #f0e8c844;border-radius:9px;
+  box-shadow:0 14px 36px #0004;transition:border-color .4s,box-shadow .4s;
+}
+main[data-state=attn] #screen {border-color:#e4b36399;box-shadow:0 0 0 4px #e4b3631a,0 14px 36px #0004}
+iframe {position:absolute;inset:0;border:0;transform-origin:0 0}
+.caption {padding-top:18px}
+.caption p {margin-right:auto;display:grid;gap:4px}
+strong {font-size:19px;letter-spacing:-.02em}
+#hint {color:var(--dim);font-size:15px}
+.expanded main {position:fixed;inset:0;padding:8px;min-height:0;z-index:1}
+.expanded .toolbar {padding-bottom:8px}
+.expanded .caption {display:none}
+.expanded {overflow:hidden}
+
+@keyframes blink {50% {opacity:.25}}
+@keyframes pulse {50% {box-shadow:0 0 0 1px #e4b36380,0 0 0 5px #e4b36322}}
+@media(prefers-reduced-motion:reduce) {*,*:before {animation:none!important;transition:none!important}}
+
+@media(min-width:841px) and (max-height:860px) {
+  header {padding-top:20px}
+  h1 {margin-top:14px;font-size:clamp(28px,2.3vw,38px)}
+  header p {margin-top:10px;font-size:15px}
+  nav {padding-block:12px}
+  #roster button {padding-block:5px;row-gap:1px}
+  .keys,footer small,.tape {display:none}
+  #roster button {grid-template-areas:"face name name key" "face task task pill"}
+  #roster canvas {width:36px;height:36px}
+  #roster button {grid-template-columns:36px minmax(0,1fr) auto auto}
+  .keys {margin-top:8px}
+  footer {padding-bottom:18px}
+}
+
+@media(max-width:840px) {
+  body {display:flex;flex-direction:column;height:auto}
+  header {padding-top:18px}
+  .brand {font-size:17px}
+  .brand img {width:30px;height:30px}
+  h1 {margin-top:14px;font-size:clamp(28px,8vw,40px)}
+  header p {margin-top:8px;font-size:15px;line-height:1.4}
+  nav {padding-block:16px 12px}
+  .keys {display:none}
+  ol {margin:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #roster button {
+    grid-template-columns:28px minmax(0,1fr);column-gap:8px;row-gap:2px;padding:8px;
+    grid-template-areas:"face name" "face pill";border-color:var(--edge);background:#ffffff05;
+  }
+  #roster button[aria-current]:before {left:8px;right:8px;top:auto;bottom:-1px;width:auto;height:2px;border-radius:2px 2px 0 0}
+  #roster canvas {width:28px;height:28px;padding:3px;margin:-3px}
+  .name b {font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .name small,#roster kbd,.task,.tape {display:none}
+  .pill {justify-self:start;font-size:9px;letter-spacing:.02em;gap:4px}
+  main {border-left:none;border-block:1px solid var(--edge);padding:12px;min-height:640px;flex:1}
+  .toolbar {padding-bottom:10px}
+  .toolbar button {font-size:12px}
+  #whoface {width:24px;height:24px}
+  .caption {padding-top:12px}
+  strong {font-size:16px}
+  #hint {font-size:13px}
+  footer {order:1;padding-block:18px 26px}
+}
+@media(max-width:400px) {
+  :root {--pad:14px}
+  #replay span {display:none}
+  #roster button {grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "pill";padding-left:40px}
+  #roster canvas {position:absolute;left:9px;top:50%;translate:0 -50%;width:22px;height:22px}
+  .name b {font-size:14px}
+}
+.keys span {width:8px}

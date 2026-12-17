@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopWorld · Departures for coding agents</title>
+<meta name="description" content="Every coding agent job on one board: SlopWorld runs Claude Code, Codex and any CLI in sandboxed tmux sessions on your own Linux machine.">
+<meta name="theme-color" content="#16170e">
+<link rel="icon" href="../../favicon.png">
+<link rel="stylesheet" href="queue.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Pictograms on a 24 grid, drawn for this page. -->
+  <symbol id="p-gate" viewBox="0 0 24 24"><path d="M5 21V3h11v18M16 12h5m-2-2 2 2-2 2"/><circle cx="13" cy="12" r="1" class="dot"/></symbol>
+  <symbol id="p-checkin" viewBox="0 0 24 24"><path d="M3 21h18M5 21v-7h14v7M12 3v8m-3-3 3 3 3-3"/></symbol>
+  <symbol id="p-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="p-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.5"/></symbol>
+  <symbol id="p-depart" viewBox="0 0 24 24"><path d="M3 6h9v12H3zM5.5 10l2 2-2 2M15 15l6-6m-5 0h5v5"/></symbol>
+  <symbol id="p-link" viewBox="0 0 24 24"><rect x="3" y="5" width="11" height="8" rx="1"/><rect x="15" y="9" width="6" height="11" rx="1"/><path d="M7 17h5"/></symbol>
+  <symbol id="p-board" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16M15 4v16M5 8h2M11 8h2M11 12h2M17 8h2"/></symbol>
+  <symbol id="p-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  <symbol id="p-down" viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6"/></symbol>
+  <symbol id="p-up" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
+</svg>
+
+<header class="signs">
+  <a class="home" href="./"><img src="../../logo.webp" alt="" width="28" height="28"><span>SlopWorld</span><small>Terminal · self-hosted</small></a>
+  <nav aria-label="Wayfinding">
+    <a href="#gate"><svg class="pg"><use href="#p-gate"/></svg><span>Gates</span></a>
+    <a href="#security"><svg class="pg"><use href="#p-shield"/></svg><span>Security</span></a>
+    <a href="https://slopworld.space/docs/"><svg class="pg"><use href="#p-info"/></svg><span>Information</span></a>
+    <a class="check" href="#checkin"><svg class="pg"><use href="#p-checkin"/></svg><span>Check-in</span></a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hall">
+  <div class="welcome">
+    <h1>Every coding agent job, <span>on one board.</span></h1>
+    <p>SlopWorld runs Claude Code, Codex and any other CLI in sandboxed tmux sessions on your own Linux machine. Agents hand jobs to each other; you see where each one is, and step in at the gate.</p>
+  </div>
+
+  <div class="board" id="board" role="region" aria-label="Departures: sample agent jobs. Choose a row to open its gate in the demo client.">
+    <div class="board-head">
+      <p class="title"><svg class="pg"><use href="#p-depart"/></svg><b>Departures</b><span>Agent jobs</span></p>
+      <p class="clock" aria-label="Local time"><span class="flaps" id="clock"></span></p>
+    </div>
+    <div class="cols" aria-hidden="true">
+      <span class="c-time">Time</span><span class="c-id">Task</span><span class="c-job">Job</span><span class="c-agent">Agent</span><span class="c-gate">Gate</span><span class="c-rem">Remarks</span>
+    </div>
+    <ol class="rows" id="rows"></ol>
+    <p class="board-foot"><span class="pip"></span><span id="ticker">Choose a departure to go to its gate.</span></p>
+  </div>
+</section>
+
+<section class="gate" id="gate" aria-labelledby="gate-title">
+  <div class="gate-sign">
+    <span class="gate-code" id="gate-code">A1</span>
+    <div class="gate-text">
+      <h2 id="gate-title">Gate A1 · The lead fixes a bug</h2>
+      <p id="gate-body">Claude Code in its own tmux session finds an off-by-one in the pager, fixes it and hands the review to a Codex worker.</p>
+    </div>
+    <svg class="pg big" aria-hidden="true"><use href="#p-down"/></svg>
+  </div>
+  <div class="gates" role="tablist" aria-label="Demo scenes"></div>
+  <div class="monitor" id="monitor">
+    <div class="stage"></div>
+    <button class="take" type="button"><svg class="pg" aria-hidden="true"><use href="#p-arrow"/></svg><span>Board this client</span><small>Click to use it yourself</small></button>
+  </div>
+  <div class="monitor-bar">
+    <p id="status"><span class="pip"></span><span>Replaying sample data</span></p>
+    <button type="button" id="replay">↺ Replay</button>
+    <a id="full" href="../../app/demo.html?scene=hero" target="_blank" rel="noopener">Full screen <svg class="pg sm" aria-hidden="true"><use href="#p-up"/></svg></a>
+  </div>
+</section>
+
+<section class="route" aria-labelledby="route-title">
+  <h2 id="route-title">From install to first departure</h2>
+  <ol class="route-signs">
+    <li>
+      <span class="code">1</span>
+      <h3>Check in</h3>
+      <p>One line installs the <code>slopd</code> daemon and <code>slopctl</code> on Debian, Ubuntu, Fedora or Arch.</p>
+      <a href="#checkin">Check-in desk <svg class="pg sm" aria-hidden="true"><use href="#p-down"/></svg></a>
+    </li>
+    <li>
+      <span class="code">2</span>
+      <h3>Pair a browser</h3>
+      <p><code>slopctl web pair</code> prints a link and a one-time code. Laptop, tablet or phone, no vendor relay.</p>
+      <a href="https://slopworld.space/docs/installation/linux.html#open-the-client">Pairing <svg class="pg sm" aria-hidden="true"><use href="#p-arrow"/></svg></a>
+    </li>
+    <li>
+      <span class="code">3</span>
+      <h3>Add a project</h3>
+      <p>Point it at a repository. Each agent can get its own Git worktree, so parallel jobs never share a checkout.</p>
+      <a href="https://slopworld.space/docs/workspace/configuring-projects.html">Projects <svg class="pg sm" aria-hidden="true"><use href="#p-arrow"/></svg></a>
+    </li>
+    <li>
+      <span class="code">4</span>
+      <h3>Send an agent</h3>
+      <p>Pick Claude Code, Codex or your own command preset. It starts in a sandbox; you watch it from the board.</p>
+      <a href="https://slopworld.space/docs/getting-started/quickstart.html">Quickstart <svg class="pg sm" aria-hidden="true"><use href="#p-arrow"/></svg></a>
+    </li>
+  </ol>
+</section>
+
+<section class="security" id="security" aria-labelledby="security-title">
+  <div class="sec-sign">
+    <svg class="pg big" aria-hidden="true"><use href="#p-shield"/></svg>
+    <div>
+      <h2 id="security-title">Security check</h2>
+      <p>Every agent passes through a sandbox before it runs.</p>
+    </div>
+  </div>
+  <dl class="sec-list">
+    <div><dt>No VM, no image</dt><dd>Linux namespaces set up by Bubblewrap. The agent uses the toolchains already on your machine.</dd></div>
+    <div><dt>Left at the checkpoint</dt><dd>Keys, tokens, browser profiles, other projects and other agents' state are hidden.</dd></div>
+    <div><dt>Look, don't touch</dt><dd>Shell, session and Git startup files such as <code>~/.gitconfig</code> are read-only.</dd></div>
+    <div><dt>Network</dt><dd>Private, host or none, chosen per agent. The editor previews what the next launch will get.</dd></div>
+    <div><dt>Boarding passes</dt><dd>Delegation is off until you allow it. Follow-ups, terminal control and board access are granted per agent.</dd></div>
+  </dl>
+  <p class="fine">It guards against an agent's mistakes, not against one working to escape. <a href="https://slopworld.space/docs/sandbox/security.html">Read the security model</a>.</p>
+</section>
+
+<section class="lounge" aria-labelledby="lounge-title">
+  <h2 id="lounge-title">While you wait</h2>
+  <ul>
+    <li><svg class="pg" aria-hidden="true"><use href="#p-link"/></svg><b>Any screen</b><span>The daemon stays home; sessions open in any paired browser or the desktop app.</span></li>
+    <li><svg class="pg" aria-hidden="true"><use href="#p-info"/></svg><b>Announcements</b><span>A notice when an agent finishes a turn, asks for input or exits.</span></li>
+    <li><svg class="pg" aria-hidden="true"><use href="#p-board"/></svg><b>Board</b><span>Cards with checklists, comments and history, moved by agents with <code>slopctl</code>.</span></li>
+    <li><svg class="pg" aria-hidden="true"><use href="#p-gate"/></svg><b>Persistent</b><span>Sessions outlive the client and daemon restarts. <code>tmux -L slopworld attach</code> works too.</span></li>
+  </ul>
+</section>
+
+<section class="checkin" id="checkin" aria-labelledby="checkin-title">
+  <div class="pass">
+    <div class="pass-main">
+      <p class="pass-head"><svg class="pg" aria-hidden="true"><use href="#p-checkin"/></svg>Check-in · boarding pass</p>
+      <h2 id="checkin-title">Install SlopWorld</h2>
+      <div class="cmd" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">
+        <code><span>$</span>curl -fsSL https://slopworld.space/install.py | python3 -</code>
+        <button type="button">Copy</button>
+      </div>
+      <dl class="pass-fields">
+        <div><dt>From</dt><dd>Your Linux box</dd></div>
+        <div><dt>Systems</dt><dd>Debian 13+ · Ubuntu 26.10+ · Fedora 43 · Arch</dd></div>
+        <div><dt>Class</dt><dd>MIT · free</dd></div>
+        <div><dt>Account</dt><dd>None · no telemetry</dd></div>
+      </dl>
+    </div>
+    <div class="pass-stub">
+      <p class="stub-k">Gate</p>
+      <p class="stub-v">Docs</p>
+      <a href="https://slopworld.space/docs/getting-started/quickstart.html">Quickstart</a>
+      <a href="https://slopworld.space/docs/installation/linux.html">Linux guide</a>
+      <a href="https://slopworld.space/docs/installation/sidecar.html">Docker sidecar <small>experimental</small></a>
+      <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+      <span class="barcode" aria-hidden="true"></span>
+    </div>
+  </div>
+  <p class="fine">Beta: fit for daily use, still changing between releases. Back up what you mount.</p>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>SlopWorld · made by <a href="https://github.com/droserasprout">droserasprout</a></p>
+  <nav aria-label="Footer">
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://slopworld.space/docs/resources/changelog.html">Changelog</a>
+    <a href="https://slopworld.space/docs/sandbox/security.html">Security</a>
+    <a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT</a>
+  </nav>
+</footer>
+
+<script src="queue.js"></script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" fill="none" stroke="#cbc8a2" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 1-1M0 6 6 0M5 7 7 5" opacity=".46" stroke-width="1"/>
+    </pattern>
+    <pattern id="vent" width="8" height="30" patternUnits="userSpaceOnUse">
+      <path d="M2 0v30M5 0v30" stroke-width="1"/>
+    </pattern>
+    <pattern id="fins" width="10" height="40" patternUnits="userSpaceOnUse">
+      <path d="M0 38 57 4M-10 38 47 4M-20 38 37 4M-30 38 27 4M-40 38 17 4M-50 38 7 4" stroke-width="1"/>
+    </pattern>
+    <g id="bolt"><circle r="4"/><path d="m-2 2 4-4"/></g>
+    <g id="knob"><circle r="11" fill="#15170e"/><circle cx="-2" cy="1" r="9" fill="#393c27"/><path d="M-2 1l4-6" stroke-width="2"/></g>
+    <path id="cord" d="M190 640C156 613 38 654 35 611S82 572 90 571M851 688C813 642 984 648 964 596S878 609 909 570"/>
+    <g id="key" fill="#23251a">
+      <path d="M0 0h26v14l4 6H4l-4-6Z"/>
+      <rect width="26" height="14" rx="2" fill="#303221"/>
+      <path d="M4 4h4M0 14h26" stroke-width="1"/>
+    </g>
+    <g id="four">
+      <use href="#key"/><use href="#key" x="32"/><use href="#key" x="64"/><use href="#key" x="96"/>
+    </g>
+    <g id="twelve"><use href="#four"/><use href="#four" x="128"/><use href="#four" x="256"/></g>
+    <g id="coil"><path d="M0 0c-4-15 6-16 9 0s-6 15-9 0" fill="#16170e"/></g>
+    <g id="turns"><use href="#coil"/><use href="#coil" x="6"/><use href="#coil" x="12"/><use href="#coil" x="18"/></g>
+  </defs>
+  <!-- Rubber feet, pedestal and braided leads -->
+  <path d="M108 564h739v46l-22 13H108Z" fill="#16170e" stroke-width="2"/>
+  <path d="M108 589h717v34H108z" fill="url(#hatch)"/>
+  <path d="M108 603h717l22-13m-22 13v20M108 615h717l22-13"/>
+  <use href="#cord" stroke-width="8"/><use href="#cord" stroke="#16170e" stroke-width="5"/>
+  <g transform="translate(58 628) rotate(-2) scale(1 .76)">
+    <use href="#turns"/><use href="#turns" x="24"/><use href="#turns" x="48"/>
+  </g>
+  <!-- Parallel projection. Depth axis (58,-34). -->
+  <path d="M32 41 90 7Q94 4 104 4H962Q980 4 980 22V532Q980 545 972 550L914 584Z" fill="#232518" stroke-width="2.4"/>
+  <path d="M916 42 974 8Q980 14 980 22V532Q980 545 972 550L914 584Z" fill="url(#hatch)"/>
+  <path d="M48 32H913Q932 32 932 51V573M72 18H937Q956 18 956 37V559M82 12H947Q966 12 966 31V553"/>
+  <path d="M126 31 145 19H868L848 31Z" fill="url(#fins)"/>
+  <g transform="matrix(1 -.59 0 1 936 79)">
+    <rect width="16" height="455" fill="#17190f"/>
+    <path d="M8 4v447" stroke-width="11" stroke-linecap="butt" stroke-dasharray="2 7"/>
+  </g>
+  <!-- Cast bezel, stepped recess and display -->
+  <rect x="26" y="38" width="896" height="548" rx="17" fill="#2a2c1e" stroke-width="2.6"/>
+  <rect x="32" y="44" width="884" height="536" rx="13"/>
+  <rect x="42" y="52" width="864" height="497" rx="11" fill="#17180f" stroke-width="2"/>
+  <path d="m45 55 9 9m849-9-9 9M45 546l9-10m849 10-9-10"/>
+  <rect x="49" y="59" width="850" height="483" rx="6"/>
+  <rect x="54" y="64" width="840" height="472.5"/>
+  <use href="#bolt" x="46" y="565"/><use href="#bolt" x="902" y="565"/>
+  <g stroke="#d1d568" stroke-width="3">
+    <path d="M65 570l7-12m0 12 7-12m0 12 7-12m0 12 7-12"/>
+  </g>
+  <text x="101" y="570" font-family="monospace" letter-spacing="2" font-weight="bold" font-size="15" fill="#e6e1ba" stroke="none">SW–01</text>
+  <rect x="176" y="556" width="266" height="17" rx="2" fill="url(#vent)"/>
+  <rect x="467" y="554" width="235" height="21" rx="3" fill="#1b1c12"/>
+  <path d="M477 561h174v5H477zM552 566v4h25v-4M670 562h23v8h-23zM670 567h23"/>
+  <use href="#knob" x="738" y="564"/><use href="#knob" x="771" y="564"/>
+  <rect x="806" y="561" width="19" height="6" fill="#d0db61" stroke="none"/>
+  <rect x="840" y="554" width="38" height="21" rx="3" fill="#16170e"/>
+  <path d="M846 557h26v14h-26zm13 0v14m6-9v4"/>
+  <!-- Sculpted keyboard. Keys share the deck's depth axis. -->
+  <path d="M98 636H791L706 770v15l85-134v-15M706 785H13v-15Z" fill="#191b11" stroke-width="2"/>
+  <path d="M706 770v15l85-134v-15Z" fill="url(#hatch)"/>
+  <path d="M13 776h693l85-134M38 785v5h82v-5m483 0v5h82v-5"/>
+  <g transform="matrix(1 0 -.634 1 98 636)">
+    <rect width="693" height="134" rx="3" fill="#2a2c1e" stroke-width="2"/>
+    <path d="M8 6h500v121H8zM517 6h158v121H517z" fill="#15170e"/>
+    <g transform="translate(15 6)">
+      <use href="#key" fill="#c3c65a"/><path d="M1 1h24v12H1z" fill="#c3c65a" stroke="none"/>
+      <use href="#four" x="52"/><use href="#four" x="206"/><use href="#four" x="358"/>
+      <g transform="translate(0 23)">
+        <use href="#twelve"/><use href="#key" x="384"/><use href="#key" transform="translate(416 0) scale(2.25 1)"/>
+      </g>
+      <g transform="translate(0 43)">
+        <use href="#key" transform="scale(1.6 1)"/><use href="#twelve" x="49"/><use href="#key" transform="translate(433 0) scale(1.85 1)"/>
+      </g>
+      <g transform="translate(0 63)">
+        <use href="#key" transform="scale(1.9 1)"/><use href="#twelve" x="58"/><use href="#key" transform="translate(442 0) scale(1.5 1)"/>
+      </g>
+      <g transform="translate(0 83)">
+        <use href="#key" transform="scale(2.6 1)"/><use href="#twelve" x="75"/><use href="#key" x="458"/>
+      </g>
+      <g transform="translate(0 103)">
+        <use href="#key" transform="scale(1.5 1)"/><use href="#key" x="46"/><use href="#key" x="78"/>
+        <path d="M111 0h227l5 20H116l-5-6z" fill="#343623"/><path d="M111 14h230"/>
+        <use href="#four" x="354"/>
+      </g>
+    </g>
+    <g transform="translate(532 6)">
+      <use href="#four"/><use href="#four" y="23"/><use href="#four" y="43"/><use href="#four" y="63"/>
+      <use href="#four" y="83"/><use href="#key" transform="translate(0 103) scale(2.2 1)"/>
+      <use href="#key" x="64" y="103"/><use href="#key" x="96" y="103"/>
+    </g>
+    <path d="M683 20v30m0 9v5m0 9v5"/>
+  </g>
+  <!-- Wired three-button mouse -->
+  <g transform="translate(802 678) skewX(-23)">
+    <path d="M0 41Q0 0 39 0h27q36 0 36 41v32q0 31-36 31H34Q0 104 0 73Z" fill="#26291b" stroke-width="2.4"/>
+    <path d="M0 60q0 31 34 31h32q36 0 36-31v13q0 31-36 31H34Q0 104 0 73Z" fill="url(#hatch)"/>
+    <path d="M6 41Q6 6 39 6h24q33 0 33 35ZM36 6v35M66 6v35M0 48h102M51 0v-5"/>
+    <path d="M42 12h18v23H42z" fill="url(#hatch)"/>
+    <path d="M43 71h16m-12-5h8" stroke="#c3c65a" stroke-width="3"/>
+  </g>
+</svg>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — See which agent needs you</title>
+  <meta name="description" content="SlopWorld is an IDE and terminal multiplexer for coding agents. Run them in persistent terminals on your own Linux machine and see which one is waiting for you.">
+  <meta name="theme-color" content="#16170e">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="preload" href="../../fonts/spacegrotesk-400-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="roster.css">
+  <script defer src="roster.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="../../logo.webp" width="40" height="40" alt="">SlopWorld</a>
+    <h1>Know which agent <em>needs&nbsp;you.</em></h1>
+    <p>An IDE and terminal multiplexer for coding agents. Persistent tmux sessions, sandboxes and Git worktrees on your own Linux machine.</p>
+  </header>
+
+  <nav aria-label="Sessions">
+    <div class="rosterhead">
+      <span class="label">Sessions</span>
+      <span id="waiting" role="status"></span>
+      <button id="nextup" aria-keyshortcuts="n" title="Jump to the next waiting session">
+        Next<kbd>N</kbd>
+      </button>
+    </div>
+    <ol id="roster"></ol>
+    <p class="keys"><kbd>1</kbd>–<kbd>6</kbd> pick <span></span><kbd>↑</kbd><kbd>↓</kbd> move <span></span><kbd>N</kbd> next waiting</p>
+  </nav>
+
+  <footer>
+    <a id="install" href="https://slopworld.space/docs/installation/linux.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Install on Linux
+    </a>
+    <a id="docs" href="https://slopworld.space/docs/">Docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></a>
+    <small>Rust daemon · web and desktop client · MIT</small>
+  </footer>
+
+  <main>
+    <div class="toolbar">
+      <span id="who"><canvas id="whoface" width="8" height="8" aria-hidden="true"></canvas><span><b id="whoname"></b><span id="status">Interactive demo</span></span></span>
+      <button id="replay" aria-label="Replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg><span>Replay</span></button>
+      <button id="expand" aria-label="Expand demo" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+      </button>
+    </div>
+    <div id="screen"></div>
+    <div class="caption">
+      <p aria-live="polite"><strong id="title"></strong><span id="hint"></span></p>
+      <button id="prev" aria-label="Previous session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+      <button id="next" aria-label="Next session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
+    </div>
+  </main>
+</body>
+</html>

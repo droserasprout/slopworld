@@ -655,7 +655,11 @@ export class World {
     });
 
     // Preferences last as long as the page: a changed setting holds until the replay restarts.
-    const preferences = { revision: 1n, sharedJson: "{}", deviceJson: "{}" };
+    const preferences = {
+      revision: 1n,
+      sharedJson: JSON.stringify({ colorMode: "dark", uiThemeDark: "slopworld-moss" }),
+      deviceJson: "{}",
+    };
     daemon.on("clientPreferences", () => preferences);
     daemon.change("clientPreferences", ({ request }) => {
       preferences.revision++;

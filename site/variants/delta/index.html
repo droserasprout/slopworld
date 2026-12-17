@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16170e">
+  <title>SlopWorld · One prompt upstream, a branch for every agent</title>
+  <meta name="description" content="SlopWorld is a self-hosted workspace for coding agents on Linux: persistent terminals, a Git worktree per agent, sandboxes, and review in one browser tab.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="delta.css">
+  <script src="delta.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="../../logo.webp" width="28" height="28" alt="">SlopWorld</a>
+  <nav>
+    <a href="#soundings">What it does</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="install" href="#source">Install</a>
+  </nav>
+</header>
+
+<main>
+  <section class="survey" aria-labelledby="title">
+    <!-- The map is drawn by delta.js: contours, the trunk channel and one distributary per scene. -->
+    <svg id="map" viewBox="0 0 1440 780" preserveAspectRatio="xMaxYMax slice" role="group" aria-label="River delta: each branch opens a part of the demo below">
+      <defs>
+        <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#16170e" stop-opacity="0"/>
+          <stop offset=".82" stop-color="#16170e" stop-opacity="0"/>
+          <stop offset="1" stop-color="#16170e" stop-opacity=".9"/>
+        </linearGradient>
+      </defs>
+      <g id="contours"></g>
+      <g id="heights"></g>
+      <g id="channels"></g>
+      <rect width="1440" height="780" fill="url(#fade)" pointer-events="none"/>
+      <g id="mouths"></g>
+    </svg>
+
+    <div class="legend">
+      <p class="sheet">Sheet 01 · One Linux host · Contours at every turn</p>
+      <h1 id="title">One prompt upstream.<br><em>A branch for every agent.</em></h1>
+      <p class="lede">SlopWorld is a self-hosted workspace for coding agents. Each agent runs in its own terminal, Git worktree and sandbox on your machine. You follow every branch from one browser tab and keep what reaches the sea.</p>
+      <p class="cta">
+        <a class="primary" href="#source">Install on Linux</a>
+        <a href="#estuary">Try the demo ↓</a>
+      </p>
+    </div>
+
+    <figure class="compass" aria-hidden="true">
+      <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="30"/><circle cx="40" cy="40" r="22" stroke-dasharray="1 4"/><path d="M40 6 46 40 40 74 34 40Z"/><path class="n" d="M40 6 46 40H34Z"/><text x="40" y="4">N</text></svg>
+      <figcaption>Flow runs south<br>to review</figcaption>
+    </figure>
+  </section>
+
+  <section id="estuary" class="estuary" aria-label="Interactive SlopWorld demo">
+    <div class="gauge">
+      <ol class="branches" role="tablist" aria-label="Demo scenes"></ol>
+    </div>
+    <div class="water">
+      <div class="frame" id="frame">
+        <iframe id="client" title="SlopWorld client running a scripted sample project" tabindex="-1"></iframe>
+        <button class="take" id="take" type="button"><span>Click to take the helm</span></button>
+      </div>
+      <div class="log">
+        <p class="state" id="state" aria-live="polite"><i></i><span>Replaying a sample project</span></p>
+        <p class="caption" id="caption"></p>
+        <div class="tools">
+          <button id="replay" type="button">↺ Replay</button>
+          <a id="full" target="_blank" rel="noopener">Open full size ↗</a>
+        </div>
+      </div>
+    </div>
+    <p class="note">Everything above is the real SlopWorld client talking to an in-page stand-in for the daemon. The agents, tasks and diffs are scripted sample data; nothing leaves your browser.</p>
+  </section>
+
+  <section id="soundings" class="soundings" aria-labelledby="soundings-title">
+    <h2 id="soundings-title">Soundings <span>depths that hold your work</span></h2>
+    <ol>
+      <li><b>tmux</b><h3>Sessions that stay afloat</h3><p>Agent CLIs, shells and tools run in persistent terminals. Close the tab, open a laptop somewhere else, and the same sessions are still running.</p></li>
+      <li><b>git</b><h3>A worktree per branch</h3><p>Point each agent at its own worktree, so parallel work never shares a checkout. Read the diff, stage files and commit from the same window.</p></li>
+      <li><b>bwrap · pasta</b><h3>Levees around each agent</h3><p>Bubblewrap limits which files an agent can see; pasta gives it a private network. Decide per agent before it starts.</p></li>
+      <li><b>slopctl</b><h3>Hand-offs you can follow</h3><p>Agents pass tasks to other agents and report back through mailboxes. Watch it on the board, or from a shell with <code>slopctl</code>.</p></li>
+    </ol>
+  </section>
+
+  <section id="source" class="source" aria-labelledby="source-title">
+    <div>
+      <h2 id="source-title">Find the source</h2>
+      <p>The daemon, <code>slopd</code>, runs on the Linux host you own: a workstation, a home server or a box over SSH. The client opens in any browser, or as the desktop app.</p>
+      <ul class="links">
+        <li><a href="https://slopworld.space/docs/installation/linux.html">Linux installation guide ↗</a><span>Interactive installer, local and remote daemons</span></li>
+        <li><a href="https://github.com/droserasprout/slopworld/releases">Packages ↗</a><span>Arch, Debian/Ubuntu and Fedora on GitHub Releases</span></li>
+        <li><a href="https://slopworld.space/docs/installation/sidecar.html">Sidecar mode ↗</a><span>Experimental: the daemon in Docker</span></li>
+        <li><a href="https://slopworld.space/docs/">Documentation ↗</a><span>Agents, worktrees, sandboxes and the API</span></li>
+      </ul>
+    </div>
+    <figure class="spring">
+      <figcaption>Or from source, with <a href="https://github.com/casey/just">just</a></figcaption>
+<pre><code><span>$</span> git clone https://github.com/droserasprout/slopworld.git
+<span>$</span> cd slopworld
+<span>$</span> just install</code></pre>
+      <p>Installs <code>slopd</code>, <code>slopctl</code> and the <code>slopworld</code> desktop app. MIT licensed.</p>
+    </figure>
+  </section>
+</main>
+
+<footer>
+  <span>SlopWorld · MIT · Self-hosted on Linux</span>
+  <span class="scale" aria-hidden="true"><i></i>1 worktree</span>
+  <a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+</footer>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16170e">
+  <title>SlopWorld · Keep every thread taut</title>
+  <meta name="description" content="SlopWorld holds your coding agents' sessions, worktrees, tasks and diffs on your own Linux host, so parallel work stays readable.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="loom.css">
+  <script src="loom.js" defer></script>
+</head>
+<body>
+<nav class="bar">
+  <a class="brand" href="#"><img src="../../logo.webp" width="26" height="26" alt="">SlopWorld</a>
+  <span class="links">
+    <a href="#draft">How it holds</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="cast" href="#cast-on">Install</a>
+  </span>
+</nav>
+
+<header class="cloth">
+  <!-- loom.js weaves this from a draft: one structure per demo scene. -->
+  <canvas id="weave" aria-hidden="true"></canvas>
+  <div class="label" aria-hidden="true">
+    <img src="../../logo.webp" width="40" height="40" alt="">
+    <span><b>SlopWorld</b><small>Woven on your own Linux host</small></span>
+  </div>
+  <p class="structure" aria-live="polite"><span id="structure">Twill 2/2</span> · <span id="structure-scene">Terminals</span></p>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Keep every thread <em>taut.</em></h1>
+    <p>Coding agents work best side by side, and worst when you lose track of them. SlopWorld holds their terminals, worktrees, tasks and diffs in one self-hosted workspace, so the pattern stays readable while the work gets woven.</p>
+    <p class="actions">
+      <a class="solid" href="#cast-on">Cast on: install</a>
+      <a href="https://slopworld.space/docs/">Read the docs</a>
+    </p>
+  </section>
+
+  <section class="loom" id="loom" aria-label="Interactive SlopWorld demo">
+    <div class="treadles" role="tablist" aria-label="Demo scenes"></div>
+    <div class="selvedge">
+      <div class="frame" id="frame">
+        <iframe id="client" title="SlopWorld client running a scripted sample project" tabindex="-1"></iframe>
+        <button class="take" id="take" type="button" aria-label="Take over the demo">
+          <span><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M2 8C8 2 32 2 38 8 32 14 8 14 2 8Z"/><path d="M12 8h16"/></svg>Take the shuttle</span>
+        </button>
+      </div>
+    </div>
+    <div class="reed">
+      <p id="status" aria-live="polite"><i></i><span>Weaving a scripted sample</span></p>
+      <p id="caption"></p>
+      <button id="replay" type="button">↺ Rethread</button>
+      <a id="full" target="_blank" rel="noopener">Full size ↗</a>
+    </div>
+    <p class="fine">The real SlopWorld client, running against an in-browser stand-in for its daemon. The agents and their work are scripted samples. Click the cloth to drive it yourself.</p>
+  </section>
+
+  <section class="draft" id="draft" aria-labelledby="draft-title">
+    <h2 id="draft-title">How the cloth holds</h2>
+    <div class="terms">
+      <article>
+        <canvas data-weave="plain" aria-hidden="true"></canvas>
+        <h3>Warp: your sessions</h3>
+        <p>Agent CLIs, shells and tools run in tmux-backed terminals that stay strung while you're away. Reconnect from any browser or the desktop app and every session is where you left it.</p>
+      </article>
+      <article>
+        <canvas data-weave="twill" aria-hidden="true"></canvas>
+        <h3>Weft: the tasks</h3>
+        <p>Agents hand work to other agents and report back through task mailboxes. Follow each pass on the board, or from a shell with <code>slopctl</code>.</p>
+      </article>
+      <article>
+        <canvas data-weave="basket" aria-hidden="true"></canvas>
+        <h3>Tie-up: the sandbox</h3>
+        <p>Bubblewrap decides which paths an agent can read or write; pasta gives it a private network. Set it per agent and preview it before launch.</p>
+      </article>
+      <article>
+        <canvas data-weave="herringbone" aria-hidden="true"></canvas>
+        <h3>Selvedge: Git</h3>
+        <p>Each agent can work in its own worktree, so the edges never fray into each other. Browse, search, read diffs, stage and commit in the same window.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="cast" id="cast-on" aria-labelledby="cast-title">
+    <h2 id="cast-title">Cast on</h2>
+    <ol>
+      <li>
+        <h3>Install the daemon</h3>
+        <p>Arch, Debian/Ubuntu and Fedora packages are on <a href="https://github.com/droserasprout/slopworld/releases">GitHub Releases</a>; the interactive installer in the <a href="https://slopworld.space/docs/installation/linux.html">Linux guide</a> picks the right one. You get <code>slopd</code>, <code>slopctl</code> and the <code>slopworld</code> desktop app.</p>
+      </li>
+      <li>
+        <h3>Or build it</h3>
+<pre><code>git clone https://github.com/droserasprout/slopworld.git
+cd slopworld && just install</code></pre>
+      </li>
+      <li>
+        <h3>Open the workspace</h3>
+        <p>Use the desktop app, or a browser pointed at a local or <a href="https://slopworld.space/docs/installation/linux.html">remote daemon</a>. Prefer containers? Try the experimental <a href="https://slopworld.space/docs/installation/sidecar.html">sidecar mode</a>.</p>
+      </li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <canvas id="hem" aria-hidden="true"></canvas>
+  <p><span>SlopWorld · MIT licensed · Self-hosted on Linux</span><a href="https://slopworld.space/docs/">Docs ↗</a><a href="https://github.com/droserasprout/slopworld">GitHub ↗</a></p>
+</footer>
+</body>
+</html>

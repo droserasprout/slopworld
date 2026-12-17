@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — Self-hosted IDE for coding agents</title>
+  <meta name="description" content="Run coding agents in persistent terminals, track tasks and review diffs. Self-host SlopWorld on Linux.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="roots.css">
+  <script defer src="plate.js"></script>
+  <script defer src="demo.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./">
+    <svg viewBox="0 0 38 42" aria-hidden="true" fill="currentColor">
+      <path d="M17 40Q17 19 28 5Q19 20 19 40M19 30Q4 29 2 14Q16 16 19 30M19 34Q24 19 37 20Q34 33 19 34M20 19Q10 14 13 3Q22 9 20 19M22 16Q22 4 35 1Q33 12 22 16"/>
+    </svg>SlopWorld
+  </a>
+  <nav aria-label="Resources">
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Install<span> on Linux</span></a>
+  </nav>
+</header>
+<main>
+  <section class="plate" aria-labelledby="title">
+    <div class="intro">
+      <div class="label">Self-hosted agent IDE</div>
+      <h1 id="title">Your agents,<br><em>under control.</em></h1>
+      <p>SlopWorld gives solo developers one workspace to run coding agents in persistent terminals, track tasks and review diffs. Host it on your own Linux machine.</p>
+    </div>
+    <svg class="moss" preserveAspectRatio="xMidYMax meet" aria-hidden="true" viewBox="0 0 550 355"></svg>
+    <svg class="roots" aria-hidden="true"></svg>
+    <nav class="scenes" aria-label="Demo scenes">
+      <button data-scene="hero" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>Terminals</button>
+      <button data-scene="board"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 8v7m4-7v4m4-4v9"/></svg>Task board</button>
+      <button data-scene="card"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M9 3h6v4H9zM8 12h8m-8 4h5"/></svg>Task details</button>
+      <button data-scene="git"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="17" cy="6" r="3"/><path d="M6 3v12c0-5 11 0 11-6"/></svg>Git review</button>
+      <button data-scene="preview"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 6.5h1m2 0h1"/></svg>Preview</button>
+      <button data-scene="library"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16m4-15 4-1 4 15-4 1z"/></svg>Library</button>
+    </nav>
+  </section>
+  <section class="demo" aria-label="Interactive demo">
+    <div class="toolbar">
+      <strong>Interactive demo</strong>
+      <span role="status">Click inside to take control</span>
+      <button id="replay"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>Replay</button>
+      <button id="expand" aria-label="Expand demo" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+    </div>
+    <div class="viewport"><iframe title="SlopWorld demo with sample data" data-src="../../app/demo.html?scene=hero"></iframe></div>
+  </section>
+</main>
+<footer>
+  <div><h2>Run SlopWorld on Linux</h2>
+  <p>Install the daemon locally or on a remote Linux host. Connect from your browser or the desktop app.</p></div>
+  <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a>
+</footer>
+</body>
+</html>

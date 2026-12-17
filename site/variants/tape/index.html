@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16170e">
+  <title>SlopWorld · Every agent on its own track</title>
+  <meta name="description" content="SlopWorld is a self-hosted workspace for coding agents on Linux. Each agent records on its own persistent terminal; you review and commit the mix in Git.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="preload" href="../../fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="tape.css">
+  <script type="module" src="tape.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./"><img src="../../logo.webp" width="26" height="26" alt="">SlopWorld</a>
+  <span class="session">Session&nbsp;<b>slopworld</b> · 6 channels</span>
+  <nav aria-label="Main">
+    <a href="#sheet">Track sheet</a>
+    <a href="#flow">Signal flow</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="rec" href="#press">Install</a>
+  </nav>
+</header>
+
+<main>
+  <section class="room">
+    <div class="copy">
+      <p class="eyebrow">Self-hosted on Linux · MIT</p>
+      <h1>Every agent on its own track.</h1>
+      <p>SlopWorld is a workspace for coding agents that runs on your own machine. Each agent records into a persistent terminal, in its own sandbox and Git worktree. You listen back, keep the good takes, and commit the mix.</p>
+      <div class="links">
+        <a class="button" href="#press">Install on Linux</a>
+        <a href="https://slopworld.space/docs/">Read the docs →</a>
+      </div>
+      <p class="hint">The monitor is the real client playing a sample session. Pick a channel on the desk to change what it plays, or click into it and work the controls yourself.</p>
+    </div>
+
+    <div class="monitor">
+      <div class="transport">
+        <span class="counter" id="counter" aria-label="Playback time">00:00:00</span>
+        <span class="lamps">
+          <span class="lamp play" id="playLamp">Play</span>
+          <span class="lamp rec" id="recLamp">Live</span>
+        </span>
+        <span class="now" id="now" aria-live="polite">Ch 1 · Terminals</span>
+        <button type="button" id="rewind" title="Start the sample session over"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v12M17 4 7 10l10 6Z"/></svg>Rewind</button>
+        <a id="full" target="_blank" rel="noopener" title="Open the demo on its own"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6M17 3l-7 7M8 4H3v13h13v-5"/></svg>Full size</a>
+      </div>
+      <div class="glass" id="glass">
+        <iframe id="client" title="SlopWorld workspace with scripted sample data" allow="clipboard-write"></iframe>
+        <button type="button" class="talk" id="talk"><span></span>Take control</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="desk" aria-label="Demo channels">
+    <div class="strips" id="strips" role="radiogroup" aria-label="Pick a demo scene"></div>
+    <div class="master">
+      <span class="label">Master</span>
+      <div class="meters" aria-hidden="true"><i id="mL"></i><i id="mR"></i></div>
+      <button type="button" id="talkback" class="key">Talkback<small>take control</small></button>
+      <button type="button" id="rewind2" class="key">Rewind<small>replay take</small></button>
+      <span class="tapeLabel">Mix</span>
+    </div>
+  </section>
+
+  <section class="sheet" id="sheet">
+    <div class="head">
+      <h2>Track sheet</h2>
+      <p>A typical evening for one developer and a few agents. Each row is a terminal session that keeps running on your host, whether or not a browser is looking at it.</p>
+    </div>
+    <table>
+      <thead><tr><th>Trk</th><th>Name</th><th>Source</th><th>Take</th><th>State</th></tr></thead>
+      <tbody>
+        <tr><td>01</td><td>lead</td><td>Claude Code</td><td>Fix the preset path check, then get it reviewed</td><td><span class="st on">Recording</span></td></tr>
+        <tr><td>02</td><td>tests</td><td>pi</td><td>Rerun the suite on every save</td><td><span class="st on">Recording</span></td></tr>
+        <tr><td>03</td><td>docs</td><td>Codex</td><td>Rewrite the sandbox docs in its own worktree</td><td><span class="st">Idle</span></td></tr>
+        <tr><td>04</td><td>docs-links</td><td>pi</td><td>Worker handed off by docs: check every link</td><td><span class="st">Idle</span></td></tr>
+        <tr><td>05</td><td>release</td><td>Claude Code</td><td>Stopped. Restart it from the sidebar when you need it</td><td><span class="st off">Down</span></td></tr>
+        <tr><td>06</td><td>zsh</td><td>Host shell</td><td>Your own terminal, next to the agents</td><td><span class="st">Open</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="flow" id="flow">
+    <h2>Signal flow</h2>
+    <p class="sub">What happens between an agent starting and a commit landing.</p>
+    <ol>
+      <li><small>Input</small><b>Any agent CLI</b><span>Claude Code, Codex, pi or your own command. SlopWorld runs it; it does not replace it.</span></li>
+      <li><small>Insert</small><b>Sandbox</b><span>Bubblewrap limits what it can read and write, without a VM. pasta gives it a private network, if you allow one.</span></li>
+      <li><small>Track</small><b>Persistent terminal</b><span>A tmux session on your host, emulated with Alacritty. Close the tab; it keeps going.</span></li>
+      <li><small>Bus</small><b>Board and tasks</b><span>Agents take cards and hand work to each other with <code>slopctl</code>. You see who is on what.</span></li>
+      <li><small>Mixdown</small><b>Review and commit</b><span>Read each worktree’s diff, stage files and commit, with the terminal one click away.</span></li>
+    </ol>
+  </section>
+
+  <section class="notes">
+    <article>
+      <h3>Your machine is the studio</h3>
+      <p>The daemon, <code>slopd</code>, is written in Rust and runs on a Linux workstation or server you manage. No accounts, no cloud relay.</p>
+    </article>
+    <article>
+      <h3>Any browser is the control room</h3>
+      <p>Open the same sessions from your desk, your laptop or your phone, or use the <code>slopworld</code> desktop app.</p>
+    </article>
+    <article>
+      <h3>Nothing to unlearn</h3>
+      <p>It is tmux, git and your agents underneath. Search with ripgrep, edit in CodeMirror, and keep using your own shell.</p>
+    </article>
+  </section>
+
+  <section class="press" id="press">
+    <h2>Press record</h2>
+    <div class="steps">
+      <div>
+        <span class="n">1</span>
+        <h3>Install the packages</h3>
+        <p>Arch, Debian/Ubuntu and Fedora builds are on <a href="https://github.com/droserasprout/slopworld/releases">GitHub Releases</a>. The interactive installer in the guide picks the right one for you.</p>
+      </div>
+      <div>
+        <span class="n">2</span>
+        <h3>Start the daemon</h3>
+        <p><code>slopd</code> and <code>slopctl</code> on the host; <code>slopworld</code> if you want the desktop app. Local and remote setups are both covered.</p>
+      </div>
+      <div>
+        <span class="n">3</span>
+        <h3>Open a session</h3>
+        <p>Connect from a browser, add a project and start your first agent. The docs walk through sandboxes and worktrees.</p>
+      </div>
+    </div>
+    <div class="source">
+      <div>
+        <a class="button" href="https://slopworld.space/docs/installation/linux.html">Linux installation guide</a>
+        <a href="https://slopworld.space/docs/installation/sidecar.html">Docker sidecar (experimental) →</a>
+      </div>
+      <pre aria-label="Build from source"><code><span># or from source, with just</span>
+git clone https://github.com/droserasprout/slopworld.git
+cd slopworld && just install</code></pre>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span><img src="../../logo.webp" width="18" height="18" alt=""> SlopWorld — an IDE and terminal multiplexer for coding agents.</span>
+  <nav aria-label="Footer"><a href="https://slopworld.space/docs/">Docs</a><a href="https://github.com/droserasprout/slopworld">GitHub</a><a href="https://slopworld.space/docs/installation/linux.html">Install</a><a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT</a></nav>
+</footer>
+</body>
+</html>

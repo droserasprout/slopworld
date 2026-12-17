@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — A Linux workbench for coding agents</title>
+  <meta name="description" content="Self-host SlopWorld on Linux. Run coding agents in persistent terminals, manage tasks and review Git diffs from your browser.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="../../fonts/options.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bench.js"></script>
+</head>
+<body>
+<header>
+  <nav>
+    <a class="brand" href="./">
+      <svg viewBox="0 0 36 38" aria-hidden="true"><path d="M18 2 34 11 18 20 2 11Z M2 11v16l16 9 16-9V11 M18 20v16 M2 19l16 9 16-9 M10 6.5l16 9v8 M26 6.5l-16 9v8"/></svg>
+      SlopWorld
+    </a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub <span>↗</span></a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      Install<span> on Linux</span>
+    </a>
+  </nav>
+</header>
+<main>
+  <section class="intro">
+    <h1>A Linux workbench for <em>coding agents.</em></h1>
+    <p>Self-host SlopWorld on your Linux machine. Run agents in persistent terminals,<br> track their tasks and review changes from one browser tab.</p>
+  </section>
+  <section class="drawing" aria-label="Interactive SlopWorld demo with sample data">
+    <div class="ruler"></div>
+    <div class="controls">
+      <div role="status"><b id="mode">Interactive demo</b> <span id="hint">Click the screen to take control</span></div>
+      <button id="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.2 8.2 0 1 1 .6 6"/></svg>Replay</button>
+      <a id="expand" aria-label="Open full size demo in new tab" title="Open full size demo" target="_blank" rel="noopener" href="../../app/demo.html?scene=hero"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></a>
+    </div>
+    <div class="assembly">
+      <div class="machine">
+        <svg class="hardware" viewBox="0 0 960 650" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+          <defs>
+            <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M-1 1 1-1M0 5 5 0M4 6 6 4" opacity=".52"/></pattern>
+            <pattern id="slots" width="5" height="6" patternUnits="userSpaceOnUse"><path d="M2 0v6"/></pattern>
+            <g id="screw"><circle r="3"/><path d="M-2 2 2-2"/></g>
+            <g id="hinge"><rect width="108" height="15" rx="3" fill="#26281d"/><path d="M2 4h104M2 11h104M8 0v15m92 0V0"/><rect x="12" width="84" height="15" fill="url(#hatch)"/></g>
+            <g id="fan">
+              <ellipse rx="58" ry="58" fill="#16170e"/><circle r="53"/><circle r="48" stroke-dasharray="2 3"/>
+              <g id="blades" fill="#383a29"></g>
+              <circle r="13" fill="#26281d"/><circle r="8" fill="url(#hatch)"/>
+            </g>
+          </defs>
+          <!-- Lid, gasket and recessed display -->
+          <rect x="60" y="3" width="840" height="508" rx="19" fill="#1e1f15" stroke-width="2"/>
+          <rect x="65" y="8" width="830" height="498" rx="15"/>
+          <rect x="76" y="24" width="808" height="458" rx="5"/>
+          <rect x="80" y="28" width="800" height="450" fill="#16170e"/>
+          <circle cx="480" cy="16" r="4"/><circle cx="480" cy="16" r="1.5" fill="#c3c65a"/>
+          <path d="M442 16h24m28 0h24M90 16h102m576 0h102M70 60v66m820-66v66M70 364v66m820-66v66" opacity=".6"/>
+          <use href="#screw" x="72" y="17"/><use href="#screw" x="888" y="17"/>
+          <rect x="290" y="491" width="150" height="6" fill="url(#slots)"/>
+          <rect x="520" y="491" width="150" height="6" fill="url(#slots)"/>
+          <path d="m468 488 8 6-8 6m12-1h12" stroke-width="2"/>
+          <path d="M60 506H900l54 111v13q-1 11-20 11H26Q7 641 6 630v-13Z" fill="#26281d" stroke-width="2"/>
+          <path d="M6 617q0 6 17 6h914q17 0 17-6M10 633h940M27 641v5h92v-5m722 0v5h92v-5"/>
+          <path d="M382 623l11 7h174l11-7" fill="url(#hatch)"/>
+          <path d="M60 510 12 613q0 4 13 4h910q13 0 13-4l-48-103Z"/>
+          <use href="#hinge" x="104" y="500"/><use href="#hinge" x="748" y="500"/>
+          <g id="keys" fill="#16170e"></g>
+          <path d="M371 580h218l6 32H365Z M368 605h225m-113 0v7"/>
+          <path d="M54 580h233l-6 30H41Z" fill="url(#hatch)" opacity=".6"/>
+          <g fill="#c3c65a" stroke="none"><rect x="68" y="626" width="15" height="4"/><rect x="88" y="626" width="7" height="4"/></g>
+          <!-- Section through the deck exposes the cooler, heat pipes and controller. -->
+          <path d="M725 519h156l44 91H649l3-13 29-18 25-6-4-14 24-17-6-11Z" fill="#16170e" stroke-width="2"/>
+          <path d="M733 523h144l39 83H665l24-21 24-6-3-19 23-16-6-13Z" fill="url(#hatch)" opacity=".55"/>
+          <path d="M759 530v27h56l34 32h51m-135-59v22h54l33 31h45m-151-51v34h63l34 31h61" stroke-width="2"/>
+          <use href="#fan" transform="translate(826 550) scale(1 .48)"/>
+          <use href="#fan" transform="translate(756 584) scale(.82 .39)"/>
+          <path d="M698 594h-10l-11 10h37m84-20h17l17 17h-33m-69-38h-13v-7m158-10h9l12 28h-19"/>
+          <use href="#screw" x="72" y="519"/><use href="#screw" x="883" y="519"/>
+          <use href="#screw" x="29" y="610"/><use href="#screw" x="932" y="610"/>
+        </svg>
+        <div class="screen"><iframe title="SlopWorld interactive sample workspace" src="../../app/demo.html?scene=hero"></iframe></div>
+      </div>
+      <div class="labels" aria-label="Demo scenes">
+        <button data-scene="hero" aria-pressed="true"><strong>01</strong>Agent terminals<small>Watch agents work in parallel.</small></button>
+        <button data-scene="board"><strong>02</strong>Project board<small>Follow tasks from start to finish.</small></button>
+        <button data-scene="card"><strong>03</strong>Task cards<small>Read checklists and updates.</small></button>
+        <button data-scene="preview"><strong>04</strong>Sandbox<small>Check file access before launch.</small></button>
+        <button data-scene="git"><strong>05</strong>Git review<small>Read diffs and stage changes.</small></button>
+        <button data-scene="library"><strong>06</strong>Library<small>Find saved items and errands.</small></button>
+      </div>
+    </div>
+    <div class="caption">Fig. 01 <span>SlopWorld &nbsp;/&nbsp; Interactive sample workspace</span> <b>6 scenes</b></div>
+    <div class="ruler"></div>
+  </section>
+  <section class="setup">
+    <h2>One developer, <em>one Linux host.</em></h2>
+    <p>Run the SlopWorld daemon on your laptop or a remote Linux box. Pair your browser with <code>slopctl web pair</code>. Your agents keep running in tmux when you close the tab.</p>
+    <a href="https://slopworld.space/docs/installation/linux.html">Linux installation guide ↗</a>
+  </section>
+</main>
+</body>
+</html>

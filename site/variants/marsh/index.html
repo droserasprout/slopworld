@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SlopWorld · Hand tasks to coding agents</title>
+  <meta name="description" content="SlopWorld is an IDE and terminal multiplexer for coding agents: delegate tasks, follow them across a board, and review the Git changes they leave behind.">
+  <meta name="theme-color" content="#11160f">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="preload" href="../../fonts/jetbrains-mono-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="marsh.css">
+  <script defer src="marsh.js"></script>
+  <script defer src="demo.js"></script>
+</head>
+<body>
+<header>
+  <canvas aria-hidden="true"></canvas>
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 22 20" fill="currentColor" aria-hidden="true">
+        <path d="M10 8V6H6V5H4V2h5v1h2v2h1V2h2V1h5v3h-2v1h-3v1h-2v2Z"/>
+        <path fill-rule="evenodd" d="M1 7H21V20H1ZM3 9V18H19V9Z"/>
+        <path d="M5 10h2v1h1v1h2v2H8v1H7v1H5v-2h2v-2H5Zm6 5h5v1h-5Z"/>
+      </svg><span>SlopWorld</span>
+    </a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a class="hide-sm" href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install</a>
+  </nav>
+  <div class="intro wrap">
+    <h1>SlopWorld</h1>
+    <p class="lede">Hand the task to an agent. <em>Watch it cross the board.</em></p>
+    <p class="sub">An IDE and terminal multiplexer for coding agents</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="demo" aria-label="Interactive demo">
+    <div class="bar">
+      <span class="status" role="status"><i></i><b>Replaying</b></span>
+      <div class="scenes" role="group" aria-label="Demo scenes">
+        <button data-scene="board" data-hint="Agents take cards and move them as the work lands. Drag one yourself." aria-pressed="true"><kbd>1</kbd>Board</button>
+        <button data-scene="hero" data-hint="A lead agent fixes a bug, delegates the review to a worker, and tests rerun underneath."><kbd>2</kbd>Delegate</button>
+        <button data-scene="card" data-hint="One card: checklist, linked worktree, discussion and history."><kbd>3</kbd>Card</button>
+        <button data-scene="git" data-hint="Read the patch an agent left, stage it file by file, commit."><kbd>4</kbd>Review</button>
+        <button data-scene="preview" data-hint="Check an agent’s mounts and network before it launches."><kbd>5</kbd>Sandbox</button>
+        <button data-scene="library" data-hint="Saved prompts and commands, one click from any pane."><kbd>6</kbd>Library</button>
+      </div>
+      <div class="tools">
+        <button id="drive" title="Stop the replay and use the demo yourself"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v13l3.5-3.5 2.5 5 2-1-2.5-5H15Z"/></svg><span>Take over</span></button>
+        <button id="replay" title="Restart this scene"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/></svg><span>Replay</span></button>
+        <button id="expand" aria-label="Expand demo" title="Expand demo"><svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
+      </div>
+    </div>
+    <iframe title="SlopWorld demo workspace" allowfullscreen></iframe>
+    <p class="caption" aria-live="polite"><span id="hint"></span><span class="keys">Click inside to take control · keys 1–6 switch scenes</span></p>
+  </section>
+
+  <section class="relay" aria-labelledby="relay-title">
+    <h2 id="relay-title">Delegation, end to end</h2>
+    <p class="relay-lede">A lead agent hands work to a worker in its own Git worktree, then waits for the result while you watch both terminals.</p>
+    <ol>
+      <li>
+        <span class="step">Hand off</span>
+        <h3>Spawn a worker on a card</h3>
+        <p>The lead starts a worker from an agent template, attaches the card, and gets a task ID back.</p>
+        <code>slopctl worker spawn --card SW-42 …</code>
+      </li>
+      <li>
+        <span class="step">Follow</span>
+        <h3>Track it to completion</h3>
+        <p>The worker accepts, reports progress and finishes. Its card moves across the board as it goes.</p>
+        <code>slopctl task wait 7f3a…</code>
+      </li>
+      <li>
+        <span class="step">Land</span>
+        <h3>Review what it changed</h3>
+        <p>Read the diff, stage the files you want, and commit from the Git tab or a terminal.</p>
+        <code>git diff --stat main...HEAD</code>
+      </li>
+    </ol>
+  </section>
+
+  <section class="inside" aria-labelledby="inside-title">
+    <h2 id="inside-title">What it is made of</h2>
+    <ul>
+      <li><b>Alacritty</b>terminal emulation</li>
+      <li><b>tmux</b>persistent sessions</li>
+      <li><b>Bubblewrap</b>agent sandboxes</li>
+      <li><b>pasta</b>sandbox networking</li>
+      <li><b>git</b>worktrees and review</li>
+      <li><b>CodeMirror</b>viewing and diffs</li>
+      <li><b>ripgrep</b>workspace search</li>
+    </ul>
+    <p>A Rust daemon, <code>slopd</code>, keeps sessions and sandboxes alive; the client attaches from a browser or the desktop app. Packages for Arch, Debian/Ubuntu and Fedora.</p>
+    <div class="cta">
+      <a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install on Linux</a>
+      <a class="ghost" href="https://slopworld.space/docs/">Read the docs</a>
+      <a class="ghost" href="https://slopworld.space/docs/installation/sidecar.html">Docker sidecar</a>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>SlopWorld · open source · MIT</span>
+  <span><a href="https://slopworld.space/docs/">Docs</a><a href="https://github.com/droserasprout/slopworld">GitHub</a><a href="https://github.com/droserasprout/slopworld/releases">Releases</a></span>
+</footer>
+</body>
+</html>

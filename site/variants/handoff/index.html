@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16170e">
+  <title>SlopWorld — A self-hosted IDE for coding agents</title>
+  <meta name="description" content="Run coding agents on Linux in persistent terminals. Follow a bug from the project board to a reviewed patch in the interactive demo.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="handoff.css">
+  <script defer src="lookout.js"></script>
+  <script defer src="handoff.js"></script>
+</head>
+<body>
+  <header>
+    <canvas width="240" height="90" aria-hidden="true"></canvas>
+    <h1>SlopWorld</h1>
+    <p>A self-hosted IDE for coding agents. Run them in persistent terminals on your own Linux machine.</p>
+  </header>
+  <nav aria-label="SW-42 demo checkpoints">
+    <h2><span>SW-42</span> Fix the preset path check</h2>
+    <div id="steps">
+      <svg class="rail" viewBox="0 0 60 500" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M16 50V450" />
+        <path d="M16 150C16 208 44 192 44 250V350C44 408 16 392 16 450" />
+      </svg>
+    </div>
+    <small>Use <kbd>↑</kbd> <kbd>↓</kbd> to switch scenes</small>
+  </nav>
+  <footer>
+    <a href="https://slopworld.space/docs/installation/linux.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Install on Linux
+    </a>
+    <a href="https://slopworld.space/docs/">Docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></a>
+  </footer>
+  <main aria-label="Interactive SlopWorld demo">
+    <div class="bar">
+      <span id="status" role="status"></span>
+      <button id="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>Replay</button>
+      <button id="expand" aria-label="Expand demo" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+      </button>
+    </div>
+    <div id="screen"></div>
+    <div class="caption">
+      <div aria-live="polite"><strong></strong><p></p></div>
+      <button id="prev" aria-label="Previous checkpoint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+      <button id="next" aria-label="Next checkpoint">Next<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </div>
+  </main>
+</body>
+</html>

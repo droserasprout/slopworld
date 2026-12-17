@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopWorld — A self-hosted workspace for coding agents</title>
+<link rel="icon" href="../../favicon.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="landscape.js"></script>
+<script defer src="desktop.js"></script>
+</head>
+<body>
+<canvas id="wall" aria-hidden="true"></canvas>
+<header>
+<strong><svg viewBox="0 0 13 10" aria-hidden="true"><path fill="currentColor" d="M2 0h1v1H2zm8 0h1v1h-1zM3 1h1v1H3zm6 0h1v1H9zM2 3h2V2h5v1h2v1h1v1h1v4h-1V6h-1v2H2V6H1v3H0V5h1V4h1zm1 1v2h2V4zm5 0v2h2V4zM2 9h3v1H2zm6 0h3v1H8z" fill-rule="evenodd"/></svg>SlopWorld</strong>
+<a href="https://slopworld.space/docs/">Docs ↗</a>
+<a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+<time></time>
+</header>
+<main>
+<article class="window">
+<div class="bar"><i></i> README.txt <i></i></div>
+<div class="intro">
+<h1>SlopWorld</h1>
+<p>A self-hosted workspace for solo developers running coding agents on Linux.</p>
+<p>Keep agents running in persistent terminals, give each its own Git worktree, and review changes in one place.</p>
+<a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1h2v7h2V6h2v2h-2v2H9v2H7v-2H5V8H3V6h2v2h2zM1 11h2v2h10v-2h2v4H1z"/></svg>Install on Linux</a>
+</div>
+</article>
+<section aria-label="Interactive demo">
+<div class="window" id="client">
+<div class="bar"><i></i>Demo · <span id="name">Workspace</span><i></i><button id="expand" aria-label="Expand demo" title="Expand demo"><svg viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="2" fill="none" d="M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5"/></svg></button></div>
+<div class="screen"><iframe title="SlopWorld demo workspace" src="../../app/demo.html?scene=hero"></iframe></div>
+<footer><span role="status">Click to take over</span><button id="replay"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.7" d="M2 2v5h5M2 7a6 6 0 1 1 1 5"/></svg>Replay</button></footer>
+</div>
+<nav aria-label="Demo scenes"></nav>
+</section>
+</main>
+</body>
+</html>

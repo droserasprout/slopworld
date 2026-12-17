@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — A self-hosted IDE for coding agents</title>
+  <meta name="description" content="Run coding agents in persistent terminals on your own Linux machine. Try the interactive SlopWorld demo.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="split.css">
+  <script defer src="split.js"></script>
+</head>
+<body>
+  <header>
+    <h1><img src="../../logo.webp" width="52" height="52" alt="">SlopWorld</h1>
+    <p>A self-hosted IDE for solo developers. Run coding agents in persistent terminals on your own Linux machine.</p>
+  </header>
+  <nav aria-label="Demo scenes">
+    <div class="label">Launch a scene</div>
+    <div id="scenes"></div>
+    <button id="commands" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Commands<kbd>Ctrl K</kbd>
+    </button>
+  </nav>
+  <footer>
+    <a id="install" href="https://slopworld.space/docs/installation/linux.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Install on Linux
+    </a>
+    <a id="docs" href="https://slopworld.space/docs/">Docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 18 6M6 6h12v12"/></svg></a>
+  </footer>
+  <main>
+    <div class="toolbar">
+      <span class="label" id="status" role="status">Interactive demo</span>
+      <button id="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>Replay</button>
+      <button id="expand" aria-label="Expand demo" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+      </button>
+    </div>
+    <div id="screen"></div>
+    <div class="caption">
+      <p aria-live="polite"><strong id="title"></strong><span id="hint"></span></p>
+      <button id="prev" aria-label="Previous scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+      <button id="next" aria-label="Next scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </div>
+  </main>
+  <dialog aria-label="Command palette">
+    <form method="dialog">
+      <input type="search" placeholder="Find a command…" aria-label="Find a command" autofocus>
+      <button>Esc</button>
+    </form>
+    <div id="results"></div>
+  </dialog>
+</body>
+</html>

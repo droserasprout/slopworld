@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#16170e">
+  <title>SlopWorld · Read the layers your agents lay down</title>
+  <meta name="description" content="Field notes on SlopWorld: a self-hosted IDE and terminal multiplexer for coding agents on Linux. Sessions, worktrees, sandboxes and review, layer by layer.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="quarry.css">
+  <script src="quarry.js" defer></script>
+</head>
+<body>
+<header class="masthead">
+  <a class="brand" href="#"><img src="../../logo.webp" width="30" height="30" alt=""><span>SlopWorld<small>Field notes, vol. 1</small></span></a>
+  <nav>
+    <a href="#notes">Notes</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="go" href="#access">Install</a>
+  </nav>
+</header>
+
+<main>
+  <section class="plate" aria-labelledby="title">
+    <!-- quarry.js engraves the ridges and builds the six strata of the cut face. -->
+    <svg id="section" viewBox="0 0 1440 750" preserveAspectRatio="xMaxYMax slice" role="group" aria-label="Cross-section of a mountain: each rock layer opens a part of the demo">
+      <defs>
+        <pattern id="p-sand" width="14" height="12" patternUnits="userSpaceOnUse">
+          <circle cx="3" cy="3" r=".9"/><circle cx="10" cy="5" r=".7"/><circle cx="6" cy="9.5" r="1"/><circle cx="12.5" cy="10.5" r=".6"/>
+        </pattern>
+        <pattern id="p-shale" width="24" height="7" patternUnits="userSpaceOnUse">
+          <path d="M1 2h9M14 5.5h8"/>
+        </pattern>
+        <pattern id="p-lime" width="28" height="12" patternUnits="userSpaceOnUse">
+          <path d="M0 .5h28M0 6.5h28M7 .5v6M21 6.5v6"/>
+        </pattern>
+        <pattern id="p-cong" width="26" height="16" patternUnits="userSpaceOnUse">
+          <ellipse cx="6" cy="5" rx="3.6" ry="2.4"/><ellipse cx="18" cy="11" rx="4.4" ry="3"/><circle cx="14" cy="3" r="1.3"/><circle cx="3" cy="13" r="1.5"/>
+        </pattern>
+        <pattern id="p-coal" width="6" height="6" patternUnits="userSpaceOnUse">
+          <path d="M-1 7 7-1"/>
+        </pattern>
+        <pattern id="p-granite" width="22" height="18" patternUnits="userSpaceOnUse">
+          <path d="M3 4h4M5 2v4M14 12l2 3 2-3M15 4l1.5 2M7 14h2"/>
+        </pattern>
+        <filter id="grain" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/>
+          <feDisplacementMap in="SourceGraphic" scale="1.6"/>
+        </filter>
+        <clipPath id="sun-clip"><circle cx="1180" cy="96" r="40"/></clipPath>
+      </defs>
+      <g id="sky"></g>
+      <g id="ridges" filter="url(#grain)"></g>
+      <g id="strata"></g>
+      <g id="annotations" aria-hidden="true"></g>
+    </svg>
+
+    <div class="entry">
+      <p class="dateline"><span>16 Dec 2026</span><span>Site: one Linux host</span><span>Weather: clear</span></p>
+      <h1 id="title">Read the layers your agents lay down.</h1>
+      <p class="lede">SlopWorld is a self-hosted IDE and terminal multiplexer for coding agents. It runs on your Linux machine and keeps every session, worktree, task and sandbox in place, so you can dig into any of them from a browser.</p>
+      <p class="actions">
+        <a class="go" href="#access">Install on Linux</a>
+        <a href="#core">Take a core sample ↓</a>
+      </p>
+    </div>
+  </section>
+
+  <section class="core" id="core" aria-label="Interactive SlopWorld demo">
+    <aside class="log">
+      <p class="log-title">Stratigraphic log<small>Pick a layer</small></p>
+      <div class="column" role="tablist" aria-label="Demo scenes" aria-orientation="vertical"></div>
+    </aside>
+    <figure class="sample">
+      <figcaption><span id="fig">Fig. 2: core sample A, Terminals</span><span id="status" aria-live="polite"><i></i>Replaying field recording</span></figcaption>
+      <div class="frame" id="frame">
+        <iframe id="client" title="SlopWorld client running a scripted sample project" tabindex="-1"></iframe>
+        <button class="take" id="take" type="button"><span>Click to take over this sample</span></button>
+      </div>
+      <div class="toolbar">
+        <p id="caption"></p>
+        <button id="replay" type="button">↺ Replay</button>
+        <a id="full" target="_blank" rel="noopener">Full size ↗</a>
+      </div>
+      <p class="aside-note">The specimen above is the real SlopWorld client. Its daemon is a stand-in that runs in your browser, and the agents, cards and diffs are scripted samples.</p>
+    </figure>
+  </section>
+
+  <section class="notes" id="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">Field notes<small>one working day, as logged</small></h2>
+    <ol>
+      <li>
+        <time>08:12</time>
+        <h3>The sessions held overnight.</h3>
+        <p>Opened the laptop away from home. Every terminal on the home server was still running in tmux, and the lead agent had finished its turn. Reattached from the browser; nothing to restart.</p>
+        <p class="margin">persistent terminals</p>
+      </li>
+      <li>
+        <time>10:40</time>
+        <h3>Split the refactor three ways.</h3>
+        <p>Each agent got its own Git worktree. They worked side by side, and none of them touched the main checkout.</p>
+        <p class="margin">worktrees</p>
+      </li>
+      <li>
+        <time>13:05</time>
+        <h3>Checked the fences before launch.</h3>
+        <p>The sandbox preview listed exactly which paths the test agent could write: Bubblewrap for the filesystem, a private network through pasta.</p>
+        <p class="margin">sandboxing</p>
+      </li>
+      <li>
+        <time>16:30</time>
+        <h3>Sorted the finds.</h3>
+        <p>Read three diffs. Staged two and committed. Sent the third back as a task; the agent reported through its mailbox. Followed it on the board and with <code>slopctl</code>.</p>
+        <p class="margin">review · tasks</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="access" id="access" aria-labelledby="access-title">
+    <h2 id="access-title">Access to the site<small>how to get there</small></h2>
+    <div class="routes">
+      <article>
+        <h3>By package</h3>
+        <p>Arch, Debian/Ubuntu and Fedora packages are on <a href="https://github.com/droserasprout/slopworld/releases">GitHub Releases</a>. The interactive installer in the <a href="https://slopworld.space/docs/installation/linux.html">Linux installation guide</a> picks one for you, for a local or a remote daemon.</p>
+      </article>
+      <article>
+        <h3>From source</h3>
+<pre><code>git clone https://github.com/droserasprout/slopworld.git
+cd slopworld
+just install</code></pre>
+        <p>Needs <a href="https://github.com/casey/just">just</a> and the <a href="https://slopworld.space/docs/development/build.html#prerequisites">build prerequisites</a>.</p>
+      </article>
+      <article>
+        <h3>In a container</h3>
+        <p>Experimental <a href="https://slopworld.space/docs/installation/sidecar.html">sidecar mode</a> runs the daemon in Docker. Everything else is in the <a href="https://slopworld.space/docs/">documentation</a>.</p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <ul class="legend" aria-label="Key to the strata"></ul>
+  <p><span>SlopWorld · MIT licensed · Surveyed on Linux</span><a href="https://slopworld.space/docs/">Docs ↗</a><a href="https://github.com/droserasprout/slopworld">GitHub ↗</a></p>
+</footer>
+</body>
+</html>

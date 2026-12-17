@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 1040 648" fill="none" stroke="#b4b08b" stroke-width="1.25" stroke-linejoin="round">
+  <defs>
+    <pattern id="rib" width="5" height="8" patternUnits="userSpaceOnUse">
+      <path d="M2 0v8" stroke="#96936e"/>
+    </pattern>
+    <pattern id="mesh" width="6" height="6" patternUnits="userSpaceOnUse" stroke="none" fill="#979577">
+      <circle cx="1.5" cy="1.5" r="1"/><circle cx="4.5" cy="4.5" r="1"/>
+    </pattern>
+    <pattern id="tread" width="9" height="9" patternUnits="userSpaceOnUse">
+      <path d="M0 9 9 0M-1 1 1-1M8 10 10 8" stroke="#747454"/>
+    </pattern>
+    <g id="bolt">
+      <circle r="5" fill="#16170e"/><path d="M-3 3 3-3"/>
+    </g>
+    <g id="lock">
+      <path d="M0 0h116v20H0z" fill="#242518"/>
+      <path d="M8 0v20m100 0v20M0 6h116M0 15h116"/>
+      <rect x="15" y="-2" width="86" height="24" rx="3" fill="#393b28"/>
+      <path d="M16 4h84M16 17h84M22-2v24M94-2v24"/>
+      <path d="M27 4h62v13H27z" fill="url(#rib)"/>
+    </g>
+    <g id="bumper">
+      <path d="M9 79V37L32 14h87l-14 14H74L52 50v29L39 92H22Z" fill="#323322" stroke-width="2"/>
+      <path d="M15 76V39l19-19h75M20 55h24M20 60h24M20 65h24M20 70h24"/>
+      <use href="#bolt" x="38" y="36"/>
+    </g>
+    <g id="wing">
+      <rect x="19" y="64" width="54" height="426" rx="15" fill="#202114"/>
+      <path d="M24 70v417m44-416v416M16 176h60M16 382h60" opacity=".6"/>
+      <path d="M13 100H7v74h6m0 68H7v74h6m0 68H7v74h6" fill="#393b28"/>
+      <use href="#bumper"/>
+      <use href="#bumper" transform="translate(0 558) scale(1 -1)"/>
+      <path d="M31 114h30v46H31zM31 256h30v46H31zM31 398h30v46H31z" fill="url(#rib)" opacity=".65"/>
+      <path d="M28 185h36v46H28zM28 327h36v46H28z" fill="url(#mesh)" stroke="none"/>
+      <path d="M136 25h114m12 0h6m8 0h6m8 0h6"/>
+      <rect x="134" y="9" width="99" height="8" rx="2" fill="url(#rib)"/>
+      <use href="#bolt" x="79" y="36"/><use href="#bolt" x="79" y="522"/>
+      <rect x="296" y="532" width="141" height="10" rx="1" fill="url(#rib)"/>
+      <use href="#lock" x="142" y="539"/>
+    </g>
+    <g id="rim">
+      <path d="M22 565 7 613v16l18 13h99l10-13V614l13-49Z" fill="#323322" stroke-width="2"/>
+      <path d="M23 568h114l-14 46H8m115 0v17l-10 10M8 624h114M34 632h55" />
+      <path d="M26 574h100l-10 34H16z" fill="url(#tread)"/>
+      <use href="#bolt" x="36" y="586"/><use href="#bolt" x="104" y="598"/>
+    </g>
+    <g id="dial">
+      <circle r="36" fill="#15160e"/><circle r="31" stroke-dasharray="1.5 3"/>
+      <circle r="25" fill="#393b28"/><circle r="20"/>
+      <path d="M9-24 5-12" stroke="#d9dd67" stroke-width="4"/>
+      <circle r="5" fill="url(#mesh)"/>
+    </g>
+    <pattern id="keys" width="39" height="14" patternUnits="userSpaceOnUse">
+      <rect x="1" y="1" width="35" height="12" rx="2" fill="#18190e"/>
+      <path d="M2 10h33M6 5h5"/>
+    </pattern>
+  </defs>
+  <!-- Raised handle and display gasket -->
+  <path d="M301 19 319 2h402l18 17h-26l-6-6H333l-6 6Z" fill="#242518"/>
+  <path d="M357 2h326v11H357z" fill="url(#rib)"/>
+  <path d="M14 42 38 17h964l24 25v473l-32 37H46l-32-37Z" fill="#292b1c" stroke-width="2"/>
+  <rect x="74" y="29" width="892" height="500" rx="9"/>
+  <rect x="84" y="33" width="872" height="492" rx="3" fill="#16170e" stroke="#dfd5ac"/>
+  <path d="M423 24h76m42 0h76"/>
+  <circle cx="520" cy="24" r="5" fill="#16170e"/>
+  <circle cx="520" cy="24" r="1.5" fill="#c3c65a"/>
+  <!-- Fold-down input deck -->
+  <path d="M41 551h958l31 66v13l-13 8H23l-13-8v-13Z" fill="#282a1c" stroke-width="2"/>
+  <path d="M12 617h1016M12 624h1016M367 624l12 10h282l12-10" />
+  <path d="M42 557h956l20 54H22Z"/>
+  <use href="#wing"/><use href="#wing" transform="translate(1040) scale(-1 1)"/>
+  <use href="#rim"/><use href="#rim" transform="translate(1040) scale(-1 1)"/>
+  <use href="#dial" transform="translate(186 583) scale(1 .6)"/>
+  <use href="#dial" transform="translate(854 583) scale(1 .6)"/>
+  <path d="M227 566h586l6 42H221Z" fill="#15160e"/>
+  <rect x="234" y="566" width="572" height="42" fill="url(#keys)" transform="translate(0 -5)"/>
+  <rect x="422" y="590" width="196" height="12" rx="2" fill="#383a25"/>
+  <path d="M427 599h186M164 630h78m559 0h78" />
+  <path d="M258 630h20m5 0h9m5 0h9" stroke="#c3c65a" stroke-width="4"/>
+  <text x="520" y="543" text-anchor="middle" font-family="monospace" letter-spacing="4" font-size="12" stroke="none" fill="#d5cfad">SW–06</text>
+</svg>

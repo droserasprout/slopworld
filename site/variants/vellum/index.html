@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#16170e">
+<title>SlopWorld — An Account of Coding Agents, Kept at Home</title>
+<meta name="description" content="SlopWorld keeps your coding agents in persistent terminals on your own Linux machine, each in a sandbox, with a board for the work and a Git tab for the diff.">
+<link rel="icon" href="../../favicon.png">
+<link rel="stylesheet" href="vellum.css">
+<script defer src="vellum.js"></script>
+</head>
+<body>
+
+<div class="book">
+
+<header class="running">
+  <a class="brand" href="./"><img src="../../logo.webp" alt="" width="22" height="22">SlopWorld</a>
+  <nav aria-label="Main">
+    <a href="#plate">The Plate</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="seal" href="#colophon">Install</a>
+  </nav>
+</header>
+
+<section class="title-page" aria-labelledby="title">
+  <div class="engraving fern-large" data-engrave="fern" data-seed="7" aria-hidden="true"></div>
+  <div class="title-text">
+    <p class="imprint-top">Being a self-hosted workspace for</p>
+    <h1 id="title">Coding Agents,<br><em>kept at home</em></h1>
+    <div class="rule-ornament" data-engrave="sprig" data-seed="3" aria-hidden="true"></div>
+    <p class="subtitle">An IDE and terminal multiplexer that runs on the Linux machine you already keep, so that each agent has a sandbox of its own, its work has a card, and its changes wait for your reading.</p>
+    <p class="actions"><a class="seal" href="#plate">Open the plate</a><a href="https://slopworld.space/docs/installation/linux.html">The Linux install guide</a></p>
+    <p class="imprint">Version 0.3 · Self-hosted on Linux · MIT licence</p>
+  </div>
+</section>
+
+<section class="plate-section" id="plate" aria-labelledby="plate-title">
+  <h2 id="plate-title" class="sc">Plate I · <span>The workspace, in operation</span></h2>
+  <div class="plate-layout">
+    <figure class="plate">
+      <div class="frame">
+        <span class="corner tl" data-engrave="leaf" data-seed="11" aria-hidden="true"></span>
+        <span class="corner br" data-engrave="leaf" data-seed="12" aria-hidden="true"></span>
+        <div class="viewport"><iframe title="The SlopWorld client running a sample project" allow="clipboard-write"></iframe></div>
+      </div>
+      <figcaption>
+        <span class="fig" role="status"><b>Fig. 1.</b> <span id="caption">A lead agent mends a bug and asks a worker to review it, while the tests run below.</span></span>
+        <span class="state"><i aria-hidden="true">❦</i> <span id="state">The replay is running. Click within the plate to take it in hand.</span></span>
+      </figcaption>
+    </figure>
+
+    <nav class="plates" aria-label="List of plates">
+      <p class="sc">List of Plates</p>
+      <ol>
+        <li><button data-scene="hero" data-caption="A lead agent mends a bug and asks a worker to review it, while the tests run below." aria-pressed="true"><i>I.</i><span>Terminals</span></button></li>
+        <li><button data-scene="board" data-caption="The board, its cards moving as each agent reports on its work."><i>II.</i><span>The board</span></button></li>
+        <li><button data-scene="card" data-caption="A single card opened: its checklist, links, comments and history."><i>III.</i><span>A card</span></button></li>
+        <li><button data-scene="git" data-caption="The Git tab: a diff read, its files staged, the change committed."><i>IV.</i><span>Changes</span></button></li>
+        <li><button data-scene="preview" data-caption="The agent editor, showing what the sandbox will hide, mount and allow."><i>V.</i><span>The sandbox</span></button></li>
+        <li><button data-scene="library" data-caption="The library of saved prompts and shell errands, some on a timer."><i>VI.</i><span>The library</span></button></li>
+      </ol>
+      <div class="plate-tools">
+        <button type="button" id="take">Take it in hand</button>
+        <button type="button" id="replay">↺ Begin again</button>
+        <a id="full" target="_blank" rel="noopener">Open full page ↗</a>
+      </div>
+      <p class="note">Every figure is the real client, answering from sample data in your browser. Nothing you do here leaves the page.</p>
+    </nav>
+  </div>
+</section>
+
+<article class="chapters">
+
+  <section class="chapter" aria-labelledby="ch1">
+    <div class="vignette" data-engrave="sprig" data-seed="21" aria-hidden="true"></div>
+    <h2 id="ch1"><small>Chapter I</small>Of sessions, and why they persist</h2>
+    <p class="dropcap">Every agent and every shell lives in a tmux session on the daemon, <code>slopd</code>, which keeps running when the browser is closed. Shut the laptop at night; in the morning the lead is where you left it, with its scrollback whole. Claude Code, Codex, pi or any other CLI keeps its own interface. SlopWorld draws the terminal; it does not stand between you and the agent.</p>
+    <aside class="margin"><span class="mark">a</span> From any shell on the same host, <code>tmux -L slopworld attach -t lead</code> opens the very same session.</aside>
+    <p>A notice tells you when an agent finishes a turn, asks for input or exits, so you need not keep watch.</p>
+  </section>
+
+  <section class="chapter" aria-labelledby="ch2">
+    <div class="vignette" data-engrave="sprig" data-seed="22" aria-hidden="true"></div>
+    <h2 id="ch2"><small>Chapter II</small>Of the sandbox, which is no vessel</h2>
+    <p class="dropcap">There is no virtual machine to boot and no image to build. Bubblewrap sets each agent in its own Linux namespaces, using the toolchains already on your machine. Its access begins with your own permissions: you hide the paths it should not see, make others read-only, and choose its network, private, host or none.</p>
+    <aside class="margin"><span class="mark">b</span> Plate V shows the launch preview: every mount, hidden path and limit, before the agent starts. It guards against an agent’s mistakes, not against one bent on escape.</aside>
+    <p>Presets are plain TOML files, and the daemon reloads them while it runs. <a href="https://slopworld.space/docs/sandbox/sandboxing.html">On sandboxing →</a></p>
+  </section>
+
+  <section class="chapter" aria-labelledby="ch3">
+    <div class="vignette" data-engrave="sprig" data-seed="23" aria-hidden="true"></div>
+    <h2 id="ch3"><small>Chapter III</small>Of the board, and the division of labour</h2>
+    <p class="dropcap">Each project keeps a board. Agents read its cards, tick their checklists, comment and move them with <code>slopctl</code>, so the state of the work is written down where you can find it, and not buried in a terminal. A lead may hand a task to a worker; the worker reports its progress and finishes or fails, and the task keeps every report.</p>
+    <aside class="margin"><span class="mark">c</span> Delegation is off until you allow it, for each agent and each worker template.</aside>
+    <p><a href="https://slopworld.space/docs/agents/agent-collaboration.html">On collaboration →</a></p>
+  </section>
+
+  <section class="chapter" aria-labelledby="ch4">
+    <div class="vignette" data-engrave="sprig" data-seed="24" aria-hidden="true"></div>
+    <h2 id="ch4"><small>Chapter IV</small>Of reading the diff before committing</h2>
+    <p class="dropcap">Give each agent its own Git worktree, and parallel changes keep apart. When the work is done, the Git tab lists what changed. Read each diff, search the tree with ripgrep, stage what you accept and commit, all beside the terminal that made the change.</p>
+    <aside class="margin"><span class="mark">d</span> Files open in CodeMirror, for reading, diffing or a quick edit of your own.</aside>
+    <p><a href="https://slopworld.space/docs/workspace/review-changes.html">On reviewing changes →</a></p>
+  </section>
+
+  <section class="chapter" aria-labelledby="ch5">
+    <div class="vignette" data-engrave="sprig" data-seed="25" aria-hidden="true"></div>
+    <h2 id="ch5"><small>Chapter V</small>Of reaching it from elsewhere</h2>
+    <p class="dropcap">The daemon stays on your Linux machine. Pair a browser once and the same workspace opens on a laptop, a tablet or a phone, with nothing to install there and no service in between. There is no account to make and no telemetry to refuse.</p>
+    <aside class="margin"><span class="mark">e</span> <code>slopctl web pair</code> pairs a browser. A desktop app is packaged too.</aside>
+  </section>
+
+</article>
+
+<section class="colophon" id="colophon" aria-labelledby="colophon-title">
+  <div class="engraving moss" data-engrave="moss" data-seed="31" aria-hidden="true"></div>
+  <h2 id="colophon-title" class="sc">Colophon <span>· how to obtain a copy</span></h2>
+  <p>One line installs SlopWorld on Debian 13+, Ubuntu 26.10+, Fedora 43 or Arch Linux (x86_64), with systemd.</p>
+  <div class="specimen">
+    <code>curl -fsSL https://slopworld.space/install.py | python3 -</code>
+    <button type="button" data-copy="curl -fsSL https://slopworld.space/install.py | python3 -">Copy</button>
+  </div>
+  <p class="small">Packages for each distribution are on <a href="https://github.com/droserasprout/slopworld/releases">GitHub Releases</a>. An experimental <a href="https://slopworld.space/docs/installation/sidecar.html">Docker sidecar</a> runs the daemon in a container. This is a beta, kept by one maintainer: keep a backup of anything you mount.</p>
+  <p class="actions"><a class="seal" href="https://slopworld.space/docs/installation/linux.html">Read the install guide</a><a href="https://slopworld.space/docs/">The full documentation</a><a href="https://github.com/droserasprout/slopworld">The source</a></p>
+  <p class="finis">Built on Alacritty, tmux, Bubblewrap, pasta, git, CodeMirror and ripgrep.<br><span>❧ Finis ❧</span></p>
+</section>
+
+</div>
+
+</body>
+</html>

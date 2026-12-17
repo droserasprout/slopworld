@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — A self-hosted IDE for coding agents</title>
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="folio.css">
+  <script defer src="folio.js"></script>
+</head>
+<body>
+  <h1 aria-label="SlopWorld">
+    <svg class="globe" viewBox="-50 -50 100 100" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5">
+      <g transform="rotate(-25)">
+        <circle r="47"/>
+        <ellipse rx="30" ry="47"/>
+        <ellipse rx="11" ry="47"/>
+        <path d="M-47 0H47M-43 -19Q0 -11 43 -19M-43 19Q0 11 43 19M-32 -34Q0 -26 32 -34M-32 34Q0 26 32 34"/>
+      </g>
+    </svg>
+    <svg class="name" viewBox="0 0 100 510" preserveAspectRatio="none" aria-hidden="true">
+      <text transform="translate(78 506) rotate(-90)" textLength="510" lengthAdjust="spacingAndGlyphs">SlopWorld</text>
+    </svg>
+  </h1>
+  <main>
+    <header>
+      <div>
+        <h2>An IDE for coding agents</h2>
+        <p>Built for solo developers. Self-host on Linux and keep agent sessions running after you close your browser.</p>
+      </div>
+      <nav aria-label="Resources">
+        <a href="https://slopworld.space/docs/">Docs ↗</a>
+        <a class="install" href="https://slopworld.space/docs/installation/linux.html">Install on Linux ↗</a>
+      </nav>
+    </header>
+    <div class="scenes" role="group" aria-label="Demo scenes">
+      <button data-scene="hero" aria-pressed="true"><small>01</small>Terminal</button>
+      <button data-scene="board" aria-pressed="false"><small>02</small>Board</button>
+      <button data-scene="git" aria-pressed="false"><small>03</small>Git</button>
+      <button data-scene="library" aria-pressed="false"><small>04</small>Library</button>
+    </div>
+    <section aria-label="Interactive demo">
+      <iframe title="SlopWorld demo" src="../../app/demo.html?scene=hero"></iframe>
+    </section>
+    <footer>
+      <span role="status">Demo playing</span>
+      <span class="hint">Click inside to take over</span>
+      <button id="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v7h7M3 11a9 9 0 1 1 2 7"/></svg>Replay</button>
+      <button id="expand" aria-label="Expand demo" title="Expand demo" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+      </button>
+    </footer>
+  </main>
+</body>
+</html>

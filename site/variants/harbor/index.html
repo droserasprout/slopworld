@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopWorld · A self-hosted IDE for coding agents</title>
+<link rel="icon" href="../../favicon.png">
+<link rel="stylesheet" href="../../fonts/options.css">
+<link rel="stylesheet" href="harbor.css">
+<script defer src="harbor.js"></script>
+<script defer src="demo.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <canvas aria-hidden="true"></canvas>
+  <nav>
+    <strong><img src="../../logo.webp" alt="">SlopWorld</strong>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html">Install<span> on Linux</span> ↓</a>
+  </nav>
+  <h1>A home for <em>coding agents</em></h1>
+  <p>A self-hosted IDE for solo developers. Run agents in persistent terminals, track tasks and review diffs on your own Linux machine.</p>
+</header>
+<section aria-label="Interactive SlopWorld demo">
+  <div class="strip">
+    <div class="status" aria-live="polite"><b>Demo</b> <span>Click inside to take over</span></div>
+    <div class="scenes" role="group" aria-label="Demo scenes">
+      <button data-scene="hero" aria-pressed="true">Agents</button>
+      <button data-scene="board">Board</button>
+      <button data-scene="card">Tasks</button>
+      <button data-scene="git">Git</button>
+      <button data-scene="preview">Sandbox</button>
+      <button data-scene="library">Library</button>
+    </div>
+    <button id="replay"><svg viewBox="0 0 20 20"><path d="M3 3v6h6M3 9a7 7 0 1 1 1 5"/></svg>Replay</button>
+    <button id="expand" aria-label="Expand demo" title="Expand demo" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
+  </div>
+  <div class="screen"><iframe title="Try SlopWorld with a simulated project"></iframe></div>
+</section>
+<footer>
+  <div><h2>Host SlopWorld on Linux</h2>
+  <p>Install <code>slopd</code> on your workstation or server. Connect from a browser or the desktop app. Your agents keep running when you disconnect.</p></div>
+  <a class="install" href="https://slopworld.space/docs/installation/linux.html">Linux installation guide →</a>
+</footer>
+</main>
+</body>
+</html>

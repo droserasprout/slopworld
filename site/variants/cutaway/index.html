@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SlopWorld — Parallel coding agents on Linux</title>
+  <meta name="description" content="Self-host SlopWorld on Linux. Run coding agents in persistent terminals, manage tasks and review Git diffs from your browser.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="../../fonts/options.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="demo.js"></script>
+</head>
+<body>
+<header>
+  <nav>
+    <a class="brand" href="./">
+      <svg viewBox="0 0 36 38" aria-hidden="true"><path d="M18 2 34 11 18 20 2 11Z M2 11v16l16 9 16-9V11 M18 20v16 M2 19l16 9 16-9 M10 6.5l16 9v8 M26 6.5l-16 9v8"/></svg>
+      SlopWorld
+    </a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub <span>↗</span></a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      Install<span> on Linux</span>
+    </a>
+  </nav>
+</header>
+<main>
+  <h1>One Linux machine. <em>Parallel agents.</em></h1>
+  <p>Give each coding agent a persistent terminal and its own Git worktree.<br> Assign tasks, follow progress and review diffs in one browser tab.</p>
+  <section aria-label="Interactive demo with sample data">
+    <div class="controls">
+      <div role="status"><b id="mode">Live demo</b><span id="hint">Click the screen to take over</span></div>
+      <button id="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8 8 0 1 1 0 5"/></svg>Replay</button>
+      <a id="expand" aria-label="Open full demo in new tab" target="_blank" rel="noopener" href="../../app/demo.html?scene=hero"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></a>
+    </div>
+    <div class="drawing">
+      <div class="machine">
+        <svg class="case" viewBox="0 0 1000 680" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+          <defs>
+            <pattern id="mesh" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".7"/></pattern>
+            <pattern id="vents" width="6" height="8" patternUnits="userSpaceOnUse"><path d="M2 0v8" stroke-width="2"/></pattern>
+            <pattern id="section" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M-1 1 1-1M0 6 6 0M5 7 7 5"/></pattern>
+            <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#24261b"/><stop offset="1" stop-color="#393b29"/></linearGradient>
+            <g id="bolt"><circle r="3.5" fill="#16170e"/><path d="M-2-2 2 2M2-2-2 2"/></g>
+            <g id="hinge"><rect width="128" height="18" rx="4" fill="#313323"/><path d="M0 4h128M0 14h128M14 0v18M114 0v18"/><rect x="23" y="5" width="82" height="8" fill="url(#vents)" stroke="none"/></g>
+          </defs>
+          <rect x="57" y="2" width="886" height="532" rx="18" fill="url(#metal)" stroke-width="2"/>
+          <rect x="62" y="7" width="876" height="522" rx="14"/>
+          <rect x="75" y="21" width="850" height="482.5" rx="5" fill="#101109"/>
+          <use href="#bolt" x="72" y="15"/><use href="#bolt" x="928" y="15"/>
+          <path d="M106 14h127m534 0h127M470 14h16m28 0h16M68 64v78m864-78v78M68 393v78m864-78v78"/>
+          <circle cx="500" cy="14" r="4"/><circle cx="500" cy="14" r="1.6" fill="#d7db74"/>
+          <path d="M488 510l7 6-7 6m10-1h14" stroke="#d7db74" stroke-width="2.5"/>
+          <rect x="264" y="512" width="181" height="7" fill="url(#vents)"/><rect x="555" y="512" width="181" height="7" fill="url(#vents)"/>
+          <path d="M4 649v10q0 12 22 12h948q22 0 22-12v-10" fill="#26281b" stroke-width="2"/>
+          <path d="M12 665h976M40 671v5h86v-5m748 0v5h86v-5M405 655l10 7h170l10-7" fill="url(#section)"/>
+          <path d="M58 528h884l54 121q0 6-19 6H23q-19 0-19-6Z" fill="url(#metal)" stroke-width="2"/>
+          <path d="M62 533h876l49 115H13Z"/>
+          <use href="#hinge" x="108" y="520"/><use href="#hinge" x="764" y="520"/>
+          <path d="M74 545h42l-23 62H48Z" fill="url(#mesh)"/>
+          <g id="keys" fill="#17180f"/>
+          <path d="M388 613h224l5 30H383Z M384 636h232m-116 0v7"/>
+          <path d="M51 635h112m-109-6h84m-81-6h52" opacity=".7"/>
+          <!-- Section through the keyboard, cooling assembly and board -->
+          <path d="M710 540h215l43 102H637l4-14 26-7-2-13 20-9-3-17 22-9-6-18Z" fill="url(#section)"/>
+          <path d="M717 544h204l39 94H649l26-14-2-12 21-10-4-16 23-10-7-18Z" fill="#15170e"/>
+          <g stroke="#b49b61" stroke-width="2">
+            <path d="M802 610h42l26 13h68M802 606h47l26 13h61M802 602h52l26 13h54M802 598h57l26 13h47" stroke-width="3"/>
+            <path d="M761 611h-34l-20 11h-20m74-16h-39l-18 10h-13m70-15h-40l-16-8m57 2-38-18v-21h29" stroke-width="1"/>
+          </g>
+          <g transform="translate(780 604) skewX(14) scale(1 .48)">
+            <rect x="-42" y="-42" width="84" height="84" fill="url(#vents)"/>
+            <rect x="-34" y="-34" width="68" height="68" fill="#303321"/>
+            <rect x="-24" y="-24" width="48" height="48" fill="url(#section)"/>
+            <use href="#bolt" x="-29" y="-29"/><use href="#bolt" x="29" y="29"/>
+          </g>
+          <g transform="translate(834 573) skewX(15) scale(1 .42)">
+            <circle r="69" fill="#202216" stroke-width="3"/><circle r="62" fill="#11130b"/>
+            <g id="rotor" fill="#44462d"/>
+            <circle r="16" fill="#26281d"/><circle r="10" fill="url(#section)"/>
+          </g>
+          <path d="M905 551h11l21 52h-12Z M834 628h100v6H834Z M683 627h45v7h-45Z" fill="url(#vents)"/>
+          <use href="#bolt" x="28" y="642"/><use href="#bolt" x="972" y="642"/>
+          <path d="M59 660h19m5 0h9m5 0h9" stroke="#d6db66" stroke-width="3"/>
+        </svg>
+        <div class="screen"><iframe title="SlopWorld sample workspace" src="../../app/demo.html?scene=hero"></iframe></div>
+      </div>
+      <div class="scenes" role="group" aria-label="Choose a demo scene">
+        <button data-scene="hero" aria-pressed="true"><strong>01</strong>Terminals<small>Watch agents run side by side.</small></button>
+        <button data-scene="board"><strong>02</strong>Task board<small>See who’s working on what.</small></button>
+        <button data-scene="card"><strong>03</strong>Task details<small>Read updates and checklists.</small></button>
+        <button data-scene="preview"><strong>04</strong>Sandbox<small>Inspect an agent’s file access.</small></button>
+        <button data-scene="git"><strong>05</strong>Git changes<small>Review diffs and stage edits.</small></button>
+        <button data-scene="library"><strong>06</strong>Library<small>Browse saved items and errands.</small></button>
+      </div>
+    </div>
+    <footer>FIG. 01 &nbsp; / &nbsp; SAMPLE WORKSPACE <span>SELECT A NUMBER TO SWITCH SCENES</span></footer>
+  </section>
+</main>
+</body>
+</html>

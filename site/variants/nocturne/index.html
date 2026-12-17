@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlopWorld · Leave the agents running overnight</title>
+<meta name="description" content="A self-hosted workspace for coding agents on your own Linux machine. Each agent gets a tmux session, a sandbox and a card on the board.">
+<meta name="theme-color" content="#16170e">
+<link rel="icon" href="../../favicon.png">
+<link rel="stylesheet" href="nocturne.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header class="top">
+  <a class="brand" href="#"><img src="../../logo.webp" alt="" width="30" height="30"><span>SlopWorld</span></a>
+  <nav aria-label="Site">
+    <a href="#chart">Demo</a>
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a class="pill" href="#install">Install</a>
+  </nav>
+</header>
+
+<main>
+  <section class="dusk">
+    <p class="coord"><span>RA 22h 14m</span><span>Self-hosted on Linux</span><span>MIT</span></p>
+    <h1>Leave the agents running.<br><em>Read the sky in the morning.</em></h1>
+    <p class="lede">SlopWorld keeps your coding agents in tmux sessions on your own machine, each behind its own sandbox, each tied to a card on the board. Close the laptop. The sessions keep their place until you look up again.</p>
+    <div class="cta">
+      <a class="pill solid" href="#install">Install on Linux</a>
+      <a class="pill" href="#chart">Read the chart ↓</a>
+    </div>
+    <a class="tonight" href="#chart" aria-label="Tonight's sessions in the sample project: jump to the chart">
+      <svg viewBox="0 0 520 440" aria-hidden="true">
+        <g class="lines">
+          <line x1="250" y1="170" x2="372" y2="96"/><line x1="250" y1="170" x2="330" y2="290"/>
+          <line x1="250" y1="170" x2="118" y2="132"/><line x1="118" y1="132" x2="70" y2="232"/>
+          <line x1="330" y1="290" x2="440" y2="330"/><line x1="330" y1="290" x2="206" y2="352"/>
+        </g>
+        <g class="s working"><circle class="h" cx="250" cy="170" r="26"/><circle cx="250" cy="170" r="6"/><text x="266" y="160">lead</text><text class="sub" x="266" y="176">claude · working</text></g>
+        <g class="s working"><circle class="h" cx="330" cy="290" r="20"/><circle cx="330" cy="290" r="4.6"/><text x="344" y="282">tests</text><text class="sub" x="344" y="298">pi · working</text></g>
+        <g class="s idle"><circle cx="118" cy="132" r="4.2"/><text x="40" y="112">docs</text><text class="sub" x="40" y="96">codex · idle</text></g>
+        <g class="s idle"><circle cx="70" cy="232" r="2.6"/><text x="28" y="258">docs-links</text><text class="sub" x="28" y="274">worker · done</text></g>
+        <g class="s shell"><circle cx="372" cy="96" r="3"/><text x="384" y="92">watch</text><text class="sub" x="384" y="108">just test --watch</text></g>
+        <g class="s shell"><circle cx="440" cy="330" r="2.2"/><text x="424" y="356">zsh</text></g>
+        <g class="s shell"><circle cx="206" cy="352" r="2.2"/><text x="150" y="378">~ shell</text></g>
+        <g class="s down"><circle cx="470" cy="200" r="3"/><text x="430" y="224">release</text><text class="sub" x="430" y="240">claude · down</text></g>
+      </svg>
+      <span class="legend"><i class="working"></i>working <i class="idle"></i>idle <i class="down"></i>down · the sample project tonight</span>
+    </a>
+    <svg class="horizon" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
+      <path class="far" d="M0 150 C160 118 260 134 380 120 S620 92 760 112 1040 136 1180 108 1360 96 1440 104 V220 H0Z"/>
+      <path class="near" d="M0 186 C120 170 240 176 360 166 S560 150 700 162 900 182 1060 170 1300 150 1440 160 V220 H0Z"/>
+      <g class="cabin" transform="translate(1060 100) scale(1.7)">
+        <path d="M0 40 V18 L20 4 L40 18 V40Z"/>
+        <rect x="30" y="0" width="5" height="12"/>
+        <rect class="lit" x="9" y="22" width="9" height="8"/>
+      </g>
+    </svg>
+  </section>
+
+  <section class="observatory" id="chart" aria-labelledby="chart-title">
+    <div class="chart-head">
+      <h2 id="chart-title">Tonight's chart</h2>
+      <p>Each constellation is a part of the workspace, and each star in it a session, card or file from the sample project. Pick one and the client below turns to it.</p>
+    </div>
+
+    <div class="constellations" role="tablist" aria-label="Demo scenes"></div>
+
+    <figure class="eyepiece">
+      <figcaption class="reading">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="observing">Observing <b>The Lead</b></span>
+        <span class="stars" id="observing-stars"></span>
+      </figcaption>
+      <div class="lens" id="lens">
+        <button class="take" type="button" id="take">
+          <span>Click to take the controls</span>
+        </button>
+      </div>
+      <div class="controls">
+        <p class="state" id="state">Replaying scripted sample data</p>
+        <button type="button" id="replay">↺ Replay</button>
+        <a id="full" href="../../app/demo.html?scene=hero" target="_blank" rel="noopener">Full size ↗</a>
+      </div>
+    </figure>
+    <p class="note">This is the real client, running in your browser against a scripted daemon. Nothing you do here reaches a server.</p>
+  </section>
+
+  <section class="night" aria-labelledby="night-title">
+    <h2 id="night-title">One night, three watches</h2>
+    <ol class="watches">
+      <li>
+        <svg class="moon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="M20 5 A15 15 0 0 1 20 35 A9 15 0 0 0 20 5Z"/></svg>
+        <p class="hour">19:40 · Dusk</p>
+        <h3>Hand out the work</h3>
+        <p>Start Claude Code, Codex or any other CLI. Each runs in its own tmux session, so <code>tmux -L slopworld attach -t lead</code> from any shell on the box opens the same terminal the browser shows.</p>
+        <p>Put the job on a card. Agents read cards, comment and move them with <code>slopctl</code>, and a lead may spawn workers once you allow it.</p>
+      </li>
+      <li>
+        <svg class="moon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/></svg>
+        <p class="hour">02:15 · Night</p>
+        <h3>They work behind a fence</h3>
+        <p>Bubblewrap lets agents use your host toolchains. Review the launch preview to see which paths are hidden or read-only.</p>
+        <p>The network is private, host or none, per agent. The sandbox guards against an agent's mistakes, not one trying to escape. <a href="https://slopworld.space/docs/sandbox/sandboxing.html">How the sandbox works →</a></p>
+      </li>
+      <li>
+        <svg class="moon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="M20 5 A15 15 0 0 0 20 35 A9 15 0 0 1 20 5Z"/></svg>
+        <p class="hour">07:05 · Dawn</p>
+        <h3>You read the diff</h3>
+        <p>A notice says who finished, who asked for input, who exited. The card holds the checklist and every progress report. The Git tab shows what changed; stage what you accept and commit.</p>
+        <p>Each agent can have its own worktree, so parallel changes never share a checkout.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="catalogue" aria-labelledby="cat-title">
+    <div class="cat-intro">
+      <h2 id="cat-title">Catalogue of bright objects</h2>
+      <p>No new runtime to trust. SlopWorld is a Rust daemon, <code>slopd</code>, over tools you already run, and a client that opens in any browser or as a desktop app.</p>
+    </div>
+    <table>
+      <thead><tr><th scope="col">Star</th><th scope="col">Object</th><th scope="col">What it does here</th></tr></thead>
+      <tbody>
+        <tr><td>α</td><th scope="row">tmux</th><td>Sessions outlive the browser tab and daemon restarts</td></tr>
+        <tr><td>β</td><th scope="row">Bubblewrap</th><td>One sandbox per agent</td></tr>
+        <tr><td>γ</td><th scope="row">pasta</th><td>A private network inside each sandbox</td></tr>
+        <tr><td>δ</td><th scope="row">git</th><td>Diffs, staging, commits and a worktree per agent</td></tr>
+        <tr><td>ε</td><th scope="row">Alacritty</th><td>Terminal emulation for the agent's own TUI</td></tr>
+        <tr><td>ζ</td><th scope="row">CodeMirror</th><td>Read, diff and edit files beside the terminal</td></tr>
+        <tr><td>η</td><th scope="row">ripgrep</th><td>Search the workspace text</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="anywhere" aria-labelledby="any-title">
+    <h2 id="any-title">The same sky from anywhere</h2>
+    <p>The daemon stays home. Pair a browser once with <code>slopctl web pair</code> and the workspace opens on a laptop, a tablet or a phone, with nothing to install there and no vendor relay in between.</p>
+  </section>
+
+  <section class="install" id="install" aria-labelledby="install-title">
+    <img src="../../logo.webp" alt="" width="96" height="96">
+    <h2 id="install-title">Set up the observatory</h2>
+    <p>One line on Debian 13+, Ubuntu 26.10+, Fedora 43 or Arch, with systemd.</p>
+    <div class="cmd">
+      <code id="cmd">curl -fsSL https://slopworld.space/install.py | python3 -</code>
+      <button type="button" id="copy">Copy</button>
+    </div>
+    <p class="links">
+      <a href="https://slopworld.space/docs/installation/linux.html">Linux installation guide</a>
+      <a href="https://slopworld.space/docs/installation/sidecar.html">Docker sidecar (experimental)</a>
+      <a href="https://github.com/droserasprout/slopworld/releases">Packages on GitHub</a>
+    </p>
+    <p class="fine">MIT licensed. No account, no telemetry. Beta: fit for daily use, still changing between releases.</p>
+  </section>
+</main>
+
+<footer>
+  <span>SlopWorld · made by one developer, for the ones running agents at home</span>
+  <nav aria-label="Footer">
+    <a href="https://slopworld.space/docs/">Docs</a>
+    <a href="https://github.com/droserasprout/slopworld">GitHub</a>
+    <a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT</a>
+  </nav>
+</footer>
+
+<script src="nocturne.js"></script>
+</body>
+</html>

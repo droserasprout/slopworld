@@ -1,0 +1,299 @@
+@font-face {
+	font-family: Inter;
+	src: url(../../fonts/inter-latin-wght-normal.woff2);
+}
+@font-face {
+	font-family: Jet;
+	src: url(../../fonts/jetbrains-mono-regular.woff2);
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	color: #f0e8c8;
+	background: #16170e;
+	font:
+		15px Inter,
+		sans-serif;
+}
+.wrap {
+	width: min(90%, 1440px);
+	margin: auto;
+	position: relative;
+}
+header {
+	position: relative;
+	height: clamp(360px, 28vw, 472px);
+	background: #151911;
+}
+canvas {
+	position: absolute;
+	width: 100%;
+	height: 100%;
+	image-rendering: pixelated;
+}
+nav,
+a,
+button,
+.bar,
+.scenes,
+strong,
+footer {
+	display: flex;
+	align-items: center;
+}
+nav {
+	height: 80px;
+	gap: 32px;
+	font-weight: 550;
+}
+a,
+button {
+	color: inherit;
+	text-decoration: none;
+	gap: 8px;
+}
+.brand {
+	margin-right: auto;
+	font: bold 19px Jet;
+	letter-spacing: -1px;
+}
+.brand svg {
+	width: 35px;
+	color: #d1d970;
+	shape-rendering: crispEdges;
+}
+svg:not(.brand svg, h1 svg) {
+	width: 17px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.install {
+	background: #d1d970;
+	color: #14150a;
+	padding: 10px 18px;
+	border-radius: 5px;
+	font-weight: 680;
+}
+a:hover,
+button:hover {
+	color: #efeed8;
+	text-shadow: 0 0 12px #fff8;
+}
+.install:hover {
+	color: #14150a;
+	background: #e0df87;
+}
+h1 {
+	margin: 0;
+	width: min(45vw, 710px);
+	font: 700 8vw Jet;
+	color: #f0e8c8;
+}
+h1 svg {
+	display: block;
+	width: 100%;
+	filter: drop-shadow(0 4px #79794b) drop-shadow(0 6px #13160e);
+}
+p {
+	font-size: clamp(17px, 1.4vw, 22px);
+	letter-spacing: -0.025em;
+	margin: 19px 0 0;
+	color: #e5dfc6;
+	text-shadow: 0 2px 5px #000;
+}
+section {
+	background: #1e1f15;
+	border: 1px solid #51533a;
+	border-radius: 9px;
+	overflow: hidden;
+	box-shadow: 0 16px 48px #0004;
+}
+.intro {
+	top: calc(53% - 80px);
+	transform: translateY(-50%);
+}
+p {
+	line-height: 1.5;
+}
+.bar {
+	height: 58px;
+	padding: 0 18px;
+	gap: 20px;
+	border-bottom: 1px solid #494a33;
+}
+strong {
+	font: 13px Jet;
+	color: #ced676;
+	gap: 10px;
+	min-width: 122px;
+}
+strong::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	background: currentColor;
+	box-shadow: 0 0 9px #c3c65a80;
+}
+button {
+	font: 540 14px Inter;
+	color: #ccc8af;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	padding: 10px 0;
+}
+.scenes {
+	margin: auto;
+	background: #14150f;
+	border: 1px solid #393b29;
+	padding: 3px;
+	border-radius: 6px;
+}
+.scenes button {
+	padding: 7px 15px;
+	border-radius: 4px;
+}
+.scenes button[aria-pressed="true"] {
+	color: #dce984;
+	background: #383e22;
+	box-shadow: inset 0 0 0 1px #525833;
+}
+#expand {
+	border-left: 1px solid #444630;
+	padding-left: 17px;
+}
+iframe {
+	display: block;
+	border: 0;
+	width: 100%;
+	height: clamp(540px, 48vw, 790px);
+	background: #16170e;
+}
+footer {
+	justify-content: space-between;
+	color: #ada98f;
+	font: 13px / 1.6 Jet;
+	margin: 18px 0 40px;
+}
+.expanded {
+	overflow: hidden;
+}
+.expanded section {
+	position: fixed;
+	inset: 0;
+	border: 0;
+	border-radius: 0;
+	display: flex;
+	flex-direction: column;
+}
+.expanded iframe {
+	flex: 1;
+	min-height: 0;
+}
+@media (max-width: 940px) {
+	.wrap {
+		width: 94%;
+	}
+	.bar {
+		padding: 0 12px;
+		gap: 12px;
+	}
+	.scenes button {
+		padding: 8px;
+	}
+	p {
+		font-size: 1.85vw;
+	}
+}
+@media (max-width: 760px) {
+	header {
+		height: 458px;
+	}
+	nav {
+		height: 60px;
+		gap: 16px;
+		font-size: 13px;
+	}
+	.brand {
+		font-size: 15px;
+		gap: 6px;
+	}
+	.brand svg {
+		width: 26px;
+	}
+	.install {
+		padding: 8px 12px;
+	}
+	.intro {
+		top: 24px;
+		transform: none;
+	}
+	h1 {
+		width: min(81vw, 370px);
+	}
+	p {
+		margin-top: 16px;
+		font-size: clamp(12px, 3.65vw, 16px);
+	}
+	.bar {
+		height: auto;
+		flex-wrap: wrap;
+		gap: 0 16px;
+		padding-bottom: 10px;
+	}
+	strong {
+		margin-right: auto;
+	}
+	button {
+		font-size: 13px;
+		min-height: 42px;
+	}
+	.scenes {
+		order: 4;
+		width: 100%;
+	}
+	.scenes button {
+		flex: 1;
+		justify-content: center;
+		min-height: 34px;
+		padding: 6px 2px;
+		gap: 4px;
+	}
+	iframe {
+		height: 72svh;
+	}
+	footer {
+		font-size: 11px;
+	}
+	footer span {
+		display: none;
+	}
+}
+@media (max-width: 510px) {
+	.scenes svg,
+	.install svg {
+		display: none;
+	}
+	nav {
+		gap: 12px;
+	}
+	.install {
+		padding: 8px 10px;
+	}
+}
+@media (max-width: 365px) {
+	.brand span {
+		display: none;
+	}
+	.bar {
+		padding-inline: 6px;
+	}
+	.scenes button {
+		font-size: 12px;
+	}
+}
