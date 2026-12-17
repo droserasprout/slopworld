@@ -38,6 +38,8 @@ pub(crate) struct LandOptions {
     pub keep_worktree: bool,
     pub force_checklist: bool,
     pub force_review: bool,
+    /// Land without passing checks; root only, with `skip_checks_reason`.
+    pub skip_checks: bool,
 }
 
 pub(crate) struct LandRequest {
@@ -45,6 +47,8 @@ pub(crate) struct LandRequest {
     pub selector: String,
     pub lander: Lander,
     pub options: LandOptions,
+    /// Why checks were skipped; recorded on the cards. Non-empty sets `skip_checks`.
+    pub skip_checks_reason: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -56,6 +60,7 @@ pub(crate) struct LandReport {
     pub commits: Vec<LandCommit>,
     pub blockers: Vec<Blocker>,
     pub steps: Vec<Step>,
+    pub checks: Vec<crate::checks::Verdict>,
 }
 
 impl LandReport {
@@ -126,6 +131,10 @@ struct Readiness {
     tasks: Vec<(String, String)>,
     /// Cards whose reviewed head is not the tip: (key, commits since, or None if rewritten).
     moved: Vec<(String, Option<u32>)>,
+    /// The project's checks against the tip's tree; empty when land requires none.
+    checks: Vec<crate::checks::Verdict>,
+    /// The project requires a signature header on every landed commit.
+    require_signed: bool,
 }
 
 impl Readiness {
@@ -266,6 +275,7 @@ impl Readiness {
 
     /// Overriding these is root-only; the handler refuses the flags for anyone else.
     fn review_blockers(&self, root: bool, found: &mut Vec<Blocker>) {
+        self.check_blockers(root, found);
         for card in self.cards.iter().filter(|c| !c.open_items.is_empty()) {
             block(
                 found,
@@ -293,6 +303,53 @@ impl Readiness {
                 ),
             };
             block(found, "review_moved", message, root);
+        }
+    }
+
+    /// Missing checks are overridable by root with a reason; unsigned commits are not.
+    fn check_blockers(&self, root: bool, found: &mut Vec<Blocker>) {
+        let missing: Vec<&str> = self
+            .checks
+            .iter()
+            .filter(|verdict| verdict.state == crate::checks::CheckState::Missing)
+            .map(|verdict| verdict.name.as_str())
+            .collect();
+        if !missing.is_empty() {
+            block(
+                found,
+                "checks",
+                format!(
+                    "No passed run on this tree for: {}. Run `slopctl check run --worktree {}` and land when they pass.",
+                    missing.join(", "),
+                    self.worktree.name
+                ),
+                root,
+            );
+        }
+        if !self.require_signed || self.git.target.is_none() || self.git.contained {
+            return;
+        }
+        let unsigned: Vec<&str> = self
+            .git
+            .commits
+            .iter()
+            .filter(|commit| !commit.signed)
+            .map(|commit| short(&commit.sha))
+            .collect();
+        let unseen = usize::try_from(self.git.ahead).unwrap_or(usize::MAX) > self.git.commits.len();
+        if !unsigned.is_empty() || unseen {
+            let message = if unseen {
+                format!(
+                    "The project requires signed commits, and the branch has more than {} commits to inspect.",
+                    land::COMMIT_LIMIT
+                )
+            } else {
+                format!(
+                    "The project requires signed commits; these have no signature: {}.",
+                    unsigned.join(", ")
+                )
+            };
+            block(found, "unsigned", message, false);
         }
     }
 
@@ -350,6 +407,7 @@ fn overridden(blocker: &Blocker, options: LandOptions) -> bool {
             "checklist_open" => options.force_checklist,
             "review_moved" => options.force_review,
             "attached" => options.stop_sessions,
+            "checks" => options.skip_checks,
             _ => false,
         }
 }
@@ -364,6 +422,29 @@ fn paths((paths, more): &(Vec<String>, bool)) -> String {
 
 fn plural<T: Copy + PartialEq + From<u8>>(count: T) -> &'static str {
     if count == T::from(1) { "" } else { "s" }
+}
+
+/// What the checks said, for the cards: the passed runs, or why they were skipped.
+fn checks_line(readiness: &Readiness, request: &LandRequest) -> String {
+    let passed: Vec<String> = readiness
+        .checks
+        .iter()
+        .filter(|verdict| verdict.state == crate::checks::CheckState::Passed)
+        .map(|verdict| format!("{} (run {})", verdict.name, verdict.run))
+        .collect();
+    let mut line = String::new();
+    if !passed.is_empty() {
+        line.push_str(&format!(" Checks passed: {}.", passed.join(", ")));
+    }
+    if request.options.skip_checks
+        && readiness
+            .checks
+            .iter()
+            .any(|verdict| verdict.state == crate::checks::CheckState::Missing)
+    {
+        line.push_str(&format!(" Skipped checks: {}.", request.skip_checks_reason));
+    }
+    line
 }
 
 fn short(sha: &str) -> &str {
@@ -476,6 +557,7 @@ impl Landing {
             .unwrap_or_default();
         report.to.clone_from(&git.tip);
         report.commits.clone_from(&git.commits);
+        report.checks.clone_from(&readiness.checks);
         report.blockers = readiness.blockers(options, &request.lander);
         let refused = report.blockers.iter().any(|b| !overridden(b, options));
         let (state, detail) = match (refused, readiness.already_landed()) {
@@ -779,6 +861,7 @@ impl Landing {
                 land::commits_since(log, &selected.checkout, &card.reviewed_head, &git.tip).await?;
             moved.push((card.key.clone(), since));
         }
+        let checks = self.check_verdicts(selected, &git, log).await?;
         Ok(Readiness {
             worktree: worktree.clone(),
             git,
@@ -788,7 +871,40 @@ impl Landing {
             busy,
             tasks,
             moved,
+            checks,
+            require_signed: selected.project.land.require_signed,
         })
+    }
+
+    /// The project's checks against the tip's tree, from the recorded runs; land never
+    /// runs one. Empty when the project requires none or there is no target to judge by.
+    async fn check_verdicts(
+        &self,
+        selected: &Selected,
+        git: &Observation,
+        log: &mut GitLog,
+    ) -> Result<Vec<crate::checks::Verdict>> {
+        let project = &selected.project;
+        if !project.land.require_checks || project.checks.is_empty() || git.target.is_none() {
+            return Ok(Vec::new());
+        }
+        let worktree = Path::new(&selected.worktree.path);
+        let changed = crate::checks::tree::changed_paths(&selected.checkout, worktree).await?;
+        let tree = log
+            .read(
+                worktree,
+                &["rev-parse", "--verify", &format!("{}^{{tree}}", git.tip)],
+            )
+            .await?;
+        let runs = crate::application::checks::Checks::new(&self.app)
+            .worktree_runs(&project.id, &selected.worktree.id)
+            .await;
+        Ok(crate::checks::verdicts(
+            &project.checks,
+            &changed,
+            &tree,
+            &runs,
+        ))
     }
 
     /// A dry run's planned steps, in the order a land would run them.
@@ -893,6 +1009,7 @@ impl Landing {
             if options.force_review && readiness.moved.iter().any(|(key, _)| *key == card.key) {
                 text.push_str(" Landed although the branch moved since review.");
             }
+            text.push_str(&checks_line(readiness, request));
             let comment = (merged || !card.done).then_some(text);
             let result = self
                 .app

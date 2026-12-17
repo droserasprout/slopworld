@@ -177,6 +177,21 @@ impl Checks {
             .list(&project.id, id.as_deref()))
     }
 
+    /// One worktree's runs, newest first: what land judges a tree by.
+    pub(crate) async fn worktree_runs(&self, project_id: &str, worktree_id: &str) -> Vec<CheckRun> {
+        self.state()
+            .store
+            .lock()
+            .await
+            .list(project_id, Some(worktree_id))
+    }
+
+    /// A finished run recorded as if it had run, for tests of what runs vouch for.
+    #[cfg(test)]
+    pub(crate) async fn record(&self, run: CheckRun) {
+        self.state().store.lock().await.insert(run).await.unwrap();
+    }
+
     pub(crate) async fn get(&self, id: &str) -> Option<CheckRun> {
         self.state().store.lock().await.get(id).cloned()
     }

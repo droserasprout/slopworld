@@ -77,3 +77,91 @@ fn the_command_hash_names_the_command() {
     assert_ne!(command_sha("true"), command_sha("false"));
     assert_eq!(command_sha("x").len(), 64);
 }
+
+fn passed(id: &str, check: &str, tree: &str, command: &str) -> CheckRun {
+    CheckRun {
+        id: id.into(),
+        check: check.into(),
+        tree: tree.into(),
+        command_sha: command_sha(command),
+        status: RunStatus::Passed,
+        ..CheckRun::default()
+    }
+}
+
+#[test]
+fn only_a_passed_run_on_the_same_clean_tree_and_command_vouches_for_a_check() {
+    let checks = vec![
+        crate::config::CheckCfg {
+            name: "client".into(),
+            command: "just client-test".into(),
+            paths: paths(&["web/"]),
+            timeout_s: 60,
+            network: false,
+        },
+        crate::config::CheckCfg {
+            name: "daemon".into(),
+            command: "just daemon-test".into(),
+            paths: paths(&["slopd/"]),
+            timeout_s: 60,
+            network: false,
+        },
+    ];
+    let changed = paths(&["web/a.ts"]);
+    let state = |runs: &[CheckRun]| {
+        verdicts(&checks, &changed, "tree1", runs)
+            .into_iter()
+            .map(|verdict| (verdict.state, verdict.run))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        state(&[passed("r1", "client", "tree1", "just client-test")]),
+        [
+            (CheckState::Passed, "r1".into()),
+            (CheckState::NotNeeded, String::new())
+        ]
+    );
+    // A new commit is a new tree.
+    assert_eq!(
+        state(&[passed("r1", "client", "tree0", "just client-test")])[0].0,
+        CheckState::Missing
+    );
+    // A dirty run recorded no tree.
+    assert_eq!(
+        state(&[passed("r1", "client", "", "just client-test")])[0].0,
+        CheckState::Missing
+    );
+    // A changed command needs a new run.
+    assert_eq!(
+        state(&[passed("r1", "client", "tree1", "just old")])[0].0,
+        CheckState::Missing
+    );
+    let failed = CheckRun {
+        status: RunStatus::Failed,
+        ..passed("r2", "client", "tree1", "just client-test")
+    };
+    let verdict = &verdicts(&checks, &changed, "tree1", &[failed])[0];
+    assert_eq!(
+        (
+            verdict.state,
+            verdict.run.as_str(),
+            verdict.run_status.clone()
+        ),
+        (CheckState::Missing, "r2", "failed".to_owned())
+    );
+}
+
+#[test]
+fn status_names_match_their_serde_names() {
+    for status in [
+        RunStatus::Queued,
+        RunStatus::Running,
+        RunStatus::Passed,
+        RunStatus::Failed,
+        RunStatus::TimedOut,
+        RunStatus::Canceled,
+        RunStatus::Interrupted,
+    ] {
+        assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
+    }
+}

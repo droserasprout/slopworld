@@ -68,6 +68,35 @@ pub struct ProjectCfg {
     /// daemon config, never in checkout files, which a worker could edit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<CheckCfg>,
+    /// What landing a worktree requires beyond readiness.
+    #[serde(default, skip_serializing_if = "LandPolicy::is_default")]
+    pub land: LandPolicy,
+}
+
+/// Land gates a project can set. Both read only the daemon config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandPolicy {
+    /// A passed run of every needed check on the exact tree being landed.
+    #[serde(default = "yes")]
+    pub require_checks: bool,
+    /// A signature header on every landed commit (present, not verified).
+    #[serde(default)]
+    pub require_signed: bool,
+}
+
+impl Default for LandPolicy {
+    fn default() -> Self {
+        Self {
+            require_checks: true,
+            require_signed: false,
+        }
+    }
+}
+
+impl LandPolicy {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One project check: `sh -c command` in the worktree, with a time limit.

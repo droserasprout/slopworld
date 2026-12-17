@@ -33,6 +33,8 @@ const FIXES: Readonly<Record<string, string>> = {
   review_moved: "Review again: move the card out of review and back.",
   task_running: "Wait for the task to end, or cancel it.",
   attached: "Stop, move or remove the agents and terminals.",
+  checks: "Run the checks (slopctl check run) and land once they pass.",
+  unsigned: "Sign the commits, or turn off the project's signature requirement.",
 };
 
 export interface BlockerView {

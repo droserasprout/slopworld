@@ -666,3 +666,34 @@ fn radio_output_patch_preserves_empty_device_and_round_trips_config_view() {
         json!({"daemon": {"audio_output": {"backend": "auto", "device": ""}}})
     );
 }
+
+#[test]
+fn project_checks_and_land_policy_survive_the_wire_both_ways() {
+    let project = crate::config::ProjectCfg {
+        checks: vec![crate::config::CheckCfg {
+            name: "client".into(),
+            command: "just client-test".into(),
+            paths: vec!["web/".into()],
+            timeout_s: 900,
+            network: true,
+        }],
+        land: crate::config::LandPolicy {
+            require_checks: false,
+            require_signed: true,
+        },
+        ..crate::config::ProjectCfg::at("repo", "/repo")
+    };
+    let sent: wire::Project = domain(&project).unwrap();
+    let decoded = wire::Project::decode(sent.encode_to_vec().as_slice()).unwrap();
+    let back: crate::config::ProjectCfg = domain(decoded).unwrap();
+    assert_eq!(back.checks, project.checks);
+    assert_eq!(back.land, project.land);
+    // A request that sends neither gets the defaults: checks required, none set.
+    let bare: crate::config::ProjectCfg = domain(wire::Project {
+        name: Some("repo".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(bare.checks.is_empty());
+    assert_eq!(bare.land, crate::config::LandPolicy::default());
+}

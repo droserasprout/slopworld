@@ -1,6 +1,6 @@
 //! Project mount identity and request mapping for the editor.
 
-import type { Mount, Project, ProjectCheck } from "../../protocol/gen/slopworld_pb";
+import type { Mount, Project, ProjectCheck, ProjectLand } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 
 export type DraftMount = Pick<Mount, "from" | "to" | "mode">;
@@ -24,14 +24,14 @@ export function isPrimaryMount(project: Pick<Project, "dir" | "expandedDir">, mo
 }
 
 /**
- * The whole project for a save, which replaces it. `checks` carries the saved checks
- * through, so an edit of other fields keeps them.
+ * The whole project for a save, which replaces it. `saved` carries the saved checks and
+ * land policy through, so an edit of other fields keeps them.
  */
 export function projectRequest(
   fields: { name: string; dir: string; temp: boolean; worktreeRoot: string },
   primary: DraftMount | undefined,
   mounts: readonly DraftMount[],
-  checks: readonly ProjectCheck[] = [],
+  saved: { checks?: readonly ProjectCheck[]; land?: ProjectLand } = {},
 ): RequestOf<"projects", "POST"> {
   const name = fields.name.trim();
   if (!name) throw new Error("Enter a project name.");
@@ -46,6 +46,13 @@ export function projectRequest(
     mounts: all
       .filter((mount) => !(mount.mode === "rw" && isPrimaryMount(fields, mount)))
       .map(({ from, to, mode }) => ({ from, to, mode })),
-    checks: checks.map(({ name, command, paths, timeoutS, network }) => ({ name, command, paths, timeoutS, network })),
+    checks: (saved.checks ?? []).map(({ name, command, paths, timeoutS, network }) => ({
+      name,
+      command,
+      paths,
+      timeoutS,
+      network,
+    })),
+    ...(saved.land && { land: { requireChecks: saved.land.requireChecks, requireSigned: saved.land.requireSigned } }),
   };
 }

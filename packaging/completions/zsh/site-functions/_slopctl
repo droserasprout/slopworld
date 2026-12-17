@@ -1053,6 +1053,7 @@ _arguments "${_arguments_options[@]}" : \
 (land)
 _arguments "${_arguments_options[@]}" : \
 '--project=[]:PROJECT:_default' \
+'--skip-checks=[Land without passed checks on this tree, recording why on the cards (root only)]:REASON:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--dry-run[Show blockers, commits and planned steps without changing anything]' \
 '--stop-sessions[Stop the other sessions attached to the worktree; they stay attached, so the worktree is kept until they are moved or removed]' \

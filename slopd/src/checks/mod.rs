@@ -43,6 +43,19 @@ impl RunStatus {
     pub(crate) fn is_terminal(self) -> bool {
         !matches!(self, Self::Queued | Self::Running)
     }
+
+    /// The wire name, as serde writes it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed_out",
+            Self::Canceled => "canceled",
+            Self::Interrupted => "interrupted",
+        }
+    }
 }
 
 /// One run of one check against one worktree.
@@ -108,6 +121,64 @@ pub(crate) fn inputs_changed(changed: &[String]) -> bool {
             "justfile" | "Justfile" | "Cargo.toml" | "package.json"
         ) || path.starts_with("just/")
     })
+}
+
+/// Whether a check vouches for a tree that land would publish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CheckState {
+    Passed,
+    /// Needed, with no passed run on this tree and command.
+    Missing,
+    NotNeeded,
+}
+
+/// One check judged against a tree: a passed run counts only with the same worktree, the
+/// same tree (recorded only for clean runs) and the same command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Verdict {
+    pub name: String,
+    pub state: CheckState,
+    /// The passed run, else the newest run of the check on this worktree.
+    pub run: String,
+    /// That run's status; empty when the check never ran here.
+    pub run_status: String,
+}
+
+/// `runs` are the worktree's runs, newest first.
+pub(crate) fn verdicts(
+    checks: &[crate::config::CheckCfg],
+    changed: &[String],
+    tree: &str,
+    runs: &[CheckRun],
+) -> Vec<Verdict> {
+    checks
+        .iter()
+        .map(|check| {
+            let sha = command_sha(&check.command);
+            let mine = || runs.iter().filter(|run| run.check == check.name);
+            let passed = mine().find(|run| {
+                run.status == RunStatus::Passed
+                    && !tree.is_empty()
+                    && run.tree == tree
+                    && run.command_sha == sha
+            });
+            let shown = passed.or_else(|| mine().next());
+            let state = if !needed(&check.paths, changed) {
+                CheckState::NotNeeded
+            } else if passed.is_some() {
+                CheckState::Passed
+            } else {
+                CheckState::Missing
+            };
+            Verdict {
+                name: check.name.clone(),
+                state,
+                run: shown.map(|run| run.id.clone()).unwrap_or_default(),
+                run_status: shown.map_or("", |run| run.status.as_str()).to_owned(),
+            }
+        })
+        .collect()
 }
 
 /// The verdict on a run that ended: a passing exit still fails when the check moved HEAD

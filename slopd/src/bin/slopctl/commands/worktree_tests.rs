@@ -372,6 +372,7 @@ fn land_posts_its_options_and_fails_on_any_blocker() {
     assert_eq!(body["dry_run"], true);
     assert_eq!(body["force_checklist"], false);
     assert_eq!(body["stop_sessions"], true);
+    assert_eq!(body["skip_checks_reason"], "");
 }
 
 #[test]
@@ -398,8 +399,17 @@ fn land_reports_name_commits_blockers_and_the_git_calls_of_failed_steps() {
     let blocked = render_land(
         &json!({"blockers": [{"code": "review_moved", "message": "moved", "overridable": true},
             {"code": "dirty", "message": "files", "overridable": false},
-            {"code": "attached", "message": "worker", "overridable": true}]}),
+            {"code": "attached", "message": "worker", "overridable": true}],
+            "checks": [{"name": "client", "state": "passed", "run": "r1"},
+                {"name": "daemon", "state": "missing", "run": "r2", "run_status": "failed"},
+                {"name": "docs", "state": "missing"}, {"name": "web", "state": "not_needed"}]}),
         true,
+    );
+    assert!(
+        blocked.starts_with(
+            "Checks: client passed (run r1), daemon failed (run r2), docs never ran, web not needed\n"
+        ),
+        "{blocked}"
     );
     assert!(
         blocked.contains(

@@ -104,3 +104,9 @@ Attachment is configuration (a session's `worktree`), not a running process, so
 `stop_sessions` stops the other attached sessions (each rechecked for lifecycle access and
 no unfinished task) but cannot detach them: the land goes through and the worktree is
 kept until they are moved or removed. Cleanup rechecks attachments before sweeping.
+Land never runs checks: with `[project.land] require_checks` (default on) every check the
+range needs must have a passed run recorded for this worktree, the tip's tree and the
+check's current command (`checks::verdicts`); a run on a dirty worktree records no tree,
+so it never counts. Root may skip them with a reason, which goes on the cards.
+`require_signed` (default off) refuses commits without a signature header, and a range
+longer than the 100 commits land inspects.

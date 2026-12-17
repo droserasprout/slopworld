@@ -166,10 +166,12 @@ pub(crate) async fn land_worktree(
                     "Landing is denied: it needs the Land permission.",
                 ));
             }
-            if (q.force_checklist || q.force_review) && !cap.may_create() {
+            if (q.force_checklist || q.force_review || !q.skip_checks_reason.trim().is_empty())
+                && !cap.may_create()
+            {
                 return Err(err(
                     StatusCode::FORBIDDEN,
-                    "Only the root token can land past an open checklist or a moved review.",
+                    "Only the root token can land past an open checklist, a moved review or missing checks.",
                 ));
             }
             Workers::new(&m)
@@ -192,7 +194,9 @@ pub(crate) async fn land_worktree(
             keep_worktree: q.keep_worktree,
             force_checklist: q.force_checklist,
             force_review: q.force_review,
+            skip_checks: !q.skip_checks_reason.trim().is_empty(),
         },
+        skip_checks_reason: q.skip_checks_reason.trim().to_owned(),
     };
     let admit = manage_admission(&m, &cap, generation);
     let report = Box::pin(Landing::new(&m).land(request, admit))

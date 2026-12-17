@@ -5533,13 +5533,17 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worktree__subcmd__land)
-            opts="-h --project --dry-run --stop-sessions --keep-worktree --force-checklist --force-review --json --sidecar --endpoint --help"
+            opts="-h --project --dry-run --stop-sessions --keep-worktree --force-checklist --force-review --skip-checks --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --project)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --skip-checks)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

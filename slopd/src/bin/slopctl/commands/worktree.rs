@@ -49,7 +49,7 @@ pub(crate) enum WorktreeArgs {
     },
     /// Fast-forward the project's branch to a worktree, close its cards and remove it
     #[command(
-        after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks and attached sessions.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist and --force-review need the root token."
+        after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks, attached sessions, project checks without a passed run on this exact tree (`slopctl check run`), and unsigned commits when the project requires signatures.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist, --force-review and --skip-checks need the root token."
     )]
     Land {
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -62,7 +62,7 @@ pub(crate) enum WorktreeArgs {
     },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Args)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, clap::Args)]
 pub(crate) struct LandOptions {
     /// Show blockers, commits and planned steps without changing anything
     #[arg(long)]
@@ -80,6 +80,9 @@ pub(crate) struct LandOptions {
     /// Land although the branch moved since a linked card entered review (root only)
     #[arg(long)]
     pub force_review: bool,
+    /// Land without passed checks on this tree, recording why on the cards (root only)
+    #[arg(long, value_name = "REASON", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub skip_checks: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Args)]
@@ -127,7 +130,7 @@ pub(super) fn run(
             project,
             target,
             options,
-        } => return land(endpoint, session, json_output, &project, &target, options),
+        } => return land(endpoint, session, json_output, &project, &target, &options),
         WorktreeArgs::List { project } => ("GET", collection(&project), None),
         WorktreeArgs::Create {
             project,
@@ -169,12 +172,13 @@ fn land(
     json_output: bool,
     project: &str,
     target: &str,
-    options: LandOptions,
+    options: &LandOptions,
 ) -> Result<(), String> {
     let url = routes::WORKTREE_LAND.replace(":id", &encode_component(target));
     let body = json!({"project": project, "dry_run": options.dry_run,
         "keep_worktree": options.keep_worktree, "force_checklist": options.force_checklist,
-        "force_review": options.force_review, "stop_sessions": options.stop_sessions});
+        "force_review": options.force_review, "stop_sessions": options.stop_sessions,
+        "skip_checks_reason": options.skip_checks.clone().unwrap_or_default()});
     let report = request(endpoint, session, "POST", &url, Some(body))?;
     if json_output {
         print_json(&report);
@@ -248,6 +252,7 @@ fn render_land(report: &Value, dry_run: bool) -> String {
             .expect("writing to a String cannot fail");
         }
     }
+    render_checks(&mut out, report);
     let blockers = list("blockers");
     if !blockers.is_empty() {
         writeln!(out, "Blocked:").expect("writing to a String cannot fail");
@@ -255,6 +260,7 @@ fn render_land(report: &Value, dry_run: bool) -> String {
             let flag = match text(blocker, "code") {
                 "checklist_open" => " (--force-checklist)",
                 "attached" => " (--stop-sessions)",
+                "checks" => " (--skip-checks REASON)",
                 "review_moved" => " (--force-review)",
                 _ => "",
             };
@@ -293,6 +299,34 @@ fn render_land(report: &Value, dry_run: bool) -> String {
             .expect("writing to a String cannot fail");
     }
     out
+}
+
+/// One line on the project's checks against the tree: passed with the run that vouches,
+/// missing with the newest run's status, or not needed.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_checks(out: &mut String, report: &Value) {
+    let checks: Vec<String> = report
+        .get("checks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|check| {
+            let (state, run, status) = (
+                text(check, "state"),
+                text(check, "run"),
+                text(check, "run_status"),
+            );
+            match (state, run.is_empty()) {
+                ("passed", _) => format!("{} passed (run {run})", text(check, "name")),
+                ("not_needed", _) => format!("{} not needed", text(check, "name")),
+                (_, true) => format!("{} never ran", text(check, "name")),
+                (_, false) => format!("{} {status} (run {run})", text(check, "name")),
+            }
+        })
+        .collect();
+    if !checks.is_empty() {
+        writeln!(out, "Checks: {}", checks.join(", ")).expect("writing to a String cannot fail");
+    }
 }
 
 /// The Git commands a failed step ran, with their exit codes and stderr tails.

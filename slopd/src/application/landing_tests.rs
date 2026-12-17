@@ -22,12 +22,23 @@ struct Fixture {
 impl Fixture {
     /// A project at a fresh repository and one managed worktree `feature` with a commit.
     async fn new(sessions: Vec<SessionCfg>) -> Self {
+        Self::with(sessions, Vec::new(), crate::config::LandPolicy::default()).await
+    }
+
+    /// [`Fixture::new`] with project checks and a land policy.
+    async fn with(
+        sessions: Vec<SessionCfg>,
+        checks: Vec<crate::config::CheckCfg>,
+        land: crate::config::LandPolicy,
+    ) -> Self {
         let root = crate::worktrees::tests::repo();
         let trees = root.with_extension("trees");
         let path = trees.join("feature");
         std::fs::create_dir_all(&path).unwrap();
         let project = ProjectCfg {
             worktree_root: trees.to_string_lossy().into_owned(),
+            checks,
+            land,
             ..ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id(PROJECT)
         };
         let manager = crate::session::test_manager(Config {
@@ -156,13 +167,26 @@ impl Fixture {
     }
 
     async fn land(&self, lander: Lander, options: LandOptions) -> LandReport {
+        self.land_skipping(lander, options, "").await
+    }
+
+    async fn land_skipping(
+        &self,
+        lander: Lander,
+        options: LandOptions,
+        reason: &str,
+    ) -> LandReport {
         Landing::new(&self.app)
             .land(
                 LandRequest {
                     project: "repo".into(),
                     selector: "feature".into(),
                     lander,
-                    options,
+                    options: LandOptions {
+                        skip_checks: !reason.is_empty(),
+                        ..options
+                    },
+                    skip_checks_reason: reason.into(),
                 },
                 || async { Ok(()) },
             )
@@ -568,4 +592,133 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
     let board = fixture.board().await;
     let done = board.columns.iter().find(|c| c.role == "done").unwrap();
     assert_eq!(done.cards.len(), 1);
+}
+
+fn client_check() -> crate::config::CheckCfg {
+    crate::config::CheckCfg {
+        name: "client".into(),
+        command: "just client-test".into(),
+        paths: Vec::new(),
+        timeout_s: 60,
+        network: false,
+    }
+}
+
+impl Fixture {
+    /// A passed run of `client` recorded for `tree` (empty: a dirty run).
+    async fn passed_run(&self, id: &str, tree: &str) {
+        crate::application::checks::Checks::new(&self.app)
+            .record(crate::checks::CheckRun {
+                id: id.into(),
+                project_id: PROJECT.into(),
+                worktree_id: TREE.into(),
+                check: "client".into(),
+                command_sha: crate::checks::command_sha("just client-test"),
+                status: crate::checks::RunStatus::Passed,
+                tree: tree.into(),
+                queued_ms: crate::clock::unix_ms(),
+                ..Default::default()
+            })
+            .await;
+    }
+
+    fn tree(&self) -> String {
+        run_git(&self.path, &["rev-parse", "HEAD^{tree}"])
+            .trim()
+            .to_owned()
+    }
+}
+
+fn dry() -> LandOptions {
+    LandOptions {
+        dry_run: true,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn land_needs_a_passed_check_on_the_exact_clean_tree() {
+    let fixture = Fixture::with(Vec::new(), vec![client_check()], Default::default()).await;
+    let report = fixture.land(host(), dry()).await;
+    assert_eq!(codes(&report), ["checks"]);
+    assert!(report.blockers[0].message.contains("client"), "{report:?}");
+    assert_eq!(report.checks[0].state, crate::checks::CheckState::Missing);
+
+    // A dirty run recorded no tree, so it vouches for nothing.
+    fixture.passed_run("dirty", "").await;
+    assert_eq!(codes(&fixture.land(host(), dry()).await), ["checks"]);
+
+    fixture.passed_run("clean", &fixture.tree()).await;
+    let report = fixture.land(host(), dry()).await;
+    assert!(report.blockers.is_empty(), "{report:?}");
+    assert_eq!(report.checks[0].state, crate::checks::CheckState::Passed);
+    assert_eq!(report.checks[0].run, "clean");
+
+    // A new commit is a new tree: the earlier pass no longer counts.
+    fixture.commit("more.txt", "More");
+    assert_eq!(codes(&fixture.land(host(), dry()).await), ["checks"]);
+    fixture.passed_run("again", &fixture.tree()).await;
+    fixture.card(2).await;
+    let landed = fixture.land(host(), LandOptions::default()).await;
+    assert!(landed.landed, "{landed:?}");
+    let card = fixture.board().await;
+    let comments = &card
+        .columns
+        .iter()
+        .flat_map(|c| &c.cards)
+        .next()
+        .unwrap()
+        .comments;
+    assert!(
+        comments[0]
+            .text
+            .contains("Checks passed: client (run again)."),
+        "{comments:?}"
+    );
+}
+
+#[tokio::test]
+async fn only_root_skips_missing_checks_and_the_reason_is_recorded() {
+    let fixture = Fixture::with(vec![lead("deny")], vec![client_check()], Default::default()).await;
+    let agent_view = fixture.land(agent("lead"), dry()).await;
+    assert!(!agent_view.blockers[0].overridable);
+    fixture.card(2).await;
+    let report = fixture
+        .land_skipping(host(), LandOptions::default(), "CI is down")
+        .await;
+    assert!(report.landed, "{report:?}");
+    let board = fixture.board().await;
+    let comments = &board
+        .columns
+        .iter()
+        .flat_map(|c| &c.cards)
+        .next()
+        .unwrap()
+        .comments;
+    assert!(
+        comments[0].text.contains("Skipped checks: CI is down."),
+        "{comments:?}"
+    );
+}
+
+#[tokio::test]
+async fn projects_that_require_no_checks_or_signatures_land_without_them() {
+    let fixture = Fixture::with(
+        Vec::new(),
+        vec![client_check()],
+        crate::config::LandPolicy {
+            require_checks: false,
+            require_signed: true,
+        },
+    )
+    .await;
+    let report = fixture.land(host(), dry()).await;
+    assert!(report.checks.is_empty());
+    // The fixture's commits carry no signature header.
+    assert_eq!(codes(&report), ["unsigned"]);
+    assert!(!report.blockers[0].overridable);
+    assert!(
+        report.blockers[0].message.contains("no signature"),
+        "{report:?}"
+    );
 }

@@ -86,6 +86,14 @@ message Project {
   optional string worktree_root = 7;
   // Commands that check a worktree in a headless sandbox; daemon config only.
   repeated ProjectCheck checks = 8;
+  ProjectLand land = 9;
+}
+
+message ProjectLand {
+  // A passed run of every needed check on the exact tree being landed (default on).
+  optional bool require_checks = 1;
+  // A signature header on every landed commit (default off).
+  optional bool require_signed = 2;
 }
 
 message ProjectCheck {
@@ -1437,6 +1445,8 @@ message LandReq {
   bool keep_worktree = 4;
   // Root only: land although a linked card has unchecked checklist items.
   bool force_checklist = 5;
+  // Root only: land without passing checks; the reason is recorded on the cards.
+  string skip_checks_reason = 6;
   // Root only: land although the branch moved since a linked card entered review.
   bool force_review = 7;
 }
@@ -1454,6 +1464,17 @@ message LandReply {
   repeated LandBlocker blockers = 6;
   // What ran (or, for a dry run, would run), in order.
   repeated LandStep steps = 7;
+  // Each project check against the tree being landed; empty when none is required.
+  repeated LandCheck checks = 8;
+}
+message LandCheck {
+  string name = 1;
+  // passed, missing (needed, with no passed run on this tree) or not_needed.
+  string state = 2;
+  // The passed run that vouches for the tree, else the newest run of the check.
+  string run = 3;
+  // That run's status, such as running or failed; empty when it never ran.
+  string run_status = 4;
 }
 message LandCommit {
   string sha = 1;
