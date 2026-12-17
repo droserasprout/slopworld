@@ -95,6 +95,9 @@
 .task-row.accepted {
   --task-state: var(--idle);
 }
+.task-row.checking {
+  --task-state: var(--warning);
+}
 .task-row.done {
   --task-state: var(--accent);
 }

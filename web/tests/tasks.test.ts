@@ -6,6 +6,7 @@ import {
   oneLine,
   taskCanCancel,
   taskDirection,
+  taskGateLabel,
   taskLabel,
   taskStatus,
   taskSummary,
@@ -32,6 +33,19 @@ describe("task semantics", () => {
     expect(taskDirection(task({ from: "bob", to: "host" }))).toBe("bob -> you");
     expect(taskDirection(task({ from: "host", to: "bob" }))).toBe("you -> bob");
     expect(taskDirection(task({ from: "bob", to: "carol" }))).toBe("bob -> carol");
+  });
+
+  it("reads checking as open and says what the finish gate did", () => {
+    expect(taskStatus("checking")).toBe("checking");
+    expect(taskCanCancel(task({ status: "checking" }))).toBe(true);
+    expect(taskGateLabel(task({ status: "working" }))).toBe("");
+    expect(taskGateLabel(task({ status: "checking", gate: { runs: ["r1"] } }))).toBe("checks running");
+    expect(taskGateLabel(task({ status: "checking", gate: { attempts: 1 } }))).toBe(
+      "checks running, after 1 failed round",
+    );
+    expect(taskGateLabel(task({ status: "done", gate: { attempts: 2 } }))).toBe("checks: 2 failed rounds");
+    expect(taskGateLabel(task({ status: "done", gate: { skipped: "docs only" } }))).toBe("checks skipped: docs only");
+    expect(taskGateLabel(task({ status: "done", gate: {} }))).toBe("");
   });
 
   it("cancels any unfinished task, worker or not", () => {

@@ -1,25 +1,32 @@
 //! The Land dialog: a dry run first, then Land. It shows the commits, every blocker with
 //! its fix and, where the daemon offers one, an override toggle; the planned steps; and
 //! after a land, each step with the Git commands of a failed one. The worktree row, the
-//! Git tab's checkout menu and a card's worktree link open it. `landModel.ts` reads the
-//! replies; the daemon decides readiness and rechecks everything when Land runs.
+//! Git tab's checkout menu and a card's worktree link open it. It also lists the checks
+//! land judged, runs them and shows their logs. `landModel.ts` reads the replies; the
+//! daemon decides readiness and rechecks everything when Land runs.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import type { LandReply } from "../../protocol/gen/slopworld_pb";
-import { Button, Checkbox, Status } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { useSubmission } from "../../ui/kit/submission";
 import {
   blockerViews,
   canLand,
+  checkViews,
   type LandOverrides,
+  landOptions,
   NO_OVERRIDES,
   outcome,
   rangeLabel,
+  runsEnded,
   short,
   stepViews,
 } from "./landModel";
+
+/** How often the dialog reads the runs it started until they end. */
+const RUN_POLL_MS = 3000;
 
 export interface LandTarget {
   /** The project's name, as requests name it. */
@@ -43,16 +50,35 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
   const [reply, setReply] = createSignal<LandReply>();
   // Set once Land ran: the dialog then shows its outcome instead of the plan.
   const [landed, setLanded] = createSignal(false);
+  const [reason, setReason] = createSignal("");
+  const checking = useSubmission();
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(poll));
 
   const run = (dryRun: boolean) =>
     void submit.run(
-      () => projects.land(props.target.project, props.target.id, { dryRun, keepWorktree: keep(), ...overrides() }),
+      () => projects.land(props.target.project, props.target.id, landOptions(dryRun, keep(), overrides(), reason())),
       (result) => {
         setReply(result);
         setLanded(!dryRun);
       },
     );
   onSettled(() => run(true));
+  // Start the needed checks, read their runs until they end, then judge the tree again.
+  const runChecks = () =>
+    void checking.run(
+      async () => {
+        const { project, id } = props.target;
+        const started = await projects.startChecks(project, id);
+        const ids = started.runs.map((run) => run.id);
+        while (!runsEnded(await projects.checkRuns(project, id), ids)) {
+          await new Promise((resolve) => {
+            poll = setTimeout(resolve, RUN_POLL_MS);
+          });
+        }
+      },
+      () => run(true),
+    );
   const toggle = (key: keyof LandOverrides, value: boolean) => {
     setOverrides({ ...overrides(), [key]: value });
     run(true);
@@ -110,6 +136,41 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
                 </ul>
               </section>
             </Show>
+            <Show when={!landed() && current().checks.length}>
+              <section aria-label="Checks">
+                <h4>Checks</h4>
+                <table class="land-steps">
+                  <tbody>
+                    <For each={checkViews(current())}>
+                      {(check) => (
+                        <tr>
+                          <td>{check.name}</td>
+                          <td>{check.state}</td>
+                          <td>
+                            <Show when={check.run}>
+                              <Button kind="plain" onClick={() => openCheckLog(props.app, check.name, check.run)}>
+                                Log
+                              </Button>
+                            </Show>
+                          </td>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+                <div class="browse-toolbar">
+                  <Button disabled={checking.busy() || submit.busy()} onClick={runChecks}>
+                    Run checks
+                  </Button>
+                  <Status busy={checking.busy()} error={checking.error()} />
+                </div>
+              </section>
+            </Show>
+            <Show when={!landed() && overrides().skipChecks}>
+              <Field label="Why land without passed checks (goes on the cards)">
+                <TextInput value={reason()} onInput={setReason} />
+              </Field>
+            </Show>
             <section aria-label="Steps">
               <h4>{landed() ? outcome(current()) : "Steps"}</h4>
               <table class="land-steps">
@@ -162,7 +223,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
           fallback={
             <Button
               kind="primary"
-              disabled={submit.busy() || !canLand(reply(), overrides())}
+              disabled={submit.busy() || checking.busy() || !canLand(reply(), overrides(), reason())}
               onClick={() => run(false)}
             >
               Land
@@ -176,6 +237,28 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
           </Show>
         </Show>
       </footer>
+    </div>
+  );
+}
+
+function openCheckLog(app: AppContext, name: string, id: string): void {
+  openDialog(`Check ${name}`, () => <CheckLogView app={app} id={id} />, { wide: true, resizable: true });
+}
+
+function CheckLogView(props: { app: AppContext; id: string }) {
+  const read = useSubmission();
+  const [text, setText] = createSignal("");
+  onSettled(
+    () =>
+      void read.run(
+        () => props.app.services.projects.checkLog(props.id),
+        (log) => setText(log.truncated ? `(earlier output left out)\n${log.text}` : log.text),
+      ),
+  );
+  return (
+    <div class="land-dialog">
+      <Status busy={read.busy()} error={read.error()} />
+      <pre class="land-calls mono">{text()}</pre>
     </div>
   );
 }

@@ -14,7 +14,8 @@ import { requireConnection } from "./connection";
 /** The daemon's name for the operator. */
 export const HOST = "host";
 
-export const TASK_STATUSES = ["queued", "accepted", "working", "done", "failed", "canceled"] as const;
+/** `checking`: the finish gate runs the project checks on the recipient's finish. */
+export const TASK_STATUSES = ["queued", "accepted", "working", "checking", "done", "failed", "canceled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 /** The statuses the host may set on an incoming task. */
 export const SETTABLE_STATUSES: readonly TaskStatus[] = ["accepted", "working", "done", "failed"];
@@ -23,6 +24,18 @@ export const SETTABLE_STATUSES: readonly TaskStatus[] = ["accepted", "working", 
 export function taskStatus(value: string | undefined): TaskStatus {
   const status = (value ?? "").toLowerCase();
   return (TASK_STATUSES as readonly string[]).includes(status) ? (status as TaskStatus) : "queued";
+}
+
+/** What the finish gate did with the task, for the reader's status line; empty without a gate. */
+export function taskGateLabel(task: Pick<Task, "status" | "gate">): string {
+  const gate = task.gate;
+  if (!gate) return "";
+  if (gate.skipped) return `checks skipped: ${gate.skipped}`;
+  const failed = gate.attempts === 1 ? "1 failed round" : `${gate.attempts} failed rounds`;
+  if (taskStatus(task.status) === "checking") {
+    return gate.attempts ? `checks running, after ${failed}` : "checks running";
+  }
+  return gate.attempts ? `checks: ${failed}` : "";
 }
 
 export function taskIsClosed(task: Task): boolean {

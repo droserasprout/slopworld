@@ -5,7 +5,14 @@
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import { taskCanCancel, taskDirection, taskIncoming, taskIsClosed, taskStatus } from "../../app/services/tasks";
+import {
+  taskCanCancel,
+  taskDirection,
+  taskGateLabel,
+  taskIncoming,
+  taskIsClosed,
+  taskStatus,
+} from "../../app/services/tasks";
 import { writeClipboard } from "../../platform/clipboard";
 import { formatLocal } from "../../platform/locale";
 import type { BoardCard, BoardCatalog, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
@@ -118,6 +125,7 @@ function TaskDetail(props: ViewProps) {
             <>
               <p class="task-reader-line">
                 {taskDirection(current())} · {taskStatus(current().status)}
+                <Show when={taskGateLabel(current())}>{(gate) => <> · {gate()}</>}</Show>
               </p>
               <Show when={selected()}>
                 {(link) => (

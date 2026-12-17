@@ -161,6 +161,7 @@ const STATUS_CLASS: Record<TaskStatus, string> = {
   queued: "queued",
   accepted: "accepted",
   working: "working",
+  checking: "checking",
   done: "done",
   failed: "failed",
   canceled: "canceled",

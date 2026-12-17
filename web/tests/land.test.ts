@@ -2,15 +2,27 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
   BoardLinkSchema,
+  CheckRunSchema,
   GitCallSchema,
   LandBlockerSchema,
+  LandCheckSchema,
   LandCommitSchema,
   LandReplySchema,
   LandStepSchema,
   ProjectBoardSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { landableWorktree } from "../src/views/board/boardModel";
-import { blockerViews, canLand, NO_OVERRIDES, outcome, rangeLabel, stepViews } from "../src/views/projects/landModel";
+import {
+  blockerViews,
+  canLand,
+  checkViews,
+  landOptions,
+  NO_OVERRIDES,
+  outcome,
+  rangeLabel,
+  runsEnded,
+  stepViews,
+} from "../src/views/projects/landModel";
 
 const commits = [create(LandCommitSchema, { sha: "bbbbbbb222", subject: "Add it", signed: true })];
 
@@ -53,7 +65,7 @@ describe("land dialog", () => {
 
   it("lands only once a dry run with the toggles set refuses nothing", () => {
     const overridable = reply({ blockers: blocked.blockers.slice(0, 2), steps: blocked.steps });
-    const toggles = { forceChecklist: true, forceReview: false, stopSessions: true };
+    const toggles = { ...NO_OVERRIDES, forceChecklist: true, stopSessions: true };
     // The rerun with the toggles has not answered yet: its old check still refused.
     expect(canLand(overridable, toggles)).toBe(false);
     const rerun = reply({ blockers: overridable.blockers, steps: planned.steps });
@@ -61,6 +73,52 @@ describe("land dialog", () => {
     expect(canLand(rerun, { ...toggles, stopSessions: false })).toBe(false);
     // A blocker the daemon marks fixed-only never lets Land run.
     expect(canLand(reply({ blockers: blocked.blockers, steps: planned.steps }), toggles)).toBe(false);
+  });
+
+  it("skips the checks only with a reason, which goes only with the skip", () => {
+    const unchecked = reply({
+      blockers: [create(LandBlockerSchema, { code: "checks", message: "No passed run", overridable: true })],
+      steps: planned.steps,
+    });
+    const views = blockerViews(unchecked);
+    expect(views[0]?.override?.key).toBe("skipChecks");
+    const skip = { ...NO_OVERRIDES, skipChecks: true };
+    expect(canLand(unchecked, skip)).toBe(false);
+    expect(canLand(unchecked, skip, "  ")).toBe(false);
+    expect(canLand(unchecked, skip, "docs only")).toBe(true);
+    expect(landOptions(false, true, skip, " docs only ")).toEqual({
+      dryRun: false,
+      keepWorktree: true,
+      forceChecklist: false,
+      forceReview: false,
+      stopSessions: false,
+      skipChecksReason: "docs only",
+    });
+    expect(landOptions(true, false, NO_OVERRIDES, "docs only")).not.toHaveProperty("skipChecksReason");
+  });
+
+  it("lists each check with the run that explains it and waits for started runs", () => {
+    const judged = reply({
+      checks: [
+        create(LandCheckSchema, { name: "client", state: "passed", run: "r1", runStatus: "passed" }),
+        create(LandCheckSchema, { name: "daemon", state: "missing", run: "r2", runStatus: "failed" }),
+        create(LandCheckSchema, { name: "docs", state: "missing" }),
+        create(LandCheckSchema, { name: "site", state: "not_needed" }),
+      ],
+    });
+    expect(checkViews(judged)).toEqual([
+      { name: "client", state: "passed on this tree", run: "r1" },
+      { name: "daemon", state: "no passed run on this tree (latest failed)", run: "r2" },
+      { name: "docs", state: "never run", run: "" },
+      { name: "site", state: "not needed", run: "" },
+    ]);
+    const runs = [
+      create(CheckRunSchema, { id: "r1", status: "passed" }),
+      create(CheckRunSchema, { id: "r2", status: "running" }),
+    ];
+    expect(runsEnded(runs, ["r1"])).toBe(true);
+    expect(runsEnded(runs, ["r1", "r2"])).toBe(false);
+    expect(runsEnded(runs, ["gone"])).toBe(true);
   });
 
   it("shows the Git commands of failed steps and says how to finish", () => {

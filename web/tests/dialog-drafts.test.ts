@@ -24,7 +24,14 @@ import {
 } from "../src/views/agents/sessionDraft";
 import { workerRequest } from "../src/views/agents/workerDraft";
 import { calendarFields, libraryRequest } from "../src/views/library/libraryDraft";
-import { isPrimaryMount, projectRequest, temporaryPath } from "../src/views/projects/projectDraft";
+import {
+  draftChecks,
+  draftGates,
+  gatesRequest,
+  isPrimaryMount,
+  projectRequest,
+  temporaryPath,
+} from "../src/views/projects/projectDraft";
 
 describe("agent and template drafts", () => {
   it("accepts absent limits and rejects malformed or out-of-range input", () => {
@@ -205,6 +212,40 @@ describe("project drafts", () => {
     ]);
     expect(saved.land).toEqual({ requireChecks: false, requireSigned: true });
     expect(saved.finishGate).toEqual({ enabled: true, retries: 1 });
+  });
+
+  it("edits checks and gates as typed and checks them as the daemon will", () => {
+    const check = create(ProjectCheckSchema, {
+      name: "client",
+      command: "just client-test",
+      paths: ["web/", "shared/"],
+    });
+    const rows = draftChecks({ checks: [check] });
+    expect(rows).toEqual([
+      { name: "client", command: "just client-test", paths: "web/ shared/", timeout: "1800", network: false },
+    ]);
+    const gates = draftGates(undefined);
+    expect(gates).toEqual({ requireChecks: true, requireSigned: false, finishGate: false, retries: "2" });
+    const edited = gatesRequest([{ ...rows[0]!, paths: "web/, docs/", timeout: "60" }], {
+      ...gates,
+      finishGate: true,
+      retries: "0",
+    });
+    expect(edited.checks).toEqual([
+      { name: "client", command: "just client-test", paths: ["web/", "docs/"], timeoutS: 60n, network: false },
+    ]);
+    expect(edited.finishGate).toEqual({ enabled: true, retries: 0 });
+    expect(edited.land).toEqual({ requireChecks: true, requireSigned: false });
+    const bad =
+      (patch: object, gatePatch: object = {}) =>
+      () =>
+        gatesRequest([{ ...rows[0]!, ...patch }], { ...gates, ...gatePatch });
+    expect(bad({ name: "two words" })).toThrow("letters, digits");
+    expect(bad({ command: " " })).toThrow("has no command");
+    expect(bad({ timeout: "0" })).toThrow("from 1 to 86400");
+    expect(bad({ timeout: "1.5" })).toThrow("whole number");
+    expect(bad({}, { retries: "11" })).toThrow("from 0 to 10");
+    expect(() => gatesRequest([rows[0]!, rows[0]!], gates)).toThrow("Two checks are named client.");
   });
 
   it("rejects stale temporary paths and validates mounts even when General is selected", () => {

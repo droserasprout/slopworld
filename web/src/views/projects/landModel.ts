@@ -3,21 +3,32 @@
 //! may run. The daemon decides readiness; this only reads its reply. `LandDialog.tsx`
 //! renders it; `ProjectsService.land` sends the request.
 
-import type { LandBlocker, LandReply, LandStep } from "../../protocol/gen/slopworld_pb";
+import type { LandOptions } from "../../app/services/projects";
+import type { CheckRun, LandBlocker, LandReply, LandStep } from "../../protocol/gen/slopworld_pb";
 
-/** The flags that let an overridable blocker through. The daemon admits the first two for root only. */
+/**
+ * The flags that let an overridable blocker through. The daemon offers all but
+ * `stopSessions` to root only; skipping the checks also needs a reason.
+ */
 export interface LandOverrides {
   readonly forceChecklist: boolean;
   readonly forceReview: boolean;
   readonly stopSessions: boolean;
+  readonly skipChecks: boolean;
 }
 
-export const NO_OVERRIDES: LandOverrides = { forceChecklist: false, forceReview: false, stopSessions: false };
+export const NO_OVERRIDES: LandOverrides = {
+  forceChecklist: false,
+  forceReview: false,
+  stopSessions: false,
+  skipChecks: false,
+};
 
 const OVERRIDES: Readonly<Record<string, { key: keyof LandOverrides; label: string }>> = {
   checklist_open: { key: "forceChecklist", label: "Land with the checklist open" },
   review_moved: { key: "forceReview", label: "Land although the branch moved since review" },
   attached: { key: "stopSessions", label: "Stop these agents (the worktree is then kept)" },
+  checks: { key: "skipChecks", label: "Land without passed checks" },
 };
 
 const FIXES: Readonly<Record<string, string>> = {
@@ -33,7 +44,7 @@ const FIXES: Readonly<Record<string, string>> = {
   review_moved: "Review again: move the card out of review and back.",
   task_running: "Wait for the task to end, or cancel it.",
   attached: "Stop, move or remove the agents and terminals.",
-  checks: "Run the checks (slopctl check run) and land once they pass.",
+  checks: "Run the checks below and land once they pass.",
   unsigned: "Sign the commits, or turn off the project's signature requirement.",
 };
 
@@ -64,9 +75,55 @@ function overridden(blocker: LandBlocker, overrides: LandOverrides): boolean {
  * all override. The dialog reruns the dry run when a toggle changes; the second test
  * covers the moment between.
  */
-export function canLand(reply: LandReply | undefined, overrides: LandOverrides): boolean {
+export function canLand(reply: LandReply | undefined, overrides: LandOverrides, skipReason = ""): boolean {
   if (!reply || reply.steps.some((step) => step.state === "failed" || step.state === "refused")) return false;
+  if (overrides.skipChecks && !skipReason.trim()) return false;
   return reply.blockers.every((blocker) => overridden(blocker, overrides));
+}
+
+/** The request flags for the toggles; the reason goes only with the skip it explains. */
+export function landOptions(
+  dryRun: boolean,
+  keepWorktree: boolean,
+  overrides: LandOverrides,
+  skipReason: string,
+): LandOptions {
+  const { skipChecks, ...flags } = overrides;
+  const reason = skipReason.trim();
+  return { dryRun, keepWorktree, ...flags, ...(skipChecks && reason && { skipChecksReason: reason }) };
+}
+
+export interface CheckView {
+  readonly name: string;
+  readonly state: string;
+  /** The run whose log explains the state; empty without one. */
+  readonly run: string;
+}
+
+const CHECK_STATES: Readonly<Record<string, string>> = {
+  passed: "passed on this tree",
+  not_needed: "not needed",
+};
+
+/** Each check land judged, with the run whose log explains it. */
+export function checkViews(reply: LandReply): CheckView[] {
+  return reply.checks.map((check) => ({
+    name: check.name,
+    state:
+      CHECK_STATES[check.state] ??
+      (check.runStatus ? `no passed run on this tree (latest ${check.runStatus})` : "never run"),
+    run: check.run,
+  }));
+}
+
+const RUN_ENDED = new Set(["passed", "failed", "timed_out", "canceled", "interrupted"]);
+
+/** Whether every run in `ids` has ended; unknown runs count as ended. */
+export function runsEnded(runs: readonly CheckRun[], ids: readonly string[]): boolean {
+  return ids.every((id) => {
+    const run = runs.find((candidate) => candidate.id === id);
+    return !run || RUN_ENDED.has(run.status);
+  });
 }
 
 export interface StepView {

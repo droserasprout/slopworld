@@ -13,13 +13,23 @@ import { type DaemonRequest, useDaemonRequest } from "../../ui/kit/request";
 import { Selector } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
+import { type CheckRow, ChecksTab } from "./ProjectChecks";
 import { ProjectWorktrees } from "./ProjectWorktrees";
-import { type DraftMount, isPrimaryMount, projectRequest, temporaryPath } from "./projectDraft";
+import {
+  type DraftMount,
+  draftChecks,
+  draftGates,
+  gatesRequest,
+  isPrimaryMount,
+  projectRequest,
+  temporaryPath,
+} from "./projectDraft";
 import "./projects.css";
 
 const tabs = [
   { key: "general", label: "General" },
   { key: "mounts", label: "Access" },
+  { key: "checks", label: "Checks" },
   { key: "boards", label: "Boards" },
   { key: "worktrees", label: "Worktrees" },
 ] as const;
@@ -101,6 +111,12 @@ function ProjectEditor(props: {
         id: nextId++,
       })) ?? [],
   );
+  const [checks, setChecks] = createSignal<CheckRow[]>(
+    draftChecks(initial).map((check) => ({ ...check, id: nextId++ })),
+  );
+  const [gates, setGates] = createSignal(draftGates(initial));
+  const addCheck = () =>
+    setChecks((rows) => [...rows, { name: "", command: "", paths: "", timeout: "1800", network: false, id: nextId++ }]);
   const catalog = useValue(projects.catalog.value);
   const save = useSubmission();
   const readBoard = useSubmission();
@@ -164,7 +180,7 @@ function ProjectEditor(props: {
           },
           directoryMount(),
           mounts(),
-          existing ?? {},
+          gatesRequest(checks(), gates()),
         );
         const value = board();
         if (
@@ -235,6 +251,9 @@ function ProjectEditor(props: {
             mountProject={mountProject}
             setMountProject={setMountProject}
           />
+        </Match>
+        <Match when={tab() === "checks"}>
+          <ChecksTab checks={checks} setChecks={setChecks} add={addCheck} gates={gates} setGates={setGates} />
         </Match>
         <Match when={tab() === "boards"}>
           <Show when={existing?.id} fallback={<Status>Save the project before managing its board.</Status>}>

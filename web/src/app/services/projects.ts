@@ -3,7 +3,14 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { LandReply, Project, Worktree } from "../../protocol/gen/slopworld_pb";
+import type {
+  CheckLog,
+  CheckRun,
+  LandReply,
+  Project,
+  StartChecksReply,
+  Worktree,
+} from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import type { PreferencesService } from "./preferences";
@@ -38,6 +45,8 @@ export interface LandOptions {
   readonly stopSessions?: boolean;
   readonly forceChecklist?: boolean;
   readonly forceReview?: boolean;
+  /** Root only: land without passed checks, saying why; the reason goes on the cards. */
+  readonly skipChecksReason?: string;
 }
 
 interface ProjectEntry {
@@ -306,6 +315,24 @@ export class ProjectsService {
     const reply = await call();
     this.#checkGeneration(generation);
     return reply;
+  }
+
+  /** Queues the needed checks of a worktree; the runs end later, read them with `checkRuns`. */
+  async startChecks(project: string, worktree: string): Promise<StartChecksReply> {
+    if (!this.hub.connected) throw new Error("Waiting for the daemon connection.");
+    return this.hub.call("checks", "POST", { body: { project, worktree } });
+  }
+
+  /** A worktree's check runs, newest first. */
+  async checkRuns(project: string, worktree: string): Promise<CheckRun[]> {
+    if (!this.hub.connected) throw new Error("Waiting for the daemon connection.");
+    return (await this.hub.call("checks", "GET", { query: { project, worktree } })).runs;
+  }
+
+  /** The end of a run's log. */
+  async checkLog(id: string): Promise<CheckLog> {
+    if (!this.hub.connected) throw new Error("Waiting for the daemon connection.");
+    return this.hub.call("checkLog", "GET", { params: { id } });
   }
 
   async #mutate<T>(run: () => Promise<T>): Promise<T> {
