@@ -1,8 +1,7 @@
 # Third-party licenses
 
 SlopWorld is MIT-licensed. Its binaries also carry Rust crates, the web client's npm
-packages, and vendored artwork. This page describes how the project credits them and
-which licenses it accepts.
+packages, and vendored artwork, each credited as below.
 
 ## Where the notices are
 
@@ -21,26 +20,23 @@ The notices file sits next to SlopWorld's own `LICENSE`:
 
 ## How the notices file is made
 
-Each release build generates the file with `tools/licenses/notices.py`. The script uses the
-same dependency graphs as the About page:
+Each release build generates the file with `tools/licenses/notices.py`, from the same
+dependency graphs as the About page. It finds the crates linked into the product with
+`cargo metadata` and reads their `LICENSE*`, `COPYING*`, `NOTICE*` and similar files
+from Cargo's registry sources. For `slopd` (and so the image) and the desktop app, it
+adds the shipped npm packages from `web/node_modules` and the artwork license files
+listed in `tools/licenses/client_components.toml`. Each distinct license text is
+printed once; each component points to its texts and to where its source is published.
 
-- It finds the crates linked into the product with `cargo metadata`. It reads each crate's
-  `LICENSE*`, `COPYING*`, `NOTICE*` and similar files from Cargo's registry sources.
-- For `slopd`, the desktop app and the image, it also reads the client's shipped npm
-  packages from `web/node_modules`. It adds the artwork license files listed in
-  `tools/licenses/client_components.toml`.
-- It prints each distinct license text once. Each component points to the texts it ships and
-  to the place where its source is published.
-
-The script needs no extra tool. It needs only the build's Cargo registry and the installed
-client dependencies. To preview the file:
+The script needs only the build's Cargo registry and the installed client
+dependencies. To preview the file:
 
 ```sh
 just client-install
 uv run --locked python -m tools.licenses.notices slopd /tmp/THIRD_PARTY_LICENSES
 ```
 
-The products are `slopd`, `slopctl` and `desktop`.
+The other products are `slopctl` and `desktop`.
 
 ## Vendored assets
 
@@ -60,7 +56,7 @@ When you add shipped artwork, add its license file and an `[[assets]]` entry wit
 ## Accepted licenses
 
 The `[licenses] allow` list in `deny.toml` holds the accepted licenses. `just deps-audit`
-checks both Rust locks against it with cargo-deny. `just generate-client-attributions`
-and its `--check` twin apply the same list to the shipped npm packages. A dependency
-that needs any other license, such as GPL or AGPL, fails these checks. Before you add a
-license to the list, check that SlopWorld's distribution meets its terms.
+checks both Rust locks against it with cargo-deny; `just generate-client-attributions`
+and `just generate-check-client-attributions` apply it to the shipped npm packages. A
+dependency under any other license, such as GPL or AGPL, fails these checks. Before
+adding a license to the list, check that SlopWorld's distribution meets its terms.

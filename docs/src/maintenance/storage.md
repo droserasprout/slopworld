@@ -6,11 +6,10 @@ restore trash, or remove unused state.
 ## Private state
 
 Agent private state holds tool configuration, history, and private copies of
-files. It is separate from the project checkout. Restarting an agent reuses its
-private state; resetting or deleting a configured agent moves that state to trash.
-Temporary-agent state is removed instead. See
-[Session lifecycle](../agents/session-lifecycle.md) for the full action table and
-[Backup and recovery](backup-and-recovery.md#agent-private-state-recovery) for restoration.
+files, separate from the project checkout. Restarting an agent reuses it;
+resetting or deleting a configured agent moves it to trash. See
+[Session lifecycle](../agents/session-lifecycle.md) for each action and
+[Backup and recovery](backup-and-recovery.md#agent-private-state-recovery) to restore trash.
 
 ## Shared caches
 
@@ -21,7 +20,7 @@ conflicts, and removal.
 
 ## Files and saves
 
-Projects, worktrees, external mounts, and credentials can live outside
-agent private state. Resetting private state does not undo project edits. See
+Projects, worktrees, external mounts, and credentials live outside agent private
+state, so resetting it does not undo project edits. See
 [Paths and files](../reference/paths.md) for locations and
 [Backup contents](backup-and-recovery.md#backup-contents) for what to preserve.

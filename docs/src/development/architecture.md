@@ -14,21 +14,20 @@ and host resources behind them.
 | Shared protocol | Protobuf messages exchanged by the daemon and clients | [`shared/`](https://github.com/droserasprout/slopworld/tree/main/shared) |
 | Sidecar | Container image and compose file for the daemon and its runtime dependencies | [`docker/`](https://github.com/droserasprout/slopworld/tree/main/docker) |
 
-Within the daemon, `api/` owns transport and request handling, while
-`application/state.rs` composes API state and application feature dependencies.
-`session/runtime.rs` coordinates live sessions and their operation guards. Configuration,
-persistence, sandbox construction, Git operations, and terminal emulation have
-separate owners. The [daemon source map](https://github.com/droserasprout/slopworld/blob/main/notes/daemon-files.md)
-and [client map](https://github.com/droserasprout/slopworld/blob/main/web/README.md)
-identify the focused entry points for implementation work.
+Within the daemon, `api/` owns transport and request handling,
+`application/state.rs` composes API state and feature dependencies, and
+`session/runtime.rs` coordinates live sessions and their operation guards.
+Configuration, persistence, sandbox construction, Git operations, and terminal
+emulation have separate owners. Start implementation work from the
+[daemon source map](https://github.com/droserasprout/slopworld/blob/main/notes/daemon-files.md)
+or the [client map](https://github.com/droserasprout/slopworld/blob/main/web/README.md).
 
 ## Requests and live updates
 
-The client talks to the daemon over HTTP and WebSocket using Protobuf messages.
-HTTP carries requests and responses; WebSocket carries live events and terminal
-traffic. The client maintains views of daemon state and renders them in the
-workspace. Connection coordination and presentation belong to the client;
-host operations and session management belong to the daemon.
+The client talks to the daemon in Protobuf messages: HTTP carries requests and
+responses, WebSocket carries live events and terminal traffic. The client keeps
+views of daemon state, coordinates connections and renders the workspace; host
+operations and session management belong to the daemon.
 
 See the [API reference](../reference/api.md) for authentication and transport
 contracts, and the [route inventory](../reference/api-routes.md) for available
@@ -37,22 +36,16 @@ operations.
 ## Sessions and terminals
 
 The daemon manages tmux sessions and builds agent sandboxes. Its terminal capture
-pipeline feeds a terminal emulator and publishes the resulting state to clients.
-The client renders terminal cells and sends user input back.
-
-Session lifecycle and terminal display are separate concerns.
-For their user-facing behavior, see [Session lifecycle](../agents/session-lifecycle.md)
-and [Input and panes](../terminals/terminal-interface.md). Sandbox access boundaries are described
-in the [Security model](../sandbox/security.md).
+pipeline feeds a terminal emulator and publishes the resulting state to clients,
+which render the cells and send input back. For user-facing behavior, see
+[Session lifecycle](../agents/session-lifecycle.md),
+[Input and panes](../terminals/terminal-interface.md), and the
+[Security model](../sandbox/security.md) for sandbox boundaries.
 
 ## Daemon deployment
 
-The daemon can run directly on the client's machine or on a remote Linux machine.
-The client connects to the selected daemon over HTTP and WebSocket.
-
-In sidecar mode, the client runs on the host and connects to a Docker container
-running the daemon, tmux, and agent sandboxes. Workspace paths must match between
-the host and container. Container tooling lives in `docker/`.
-
-Replacing the container ends its tmux processes, while persistent private state
-can remain. See [Sidecar mode](../installation/sidecar.md) for setup and lifecycle procedures.
+The daemon runs on the client's machine or on a remote Linux machine. In sidecar
+mode, the client runs on the host and connects to a container running the daemon,
+tmux, and agent sandboxes; workspace paths must match between host and container.
+Replacing the container ends its tmux processes, while persistent private state can
+remain. See [Sidecar mode](../installation/sidecar.md).

@@ -1,8 +1,8 @@
 # Updates and uninstallation
 
-These steps apply to SlopWorld installed with the installer or your package manager.
-To update the container daemon, see [Update](../installation/sidecar.md#update) in the sidecar guide.
-For a source checkout, see [Build from source](../development/build.md).
+These steps cover the installer and distribution packages. For the container
+daemon, see [Update](../installation/sidecar.md#update) in the sidecar guide; for a
+source checkout, see [Build from source](../development/build.md).
 
 ## Updating
 
@@ -16,13 +16,12 @@ Without the menu, name the components to update:
 python3 install.py --install slopd
 ```
 
-The installer then reloads the user units and restarts the daemon on the new
-version if it is running; a stopped or disabled daemon stays as it is. Add
-`--no-service` to skip that step.
+The installer then reloads the user units and restarts the daemon if it is
+running; a stopped daemon stays stopped. Add `--no-service` to skip this.
 
-Otherwise, download the new packages for your installed components and follow the
+Otherwise, download the new packages and follow the
 [package installation](../installation/linux.md#get-binaries) steps. The package
-manager does not restart the daemon. Reload and restart it as your normal user:
+manager does not restart the daemon; do it as your normal user:
 
 ```sh
 systemctl --user daemon-reload
@@ -33,9 +32,9 @@ Agent and shell sessions in tmux keep running their current processes. Restart a
 agent from the sidebar to start it under the updated daemon.
 
 A browser tab left open across the update shows **Update available · Reload** in the
-status bar. If the tab first needs a part of the client that only the old version
-had, such as the code editor, it reloads by itself, unless an editor, a dialog or a
-form holds unsaved changes; then save them and click **Reload**.
+status bar. If the tab then fails to load a part of the old client, such as the code
+editor, it reloads by itself, unless something holds unsaved changes; then save them
+and click **Reload**.
 
 ## Removing
 

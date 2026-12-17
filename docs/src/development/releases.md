@@ -1,15 +1,15 @@
 # Packaging and releases
 
 GitHub Actions tests, builds, attests, and publishes versioned releases.
-Start with [Build from source](build.md) for the toolchain and checks.
+[Build from source](build.md) covers the toolchain and checks.
 
 ## Versioned GitHub releases
 
 ### Prepare a version
 
 1. Finish the `CHANGELOG.md` entry and set its date to the release day, just
-   before tagging. It supplies the release description; the tooling compares
-   neither date with the tag and appends the install and verification links itself.
+   before tagging. It becomes the release description, with install and
+   verification links appended; nothing checks the date against the tag.
 2. Run `just release-bump-version {{#constant release_version}}`, then
    `just generate-all`. Review and commit the changes on `main`.
 3. Tag the commit `{{#constant release_tag}}`. HEAD must have exactly one release
@@ -22,23 +22,21 @@ Start with [Build from source](build.md) for the toolchain and checks.
    ```
 
 The **Release** workflow requires the tagged commit to belong to `origin/main`.
-It resolves one commit, runs the reusable test workflow against it, and then
-builds Arch, Debian, and Fedora packages for x86_64, and Debian and Fedora packages
-for ARM64 on a native ARM runner. The test workflow runs the Rust tests on both
-architectures. Each architecture also builds the desktop app once on Debian 13 and
-packages it as `slopworld` for the same distributions. An assemble job combines the packages with the standalone
-`install.py` installer, release notes, `SHA256SUMS`, and `release.json`. A tagged release also
-publishes the multi-architecture container image `ghcr.io/droserasprout/slopworld`
-from `docker/Dockerfile`, tagged with the version and `latest`. Native
-packages compile in their distribution containers. The build consumes committed
-artwork and checks protocol outputs and the documentation book.
-Run generators and review their changes before tagging; CI does not regenerate
-artwork with a different host renderer.
+It resolves one commit and runs the reusable test workflow against it, including
+the Rust tests on both architectures. It then builds Arch, Debian, and Fedora
+packages for x86_64, and Debian and Fedora packages for ARM64 on a native ARM
+runner, each in its distribution's container. Each architecture also builds the
+desktop app once on Debian 13 and packages it as `slopworld` for the same
+distributions. The build uses committed artwork and checks protocol outputs and the
+book, so run generators and review their changes before tagging; CI does not
+regenerate artwork with a different host renderer.
 
-GitHub signs provenance attestations for the packages, `SHA256SUMS`, release
-notes, and `release.json`. The manifest records the commit, version, and file
-hashes. The workflow then publishes and attests the sidecar image for
-`linux/amd64` and `linux/arm64`.
+An assemble job combines the packages with the standalone `install.py` installer,
+release notes, `SHA256SUMS`, and `release.json`, which records the commit, version,
+and file hashes. GitHub signs provenance attestations for all of them. A tagged
+release then publishes and attests the container image
+`ghcr.io/droserasprout/slopworld` from `docker/Dockerfile` for `linux/amd64` and
+`linux/arm64`, tagged with the version and `latest`.
 
 A separate publication job downloads the exact build artifact by ID, checks its
 manifest and checksums, and verifies each file's attestation against the source
@@ -83,13 +81,15 @@ After publication, the **site** job of the same run rebuilds the book and
 ### Preview without publication
 
 Run **Release** manually from the Actions page to build a preview.
-To prepare a new unreleased base version, run `just release-bump-version <next-version> true`.
-This leaves the changelog untouched; tagged releases still require
-dated release notes.
-Previews run tests and the same packaging and attestation path, using a version
-such as `{{#constant release_version}}-preview-0123456789ab`. They upload a `release-<version>` workflow
-artifact retained for 30 days. They do not publish GitHub releases or sidecar
-images. Manual runs are previews even when a tag is selected.
+Manual runs are previews even when a tag is selected. Previews run the tests and
+the same packaging and attestation path with a version such as
+`{{#constant release_version}}-preview-0123456789ab`, and upload a
+`release-<version>` workflow artifact kept for 30 days. They publish no GitHub
+release or image.
+
+To start a new unreleased base version, run
+`just release-bump-version <next-version> true`. It leaves the changelog untouched;
+tagged releases still need dated release notes.
 
 ### Verify a download
 
@@ -105,8 +105,8 @@ gh attestation verify slopd-{{#constant release_version}}-x86_64.pkg.tar.zst \
 ```
 
 Add `--source-digest <commit>` to require a particular source commit. After
-downloading all packages, run `sha256sum --check SHA256SUMS` as an additional
-integrity check. Checksums alone do not establish who built a file.
+downloading all packages, `sha256sum --check SHA256SUMS` checks integrity; checksums
+alone do not show who built a file.
 
 The container image's provenance uses `.github/workflows/image.yml` as its signer:
 
@@ -126,32 +126,31 @@ still receive updates.
 
 ### Local release packages
 
-`just release-package` retains the full local generation, validation, and
-packaging flow. It requires a clean tagged commit on `main` (or a detached tagged
-commit belonging to `main`), an x86_64 Linux build host, and Podman. It packages
-x86_64 only; hosted releases add ARM64. Set
-`CONTAINER=docker` to use Docker. `CONTAINER`, `CONTAINER_BUILD_ARGS` and
-`CONTAINER_RUN_ARGS` are shell words: quote a path with spaces, and add engine options
-directly, as in `CONTAINER='podman --remote'`. Nothing in them is expanded. All native packages build in containers. Install [mdBook](contributing.md#documentation) for book
-validation. Output goes to
-`dist/{{#constant release_version}}/`; set `RELEASE_DIR` to override it.
+`just release-package` runs the full generation, validation, and packaging flow
+locally, building every native package in a container. It needs a clean tagged
+commit on `main` (or a detached tagged commit belonging to `main`), an x86_64 Linux
+host, Podman, and [mdBook](contributing.md#documentation). It packages x86_64 only;
+hosted releases add ARM64. Set `CONTAINER=docker` to use Docker. `CONTAINER`,
+`CONTAINER_BUILD_ARGS` and `CONTAINER_RUN_ARGS` are shell words, never expanded:
+quote a path with spaces, and add engine options directly, as in
+`CONTAINER='podman --remote'`. Output goes to `dist/{{#constant release_version}}/`;
+set `RELEASE_DIR` to override it.
 
 `just release-publish` also builds locally and publishes through your authenticated
-GitHub CLI. It does not produce hosted-build attestations. Prefer pushing a release
-tag to use the verifiable CI flow. Local commands never commit changes or move tags;
+GitHub CLI, without hosted-build attestations; prefer pushing a tag for the
+verifiable CI flow. Local commands never commit or move tags, but
 `just release-publish` creates a missing remote tag at the built commit.
 
 <a id="publish"></a>
 
 ## Distribution packages
 
-These commands compile once and build separate `slopd` and `slopctl`
-packages without publishing or installing them.
-Use `just package-product debian slopctl` (or another distro/product) to build only
-one package.
-Each needs the [build prerequisites](build.md#prerequisites) and its distribution's
-native packaging tools. Commit changes before
-packaging to record the source revision. `VERSION` overrides the build version.
+These commands compile once on the host and build separate `slopd` and `slopctl`
+packages without publishing or installing them; `just package-product debian slopctl`
+(or another distribution and product) builds one. Each needs the
+[build prerequisites](build.md#prerequisites) and its distribution's packaging
+tools. Commit before packaging to record the source revision. `VERSION` overrides
+the build version.
 
 Build Debian/Ubuntu and Fedora packages on the oldest distribution release you
 intend to support; their library requirements come from the build host.
@@ -168,7 +167,7 @@ The packages go to `dist/arch/`; override with `ARCH_DIR`.
 
 ### Debian packages
 
-Install `libasound2-dev` and `dpkg-dev` on Debian or Ubuntu, then run:
+Install `dpkg-dev` on Debian or Ubuntu, then run:
 
 ```sh
 just package-debian
@@ -178,7 +177,7 @@ The packages go to `dist/debian/`; override with `DEB_DIR`.
 
 ### Fedora packages
 
-Install `alsa-lib-devel`, `rpm-build`, and `redhat-rpm-config` on Fedora, then run:
+Install `rpm-build` and `redhat-rpm-config` on Fedora, then run:
 
 ```sh
 just package-fedora

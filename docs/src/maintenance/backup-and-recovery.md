@@ -7,9 +7,7 @@ for sandbox limits.
 ## Backup contents
 
 The table lists default locations for an installation without a sidecar. If the
-daemon runs remotely, back up its configuration and data on that machine. On client
-machines, also back up saved connections in
-`<CONFIG>/endpoints/`. See
+daemon runs remotely, back up its configuration and data on that machine. See
 [Paths and files](../reference/paths.md) for overrides, XDG locations, and sidecar paths.
 
 | Data | Default location | Include |
@@ -21,11 +19,11 @@ machines, also back up saved connections in
 | Jukebox | `~/.config/slopworld/jukebox/`, `~/.local/share/slopworld/jukebox.toml` and `~/.local/share/slopworld/librespot/` | Stations, liked songs, and the cached Spotify sign-in. |
 | External data | Your project, worktree, cache-mount, and credential-source paths | These are not backed up by copying SlopWorld's roots. |
 
-Preserve `config.toml`, which contains the authoritative daemon token.
-The daemon recreates its `endpoints/local.toml` descriptor; it cannot replace that
-configuration. Saved client connections in `endpoints/NAME.toml` must be backed up.
-Daemon caches, including activity, are disposable.
-`<DATA>/browser-sessions.json` may be left out; browsers then pair again.
+`config.toml` holds the authoritative daemon token. The daemon recreates its
+`endpoints/local.toml` descriptor from it, but saved client connections in
+`<CONFIG>/endpoints/NAME.toml`, on each client machine, must be backed up.
+Daemon caches, including activity, are disposable. `<DATA>/browser-sessions.json`
+may be left out; browsers then pair again.
 
 ## Backup procedure
 
@@ -42,19 +40,19 @@ Daemon caches, including activity, are disposable.
    then start the daemon or container again.
 
 Keep any `workspace.save-journal` with the same backup's configuration and data
-files. Do not delete the journal or combine files from different backup revisions.
+files. Do not delete the journal or mix files from different backups.
 
 ## Machine recovery
 
-Stop writers and stop the daemon or container as in
-[Create a backup](#backup-procedure). Restore configuration, data, private state,
-and external data from the same backup to their configured
-locations. Finish restoring projects before starting agents that reference them.
+Stop writers and the daemon or container as in the
+[backup procedure](#backup-procedure). Restore configuration, data, private state,
+and external data from the same backup to their configured locations. Finish
+restoring projects before starting agents that reference them.
 
 If `workspace.save-journal` is present, restore the original `SLOPD_CONFIG_ROOT` and
-`SLOPD_DATA` mapping before starting the daemon. Startup
-recovers interrupted workspace transactions before loading records. This recovery
-covers process interruption, not power-loss durability.
+`SLOPD_DATA` mapping before starting the daemon. Startup recovers interrupted
+workspace transactions before loading records. This covers process interruption,
+not power loss.
 
 To start the daemon's systemd service, run this on its machine:
 
@@ -62,16 +60,14 @@ To start the daemon's systemd service, run this on its machine:
 systemctl --user start slopd
 ```
 
-For containers, follow [Sidecar mode](../installation/sidecar.md). Agents with autostart enabled start automatically.
-Start other agents from the sidebar. The daemon recreates its endpoint descriptor
-from the saved configuration.
+For containers, follow [Sidecar mode](../installation/sidecar.md). Agents with
+autostart enabled start by themselves; start the others from the sidebar.
 
 ## Agent private-state recovery
 
-Resetting or deleting a configured agent moves its state to recoverable trash,
-retained for at least 14 days. Temporary-agent state is removed instead.
-See [Private state](../agents/configuring-agents.md#private-state) for the lifecycle of
-restart, reset, and deletion.
+Resetting or deleting a configured agent moves its state to trash, kept for at
+least 14 days; see [Private state](../agents/configuring-agents.md#private-state)
+for the full lifecycle.
 
 To restore a trash entry:
 
@@ -80,7 +76,6 @@ To restore a trash entry:
 3. Open **Settings > Storage**.
 4. Select **Restore** on the agent's trash entry.
 
-A deleted agent can be restored when its name is available and its saved project
-and mounts remain valid. Restore the project configuration first if needed.
-Configured agents retain their private state while Down. Remove unwanted orphaned
-entries through **Settings > Storage**.
+A deleted agent can be restored when its name is free and its saved project and
+mounts are still valid; restore the project configuration first if needed.
+Remove unwanted orphaned entries in **Settings > Storage**.

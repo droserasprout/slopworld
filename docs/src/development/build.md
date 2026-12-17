@@ -1,13 +1,9 @@
 # Build from source
 
-Build and install SlopWorld from a source checkout, then run checks for your changes.
-For prebuilt packages, see [Linux installation](../installation/linux.md).
-To build and run the daemon in a container, follow the
-[Sidecar mode](../installation/sidecar.md) guide.
+For prebuilt packages, see [Linux installation](../installation/linux.md); to run
+the daemon in a container, see [Sidecar mode](../installation/sidecar.md).
 
 ## Prerequisites
-
-Install these tools before building:
 
 | Tool | Requirement |
 | --- | --- |
@@ -52,15 +48,14 @@ To compile without installing, choose a target:
 
 | Command | Builds |
 | --- | --- |
-| `just build` | Daemon and CLI |
-| `just daemon-build` | Daemon and CLI |
+| `just build` or `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
 | `just client-bundle DIR` | Client bundle in an emptied `DIR`, for `SLOPWORLD_DIST` |
 | `just client-tauri` | Desktop app binary and Tauri's own deb and rpm bundles |
 | `just client-package` | Desktop app packages in `dist/client` (run on Debian 13) |
 | `just docker-image` | Sidecar container image `slopworld:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
 
-Builds use Debug mode by default. Use `just BUILD=release build` for Release.
+Builds use Debug mode by default; `just BUILD=release build` builds Release.
 A Release `slopd` embeds the web client: the bundle in `SLOPWORLD_DIST` if set (the build
 fails when it lacks `index.html`), else `web/dist` if built (with a warning, since it may
 be stale). Debug builds serve `web/dist` from disk. `just BUILD=release install` first
@@ -69,22 +64,22 @@ is set; run `just client-install` once beforehand.
 Run `just clean` to remove build and coverage output.
 
 Run `just` for common commands, `just --list` for all recipes, or `just --show daemon-build` to inspect one.
-Settings accept environment values or overrides such as
-`just BUILD=release build`. Put assignments before recipe names.
+Settings such as `BUILD` come from the environment or from assignments placed before
+recipe names.
 
 ## Checks
 
 ### Format, lint, and test
 
-Run the relevant tests before finishing a change. These recipes cover the daemon,
-sidecar, client, and Python tools:
+Run the relevant tests before finishing a change. The aggregate recipes cover the
+daemon, client, and Python tools:
 
 | Command | Purpose |
 | --- | --- |
-| `just format` | Apply Rust and Python formatting. |
-| `just lint` | Check formatting, Rust Clippy warnings, Python Ruff rules, and strict mypy types. |
-| `just test` | Run tests, including benchmark helpers. Requires `tmux`. |
-| `just ci` | Run the CI checks, including coverage and generated-protocol validation. Also requires the [coverage tools](#coverage). |
+| `just format` | Apply Rust, Python, and TypeScript formatting, including the desktop shell. |
+| `just lint` | Check formatting and static analysis: Clippy, Ruff and strict mypy, and the client checks below. |
+| `just test` | Run unit tests, including benchmark helpers. Requires `tmux`. |
+| `just ci` | Run the CI unit checks, including Rust coverage and generated-file validation. Requires the [coverage tools](#coverage). |
 
 For documentation changes, run `just docs-build`. See
 [Contributing](contributing.md#documentation) for book validation and preview commands.
@@ -98,7 +93,8 @@ For documentation changes, run `just docs-build`. See
 | Desktop shell | `desktop-format` | `desktop-lint` | `desktop-test` |
 | Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
-Prefix each recipe with `just`. Python formatting uses 120 columns, single quotes, and sorted imports.
+Prefix each recipe with `just`. The desktop shell is outside the aggregate `lint` and
+`test`. Python formatting uses 120 columns, single quotes, and sorted imports.
 Biome formats the client at 120 columns with two-space indents and sorted imports; `web/biome.json`
 lists the generated files it skips and the lint rules turned off. `client-lint` also runs ESLint for
 the type-aware checks Biome lacks: unhandled promises and switches that miss a case. Knip then rejects
@@ -120,11 +116,10 @@ For Rust coverage, install `cargo-llvm-cov`:
 
 ```sh
 cargo install cargo-llvm-cov --locked
-rustup component add llvm-tools-preview
 ```
 
-`cargo-llvm-cov` selects matching LLVM tools from the active rustup toolchain.
-With a system Rust installation, set `LLVM_COV` and `LLVM_PROFDATA` to matching tools.
+It uses `llvm-tools-preview` from the pinned rustup toolchain. With a system Rust
+installation, set `LLVM_COV` and `LLVM_PROFDATA` to matching tools instead.
 
 Run `just coverage` to write Python and Rust reports under `coverage/`.
 Use `tools-coverage` or `daemon-coverage` for one component,
