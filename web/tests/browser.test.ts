@@ -73,6 +73,14 @@ function stubBrowser(status = 200) {
   return { replace };
 }
 
+function pending<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+
 async function connecting() {
   const handlers = { message: vi.fn(), closed: vi.fn() };
   const connected = new BrowserTransport().connect(handlers);
@@ -102,25 +110,84 @@ describe("browser transport", () => {
     );
   });
 
-  it("does not open a socket after a failed authentication check", async () => {
+  it("closes the socket it started alongside a failed authentication check, without reporting it", async () => {
+    stubBrowser(401);
+    const handlers = { message: vi.fn(), closed: vi.fn() };
+    const refused = new BrowserTransport().connect(handlers);
+    const [socket] = FakeSocket.sockets;
+    socket!.open(PROTOCOL);
+    await expect(refused).rejects.toThrow("HTTP 401");
+    expect(socket!.closes).toBe(1);
+    socket!.closedByServer(1000, "bye");
+    expect(handlers.closed).not.toHaveBeenCalled();
+  });
+
+  it("opens the socket without waiting for the health check, which still names the outcome", async () => {
+    FakeSocket.sockets = [];
+    const health = pending<Response>();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(null, { status: 401 })),
+      vi.fn(() => health.promise),
     );
-    const socket = vi.fn();
-    vi.stubGlobal("WebSocket", socket);
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("location", { href: "http://daemon.test/app/", replace: vi.fn() });
+    const handlers = { message: vi.fn(), closed: vi.fn() };
+    let settled = false;
+    const connected = new BrowserTransport().connect(handlers).finally(() => {
+      settled = true;
+    });
+    // The socket starts in the same turn as the health request: no round trip ahead of it.
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.sockets).toHaveLength(1);
+    const socket = FakeSocket.sockets[0]!;
+    socket.open(PROTOCOL);
+    // Messages before the health reply go straight on; the hub holds them until it commits.
+    socket.deliver(Uint8Array.of(5));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(handlers.message.mock.calls).toEqual([[Uint8Array.of(5)]]);
+    health.resolve(new Response(Uint8Array.of(7)));
+    const daemon = await connected;
+    expect(daemon.health).toEqual(Uint8Array.of(7));
+  });
 
-    const transport = new BrowserTransport();
-    await expect(transport.connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
-    expect(socket).not.toHaveBeenCalled();
+  it("an open socket lost while the health check is outstanding rejects the connect", async () => {
+    FakeSocket.sockets = [];
+    const health = pending<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => health.promise),
+    );
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("location", { href: "http://daemon.test/app/", replace: vi.fn() });
+    const handlers = { message: vi.fn(), closed: vi.fn() };
+    const connected = new BrowserTransport().connect(handlers);
+    const socket = FakeSocket.sockets[0]!;
+    socket.open(PROTOCOL);
+    socket.closedByServer(1001, "going away");
+    health.resolve(new Response(Uint8Array.of(7)));
+    await expect(connected).rejects.toThrow("going away");
+    expect(handlers.closed).not.toHaveBeenCalled();
+  });
+
+  it("a refused socket waits for the health check to name the error", async () => {
+    FakeSocket.sockets = [];
+    const health = pending<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => health.promise),
+    );
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("location", { href: "http://daemon.test/app/", replace: vi.fn() });
+    const connected = new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() });
+    FakeSocket.sockets[0]!.closedByServer(1006);
+    health.resolve(new Response(null, { status: 502 }));
+    await expect(connected).rejects.toThrow("Daemon unreachable (HTTP 502)");
   });
 
   it("reports a proxy's gateway error as an unreachable daemon, not an authentication failure", async () => {
     for (const status of [502, 503, 504]) {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => new Response(null, { status })),
-      );
+      stubBrowser(status);
       await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow(
         `Daemon unreachable (HTTP ${status})`,
       );
@@ -152,7 +219,8 @@ describe("browser transport", () => {
       end: "unknown",
     });
     expect(replace).not.toHaveBeenCalled();
-    expect(FakeSocket.sockets).toEqual([]);
+    // Each refused connect closed the socket it started alongside the check.
+    expect(FakeSocket.sockets.every((socket) => socket.closes === 1)).toBe(true);
 
     // The dev preview's proxy holds the token: its 401 is a plain failure.
     vi.stubEnv("DEV", true);

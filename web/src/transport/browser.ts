@@ -49,77 +49,131 @@ export class BrowserTransport implements Transport {
   }
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
-    // Browsers hide the HTTP status of a failed WebSocket upgrade.
-    const health = await fetch(daemonPath("/api/health"), {
-      cache: "no-store",
-      headers: clientHeaders(),
-      credentials: "same-origin",
-      redirect: "error",
-      signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
-    });
-    // The page stays, drafts and all: the hub asks to pair again in place.
-    if (health.status === 401 && !import.meta.env.DEV) {
-      throw new PairingRequired(pairingEnd(new Uint8Array(await health.arrayBuffer())));
+    // The health check and the socket start together: the check is only there to name
+    // a refusal, since browsers hide the HTTP status of a failed WebSocket upgrade.
+    const health = checkHealth();
+    // Awaited below, unless the socket cannot even be created.
+    health.catch(() => undefined);
+    const opening = openSocket(handlers);
+    // Health decides the error: a refused socket says nothing about why.
+    let healthReply: Uint8Array;
+    try {
+      healthReply = await health;
+    } catch (error) {
+      opening.abandon();
+      throw error;
     }
-    // A proxy in front of a stopped daemon answers 502-504: not an authentication problem.
-    if (health.status >= 502 && health.status <= 504) {
-      throw new Error(`Daemon unreachable (HTTP ${health.status})`);
-    }
-    if (!health.ok) {
-      throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
-    }
-    const healthReply = new Uint8Array(await health.arrayBuffer());
+    const socket = await opening.socket;
+    opening.commit();
+    return { ...socket, health: healthReply };
+  }
+}
 
-    const url = new URL(daemonPath("/ws"), location.href);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    // The daemon compresses its messages when offered the deflate protocol.
-    const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL, ...proofProtocols()]);
-    socket.binaryType = "arraybuffer";
-    return new Promise((resolve, reject) => {
-      let inflater: MessageInflater | undefined;
-      let open = false;
-      let done = false;
-      const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT_MS);
-      const finish = (reason: string) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        if (open) handlers.closed(reason);
-        else reject(new Error(reason));
-      };
-      socket.onopen = () => {
-        if (done) {
+/** The health reply; rejects with the reason a connect cannot go on. */
+async function checkHealth(): Promise<Uint8Array> {
+  const health = await fetch(daemonPath("/api/health"), {
+    cache: "no-store",
+    headers: clientHeaders(),
+    credentials: "same-origin",
+    redirect: "error",
+    signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+  });
+  // The page stays, drafts and all: the hub asks to pair again in place.
+  if (health.status === 401 && !import.meta.env.DEV) {
+    throw new PairingRequired(pairingEnd(new Uint8Array(await health.arrayBuffer())));
+  }
+  // A proxy in front of a stopped daemon answers 502-504: not an authentication problem.
+  if (health.status >= 502 && health.status <= 504) {
+    throw new Error(`Daemon unreachable (HTTP ${health.status})`);
+  }
+  if (!health.ok) {
+    throw new Error(`Daemon authentication check failed (HTTP ${health.status})`);
+  }
+  return new Uint8Array(await health.arrayBuffer());
+}
+
+interface Opening {
+  /** The open socket, before the health reply joins it. */
+  readonly socket: Promise<Omit<DaemonSocket, "health">>;
+  /**
+   * Hand the open socket to the connect: from here a failure reports `closed`.
+   * Throws when it already failed while the health check was outstanding.
+   */
+  commit(): void;
+  /** Close the socket without reporting it, open or not: the connect failed elsewhere. */
+  abandon(): void;
+}
+
+/**
+ * Open the daemon socket. Messages that arrive before the connect resolves go to the
+ * handlers at once; the hub holds a generation's early messages until it commits.
+ */
+function openSocket(handlers: SocketHandlers): Opening {
+  const url = new URL(daemonPath("/ws"), location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  // The daemon compresses its messages when offered the deflate protocol.
+  const socket = new WebSocket(url, [DEFLATE_PROTOCOL, PROTOCOL, ...proofProtocols()]);
+  socket.binaryType = "arraybuffer";
+  let inflater: MessageInflater | undefined;
+  let committed = false;
+  let failure: string | undefined;
+  let done = false;
+  const timer = setTimeout(() => socket.close(), CONNECT_TIMEOUT_MS);
+  const opened = new Promise<Omit<DaemonSocket, "health">>((resolve, reject) => {
+    const finish = (reason: string) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (committed) handlers.closed(reason);
+      else {
+        failure = reason;
+        reject(new Error(reason));
+      }
+    };
+    socket.onopen = () => {
+      if (done) {
+        socket.close();
+        return;
+      }
+      clearTimeout(timer);
+      if (socket.protocol === DEFLATE_PROTOCOL) inflater = new MessageInflater();
+      resolve({
+        send: (bytes) => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(bytes as Uint8Array<ArrayBuffer>);
+        },
+        close: () => socket.close(),
+      });
+    };
+    socket.onmessage = (event) => {
+      if (done || !(event.data instanceof ArrayBuffer)) return;
+      let message: Uint8Array = new Uint8Array(event.data);
+      if (inflater) {
+        try {
+          message = inflater.inflate(message);
+        } catch (error) {
+          // A lost or corrupt segment desynchronizes the stream: start a new socket.
+          finish(`compressed stream failed: ${error instanceof Error ? error.message : String(error)}`);
           socket.close();
           return;
         }
-        clearTimeout(timer);
-        open = true;
-        if (socket.protocol === DEFLATE_PROTOCOL) inflater = new MessageInflater();
-        resolve({
-          health: healthReply,
-          send: (bytes) => {
-            if (socket.readyState === WebSocket.OPEN) socket.send(bytes as Uint8Array<ArrayBuffer>);
-          },
-          close: () => socket.close(),
-        });
-      };
-      socket.onmessage = (event) => {
-        if (done || !(event.data instanceof ArrayBuffer)) return;
-        let message: Uint8Array = new Uint8Array(event.data);
-        if (inflater) {
-          try {
-            message = inflater.inflate(message);
-          } catch (error) {
-            // A lost or corrupt segment desynchronizes the stream: start a new socket.
-            finish(`compressed stream failed: ${error instanceof Error ? error.message : String(error)}`);
-            socket.close();
-            return;
-          }
-        }
-        handlers.message(message);
-      };
-      socket.onerror = () => finish("socket error");
-      socket.onclose = (event) => finish(event.reason || `socket closed (${event.code})`);
-    });
-  }
+      }
+      handlers.message(message);
+    };
+    socket.onerror = () => finish("socket error");
+    socket.onclose = (event) => finish(event.reason || `socket closed (${event.code})`);
+  });
+  // A socket that fails while the health check decides the error is not awaited.
+  opened.catch(() => undefined);
+  return {
+    socket: opened,
+    commit: () => {
+      if (failure !== undefined) throw new Error(failure);
+      committed = true;
+    },
+    abandon: () => {
+      done = true;
+      clearTimeout(timer);
+      socket.close();
+    },
+  };
 }

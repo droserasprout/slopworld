@@ -478,6 +478,7 @@ function BoardView(props: ViewProps) {
                   openCard={showCard}
                   close={closeCard}
                   pane={props.pane.id}
+                  visible={props.visible()}
                 />
               )}
             </Show>

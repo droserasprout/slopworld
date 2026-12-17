@@ -68,13 +68,19 @@ export function CardWindow(props: {
   close: () => void;
   /** The Board pane showing the window; closing it asks while a draft is unsaved. */
   pane: string;
+  /** The Board pane is shown, not stacked behind another. */
+  visible: boolean;
 }): JSX.Element {
   const app = useApp();
   const tasks = useValue(app.services.tasks.feed.value);
   const sessions = useValue(app.hub.sessions);
   const projects = useValue(app.services.projects.catalog.value);
   const scopes = useValue(app.services.projects.scopes);
-  onSettled(() => app.services.tasks.retain());
+  // Hidden behind another pane, the window holds no task poll and reads nothing.
+  createEffect(
+    () => props.visible,
+    (visible) => (visible ? app.services.tasks.retain() : undefined),
+  );
 
   const editable = () => props.writable && !props.busy;
   const ids = () => ({ board: props.board.id, card: props.card.id });
@@ -95,8 +101,10 @@ export function CardWindow(props: {
       .map((scope): WorktreeTarget => ({ id: scope.worktree, project: scope.project, label: scope.label })),
   }));
   // The feed holds list rows; the card's feed shows its tasks whole.
-  const linkedTasks = useFullTasks(app, () =>
-    props.card.links.filter((link) => link.kind === "task").map((link) => link.target),
+  const linkedTasks = useFullTasks(
+    app,
+    () => props.card.links.filter((link) => link.kind === "task").map((link) => link.target),
+    () => props.visible,
   );
 
   // Drafts are null until edited and shown over the card's value. A derived signal

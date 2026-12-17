@@ -99,8 +99,11 @@ export class BoardsService {
   readonly #reads = new Map<string, HeldRead>();
 
   constructor(readonly hub: Hub) {
+    // No push refreshes a board read. Project changes reach the boards through the
+    // store's revision (each read reconciles boards with the projects), and every held
+    // read polls with that revision, so a projects push (worktree and worker lifecycle,
+    // config saves) would only add a read per push.
     this.catalog = new Resource<BoardCatalog>(hub, {
-      refreshOn: ["projects"],
       load: () => conditionalRead(hub, this.catalog, { summary: true, archived: this.#archiveViewers > 0 }),
     });
     // Attachment IDs belong to one daemon: another endpoint's pictures are not cached.
@@ -149,7 +152,6 @@ export class BoardsService {
     let entry = this.#reads.get(key);
     if (!entry) {
       const resource: Resource<BoardCatalog> = new Resource<BoardCatalog>(this.hub, {
-        refreshOn: ["projects"],
         load: () => conditionalRead(this.hub, resource, read),
       });
       entry = { resource, release: resource.retain(), users: 0 };

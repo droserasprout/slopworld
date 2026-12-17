@@ -12,6 +12,8 @@ import {
   SessionResultSchema,
   SessionsReplySchema,
   type SessionViewSchema,
+  TaskResultSchema,
+  TaskSchema,
   TasksReplySchema,
   UsageSnapshotSchema,
 } from "../src/protocol/gen/slopworld_pb";
@@ -342,6 +344,57 @@ describe("task and usage refresh", () => {
     expect(tasks.feed.value.get()).not.toBe(beforeRestart);
     expect(tasks.feed.value.get()?.map(({ id }) => id)).toEqual(["a", "b"]);
     release();
+    hub.stop();
+  });
+
+  it("reads a whole task once per change, shared by every reader, and keeps it on failure", async () => {
+    const whole = { a: { id: "a", body: "full a", updatedMs: 1n }, b: { id: "b", body: "full b", updatedMs: 1n } };
+    const reads: string[] = [];
+    let failing = false;
+    const gate = pending<void>();
+    const transport: Transport = {
+      kind: "browser",
+      async http(_method, url) {
+        const match = /^\/api\/tasks\/(\w+)/u.exec(url);
+        if (!match) return new Uint8Array();
+        reads.push(match[1]!);
+        await gate.promise;
+        if (failing) throw new Error("offline");
+        const task = whole[match[1] as keyof typeof whole];
+        return toBinary(TaskResultSchema, create(TaskResultSchema, { task }));
+      },
+      async connect(): Promise<DaemonSocket> {
+        return { send() {}, close() {} };
+      },
+    };
+    const hub = new Hub(transport);
+    hub.start();
+    await nextTurn();
+    const tasks = new Tasks(hub);
+    const row = (id: "a" | "b", updatedMs: bigint) => create(TaskSchema, { id, updatedMs });
+
+    // Two views asking for the same row at once share one read.
+    const first = tasks.whole(row("a", 1n));
+    const second = tasks.whole(row("a", 1n));
+    gate.resolve();
+    expect((await first)?.body).toBe("full a");
+    expect(await second).toBe(await first);
+    expect(reads).toEqual(["a"]);
+
+    // An unchanged row is served from the held task; another task reads on its own.
+    await tasks.whole(row("a", 1n));
+    await tasks.whole(row("b", 1n));
+    expect(reads).toEqual(["a", "b"]);
+
+    // Only the task whose row moved is read again.
+    whole.a = { ...whole.a, body: "full a, progressed", updatedMs: 2n };
+    expect((await tasks.whole(row("a", 2n)))?.body).toBe("full a, progressed");
+    await tasks.whole(row("b", 1n));
+    expect(reads).toEqual(["a", "b", "a"]);
+
+    // A failed read keeps the last whole task.
+    failing = true;
+    expect((await tasks.whole(row("b", 3n)))?.body).toBe("full b");
     hub.stop();
   });
 

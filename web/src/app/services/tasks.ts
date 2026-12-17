@@ -2,7 +2,8 @@
 //! Task records have no socket update event, so the feed polls every ten seconds
 //! while a reader holds it, with the list's revision so an unchanged list is not resent.
 //! The feed holds list rows: each body on one line and cut, without the note or history.
-//! Views that show a task's text read it whole with `full`.
+//! Views that show a task's text read it whole with `whole`, which shares one read
+//! per task and change (its `updatedMs`) among every view showing it.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -99,6 +100,11 @@ export function batchError(result: TaskBatchResult): string | null {
   return `Changed ${result.committed.length} tasks; failed ${result.failed.length}; not attempted ${result.unattempted.length}. ${details}`;
 }
 
+interface WholeTask {
+  task?: Task;
+  pending?: { readonly updatedMs: bigint; readonly read: Promise<Task | undefined> };
+}
+
 export class Tasks {
   readonly feed: Resource<Task[]>;
 
@@ -106,6 +112,8 @@ export class Tasks {
   #stopPoll: (() => void) | undefined;
   /** The daemon revision of each list read, so a value only ever pairs with its own. */
   readonly #revisions = new WeakMap<Task[], string>();
+  /** Whole tasks by ID, each with the read in flight for a newer row. */
+  readonly #whole = new Map<string, WholeTask>();
 
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
@@ -119,6 +127,7 @@ export class Tasks {
           a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
         );
         if (reply.revision) this.#revisions.set(tasks, reply.revision);
+        this.#forgetWhole(tasks);
         return tasks;
       },
     });
@@ -149,10 +158,35 @@ export class Tasks {
     return tasks ? this.#revisions.get(tasks) : undefined;
   }
 
-  /** One task whole: body, note and history. */
-  async full(id: string): Promise<Task | undefined> {
-    const reply = await this.hub.call("task", "GET", { params: { id }, caller: HOST });
-    return reply.task;
+  /**
+   * The task of a feed row whole: body, note and history. Reads it only when no
+   * held or pending read is at least as new as the row, so views showing the same
+   * task share one read per change. A failed read keeps the last whole task.
+   */
+  async whole(row: Task): Promise<Task | undefined> {
+    const entry = this.#whole.get(row.id) ?? {};
+    this.#whole.set(row.id, entry);
+    if (entry.task && entry.task.updatedMs >= row.updatedMs) return entry.task;
+    if (entry.pending && entry.pending.updatedMs >= row.updatedMs) return entry.pending.read;
+    const read = this.hub
+      .call("task", "GET", { params: { id: row.id }, caller: HOST })
+      .then(({ task }) => {
+        // A newer read may have landed first; never step back.
+        if (task && (!entry.task || task.updatedMs >= entry.task.updatedMs)) entry.task = task;
+        return entry.task;
+      })
+      .catch(() => entry.task)
+      .finally(() => {
+        if (entry.pending?.read === read) entry.pending = undefined;
+      });
+    entry.pending = { updatedMs: row.updatedMs, read };
+    return read;
+  }
+
+  /** Drop whole tasks the list no longer holds. */
+  #forgetWhole(rows: readonly Task[]): void {
+    const listed = new Set(rows.map((row) => row.id));
+    for (const id of this.#whole.keys()) if (!listed.has(id)) this.#whole.delete(id);
   }
 
   spawn(body: RequestOf<"workers", "POST">, caller = HOST) {

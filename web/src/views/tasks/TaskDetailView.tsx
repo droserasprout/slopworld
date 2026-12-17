@@ -3,7 +3,7 @@
 //! Task entries removed from a feed stay hidden through the shared preference
 //! `taskFeedDismissals`.
 
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import {
   taskCanCancel,
@@ -57,7 +57,11 @@ function TaskDetail(props: ViewProps) {
   const [cardId, setCardId] = createSignal<string>();
   const [error, setError] = createSignal<string | null>(null);
 
-  onSettled(() => tasks.retain());
+  // A hidden reader (stacked behind another pane) holds no poll and reads nothing.
+  createEffect(
+    () => props.visible(),
+    (visible) => (visible ? tasks.retain() : undefined),
+  );
   const id = () => props.pane.props.id ?? "";
   createEffect(
     () => ({ visible: props.visible(), task: id() }),
@@ -90,7 +94,7 @@ function TaskDetail(props: ViewProps) {
     return link.card.links.filter((l) => l.kind === "task").map((l) => l.target);
   };
   // The feed holds list rows; the reader shows each task whole.
-  const shown = useFullTasks(app, shownIds);
+  const shown = useFullTasks(app, shownIds, props.visible);
 
   const stamp = (timeMs: number) => (timeMs <= 0 ? "unknown time" : formatLocal(new Date(timeMs), layers().device));
   // The feed row holds a cut body without notes, so Copy waits for the whole read.

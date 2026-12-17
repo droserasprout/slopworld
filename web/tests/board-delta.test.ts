@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyDelta } from "../src/app/services/boardDelta";
 import { BoardsService } from "../src/app/services/boards";
 import {
@@ -106,6 +106,17 @@ describe("Board catalog reads", () => {
     expect(queries[2]).toMatchObject({ since: "s-2", delta: true });
     expect(queries[3]).toMatchObject({ summary: true, since: undefined, delta: undefined });
     release();
+  });
+
+  it("follows no push: project changes arrive through the polled board revision", async () => {
+    const { hub, state } = fakeHub({ "GET boards": () => catalog("s-1", { todo: { cards: [card("a")] } }) });
+    const on = vi.fn(() => () => {});
+    state.on = on;
+    const service = new BoardsService(hub);
+    const releases = [service.watch(), service.watchTask("t").release, service.watchCard("a").release];
+    await new Promise((done) => setTimeout(done, 0));
+    expect(on).not.toHaveBeenCalled();
+    for (const release of releases) release();
   });
 
   it("reads an opened card by itself, in full and with archived cards", async () => {
