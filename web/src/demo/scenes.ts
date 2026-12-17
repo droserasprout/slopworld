@@ -983,11 +983,6 @@ const scenes: Record<string, Scene> = {
   },
 };
 
-/** The message the landing page posts when a visitor takes a frame over (`site/site.js`). */
-const DRIVE = "slop-demo-drive";
-/** What the page posts to the frame it brings forward, and to the one it puts away. */
-const SHOW = "slop-demo-show";
-const HIDE = "slop-demo-hide";
 /** `{ type: SCENE, scene, sidebar, replay }` from the page: show another scene in this client.
  * A scene seen before comes back as it was left; `replay` starts it over from the opening state. */
 const SCENE = "slop-demo-scene";
@@ -1010,12 +1005,10 @@ interface View {
 export async function runScene(name: string, app: AppContext, world: World): Promise<void> {
   const { workspace } = app;
   const query = new URLSearchParams(location.search);
-  // A replay runs only while its frame is on screen and, where the page stacks several
-  // frames in one place, while the page says it is the one showing (`?paused=1`, then SHOW and HIDE).
+  // A replay runs only while its frame is on screen.
   let onScreen = true;
-  let visible = query.get("paused") !== "1";
   const waiting = new Set<() => void>();
-  const running = () => onScreen && visible;
+  const running = () => onScreen;
   const wake = () => {
     if (!running()) return;
     for (const resume of waiting) resume();
@@ -1029,21 +1022,13 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     onScreen = entry?.isIntersecting ?? true;
     wake();
   }).observe(host ?? document.documentElement);
-  addEventListener("message", (event) => {
-    if (event.origin !== location.origin || (event.data !== SHOW && event.data !== HIDE)) return;
-    visible = event.data === SHOW;
-    wake();
-  });
   /** The scene on screen. The others keep their panes in `views` and their timelines hold. */
   let showing = name;
-  // A scene's replay yields to a visitor at their first click or key in it, or when the page says so.
+  // A scene's replay yields to a visitor at their first click or key in it.
   const driven = new Set<string>();
   for (const type of ["pointerdown", "keydown"]) {
     addEventListener(type, (event) => event.isTrusted && driven.add(showing), { capture: true });
   }
-  addEventListener("message", (event) => {
-    if (event.origin === location.origin && event.data === DRIVE) driven.add(showing);
-  });
 
   // What the scenes change, as it was before the first one: a replay starts over from here.
   const initial = structuredClone({
