@@ -8,8 +8,7 @@ Usage is read for every account a Claude Code or Codex profile is logged in to
 (**Settings > Storage**), re-reading the login each poll. Profiles on the same account
 (Claude's account UUID, Codex's account ID) share one reading. The first account,
 the `default` profile's when it is logged in, keeps the usual rows; each further
-account adds its own rows, labelled with its profile names. Polling settings apply
-to every account.
+account adds its own rows, labelled with its profile names.
 
 With no profile logged in, a provider has no usage rows: this computer's own
 `~/.claude` and `~/.codex` logins are never read, as agents never use them.
@@ -18,20 +17,19 @@ pin one login file instead. Polling only reads logins; it never refreshes or wri
 
 ## Usage polling
 
-Open **Settings > Integrations > Usage** to choose which quota windows
-to poll. Each row has a poll toggle and an optional interval; leave the interval
-blank to use the global value, which defaults to 120 seconds. Provider minimum
-intervals still apply. The daemon polls only while a client is connected.
-Polling starts disabled for every row. You can also change
-the row's name and icon. Claude and OpenAI rows wear their provider's mark until you
-pick another icon.
+Open **Settings > Integrations > Usage** to choose which quota windows to poll. Polling
+starts disabled for every window, including optional windows discovered during a poll.
+Each row has a poll toggle and an optional interval; a blank interval uses the global
+value, 120 seconds by default, and provider minimum intervals still apply. Polling
+settings apply to every account. The daemon polls only while a client is connected.
+Row names and icons are set per device; Claude and OpenAI rows wear their provider's
+mark until you pick another icon.
 
-**Settings > Appearance > Workspace > Show provider usage in the top bar** starts
-enabled. A row appears only while polling is enabled and its provider has
-credentials. Turning that setting off hides the readout without stopping polling. Optional windows discovered
-during a poll become available in Usage settings but start with polling disabled.
+| Provider | Available usage |
+| --- | --- |
+| Anthropic | Session and weekly windows, Claude extra usage |
+| OpenAI / Codex | Account windows; free plans may expose only weekly usage |
 
-| Provider | Available usage | Default |
-| --- | --- | --- |
-| Anthropic | Session and weekly windows, Claude extra usage | Disabled |
-| OpenAI / Codex | Account windows; free plans may expose only weekly usage | Disabled |
+**Settings > Appearance > Workspace > Show provider usage in the top bar** is on by
+default. A row appears in the readout only while polling is enabled and its provider
+has credentials. Turning the setting off hides the readout without stopping polling.

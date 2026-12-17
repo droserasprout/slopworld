@@ -1,7 +1,7 @@
 # Notifications
 
-SlopWorld tells you when an agent or a task you sent needs your attention. It shows a
-notice in the workspace, a system notification, or both.
+SlopWorld shows a notice in the workspace, a system notification, or both when an
+agent or a task you sent needs your attention.
 
 ## Events
 
@@ -19,36 +19,33 @@ the parent's own turn ends. Such a worker still notifies you when it needs input
 its parent cannot answer a prompt for it. Host terminals do not notify.
 
 An event that stays until seen keeps a mark on the session's row in the sidebar,
-also across daemon restarts. Focusing the session's pane while the window is in the
-foreground and you are using it clears it; a pane that is only visible does not. After a
-minute without keyboard, mouse or touch input the window counts as unattended, and the
-mark stays until you use it again. Stopping an agent clears
-its input request, and starting it again clears its exit notice.
+across daemon restarts. Focusing the session's pane while you are using the window
+clears it; a pane that is only visible does not. After a minute without keyboard, mouse
+or touch input the window counts as unattended, and the mark stays until you use it
+again. Stopping an agent clears its input request, and starting it again clears its
+exit notice.
 
 ## Where notifications appear
 
-Workspace notices appear in the top-right corner. Select **Open** to go to the
-session.
+Workspace notices appear in the top-right corner; **Open** goes to the session.
 
 System notifications come from one client: the one you focused most recently among
-those that can show them. A browser that has not been allowed to, or a phone browser
-that has no system notifications, never takes them from one that can. With several
-windows or devices open, only that one shows them. It shows them only while its window
-is in the background or unattended, unless workspace notices are off for that event or
-device. SlopWorld keeps one system notification per session; a newer one replaces it.
+those that can show them. A browser without permission, or a phone browser without
+system notifications, never takes them from one that can. That client shows them only
+while its window is in the background or unattended, unless workspace notices are off
+for that event or device. Each session keeps one system notification; a newer one
+replaces it.
 
-Progress on the session you are looking at does not alert; a crash or failed task still does,
-but it is not left pending. If you have not used the window for a minute, progress on
-that session alerts like any other.
+Progress on the session you are attending to does not alert. A crash or failed task
+still does, but is not left pending.
 
 ## Settings
 
-Open **Settings > Agents > Notifications**. The event settings are global and saved
-by the daemon: for each event, turn workspace notices and system notifications on or
-off, and set the minimum turn length. Turn both off to silence an event.
+In **Settings > Agents > Notifications**, the event settings are global and saved by
+the daemon: for each event, turn workspace notices and system notifications on or off,
+and set the minimum turn length.
 
-Under **This device**:
-
-- **Show alerts inside the workspace** turns off workspace notices on this device.
-- **System notifications** asks this browser for permission. A browser that blocked
-  notifications must be changed in its site settings. The desktop app is always allowed.
+Under **This device**, **Show alerts inside the workspace** switches workspace notices
+on this device, and **System notifications** asks the browser for permission. A browser
+that blocked notifications must be changed in its site settings; the desktop app is
+always allowed.
