@@ -117,8 +117,8 @@ pub(crate) async fn validate_new_branch(root: &Path, branch: &str) -> Result<()>
 
 /// Both captured and streamed Git reads use the selected checkout, never ambient
 /// repository/index overrides. Callers add write authority only for explicit mutations.
-fn repository_command(path: &Path) -> std::process::Command {
-    let mut command = crate::git::inspection_std_command(path);
+fn repository_command(path: &Path, writable: Option<&[&Path]>) -> std::process::Command {
+    let mut command = crate::git::repository_std_command(path, writable);
     command
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -128,11 +128,8 @@ fn repository_command(path: &Path) -> std::process::Command {
 }
 
 async fn git_command(path: &Path, args: &[&str], writable: &[&Path]) -> Result<String> {
-    let mut command = repository_command(path);
-    if !writable.is_empty() {
-        write_guard::restrict(&mut command, writable)?;
-    }
-    let mut command = tokio::process::Command::from(command);
+    let writable = (!writable.is_empty()).then_some(writable);
+    let mut command = tokio::process::Command::from(repository_command(path, writable));
     command.args(args);
     let output = crate::process::run_bounded(
         &mut command,

@@ -7,7 +7,7 @@ use std::path::Path;
 /// Collapse untracked directories and drain status with constant capture space;
 /// ignored files still block deletion, and Git failures never imply cleanliness.
 pub(super) async fn has_local_files(path: &Path) -> Result<bool> {
-    let mut command = tokio::process::Command::from(super::repository_command(path));
+    let mut command = tokio::process::Command::from(super::repository_command(path, None));
     command.args([
         "status",
         "--porcelain=v1",
@@ -64,7 +64,7 @@ pub(super) async fn contains_submodules(path: &Path) -> Result<bool> {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, BufReader};
 
-    let mut command = tokio::process::Command::from(super::repository_command(path));
+    let mut command = tokio::process::Command::from(super::repository_command(path, None));
     let mut child = command
         .args(["ls-files", "--format=%(objectmode)"])
         .kill_on_drop(true)

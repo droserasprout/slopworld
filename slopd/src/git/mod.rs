@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub(crate) mod checkout_watches;
-mod exec;
+pub(crate) mod exec;
 pub(crate) mod ignore;
 pub(crate) mod mutation;
 mod parent;
@@ -98,7 +98,15 @@ pub(crate) fn inspection_command(root: &Path) -> Command {
 }
 
 pub(crate) fn inspection_std_command(root: &Path) -> std::process::Command {
-    let mut command = std::process::Command::new("git");
+    repository_std_command(root, None)
+}
+
+/// Git in `root` under the inspection restrictions; `writable` also confines its writes.
+pub(crate) fn repository_std_command(
+    root: &Path,
+    writable: Option<&[&Path]>,
+) -> std::process::Command {
+    let mut command = exec::command("git", writable);
     command.args(inspection_args()).arg("-C").arg(root);
     command
         .env("GIT_PAGER", "cat")
@@ -106,7 +114,6 @@ pub(crate) fn inspection_std_command(root: &Path) -> std::process::Command {
         .env("LC_ALL", "C");
     #[cfg(test)]
     crate::test_support::isolate_git(&mut command);
-    exec::restrict(&mut command);
     command
 }
 

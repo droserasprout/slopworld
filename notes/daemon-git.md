@@ -5,6 +5,13 @@ must not execute repository helpers or mutate repository/global configuration.
 Required filters or unavailable enforcement can make inspection fail. Agent launch
 policy is separate; see [sandbox](sandbox-isolation.md).
 
+Every Git child starts through `git/exec.rs`: the daemon spawns its own running image
+(`/proc/self/exe`) in a wrapper mode that a pre-main hook catches. The wrapper applies the
+seccomp filter (no new processes) and, for worktree mutations, the Landlock write grant to
+itself, then execs Git. Never restrict a Git child with `pre_exec`: std then forks the
+whole daemon instead of using `posix_spawn`, which stalls every daemon thread for
+milliseconds per child and grows with the daemon's memory.
+
 Inspection paths are literal filesystem identities, not Git pathspec expressions.
 Unsupported UTF-8 paths fail explicitly rather than becoming replacement-character
 paths on the wire. Status parsing owns the row cap; shared process helpers bound

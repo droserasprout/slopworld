@@ -61,8 +61,8 @@ Keep Cargo targets separate per checkout; shared fingerprints can reuse another
 checkout's artifacts. Coverage retains instrumented dependencies while cleaning
 workspace artifacts. Configure compiler flags before CI cache setup, and let
 `cargo-llvm-cov` select matching LLVM tools unless explicitly overridden.
-Filtered Rust coverage excludes Git's seccomp setup in `git/exec.rs`: its pre-exec
-child counters do not survive exec. Child-process enforcement tests still run, and
+Filtered Rust coverage excludes Git's exec wrapper in `git/exec.rs`: it runs in a
+child that execs before its counters are written. Child-process enforcement tests still run, and
 the raw report retains the file.
 Rust coverage is reported (job summary and artifacts), not gated.
 
