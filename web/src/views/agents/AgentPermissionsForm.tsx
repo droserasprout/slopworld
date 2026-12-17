@@ -97,11 +97,16 @@ export function AgentPermissionsForm(props: {
           onChange={(value) => setPermissions({ worktrees: value === "enabled" })}
         />
       </Field>
-      <Checkbox
-        label="Land worktrees (moves the base branch)"
-        checked={() => !!permissions()?.land}
-        onChange={(land) => setPermissions({ land })}
-      />
+      <Field label="Land worktrees (moves the base branch)">
+        <Selector
+          value={() => (permissions()?.land ? "enabled" : "deny")}
+          options={[
+            { value: "deny", label: "Deny" },
+            { value: "enabled", label: "Project worktrees" },
+          ]}
+          onChange={(value) => setPermissions({ land: value === "enabled" })}
+        />
+      </Field>
       <Status>Landing also needs Manage worktrees. Workers this agent spawns never get it.</Status>
       <Status>
         {props.recipe
