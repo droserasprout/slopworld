@@ -212,7 +212,7 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
     )?;
     let mut cards = shown.grouped(
         tx,
-        "SELECT col,id,title,description,assignee,public_key,priority,archived_ms FROM cards
+        "SELECT col,id,title,description,assignee,public_key,priority,archived_ms,created_ms,updated_ms FROM cards
              WHERE id IN (SELECT id FROM shown) ORDER BY archived_ms DESC,position,id",
         |r| {
             Ok(BoardCard {
@@ -223,6 +223,8 @@ pub(super) fn read_filtered(tx: &Transaction<'_>, filter: Filter<'_>) -> Result<
                 key: r.get(5)?,
                 priority: r.get(6)?,
                 archived_ms: r.get(7)?,
+                created_ms: r.get(8)?,
+                updated_ms: r.get(9)?,
                 ..Default::default()
             })
         },

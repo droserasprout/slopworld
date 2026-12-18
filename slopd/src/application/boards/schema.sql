@@ -27,7 +27,11 @@ CREATE TABLE IF NOT EXISTS cards (
     -- The store revision at which the card or any of its details last changed; -1 while
     -- the open transaction has changed it and not yet stamped the revision. Position and
     -- column are not content: delta reads list every card's place.
-    changed INTEGER NOT NULL DEFAULT -1
+    changed INTEGER NOT NULL DEFAULT -1,
+    -- When the card was added, and when its content last changed (see card_touched_*).
+    -- Zero when unknown: cards from before these columns whose history held no time.
+    created_ms INTEGER NOT NULL DEFAULT 0,
+    updated_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS cards_location ON cards(col, position);
 CREATE INDEX IF NOT EXISTS cards_changed ON cards(changed);
@@ -140,3 +144,22 @@ CREATE TRIGGER IF NOT EXISTS card_key_aliases_edited AFTER UPDATE ON card_key_al
 BEGIN UPDATE cards SET changed=-1 WHERE id IN (OLD.card, NEW.card) AND changed!=-1; END;
 CREATE TRIGGER IF NOT EXISTS card_key_aliases_removed AFTER DELETE ON card_key_aliases
 BEGIN UPDATE cards SET changed=-1 WHERE id=OLD.card AND changed!=-1; END;
+
+-- `updated_ms` follows what a person sees change on the card: an activity entry (every
+-- recorded edit, move, archive and restore), a comment, or a checklist edit, which records
+-- no activity. Key changes, review heads and bare reorders are not updates. Removing an
+-- activity entry is housekeeping, not an update.
+CREATE TRIGGER IF NOT EXISTS card_touched_activity AFTER INSERT ON card_activity
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_comment_added AFTER INSERT ON comments
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_comment_edited AFTER UPDATE OF text ON comments
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_comment_removed AFTER DELETE ON comments
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=OLD.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_check_added AFTER INSERT ON checklist_items
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_check_edited AFTER UPDATE ON checklist_items
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
+CREATE TRIGGER IF NOT EXISTS card_touched_check_removed AFTER DELETE ON checklist_items
+BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=OLD.card; END;

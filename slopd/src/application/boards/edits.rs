@@ -217,7 +217,7 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<Stri
         |r| r.get(0),
     )?;
     tx.execute(
-        "INSERT INTO cards(id,col,position,title,public_key) SELECT ?,?,?,?,prefix || '-' || ? FROM boards WHERE id=?",
+        "INSERT INTO cards(id,col,position,title,public_key,created_ms) SELECT ?,?,?,?,prefix || '-' || ?,CAST(unixepoch('subsec')*1000 AS INTEGER) FROM boards WHERE id=?",
         params![id, e.column, position, e.text, number, e.board],
     )?;
     column_activity(tx, &id, author, "Added to", &e.column)?;

@@ -1712,6 +1712,12 @@ message BoardCard {
   int64 archived_ms = 14;
   // How many comments the card has, also in summary reads that leave them out.
   int64 comment_count = 15;
+  // When the card was added; zero when unknown (cards older than the field, with no
+  // recorded history).
+  int64 created_ms = 16;
+  // When its content last changed: an edit, move, comment, checklist change, archive or
+  // restore. Zero when unknown.
+  int64 updated_ms = 17;
 }
 message BoardAttachment {
   string id = 1;
