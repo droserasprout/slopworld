@@ -52,11 +52,12 @@ slopctl board add-card Backlog Follow-up found in review --description-file note
 slopctl board move-card SW-42 Review
 ```
 
-`slopctl board card` also opens an archived card by its key. `slopctl board show --archived` lists archived cards, most recent first; combine it with `--search TEXT` (keys, titles, descriptions, labels and comments), `--since 2026-11-30` or `--since 7d`, `--limit N`, `--assignee` and `--label`. `--search` filters the lists too.
+`slopctl board card` also opens an archived card by its key. `slopctl board show --archived` lists archived cards, most recent first; combine it with `--search TEXT` (keys, titles, descriptions, labels and comments), `--since 2026-11-30` or `--since 7d`, `--limit N`, `--assignee` and `--label`. `--search` filters the lists too. `slopctl board archive --older-than 4w` (or a date) archives the board's cards last updated before then, or only those of `--column`; `slopctl board card` shows when a card was created and updated. Comments, checklist changes and every edit the activity feed records count as updates; reordering a card within its list does not. Cards from before these times took them from their history, and those without any show none and are never archived by age.
 
 ```sh
 slopctl board archive SW-42 SW-43
 slopctl board archive --column Done
+slopctl board archive --older-than 4w --column Backlog
 slopctl board show --archived --search "login" --since 4w
 slopctl board restore SW-42 --column Review
 ```

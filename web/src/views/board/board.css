@@ -465,6 +465,9 @@ button.board-tag:hover:not(:disabled) {
   font-size: var(--text-xs);
   align-self: center;
 }
+.card-window-time {
+  font-family: var(--font-ui);
+}
 .card-window-close {
   grid-column: 2;
   grid-row: 1 / span 2;

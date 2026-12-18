@@ -259,7 +259,11 @@ export function CardWindow(props: {
         }}
       >
         <header class="card-window-head">
-          <span class="card-window-key">{props.card.key}</span>
+          <span class="card-window-key">
+            {props.card.key}
+            <CardTime verb="created" ms={props.card.createdMs} />
+            <CardTime verb="updated" ms={props.card.updatedMs} />
+          </span>
           <BoardIconButton label="Close card" title="Close (Esc)" class="card-window-close" onClick={close} />
           <Show when={archivedMs()}>
             <div class="card-archived" role="status">
@@ -689,6 +693,20 @@ function LinkEditor(props: {
           }}
         />
       </div>
+    </Show>
+  );
+}
+
+/** A card time after its key, full date on hover. Zero is unknown: a card older than its
+ *  times, with no recorded history, shows nothing. */
+function CardTime(props: { verb: string; ms: bigint }) {
+  const ms = () => Number(props.ms);
+  return (
+    <Show when={ms()}>
+      <span class="card-window-time" title={new Date(ms()).toLocaleString()}>
+        {" · "}
+        {props.verb} {relativeTime(ms())}
+      </span>
     </Show>
   );
 }
