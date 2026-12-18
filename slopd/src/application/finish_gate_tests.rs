@@ -183,6 +183,10 @@ async fn failure_to_start_checks_fails_the_finish() {
     let fixture = Fixture::new("true", 2, true, TREE).await;
     let mut trees = fixture.app.workspace.configuration.records.worktrees();
     trees.worktrees[0].phase = WorktreePhase::Relocating;
+    trees.worktrees[0].relocation = Some(crate::worktrees::RelocationIntent {
+        source: trees.worktrees[0].path.clone(),
+        destination: fixture.trees.join("moved").to_string_lossy().into_owned(),
+    });
     fixture._manager.save_worktrees(&trees).await.unwrap();
     let task = fixture.task().await;
     let failed = fixture.finish(&task.id, None).await.unwrap();
