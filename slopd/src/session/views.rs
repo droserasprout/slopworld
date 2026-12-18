@@ -9,21 +9,23 @@ impl SessionRuntime {
         let worktrees = self.worktree_view_index().await;
         let projects = cfg.project_lookup();
         let table = crate::presets::table();
+        let shells = crate::shells::Catalog::snapshot().await; // I/O: before the locks
         let live = self.live.read().await;
         let temp = self.temp.read().await;
         let parents = parent_index(&live);
         // An app with features flattens its whole preset to give its command line:
         // once per app for this list, not per row.
         let mut launch_cmds: HashMap<String, Option<String>> = HashMap::new();
+        let mut launch_cmd = |name: &str| {
+            launch_cmds
+                .entry(name.to_owned())
+                .or_insert_with(|| table.command(name).map(|preset| preset.cmd.clone()))
+                .clone()
+        };
         let mut out: Vec<SessionView> = live
             .values()
             .map(|l| {
-                let agent = cfg.command_with(&l.cfg, |name| {
-                    launch_cmds
-                        .entry(name.to_owned())
-                        .or_insert_with(|| table.command(name).map(|preset| preset.cmd.clone()))
-                        .clone()
-                });
+                let agent = cfg.command_with(&l.cfg, &mut launch_cmd, &shells);
                 let configured = projects.get(l.cfg.project.as_str());
                 let p = configured.or_else(|| temp.get(&l.cfg.project));
                 // Only configured projects group host shells. A surviving tmux pane

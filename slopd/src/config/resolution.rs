@@ -73,22 +73,25 @@ impl Config {
     /// Append the agent's shell-quoted arguments after resolving the base command.
     /// A shell's name (`bash`) resolves through the login shell list. A missing
     /// preset gives an empty command, which `start` rejects.
+    /// Reads `/etc/shells` for a shell choice: under a state lock, use [`Self::command_in`].
     pub fn command_of(&self, s: &SessionCfg) -> String {
-        self.command_with(s, |name| {
-            crate::presets::table()
-                .command(name)
-                .map(|preset| preset.cmd.clone())
-        })
+        self.command_with_shell(s, preset_cmd, crate::shells::command)
     }
 
-    /// [`Self::command_of`] with the caller resolving an app preset's name to its
+    /// [`Self::command_of`] against a shell catalog snapshot taken before the caller's locks.
+    pub(crate) fn command_in(&self, s: &SessionCfg, shells: &crate::shells::Catalog) -> String {
+        self.command_with(s, preset_cmd, shells)
+    }
+
+    /// [`Self::command_in`] with the caller resolving an app preset's name to its
     /// launch command line, so a list of sessions can flatten each app once.
     pub(crate) fn command_with(
         &self,
         s: &SessionCfg,
         preset_cmd: impl FnOnce(&str) -> Option<String>,
+        shells: &crate::shells::Catalog,
     ) -> String {
-        self.command_with_shell(s, preset_cmd, crate::shells::command)
+        self.command_with_shell(s, preset_cmd, |name| shells.command(name))
     }
 
     fn command_with_shell(
@@ -123,16 +126,24 @@ impl Config {
     /// (`bash -l`), as follow-ups judge it. Text typed into a shell runs as commands, so
     /// prompts are never delivered to one.
     pub fn runs_shell(&self, s: &SessionCfg) -> bool {
+        self.runs_shell_with(s, crate::shells::runs)
+    }
+
+    /// [`Self::runs_shell`] against a shell catalog snapshot taken before the caller's locks.
+    pub(crate) fn runs_shell_in(&self, s: &SessionCfg, shells: &crate::shells::Catalog) -> bool {
+        self.runs_shell_with(s, |name| shells.runs(name))
+    }
+
+    fn runs_shell_with(&self, s: &SessionCfg, runs: impl Fn(&str) -> bool) -> bool {
         match s.command_selection() {
-            CommandSelection::Explicit(command) => command
-                .split_whitespace()
-                .next()
-                .is_some_and(crate::shells::runs),
+            CommandSelection::Explicit(command) => {
+                command.split_whitespace().next().is_some_and(runs)
+            }
             CommandSelection::Selected | CommandSelection::Default => {
                 let name = self.command_name(s);
                 match crate::presets::table().command(&name) {
                     Some(preset) => preset.kind == crate::presets::CommandKind::Shell,
-                    None => crate::shells::runs(&name),
+                    None => runs(&name),
                 }
             }
         }
@@ -454,6 +465,13 @@ impl Config {
     fn preview_field(fields: &mut Vec<Value>, label: &str, values: Vec<String>) {
         fields.push(json!({"label": label, "values": Value::from(values)}));
     }
+}
+
+/// An app preset's launch command line from the current catalog.
+fn preset_cmd(name: &str) -> Option<String> {
+    crate::presets::table()
+        .command(name)
+        .map(|preset| preset.cmd.clone())
 }
 
 #[cfg(test)]

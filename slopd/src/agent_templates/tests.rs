@@ -262,14 +262,18 @@ fn arguments_survive_capture_persistence_and_instance_overrides() {
     let loaded: AgentTemplate = toml::from_str(&toml::to_string(&captured).unwrap()).unwrap();
     let mut instance = loaded.instantiate("new".into(), "repo".into());
     assert_eq!(instance.args, source.args);
+    let bash = crate::shells::command("bash").unwrap();
     assert_eq!(
-        Config::default().command_of(&instance),
-        "bash --model 'two words'"
+        crate::sandbox::shell_split(&Config::default().command_of(&instance)).unwrap(),
+        [bash.as_str(), "--model", "two words"]
     );
     let mut overrides = instance.clone();
     overrides.args = None;
     loaded.apply_overrides(&mut instance, &overrides);
-    assert_eq!(Config::default().command_of(&instance), "bash");
+    assert_eq!(
+        crate::sandbox::shell_split(&Config::default().command_of(&instance)).unwrap(),
+        [bash]
+    );
 }
 
 #[tokio::test]

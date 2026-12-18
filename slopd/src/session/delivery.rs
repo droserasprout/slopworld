@@ -98,8 +98,11 @@ impl DeliveryTarget {
 /// The agent executable's file name, as the template's command line names it. A wrapper
 /// (`env X=1 claude`, `npx @anthropic-ai/claude-code`) names another program and gets no
 /// agent-specific readiness guard, as for Codex.
+///
+/// Claude and Codex are app presets, which take precedence over a shell of the same
+/// name, so this resolves shells without `/etc/shells` and does no I/O under a lock.
 fn agent_executable(cfg: &Config, session: &SessionCfg) -> Option<String> {
-    crate::sandbox::shell_split(&cfg.command_of(session))
+    crate::sandbox::shell_split(&cfg.command_in(session, &crate::shells::Catalog::default()))
         .ok()?
         .into_iter()
         .next()
@@ -154,12 +157,13 @@ impl SessionRuntime {
     /// Capture the destination before spawning, while the caller owns the session boundary.
     async fn delivery_target(&self, name: &str) -> Option<DeliveryTarget> {
         let cfg = self.config().await;
+        let shells = crate::shells::Catalog::snapshot().await;
         self.live.read().await.get(name).map(|live| DeliveryTarget {
             name: name.to_string(),
             identity: live.cfg.state_id.clone(),
             run_id: live.run_id,
             ui: agent_ui(&cfg, live),
-            requires_paste_mode: !live.role.is_host() && !cfg.runs_shell(&live.cfg),
+            requires_paste_mode: !live.role.is_host() && !cfg.runs_shell_in(&live.cfg, &shells),
         })
     }
 
@@ -217,9 +221,10 @@ impl SessionRuntime {
             "Follow-up contains terminal control characters."
         );
         let cfg = self.config().await;
+        let shells = crate::shells::Catalog::snapshot().await;
         let live = self.live.read().await;
         let current = live.get(name).context("Worker is not running")?;
-        let executable = crate::sandbox::shell_split(&cfg.command_of(&current.cfg))?
+        let executable = crate::sandbox::shell_split(&cfg.command_in(&current.cfg, &shells))?
             .into_iter()
             .next()
             .unwrap_or_default();
