@@ -537,6 +537,32 @@ function watchman(t) {
   ctx.restore();
 }
 const paint = ["#e2a248", "#7abeb0", "#d9784d"];
+/** A valve radio, dial lit, a note drifting up now and then; (x, y) is its base. */
+function radio(t, x, y) {
+  const ink = "#141823";
+  line(ink, x + 10, y - 8, x + 14, y - 15);
+  box("#c9c2a0", x + 14, y - 15);
+  box(ink, x - 1, y - 9, 12, 9);
+  box("#6d3a22", x, y - 8, 10, 7);
+  box("#a8602f", x, y - 8, 10);
+  // Speaker cloth, dial and knob.
+  box("#3a2a20", x + 5, y - 6, 4, 4);
+  for (let j = 0; j < 4; j += 2) box("#57402c", x + 5 + j, y - 5, 1, 2);
+  box("#ffcf6a", x + 1, y - 6, 3, 2);
+  glow(x + 2, y - 5, 4, "#ffc24d66");
+  box("#e7d7a4", x + 2, y - 3);
+  for (let n = 0; n < 2; n++) {
+    const f = (t * 6 + n * 0.5) % 1;
+    if (f > 0.7) continue;
+    const nx = R(x + 5 + 6 * f + 2 * sin(tau * f * 2 + n)),
+      ny = R(y - 11 - 22 * f);
+    ctx.globalAlpha = 0.9 * (1 - f / 0.7);
+    box("#ffe7a8", nx, ny, 2, 2);
+    box("#ffe7a8", nx + 1, ny - 4, 1, 4);
+    box("#ffe7a8", nx + 1, ny - 4, 2);
+    ctx.globalAlpha = 1;
+  }
+}
 function walker(t, i) {
   const f = (t + i / 3 + (view ? 0.18 : 0.115)) % 1;
   const x = R(f * (W + 46) - 23),
@@ -751,6 +777,8 @@ function render(t) {
     box("#b77138", towerX + 39, roof + 32, 28);
     for (const x of [40, 52, 65]) box("#241f19", towerX + x, roof + 33, 2, 19);
     ctx.restore();
+    // On the rail past the cabin's far wall.
+    radio(t, towerX + 35, roof + 32);
   } else {
     glow(towerX - 30, roof - 40, 7, "#ff442299");
     watchman(t);

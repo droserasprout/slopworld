@@ -281,7 +281,54 @@ function workshop(t, tools, x, y) {
   ctx.restore();
 }
 
+/** A roofed notice board by the trail: three columns of pinned cards. */
+function noticeBoard({ ctx, box, line, glow }, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  glow(0, -40, 46, "#fcb94f26");
+  for (const dx of [-30, 26]) {
+    box(ink, dx, -60, 5, 61);
+    box("#5a3c22", dx + 1, -60, 3, 61);
+    box("#7d5531", dx + 1, -60, 1, 61);
+  }
+  // Frame and cork.
+  box(ink, -35, -62, 71, 44);
+  box("#6a4528", -34, -61, 69, 42);
+  box("#3b2a1b", -32, -59, 65, 38);
+  box("#4c3622", -32, -59, 65, 1);
+  // Gable roof: shingles under a lit ridge, and a plank eave.
+  for (let j = 0; j < 9; j++) {
+    const hw = 4 + R(j * 4.5);
+    box(ink, -hw, -74 + j, 2 * hw + 1, 1);
+    if (j > 0) box(j % 3 ? "#7b4529" : "#5e3420", -hw + 2, -74 + j, 2 * hw - 3, 1);
+    if (j > 0) box("#d98c4c", -hw + 1, -74 + j, 2, 1);
+  }
+  box(ink, -42, -65, 85, 3);
+  box("#b0683a", -41, -65, 83);
+  box("#ffcf8a", -41, -65, 34);
+  // Columns: a header tab, then cards with a pin and a scribbled line or two.
+  const columns = [
+    [-30, "#c9c2a0", ["#e9dfb8", "#e9dfb8", "#d8c98f", "#e9dfb8"]],
+    [-9, "#ffcf6a", ["#ffd77a", "#e9dfb8"]],
+    [12, "#a9c98a", ["#b9d59a", "#b9d59a"]],
+  ];
+  for (const [cx, head, cards] of columns) {
+    box(head, cx, -56, 19, 2);
+    if (cx > -30) box("#2c1f15", cx - 2, -56, 1, 34);
+    cards.forEach((c, i) => {
+      const cy = -51 + i * 7;
+      box("#1d140d", cx + 1, cy + 1, 18, 6);
+      box(c, cx, cy, 18, 6);
+      box("#8a7a58", cx + 2, cy + 2, 11 - ((i * 5) % 7), 1);
+      if (i % 2 === 0) box("#8a7a58", cx + 2, cy + 4, 7, 1);
+      box(rust, cx + 15, cy + 1, 2, 2);
+    });
+  }
+  ctx.restore();
+}
+
 export function drawCrew(t, tools, width, ground) {
+  noticeBoard(tools, 782, ground(782) + 1);
   workshop(t, tools, 579, ground(579) - 39);
   haulers.forEach((_, i) => haul(t, i, tools, width, ground));
 }
