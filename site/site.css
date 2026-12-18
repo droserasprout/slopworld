@@ -280,21 +280,6 @@ h1 {
   gap: 12px;
   margin-top: 22px;
 }
-.pins {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  counter-reset: pin;
-}
-.pins li {
-  counter-increment: pin;
-  position: absolute;
-  left: var(--x);
-  top: var(--y);
-}
-.pins b {
-  font: 13px Jet;
-}
 @media (max-width: 760px) {
   .hero {
     height: auto !important;
@@ -309,82 +294,8 @@ h1 {
     height: 320px;
     margin-top: 24px;
   }
-  .pins {
-    order: 4;
-    position: static;
-    padding: 14px 4% 0;
-    display: grid;
-    gap: 8px;
-  }
-  .pins li {
-    position: static;
-    transform: none !important;
-    white-space: normal !important;
-    display: block !important;
-    background: none !important;
-    border: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    text-align: left !important;
-    color: #cbc5aa;
-    font-size: 14px;
-  }
-  .pins li[hidden] {
-    display: block !important;
-  }
-  .pins li::before,
-  .pins li::after {
-    display: none !important;
-  }
-  .pins b {
-    margin-right: 8px;
-    color: #d1d970;
-  }
   h1 {
     font-size: 30px;
-  }
-}
-
-.pins li {
-  transform: translate(-4px, -4px);
-  display: grid;
-  padding-left: 16px;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: #ddd7bd;
-  text-shadow:
-    0 1px 3px #000,
-    0 0 8px #000;
-  white-space: nowrap;
-}
-.pins li::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #d1d970;
-  box-shadow: 0 0 0 4px #d1d97033;
-}
-/* .l puts the caption left of the dot. */
-.pins li.l {
-  transform: translate(calc(-100% + 4px), -4px);
-  padding: 0 16px 0 0;
-  text-align: right;
-}
-.pins li.l::after {
-  left: auto;
-  right: 0;
-}
-.pins b {
-  color: #d1d970;
-}
-@media (max-width: 760px) {
-  .pins b::before {
-    content: counter(pin) " ";
-    color: #8d8f5f;
   }
 }
 
@@ -405,5 +316,87 @@ main {
 @media (max-width: 760px) {
   main {
     margin-top: 24px;
+  }
+}
+
+/* Map markers on the scene's figures; each opens a cloud on hover, focus or tap.
+   pins.js sizes both in the scene's pixels (--u) and draws them. */
+.pins {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pins li {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 0;
+  height: 0;
+}
+.pins li[hidden] {
+  display: none;
+}
+.pins button {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  translate: -50% 0;
+  display: flex;
+  justify-content: center;
+  align-items: end;
+  min-width: 32px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.pins canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+.bubble {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.bubble canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bubble > span {
+  position: absolute;
+  display: grid;
+  white-space: nowrap;
+  padding: 1px 4px 2px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #dcd6bb;
+}
+.bubble b {
+  font: 12px Jet;
+  color: #d1d970;
+}
+.pins li:hover .bubble,
+.pins li:focus-within .bubble,
+.pins li.open .bubble {
+  visibility: visible;
+}
+.pins li:hover,
+.pins li:focus-within,
+.pins li.open {
+  z-index: 3;
+}
+.pins button:focus-visible {
+  outline: 2px solid #d1d970;
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .pins button {
+    min-width: 44px;
+    min-height: 48px;
   }
 }
