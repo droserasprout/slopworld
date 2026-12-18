@@ -210,7 +210,10 @@ async fn rearm_checks_the_recorded_worktree_after_the_recipient_disappears() {
             };
             let task = tasks.create_owned(
                 Participant::named("host".into()),
-                recipient.clone(),
+                Participant {
+                    name: recipient.name.clone(),
+                    identity: recipient.identity.clone(),
+                },
                 "Build it".into(),
                 Some(crate::tasks::WorkerTask {
                     session: recipient.name.clone(),
