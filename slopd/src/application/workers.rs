@@ -204,6 +204,7 @@ fn keep_queued_edits(
         own_project_board,
         visible_boards,
         worktrees,
+        land,
     } = &saved.permissions;
     let (g, f) = (&granted.permissions, &fresh.permissions);
     let edited = crate::config::AgentPermissions {
@@ -220,6 +221,7 @@ fn keep_queued_edits(
         ),
         visible_boards: pick(visible_boards, &g.visible_boards, &f.visible_boards),
         worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
+        land: pick(land, &g.land, &f.land),
     };
     fresh.permissions = edited.intersect(f, project);
 
