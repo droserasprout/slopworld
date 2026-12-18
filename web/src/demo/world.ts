@@ -65,7 +65,7 @@ const project: ProjectInit = {
   ],
 };
 
-const worktrees = [
+let worktrees = [
   { id: "main", projectId: "p-slopworld", name: "main", path: ROOT, phase: "ready", branch: "main", head: "6d3f7b2" },
   {
     id: "preset-path-check",
@@ -773,6 +773,7 @@ export class World {
       this.publishSessions();
       return ok;
     });
+    this.#workers(daemon, create);
     daemon.change("sessionStop", ({ params }) => {
       const found = this.sessions.find((each) => each.name === params.name);
       // A shell ends with its process; an agent stays, stopped.
@@ -1050,6 +1051,111 @@ export class World {
       update((card) => ({ attachments: [...(card.attachments ?? []), picture] }));
     } else if (action === "detach")
       update((card) => ({ attachments: (card.attachments ?? []).filter((each) => each.id !== text) }));
+  }
+
+  /** Worktrees and workers: a spawned worker is a new scripted agent with its task. */
+  #workers(daemon: DemoDaemon, create: (config: Record<string, unknown>, fallback: string) => SessionInit): void {
+    const HEAD = "6d3f7b2";
+    const publish = () =>
+      daemon.emit({
+        case: "projects",
+        value: { projects: [project], checkouts: [{ project: project.name, worktrees }] },
+      });
+    const add = (name: string, base = "main") => {
+      const id = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+      const tree = {
+        id,
+        projectId: project.id!,
+        name,
+        path: `${ROOT}/.worktrees/${id}`,
+        phase: "ready",
+        branch: id,
+        base,
+        managed: true,
+        head: HEAD,
+      };
+      worktrees = [...worktrees.filter((each) => each.id !== id), tree];
+      publish();
+      return tree;
+    };
+    daemon.change("worktreePreview", () => ({ commit: HEAD }));
+    daemon.change("worktrees", ({ request }) =>
+      add(String(request.name || "worktree"), String(request.base || "main")),
+    );
+    daemon.change("worktree", ({ method, params, request }) => {
+      const found = worktrees.find((each) => each.id === params.id);
+      if (method === "DELETE") {
+        worktrees = worktrees.filter((each) => each !== found);
+        publish();
+        return { ok: true };
+      }
+      if (found && request.name) {
+        worktrees = worktrees.map((each) => (each === found ? { ...each, name: String(request.name) } : each));
+        publish();
+      }
+      return worktrees.find((each) => each.id === params.id) ?? {};
+    });
+    // A worktree branch on HEAD has nothing to add: landing it fast-forwards nothing.
+    daemon.change("worktreeLand", ({ params, request }) => {
+      const dry = !!request.dryRun;
+      const keep = !!request.keepWorktree;
+      const state = dry ? "planned" : "ok";
+      if (!dry && !keep) {
+        worktrees = worktrees.filter((each) => each.id !== params.id);
+        publish();
+      }
+      return {
+        landed: !dry,
+        target: "main",
+        from: HEAD,
+        to: HEAD,
+        steps: [
+          { name: "fast_forward", state, detail: "main already contains the branch" },
+          ...(keep ? [] : [{ name: "remove", state, detail: `worktree ${params.id}` }]),
+        ],
+      };
+    });
+    daemon.change("workers", ({ request }) => {
+      const template = String(request.template || "worker");
+      let worktree = String(request.worktree ?? "");
+      if (request.newWorktree) worktree = add(String(request.worktreeName || `${template}-task`)).id;
+      const numbers = this.tasks.map((task) => Number(task.id?.slice(2)) || 0);
+      const id = `t-${Math.max(0, ...numbers) + 1}`;
+      const body = String(request.body ?? "");
+      const session = create(
+        {
+          name: request.name || undefined,
+          command: template === "review" ? "codex" : "claude",
+          project: request.project,
+          initialPrompt: body,
+        },
+        template,
+      );
+      session.worker = { enabled: true, taskId: id, durable: !!request.durable };
+      if (worktree) session.dir = `${ROOT}/.worktrees/${worktree}`;
+      const now = BigInt(Date.now());
+      const task: TaskInit = {
+        id,
+        from: "host",
+        to: session.name,
+        body,
+        // The worker takes its task at once; nothing works it, so it stays accepted.
+        status: "accepted",
+        createdMs: now,
+        updatedMs: now,
+        worker: { session: session.name, parent: "host", durable: !!request.durable },
+        history: [
+          { sender: "host", status: "queued", timestampMs: now },
+          { sender: session.name, status: "accepted", timestampMs: now },
+        ],
+      };
+      this.tasks = [task, ...this.tasks];
+      this.publishSessions();
+      return {
+        task,
+        worker: { name: session.name, session: session.name, parent: "host", durable: !!request.durable },
+      };
+    });
   }
 
   /** Search, quick open, saves and the file menu's create, rename and delete, over `tree`. */
