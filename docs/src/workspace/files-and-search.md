@@ -13,6 +13,8 @@ see [Browse several checkouts](project-worktrees.md#browse-several-checkouts).
 Text files open in a highlighted code pane, images in the native reader. **Edit**
 opens a pinned buffer; **Save** or Ctrl/Cmd+S writes it back.
 If the file changed on disk, copy the edits you want to keep before reloading.
+**Close pane** in a reader's or code pane's context menu closes it; unsaved edits
+are confirmed first.
 Code panes accept UTF-8 files and unified patches up to 8 MiB and keep each
 file's line endings; a larger file opens read-only, showing its first 8 MiB.
 Over a remote connection, the daemon compresses file contents, diffs, listings and

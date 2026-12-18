@@ -12,7 +12,9 @@ Ctrl+V pastes.
 
 To save selected text in the Library, right-click and choose **Save as**, then
 **Prompt**, **Shell script**, or **File action**. The creation dialog opens with
-the selection in its body.
+the selection in its body. **Save as** › **Card** opens a new board card with the
+selection as its description; name it and pick the board and column (the
+session's project board and its backlog are preselected).
 
 Pasting an image into a Codex or Claude agent uploads the local clipboard's PNG
 data to that session, even when the daemon is remote. Images must be at most
