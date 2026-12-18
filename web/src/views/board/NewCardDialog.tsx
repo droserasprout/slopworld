@@ -36,9 +36,7 @@ function NewCardDialog(props: { description: string; project?: string; close: ()
   const column = createMemo(() => {
     const columns = board()?.columns ?? [];
     return (
-      columns.find(({ id }) => id === pickedColumn()) ??
-      columns.find(({ role }) => role === "backlog") ??
-      columns[0]
+      columns.find(({ id }) => id === pickedColumn()) ?? columns.find(({ role }) => role === "backlog") ?? columns[0]
     );
   });
   const submit = useSubmission();
@@ -74,10 +72,7 @@ function NewCardDialog(props: { description: string; project?: string; close: ()
       <Field label="Title">
         <TextInput autofocus onInput={setTitle} />
       </Field>
-      <Show
-        when={board()}
-        fallback={<p class="dialog-note">{catalog() ? "No visible boards." : "Loading boards…"}</p>}
-      >
+      <Show when={board()} fallback={<p class="dialog-note">{catalog() ? "No visible boards." : "Loading boards…"}</p>}>
         <Field label="Board">
           <Selector
             label="Board"

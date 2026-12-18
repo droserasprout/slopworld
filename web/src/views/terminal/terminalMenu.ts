@@ -12,8 +12,8 @@ import type { MenuItem } from "../../ui/kit/overlay";
 import { findPane, findView, type Side } from "../../workspace/layout";
 import { openLabelDialog } from "../agents/SessionDialogs";
 import { showActionError } from "../agents/sessionUi";
-import { editLibraryItem } from "../library/LibraryEditor";
 import { openNewCardDialog } from "../board/NewCardDialog";
+import { editLibraryItem } from "../library/LibraryEditor";
 import { readerStatus } from "../readers/readerStatus";
 import { viewDefinition } from "../registry";
 
