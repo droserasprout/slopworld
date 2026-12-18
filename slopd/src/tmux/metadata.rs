@@ -359,7 +359,7 @@ impl Tmux {
     }
 
     /// A stored option without surrounding blanks; `None` when unset or blank.
-    async fn query_option(&self, name: &str, option: &str) -> Result<Option<String>> {
+    pub(super) async fn query_option(&self, name: &str, option: &str) -> Result<Option<String>> {
         let value = self
             .run(&["show-options", "-qv", "-t", &window_target(name), option])
             .await?;

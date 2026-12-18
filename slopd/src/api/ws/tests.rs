@@ -407,6 +407,7 @@ async fn root_sees_every_event_unfiltered() {
         message(Event::Projects {
             projects: Vec::new(),
             checkouts: Vec::new(),
+            revision: 0,
         }),
         message(Event::Usage {
             usage: Default::default(),
@@ -535,6 +536,7 @@ async fn a_scoped_grant_is_denied_host_wide_categories() {
         message(Event::Projects {
             projects: Vec::new(),
             checkouts: Vec::new(),
+            revision: 0,
         }),
         message(Event::Library {
             library: Vec::new(),
@@ -1329,6 +1331,7 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
             .send(message(Event::Projects {
                 projects: vec![],
                 checkouts: vec![],
+                revision: 0,
             }))
             .ok()
             .unwrap();
@@ -1900,6 +1903,7 @@ async fn root_snapshot_and_live_sends_recheck_rotation_after_waiting_for_writer(
         let event = message(Event::Projects {
             projects: vec![],
             checkouts: vec![],
+            revision: 0,
         });
         let publishing = async {
             if snapshot {
@@ -2625,6 +2629,7 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
         &message(Event::Projects {
             projects: vec![],
             checkouts: vec![],
+            revision: 0,
         }),
     )
     .await

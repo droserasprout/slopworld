@@ -470,7 +470,17 @@ pub(crate) async fn publish(app: &super::Application) {
 
 /// The project catalog with every project's inspected checkouts, from one configuration
 /// snapshot. Each call runs two Git children per checkout.
+///
+/// Builds run one at a time and number themselves in that order, whether they serve a
+/// push, a connect's snapshot or an HTTP read: these reach a client by different paths,
+/// so the client keeps the highest revision and drops an older one that arrives late
+/// (an external branch switch sends no push that would repair it).
 pub(crate) async fn catalog(app: &super::Application) -> Catalog {
+    let mut builds = app.services.projects_push.builds.lock().await;
+    *builds += 1;
+    let revision = *builds;
+    #[cfg(test)]
+    app.services.projects_push.paused().await;
     let projects = list(&*app.config_authority.read_config().await);
     let configs: Vec<_> = projects.iter().map(|p| p.config.clone()).collect();
     let checkouts = super::worktrees::Worktrees::new(app)
@@ -479,6 +489,7 @@ pub(crate) async fn catalog(app: &super::Application) -> Catalog {
     Catalog {
         projects,
         checkouts,
+        revision,
     }
 }
 
@@ -487,6 +498,8 @@ pub(crate) struct Catalog {
     pub projects: Vec<ProjectView>,
     /// Aligned with `projects`; empty where a reader asked for projects only.
     pub checkouts: Vec<super::worktrees::ProjectCheckouts>,
+    /// Build order from 1 (`catalog`); 0 for a projects-only read, which has no checkouts.
+    pub revision: u64,
 }
 
 /// Coalesces `projects` pushes. A request starts one detached build when none runs; a
@@ -495,6 +508,16 @@ pub(crate) struct Catalog {
 #[derive(Default)]
 pub(crate) struct CatalogPush {
     state: std::sync::Mutex<PushState>,
+    /// The last catalog revision; held through a build so builds run in revision order.
+    builds: tokio::sync::Mutex<u64>,
+    /// Tests: park the next build once numbered, as if its inspection were slow.
+    #[cfg(test)]
+    pause: std::sync::Mutex<
+        Option<(
+            std::sync::Arc<tokio::sync::Notify>,
+            std::sync::Arc<tokio::sync::Notify>,
+        )>,
+    >,
 }
 
 #[derive(Default)]
@@ -515,13 +538,24 @@ impl CatalogPush {
                 let Catalog {
                     projects,
                     checkouts,
+                    revision,
                 } = catalog(&app).await;
                 app.services.emit(super::Event::Projects {
                     projects,
                     checkouts,
+                    revision,
                 });
             }
         });
+    }
+
+    #[cfg(test)]
+    async fn paused(&self) {
+        let pause = self.pause.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some((reached, release)) = pause {
+            reached.notify_one();
+            release.notified().await;
+        }
     }
 
     /// Records a request; true when the caller must start the build.

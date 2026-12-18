@@ -140,3 +140,70 @@ async fn music_poll_wakes_on_selection_while_idle() {
     assert_eq!(woken.map(f32::to_bits), Some(0.3_f32.to_bits()));
     poll.abort();
 }
+
+/// A volume chosen before ncspot's socket exists still reaches the player after the last
+/// viewer left: the parked poll retries it with backoff instead of waiting for a viewer.
+#[tokio::test]
+async fn parked_music_poll_applies_a_volume_once_the_player_socket_appears() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let fixture = Fixture::new();
+    let services = &fixture.services;
+    // The services' own tmux server; the fixture's directory holds its socket.
+    std::fs::create_dir_all(&fixture.root).unwrap();
+    let server = fixture.root.join("tmux");
+    let tmux = crate::tmux::Tmux::new(server.to_str().unwrap());
+    tmux.spawn(
+        "player",
+        "/tmp",
+        80,
+        24,
+        &["sleep".into(), "60".into()],
+        true,
+    )
+    .await
+    .unwrap();
+    tmux.mark_ncspot("player").await.unwrap();
+    let ipc = fixture.root.join("ncspot.sock");
+    services
+        .music
+        .adopt_ncspot_for_test("player", ipc.clone())
+        .await;
+    set_volume(services, 0.3).await;
+
+    // No viewer ever connects: the startup poll finds no socket and parks.
+    let poll = services.spawn_music_poll();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let listener = tokio::net::UnixListener::bind(&ipc).unwrap();
+    let (stream, _) = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+        .await
+        .expect("the parked poll never retried the pending volume")
+        .unwrap();
+    let mut stream = tokio::io::BufReader::new(stream);
+    let mut commands = String::new();
+    while !commands.contains("volup 30\n") {
+        assert_ne!(
+            stream.read_line(&mut commands).await.unwrap(),
+            0,
+            "{commands:?}"
+        );
+    }
+    stream
+        .get_mut()
+        .write_all(b"{\"mode\":\"Stopped\",\"playable\":null}\n")
+        .await
+        .unwrap();
+    drop(stream);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while services.music.volume_pending().await {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the applied volume stays pending");
+    poll.abort();
+    drop(
+        std::process::Command::new("tmux")
+            .args(["-S", server.to_str().unwrap(), "kill-server"])
+            .output(),
+    );
+}

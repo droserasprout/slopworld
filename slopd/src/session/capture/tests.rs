@@ -222,6 +222,70 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
     assert!(events.try_recv().is_err());
 }
 
+/// A delta that read title A must not reach the bus after a list that read the newer B:
+/// the outbox lets a later list supersede a delta, so the late delta would revert B.
+#[tokio::test]
+async fn a_list_waits_for_a_title_delta_that_read_its_rows_first() {
+    let manager = crate::session::test_manager(Config::default());
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+    manager
+        .apply_frame(
+            "agent",
+            Frame {
+                title: "A".into(),
+                ..test_frame("same", 7)
+            },
+        )
+        .await;
+    let mut events = manager.application.subscribe();
+
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    manager
+        .title_pushes
+        .pause_next_delta(reached.clone(), release.clone());
+    let delta = tokio::spawn({
+        let manager = manager.clone();
+        async move { manager.announce_titles(vec!["agent".into()]).await }
+    });
+    reached.notified().await;
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("agent")
+        .unwrap()
+        .screen
+        .as_mut()
+        .unwrap()
+        .title = "B".into();
+    let list = tokio::spawn({
+        let manager = manager.clone();
+        async move { manager.announce_sessions().await }
+    });
+    // The list publisher runs as far as it can while the delta is parked.
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(events.try_recv().is_err(), "the list overtook the delta");
+    release.notify_one();
+    delta.await.unwrap();
+    list.await.unwrap();
+
+    let titles: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event.event() {
+            Event::SessionTitles { titles } => Some(titles[0].title.clone()),
+            Event::Sessions { sessions } => Some(sessions[0].runtime.title.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["A", "B"]);
+}
+
 /// Drop any waiting title move and age the last delta past the interval.
 fn title_push_interval_passed(manager: &SessionRuntime) {
     let now = tokio::time::Instant::now();

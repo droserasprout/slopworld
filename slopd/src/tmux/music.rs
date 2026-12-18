@@ -11,6 +11,17 @@ impl crate::tmux::Tmux {
         self.option(name, "@slopworld_ncspot").await.as_deref() == Some("1")
     }
 
+    /// Whether `name` still carries the player marker; `Err` when tmux could not answer.
+    /// A missing session fails the query too, so a listing tells it from a probe failure:
+    /// only a confirmed absence may end the player.
+    pub(crate) async fn ncspot_marked(&self, name: &str) -> Result<bool> {
+        match self.query_option(name, "@slopworld_ncspot").await {
+            Ok(value) => Ok(value.as_deref() == Some("1")),
+            Err(error) if self.list_checked().await?.iter().any(|s| s == name) => Err(error),
+            Err(_) => Ok(false),
+        }
+    }
+
     pub(crate) async fn ncspot_volume(&self, name: &str) -> Option<f32> {
         self.option(name, "@slopworld_ncspot_volume")
             .await?

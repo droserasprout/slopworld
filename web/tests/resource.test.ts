@@ -277,6 +277,50 @@ describe("Resource", () => {
     expect(resource.value.get()).toBe("pushed");
   });
 
+  it("keeps the newest build of an ordered value, whichever path delivers it last", async () => {
+    const manual = new ManualClock();
+    const transport = new Socketed();
+    const hub = new Hub(transport, manual);
+    hub.start();
+    await tick();
+    const reads: ReturnType<typeof deferred<string>>[] = [];
+    const resource = new Resource<string, "library">(hub, {
+      load: () => {
+        const read = deferred<string>();
+        reads.push(read);
+        return read.promise;
+      },
+      refreshOn: ["library"],
+      applyPush: (_, reply) => reply.library.map((item) => item.name).join(","),
+      stale: (next, current) => Number(next) < Number(current),
+    });
+    resource.retain();
+    transport.handlers!.message(libraryPush("2"));
+    reads[0]!.resolve("1");
+    await tick();
+    expect(resource.value.get()).toBe("2");
+
+    // A refresh builds 4; a push built earlier (3) lands first and must not drop the read.
+    const refreshed = resource.refresh();
+    transport.handlers!.message(libraryPush("3"));
+    expect(resource.value.get()).toBe("3");
+    reads[1]!.resolve("4");
+    await refreshed;
+    expect(resource.value.get()).toBe("4");
+    expect(resource.loading.get()).toBe(false);
+
+    // A push built before that read, released last, changes nothing.
+    transport.handlers!.message(libraryPush("3"));
+    expect(resource.value.get()).toBe("4");
+
+    // A new connection's daemon numbers afresh, so its first value is taken as is.
+    transport.handlers!.closed("gone");
+    manual.fire();
+    await tick();
+    transport.handlers!.message(libraryPush("1"));
+    expect(resource.value.get()).toBe("1");
+  });
+
   it("a failed read sets error and the next success clears it; a superseded failure is ignored", async () => {
     const transport = new Socketed();
     const hub = new Hub(transport, clock);

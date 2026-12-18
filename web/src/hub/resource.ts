@@ -18,6 +18,11 @@
 //!   settles, a `publish` supersedes it, or the connection is replaced.
 //! - Loading is lazy: the first `retain()` starts it, the last `release()` stops
 //!   following pushes and reconnects. The value stays cached.
+//! - A value with a build order (`stale`) arriving by several paths keeps the newest:
+//!   an older push is ignored, a newer one is applied without superseding a read in
+//!   flight (that read may have been built later still), and a read's result older than
+//!   the value is dropped. Orders compare only within one connection, whose daemon
+//!   numbered them.
 //! - A `snapshot` value arrives in the socket's first messages (the daemon's
 //!   `send_initial_snapshot`), so a connect reads nothing over HTTP and
 //!   applies those pushes directly. Only a missing push falls back to a read.
@@ -40,6 +45,11 @@ export interface ResourceOptions<T, C extends EventCase = EventCase> {
    * read it): skip the HTTP read on connect unless no value arrives meanwhile.
    */
   snapshot?: boolean;
+  /**
+   * Whether `next` is older than `current`, the value published on this connection; a
+   * stale push or read result is dropped. Without it every result replaces the value.
+   */
+  stale?(next: T, current: T): boolean;
   /** Refresh after every reconnect (default); dependents opt out and let their owner refresh them. */
   connectRefresh?: boolean;
 }
@@ -70,6 +80,8 @@ export class Resource<T, C extends EventCase = EventCase> {
   #detach: (() => void)[] = [];
 
   #endpoint: number | undefined;
+  /** The connection generation the current value was published on. */
+  #valueGeneration = -1;
 
   constructor(
     readonly hub: Hub,
@@ -127,6 +139,7 @@ export class Resource<T, C extends EventCase = EventCase> {
       try {
         const next = await this.options.load(this.hub);
         if (revision !== this.#revision || generation !== this.hub.generation) return;
+        if (this.#stale(next)) return;
         this.error.set(null);
         this.#markPublished();
         this.value.set(next);
@@ -152,6 +165,20 @@ export class Resource<T, C extends EventCase = EventCase> {
       last = this.#pending;
       await last;
     }
+  }
+
+  /** Whether `next` is older than the value published on this connection. */
+  #stale(next: T): boolean {
+    const current = this.value.get();
+    const { stale } = this.options;
+    return !!stale && current !== null && this.#valueGeneration === this.hub.generation && stale(next, current);
+  }
+
+  /** A push with a build order: a read in flight is compared when it lands, not dropped. */
+  #publishOrdered(value: T): void {
+    this.#markPublished();
+    this.error.set(null);
+    this.value.set(value);
   }
 
   /** Publish a locally known newer value (e.g. a mutation reply); stale reads lose. */
@@ -188,11 +215,12 @@ export class Resource<T, C extends EventCase = EventCase> {
       this.#detach.push(
         this.hub.on(kind, (pushed) => {
           const direct = this.options.applyPush?.(kind, pushed);
-          if (direct !== undefined) this.publish(direct);
-          else {
+          if (direct === undefined) {
             this.#cancelSnapshotWait();
             void this.refresh();
-          }
+          } else if (!this.options.stale) this.publish(direct);
+          // An older build arriving late leaves the value and any read in flight alone.
+          else if (!this.#stale(direct)) this.#publishOrdered(direct);
         }),
       );
     }
@@ -210,6 +238,7 @@ export class Resource<T, C extends EventCase = EventCase> {
 
   #markPublished(): void {
     this.#published++;
+    this.#valueGeneration = this.hub.generation;
     this.#cancelSnapshotWait();
   }
 

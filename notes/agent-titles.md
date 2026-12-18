@@ -8,9 +8,12 @@ events alone. An unlabeled spinner's move never re-sends the list: it goes out a
 once a second (`session/title_pushes.rs`); deferred moves go out with the next
 maintenance tick (`retick`), and any list push carries them instead. A socket's outbox
 keeps one waiting delta, merging newer titles into it, and drops deltas a newer list
-supersedes (`api/ws/outbound.rs`). The client keeps listed titles in `hub.listedTitles`,
-seeded by each catalog and updated by deltas for the listed run only, so `hub.sessions`
-changes only with the catalog. Shown panes take the title from their frames
+supersedes (`api/ws/outbound.rs`). That rule needs lists and deltas on the bus in the
+order they read the rows, so both publishers hold `TitlePushes::publishing` from read
+to emit. The client keeps listed titles in `hub.listedTitles`, seeded by each catalog
+and updated by deltas for the listed run only, so `hub.sessions` changes only with the
+catalog. An HTTP catalog read is not ordered with deltas: a delta for the same run that
+landed while the read was in flight outranks the read's title. Shown panes take the title from their frames
 (`hub.terminalTitles`).
 
 The terminal mirror and tmux capture remove control strings before publishing a

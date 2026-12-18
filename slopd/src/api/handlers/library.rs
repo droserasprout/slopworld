@@ -30,9 +30,10 @@ pub(crate) async fn list_projects(
         crate::application::projects::Catalog {
             projects: Projects::new(&m).projects().await,
             checkouts: Vec::new(),
+            revision: 0,
         }
     };
-    crate::api::events::projects_reply(&catalog.projects, &catalog.checkouts)
+    crate::api::events::projects_reply(&catalog.projects, &catalog.checkouts, catalog.revision)
         .map(Proto)
         .map_err(|e| err(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))
 }

@@ -13,7 +13,8 @@
 //! - Listed titles have their own owner, `listedTitles`: each catalog seeds it and a
 //!   title delta (an agent's spinner) updates it alone, so `sessions` changes only when
 //!   the catalog does.
-//! - A catalog push supersedes any HTTP read that started before it.
+//! - A catalog push supersedes any HTTP read that started before it. A title delta does
+//!   not: the read applies it over its own titles when it names the same run.
 //! - Messages reaching a connecting attempt before its commit are replayed after it.
 //! - Row-delta baselines are per socket and track every live frame, shown or not.
 //! - A feed is subscribed only while a pane shows it on a shown page.
@@ -144,6 +145,9 @@ export class Hub {
   #stable: unknown = null;
   #early: { generation: number; messages: Uint8Array[] } | null = null;
   #catalogRevision = 0;
+  /** Title deltas since the last pushed list, latest per name; `#titleDeltaSeq` orders them. */
+  readonly #titleDeltas = new Map<string, { runId: bigint; title: string; seq: number }>();
+  #titleDeltaSeq = 0;
   #scrollsInFlight = 0;
   readonly #feeds = new Map<string, TerminalFeed>();
   /** Terminals this client sent input to within `CLIPBOARD_GRACE_MS`, with the expiry timer. */
@@ -405,8 +409,10 @@ export class Hub {
         this.capabilities.set(payload.value);
         break;
       case "sessions":
-        // A push is newer than any HTTP read already in flight.
+        // A push is newer than any HTTP read already in flight, and than every title
+        // delta before it: the daemon emits lists and deltas in the order it read them.
         this.#catalogRevision++;
+        this.#titleDeltas.clear();
         this.#publishSessions(payload.value.sessions);
         this.#releaseInput(live);
         break;
@@ -460,14 +466,18 @@ export class Hub {
     if (!frame.off && !frame.requestId) this.#terminalTitle(view.name, frame.title);
   }
 
-  /** Authoritative catalog read. A push that lands meanwhile wins. */
+  /**
+   * Authoritative catalog read. A push that lands meanwhile wins; a title delta that lands
+   * meanwhile may be newer than the title the read saw, so it is kept.
+   */
   async refreshSessions(generation = this.#generation): Promise<void> {
     const revision = this.#catalogRevision;
+    const deltas = this.#titleDeltaSeq;
     try {
       const reply = await this.call("sessions", "GET");
       if (generation !== this.#generation || revision !== this.#catalogRevision) return;
       this.#catalogRevision++;
-      this.#publishSessions(reply.sessions);
+      this.#publishSessions(reply.sessions, deltas);
     } catch {
       // The socket pushes the catalog on every change, and the next push repairs a missed read.
     }
@@ -493,7 +503,8 @@ export class Hub {
     this.terminalTitles.set(next);
   }
 
-  #publishSessions(sessions: readonly SessionView[]): void {
+  /** `deltasAfter`: title deltas past this sequence number outrank the list's titles. */
+  #publishSessions(sessions: readonly SessionView[], deltasAfter = Infinity): void {
     const runs = new Map(sessions.map((session) => [session.name, session.runtime?.runId]));
     // Before this socket's first session list, every open feed was subscribed on it
     // already (on connect or when opened), so that subscription follows the runs this
@@ -521,7 +532,13 @@ export class Hub {
     // can follow for them. A subscribed name keeps its baseline: an HTTP catalog read can
     // predate a session whose frames this socket already carries.
     this.#live?.deltas.retain((name) => runs.has(name) || this.#active.has(name));
-    this.#setListedTitles(new Map(sessions.map((session) => [session.name, session.runtime?.title ?? ""])));
+    const titles = new Map(sessions.map((session) => [session.name, session.runtime?.title ?? ""]));
+    for (const session of sessions) {
+      const delta = this.#titleDeltas.get(session.name);
+      if (delta && delta.seq > deltasAfter && delta.runId === (session.runtime?.runId ?? 0n))
+        titles.set(session.name, delta.title);
+    }
+    this.#setListedTitles(titles);
     this.sessions.set(sessions);
     this.sessionsKnown.set(true);
   }
@@ -530,7 +547,12 @@ export class Hub {
   #listedTitlesMoved(titles: readonly SessionTitle[]): void {
     const runs = new Map(this.sessions.get().map((session) => [session.name, session.runtime?.runId ?? 0n]));
     const next = new Map(this.listedTitles.get());
-    for (const { name, runId, title } of titles) if (runs.get(name) === runId) next.set(name, title);
+    const seq = ++this.#titleDeltaSeq;
+    for (const { name, runId, title } of titles) {
+      // Kept for a catalog read already in flight, which may hold an older title.
+      this.#titleDeltas.set(name, { runId, title, seq });
+      if (runs.get(name) === runId) next.set(name, title);
+    }
     this.#setListedTitles(next);
   }
 

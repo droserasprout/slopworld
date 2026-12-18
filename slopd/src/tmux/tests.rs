@@ -872,7 +872,9 @@ async fn typed_text_sends_no_buffer_notifications_to_other_control_clients() {
         .unwrap();
     read_control_until(&mut lines, "reader-ready").await;
 
-    for key in ["a", "b;", "c\x01"] {
+    // Text with control bytes pastes from a buffer instead (`send_text`), so typed text
+    // here is printable, as the browser sends it.
+    for key in ["a", "b;", "c d"] {
         tmux.send_keys("typed", &[key.into()], true).await.unwrap();
     }
     stdin
@@ -940,7 +942,7 @@ fn shift_enter_preserves_legacy_agents_and_negotiated_shells() {
 }
 
 #[tokio::test]
-async fn shift_enter_follows_shell_keyboard_mode_changes() {
+async fn shift_enter_and_literal_controls_follow_shell_keyboard_mode_changes() {
     // bash is a test dependency; also exercise the reported zsh case when installed.
     for shell in ["bash", "zsh"] {
         if shell == "zsh"
@@ -1014,6 +1016,10 @@ IFS= read -r data
                 tmux.send_keys("paste", &["a", "S-Enter", "b"].map(String::from), false)
                     .await
                     .unwrap();
+                // Literal text keeps its control bytes in every key mode.
+                tmux.send_keys("paste", &["c\x01".into()], true)
+                    .await
+                    .unwrap();
                 tmux.paste_buffer("paste", b"|", false).await.unwrap();
                 let received = root.join(format!("received-{index}"));
                 wait_for_input_file(&received).await;
@@ -1022,15 +1028,15 @@ IFS= read -r data
                     // Shell read builtins may restore ICRNL while reading. Both are
                     // plain Enter; neither may contain the CSI-u suffix reported by zsh.
                     assert!(
-                        matches!(received.as_slice(), b"a\rb" | b"a\nb"),
+                        matches!(received.as_slice(), b"a\rbc\x01" | b"a\nbc\x01"),
                         "{shell} {format} stage {index}: {received:?}"
                     );
                     continue;
                 }
                 let expected = match (index, format) {
-                    (1, "csi-u") => b"a\x1b[13;2ub".as_slice(),
-                    (1, _) => b"a\x1b[27;2;13~b".as_slice(),
-                    _ => b"a\rb".as_slice(),
+                    (1, "csi-u") => b"a\x1b[13;2ubc\x01".as_slice(),
+                    (1, _) => b"a\x1b[27;2;13~bc\x01".as_slice(),
+                    _ => b"a\rbc\x01".as_slice(),
                 };
                 assert_eq!(received, expected, "{shell} {format} stage {index}");
             }

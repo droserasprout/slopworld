@@ -321,6 +321,38 @@ describe("Hub", () => {
     expect(hub.listedTitles.get()).toEqual(new Map([["agent", "done"]]));
   });
 
+  it("keeps a title delta that lands while an older catalog read is in flight", async () => {
+    const transport = new FakeTransport();
+    const hub = new Hub(transport, new FakeClock());
+    hub.start();
+    await tick();
+    const { handlers } = transport.sockets[0]!;
+    const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
+      handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
+    };
+    push({
+      payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n, title: "A" } }] } },
+    });
+    void hub.refreshSessions();
+    // The read saw A; the final title B arrives before its reply, and no list follows.
+    push({ payload: { case: "sessionTitles", value: { titles: [{ name: "agent", runId: 2n, title: "B" }] } } });
+    const reply = (runId: bigint) =>
+      toBinary(
+        SessionsReplySchema,
+        create(SessionsReplySchema, { sessions: [{ name: "agent", label: "edited", runtime: { runId, title: "A" } }] }),
+      );
+    transport.pendingHttp.at(-1)!(reply(2n));
+    await tick();
+    expect(hub.sessions.get()[0]?.label).toBe("edited");
+    expect(hub.listedTitles.get()).toEqual(new Map([["agent", "B"]]));
+
+    // A delta for another run, or one older than the read, yields to the read's title.
+    void hub.refreshSessions();
+    transport.pendingHttp.at(-1)!(reply(3n));
+    await tick();
+    expect(hub.listedTitles.get()).toEqual(new Map([["agent", "A"]]));
+  });
+
   it("writes an OSC clipboard event only for the open terminal's current run", async () => {
     const transport = new FakeTransport();
     const hub = new Hub(transport, new FakeClock());

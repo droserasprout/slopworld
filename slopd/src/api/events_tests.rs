@@ -63,6 +63,7 @@ async fn every_event_encodes_its_protobuf_payload() {
             Event::Projects {
                 projects: Vec::new(),
                 checkouts: Vec::new(),
+                revision: 0,
             },
             "projects",
         ),

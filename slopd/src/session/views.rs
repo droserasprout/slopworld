@@ -109,19 +109,21 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn announce_sessions(&self) {
+        let _publishing = self.title_pushes.publishing().await;
         // Before reading the views, so a title committed meanwhile pushes again.
         self.title_pushes.published();
-        self.emit(Event::Sessions {
-            sessions: self.views().await,
-        });
+        let sessions = self.views().await;
+        self.emit(Event::Sessions { sessions });
     }
 
     /// Publish the current listed titles of sessions whose title alone moved
     /// (`title_pushes.rs`). Names gone since are skipped: their removal pushes a list.
+    /// Both publishers hold `title_pushes.publishing()` from reading rows to emitting.
     pub(crate) async fn announce_titles(&self, names: Vec<String>) {
         if names.is_empty() {
             return;
         }
+        let _publishing = self.title_pushes.publishing().await;
         let titles: Vec<SessionTitle> = {
             let live = self.live.read().await;
             names
@@ -137,6 +139,8 @@ impl SessionRuntime {
                 })
                 .collect()
         };
+        #[cfg(test)]
+        self.title_pushes.delta_paused().await;
         if !titles.is_empty() {
             self.emit(Event::SessionTitles { titles });
         }

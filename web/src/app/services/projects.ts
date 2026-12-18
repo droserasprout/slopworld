@@ -54,10 +54,14 @@ interface ProjectEntry {
   worktrees: Worktree[];
 }
 
+/** The entries of one catalog build, with the daemon's build order (`ProjectsReply.revision`). */
+type CatalogEntries = ProjectEntry[] & { readonly revision: bigint };
+
 /** Pair each project with its inspected checkouts; the daemon lists them by project name. */
-function catalogEntries({ projects, checkouts }: ProjectsReply): ProjectEntry[] {
+function catalogEntries({ projects, checkouts, revision }: ProjectsReply): CatalogEntries {
   const byProject = new Map(checkouts.map(({ project, worktrees }) => [project, worktrees]));
-  return projects.map((project) => ({ project, worktrees: byProject.get(project.name ?? "") ?? [] }));
+  const entries = projects.map((project) => ({ project, worktrees: byProject.get(project.name ?? "") ?? [] }));
+  return Object.assign(entries, { revision });
 }
 
 /** A checkout's identity: project ID and worktree ID. */
@@ -78,7 +82,7 @@ function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
 }
 
 export class ProjectsService {
-  readonly catalog: Resource<ProjectEntry[], "projects">;
+  readonly catalog: Resource<CatalogEntries, "projects">;
   readonly acceptedGeneration = new Value(-1);
   readonly scopes = new Value<readonly BrowseScope[]>([]);
   readonly selected = new Value<readonly BrowseScope[]>([]);
@@ -106,11 +110,13 @@ export class ProjectsService {
     });
     // The daemon pushes the whole catalog, checkouts included, on connect and after every
     // project or worktree change, so a push is applied as is and no poll is needed. A read
-    // (Refresh, a mutation's reload, a missing snapshot) asks for the same catalog.
-    this.catalog = new Resource<ProjectEntry[], "projects">(hub, {
+    // (Refresh, a mutation's reload, a missing snapshot) asks for the same catalog. Pushes,
+    // snapshots and reads arrive by different paths, so the build order picks the newest.
+    this.catalog = new Resource<CatalogEntries, "projects">(hub, {
       refreshOn: ["projects"],
       snapshot: true,
       applyPush: (_kind, reply) => catalogEntries(reply),
+      stale: (next, current) => next.revision < current.revision,
       load: async (hub) => catalogEntries(await hub.call("projects", "GET", { query: { checkouts: true } })),
     });
     this.catalog.value.subscribe((catalog) => {

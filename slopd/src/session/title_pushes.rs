@@ -16,6 +16,18 @@ pub(super) const TITLE_PUSH_INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(super) struct TitlePushes {
     state: Mutex<TitlePushState>,
+    /// Held from reading rows through emitting, by both the list and the delta publisher:
+    /// the outbox lets a later list supersede an earlier delta, so each must reach the bus
+    /// in the order its titles were read, or an older title would replace a newer one.
+    publication: tokio::sync::Mutex<()>,
+    /// Tests: park a delta publisher after it read its titles, before it emits.
+    #[cfg(test)]
+    delta_pause: Mutex<
+        Option<(
+            std::sync::Arc<tokio::sync::Notify>,
+            std::sync::Arc<tokio::sync::Notify>,
+        )>,
+    >,
 }
 
 #[derive(Default)]
@@ -63,6 +75,38 @@ impl TitlePushes {
             state.take(now)
         } else {
             Vec::new()
+        }
+    }
+
+    /// Serializes one publication's read of the rows with its emit (see `publication`).
+    pub(super) async fn publishing(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.publication.lock().await
+    }
+
+    /// Tests: the next delta publisher signals `reached` once it has read its titles, then
+    /// waits for `release` before emitting.
+    #[cfg(test)]
+    pub(super) fn pause_next_delta(
+        &self,
+        reached: std::sync::Arc<tokio::sync::Notify>,
+        release: std::sync::Arc<tokio::sync::Notify>,
+    ) {
+        *self
+            .delta_pause
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((reached, release));
+    }
+
+    #[cfg(test)]
+    pub(super) async fn delta_paused(&self) {
+        let pause = self
+            .delta_pause
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some((reached, release)) = pause {
+            reached.notify_one();
+            release.notified().await;
         }
     }
 

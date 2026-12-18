@@ -114,10 +114,12 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     let crate::application::projects::Catalog {
         projects,
         checkouts,
+        revision,
     } = crate::application::projects::catalog(m).await;
     let ev = EventMessage::new(Event::Projects {
         projects,
         checkouts,
+        revision,
     });
     if send(tx, cap, &ev).await.is_err() {
         return false;

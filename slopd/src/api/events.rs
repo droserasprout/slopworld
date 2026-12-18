@@ -97,7 +97,8 @@ impl Event {
                 Self::Projects {
                     projects,
                     checkouts,
-                } => Payload::Projects(projects_reply(projects, checkouts)?),
+                    revision,
+                } => Payload::Projects(projects_reply(projects, checkouts, *revision)?),
                 Self::Library { library } => Payload::Library(wire::LibraryReply {
                     library: project(library)?,
                 }),
@@ -151,8 +152,10 @@ impl Event {
 pub(super) fn projects_reply(
     projects: &[crate::application::projects::ProjectView],
     checkouts: &[crate::application::worktrees::ProjectCheckouts],
+    revision: u64,
 ) -> anyhow::Result<wire::ProjectsReply> {
     Ok(wire::ProjectsReply {
+        revision,
         projects: project(projects)?,
         checkouts: checkouts
             .iter()

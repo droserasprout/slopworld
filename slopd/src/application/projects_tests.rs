@@ -19,6 +19,7 @@ fn project_paths_keep_config_and_daemon_expansion_separate() {
     let event = crate::application::Event::Projects {
         projects: vec![view],
         checkouts: Vec::new(),
+        revision: 0,
     }
     .to_protobuf()
     .unwrap();
@@ -199,6 +200,7 @@ async fn publish_pushes_the_catalog_with_checkouts_after_returning() {
     let crate::application::Event::Projects {
         projects,
         checkouts,
+        ..
     } = event.event()
     else {
         panic!("expected the projects push")
@@ -211,4 +213,33 @@ async fn publish_pushes_the_catalog_with_checkouts_after_returning() {
         checkouts[0].worktrees[0].worktree.path,
         dir.path().to_str().unwrap()
     );
+}
+
+/// Catalog builds number themselves in the order they observe checkouts: a build asked
+/// for while another inspects waits for it, so its higher revision is also the later view.
+#[tokio::test]
+async fn catalog_builds_run_one_at_a_time_in_revision_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = crate::application::test_application(Config {
+        projects: vec![
+            ProjectCfg::at("repo", dir.path().to_str().unwrap()).with_id("2222222222222222"),
+        ],
+        ..Default::default()
+    });
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *app.services.projects_push.pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let build = |app: crate::application::Application| {
+        tokio::spawn(async move { catalog(&app).await.revision })
+    };
+    // The first build is numbered, then stalls as a slow inspection would.
+    let slow = build(app.clone());
+    reached.notified().await;
+    let next = build(app.clone());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!next.is_finished(), "a build overtook one still inspecting");
+    release.notify_one();
+    let slow = slow.await.unwrap();
+    assert!(slow > 0);
+    assert_eq!(next.await.unwrap(), slow + 1);
 }

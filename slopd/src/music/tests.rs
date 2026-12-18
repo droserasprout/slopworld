@@ -604,3 +604,38 @@ async fn spotify_without_output_leaves_the_resumable_selection_and_gain_intact()
     assert_eq!(sessions.launches.load(Ordering::SeqCst), 0);
     assert_eq!(music.state().await, paused);
 }
+
+/// A marker query tmux could not answer leaves the player live and is asked again; only a
+/// confirmed missing session latches the exit.
+#[tokio::test]
+async fn failed_marker_probe_does_not_latch_a_live_player_as_exited() {
+    let root = crate::test_support::fixture("music-probe");
+    let owner = crate::test_support::TmuxSocket::new();
+    let tmux = crate::tmux::Tmux::new(&owner.path);
+    tmux.spawn(
+        "player",
+        "/tmp",
+        80,
+        24,
+        &["sleep".into(), "60".into()],
+        true,
+    )
+    .await
+    .unwrap();
+    tmux.mark_ncspot("player").await.unwrap();
+    let music = Music::new(tmux.clone());
+    music
+        .adopt_ncspot_for_test("player", root.join("ncspot.sock"))
+        .await;
+
+    tmux.fail_next_option_query_for_test("@slopworld_ncspot");
+    let probed = music.poll().await;
+    assert!(probed.error.is_none(), "{:?}", probed.error);
+    assert!(probed.active);
+    let healthy = music.poll().await;
+    assert!(healthy.error.is_none(), "{:?}", healthy.error);
+    assert!(healthy.active);
+
+    tmux.kill("player").await.unwrap();
+    assert!(music.poll().await.error.unwrap().contains("exited"));
+}

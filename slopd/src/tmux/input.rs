@@ -76,10 +76,15 @@ impl Tmux {
     /// a buffer instead: in a process's argv even a quoted trailing semicolon can start
     /// another command. Neither path adds paste-mode markers to ordinary key input.
     ///
-    /// `send-keys -l` writes C0 bytes verbatim while the pane's key mode is VT10x, which
-    /// it always is on the private server (`extended-keys off`). With extended keys
-    /// enabled, tmux 3.8a drops them for an application in modifyOtherKeys mode 2.
+    /// `send-keys -l` translates each character as a key, and tmux 3.8a drops C0 bytes
+    /// for an application in modifyOtherKeys mode 2, which an adopted server with
+    /// `extended-keys` on allows (turning the option off later leaves the pane's mode).
+    /// So text holding control bytes pastes from a buffer, which writes bytes verbatim;
+    /// typed text from the browser is printable, and named keys carry its controls.
     async fn send_text(&self, name: &str, text: &str) -> Result<()> {
+        if has_control_bytes(text) {
+            return self.paste_buffer(name, text.as_bytes(), false).await;
+        }
         if text.len() <= CONTROL_PASTE_LIMIT {
             let target = pane_target(name);
             let send: &[&[u8]] = &[
@@ -226,4 +231,9 @@ pub(super) fn paste_supports_verbatim(commands: &str) -> bool {
             line.split_whitespace()
                 .any(|word| word.starts_with("[-") && word.contains('S'))
         })
+}
+
+/// C0 controls and DEL, which `send-keys -l` may turn into extended key reports.
+fn has_control_bytes(text: &str) -> bool {
+    text.bytes().any(|byte| byte < 0x20 || byte == 0x7f)
 }

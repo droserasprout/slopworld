@@ -21,8 +21,10 @@ command-separator parsing. Literal keys go as one quoted `send-keys -l` on the
 control client below; longer text, or text the client never sent, travels through a
 paste buffer instead, both without bracketed-paste markers. Typed text must not use a
 buffer on the control path: tmux sends `%paste-buffer-changed`/`-deleted` to every
-control client, waking every session's pane reader per keystroke. `send-keys -l` stays
-byte-exact only while `extended-keys` is off, as on the private server. Named-key
+control client, waking every session's pane reader per keystroke. `send-keys -l` turns
+C0 bytes into keys, which a pane in modifyOtherKeys mode 2 (possible on an adopted server
+with `extended-keys` on, and kept after turning it off) drops, so text holding control
+bytes pastes from a buffer; browser typing is printable and sends controls as key names. Named-key
 batches reject trailing semicolons before dispatch. Byte input uses hexadecimal arguments. Application paste alone requests
 bracketed-paste wrapping according to the pane's current mode.
 

@@ -914,6 +914,10 @@ message SessionTitle {
 message ProjectsReply {
   repeated Project projects = 1;
   repeated ProjectCheckouts checkouts = 2;
+  // Catalog builds run one at a time and count up from 1 within one daemon run, so a
+  // higher revision inspected the checkouts later; a client keeps the highest it has.
+  // 0 for a projects-only read.
+  uint64 revision = 3;
 }
 
 // One project's checkouts, main first, by project name.

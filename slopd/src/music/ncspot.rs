@@ -10,13 +10,28 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 #[derive(Default)]
 pub(super) struct Player {
     session: Option<String>,
-    /// Set once the session's marker is gone. The exited state is then reported without
+    /// Set once tmux confirms the session or its marker is gone. The exited state is then reported without
     /// asking tmux again; only Open Spotify (relaunch) or Stop clears it (SW-638).
     exited: bool,
     socket: Option<PathBuf>,
     volume: f32,
     applied_volume: Option<f32>,
     persisted_volume: Option<f32>,
+}
+
+#[cfg(test)]
+impl Music {
+    /// Adopt `session` as the managed player, as recovery would, with its volume applied.
+    pub(crate) async fn adopt_ncspot_for_test(&self, session: &str, socket: PathBuf) {
+        *self.ncspot.lock().await = Player {
+            session: Some(session.into()),
+            socket: Some(socket),
+            volume: 1.0,
+            applied_volume: Some(1.0),
+            persisted_volume: Some(1.0),
+            ..Player::default()
+        };
+    }
 }
 
 pub(super) fn runtime() -> Result<PathBuf> {
@@ -157,6 +172,14 @@ impl Music {
 }
 
 impl Player {
+    /// A live player whose chosen volume has not been sent over IPC yet.
+    pub(super) fn volume_pending(&self) -> bool {
+        self.session.is_some()
+            && !self.exited
+            && self.socket.is_some()
+            && self.applied_volume != Some(self.volume)
+    }
+
     pub(super) fn set_volume(&mut self, volume: f32) -> bool {
         if self.session.is_none() {
             return false;
@@ -177,8 +200,16 @@ impl Player {
             volume: self.volume,
             ..Default::default()
         };
-        if self.exited || !tmux.is_ncspot(name).await {
-            self.exited = true;
+        if !self.exited {
+            match tmux.ncspot_marked(name).await {
+                Ok(marked) => self.exited = !marked,
+                // Only a confirmed missing marker or session latches the exit: a probe tmux
+                // could not answer (EMFILE, a busy server) is retried by the next poll, and
+                // the IPC below still reports a player that answers.
+                Err(error) => tracing::debug!("cannot check the ncspot marker: {error:#}"),
+            }
+        }
+        if self.exited {
             state.error = Some("ncspot exited. Open Spotify again to restart it.".into());
             return Some(state);
         }

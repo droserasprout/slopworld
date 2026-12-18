@@ -35,10 +35,12 @@ pub enum Event {
     SessionTitles {
         titles: Vec<SessionTitle>,
     },
-    /// `checkouts` is aligned with `projects`: one entry per project.
+    /// `checkouts` is aligned with `projects`: one entry per project. `revision` orders
+    /// catalog builds (`projects::Catalog`).
     Projects {
         projects: Vec<ProjectView>,
         checkouts: Vec<crate::application::worktrees::ProjectCheckouts>,
+        revision: u64,
     },
     Library {
         library: Vec<LibraryItemCfg>,

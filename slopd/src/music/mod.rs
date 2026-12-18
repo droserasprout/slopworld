@@ -110,6 +110,12 @@ impl Music {
         self.snapshot(&shared, true).await
     }
 
+    /// Whether the managed ncspot still has to take the chosen volume, which a poll applies
+    /// once its IPC socket answers.
+    pub(crate) async fn volume_pending(&self) -> bool {
+        self.ncspot.lock().await.volume_pending()
+    }
+
     /// Resolves after the next `select` or `open_spotify` (a stored permit if one already ran).
     pub(crate) async fn changed(&self) {
         self.changed.notified().await;

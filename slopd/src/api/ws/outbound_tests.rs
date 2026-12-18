@@ -8,6 +8,7 @@ fn projects() -> Arc<EventMessage> {
     EventMessage::new(Event::Projects {
         projects: vec![],
         checkouts: vec![],
+        revision: 0,
     })
 }
 
