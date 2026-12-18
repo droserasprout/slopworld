@@ -1,93 +1,61 @@
 # Files and search
 
-Use **Files** to browse a checkout and **Search** to find text across checkouts.
-Both show every checkout of the projects enabled in the shared **Project** filter;
-see [Browse several checkouts](project-worktrees.md#browse-several-checkouts).
+**Files** and **Search** cover the checkouts selected in the
+[Project filter](project-worktrees.md#browse-several-checkouts).
 
 ## Browse and open files
 
-1. Open **Files**, expand a project and checkout, then expand its folders.
-2. Right-click a file (long-press on a touch screen) and choose **View** to read it or **Edit** to edit it.
-3. For Markdown, use **View** for the rendered reader or **View source** for source.
+Right-click (long-press on touch) a file for **View** or **Edit**; Markdown also
+has **View source**. **Edit** opens a pinned buffer; **Save** or Ctrl/Cmd+S
+writes it. If the file changed on disk, copy your edits before reloading.
 
-Text files open in a highlighted code pane, images in the native reader. **Edit**
-opens a pinned buffer; **Save** or Ctrl/Cmd+S writes it back.
-If the file changed on disk, copy the edits you want to keep before reloading.
-**Close pane** in a reader's or code pane's context menu closes it; unsaved edits
-are confirmed first.
-Code panes accept UTF-8 files and unified patches up to 8 MiB and keep each
-file's line endings; a larger file opens read-only, showing its first 8 MiB.
-Over a remote connection, the daemon compresses file contents, diffs, listings and
-search results. Toggle line numbers under
-[Settings > Appearance > Code](../customization/settings.md#appearance).
+- Code panes take UTF-8 files and patches up to 8 MiB and keep line endings. A
+  larger file opens read-only, showing its first 8 MiB.
+- Rendered Markdown shows local resources inside the project, not remote or
+  data-URL images.
+- **Open in** lists associated applications where desktop integration exists.
+- Line numbers: [Settings > Appearance > Code](../customization/settings.md#appearance).
+  Reader keys: [Keyboard and mouse](../reference/keyboard-shortcuts.md).
 
-Where desktop integration is available, **Open in** lists associated applications.
-Choose **Other** to select another application. See
-[Keyboard and mouse](../reference/keyboard-shortcuts.md) for reader navigation.
-
-Rendered Markdown can display local resources within the project scope, but
-does not load remote images or images embedded as data URLs.
+Remote connections compress contents, diffs, listings and search results.
 
 ## Open a file by name
 
-1. Open the command palette and type at least two letters of a file's name. Add a
-   folder's name after a space to narrow it, as in `palette web`. Matching files
-   follow the commands.
-2. Select a file to open it as a click in **Files** does. A file that no reader can
-   show is selected in **Files** instead.
-
-Each row names the checkout, then the folder. Choose **Files: Open File…** first to
-list only files. The palette looks in the checkouts of the projects enabled in the
-**Project** filter and leaves out files ignored by Git. Hidden files appear when
-**Files** shows them.
+In the command palette, type two or more letters of a file name, optionally
+followed by a space and a folder name (`palette web`). **Files: Open File…** lists
+files only. Results come from the filtered checkouts, skip Git-ignored files, and
+include hidden files when **Files** shows them. A file no reader can show is
+selected in **Files** instead.
 
 ## Open files
 
-Open files appear in the **Open** section of the Agents tree. Press **F9** to fold
-or unfold that section; folding it keeps your files open.
-
-A newly opened file replaces the previous preview. Double-click its row in
-**Open** to keep it; middle-click the row to close it.
-Files and Git share readers, while Search has its own. Source readers refresh
-when file changes are detected, including pinned readers. For updated diffs,
-see [Change review](review-changes.md#change-review).
+Open files are listed under **Open** in the Agents tree; **F9** folds it. A newly
+opened file replaces the previous preview: double-click its row to keep it,
+middle-click to close it. Files and Git share readers; Search has its own. Source
+readers refresh on file changes; diffs do not (see
+[Change review](review-changes.md#change-review)).
 
 ## Manage files
 
-A folder's context menu offers **New file**, **New folder**, and **Shell here**.
-File and folder menus offer **Rename**, **Remove**, and path-copying actions.
-These act on the selected checkout; **Git** shows the resulting changes to
-tracked files.
-
-For reusable commands on a selected path, create a
-[Library file action](library.md#file-actions).
+Folder menus offer **New file**, **New folder** and **Shell here**; file and folder
+menus offer **Rename**, **Remove** and path copying. For your own commands on a
+path, add a [file action](library.md#file-actions).
 
 ## Search workspace text
 
-1. Enable the checkouts you want in the Project filter and open **Search**.
-2. Enter a query. Click **case** for case-sensitive matching, **word** for whole
-   words, **regex** for a regular expression, or **gitignd** to include files
-   ignored by Git. All options start off.
-3. Toggle **inc** or **exc** to show include or exclude path filters. Enter a glob
-   such as `*.rs`, `src/**`, or `*.{ts,tsx}`, or a directory name such as `notes`
-   to search its contents at any depth. Exclusions win when both filters match.
-   Toggling either filter applies it immediately when the query is non-empty.
-   Turning a filter off keeps its text but leaves it out of the search.
-   Include filters still respect the **gitignd** option and hidden-file setting.
-4. Press Enter in any search field or click **›** to submit.
-5. Expand the project, checkout, and file groups, then select a match to read it.
-   Use its context menu to edit the file.
+Enter a query and press Enter or **›**. Editing the query does not search until
+you submit; changing the checkout filter reruns the last search. Options, all off
+by default:
 
-Editing the query does not search until you submit it. Changing the checkout
-filter reruns the last submitted query and options. The groups distinguish files
-with the same relative path in different checkouts.
+- **case**: case-sensitive. **word**: whole words. **regex**: regular expression.
+- **gitignd**: include Git-ignored files.
+- **inc** / **exc**: include or exclude paths by glob (`*.rs`, `src/**`,
+  `*.{ts,tsx}`) or directory name (`notes`, at any depth). Exclusions win.
+  Toggling a filter reruns a non-empty query; one turned off keeps its text.
+  Includes respect **gitignd** and the hidden-file setting.
 
 ## Incomplete results
 
-Directory listings and search results are bounded. When the view reports
-truncation, narrow the query or select fewer checkouts, or use a
-[host shell](../terminals/host-shells.md) for a complete listing or a more
-specialized search.
-
-A match on a very long line, such as one in a minified bundle or a lockfile, is listed as
-"(line too long to preview)" with its file and line number; the search continues past it.
+Listings and searches are bounded. When truncated, narrow the query or
+checkouts, or use a [host shell](../terminals/host-shells.md). A match on a very
+long line is shown as "(line too long to preview)" with its file and line number.

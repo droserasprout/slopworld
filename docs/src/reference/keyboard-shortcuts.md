@@ -1,11 +1,9 @@
 # Keyboard and mouse shortcuts
 
-Tables show defaults. Rebind them in **Settings > Keyboard**, except the built-in
-navigation and terminal keys. Press **?** to show the current shortcuts.
-
-Some commands have no default key, such as **Toggle Sidebar**, **Next tab**,
-**Previous tab**, **Close pane** and the terminal font size commands. Run them from
-the command palette or bind them in **Settings > Keyboard**.
+Rebind defaults, except built-in navigation and terminal keys, in **Settings >
+Keyboard**; **?** shows the current set. Unbound commands (**Toggle Sidebar**,
+**Next tab**, **Previous tab**, **Close pane**, terminal font size) run from the
+palette or take a binding there.
 
 ## Interface
 
@@ -13,95 +11,80 @@ the command palette or bind them in **Settings > Keyboard**.
 | --- | --- |
 | Ctrl+backquote | Command palette |
 | ? | Open or leave the keyboard shortcuts view |
-| F9 | Fold/unfold the **Open** section of the Agents tree |
-| F10 | Open Board or bring it forward; close it when focused |
+| F9 | Fold/unfold the Agents tree's **Open** section |
+| F10 | Open or raise Board; close it when focused |
 | F11 | Toggle window-manager fullscreen |
 | F12 | Open/close terminal |
+| Alt+F | In Settings, focus its search |
 
 ## Panes
 
 | Default | Action |
 | --- | --- |
-| Alt+Shift+\ | Split the focused pane right |
-| Alt+Shift+- | Split the focused pane down |
-| Alt+Shift+Arrows | Focus the pane in that direction |
+| Alt+Shift+\ / Alt+Shift+- | Split right / down |
+| Alt+Shift+Arrows | Focus the pane that way |
 
 ## Navigation
 
 | Default | Action |
 | --- | --- |
 | F1 | Focus the Agents tree |
-| F2 | Sidebar: Files view |
-| F3 | Sidebar: Git view |
-| F4 | Sidebar: Search view |
-| F5 | Sidebar: Tasks view |
-| F6 | Sidebar: Library view |
+| F2 / F3 / F4 / F5 / F6 | Show or hide the sidebar's Files / Git / Search / Tasks / Library view |
 | Alt+Z / Alt+X | Previous/next agent or shell session |
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
-| Alt+1..9, Alt+0 | Select a session by its position in the Agents tree: switch the focused terminal pane to it; 0 is tenth |
+| Alt+1..9, Alt+0 | Show the Nth Agents tree session (0 is tenth) in the focused terminal pane |
 
-F2–F6 show or hide their view. A shown view takes keyboard focus: its list, or the
-query field for Search.
-
-Switching between sessions and open files with these Alt shortcuts returns to the
-last active item in that group. Press again to cycle. If that item is closed or
-filtered out, navigation starts at the first item (next) or last item (previous).
+A shown view takes focus (its list, or Search's query). The Alt switches go to the
+group's last active item, then cycle; if it is gone, they start at the first (next)
+or last (previous) item.
 
 ## Built-in navigation
 
 | Key | Action and scope |
 | --- | --- |
-| Ctrl+sidebar key | Focus that sidebar view's last target, using its current binding. |
-| Up / Down, Home / End | Move the cursor in the Agents tree. |
-| Left / Right, Enter | Fold or unfold a project; Enter opens a session. |
-| Up / Down, Home / End | Move between rows of the focused Files, Git, Search results, Tasks or Library list. |
-| Left / Right | In those lists, fold or unfold a folder or heading; Left on a row goes to its parent. |
-| Enter / Shift+Enter | Do what a click on the row does / what a double-click does (keep a preview open). |
-| Menu key, Shift+F10 | Open the row's right-click menu. |
-| Tab | Reach the focused row's buttons (view, edit, diff, stage, discard). |
+| Ctrl+sidebar key | Focus that view's last target, using its current binding. |
+| Up / Down, Home / End | Move in the Agents tree or the focused Files, Git, Search results, Tasks or Library list. |
+| Left / Right | Fold or unfold a project, folder or heading; in lists, Left on a row goes to its parent. |
+| Enter / Shift+Enter | Open a session; on list rows, click / double-click (keep a preview open). |
+| Menu key, Shift+F10 | The row's right-click menu. |
+| Tab | The focused row's buttons (view, edit, diff, stage, discard). |
 | Escape | Leave the keyboard shortcuts view. |
 
-## Agent (with agent selected)
+## Agent (selected in the focused tree)
 
 | Default | Action |
 | --- | --- |
-| T | Open agent terminal |
-| S | Start/stop agent |
-| R | Resume stopped agent conversation |
-| E | Edit agent |
-| D | Duplicate agent |
-| L | Label selected session |
-| Delete | Delete agent |
+| T | Open terminal |
+| S | Start/stop |
+| R | Resume stopped conversation |
+| E | Edit |
+| D | Duplicate |
+| L | Label session |
+| Delete | Delete |
 
 ## Terminal (hardcoded)
-
-These keys act inside the terminal pane.
 
 | Key | Action |
 | --- | --- |
 | Escape | Forwarded to the agent. |
-| Shift+Enter | Send a newline-without-submit sequence to compatible applications. |
-| Ctrl+C | Copy selected text. Without a selection, send SIGINT. |
-| Ctrl+V | Paste from clipboard. |
-| Ctrl+Shift+C / Ctrl+Shift+V | Not sent to the application; left to the browser's clipboard handling. |
-| Shift+PgUp / Shift+PgDn | Scroll the client's own scrollback (primary screen only). |
-| Shift+F1..F12 | Forward F1..F12 to the application without Shift. Ctrl and Alt are preserved. |
-| Shift+Alt+A/S/Z/X, Shift+Alt+0..9 | Forward the corresponding Alt combo to the application without Shift, bypassing navigation. |
+| Shift+Enter | Newline without submit, where supported. |
+| Ctrl+C | Copy the selection; without one, SIGINT. |
+| Ctrl+V | Paste. |
+| Ctrl+Shift+C / Ctrl+Shift+V | Left to the browser, not sent. |
+| Shift+PgUp / Shift+PgDn | Scroll the client's scrollback (primary screen only). |
+| Shift+F1..F12 | Send F1..F12 without Shift; Ctrl and Alt kept. |
+| Shift+Alt+A/S/Z/X, Shift+Alt+0..9 | Send the Alt combo without Shift, bypassing navigation. |
 
 ## Terminal mouse controls
 
 | Gesture | Action |
 | --- | --- |
-| Middle-click | Paste the desktop's PRIMARY selection. |
-| Ctrl+click | Open a URL printed in the terminal, or show a file menu. The menu offers applicable Focus, View, Edit, Open in, File actions, and Copy path actions. View and Edit honor a `:line` suffix. |
+| Middle-click | Paste the PRIMARY selection. |
+| Ctrl+click | Open a printed URL, or a file menu (Focus, View, Edit, Open in, File actions, Copy path); View and Edit honor `:line`. |
 | Right-click | Terminal context menu. |
-| Double-click | Select a word and publish it to the desktop's PRIMARY selection. |
-| Triple-click | Select a line and publish it to the desktop's PRIMARY selection. |
+| Double-click / Triple-click | Select a word / line into PRIMARY. |
 
-When an application requests mouse reporting, left-click selection gestures on the
-live screen go to the application. Hold Shift to select text locally, including word
-and line selection. Selection gestures in scrollback history remain local.
-
-While reading scrollback, the wheel stays in history. At the live screen, an
-application requesting mouse reporting receives wheel events. Otherwise, the wheel
-scrolls history on the primary screen or sends Up/Down keys on the alternate screen.
+With mouse reporting on, left-click selection on the live screen goes to the
+application; hold Shift to select locally. In scrollback, selection and the wheel
+stay local. At the live screen the wheel goes to a mouse-reporting application, else
+scrolls history (primary screen) or sends Up/Down (alternate screen).

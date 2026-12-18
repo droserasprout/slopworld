@@ -1,137 +1,87 @@
 # Library items and errands
 
-The Library saves prompts and commands you run repeatedly. Errands open
-temporary sessions; prompts can also insert text into an existing terminal; file
-actions run against a selected path; Timers send prompts, create workers, or run
-shell scripts on a schedule. The Library also stores
-[agent templates](../agents/configuring-agents.md#templates).
+The Library stores prompts, shell scripts, file actions, Timers and
+[agent templates](../agents/configuring-agents.md#templates). Add items with
+**+ > Library**; right-click one to run it.
 
 <a id="library-management"></a>
 
 ## Prompt errands
 
-Use **+ > Library** to create a prompt named `Explain this project`. Enter:
+A prompt errand opens a temporary agent terminal with its prompt, using the
+template under **Run using**. **Run location** is a **Saved project**, **Ask when
+running**, or an empty **Temporary project**. **Run using > Reusable text only**
+drops the **Run** action, for prompts used by terminals, Timers and agent startup.
 
-> Read the README and summarize how to build and test this project. Do not edit files.
-
-Choose your agent template under **Run using**. Set **Run location** to **Saved
-project**, select the project, then save. In Library, right-click the entry and
-select **Run**. A temporary agent terminal opens with that prompt. Set **Run location** to **Ask when running** to reuse one entry across
-projects, or to **Temporary project** to run it in an empty temporary project.
-
-Choose **Run using > Reusable text only** for prompts used by terminals, Timers, or
-agent startup without an errand's **Run** action.
+Any prompt can be pasted, without Enter, from **Prompts** in an agent terminal's
+context menu.
 
 ## Shell errands
 
-Create a shell entry named `Working tree status` with command line `git status --short`.
-Choose an existing Git project and **Run using > Host**, then save and **Run** it
-from Library. The command runs in that project's directory in a temporary terminal.
-Use the same pattern for a project's build or test command.
+A shell errand, such as `git status --short`, runs in a temporary terminal in the
+project's directory.
 
 <a id="errand-execution"></a>
 
 ## Where errands run
 
-The project supplies an errand's working directory and mounts; a temporary
-project starts empty. **Host** runs the errand outside the sandbox; an agent
-template gives it that template's execution settings and sandbox access.
-Shell errands keep their shell executable. Prompt errands use the template's
-command unless you supply an override.
+The project supplies the working directory and mounts. **Host** runs outside the
+sandbox; a template gives its execution settings and sandbox access. Shell errands
+keep their shell; prompt errands use the template's command unless overridden.
 
 <a id="session-lifetime"></a>
 
-Each run copies the current template once and gets a fresh private identity.
-Later template edits or deletion do not change an existing errand. Errands do
+Each run copies the template once and gets a fresh private identity. Errands do
 not autostart or auto-resume.
-
-## Prompts in terminals
-
-Create a prompt with **Run using > Reusable text only** named `Review instructions` with text such as:
-
-> Review the changes for correctness and missing tests. Report findings with file paths.
-
-Save it, open an agent terminal, and choose it under **Prompts** in the terminal's
-context menu. The text is pasted without Enter, so you can edit it before
-submitting. All prompts appear there, including those configured as errands.
 
 ## File actions
 
 <a id="example"></a>
 
-Create a file action named `Count lines` with command `wc -l {{ absolute_path }}`
-and set **After choosing the file action** to **Show result**. Save it, then right-click a text file in **Files** and
-choose the entry under **File actions** to see its line count.
-
-Actions also appear in Git and Search context menus. They run on the daemon
-host, outside the agent's sandbox. Commands can use `{{ absolute_path }}` and
-`{{ relative_path }}` for the selected path. Each placeholder becomes one quoted
-argument, even inside your own quotes, so a file name never runs as a command.
-
-A second shell would parse the path as code, so commands are refused when a
-placeholder sits inside `sh -c '…'`, `bash -c "…"` or other quoted text with spaces,
-inside `$(…)` or backquotes, or after `ssh`, `eval` or `watch`. Pass the path to the
-inner shell as an argument instead:
+A file action runs a command, such as `wc -l {{ absolute_path }}`, on a path from
+the Files, Git or Search context menu, on the daemon host outside the sandbox.
+`{{ absolute_path }}` and `{{ relative_path }}` each become one quoted argument.
+A placeholder is refused inside `sh -c '…'`, `bash -c "…"` or other quoted text
+with spaces, inside `$(…)` or backquotes, or after `ssh`, `eval` or `watch`. Pass
+it to an inner shell as an argument:
 
 ```sh
 kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
 ```
 
-Set **After choosing the file action** by whether the command needs interaction:
-**Nothing** runs it silently, **Show result** shows its output when it ends, and
-**Open terminal** runs it in a terminal you can type into. **Ask every time**, the
-default, offers Show result or Open terminal on each run; that choice is not saved.
+**After choosing the file action**: **Nothing** (silent), **Show result** (output
+at the end), **Open terminal** (interactive), or **Ask every time** (default;
+offers the last two, unsaved).
 
 ## Timers
 
-Create **+ > Library > Timer** using a saved prompt or shell script. Send a prompt
-to an existing agent when it needs that conversation's context; spawn a worker
-when each occurrence should start a separate task.
+A Timer (**+ > Library > Timer**) runs while enabled, with no client open. It
+sends a prompt to an existing agent, spawns a one-shot host-owned worker per
+occurrence with the prompt as its task, or runs a shell script with the script's
+settings and location (a script set to **Ask** needs a saved location).
 
-A worker action creates a new one-shot, host-owned worker for each occurrence;
-the selected prompt supplies its task, with placeholders resolved for that worker.
-Shell actions use the selected item's execution settings and saved project or
-temporary location. Set a saved location on scripts configured to **Ask** before
-using them with a Timer.
+Timers use live Library items, so edits apply to the next occurrence; a missing
+prompt, template, script, project or target withholds the action. Renaming an
+agent keeps its Timers; recreating it does not. **Run now** works while disabled
+and keeps the next deadline.
 
-Choose a calendar schedule for work tied to local clock time. Use a delay or
-interval for work tied to daemon startup or timer activation.
+Delays and intervals (`s`, `min`, `h`, `d`, combined like `1h 30min`, 1 second
+to 366 days) use monotonic time. The first interval fires after a full duration.
+Enabling, changing the trigger, schedule or time zone, or restarting the daemon
+restarts the count. A startup Timer enabled past its deadline runs on the next
+check. A one-shot Timer stays enabled as **Elapsed**; disable and enable to rearm.
 
-Durations accept `s`, `min`, `h`, and `d`, including combinations such as `1h 30min`,
-from one second to 366 days. The first interval occurs after a
-full duration. Activation delays and intervals restart when you enable the Timer,
-change its trigger, schedule, or time zone, or restart the daemon; other edits keep
-the schedule. A startup timer enabled after its startup deadline
-runs on the next scheduler check. One-shot timers remain enabled with status **Elapsed**
-after their attempt; disable and enable them to arm them again.
+Calendar schedules take days as `*`, `Mon..Fri` or `Mon,Wed,Fri` and a 24-hour
+time such as `09:00`. The time zone defaults to your Settings zone (Auto resolves
+to the computer's named zone) and is saved with the Timer. A nonexistent local
+time is skipped; a repeated one fires at its earlier instant. **Preview schedule**
+shows upcoming triggers without saving.
 
-For a Calendar timer, enter `*` for every day, `Mon..Fri` for weekdays, or a list
-such as `Mon,Wed,Fri`, and a 24-hour time such as `09:00`. The time zone defaults to
-your Settings selection, resolving Auto to your computer's named zone. The timer
-saves that explicit zone, including its daylight-saving rules, so a remote daemon
-or later Settings changes cannot shift the schedule. A nonexistent local time during
-a daylight-saving transition is skipped; a repeated time fires only at its earlier
-instant. **Preview schedule** shows upcoming triggers as if activated now, displayed
-in your Settings time zone. It does not save or run the Timer.
+The scheduler checks about once a second. A calendar time still runs if a late
+check is within five minutes; longer gaps and downtime are not replayed. A late
+interval makes one attempt and keeps its cadence.
 
-A Timer runs only while enabled. Its Library menu offers **Enable**, **Disable**, and
-**Run now**; Run now executes the action even when disabled and leaves the scheduled
-deadline unchanged. Its details show the last attempt, outcome, and next occurrence.
-
-The daemon runs Timers without any client open, checking about once a second.
-Calendar schedules use wall time; delays and intervals use monotonic time,
-unaffected by system clock corrections. A calendar time runs once if a delayed
-check reaches it within five minutes; longer gaps and downtime are not replayed.
-A delayed interval check makes at most one attempt and keeps the original cadence.
-
-Timers reference live Library items, so prompt and shell script edits apply to the
-next occurrence. A missing prompt, template, script, project, or target withholds
-the action. Renaming an agent keeps its Timers; deleting and recreating it with the
-same name does not.
-
-Prompt actions skip busy, stopped, shell, and unready targets, and skip an
-occurrence while the target shows a permission, question, or trust dialog, so the
-Timer's Enter never answers it; the Timer history names the dialog. Timers due in
-the same scheduler pass submit at most one prompt to each agent. Submission means
-the input was queued, not that the agent accepted it. Uncertain actions are not
-retried.
+Prompt actions skip busy, stopped, shell and unready targets, and targets showing
+a permission, question or trust dialog, so Enter never answers one. One pass
+submits at most one prompt per agent. Submitted means queued, not accepted.
+Uncertain actions are not retried.

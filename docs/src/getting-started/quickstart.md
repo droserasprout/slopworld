@@ -1,144 +1,99 @@
 # Quickstart
 
-Set up a project, have an agent write a file, then ask a worker to review it.
-
-First, set up the [daemon](../installation/linux.md), or the
-[sidecar](../installation/sidecar.md), and
+Have an agent write a file, then a worker review it. First set up the
+[daemon](../installation/linux.md) or [sidecar](../installation/sidecar.md) and
 [pair a browser](../installation/linux.md#open-the-client).
 
 ## Prepare your tools
 
-Install the agent CLIs you want on the machine running the daemon, in a directory
-on the [daemon's `PATH`](../installation/linux.md#start-the-daemon); in sidecar mode,
-inside the container. Built-in presets cover `codex`, `claude`, `pi`, and `opencode`.
-Shell choices come from executable entries in `/etc/shells` and use the listed path.
-For another CLI, add a
-[custom command preset](../workspace/command-presets.md#custom-presets).
+Install agent CLIs on the [daemon's `PATH`](../installation/linux.md#start-the-daemon)
+(in sidecar mode, inside the container). Built-in presets cover `codex`, `claude`, `pi`
+and `opencode`; for another CLI add a [custom preset](../workspace/command-presets.md#custom-presets).
+Shells come from executable entries in `/etc/shells`.
 
-## Prepare the workspace
+Pick a shell in **Settings > Commands > Defaults** and fonts, colors, UI scale and cursor
+in **Appearance**. If the workspace cannot connect, see [Troubleshooting](../resources/troubleshooting.md).
 
-The sidebar holds your agents, files, and Git changes. See the
-[interface tour](../workspace/interface.md) for the other controls, and
-[Troubleshooting](../resources/troubleshooting.md) if the workspace cannot connect.
+## Open a host shell
 
-1. Choose a shell under **Settings > Commands > Defaults**.
-2. Set fonts, colors, UI scale, and cursor under **Appearance**.
+Select **[+] > Host shell > ~**. It runs in tmux on the daemon host, outside the
+sandbox, and outlives the client ([Host shells](../terminals/host-shells.md)).
+**F12** toggles the terminal; **?** lists shortcuts.
 
 <a id="add-your-project"></a>
 <a id="start-a-new-git-repository"></a>
 
-## Open a host shell
-
-Select **[+] > Host shell > ~** in the sidebar.
-
-The shell runs in tmux on the daemon host (in sidecar mode, the container),
-outside the agent sandbox, and keeps running when you close the client; see
-[On exit](../customization/settings.md#on-exit) and
-[Host shells](../terminals/host-shells.md).
-
-Press **F12** to toggle the terminal. Press **?** on the main screen for keyboard shortcuts.
-
 ## Add a project
 
-1. Open **[+] > Project** in the sidebar.
-2. Give the project a name and set its directory to the absolute path of your repository on the daemon host (in sidecar mode, inside the container).
-3. Save the project.
-
-Agents can write to the project directory. For more paths or read-only access, see
+Open **[+] > Project**, name it, set its directory to the repository's absolute path on
+the daemon host, and save. Agents can write there; for more paths or read-only access see
 [Configuring projects](../workspace/configuring-projects.md).
 
 ## Create an agent
 
-1. Open **[+] > Agent > Custom**.
-2. Give the agent a name and select the project you just added.
-3. Leave **Worktree** at **Main checkout**. Under **Command**, select the preset
-   for your installed CLI. Leave **Command line override** and **Arguments** blank
-   for this walkthrough.
-4. Under **Sandbox**, enable the presets your project needs.
-5. Open **Preview** to inspect the settings and project mounts, then save.
-6. Select the agent in the sidebar's Agents tree. If it is stopped, press **S** or choose
-   **Start** from its context menu. Press **T** or choose **Terminal** to open
-   its terminal. While the terminal is open, clicking another agent switches to it.
+1. Open **[+] > Agent > Custom**, name it and select the project.
+2. Leave **Worktree** at **Main checkout** and select your CLI's preset under **Command**.
+3. Enable the **Sandbox** presets the project needs.
+4. Check **Preview**, then save.
+5. Select the agent in the Agents tree. Press **S** to start it if stopped and **T** to open
+   its terminal (both also in its context menu).
 
-Complete any setup prompts shown by the CLI. If startup fails, see
-[Troubleshooting](../resources/troubleshooting.md). The other settings are in
-[Configuring agents](../agents/configuring-agents.md).
+Finish the CLI's setup prompts. See [Configuring agents](../agents/configuring-agents.md).
 
-<!-- Manual screenshot: agent editor with project, Main checkout, and CLI selected.
-     Caption: Choose the project and the CLI this agent will run. -->
+<!-- Screenshot: agent editor with project, Main checkout and CLI selected. -->
 
 ## Give it a task
 
-Enter a small request in the agent's terminal, for example:
+Type a small request in its terminal:
 
 > Inspect this project and create a short hello-world.md describing its contents.
 > Do not change any other files.
 
-Answer the CLI's approval prompts as in any terminal. **Working** and **Idle**
-reflect terminal activity; an idle terminal does not mean the task is finished.
+**Idle** means the terminal is quiet, not that the task is done.
 
-<!-- Manual screenshot: agent terminal showing the request and completed response.
-     Caption: Give your agent a small, concrete first task. -->
+<!-- Screenshot: agent terminal with the request and completed response. -->
 
 ## Review the result
 
-1. When the agent reports completion, open **Git** in the sidebar. Click `hello-world.md` to open its diff.
-2. Open **Files**, expand the same project and checkout. Click `hello-world.md` to open the rendered Markdown preview.
-3. Return to **Git**, right-click the file, and choose **Stage**.
-4. Right-click the checkout heading and choose **Terminal (host)**, then run `git diff --cached` to check what will enter the commit.
+1. In **Git**, click `hello-world.md` to see its diff.
+2. In **Files**, click it for the rendered preview.
+3. In **Git**, right-click it and choose **Stage**.
+4. Right-click the checkout, choose **Terminal (host)** and run `git diff --cached`.
 
-See [Git](../workspace/review-changes.md) for the full review workflow and
-[Files and search](../workspace/files-and-search.md) for browsing and editing.
+More in [Git](../workspace/review-changes.md) and [Files and search](../workspace/files-and-search.md).
 
-<!-- Manual screenshot: Git view with the hello-world.md diff open.
-     Caption: Read the additions before staging the agent's work. -->
-
-<!-- Manual screenshot: rendered hello-world.md preview showing headings and a list.
-     Caption: Check the finished document in the Markdown reader. -->
+<!-- Screenshot: Git view with the hello-world.md diff open. -->
+<!-- Screenshot: rendered hello-world.md preview. -->
 
 ## Save your agent as a template
 
-1. In the Agents tree, right-click your working agent and choose **Edit**. If you change any settings, save them and reopen the editor first.
-2. Select **Save as template**, name it `helloworlder`, and select **Save**.
-3. Open **Library** to find your new template. Click it to inspect or edit it.
+Right-click the agent, choose **Edit** (save any changes and reopen first), select
+**Save as template**, name it `helloworlder` and save. It appears in **Library**. See
+[Templates](../agents/configuring-agents.md#templates).
 
-See [Templates](../agents/configuring-agents.md#templates) for what a template keeps.
-
-<!-- Manual screenshot: Save agent as template dialog with the name helloworlder.
-     Caption: Turn a working agent configuration into a reusable template. -->
+<!-- Screenshot: Save agent as template dialog named helloworlder. -->
 
 ## Spawn a worker from the template
 
-1. In **Agents**, right-click the **project heading** and choose **Spawn worker**, or use the **[+]** menu or command palette.
-2. Leave **Caller** set to **You (host)** and choose the new template.
-3. Under **Worktree**, select the existing main checkout for this read-only task.
-4. Enter this assignment under **Task**:
+1. Right-click the project in **Agents** and choose **Spawn worker**.
+2. Leave **Caller** at **You (host)**, choose `helloworlder`, and select the main checkout under **Worktree**.
+3. Under **Task** enter:
 
    > Read hello-world.md and compare it with the project. Report anything
    > inaccurate or missing, and suggest one improvement. Do not edit files.
 
-5. Leave **Keep worker after exit** enabled so you can inspect it afterward,
-   then select **Spawn**. Its terminal opens automatically.
+4. Leave **Keep worker after exit** on and select **Spawn**.
 
-Spawning as **You (host)** can use any template. For an agent to spawn workers
-itself, enable delegation and choose its templates in **Edit agent > Permissions**;
-see [Agent collaboration](../agents/agent-collaboration.md).
+You (host) can use any template. For agents to spawn workers, see
+[Agent collaboration](../agents/agent-collaboration.md).
 
-<!-- Manual screenshot: Spawn worker with You (host), helloworlder, main checkout,
-     and the review assignment filled in.
-     Caption: Give a worker a focused assignment using your saved template. -->
+<!-- Screenshot: Spawn worker with You (host), helloworlder, main checkout and the assignment. -->
 
 ## Read the task report
 
-Choose **Task: Open** in the command palette and select the assignment to read its
-progress and final report. Wait for the task to finish, not for the terminal to go
-**Idle**. **Settings > Agents > Workers** sets the instructions every worker starts with.
-
-Stop and remove the retained worker when you are done with it.
+Run **Task: Open** from the palette and pick the task to read its report. Remove the worker when done.
 
 ## Continue
 
-- [Interface](../workspace/interface.md) introduces file browsing, search, and the workspace controls.
-- [Sandboxing](../sandbox/sandboxing.md) explains the agent's access to your system.
-- [Project worktrees](../workspace/project-worktrees.md) adds separate checkouts for parallel work.
-- [Library items and errands](../workspace/library.md) saves reusable prompts and commands.
+[Interface](../workspace/interface.md), [Sandboxing](../sandbox/sandboxing.md),
+[Project worktrees](../workspace/project-worktrees.md), [Library](../workspace/library.md).

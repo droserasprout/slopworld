@@ -1,33 +1,24 @@
 # Sidecar mode
 
 > [!WARNING]
-> Sidecar mode is not well tested and has many limitations. Consider a
-> [remote connection](linux.md#remote-connection) instead.
+> Sidecar mode is barely tested and limited. Prefer a
+> [remote connection](linux.md#remote-connection).
 
-A sidecar runs `slopd`, tmux, and the agent sandboxes in a Docker container. Clients
-on the host connect to the sidecar over a loopback port.
-
-Sidecar mode has no desktop file opening, daemon audio (radio and Spotify), or
-per-session resource limits. **This device** in the client still plays the
-soundtrack or relayed radio through the browser; see the
-[Jukebox guide](../customization/jukebox.md).
+A sidecar runs `slopd`, tmux and agent sandboxes in a Docker container on a loopback
+port. It lacks desktop file opening, daemon audio and per-session resource limits; **This device** still plays audio in the browser
+([Jukebox](../customization/jukebox.md)).
 
 ## Requirements
 
-- Docker with Compose v2, usable by your ordinary user (no sudo).
-- A host kernel that allows nested user namespaces for Bubblewrap and `/dev/net/tun`
-  for pasta. The container checks both at every start and does not start the daemon
-  without them.
-- amd64 or arm64.
-
-The host needs no SlopWorld package. Install `slopctl` if you want the CLI on the host.
+Docker with Compose v2, usable without sudo, on amd64 or arm64. The kernel must allow
+nested user namespaces (Bubblewrap) and `/dev/net/tun` (pasta); the container refuses
+to start without them. The host needs no SlopWorld package.
 
 ## Start the sidecar
 
-The repository's
-[`docker/`](https://github.com/droserasprout/slopworld/tree/main/docker) directory
-holds `compose.yaml`, `.env.example`, `seccomp.json`, and the `Dockerfile`. Copy the
-directory or use a checkout, then:
+In a copy of [`docker/`](https://github.com/droserasprout/slopworld/tree/main/docker)
+or a checkout, create the state directories (Compose refuses to start without them,
+so Docker never creates them as root):
 
 ```sh
 mkdir -p ~/.config/slopworld/sidecar ~/.local/share/slopworld/sidecar/daemon
@@ -35,130 +26,78 @@ cd docker
 cp .env.example .env
 ```
 
-Compose refuses to start without the two state directories, so that Docker does
-not create them owned by root.
+Set `PUID` and `PGID` in `.env` to `id -u` and `id -g`. In `compose.yaml`:
 
-Set `PUID` and `PGID` in `.env` to the output of `id -u` and `id -g`, so files the
-daemon writes belong to you. Then edit `compose.yaml`:
+- Mount each project agents may use at its host path.
+- To share CLI configuration, mount `$HOME/.codex`, `$HOME/.claude` and
+  `$HOME/.claude.json` at the same names under `/home/slop/`. For logins only, mount
+  `$HOME/.codex/auth.json` and `$HOME/.claude/.credentials.json` read-only instead.
 
-- Add one volume per project that agents may access, mounted at the same absolute
-  path it has on the host. The client and daemon exchange workspace paths, so they
-  must match.
-- Agents keep their CLI configuration in the daemon's home. To share it with the
-  host, mount `$HOME/.codex` at `/home/slop/.codex` and `$HOME/.claude` at
-  `/home/slop/.claude`; Claude also needs `$HOME/.claude.json` at
-  `/home/slop/.claude.json`. To share only the logins, mount
-  `$HOME/.codex/auth.json` and `$HOME/.claude/.credentials.json` read-only at the
-  matching paths instead.
-
-`compose.yaml` has commented examples of both.
-
-Never mount `/`, your whole home folder, the sidecar's own config and data
-directories, or a container engine socket, which would give every agent control of
-the host. The container refuses to start when it sees a Docker, Podman, containerd,
-or CRI-O socket by name.
-
-Start it:
+Never mount `/`, your home, the sidecar's config or data directories, or a container
+engine socket: agents would own the host. The container refuses Docker, Podman,
+containerd and CRI-O sockets by name.
 
 ```sh
 docker compose up -d
 ```
 
-The first start creates `config.toml` with a random token in the config directory
-and pulls `ghcr.io/droserasprout/slopworld`. `SLOPD_VERSION` in `.env` selects a release
-tag; the default is `latest`. To build the image from your checkout instead, set
-`SLOPD_PULL_POLICY=build` in `.env`.
+The first start writes `config.toml` with a random token and pulls
+`ghcr.io/droserasprout/slopworld` at `SLOPD_VERSION` (default `latest`), or with
+`SLOPD_PULL_POLICY=build` builds your checkout.
 
-Before running agents, extend the image with your Linux agent CLIs and their
-dependencies: write a Dockerfile `FROM ghcr.io/droserasprout/slopworld`, install the
-tools, point `image:` in `compose.yaml` at the result, and set
-`SLOPD_PULL_POLICY=never` so Compose does not look for that image in a registry.
-Tools installed this way survive container replacement.
+Before running agents, build an image `FROM ghcr.io/droserasprout/slopworld` with
+your agent CLIs, point `image:` in `compose.yaml` at it, and set
+`SLOPD_PULL_POLICY=never`.
 
 ## Connect from the host
 
-The web client is at `http://127.0.0.1:7718`. A browser pairs once before it can
-connect. With `slopctl` on the host:
-
-```sh
-slopctl --sidecar status
-slopctl --sidecar web pair
-```
-
-Without `slopctl` on the host, run `docker compose exec -u slop slopd slopctl web pair`.
-Open the printed link, or enter the six-digit code in the client within five minutes.
-
-`--sidecar` reads the endpoint the daemon writes to
-`<CONFIG>/sidecar/endpoints/local.toml`, in the config directory `compose.yaml`
-mounts. If you move the mounts, set `SLOPD_ENDPOINT` to the new
-`endpoints/local.toml`.
+Open `http://127.0.0.1:7718` and pair once with `slopctl --sidecar web pair`, or
+without host `slopctl`, `docker compose exec -u slop slopd slopctl web pair`.
+`slopctl --sidecar` reads `<CONFIG>/sidecar/endpoints/local.toml`; after moving the
+mounts, set `SLOPD_ENDPOINT` to the new file.
 
 ## Lifecycle
 
 ```sh
-docker compose ps
 docker compose logs -f        # or: slopctl --sidecar logs
-docker compose restart
-docker compose down
 docker compose exec -u slop slopd bash
 ```
 
-`restart`, `down`, and recreating the container end all running agent and
-host-shell processes, including tmux. Configuration, private agent state, and
-mounted project files remain on disk. See
-[Session lifecycle](../agents/session-lifecycle.md) for autostart and conversation
-resume. After changing mounts, limits, or the image, run `docker compose up -d`
-again; Compose recreates the container.
+`docker compose restart`, `down` and recreation end all agents, shells and tmux, not
+files ([Session lifecycle](../agents/session-lifecycle.md)). Rerun `docker compose up -d`
+after changing mounts, limits or the image.
 
-The default port 7718 allows a local daemon on 7717 to run alongside the sidecar.
-`SLOPD_PORT` in `.env` sets both the published loopback port and the daemon's bind
-port when the config is first created. A different port later needs a fresh config
-directory; the container refuses to start with a config for another port.
+`.env` also sets:
 
-`SLOPD_MEMORY`, `SLOPD_CPUS`, and `SLOPD_PIDS_LIMIT` set the container budget that
-all agents share.
-
-`compose.yaml` sets `init: true`, so a small init process is PID 1 and the daemon
-runs under it. It reaps processes left behind by host shells and Git, which
-otherwise count against `SLOPD_PIDS_LIMIT` until the container stops. If you start
-the image without Compose, pass `--init` to `docker run`.
+- `SLOPD_PORT`, default 7718: the published port and, at first config creation,
+  the bind port. Changing it later needs a fresh config
+  directory.
+- `SLOPD_MEMORY`, `SLOPD_CPUS`, `SLOPD_PIDS_LIMIT`: the budget all agents share.
+  `init: true` reaps leftover processes against the PID limit; a bare `docker run`
+  needs `--init`.
 
 ## Update
 
-```sh
-docker compose up -d
-```
-
-`compose.yaml` sets `pull_policy` to `always`, so `up` pulls the tag in
-`SLOPD_VERSION` and, if it moved, recreates the container on the new image, which
-ends running agents as described under [Lifecycle](#lifecycle). To move to a
-specific release, set `SLOPD_VERSION` to its tag first. Update `slopctl` and the
-desktop app on the host to the same release; see the
-[Changelog](../resources/changelog.md).
-
-For an extended image, rebuild it on the new base, then recreate the container:
+`docker compose up -d` pulls `SLOPD_VERSION` (`pull_policy: always`) and, if the image
+moved, recreates the container. Update host `slopctl` and the desktop app to match.
+For an extended image:
 
 ```sh
 docker build --pull -t my-slopworld .   # in your Dockerfile's directory, with your tag
 docker compose up -d
 ```
 
-With `SLOPD_PULL_POLICY=build`, run `git pull` in your checkout, then
+With `SLOPD_PULL_POLICY=build`: `git pull`, then
 `docker compose build --pull && docker compose up -d`.
 
 ## Security
 
-The container starts as root only to apply `PUID`/`PGID` to its `slop` account,
-then drops every capability before running the daemon. Nested sandboxes need the
-seccomp profile in `seccomp.json`, unconfined `/proc` and `/sys` paths, and
-`/dev/net/tun`; `compose.yaml` sets all three.
+- The container starts as root only to apply `PUID`/`PGID`, then drops every
+  capability. `seccomp.json`, unconfined `/proc` and `/sys`, and `/dev/net/tun` in
+  `compose.yaml` let sandboxes nest.
+- Shell in as `slop`; root shells use root's home and `PATH`, safe from agents but
+  without slop's configuration.
+- The daemon listens on all container addresses, so its Compose network, kept
+  private, can reach the pairing page; other routes need a token.
 
-Run shells in the container as `slop` (`docker compose exec -u slop`). Root shells
-use root's own home and `PATH`, so they never run files agents can change, and do not
-see slop's configuration.
-
-Inside the container the daemon listens on all addresses, so other containers on its
-Docker network can reach the pairing page; other routes still need a token. Keep the
-sidecar on its own Compose network, as `compose.yaml` does. See
-[Paths and files](../reference/paths.md#sidecar-host-storage) for host layout and the
-fixed container mount targets.
+Host layout and mount targets: [Paths and files](../reference/paths.md#sidecar-host-storage).

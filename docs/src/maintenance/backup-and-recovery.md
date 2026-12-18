@@ -1,81 +1,55 @@
 # Backup and recovery
 
-Back up your data before running agents, including writable project directories,
-worktrees, and other mounted data. See the [Security model](../sandbox/security.md)
-for sandbox limits.
+Back up before running agents, including writable projects and mounts; see the
+[Security model](../sandbox/security.md).
 
 ## Backup contents
 
-The table lists default locations for an installation without a sidecar. If the
-daemon runs remotely, back up its configuration and data on that machine. See
-[Paths and files](../reference/paths.md) for overrides, XDG locations, and sidecar paths.
+On the daemon's machine, copy both roots whole; [Paths and files](../reference/paths.md)
+covers overrides and sidecar locations.
 
-| Data | Default location | Include |
-| --- | --- | --- |
-| Configuration and catalogs | `~/.config/slopworld/` | `config.toml`, project records, user libraries, presets, `client-preferences.json` (client settings), and the entire `agent_templates/` directory including its index and generations. |
-| Workspace records and authority | `~/.local/share/slopworld/` | Agent definitions and permissions, host-shell definitions, worktree/task records, `boards.sqlite3` with any `boards.sqlite3-wal` and `boards.sqlite3-shm`, `timer-state.json`, `notifications.json`, and any pending workspace recovery journal. |
-| Agent private state | `~/.local/share/slopworld/sessions/` | Tool state, history, configuration copies, and recoverable trash. |
-| App profiles | `~/.local/share/slopworld/profiles/` | Each profile's agent CLI login, settings, skills, and MCP servers. Contains credentials. |
-| Jukebox | `~/.config/slopworld/jukebox/`, `~/.local/share/slopworld/jukebox.toml` and `~/.local/share/slopworld/librespot/` | Stations, liked songs, and the cached Spotify sign-in. |
-| External data | Your project, worktree, cache-mount, and credential-source paths | These are not backed up by copying SlopWorld's roots. |
+- `~/.config/slopworld/`: `config.toml` with the authoritative daemon token, project
+  records, libraries, presets, `agent_templates/`, `client-preferences.json`, jukebox
+  stations.
+- `~/.local/share/slopworld/`: agent and shell definitions, worktree and task records,
+  `boards.sqlite3` with its `-wal` and `-shm` files, private state in `sessions/` with
+  its trash, app `profiles/` (which hold CLI logins), Spotify sign-in, any
+  `workspace.save-journal`.
 
-`config.toml` holds the authoritative daemon token. The daemon recreates its
-`endpoints/local.toml` descriptor from it, but saved client connections in
-`<CONFIG>/endpoints/NAME.toml`, on each client machine, must be backed up.
-Daemon caches, including activity, are disposable. `<DATA>/browser-sessions.json`
-may be left out; browsers then pair again.
+Also copy projects, worktrees, cache mounts and credential sources, which live
+outside these roots, and on each client machine its saved connections in
+`<CONFIG>/endpoints/NAME.toml`. The daemon recreates `endpoints/local.toml`, and
+`~/.cache/slopworld/` is disposable. Without `<DATA>/browser-sessions.json`, browsers
+pair again.
 
 ## Backup procedure
 
-1. Stop agents, host shells, and other tools writing to the data being copied.
-   Stopping the systemd service alone leaves tmux and its processes running;
-   stop them from the sidebar or with `tmux -L slopworld kill-server`
-   (see [Removing](updates.md#removing)).
-2. On the daemon's machine, stop its service with `systemctl --user stop slopd`.
-   For a sidecar, run
-   `docker compose stop` in `docker/`; this also ends the container's tmux
-   and agent processes.
-3. Copy the locations listed above, including any path overrides, into one backup.
-   Preserve permissions and symlinks. Keep all writers stopped until copying ends,
-   then start the daemon or container again.
+1. Stop agents, host shells and other writers. Stopping the service leaves tmux
+   running; see [Removing](updates.md#removing).
+2. Stop the daemon: `systemctl --user stop slopd`, or for a sidecar
+   `docker compose stop` in `docker/` (which also ends its tmux).
+3. Copy everything above into one backup, preserving permissions and symlinks, then
+   restart the daemon or container.
 
-Keep any `workspace.save-journal` with the same backup's configuration and data
-files. Do not delete the journal or mix files from different backups.
+Never delete `workspace.save-journal` or mix files from different backups.
 
 ## Machine recovery
 
-Stop writers and the daemon or container as in the
-[backup procedure](#backup-procedure). Restore configuration, data, private state,
-and external data from the same backup to their configured locations. Finish
-restoring projects before starting agents that reference them.
-
-If `workspace.save-journal` is present, restore the original `SLOPD_CONFIG_ROOT` and
-`SLOPD_DATA` mapping before starting the daemon. Startup recovers interrupted
-workspace transactions before loading records. This covers process interruption,
-not power loss.
-
-To start the daemon's systemd service, run this on its machine:
-
-```sh
-systemctl --user start slopd
-```
-
-For containers, follow [Sidecar mode](../installation/sidecar.md). Agents with
-autostart enabled start by themselves; start the others from the sidebar.
+With writers and the daemon stopped as above, restore every location from one backup,
+projects first. If `workspace.save-journal` is present, keep the original
+`SLOPD_CONFIG_ROOT` and `SLOPD_DATA`: startup then finishes interrupted workspace
+transactions (after a process interruption, not power loss). Start the daemon with
+`systemctl --user start slopd` or as in [Sidecar mode](../installation/sidecar.md).
+Agents with autostart start by themselves; start the rest from the sidebar.
 
 ## Agent private-state recovery
 
-Resetting or deleting a configured agent moves its state to trash, kept for at
-least 14 days; see [Private state](../agents/session-lifecycle.md#private-state-and-recovery)
-for the full lifecycle.
+Reset or delete moves a configured agent's private state to trash for at least 14
+days ([Session lifecycle](../agents/session-lifecycle.md#private-state-and-recovery)).
+To restore it:
 
-To restore a trash entry:
+1. Stop the agent, and reset it if it has fresh private state.
+2. In **Settings > Storage**, select **Restore** on its trash entry.
 
-1. Stop the agent.
-2. If it has fresh private state, reset it.
-3. Open **Settings > Storage**.
-4. Select **Restore** on the agent's trash entry.
-
-A deleted agent can be restored when its name is free and its saved project and
-mounts are still valid; restore the project configuration first if needed.
-Remove unwanted orphaned entries in **Settings > Storage**.
+A deleted agent restores once its name is free and its project and mounts are valid.
+Remove orphaned entries there too.

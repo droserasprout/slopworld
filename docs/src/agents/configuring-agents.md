@@ -1,74 +1,48 @@
 # Configuring agents
 
-Projects provide the workspace and shared mounts. Agents choose commands and
-runtime settings; templates supply initial agent settings. See
-[Settings](../customization/settings.md#applying-changes) for save and restart behavior.
-
 ## Project assignment
 
-Choose a project when adding an agent; create it first if needed, as in
-[Project setup](../workspace/configuring-projects.md#project-setup). The project supplies the
-working directory and shared mounts. Configure access on the project's
-[Access tab](../workspace/project-mounts.md).
+Pick a project when adding an agent ([setup](../workspace/configuring-projects.md#project-setup));
+it supplies the working directory and [mounts](../workspace/project-mounts.md).
+Save and restart rules: [Settings](../customization/settings.md#applying-changes).
 
 ## Agent settings
 
-Open **+ > Agent** to create an agent, or open an existing agent's settings to edit it.
-Each agent names a command preset, which identifies the software so the sandbox can
-mount its configuration paths. Keep the preset selected when overriding its command
-line, so the agent keeps the preset's sandbox dependencies; a raw command without a
-preset receives no CLI-specific configuration.
-
-Use **Arguments** in the agent or template editor to extend the command without replacing it.
-For example, `args = '--model "my model"'` adds two arguments to the preset command.
-Templates copy these arguments into both agents and workers.
-
-See [Command presets](../workspace/command-presets.md) and
-[Agent shells](../terminals/agent-shells.md). [Sandbox presets](../sandbox/sandbox-presets.md#network)
-explains network, DNS, sandbox additions, and resource limits.
+Create an agent with **+ > Agent**. Its [command preset](../workspace/command-presets.md)
+tells the sandbox which configuration to mount: keep it selected when overriding the
+command line. **Arguments** extends the command: `args = '--model "my model"'` adds two
+arguments. See [Sandbox presets](../sandbox/sandbox-presets.md#network) for network
+and limits.
 
 ## Templates
 
-Open **+ > Agent** and select a template or **Custom**, then edit the copied settings.
-To create a template from an agent, select **Save as template**; this uses saved
-settings, not unsaved changes.
+**+ > Agent** copies a template or **Custom**. **Save as template** copies an agent's
+saved settings. Library lists templates; **+ > Library > Agent template** adds one.
 
-Templates appear in Library. Click one to edit it, or use
-**+ > Library > Agent template** to create one. Right-click to duplicate or delete.
-A new agent copies the template's settings once, including the **Access** switches and
-app profile; later template edits do not change it. Templates and agents name their
-command and sandbox presets, and every start uses the presets as they are then,
-including the implicit [global preset](../sandbox/sandbox-presets.md#global-preset-and-composition).
-A name that matches no preset fails the start. Templates do not store project mounts,
-labels, credentials, or private-state identities.
-
-In the template editor, **Session default** leaves persistent temporary storage,
-autostart, and auto-resume unspecified; new agents default to `false`. Omitted network
-and DNS use `private` and the daemon's current resolver. Blank limits mean no cap; set
-limits to positive whole numbers. **Daemon default** uses the daemon's default command;
-**Custom command** specifies a command line.
+- An agent copies its template once, with **Access** switches and app profile.
+- Presets are named and resolved at each start, with the
+  [global preset](../sandbox/sandbox-presets.md#global-preset-and-composition); an
+  unknown name fails the start.
+- Templates omit project mounts, labels, credentials and private-state identities.
+- **Session default** leaves temporary storage, autostart and auto-resume to new
+  agents' `false`. Omitted network is `private`, omitted DNS the daemon's resolver.
+  Blank limits mean no cap.
 
 ## Preview and restart
 
-The Preview tab shows settings and project mounts for the next start.
-Save your changes, then restart the agent to apply command, sandbox, network,
-DNS, limit, or mount changes.
+Preview shows the next start. Restart after saving to apply command, sandbox, network,
+DNS, limit or mount changes.
 
-**Auto-resume last conversation** applies only to a fresh process. A daemon restart
-that adopts an existing terminal does not submit the resume command again. Codex, Claude,
-and Pi resume only when their private state contains a nonempty transcript. Other commands
-start fresh. If resume times out, the daemon dismisses the picker and logs a warning.
+**Auto-resume last conversation** acts on a fresh process only, not an adopted one.
+Codex, Claude and Pi resume when they have a saved transcript; others start fresh. A
+resume that times out is dismissed and logged.
 
 ## Network {#network}
 
-Choose network and DNS in the agent editor. See
-[Network and DNS](../sandbox/sandbox-presets.md#network) for modes and resolver behavior.
+See [Network and DNS](../sandbox/sandbox-presets.md#network).
 
 ## Workers {#workers}
 
-Workers use the same agent settings, and need daemon API access for tasks. A worker's
-**Access** switches and profile come from the template it is spawned from, not from the
-agent that spawned it. Delegation and allowed templates are set in
-**Edit agent > Permissions** or saved in a template; see
-[Agent collaboration](agent-collaboration.md#parent-worker-access). The global
-[Worker settings](../customization/settings.md#workers) customize the initial prompt.
+Workers take **Access** switches and profile from their template, not their parent.
+See [Parent-worker access](agent-collaboration.md#parent-worker-access) and
+[Worker settings](../customization/settings.md#workers).

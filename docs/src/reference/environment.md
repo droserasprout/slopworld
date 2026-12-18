@@ -1,57 +1,60 @@
 # Environment variables
 
-Set variables before starting the process that reads them. For a systemd-managed
-daemon, set them in the service environment and restart it.
+A variable takes effect when its process starts; for systemd, set it in the service
+environment and restart. Command-line options win. Defaults are for a
+non-sidecar install; `<CONFIG>`, `<DATA>` and `<CACHE>` are in [Paths and files](paths.md).
+Build recipe variables are in [Build from source](../development/build.md).
 
-Defaults below apply without `--sidecar` unless noted. `<CONFIG>`, `<DATA>`, and `<CACHE>`
-are the application roots described in [Paths and files](paths.md). Command-line
-options take precedence where available. Build recipe settings belong to
-[Build from source](../development/build.md).
+## Daemon and slopctl
 
-| Variable | Read by | Default | Effect |
-| --- | --- | --- | --- |
-| `SLOPD_CACHE` | Daemon, CLI | XDG cache directory | Application cache root.[^paths] |
-| `SLOPD_CONTAINER` | `slopctl --sidecar logs`, compose | `slopd` | Sidecar container name. |
-| `SLOPD_CONFIG_ROOT` | Daemon, CLI | XDG config directory | Configuration root for settings, catalogs, and endpoint discovery.[^paths] |
-| `SLOPD_DATA` | Daemon, CLI | XDG data directory | Data root for workspace state and jukebox likes.[^paths] |
-| `SLOPD_ENDPOINT` | Daemon, `slopctl` | `<CONFIG>/endpoints/local.toml` | Descriptor path.[^connection] |
-| `SLOPD_LOG` | Daemon | `slopd=info` | Tracing filter, such as `slopd=debug`. |
-| `SLOPD_OPENAI_USAGE_URL` | Daemon | `https://chatgpt.com/backend-api/wham/usage` | OpenAI usage endpoint. |
-| `SLOPD_RUNTIME` | Daemon | Unset | Set to `sidecar` by the sidecar image; do not set it. Any other value stops the daemon from starting. |
-| `SLOPD_TMUX_SOCKET` | Daemon | `slopworld` | Private tmux socket name. |
-| `SLOPD_TOKEN` | `slopctl` | Descriptor token | Root or scoped token paired with `SLOPD_URL`.[^connection] |
-| `SLOPD_URL` | `slopctl` | Descriptor URL | Daemon URL override; requires `SLOPD_TOKEN`.[^connection] |
-| `SLOPD_USAGE_URL` | Daemon | `https://api.anthropic.com/api/oauth/usage` | Anthropic usage endpoint. |
-| `SLOPD_WEB_DIR` | Daemon | Embedded bundle | Directory to serve the browser client from. |
-| `SLOPD_WEB_URL` | Daemon | None | Public HTTPS URL of the browser client behind a reverse proxy, such as `https://slopworld.example.org/`. Browsers from its origin may pair, and `slopctl web pair` prints links under it. Give SlopWorld a host name of its own: every page on that origin, whatever its path, can read the pairing proof and act as a paired browser. See [Browser access](../installation/linux.md#browser-access). |
-| `SLOPWORLD_DAEMON_UNIT` | `slopctl logs` | `slopd.service` | Systemd user unit to read. |
-| `SLOPWORLD_DEBUG` | Daemon | Disabled | Enables performance and terminal-latency instrumentation with `1` or `true` (case-insensitive). |
-| `SLOPWORLD_PROJECT` | Session commands | Set by daemon | Project name supplied to agent and host-shell processes; the default for `slopctl --project` options. |
-| `SLOPWORLD_SESSION` | `slopctl` | `host` | Caller identity; supplied by the daemon to agent and host-shell processes. |
-| `SLOPWORLD_TASK_ID` | `slopctl` | Set for workers | The launch task. Task commands without an ID use it only when no task is open; see [slopctl](slopctl.md). |
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SLOPD_CONFIG_ROOT` | XDG config directory | Root for settings, catalogs and endpoint descriptors.[^paths] |
+| `SLOPD_DATA` | XDG data directory | Root for workspace state and jukebox likes.[^paths] |
+| `SLOPD_CACHE` | XDG cache directory | Cache root.[^paths] |
+| `SLOPD_ENDPOINT` | `<CONFIG>/endpoints/local.toml` | Descriptor path.[^connection] |
 
-The sidecar's `.env` file has its own variables, such as `PUID`, `PGID`, `SLOPD_PORT`, `SLOPD_MEMORY`,
-`SLOPD_CPUS`, `SLOPD_PIDS_LIMIT` and `SLOPD_VERSION`; see
+## Daemon
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SLOPD_LOG` | `slopd=info` | Tracing filter, such as `slopd=debug`. |
+| `SLOPD_TMUX_SOCKET` | `slopworld` | Private tmux socket name. |
+| `SLOPD_WEB_DIR` | Embedded bundle | Directory of the browser client to serve. |
+| `SLOPD_WEB_URL` | None | HTTPS URL of the client behind a reverse proxy, on a host name of its own, such as `https://slopworld.example.org/`. Browsers from its origin may pair; `slopctl web pair` links under it. See [Browser access](../installation/linux.md#browser-access). |
+| `SLOPD_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Anthropic usage endpoint. |
+| `SLOPD_OPENAI_USAGE_URL` | `https://chatgpt.com/backend-api/wham/usage` | OpenAI usage endpoint. |
+| `SLOPD_RUNTIME` | Unset | The sidecar image sets `sidecar`; do not set it. Any other value stops the daemon. |
+| `SLOPWORLD_DEBUG` | Off | `1` or `true` (any case): performance and terminal-latency instrumentation. |
+
+## slopctl
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SLOPD_URL` | Descriptor URL | Daemon URL; requires `SLOPD_TOKEN`.[^connection] |
+| `SLOPD_TOKEN` | Descriptor token | Root or scoped token for `SLOPD_URL`.[^connection] |
+| `SLOPWORLD_SESSION` | `host` | Caller identity, set for agents and host shells. |
+| `SLOPWORLD_PROJECT` | Set by daemon | Default `--project` for agents and host shells. |
+| `SLOPWORLD_TASK_ID` | Set for workers | Launch task; see [Task commands](slopctl.md#task-commands). |
+| `SLOPWORLD_DAEMON_UNIT` | `slopd.service` | Systemd user unit `slopctl logs` reads. |
+| `SLOPD_CONTAINER` | `slopd` | Sidecar container for `slopctl --sidecar logs` and compose. |
+
+The sidecar's `.env` has its own variables (`PUID`, `PGID`, `SLOPD_PORT`, `SLOPD_MEMORY`,
+`SLOPD_CPUS`, `SLOPD_PIDS_LIMIT`, `SLOPD_VERSION`); see
 [Sidecar mode](../installation/sidecar.md#lifecycle).
 
-[^paths]: Use absolute paths and the same roots for processes sharing an installation.
-    The sidecar's compose file mounts the default roots; see
-    [Sidecar mode](../installation/sidecar.md).
+[^paths]: Use absolute paths, and the same roots for every process sharing an
+    installation. The sidecar compose file mounts the default roots.
 
-[^connection]: The daemon publishes the local descriptor; `slopctl endpoint add` stores
-    named endpoints without changing the default `local` endpoint. `--endpoint NAME` overrides
-    the environment for one invocation. Otherwise `SLOPD_URL` and `SLOPD_TOKEN` override
-    the CLI connection together; they do not configure the daemon listener, and
-    `slopctl --sidecar` refuses `SLOPD_URL`. Workers receive a scoped URL and token.
-    See [Agent collaboration](../agents/agent-collaboration.md).
+[^connection]: `--endpoint NAME` overrides the environment for one command. Otherwise
+    `SLOPD_URL` and `SLOPD_TOKEN` together override the CLI connection; they do not
+    configure the daemon listener, and `slopctl --sidecar` refuses `SLOPD_URL`. Workers
+    get a scoped URL and token; see [Agent collaboration](../agents/agent-collaboration.md).
 
-`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` supply directory defaults.
-The daemon's `PATH` determines which tools it can find. Desktop and audio
-integrations use the host session environment, including `DISPLAY`,
-`WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, and `PULSE_SERVER`.
+The daemon's `PATH` decides which tools it finds. Desktop and audio use the host
+session's `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`
+and `PULSE_SERVER`.
 
-Sandboxed agents inherit the daemon's environment, minus credential and socket
-variables the default presets hide. The daemon supplies terminal settings and the
-configured agent `SHELL`. See [Sandbox environment](../sandbox/sandbox-presets.md#environment)
-for hiding variables with preset `hide_env`, re-exposing them with `env` and setting
-values with `setenv`.
+Sandboxed agents inherit the daemon's environment minus what presets hide, plus
+terminal settings and the configured `SHELL`; see
+[Sandbox environment](../sandbox/sandbox-presets.md#environment).

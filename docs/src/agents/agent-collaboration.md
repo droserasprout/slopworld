@@ -1,125 +1,78 @@
 # Agent collaboration
 
-Tasks carry assignments and reports between agents. Workers are agents spawned
-for an assignment. Each agent's saved permissions control its CLI and API access;
-host sessions need the root token.
+Tasks carry assignments and reports between agents; workers are agents spawned for
+one task. Saved permissions set each agent's access; host sessions use the root token.
 
 ## Worker delegation
 
-Start with a working agent in a project, as in [Quickstart](../getting-started/quickstart.md).
-This example creates a persistent worker so you can inspect its terminal afterward.
-
-### Prerequisites
-
-1. Save a working agent as a template using **Save as template**, or create one
-   in Library. See [Configuration and templates](configuring-agents.md#templates).
-2. If an agent will spawn workers, enable delegation and choose allowed templates
-   in **Edit agent > Permissions**. The host can use any catalog template;
-   scoped agents can use only allowed templates in their own project. Templates
-   that run a shell (`bash`, `zsh` and the like) cannot spawn workers, because a shell
-   cannot follow the task flow.
-
-### Assignment and reporting
-
-1. In a host shell, list templates, then spawn a worker. Replace `repo` and
-   `review` with your project and template names:
+1. Save an agent with **Save as template**, or create a
+   [template](configuring-agents.md#templates) in Library.
+2. For an agent that spawns workers, enable delegation and pick allowed templates in
+   **Edit agent > Permissions**. Scoped agents use only those, in their own project;
+   the host uses any. Shell templates (`bash`, `zsh`) cannot spawn workers.
+3. Spawn, and keep the task ID:
 
    ```sh
    slopctl template list --project repo
    slopctl worker spawn --project repo --template review "Review the README and report unclear setup steps. Do not edit files."
    ```
 
-2. Keep the returned task ID. Choose **Task: Open** in the command palette to read its dialogue,
-   or run `slopctl task wait ID` to wait for its final result.
-3. The worker reads and accepts the task, reports progress, and finishes or fails
-   it using the [task commands](../reference/slopctl.md#task-commands). Its task ID is in
-   `$SLOPWORLD_TASK_ID`. Claude Code and Codex workers with the `briefing` app feature
-   receive the [agent briefing](../reference/slopctl.md#agent-briefing) automatically,
-   including after compaction. The initial worker prompt under **Settings > Agents > Workers**
-   starts the worker and asks other apps to run `slopctl prime`; it is separate from the
-   prompt used when creating an agent.
-4. Read the final report. For tasks that change files, follow
-   [Git](../workspace/review-changes.md). Use a
-   [new worktree](../workspace/project-worktrees.md#create-and-use-a-worktree) when the worker
-   should edit an independent checkout.
+4. Follow it with **Task: Open** in the command palette, or `slopctl task wait ID`.
+
+The worker runs the [task commands](../reference/slopctl.md#task-commands) on
+`$SLOPWORLD_TASK_ID`. Claude Code and Codex workers with the `briefing` app feature get
+the [agent briefing](../reference/slopctl.md#agent-briefing), also after compaction;
+the worker prompt in **Settings > Agents > Workers** tells other apps to run
+`slopctl prime`. For file changes see [Git](../workspace/review-changes.md) and
+[worktrees](../workspace/project-worktrees.md#create-and-use-a-worktree). Cleanup,
+`--one-shot` and retries: [Workers and templates](../reference/slopctl.md#workers-and-templates).
 
 ### Parent-worker access
 
-Open **Edit agent > Permissions** to set current authority. Changes take effect when
-Save succeeds, including for existing workers and open connections. Templates provide
-initial permissions for new agents.
+**Edit agent > Permissions** applies on Save, also to running workers and open
+connections. Templates only seed new agents.
 
-Sending follow-ups, canceling tasks, typing in terminals, starting, stopping or
-restarting agents, and deleting agents each take Deny, Own workers, or Project agents.
-Managing worktrees takes Deny or Project worktrees. Own workers means direct children
-bound to the parent's stable identity; Project agents excludes host terminals.
-Follow-ups and cancellation default to Own workers; the rest default to Deny.
+| Permission | Scopes | Default |
+| --- | --- | --- |
+| Send follow-ups, Cancel tasks | Deny, Own workers, Project agents | Own workers |
+| Type in terminals; start, stop, restart; delete agents | same | Deny |
+| Manage worktrees (create, rename, remove) | Deny, Project worktrees | Deny |
 
-Parents can always read their workers' diagnostics, and agents keep access to their own
-terminal and task updates. Deletion cannot target the caller itself. Worktree management
-covers creation, rename, and removal; registering an external checkout is root-only, and
-listing stays available within the agent's project.
+- Own workers are direct children of the parent's stable identity. Project agents
+  excludes host terminals.
+- Always allowed: reading own workers' diagnostics, own terminal and task updates, and
+  listing the project's worktrees. Never: deleting itself, or registering an external
+  checkout (root only).
+- Spawning, allowed templates and recursive spawning are separate switches, off by
+  default. A worker gets the stricter of its parent's and template's settings; editing
+  it does not change the parent.
 
-Worker spawning, allowed templates, and recursive spawning are separate controls below
-the permissions. Delegation is disabled by default. New workers receive the stricter
-permissions and delegation settings of their parent and template. Editing a worker
-changes what that worker can do, not what its parent can do.
-
-An agent with **Send follow-ups** permission for the recipient can send
-`slopctl task followup --id ID "Check the tests"` to a running interactive worker or
-an existing agent assigned a mailbox task. The daemon waits for the recipient to be
-ready, then submits the message. When the task is not the one the recipient was launched
-with, the message ends with a line naming the task ID. A follow-up can reopen a `done` or
-`failed` task; see [Task commands](../reference/slopctl.md#task-commands) for who reopens
-it and what the worker then sees. Follow-ups are rejected for canceled tasks, stopped
-workers, and shell workers. Use a new worker when the process has exited.
-
-### Cleanup and retries
-
-A persistent worker remains available after its process exits. Remove it when
-inspection is complete; remove any worktree separately. `--one-shot` instead
-removes the worker session on exit. If a worker stops before finishing its task,
-read the failure and create a new task to retry. See
-[Worker lifecycle](../reference/slopctl.md#workers-and-templates).
+`slopctl task followup --id ID "Check the tests"` reaches a running interactive worker
+or an agent with a mailbox task, once it is ready. It can
+[reopen](../reference/slopctl.md#task-commands) a `done` or `failed` task. Canceled
+tasks, stopped workers and shell workers refuse it.
 
 ## Task mailboxes
 
-For shared project planning, use the [Board](../workspace/board.md).
-To delegate to an existing agent, run `slopctl task delegate AGENT "description"`.
-Mailbox arrival does not wake the recipient: to deliver at once to a running
-interactive agent, send `slopctl task followup --id ID "Read and accept this task"`.
+Plan shared work on the [Board](../workspace/board.md). Hand a task to an existing
+agent with `slopctl task delegate AGENT "description"`. Arrival does not wake it; send
+a follow-up to deliver at once.
 
-Agents can report to `host`, the user at the keyboard; only the root token can send
-as `host`. Sending a task to another agent needs **Send follow-ups** permission for it.
-Terminal permissions and task participation are separate. See
-[Using slopctl](../reference/slopctl.md) for task commands, statuses, and lifecycle.
-
-Sender and recipient share a task. Only the recipient can update an uncanceled task,
-and it can cancel the task while it is queued or accepted. Agents with **Cancel tasks**
-permission can cancel unfinished tasks addressed to recipients within that scope
-without being a participant. The root token can cancel any unfinished task through
-task details, the API, or `slopctl task cancel ID`. Cancellation does not stop the
-process. The sender removes a finished, failed, or canceled task; root can also remove
-unfinished tasks.
-
-Task details and `slopctl task show ID` keep the original assignment and every
-later update in order, with sender, status, and time, across daemon restarts.
-Removing or pruning a task also removes its history. For batch cancellation and
-removal failures, see [Task batch operations](../reference/api.md#task-batch-operations).
+- Sending a task or follow-up needs **Send follow-ups** for the recipient. Only the
+  root token sends as `host`, the user.
+- Only the recipient updates a task. **Cancel tasks** covers unfinished tasks of
+  recipients in scope; cancel never stops the process. Other rules:
+  [Task commands](../reference/slopctl.md#task-commands).
+- `slopctl task show ID` keeps every update across daemon restarts until the task is
+  removed. See [Task batch operations](../reference/api.md#task-batch-operations).
 
 ## Credentials and connectivity
 
-Every newly launched agent receives `SLOPD_URL` and `SLOPD_TOKEN`. The token identifies
-that agent; its current saved policy determines access to other agents. There are no
-manually issued session grants or `ro`/`rw` token scopes. Host terminals and
-administrative configuration remain root-only.
+Each launch gets `SLOPD_URL` and `SLOPD_TOKEN`, stored in `<DATA>/credentials.toml`.
+The token names the agent; its current policy decides access. There are no session
+grants or `ro`/`rw` scopes; host terminals and admin settings are root only.
 
-Credentials survive daemon restarts while the same process and stable identity
-survive. Stop, exit, failed launch, removal, or identity replacement revokes
-credentials; a fresh launch receives a new token. A running agent cannot be renamed,
-because its process keeps the old name and token; stop it first. Credentials are stored
-privately in `<DATA>/credentials.toml`.
-
-Agents need network reachability to the daemon API, which `network = "none"` prevents.
-See [Network configuration](configuring-agents.md#network) and the
-[Security model](../sandbox/security.md).
+A token survives daemon restarts with its process. Stop, exit, failed launch, removal
+or identity replacement revokes it. Stop an agent before renaming it.
+`network = "none"` cuts the agent off from the API; see
+[Network](configuring-agents.md#network) and [Security](../sandbox/security.md).

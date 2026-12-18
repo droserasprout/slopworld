@@ -1,37 +1,28 @@
 # Build from source
 
-For prebuilt packages, see [Linux installation](../installation/linux.md); to run
-the daemon in a container, see [Sidecar mode](../installation/sidecar.md).
+For packages see [Linux installation](../installation/linux.md); for a container,
+[Sidecar mode](../installation/sidecar.md).
 
 ## Prerequisites
 
-| Tool | Requirement |
-| --- | --- |
-| Rust | Use rustup with the version and components pinned in `rust-toolchain.toml`. |
-| Native compiler toolchain | Install a C compiler (GCC or Clang), libc development headers, and build tools such as `make`. On Debian/Ubuntu, install `build-essential`. |
-| LLVM linker (`lld`) | Required by the daemon crate's Cargo configuration on x86_64 Linux. |
-| pkg-config, ALSA and D-Bus development files | Required for the Linux daemon's audio backend and real-time thread promotion. Debian/Ubuntu: `pkg-config`, `libasound2-dev` and `libdbus-1-dev`; Fedora: `pkgconf-pkg-config`, `alsa-lib-devel` and `dbus-devel`; Arch: `pkgconf`, `alsa-lib` and `dbus`. |
-| Node.js and npm | Build and test the client in `web/`. |
-| Protobuf compiler (`protoc`) | Required for Rust builds. Use **36.1**; check with `protoc --version`. |
-| just | Version **1.58 or newer**. Install through your package manager or with `cargo install just --locked`. |
-| Python and uv | Python **3.12 or newer** and uv. Recipes synchronize the locked tooling dependencies automatically. |
-| tmux | **3.7 or newer** for runtime sessions and terminal tests. CI and the sidecar use Debian Forky’s packaged version. |
-| Fontconfig | Linux terminal font fallback uses `libfontconfig.so.1`. |
-
-If your distribution does not supply protoc 36.1, download the matching binary
-archive from the [Protobuf v36.1 release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.1)
-and put its `bin` directory on `PATH`.
-
-Documentation builds and release validation also require the pinned
-[mdBook setup](contributing.md#documentation).
+- Rust through rustup, as pinned in `rust-toolchain.toml`.
+- A C compiler, libc headers and `make` (Debian/Ubuntu: `build-essential`).
+- `lld`, used by the daemon on x86_64 Linux.
+- pkg-config, ALSA and D-Bus headers. Debian/Ubuntu: `pkg-config libasound2-dev libdbus-1-dev`;
+  Fedora: `pkgconf-pkg-config alsa-lib-devel dbus-devel`; Arch: `pkgconf alsa-lib dbus`.
+- Node.js and npm.
+- `protoc` 36.1; if your distribution lacks it, put the `bin` of the
+  [v36.1 release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.1) on `PATH`.
+- just 1.58+ (`cargo install just --locked` works).
+- Python 3.12+ and uv.
+- tmux 3.7+ (CI and the sidecar use Debian Forky's).
+- Fontconfig (`libfontconfig.so.1`), for terminal font fallback.
+- For the book and releases, the pinned [mdBook setup](contributing.md#documentation).
 
 ## Build and install
 
-### Install
-
-Install the [runtime dependencies](../installation/linux.md#requirements) as well
-as the compiler tools above; the source installer does not install host packages.
-Clone the repository and check for missing runtime tools before installing:
+Install the [runtime dependencies](../installation/linux.md#requirements) first.
+`just install` builds and installs the daemon, CLI and systemd user service:
 
 ```sh
 git clone https://github.com/droserasprout/slopworld.git
@@ -40,51 +31,31 @@ just tools-check-requirements
 just install
 ```
 
-`just install` builds and installs the daemon, CLI, and systemd user service.
-
-### Build
-
-To compile without installing, choose a target:
-
 | Command | Builds |
 | --- | --- |
 | `just build` or `just daemon-build` | Daemon and CLI |
 | `just client-build` | Client bundle in `web/dist` |
 | `just client-bundle DIR` | Client bundle in an emptied `DIR`, for `SLOPWORLD_DIST` |
-| `just client-tauri` | Desktop app binary and Tauri's own deb and rpm bundles |
+| `just client-tauri` | Desktop app binary and Tauri's deb and rpm bundles |
 | `just client-package` | Desktop app packages in `dist/client` (run on Debian 13) |
-| `just docker-image` | Sidecar container image `slopworld:local` from `docker/Dockerfile` (uses `CONTAINER`, default `podman`) |
+| `just docker-image` | Sidecar image `slopworld:local` (`CONTAINER`, default `podman`) |
 
-Builds use Debug mode by default; `just BUILD=release build` builds Release.
-A Release `slopd` embeds the web client: the bundle in `SLOPWORLD_DIST` if set (the build
-fails when it lacks `index.html`), else `web/dist` if built (with a warning, since it may
-be stale). Debug builds serve `web/dist` from disk. `just BUILD=release install` first
-builds a fresh bundle into `target/release/web` and embeds that, unless `SLOPWORLD_DIST`
-is set; run `just client-install` once beforehand.
-Run `just clean` to remove build and coverage output.
-
-Run `just` for common commands, `just --list` for all recipes, or `just --show daemon-build` to inspect one.
-Settings such as `BUILD` come from the environment or from assignments placed before
-recipe names.
+Builds are Debug; `just BUILD=release build` builds Release. Debug `slopd` serves
+`web/dist` from disk. Release `slopd` embeds `SLOPWORLD_DIST` (failing without its
+`index.html`), else `web/dist` with a staleness warning. `just BUILD=release install`
+embeds a fresh bundle from `target/release/web` unless `SLOPWORLD_DIST` is set; run
+`just client-install` once first. `just clean` removes build and coverage output.
 
 ## Checks
 
-### Format, lint, and test
-
-Run the relevant tests before finishing a change. The aggregate recipes cover the
-daemon, client, and Python tools:
-
 | Command | Purpose |
 | --- | --- |
-| `just format` | Apply Rust, Python, and TypeScript formatting, including the desktop shell. |
-| `just lint` | Check formatting and static analysis: Clippy, Ruff and strict mypy, and the client checks below. |
-| `just test` | Run unit tests, including benchmark helpers. Requires `tmux`. |
-| `just ci` | Run the CI unit checks, including Rust coverage and generated-file validation. Requires the [coverage tools](#coverage). |
+| `just format` | Format Rust, Python and TypeScript, desktop shell included. |
+| `just lint` | Clippy, Ruff, strict mypy, and client checks (Biome, ESLint, Knip). |
+| `just test` | Unit tests, benchmark helpers included. Needs `tmux`. |
+| `just ci` | CI unit checks, with Rust coverage and generated-file validation. |
 
-For documentation changes, run `just docs-build`. See
-[Contributing](contributing.md#documentation) for book validation and preview commands.
-
-### Check one component
+Aggregate `lint` and `test` skip the desktop shell. Per component, `just RECIPE`:
 
 | Scope | Format | Lint | Test |
 | --- | --- | --- | --- |
@@ -93,50 +64,21 @@ For documentation changes, run `just docs-build`. See
 | Desktop shell | `desktop-format` | `desktop-lint` | `desktop-test` |
 | Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
-Prefix each recipe with `just`. The desktop shell is outside the aggregate `lint` and
-`test`. Python formatting uses 120 columns, single quotes, and sorted imports.
-Biome formats the client at 120 columns with two-space indents and sorted imports; `web/biome.json`
-lists the generated files it skips and the lint rules turned off. `client-lint` also runs ESLint for
-the type-aware checks Biome lacks: unhandled promises and switches that miss a case. Knip then rejects
-unused files, exports and dependencies; `web/knip.json` names the entries it cannot discover.
-
-Pass test filters to a component recipe. For example:
-
-```sh
-just tools-test tools/recipes -k failure
-```
-
-Run filtered tests separately: trailing arguments belong to that test runner.
-Recipes without trailing arguments can be combined, as in `just format lint`
-or `just daemon-lint client-lint`.
+Trailing arguments go to the test runner; run a filtered test alone:
+`just tools-test tools/recipes -k failure`. Recipes without arguments combine:
+`just format lint`. For the book, see [Contributing](contributing.md#documentation).
 
 ### Coverage
 
-For Rust coverage, install `cargo-llvm-cov`:
-
-```sh
-cargo install cargo-llvm-cov --locked
-```
-
-It uses `llvm-tools-preview` from the pinned rustup toolchain. With a system Rust
-installation, set `LLVM_COV` and `LLVM_PROFDATA` to matching tools instead.
-
-Run `just coverage` to write Python and Rust reports under `coverage/`.
-Use `tools-coverage` or `daemon-coverage` for one component,
-and `just coverage-summary` to summarize saved reports.
-Daemon coverage clears workspace artifacts and profile data while retaining compiled dependencies.
+`just ci` and the coverage recipes need `cargo install cargo-llvm-cov --locked`. It
+uses the pinned toolchain's `llvm-tools-preview`; with a system Rust, set `LLVM_COV`
+and `LLVM_PROFDATA`. `just coverage` writes reports to `coverage/`; `tools-coverage`
+and `daemon-coverage` cover one component; `just coverage-summary` summarizes them.
+Daemon coverage clears workspace artifacts and profile data, not compiled dependencies.
 
 <a id="dependency-maintenance"></a>
 <a id="benchmarks"></a>
 <a id="more-workflows"></a>
-
-## Related guides
-
-- [Developer build notes](https://github.com/droserasprout/slopworld/blob/main/notes/build-commands.md) describe build ownership, dependency locks, and test boundaries.
-- [Contributing](contributing.md) covers repository and documentation workflows.
-- [Troubleshooting](../resources/troubleshooting.md) covers logs and diagnosis.
-- [Packaging and releases](releases.md) covers archives and publication.
-
 <a id="rolling-github-release"></a>
 <a id="requirements"></a>
 <a id="build-packages"></a>
@@ -144,6 +86,8 @@ Daemon coverage clears workspace artifacts and profile data while retaining comp
 <a id="publish"></a>
 <a id="debian-packages"></a>
 
-For distribution packages, follow the
-[Arch](releases.md#arch-packages), [Debian/Ubuntu](releases.md#debian-packages),
-or [Fedora](releases.md#fedora-packages) instructions.
+## Related guides
+
+- [Developer build notes](https://github.com/droserasprout/slopworld/blob/main/notes/build-commands.md)
+- [Packaging and releases](releases.md): [Arch](releases.md#arch-packages),
+  [Debian/Ubuntu](releases.md#debian-packages) and [Fedora](releases.md#fedora-packages) packages.

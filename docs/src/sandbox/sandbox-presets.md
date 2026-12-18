@@ -2,21 +2,17 @@
 
 ## Edit presets
 
-Turn sandbox switches on and off under **Settings > Sandbox**. Edit sandbox presets
-under **Settings > Sandbox > Presets** and app presets under
-**Settings > Commands > Apps**. The daemon rereads preset directories every two
-seconds; switch and preset changes apply when an agent next starts. For machine
-settings and workspace records, see [Applying changes](../customization/settings.md#applying-changes).
-
-Sandbox preset files default to `~/.config/slopworld/sandbox_presets/` and app
-presets to `~/.config/slopworld/app_presets/`.
-See [Paths and files](../reference/paths.md) for overrides. A user preset replaces
-a supplied preset with the same name; deleting an override restores the supplied one.
+Switches live under **Settings > Sandbox**, sandbox presets under
+**Settings > Sandbox > Presets**, app presets under **Settings > Commands > Apps**.
+Files default to `~/.config/slopworld/sandbox_presets/` and
+`~/.config/slopworld/app_presets/` ([overrides](../reference/paths.md)), are reread
+every two seconds, and apply at the next agent start (see
+[Applying changes](../customization/settings.md#applying-changes)). A user preset
+replaces the supplied one of the same name until deleted.
 
 ## Example
 
-Save one preset definition per file, named after the preset: the file name without
-`.toml` must equal `name`, or the file is rejected. This one goes in
+One preset per file, named `<name>.toml`, here
 `~/.config/slopworld/sandbox_presets/my-tools.toml`:
 
 ```toml
@@ -30,44 +26,33 @@ env = ["MY_TOOL_TOKEN"]
 MY_TOOL_MODE = "local"
 ```
 
-Paths expand `~` and environment variables. An unset variable omits the whole path,
-except in `shared`, where it fails validation.
-Nonempty paths must be absolute after expansion; relative preset paths are rejected.
-Paths are literal: wildcards such as `*` are rejected, so list each path.
-Missing paths are skipped; an invalid project directory prevents launch.
-The daemon's configuration, records and private state stay hidden whatever the
-presets say, and path fields cannot name them.
-
-In `hide`, `ro`, `rw`, and `dev`, a whole entry such as `${MY_TOOL_CONFIGS:paths}`
-expands an environment variable containing a colon-separated path list.
-Empty entries are ignored. Each remaining entry must be absolute and pass the
-same protected-path checks as an ordinary bind. Missing files are skipped.
-Ordinary `$VARIABLE` expansion still selects one path, including any literal colons.
+Paths expand `~` and `$VARIABLE`; an unset variable drops the path (in `shared`, it
+fails validation). Expanded paths must be absolute and literal, without `*`. In
+`hide`, `ro`, `rw` and `dev`, `${VAR:paths}` expands a colon-separated list. Missing
+paths are skipped; an invalid project directory prevents launch. No path can name
+the daemon's configuration, records or private state.
 
 ## Path fields
 
 | Kind | Behavior |
 | --- | --- |
-| `hide` | Hide an existing path: a directory looks empty, a file reads as empty. |
-| `ro` | Show an existing path read-only: protects it, or exposes it inside a hidden path. |
-| `rw` | Show an existing path writable: exposes it inside a hidden or read-only path. |
-| `dev` | Bind an existing host device node with `--dev-bind`. |
-| `private` | The daemon stores one copy per session under the state root. It mounts the copy at the configured path. |
-| `profile` | Mount the path from the agent's [SlopWorld profile](#agent-configuration) instead of the host. |
-| `seed` | Copy selected files or directories into private state on first start. |
-| `shared` | Mount a host-owned file read-write inside private state without copying it. Use this mode for rotating credentials. |
-| `skip` | Exclude listed paths from the initial copy into private state. |
+| `hide` | A directory looks empty, a file reads as empty. |
+| `ro` | Read-only: protects a path, or exposes it inside a hidden one. |
+| `rw` | Writable: exposes a path inside a hidden or read-only one. |
+| `dev` | Bind a host device node with `--dev-bind`. |
+| `private` | Per-session copy under the state root; works even when the host path is gone. |
+| `profile` | Mount from the agent's [SlopWorld profile](#agent-configuration), not the host. |
+| `seed` | Copy into private state on first start. |
+| `shared` | Mount a host file read-write inside private state, for rotating credentials. |
+| `skip` | Leave out of the first copy into private state. |
 
-The daemon omits `hide`, `ro`, `rw` and `dev` rules when their paths do not exist.
-A rule on a symlink applies to its target.
-A `private` bind can use an existing session copy when its host path is missing.
-Older preset files may still list `cache` paths; they apply as `rw`.
+Rules on a symlink apply to its target. Legacy `cache` paths act as `rw`.
 
 ## App features
 
-An app preset can define features: named pieces of launch tuning that are on unless
-`enabled = false`. Toggle them under **Settings > Commands > Apps**; copy a system app to user
-presets first. This one goes in `~/.config/slopworld/app_presets/my-agent.toml`:
+Features are named launch tweaks in an app preset, on unless `enabled = false`.
+Toggle them under **Settings > Commands > Apps** after copying a system app to user
+presets. `~/.config/slopworld/app_presets/my-agent.toml`:
 
 ```toml
 name = "my-agent"
@@ -87,42 +72,29 @@ enabled = false
 settings = '{"telemetry":false}'
 ```
 
-The daemon launches `cmd`, then the `args` of each enabled feature in order. `settings`
-is a JSON object in the CLI's own format: the daemon merges the settings of all
-enabled features and passes them once after `settings_flag`. Objects merge by key and
-lists are joined. Two enabled features that set the same value differently are
-rejected when the preset is saved or loaded. With every feature disabled, the app
-runs `cmd` unchanged.
+The daemon runs `cmd` plus each enabled feature's `args`. Their `settings` (JSON in
+the CLI's format) merge, objects by key and lists joined, and pass once after
+`settings_flag`; conflicting values are rejected.
 
-The supplied `codex` and `claude` apps carry SlopWorld tuning as features. In both,
-`briefing` runs `slopctl prime` as a session-start hook, `calm-ui` turns off
-decorative effects (for Claude Code, motion and spinner tips), and `inline-transcript` keeps the transcript in terminal
-scrollback, where SlopWorld scrolls, selects, and copies it.
+Supplied `codex` and `claude` features:
 
-For Codex, `auto-approve` adds `--yolo`; the command itself keeps `--no-daemon`
-because SlopWorld owns the session lifecycle. Codex skips hooks it has not been told
-to trust, so `briefing` also passes `--dangerously-bypass-hook-trust`, which runs
-every enabled hook for that launch without review, including hooks any agent added
-to the agent's [profile](#agent-configuration).
-
-For Claude Code, `inline-transcript` selects the classic renderer. `privacy` turns off telemetry, error reporting,
-and session quality surveys, and `no-attribution` removes Claude attribution
-(`Co-Authored-By` trailers, PR footers, and session links) from commits and pull
-requests. These flag settings override `/tui fullscreen` and the shared and private
-settings files.
-
-Claude Code's `shared-memory` sets `autoMemoryDirectory` to `~/.claude/memory`, where
-the daemon mounts the profile's `project-memory/<project-id>/.claude/memory/`.
-Agents of one profile and persistent project share their auto memory. It stays with the
-profile through project renames, and a new project with a reused name gets a fresh directory.
-Temporary sandboxed projects omit the `shared-memory` feature and use Claude's default
-memory under the private `~/.claude/projects`, which no other agent sees. Host errands
-omit the feature and use the host CLI's memory settings.
+- `briefing`: runs `slopctl prime` at session start. Codex also gets
+  `--dangerously-bypass-hook-trust`, so every enabled hook in the
+  [profile](#agent-configuration) runs unreviewed.
+- `calm-ui`: no decorative motion or spinner tips.
+- `inline-transcript`: transcript in terminal scrollback (Claude's classic renderer).
+- Codex `auto-approve`: `--yolo`. The command keeps `--no-daemon`.
+- Claude `privacy`: no telemetry, error reports or surveys. `no-attribution`: no
+  `Co-Authored-By` trailers, PR footers or session links. Both override
+  `/tui fullscreen` and the settings files.
+- Claude `shared-memory`: `autoMemoryDirectory` is `~/.claude/memory`, mounted from the
+  profile's `project-memory/<project-id>/.claude/memory/` and shared per profile and
+  persistent project; it survives renames, and a reused name starts fresh. Temporary
+  projects and host errands omit it.
 
 ## Global preset and composition
 
-Every sandbox starts from the whole host. The implicit `global` preset holds what
-no setting turns off:
+The implicit `global` preset always applies:
 
 | Preset | Hides |
 | --- | --- |
@@ -131,44 +103,33 @@ no setting turns off:
 | `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID` |
 | `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
 
-Sandbox switches add the rest. A switch that is off applies its protection, one
-that is on applies its access instead:
+A switch applies its protection when off and its access when on:
 
 | Switch | Off | On |
 | --- | --- | --- |
-| SSH | nothing (keys stay hidden by `global`) | `ssh`: the agent socket, `~/.1password`, `~/.ssh/config` and `config.d` read-only, known hosts writable |
-| GPG | nothing (keys stay hidden by `global`) | `gpg`: the agent sockets, configuration and public keyring |
+| SSH | nothing | [`ssh`](#ssh-agents) |
+| GPG | nothing | `gpg`: agent sockets, configuration, public keyring |
 | GitHub and GitLab | `hide-forges` | `forges` |
 | Cloud | `hide-cloud` | `cloud` |
 | Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | nothing |
 | Browser profiles | `hide-browsers` | nothing |
-| Startup files | `protect-startup`: the listed shell, session, window manager, Git and tmux startup files read-only | nothing |
+| Startup files | `protect-startup`: shell, session, window manager, Git and tmux startup files read-only | nothing |
 | Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | nothing | the matching preset |
 
-Each app and capability preset exposes what it needs again: `claude` exposes
-`~/.claude` and `ANTHROPIC_API_KEY`, `ssh` exposes `~/.ssh/config` and known hosts,
-`wayland` its socket and `WAYLAND_DISPLAY`, `desktop` the session bus.
+App and capability presets re-expose what they need, such as `~/.claude` and
+`ANTHROPIC_API_KEY` for `claude`. `protect-startup` covers only the paths it lists,
+such as `~/.bashrc`, `~/.config/fish`, `~/.config/systemd`, `~/.config/autostart`,
+`~/.gitconfig` and `~/.tmux.conf`; protect others with `ro`. App or agent presets
+that list a switch-owned preset (the presets named above) get a warning in the
+daemon log, and the entry is ignored.
 
-`protect-startup` protects only the paths it lists, such as `~/.bashrc`,
-`~/.config/fish`, `~/.config/systemd`, `~/.config/autostart`, `~/.gitconfig` and
-`~/.tmux.conf`; see the [Security model](security.md#what-isolation-provides) for
-what stays writable. To protect another tool whose configuration runs commands, add
-it to a preset's `ro` list.
+Per path, the narrowest rule wins: hiding `~/.ssh` and exposing `~/.ssh/config` shows
+only the config. For one path, the later preset wins: `global`, then the app's,
+then the agent's. Other projects stay hidden unless [access rows](../workspace/project-mounts.md)
+expose them. `requires` adds presets; missing or cyclic ones are rejected on save.
 
-Only switches apply the presets they own (`ssh`, `gpg`, `containers`, `desktop`,
-`x11`, `wayland`, `audio`, `devices`, `forges`, `cloud`, `slopworld-control`,
-`hide-forges`, `hide-cloud`, `hide-secrets`, `hide-browsers` and
-`protect-startup`). An app or agent preset list that names one is ignored with a
-warning in the daemon log.
-
-For each path, the narrowest rule wins: hiding `~/.ssh` and exposing
-`~/.ssh/config` leaves only the config visible. For the same path, the later preset
-wins: `global` and its lists first, then the app's presets, then the agent's own.
-Other projects' directories are hidden as well; add one to a project's
-[access rows](../workspace/project-mounts.md) to expose it.
-
-To drop one default list, override that preset with empty `hide` and `hide_env`
-lists, for example `~/.config/slopworld/sandbox_presets/hide-cloud.toml`:
+To drop one default list, override it with empty lists, for example in
+`~/.config/slopworld/sandbox_presets/hide-cloud.toml`:
 
 ```toml
 name = "hide-cloud"
@@ -176,118 +137,69 @@ hide = []
 hide_env = []
 ```
 
-The other lists keep updating with SlopWorld. To change the protected paths,
-override `global` the same way: copy the shipped `slopd/presets/global.toml`,
-remove the `[[sandbox]]` header, keep `name = "global"` at the top level, and keep
-its `requires` list.
+To override `global`, copy the shipped `slopd/presets/global.toml`, remove the
+`[[sandbox]]` header, and keep `name = "global"` at top level and its `requires` list.
 
-`requires` adds other presets. Missing or cyclic dependencies are rejected when
-saving; required presets appear as disabled controls in the editor.
-
-Sandboxes have their own `/proc`, `/dev`, and `/tmp`, which uses private session
-state when persistent `/tmp` is enabled. Preset mounts beneath `/tmp`, including X11
-sockets, stay available with persistent `/tmp`; private preset copies still take
-precedence.
+Sandboxes have their own `/proc`, `/dev` and `/tmp`. Persistent `/tmp` lives in
+private state; preset mounts under it, such as X11 sockets, still work.
 
 ## Private copies and credentials {#credentials}
 
-A new private directory copies regular files directly inside the source and
-configured `seed` paths, except those excluded by `skip` or `shared`. Seeding omits
-symlinks and seed paths with symlinked parents inside the private source. A symlink
-at the private source root prevents initialization and launch.
-
-Private roots cannot contain another selected private root, including roots from
-different presets. Use one private root with `seed` entries for its subdirectories.
-
-Existing copies are retained and are not reseeded on restart. See [Paths and files](../reference/paths.md)
-for state locations and [Backup and recovery](../maintenance/backup-and-recovery.md) for reset and restore.
+A new private directory copies the regular files directly inside its source and
+`seed` paths, minus `skip` and `shared`, and skips symlinks; a symlink at the source
+root prevents launch. Private roots cannot nest, even across presets: use one root
+with `seed` entries. Copies are not reseeded on restart; see
+[Backup and recovery](../maintenance/backup-and-recovery.md). `shared` files are
+writable host data in both directions; see the [Security model](security.md).
 
 ### Agent configuration
 
-Agents never use this computer's own `~/.claude`, `~/.claude.json`, or `~/.codex`.
-The `claude` and `codex` presets list them as `profile` paths, and each agent gets
-them from its SlopWorld profile: a named copy of the app's configuration home, chosen
-in the agent editor (`default` unless it names another). Manage profiles under
-**Settings > Storage > App profiles**, either empty or imported from this computer;
-import skips logins, transcripts, auto memory, and per-machine state. Logins, settings, skills,
-plugins, prompts, and MCP servers are shared by the agents on one profile: renew a
-login once in any of them, and edits made in one apply to the others.
+Agents never use this computer's `~/.claude`, `~/.claude.json` or `~/.codex`: they
+are `profile` paths, taken from the agent's SlopWorld profile (`default` unless the
+agent editor names another). Manage profiles under **Settings > Storage > App
+profiles**, empty or imported (without logins, transcripts, auto memory or
+per-machine state). Agents on one profile share logins, settings, skills, plugins,
+prompts, MCP servers, hooks and notify commands; hooks run inside each agent's
+sandbox. Give an agent its own profile to isolate it.
 
-Each sandboxed Claude launch marks its project folder trusted in the profile's
-`~/.claude.json`, so Claude skips its "Do you trust this folder?" question: the sandbox
-already limits what the agent can reach. Temporary projects share one entry for
-`/tmp/slopworld`. Startup prompts are never typed into that question or another Claude
-choice dialog; they wait for the composer instead.
-
-Conversations stay private per agent, so resume picks the agent's own conversation:
-`~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
-and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's default auto memory
-lives under `projects`; persistent projects can share it through the `shared-memory` feature.
-
-Hooks, MCP servers and notify commands are commands that agents can edit; they run
-in every agent on the same profile, inside its sandbox, never on the host. Give an
-agent its own profile to keep it apart.
-
-`shared` mounts existing host credential files read-write inside private directories.
-Host updates reach the sandboxes, and agents can overwrite those files in place.
-Treat them as writable host data; see the [Security model](security.md).
+Claude launches mark their project trusted in the profile's `~/.claude.json`
+(temporary projects share `/tmp/slopworld`); startup prompts wait for the composer.
+Conversations stay private per agent: `~/.claude/projects` (with default auto
+memory), `~/.codex/sessions`, `~/.codex/archived_sessions` and the thread index
+(`CODEX_SQLITE_HOME`).
 
 ## Access warnings
 
-Yellow **Sensitive access** marks credentials, devices, or services outside project
-files. Deep orange **Host control** marks access that can run processes outside the
-sandbox or control host applications. Host control includes access as your user;
-it does not require system root privileges. Sensitive credentials can still authorize
-high-impact changes to remote services.
+**Sensitive access** (yellow) marks credentials, devices or remote services.
+**Host control** (deep orange) marks access that can run processes outside the
+sandbox as your user. Selectors show the highest level inherited through `requires`.
+Warnings change no permissions, and no warning does not mean safe.
 
-Preset selectors show the highest warning level inherited through `requires`, with
-the responsible presets in the explanation. The selected configuration also includes
-the global preset. Warnings remain visible on required and inherited presets.
-An unmarked preset has no declared warning; this is not a guarantee of safety.
+Custom presets set `warning_level` (`none`, `sensitive`, `host_control`; default
+`none`) and an `escapes` text, also editable in Settings. The `tmux` and
+`daemon_config` capabilities always show host control.
 
-Use `warning_level = "sensitive"` or `warning_level = "host_control"` and an
-`escapes` explanation in custom presets, or edit **Warning level** and **Access
-warning** in Settings. The default is `none`; `escapes` supplies explanatory text
-without changing that level. The `tmux` and `daemon_config` capabilities
-always show host control, regardless of the declared warning level.
-
-The supplied switch presets declare these levels:
-
-| Level | Presets |
+| Level | Supplied presets |
 | --- | --- |
 | Sensitive access | `forges`, `cloud`, `gpg`, `audio`, `devices` |
 | Host control | `ssh`, `containers`, `desktop`, `x11`, `slopworld-control` |
 
-Warnings describe capabilities; they do not add or remove sandbox permissions.
-
 ## Android development
 
-Agents use the host's SDK, NDK, `~/.android` and `~/.gradle` directly, so ADB device
-keys, emulator state and Gradle caches stay consistent with host tools, and the SDK,
-NDK, Java and ADB variables come from the daemon's environment. Turn on the
-**Devices** switch for connected devices and emulators: it binds `/dev/dri`,
-`/dev/kfd`, `/dev/bus/usb` and `/dev/kvm`, skipping any that are missing. Emulator
-windows also need the Wayland or X11 display switch. With the `host` network mode,
-host and sandbox clients share the host's ADB server, so restarting it affects
-both. The `private` mode does not expose a host loopback ADB server.
+Agents use the host's SDK, NDK, `~/.android` and `~/.gradle`. **Devices** binds
+`/dev/dri`, `/dev/kfd`, `/dev/bus/usb` and `/dev/kvm`; emulator windows also need
+Wayland or X11. `host` network shares the host's ADB server; `private` cannot reach it.
 
 ## SlopWorld development
 
-No preset is needed. Toolchains, caches, fonts and build variables come from the host
-as they are, and `just` sets `RUSTC_WRAPPER=sccache` when `sccache` is installed. Live
-debugging needs the host switches it uses: Containers, Desktop services and SlopWorld
-control. With any of them on, the agent can run commands outside the sandbox when
-it means to (`systemd-run`, `docker run`); the other switches still apply inside it.
+No preset is needed; `just` uses `sccache` when installed. Live debugging needs Containers, Desktop services and SlopWorld
+control, each of which lets the agent run host commands (`systemd-run`, `docker run`).
 
 ## Tool configuration
 
-Tool configuration in your home directory is host data, visible and writable
-unless a switch hides it. With the **Cloud** switch off, `hide-cloud` hides `~/.kube`
-and `KUBECONFIG` with the other cloud credentials. With it on, `cloud` passes the
-variables through, and `~/.kube` and the files `KUBECONFIG` names are writable like
-the rest of your home directory. To keep them read-only, add a user preset to
-agents that have the switch on. On an agent with it off, the preset's `ro` rule
-would show the files that `hide-cloud` hides.
+With **Cloud** on, `~/.kube` and `KUBECONFIG` files are writable. To keep them
+read-only, add this preset only to agents with Cloud on (with it off, `ro` would
+reveal what `hide-cloud` hides):
 
 ```toml
 name = "kube-readonly"
@@ -296,59 +208,38 @@ ro = ["~/.kube", "${KUBECONFIG:paths}"]
 
 ## SSH agents {#ssh-agents}
 
-Turn on the **SSH** switch. It exposes the socket named by the daemon's
-`SSH_AUTH_SOCK`, `~/.1password` for the 1Password agent, `~/.ssh/config` and
-`~/.ssh/config.d` read-only, and known hosts writable. Private keys and
-`authorized_keys` stay hidden.
-
-An explicit `IdentityAgent` in `~/.ssh/config` overrides `SSH_AUTH_SOCK`, and the
-switch does not change it. Check the effective setting with `ssh -G HOST`:
-`ssh-add -l` queries the agent named by `SSH_AUTH_SOCK`, so its success alone does
-not prove SSH uses that agent.
+The **SSH** switch exposes the daemon's `SSH_AUTH_SOCK`, `~/.1password`, and
+`~/.ssh/config` and `config.d` read-only, and known hosts writable; keys and
+`authorized_keys` stay hidden. An `IdentityAgent` in `~/.ssh/config` overrides
+`SSH_AUTH_SOCK`: check with `ssh -G HOST`, not `ssh-add -l`.
 
 ## Network and DNS {#network}
 
-Agents own their network mode:
-
 | Mode | Behavior |
 | --- | --- |
-| `none` | The agent has a private network namespace with no network access. |
-| `private` | `pasta` provides synthetic DNS and outbound access. It forwards only the daemon TCP port back to the host when the daemon listens on `127.0.0.1` or all IPv4 interfaces. |
-| `host` | Uses the host network and can reach local services. |
+| `none` | No network; DNS settings are ignored. |
+| `private` | `pasta` provides DNS and outbound access, forwarding back only the daemon's TCP port when it listens on `127.0.0.1` or all IPv4 interfaces. |
+| `host` | Host network, including local services. |
 
-With `private`, `pasta` routes DNS requests: `resolved` uses the daemon's current
-resolver, and an explicit `dns` value supplies one or two IPv4 servers to `pasta`.
-With `host`, `resolved` uses the host resolver, and the daemon writes explicit server
-addresses to a resolver file mounted in the sandbox. With `none`, DNS settings have
-no effect. Changes take effect on the next agent start.
+DNS `resolved` uses the daemon's current resolver; an explicit `dns` value sets one
+or two IPv4 servers (through `pasta`, or a resolver file mounted with `host`).
+Changes apply at the next start.
 
 ## Resource limits
 
-Set process limits in the [agent editor](../agents/configuring-agents.md).
-
-When the agent's processes exceed the memory limit, the kernel kills the largest one,
-usually a build or test, and the agent keeps running and sees that command fail.
-
-With tmux built with systemd support, each pane also runs in its own `tmux-spawn-*.scope`,
-which SlopWorld does not configure. A host-wide out-of-memory kill in a pane then stops
-the whole pane under systemd's default policy. To keep the pane, add a user drop-in
-`~/.config/systemd/user/tmux-spawn-.scope.d/oom.conf` with `[Scope]` and
-`OOMPolicy=continue`.
+Set limits in the [agent editor](../agents/configuring-agents.md). Over the memory
+limit, the kernel kills the largest process, usually a build; the agent survives.
+With systemd-enabled tmux, a host-wide out-of-memory kill stops the whole pane's
+`tmux-spawn-*.scope`; to prevent it, add `OOMPolicy=continue` under `[Scope]` in
+`~/.config/systemd/user/tmux-spawn-.scope.d/oom.conf`.
 
 ## Environment
 
-Agents inherit the daemon's environment, like its filesystem, minus the variables
-presets hide. Preset `hide_env` hides variables; `*` matches any run of characters,
-so `*_TOKEN` hides every token. Preset `env` re-exposes variables an earlier preset
-hid, with the same patterns; as for paths, the later preset wins. Preset `setenv`
-values override inherited ones.
+Agents inherit the daemon's service environment, refreshed with the login's desktop
+variables. `hide_env` hides variables (`*` matches any run, as in `*_TOKEN`), `env`
+re-exposes them (later preset wins), and `setenv` overrides values.
 
-The daemon never passes its own service, shell and terminal variables (`NOTIFY_SOCKET`,
-`INVOCATION_ID`, `PWD`, `SHLVL`, `TMUX` and similar) or `SLOPD_URL` and `SLOPD_TOKEN`,
-and nothing re-exposes them. It sets `HOME`, `TERM`, `COLORTERM`, the `SLOPWORLD_*`
-variables and the agent's credentials itself, and sets `SHELL` to the agent's
-configured shell last.
-
-The daemon's environment is its service environment, refreshed with the desktop
-variables of the current login; set variables for agents there.
-The Codex preset sets `CODEX_SQLITE_HOME` to keep its thread index private.
+The daemon never passes its own service, shell and terminal variables
+(`NOTIFY_SOCKET`, `INVOCATION_ID`, `PWD`, `SHLVL`, `TMUX` and similar), `SLOPD_URL` or
+`SLOPD_TOKEN`. It sets `HOME`, `TERM`, `COLORTERM`, `SLOPWORLD_*` and credentials,
+then `SHELL` last.

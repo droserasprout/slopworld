@@ -1,102 +1,93 @@
 # Paths and files
 
-The application roots and their overrides; see [Environment variables](environment.md)
-for which process reads each one.
+[Environment variables](environment.md) says which process reads each.
 
-| Environment variable | Default directory |
-| --- | --- |
-| `SLOPD_DATA` | `~/.local/share/slopworld` |
-| `SLOPD_CONFIG_ROOT` | `~/.config/slopworld` |
-| `SLOPD_CACHE` | `~/.cache/slopworld` |
+| Root | Override | Default |
+| --- | --- | --- |
+| `<DATA>` | `SLOPD_DATA` | `~/.local/share/slopworld` |
+| `<CONFIG>` | `SLOPD_CONFIG_ROOT` | `~/.config/slopworld` |
+| `<CACHE>` | `SLOPD_CACHE` | `~/.cache/slopworld` |
 
-The defaults follow `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME`
-when set to absolute paths. Mode `0600` below means owner read and write only.
-Directories the daemon creates for these files get mode `0700`; existing directories
-keep theirs.
+Defaults follow absolute `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`.
+Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 
 ## Daemon configuration
 
-| Path | Description |
+| Under `<CONFIG>` | Description |
 | --- | --- |
-| `<CONFIG>/config.toml` | Machine settings, seeded on first run. Mode `0600`. Saves keep your comments and formatting. |
-| `<CONFIG>/endpoints/local.toml` | Local daemon URL and token while it runs. Mode `0600`. Override: `SLOPD_ENDPOINT`. |
-| `<CONFIG>/endpoints/<name>.toml` | Saved peer URL and key, managed with `slopctl endpoint add` and selected with `--endpoint NAME`. Mode `0600`. |
-| `<CONFIG>/projects/<id>.toml` | Project definitions. |
-| `<CONFIG>/prompts/<name>.toml` | Personal prompt library items, one definition per file. |
-| `<CONFIG>/file_actions/<name>.toml` | Personal file-action library items, one definition per file. |
-| `<CONFIG>/shell_scripts/<name>.toml` | Personal shell-script library items, one definition per file. |
-| `<CONFIG>/agent_templates/` | Personal agent templates; copy the entire directory for backup. |
-| `<CONFIG>/sandbox_presets/<name>.toml` | User sandbox definitions, one definition per file. Mode `0600`, since `setenv` values may hold keys. |
-| `<CONFIG>/app_presets/<name>.toml` | User app definitions, one definition per file. Mode `0600`. |
-| `<CONFIG>/jukebox/<name>.toml` | User-defined radio stations, mode `0600`. SlopWorld includes no stations. |
-| `<CONFIG>/client-preferences.json` | Client settings shared by every client of this daemon: themes, keybindings and per-device layers. |
+| `config.toml` | Machine settings, seeded on first run; saves keep comments. `0600`. |
+| `endpoints/local.toml` | Running local daemon's URL and token (`SLOPD_ENDPOINT` overrides). `0600`. |
+| `endpoints/<name>.toml` | Peer URL and key: `slopctl endpoint add`, `--endpoint NAME`. `0600`. |
+| `projects/<id>.toml` | Projects. |
+| `prompts/<name>.toml` | Personal prompts. |
+| `file_actions/<name>.toml` | Personal file actions. |
+| `shell_scripts/<name>.toml` | Personal shell scripts. |
+| `agent_templates/` | Personal agent templates; back up the whole directory. |
+| `sandbox_presets/<name>.toml` | User sandboxes. `0600` (`setenv` may hold keys). |
+| `app_presets/<name>.toml` | User apps. `0600`. |
+| `jukebox/<name>.toml` | Radio stations (none ship). `0600`. |
+| `client-preferences.json` | Client settings shared across clients: themes, keybindings, per-device layers. |
 
 ## Data
 
-| Path | Description |
+| Under `<DATA>` | Description |
 | --- | --- |
-| `<DATA>/agents/<state-id>.toml` | Durable agent definitions. |
-| `<DATA>/host_shells/<id>.toml` | Host-shell definitions and remembered directories. |
-| `<DATA>/worktrees/<id>.toml` | Registered checkout records and phases. |
-| `<DATA>/tasks/<id>.toml` | Complete task records. |
-| `<DATA>/boards.sqlite3` | Project boards and archives. |
-| `<DATA>/credentials.toml` | Agent identity credentials, mode `0600`. |
-| `<DATA>/browser-sessions.json` | Paired browser sessions as token hashes, mode `0600`. Deleting it signs every browser out. |
-| `<DATA>/workspace.save-journal` | Pending transaction recovery; do not delete. |
-| `<DATA>/sessions/<state-id>/` | Per-agent private state. The daemon assigns the opaque state ID at creation. |
-| `<DATA>/sessions/.trash/` | Recoverable private-state trash. |
-| `<DATA>/sessions/.deleting/` | Private state detached for deletion; the daemon removes it, also after a crash at startup. |
-| `<DATA>/profiles/<app>/<name>/` | App profiles: named copies of an agent CLI's configuration home (such as `~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents. Each holds that profile's agent CLI login; protect it like `credentials.toml`. Claude profiles keep each persistent project's shared auto memory in `project-memory/<project-id>/.claude/memory/`. |
-| `<DATA>/librespot/` | Spotify sign-in cached by librespot (`credentials.json`), mode `0700`. Deleting it signs the jukebox out of Spotify. |
-| `<DATA>/notifications.json` | Pending notifications. |
-| `<DATA>/timer-state.json` | Timer state. |
-| `<DATA>/host/avatar` | Uploaded host avatar picture. |
-| `<project_path>/.worktrees/<worktree-name>/` | Default managed checkout path. With `project.worktree_root` set, `<root>/<project-name>/<worktree-name>/`. |
-| `<DATA>/jukebox.toml` | Jukebox likes (`[[like]]` tables), mode `0600`. |
+| `agents/<state-id>.toml` | Agent definitions. |
+| `host_shells/<id>.toml` | Host shells, remembered directories. |
+| `worktrees/<id>.toml` | Registered checkouts and phases. |
+| `tasks/<id>.toml` | Task records. |
+| `boards.sqlite3` | Project boards and archives. |
+| `credentials.toml` | Agent identity credentials. `0600`. |
+| `browser-sessions.json` | Paired browsers' token hashes. `0600`. Delete to sign all browsers out. |
+| `workspace.save-journal` | Pending transaction recovery; do not delete. |
+| `sessions/<state-id>/` | Per-agent private state, by opaque daemon-assigned ID. |
+| `sessions/.trash/` | Recoverable private-state trash. |
+| `sessions/.deleting/` | State being deleted; cleared at startup after a crash. |
+| `profiles/<app>/<name>/` | Agent CLI config homes (`~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents, logins included: protect like `credentials.toml`. Claude ones hold persistent projects' auto memory in `project-memory/<project-id>/.claude/memory/`. |
+| `librespot/` | librespot Spotify sign-in (`credentials.json`). `0700`. Delete to sign the jukebox out. |
+| `notifications.json` | Pending notifications. |
+| `timer-state.json` | Timer state. |
+| `host/avatar` | Uploaded host avatar. |
+| `jukebox.toml` | Jukebox likes (`[[like]]`). `0600`. |
 
-See [Backup and recovery](../maintenance/backup-and-recovery.md) for backup scope.
+Managed checkouts default to `<project_path>/.worktrees/<worktree-name>/`, or
+`<root>/<project-name>/<worktree-name>/` with `project.worktree_root`. Backup scope:
+[Backup and recovery](../maintenance/backup-and-recovery.md).
 
 ## Cache
 
-Everything under `<CACHE>` is disposable: the daemon recreates or refetches it.
+Disposable: the daemon rebuilds it.
 
-| Path | Description |
+| Under `<CACHE>` | Description |
 | --- | --- |
-| `<CACHE>/mounts/<project-id>/` | Shared managed cache data. |
-| `<CACHE>/librespot/` | librespot audio cache, mode `0700`. |
-| `<CACHE>/browser-fonts/` | Fonts served to the browser client. |
-| `<CACHE>/session-activity.toml` | Fallback agent activity ages. |
-| `<CACHE>/.anthropic-usage-<hash>.json`, `.lock` | Cached Anthropic usage response and backoff, stored with a hash of the access token, never the token. |
+| `mounts/<project-id>/` | Shared managed cache data. |
+| `librespot/` | librespot audio cache. `0700`. |
+| `browser-fonts/` | Fonts served to the browser. |
+| `session-activity.toml` | Fallback agent activity ages. |
+| `.anthropic-usage-<hash>.json`, `.lock` | Anthropic usage response and backoff, named by an access-token hash, never the token. |
 
 ## Logs
 
-A daemon running as a systemd user service logs to the journal:
-`journalctl --user -u slopd`. `slopctl logs` reads it; `SLOPWORLD_DAEMON_UNIT`
-names another unit.
+The systemd user service logs to the journal: `journalctl --user -u slopd`, or
+`slopctl logs` (`SLOPWORLD_DAEMON_UNIT` names another unit).
 
 ## tmux
 
-The default named socket is `slopworld`. `SLOPD_TMUX_SOCKET` overrides the name;
-`TMUX_TMPDIR` changes the socket directory. See
-[Attaching to tmux](../terminals/terminal.md) for commands to run on the daemon's machine.
+Socket `slopworld`; `SLOPD_TMUX_SOCKET` renames it, `TMUX_TMPDIR` moves it. See [Attaching to tmux](../terminals/terminal.md).
 
 ## Sidecar host storage
 
-Sidecar storage lives beneath the application roots. Only `slopctl --sidecar`
-selects sidecar paths; an endpoint override does not.
+Only `slopctl --sidecar` uses these; an endpoint override does not.
 
 | Path | Description |
 | --- | --- |
-| `<CONFIG>/sidecar/` | Sidecar configuration, catalogs, and `endpoints/local.toml`. |
+| `<CONFIG>/sidecar/` | Configuration, catalogs, and `endpoints/local.toml` written by the container (`SLOPD_ENDPOINT` overrides it in either mode). |
 | `<DATA>/sidecar/daemon/` | Persistent container daemon state. |
 
-The container writes its descriptor in the mounted sidecar configuration directory;
-`SLOPD_ENDPOINT` overrides it for clients in either mode.
-`slopctl --sidecar paths endpoint` prints its host location, and `paths config` and
-`paths data` print the other host paths, without starting Docker or creating
-directories.
+`slopctl --sidecar paths endpoint`, `paths config` and `paths data` print them
+without starting Docker or creating directories.
 
-`docker/compose.yaml` mounts the default host config and daemon-data directories at
-`/home/slop/.config/slopworld` and `/home/slop/.local/share/slopworld` inside the
-container. If you set `SLOPD_CONFIG_ROOT` or `SLOPD_DATA` for `slopctl`, change the
-two volumes to match. Container cache is temporary and disappears with the container.
+`docker/compose.yaml` mounts the default host config and data at
+`/home/slop/.config/slopworld` and `/home/slop/.local/share/slopworld`; if
+`slopctl` uses `SLOPD_CONFIG_ROOT` or `SLOPD_DATA`, change both volumes. Container
+cache dies with the container.

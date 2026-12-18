@@ -1,51 +1,35 @@
 # Session lifecycle
 
-Each running agent has its own process and terminal, managed by the daemon; its
-saved configuration and private files have separate lifetimes.
-
 ## Lifecycle actions
 
-| Action | Running process | Saved configuration and files |
+| Action | Process | Configuration and files |
 | --- | --- | --- |
-| Close and reopen the client | Agents continue while their daemon host remains running; see [On exit](../customization/settings.md#on-exit). | Reopening reconnects to the workspace. |
-| Restart the daemon | Existing tmux sessions survive and are adopted. | Private state and configuration remain. |
-| Stop an agent | Ends its process. | The configured agent remains Down with its private state. |
-| Resume an agent | Starts a stopped Codex, Claude, or Pi agent and restores its last conversation. | Requires saved conversation history; leaves the auto-resume preference unchanged. |
-| Restart an agent | Starts a fresh process with saved settings. | Reuses its private state and project files. |
-| Reboot the daemon host | Ends running processes. | Saved agents can start again according to autostart settings. |
-| Reset private state | Stops the configured agent. | Moves private state to trash; the next start creates fresh state. |
-| Delete a configured agent | Requires its process to be stopped, then removes its configuration. | Moves its private state to trash. Project files remain. |
+| Close the client | Keeps running; see [On exit](../customization/settings.md#on-exit). | Kept. |
+| Restart the daemon | tmux sessions survive and are adopted. | Kept. |
+| Stop | Ends. | Agent stays Down with its private state. |
+| Resume | Starts a stopped Codex, Claude or Pi agent in its last conversation. | Needs saved history; auto-resume setting unchanged. |
+| Restart | Fresh process with saved settings. | Kept. |
+| Reboot the host | Ends. | Agents start again per autostart. |
+| Reset private state | Stops the agent. | Private state goes to trash. |
+| Delete | Must be stopped first. | Private state goes to trash; project files stay. |
 
-Use an agent row's context menu to start, stop, and restart. Settings edits that
-need a restart are listed in [Applying changes](../customization/settings.md#applying-changes).
-
-## Autostart and conversation resume
-
-**Autostart** starts a configured agent when the daemon starts. An agent you stop
-stays stopped until you start it or the daemon restarts; saving settings or editing
-agents does not start it again. **Auto-resume last conversation** is a separate option;
-see [Preview and restart](configuring-agents.md#preview-and-restart).
-
-Select a stopped agent and choose **Resume**, or press **R** while agent actions have
-focus. Resume is also in the agent row menu and command palette, and opens the terminal
-after startup. Missing history reports an error; use Start to begin normally. Workers
-and host shells cannot Resume.
+These actions are in an agent row's context menu; Resume is also **R** and in the
+command palette, but not for workers and host shells. **Autostart** starts an agent
+with the daemon; one you stop stays stopped until then. See also
+[auto-resume](configuring-agents.md#preview-and-restart) and
+[Applying changes](../customization/settings.md#applying-changes).
 
 ## Private state and recovery
 
-Private state is separate from the project checkout. Reset it for a fresh agent
-environment; resetting does not undo edits in the project. Configured-agent trash
-remains available for at least 14 days. Follow
-[Backup and recovery](../maintenance/backup-and-recovery.md) to restore it.
+Private state lives outside the project checkout; resetting it does not undo project
+edits. Agent trash is kept at least 14 days; restore with
+[Backup and recovery](../maintenance/backup-and-recovery.md).
 
 ## Other session types
 
-- [Host shells](../terminals/host-shells.md) keep saved project shells after Stop; Remove
-  deletes them, and so does closing the shell with `exit`.
-- [Library errands](../workspace/library.md) use temporary sessions and do not autostart or
-  auto-resume. Temporary-agent private state is removed.
-- [Workers](../reference/slopctl.md#workers-and-templates) remain as stopped sessions by default;
-  one-shot workers are removed on exit. An unfinished worker task fails when its
-  worker exits or is stopped. Worktrees have independent lifetimes.
-
-For a container deployment, also read [Sidecar lifecycle](../installation/sidecar.md#lifecycle).
+- [Host shells](../terminals/host-shells.md) stay after Stop; Remove or `exit` deletes them.
+- [Library errands](../workspace/library.md) are temporary: no autostart or
+  auto-resume, and their private state is removed.
+- [Workers](../reference/slopctl.md#workers-and-templates) stay stopped unless
+  `--one-shot`. A worker's exit or stop fails its unfinished task. Worktrees outlive them.
+- Containers: [Sidecar lifecycle](../installation/sidecar.md#lifecycle).

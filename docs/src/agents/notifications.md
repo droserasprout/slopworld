@@ -1,51 +1,33 @@
 # Notifications
 
-SlopWorld shows a notice in the workspace, a system notification, or both when an
-agent or a task you sent needs your attention.
-
 ## Events
 
 | Event | When | Stays until seen |
 | --- | --- | --- |
-| Agent finished a turn | An agent you started, or a worker you spawned, went idle after working for at least the minimum turn length (30 seconds by default). | No |
-| Agent needs input | An agent rang the terminal bell, usually to ask a question or for permission. | Yes |
+| Agent finished a turn | An agent or worker you started went idle after at least the minimum turn length (30 seconds by default). | No |
+| Agent needs input | An agent rang the terminal bell, usually to ask something. | Yes |
 | Agent exited unexpectedly | A saved agent's process ended without a stop request. | Yes |
-| Task you sent finished | A task you sent reached Done. | No |
-| Task you sent failed | A task you sent failed, including when its worker was lost. | Yes |
+| Task you sent finished | It reached Done. | No |
+| Task you sent failed | Including a lost worker. | Yes |
 
-Tasks that agents send to each other do not notify you, and neither do the turns of
-workers that agents spawn: their parent agent hears through the task, and you hear when
-the parent's own turn ends. Such a worker still notifies you when it needs input, since
-its parent cannot answer a prompt for it. Host terminals do not notify.
+Workers that agents spawn, tasks between agents and host terminals do not notify you,
+except a worker that needs input.
 
-An event that stays until seen keeps a mark on the session's row in the sidebar,
-across daemon restarts. Focusing the session's pane while you are using the window
-clears it; a pane that is only visible does not. After a minute without keyboard, mouse
-or touch input the window counts as unattended, and the mark stays until you use it
-again. Stopping an agent clears its input request, and starting it again clears its
-exit notice.
+A pending event marks the session's sidebar row, across daemon restarts, until you
+focus its pane while using the window. After a minute without input the window counts
+as unattended and marks stay. Stopping an agent clears its input request; starting it
+clears its exit notice. The session you are attending to raises no progress alerts;
+a crash or failed task still alerts but is not left pending.
 
 ## Where notifications appear
 
-Workspace notices appear in the top-right corner; **Open** goes to the session.
-
-System notifications come from one client: the one you focused most recently among
-those that can show them. A browser without permission, or a phone browser without
-system notifications, never takes them from one that can. That client shows them only
-while its window is in the background or unattended, unless workspace notices are off
-for that event or device. Each session keeps one system notification; a newer one
-replaces it.
-
-Progress on the session you are attending to does not alert. A crash or failed task
-still does, but is not left pending.
+Workspace notices appear top right. System notifications come from the last focused
+client that can show them, while its window is in the background or unattended, or
+when workspace notices are off. A newer one replaces the session's previous one.
 
 ## Settings
 
-In **Settings > Agents > Notifications**, the event settings are global and saved by
-the daemon: for each event, turn workspace notices and system notifications on or off,
-and set the minimum turn length.
-
-Under **This device**, **Show alerts inside the workspace** switches workspace notices
-on this device, and **System notifications** asks the browser for permission. A browser
-that blocked notifications must be changed in its site settings; the desktop app is
-always allowed.
+**Settings > Agents > Notifications** holds daemon-wide switches per event and the
+minimum turn length. **This device** holds **Show alerts inside the workspace** and
+**System notifications**, the browser permission (unblock it in site settings; the
+desktop app always has it).
