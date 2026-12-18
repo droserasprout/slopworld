@@ -883,6 +883,7 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
         .reopen_for_followup(&task.id, "worker", "host")
         .unwrap()
         .unwrap();
+    let queued = f.tasks.get("host", &task.id).unwrap();
     assert!(f.tasks.restore_reopened(reopened).unwrap());
     let restored = Tasks::load_records(&f.root)
         .unwrap()
@@ -891,6 +892,11 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
     assert_eq!(restored.status, Status::Done);
     assert_eq!(restored.note.as_deref(), Some("first"));
     assert_eq!(restored.history, task.history);
+    assert!(restored.updated_ms > queued.updated_ms);
+    assert_eq!(
+        f.tasks.get("host", &task.id).unwrap().updated_ms,
+        restored.updated_ms
+    );
 
     let reopened = f
         .tasks

@@ -501,16 +501,19 @@ impl Tasks {
     }
 
     /// Undo a reopen whose delivery failed, unless the task changed since.
-    pub(crate) fn restore_reopened(&mut self, reopened: Reopened) -> Result<bool> {
-        let unchanged = self.entry(&reopened.previous.id).is_some_and(|e| {
+    pub(crate) fn restore_reopened(&mut self, mut reopened: Reopened) -> Result<bool> {
+        let Some(entry) = self.entry(&reopened.previous.id).filter(|e| {
             e.incarnation == reopened.incarnation
                 && e.order == reopened.order
                 && e.task.history.len() == reopened.history
                 && e.task.status == Status::Queued
-        });
-        if !unchanged {
+        }) else {
             return Ok(false);
-        }
+        };
+        // Readers may have cached the reopened record. Restoring its previous
+        // history is still a new change to the task.
+        reopened.previous.updated_ms =
+            crate::clock::unix_ms().max(entry.task.updated_ms.saturating_add(1));
         self.persist(reopened.previous, reopened.order)?;
         Ok(true)
     }
