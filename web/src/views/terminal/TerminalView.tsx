@@ -12,7 +12,7 @@ import type { Frame } from "../../terminal/frames";
 import { terminalLatency } from "../../terminal/latency";
 import { type LinkSpan, openUrl } from "../../terminal/links";
 import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
-import { TerminalRenderer } from "../../terminal/renderer";
+import { shownRowTop, TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
@@ -202,14 +202,15 @@ function TerminalView(props: ViewProps) {
 
   /** Link spans in pane coordinates, drawn over the canvas. */
   function hoverBoxes(spans: readonly LinkSpan[]): HoverBox[] {
-    const metrics = renderer?.metrics;
     const frame = shown();
-    if (!metrics || !frame) return [];
-    const lift = (frame.shift ?? 0) * metrics.height;
+    if (!renderer || !frame) return [];
+    const { metrics, dpr } = renderer;
+    // Painted row edges, clipped to the canvas: the partial bottom row shows only its top.
+    const rowTop = (row: number) => shownRowTop(row, frame.shift ?? 0, metrics.height, dpr);
+    const height = canvas.height / dpr;
     return spans.map((span) => {
-      const rowTop = span.row * metrics.height - lift;
-      const top = Math.max(0, rowTop);
-      const bottom = Math.min(frame.rows * metrics.height, rowTop + metrics.height);
+      const top = Math.max(0, rowTop(span.row));
+      const bottom = Math.min(height, rowTop(span.row + 1));
       return {
         left: canvas.offsetLeft + span.start * metrics.width,
         top: canvas.offsetTop + top,

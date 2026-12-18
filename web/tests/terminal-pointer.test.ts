@@ -37,7 +37,7 @@ function setupPane(shown: () => Frame | null, feed: () => unknown, rows: number)
     canvas: () => ({
       getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: rows * CELL.height }),
     }),
-    renderer: () => ({ metrics: CELL }),
+    renderer: () => ({ metrics: CELL, dpr: 1 }),
     feed,
     shown,
     schedule: vi.fn(),
@@ -148,12 +148,15 @@ describe("mouse selection", () => {
     expect(pane.copy).toHaveBeenLastCalledWith("hello", "clipboard");
   });
 
+  // At shift 0.04 the 0.8px lift is painted as 1px, so the bottom row starts at y=39.
   it.each([
-    { startY: 39, text: "thir" },
-    { startY: 25, text: "second\nthir" },
-  ])("copies a drag from y=$startY to the partial bottom row", ({ startY, text }) => {
+    { shift: 0.5, startY: 39, text: "thir" },
+    { shift: 0.5, startY: 25, text: "second\nthir" },
+    { shift: 0.04, startY: 39, text: "thir" },
+    { shift: 0.04, startY: 25, text: "second\nthir" },
+  ])("copies a drag from y=$startY to the partial bottom row at shift $shift", ({ shift, startY, text }) => {
     const { pointer, pane, show } = setup(["first", "second"]);
-    const shown = { ...page(["first", "second"], { off: 2 }), shift: 0.5, below: "third" };
+    const shown = { ...page(["first", "second"], { off: 2 }), shift, below: "third" };
     show(shown);
     pointer.down(at(0, 0, { clientY: startY }));
     pointer.move(at(3, 0, { clientY: 39 }));

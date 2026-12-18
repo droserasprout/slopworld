@@ -68,6 +68,38 @@ function createLayer(): Layer {
  */
 let sharedScratch: Layer | null = null;
 
+/** Device-pixel top of layer row `row`: rows meet on whole device pixels. */
+function rowEdge(row: number, height: number, dpr: number): number {
+  return Math.round(row * height * dpr);
+}
+
+/**
+ * How far a view `shift` rows between lines is drawn up, in whole device pixels: a
+ * fractional source offset would resample every glyph.
+ */
+function rowLift(shift: number, height: number, dpr: number): number {
+  return Math.round(shift * height * dpr);
+}
+
+/**
+ * CSS-pixel top of shown row `row` on the canvas, where `paint` draws it for a view
+ * `shift` rows between lines. Hit testing and overlays use this geometry, not the
+ * unrounded lift.
+ */
+export function shownRowTop(row: number, shift: number, height: number, dpr: number): number {
+  return (rowEdge(row, height, dpr) - rowLift(shift, height, dpr)) / dpr;
+}
+
+/** The shown row `paint` draws at CSS-pixel `y` below the canvas top; not clamped. */
+export function shownRowAt(y: number, shift: number, height: number, dpr: number): number {
+  const device = y * dpr + rowLift(shift, height, dpr);
+  const row = Math.floor(device / (height * dpr));
+  // Rounded edges sit within half a device pixel of the exact ones.
+  if (rowEdge(row + 1, height, dpr) <= device) return row + 1;
+  if (rowEdge(row, height, dpr) > device) return row - 1;
+  return row;
+}
+
 export class TerminalRenderer {
   readonly #canvas: HTMLCanvasElement;
   readonly #screen: CanvasRenderingContext2D;
@@ -112,6 +144,11 @@ export class TerminalRenderer {
 
   get metrics(): CellMetrics {
     return this.#metrics;
+  }
+
+  /** Device pixels per CSS pixel at the last paint; row geometry is snapped to them. */
+  get dpr(): number {
+    return this.#dpr;
   }
 
   setTheme(theme: Theme): void {
@@ -207,8 +244,7 @@ export class TerminalRenderer {
     for (const row of dirty) this.#paintRow(row, lines[row]!, frame.cols, ranges.get(row), selectionColor);
     if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y);
 
-    // Whole device pixels: a fractional source offset would resample every glyph.
-    const lift = Math.round((frame.shift ?? 0) * this.#metrics.height * this.#dpr);
+    const lift = rowLift(frame.shift ?? 0, this.#metrics.height, this.#dpr);
     if (dirty.size || lift !== this.#composedLift) {
       const { width, height } = this.#canvas;
       this.#screen.setTransform(1, 0, 0, 1, 0, 0);
@@ -234,7 +270,7 @@ export class TerminalRenderer {
     if (scratch) {
       const ctx = this.#ctx;
       const width = this.#layer.width;
-      const edge = (row: number) => Math.round(row * this.#metrics.height * this.#dpr);
+      const edge = (row: number) => rowEdge(row, this.#metrics.height, this.#dpr);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       for (let row = 0; row < total; row++) {

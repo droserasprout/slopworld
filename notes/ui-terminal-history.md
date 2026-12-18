@@ -37,7 +37,9 @@ can warm and live growth translates its anchor. Returning live releases it.
 
 Selection/copy belongs to `web/src/terminal/selection.ts`. Drawing, pointer hit
 testing, links and selection read the same shown rows, including the partial bottom
-row during fractional scrolling.
+row during fractional scrolling. Hit testing and link boxes place rows with the
+renderer's `shownRowAt`/`shownRowTop`, which snap the lift and row edges to device
+pixels as painting does.
 
 Select all covers the whole buffer: every history row within the client cap and the
 live screen. Most of it is only in the daemon, so `TerminalFeed.collectAll` captures

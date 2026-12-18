@@ -8,7 +8,7 @@ import type { BufferRows, TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
 import { type Frame, shownLine, shownRowCount } from "../../terminal/frames";
 import { type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
-import type { TerminalRenderer } from "../../terminal/renderer";
+import { shownRowAt, type TerminalRenderer } from "../../terminal/renderer";
 import { type Cell, contentColumns, Selection } from "../../terminal/selection";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 
@@ -103,12 +103,12 @@ export class TerminalPointer {
 
   cellAt(position: Position, frame: Frame): Cell {
     const box = this.pane.canvas().getBoundingClientRect();
-    const metrics = this.pane.renderer()?.metrics;
-    if (!metrics) return { col: 0, row: 0 };
+    const renderer = this.pane.renderer();
+    if (!renderer) return { col: 0, row: 0 };
+    const { metrics, dpr } = renderer;
     const col = Math.floor((position.clientX - box.left) / metrics.width);
-    // A history view between lines is drawn this much higher.
-    const lift = (frame.shift ?? 0) * metrics.height;
-    const row = Math.floor((position.clientY - box.top + lift) / metrics.height);
+    // The rows where they are drawn: a history view between lines is lifted by whole device pixels.
+    const row = shownRowAt(position.clientY - box.top, frame.shift ?? 0, metrics.height, dpr);
     return {
       col: Math.max(0, Math.min(frame.cols - 1, col)),
       row: Math.max(0, Math.min(shownRowCount(frame) - 1, row)),
