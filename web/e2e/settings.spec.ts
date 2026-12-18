@@ -16,10 +16,10 @@ test("Settings changes reach a second device while the layout and sidebar stay l
     await page.getByRole("button", { name: "Settings", exact: true }).click();
 
     // Color mode picks the dark or the light theme; each slot has its own choice. The
-    // defaults are SlopWorld Basalt and Adwaita Light, and System follows the pinned dark.
+    // defaults are SlopWorld Moss and Adwaita Light, and System follows the pinned dark.
     const background = () => other.locator("html").evaluate((root) => root.style.getPropertyValue("--bg"));
     await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect.poll(background).toBe("#1f1f1f");
+    await expect.poll(background).toBe("#1e1f15");
     await page.getByRole("button", { name: "Color mode", exact: true }).click();
     await page.getByRole("menuitemcheckbox", { name: "Light" }).click();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "light");

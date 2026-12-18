@@ -326,7 +326,7 @@ it("color mode picks the dark or the light theme, each with its own default", ()
   expect(activeSlot({ colorMode: "light" }, false)).toBe("light");
   expect(activeSlot({ colorMode: "system" }, true)).toBe("light");
   expect(activeSlot({ colorMode: "system" }, false)).toBe("dark");
-  expect(uiPalette({}, "dark")?.id).toBe("slopworld-basalt");
+  expect(uiPalette({}, "dark")?.id).toBe("slopworld-moss");
   expect(uiPalette({}, "light")?.id).toBe("adwaita-light");
   const chosen = { uiThemeDark: "nord", uiThemeLight: "tango-light" };
   expect(uiPalette(chosen, "dark")?.id).toBe("nord");

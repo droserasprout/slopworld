@@ -30,7 +30,7 @@ light, system) picks one. The active slot alone decides light or dark: `data-the
 fallbacks. Nothing infers it from a palette's colors. A UI palette may declare
 `appearance` (dark or light, SW-677): each slot's dropdown lists its own and untagged
 palettes plus its current choice, and an import fills its declared slot. A missing theme
-falls back to the slot's default (SlopWorld Basalt, Adwaita Light). The terminal matches
+falls back to the slot's default (SlopWorld Moss, Adwaita Light). The terminal matches
 the active UI theme unless it names its own. `theme.css` holds the two defaults' tokens
 for first paint.
 

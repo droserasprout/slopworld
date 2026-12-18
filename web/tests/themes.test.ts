@@ -247,7 +247,7 @@ describe("built-in palettes", () => {
   });
 
   it("paints the terminal in the default dark theme before preferences load", () => {
-    const basalt = palettes({}, "terminal").find(({ id }) => id === DEFAULT_THEMES.dark);
-    expect(defaultTheme).toEqual(basalt?.terminal);
+    const moss = palettes({}, "terminal").find(({ id }) => id === DEFAULT_THEMES.dark);
+    expect(defaultTheme).toEqual(moss?.terminal);
   });
 });

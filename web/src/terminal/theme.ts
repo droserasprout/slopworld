@@ -15,29 +15,29 @@ function hex(value: string): Rgb {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** SlopWorld Basalt's terminal colours, for first paint and when no palette is found. */
+/** SlopWorld Moss's terminal colours, for first paint and when no palette is found. */
 export const defaultTheme: Theme = {
-  fg: hex("#d4d4d4"),
-  bg: hex("#1b1b1b"),
-  cursor: hex("#2fa39a"),
-  cursorText: hex("#1b1b1b"),
+  fg: hex("#d6ceb2"),
+  bg: hex("#16170e"),
+  cursor: hex("#c3c65a"),
+  cursorText: hex("#16170e"),
   ansi: [
-    "#262626",
-    "#d9626b",
-    "#8fbf6a",
-    "#d9b85c",
-    "#5f9fe0",
-    "#c27fd0",
-    "#4fb8b0",
-    "#c8c8c8",
-    "#7a7a7a",
-    "#f07a83",
-    "#a8d684",
-    "#f0d27a",
-    "#82b8f0",
-    "#d69be3",
-    "#74d0c8",
-    "#f0f0f0",
+    "#1c1d14",
+    "#d85a66",
+    "#85a055",
+    "#c2a84a",
+    "#6690a8",
+    "#a07a9c",
+    "#6b9f8c",
+    "#c8bfa4",
+    "#857a63",
+    "#ea6f7f",
+    "#a3bf70",
+    "#dcc465",
+    "#85afc7",
+    "#bc96b8",
+    "#8abfaa",
+    "#efeed8",
   ].map(hex),
 };
 

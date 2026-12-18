@@ -36,7 +36,7 @@ from blanking while the window is open.
 
 **Appearance > Interface** has a **Dark theme** and a **Light theme**. **Color mode**
 picks which one is used; **System**, the default, follows the device's light or dark
-preference. The default themes are SlopWorld Basalt and Adwaita Light. Each list offers
+preference. The default themes are SlopWorld Moss and Adwaita Light. Each list offers
 the themes made for it. An imported UI theme with `appearance = "dark"` or `"light"`
 fills that slot; one without fills the slot in use and is offered in both lists. The
 terminal matches the UI theme unless **Appearance > Terminal** names its own.

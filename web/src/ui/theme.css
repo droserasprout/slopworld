@@ -22,25 +22,25 @@
   --sidebar-w: 270px;
   --activity-w: calc(42px * var(--ui-scale, 1));
 
-  /* Dark fallbacks: SlopWorld Basalt, the default dark theme. Themes set every token. */
-  --bg: #1f1f1f;
-  --surface-1: #262626;
-  --surface-2: #262626f5;
-  --surface-3: #2f2f2f;
-  --line: #ffffff1f;
-  --fg: #e6e6e6;
-  --fg-muted: #e6e6e6a6;
-  --fg-faint: #e6e6e680;
-  --accent: #2fa39a;
-  --accent-fg: #0a1a18;
-  --accent-2: #d69be3;
-  --focus-ring: #2fa39ae6;
-  --selection: #ffffff14;
-  --working: #6fb3f0;
-  --idle: #9a9a9a;
-  --down: #e8707a;
-  --danger: #f07a83;
-  --warning: #e8c060;
+  /* Dark fallbacks: SlopWorld Moss, the default dark theme. Themes set every token. */
+  --bg: #1e1f15;
+  --surface-1: #26281d;
+  --surface-2: #26281df5;
+  --surface-3: #303226;
+  --line: #ffffff24;
+  --fg: #f0e8c8;
+  --fg-muted: #f0e8c8a6;
+  --fg-faint: #f0e8c880;
+  --accent: #97993f;
+  --accent-fg: #14150a;
+  --accent-2: #dcc465;
+  --focus-ring: #b8bb5ce6;
+  --selection: #ffffff1a;
+  --working: #8fd3ea;
+  --idle: #8f8b76;
+  --down: #e86b7a;
+  --danger: #ec7181;
+  --warning: #f0cf6a;
   --host-control: #ff9380;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
