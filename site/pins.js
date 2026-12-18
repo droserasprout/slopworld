@@ -1,10 +1,9 @@
-// Map markers on figures in the scene, which is cropped to cover its box around the
-// focus point given in its URL (bottom-aligned, like the scene's ?bg mode). Markers
-// and clouds are drawn in the scene's own pixels, never smaller than MIN_U.
+// Round "?" markers on figures in the scene, which is cropped to cover its box around
+// the hero's --focus (bottom-aligned, like the scene's ?bg mode). Markers and clouds
+// are drawn in the scene's own pixels, never smaller than MIN_U.
 const scene = document.querySelector(".scene");
 const hero = document.querySelector(".hero");
 const pins = [...document.querySelectorAll(".pins [data-x]")];
-const focus = Number(new URL(scene.src).searchParams.get("focus") ?? 72) / 100;
 const MIN_U = 1.5;
 
 const OUTLINE = "#0b110f";
@@ -36,18 +35,16 @@ function paint(canvas, w, h, inside, colors) {
     }
 }
 
-/** An 11×15 map pin with its tip at the bottom centre. */
+const QUESTION = [".###.", "#...#", "....#", "..##.", "..#..", ".....", "..#.."];
+
+/** A 15×15 round button with a question mark, sitting on the bottom centre. */
 function marker(canvas, open) {
-  const inside = (x, y) => {
-    const dx = x - 5;
-    if (y <= 8) return dx * dx + (y - 5) ** 2 <= 22;
-    return Math.abs(dx) <= (13.5 - y) * 0.75;
-  };
-  paint(canvas, 11, 15, inside, {
+  const inside = (x, y) => (x - 7) ** 2 + (y - 7) ** 2 <= 37;
+  paint(canvas, 15, 15, inside, {
     fill: open ? "#d1d970" : "#a9ae5c",
     rim: open ? "#eef0a8" : "#c9cf78",
     shade: open ? "#9fa64e" : "#7d8243",
-    dot: (x, y) => (x - 5) ** 2 + (y - 5) ** 2 <= 2.5,
+    dot: (x, y) => QUESTION[y - 4]?.[x - 5] === "#",
   });
 }
 
@@ -88,6 +85,8 @@ function cloud(canvas, bw, bh, tx, seed) {
 }
 
 function place() {
+  const focus = Number(getComputedStyle(hero).getPropertyValue("--focus")) / 100;
+  scene.contentDocument?.body?.style.setProperty("--focus", focus * 100 + "%");
   const sw = scene.clientWidth;
   const sh = scene.clientHeight;
   if (!sw || !sh) return;
@@ -110,7 +109,7 @@ function place() {
 
     const icon = pin.querySelector("button canvas");
     marker(icon, pin.classList.contains("open"));
-    icon.style.width = 11 * u + "px";
+    icon.style.width = 15 * u + "px";
     icon.style.height = 15 * u + "px";
 
     // The cloud sits above the marker, to its left for .l pins, kept on the page.
@@ -133,9 +132,10 @@ function place() {
 }
 
 function setOpen(pin, open) {
+  if (pin.classList.contains("open") === open) return;
   pin.classList.toggle("open", open);
   pin.querySelector("button").setAttribute("aria-expanded", open);
-  place();
+  marker(pin.querySelector("button canvas"), open);
 }
 for (const pin of pins) {
   pin.querySelector("button").addEventListener("click", (event) => {
@@ -152,5 +152,6 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") for (const pin of pins) setOpen(pin, false);
 });
 new ResizeObserver(place).observe(scene);
+scene.addEventListener("load", place);
 document.fonts.ready.then(place);
 place();
