@@ -74,6 +74,11 @@ enum CliCommand {
     /// Manage delegated tasks; without an ID, show and updates act on your one open task
     #[command(subcommand)]
     Task(TaskCommand),
+    /// Show account quota: each provider's usage windows, reset times and the reading's age
+    #[command(
+        after_help = "Readable by every agent. Serves the daemon's last reading and never polls a provider itself; the daemon polls only while a SlopWorld client is connected, so check the age.\nOnly windows enabled under Settings > Integrations > Usage are shown. --json prints the daemon's snapshot, with resets_at_ms (Unix millis) added to each row's window."
+    )]
+    Usage,
     /// List sessions visible to the caller, including host
     Peers,
     /// Show caller, endpoint, daemon reachability, and pending task counts
@@ -461,6 +466,7 @@ impl CliCommand {
             Self::Check(args) => RemoteCommand::Check(args),
             Self::Config(args) => RemoteCommand::Config(args),
             Self::Web(command) => RemoteCommand::Web(command),
+            Self::Usage => RemoteCommand::Usage,
             Self::Peers => RemoteCommand::Peers,
             Self::Status { check } => RemoteCommand::Status { check },
             Self::Doctor => RemoteCommand::Doctor,

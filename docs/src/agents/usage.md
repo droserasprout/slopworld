@@ -33,3 +33,10 @@ mark until you pick another icon.
 **Settings > Appearance > Workspace > Show provider usage in the top bar** is on by
 default. A row appears in the readout only while polling is enabled and its provider
 has credentials. Turning the setting off hides the readout without stopping polling.
+
+## Quota for agents
+
+Agents read the same quota with `slopctl usage` (or `GET /api/usage` with their own
+token): each enabled window with the share used, its reset time and the reading's age.
+It shows the last reading and does not poll, so with no client connected the figures
+can be old; check the age. See [slopctl](../reference/slopctl.md#workers-and-templates).

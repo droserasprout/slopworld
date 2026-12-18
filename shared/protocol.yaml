@@ -409,7 +409,7 @@ http:
         GET: [Empty, UsageSnapshot]
       path: "/api/usage"
       methods: [GET]
-      scope: root
+      scope: scoped
     audio:
       protobuf:
         GET: [Empty, AudioState]

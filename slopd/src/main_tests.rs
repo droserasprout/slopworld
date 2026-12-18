@@ -350,12 +350,24 @@ async fn scoped_tokens_reach_shared_routes_but_not_root_routes() {
         get(&app, shared::protocol::routes::HEALTH, Some(&scoped)).await,
         StatusCode::OK
     );
+    // Account quota is read-only and agent-readable (SW-235).
+    for token in [scoped.as_str(), "root-secret"] {
+        assert_eq!(
+            get(&app, shared::protocol::routes::USAGE, Some(token)).await,
+            StatusCode::OK
+        );
+    }
     assert_eq!(
-        get(&app, shared::protocol::routes::USAGE, Some(&scoped)).await,
+        get(&app, shared::protocol::routes::CAPABILITIES, Some(&scoped)).await,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        get(&app, shared::protocol::routes::USAGE, Some("root-secret")).await,
+        get(
+            &app,
+            shared::protocol::routes::CAPABILITIES,
+            Some("root-secret")
+        )
+        .await,
         StatusCode::OK
     );
 }

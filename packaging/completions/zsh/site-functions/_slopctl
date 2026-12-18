@@ -1418,6 +1418,15 @@ esac
     ;;
 esac
 ;;
+(usage)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (peers)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -2169,6 +2178,10 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(usage)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (peers)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2314,6 +2327,7 @@ _slopctl_commands() {
 'worktree:Manage project worktrees; mutations require worktree management permission' \
 'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
+'usage:Show account quota\: each provider'\''s usage windows, reset times and the reading'\''s age' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'doctor:Check that the daemon host can run sandboxed agents and is reached safely' \
@@ -3033,6 +3047,7 @@ _slopctl__subcmd__help_commands() {
 'worktree:Manage project worktrees; mutations require worktree management permission' \
 'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
+'usage:Show account quota\: each provider'\''s usage windows, reset times and the reading'\''s age' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
 'doctor:Check that the daemon host can run sandboxed agents and is reached safely' \
@@ -3537,6 +3552,11 @@ _slopctl__subcmd__help__subcmd__template__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help template show commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__usage_commands] )) ||
+_slopctl__subcmd__help__subcmd__usage_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help usage commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__web_commands] )) ||
 _slopctl__subcmd__help__subcmd__web_commands() {
     local commands; commands=(
@@ -3919,6 +3939,11 @@ _slopctl__subcmd__template__subcmd__list_commands() {
 _slopctl__subcmd__template__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl template show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__usage_commands] )) ||
+_slopctl__subcmd__usage_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl usage commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__web_commands] )) ||
 _slopctl__subcmd__web_commands() {

@@ -16,6 +16,7 @@ mod prime;
 mod project;
 mod task;
 mod templates;
+mod usage;
 mod web;
 mod worker;
 mod worktree;
@@ -50,6 +51,7 @@ pub(crate) enum RemoteCommand {
     },
     Spawn(SpawnArgs),
     WorkerQueue,
+    Usage,
     Templates {
         project: Option<String>,
     },
@@ -125,6 +127,7 @@ impl RemoteCommand {
             }
             Self::Spawn(args) => worker::run_spawn(endpoint, session, json_output, &args),
             Self::WorkerQueue => worker::run_queue(endpoint, session, json_output),
+            Self::Usage => usage::run(endpoint, session, json_output),
             Self::Templates { project } => {
                 templates::run_templates(endpoint, session, json_output, project.as_deref())
             }

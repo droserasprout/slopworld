@@ -303,6 +303,15 @@ task. `slopctl worker queue` lists the waiting spawns (agents see their own proj
 skips the queue and the cap; it still receives the worker prompt. The queue does not survive
 a daemon restart: startup recovery fails the tasks of workers that never started.
 
+`slopctl usage` shows account quota, so an agent can pace its workers: for each provider
+account, every enabled window (session, weekly, extra usage) with the share used, the time
+until it resets and the age of the reading. Every agent may run it; it needs no root token.
+It serves the daemon's last reading and never polls a provider itself, so many agents
+reading it add no upstream requests; the daemon polls only while a SlopWorld client is
+connected, and an old reading carries a note saying so. `--json` prints the daemon's usage
+snapshot, with `resets_at_ms` (Unix milliseconds) added to each row's window. See
+[Usage](../agents/usage.md).
+
 Create a normal agent from the same template catalog with
 `slopctl agent create NAME --project PROJECT --template TEMPLATE`. Add `--start` to
 launch it at once, or run `slopctl agent start NAME` later. `slopctl agent resume NAME`

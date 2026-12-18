@@ -53,6 +53,7 @@ const AGENT_ROUTES: &[(&str, &str)] = &[
     ("GET", "SESSION_SANDBOX"),
     ("GET", "SPAWNABLE_TEMPLATES"),
     ("GET", "WORKER_QUEUE"),
+    ("GET", "USAGE"),
     // board_routes
     ("GET", "BOARDS"),
     ("POST", "BOARDS"),

@@ -106,6 +106,9 @@ fn shared_routes(m: App) -> Router<App> {
         .route(routes::SESSION_SANDBOX, get(sandbox))
         .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
         .route(routes::WORKER_QUEUE, get(worker_queue))
+        // Account quota, read-only, so agents can pace work (SW-235). It returns the retained
+        // snapshot and never wakes polling, so readers add no upstream requests.
+        .route(routes::USAGE, get(usage))
         .layer(middleware::from_fn_with_state(m, shared_request))
 }
 
@@ -169,7 +172,6 @@ fn root_routes(m: App) -> Router<App> {
         .route(routes::CONFIG, get(get_config))
         .route(routes::CONFIG, put(put_config))
         .route(routes::CONFIG_PATCH, put(put_config_patch))
-        .route(routes::USAGE, get(usage))
         .route(routes::RADIO_RELAY, get(radio))
         .route(routes::RADIO_RELAY_TITLE, get(radio_title))
         .route(routes::SPOTIFY_RELAY, get(radio::spotify))

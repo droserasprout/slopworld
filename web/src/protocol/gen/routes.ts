@@ -441,7 +441,7 @@ export const routes = {
   },
   usage: {
     path: "/api/usage",
-    scope: "root",
+    scope: "scoped",
     GET: [EmptySchema, UsageSnapshotSchema],
   },
   audio: {
