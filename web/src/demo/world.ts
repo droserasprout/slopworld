@@ -10,8 +10,9 @@ import type {
   SessionViewSchema,
   TaskSchema,
 } from "../protocol/gen/slopworld_pb";
-import { fileText, patchText } from "./content";
+import { fileText, patchText, setFileText } from "./content";
 import type { DemoDaemon } from "./daemon";
+import { DaemonHttpError } from "../transport/types";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 export type TaskInit = MessageInitShape<typeof TaskSchema>;
@@ -80,7 +81,7 @@ const LAUNCH_ERROR = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height
 <text x="20" y="226" fill="#d3d3d3">lrwxrwxrwx 1 dev dev 27 allowed_signers -> /mnt/keys/allowed_signers</text>
 </svg>`;
 
-/** Directory listings by path relative to a checkout root. */
+/** Directory listings by path relative to a checkout root. A visitor's file changes edit them in place. */
 export const tree: Record<string, { dirs?: string[]; files?: string[] }> = {
   "": { dirs: ["docs", "notes", "slopd", "web"], files: ["AGENTS.md", "Cargo.toml", "README.md", "justfile"] },
   slopd: { dirs: ["src"], files: ["Cargo.toml"] },
@@ -91,6 +92,77 @@ export const tree: Record<string, { dirs?: string[]; files?: string[] }> = {
   notes: { files: ["README.md", "sandbox-isolation.md"] },
   web: { files: ["package.json", "vite.config.ts"] },
 };
+
+/** A path under ROOT, relative to its checkout: a worktree holds the same files as the main one. */
+const checkoutRelative = (path: string) =>
+  path
+    .slice(ROOT.length)
+    .replace(/^\/\.worktrees\/[^/]+/, "")
+    .replace(/^\//, "");
+const parent = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+/** Whether `path` is a file in `tree`. */
+const listed = (path: string) => !!tree[parent(path)]?.files?.includes(base(path));
+const allFiles = () =>
+  Object.entries(tree).flatMap(([dir, { files = [] }]) => files.map((file) => join(dir, file)));
+/** Each saved file's version, so a reader reloads it after a save. */
+const stamps = new Map<string, number>();
+
+/** Rename `from` to `to`, or remove it when `to` is undefined, with everything under it. */
+function move(from: string, to: string | undefined): void {
+  const home = tree[parent(from)];
+  if (!home) return;
+  const name = base(from);
+  const wasFile = !!home.files?.includes(name);
+  home.files = home.files?.filter((each) => each !== name);
+  home.dirs = home.dirs?.filter((each) => each !== name);
+  if (to !== undefined) {
+    const target = (tree[parent(to)] ??= {});
+    if (wasFile) target.files = [...(target.files ?? []), base(to)].sort();
+    else target.dirs = [...(target.dirs ?? []), base(to)].sort();
+  }
+  const renamed = (path: string) => (to === undefined ? undefined : to + path.slice(from.length));
+  for (const path of wasFile ? [from] : allFiles().filter((each) => each.startsWith(`${from}/`))) {
+    const text = fileText(path);
+    setFileText(path, undefined);
+    const next = renamed(path);
+    if (next !== undefined && text.length) setFileText(next, text);
+  }
+  if (!wasFile)
+    for (const dir of Object.keys(tree).filter((each) => each === from || each.startsWith(`${from}/`))) {
+      const next = renamed(dir);
+      if (next !== undefined) tree[next] = tree[dir]!;
+      delete tree[dir];
+    }
+}
+
+/** A quick-open score: every query character in order, more for runs and for hits in the
+ * file name. `undefined` when the path does not match. */
+function fuzzy(path: string, query: string): number | undefined {
+  let score = 0;
+  let at = -1;
+  const name = path.lastIndexOf("/") + 1;
+  for (const ch of query) {
+    if (ch === " ") continue;
+    const next = path.indexOf(ch, at + 1);
+    if (next < 0) return undefined;
+    score += (next === at + 1 ? 3 : 1) + (next >= name ? 2 : 0);
+    at = next;
+  }
+  return score;
+}
+
+/** A search's include or exclude list: comma-separated globs, matched against the path and its name. */
+function glob(list: string | null): ((path: string) => boolean) | undefined {
+  const globs = (list ?? "")
+    .split(",")
+    .map((each) => each.trim())
+    .filter(Boolean)
+    .map((each) => new RegExp(`^${each.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*")}$`));
+  if (!globs.length) return undefined;
+  return (path) => globs.some((each) => each.test(path) || each.test(base(path)));
+}
 
 let nextRun = 1n;
 
@@ -387,6 +459,7 @@ export class World {
           runtime: "native",
           hostname: "tank",
           perSessionLimits: true,
+          findFiles: true,
           terminal: { scrollbackLines: 5000, minCols: 20, maxCols: 400, minRows: 5, maxRows: 200 },
         },
       },
@@ -442,7 +515,7 @@ export class World {
     }));
     daemon.on("browse", ({ query }) => {
       const path = query.get("path") ?? ROOT;
-      const listing = tree[path.slice(ROOT.length).replace(/^\//, "")] ?? {};
+      const listing = tree[checkoutRelative(path)] ?? {};
       return { path, dirs: listing.dirs ?? [], files: listing.files ?? [] };
     });
     daemon.on("git", ({ query }) => {
@@ -603,16 +676,16 @@ export class World {
   /** What a visitor may change: enough that clicking around does not hit a wall. */
   #changes(daemon: DemoDaemon): void {
     const ok = { ok: true };
-    const relative = (path: string) => path.slice(ROOT.length).replace(/^\//, "");
     daemon.on("read", ({ query }) => {
       const path = query.get("path") ?? "";
-      const text = fileText(relative(path)).join("\n");
+      const text = fileText(checkoutRelative(path)).join("\n");
       return { text: text && `${text}\n`, path, bytes: BigInt(text.length) };
     });
-    daemon.on("fileStat", ({ query }) => ({
-      isFile: fileText(relative(query.get("path") ?? "")).length > 0,
-      stamp: "1",
-    }));
+    daemon.on("fileStat", ({ query }) => {
+      const path = checkoutRelative(query.get("path") ?? "");
+      return { isFile: listed(path), stamp: String(stamps.get(path) ?? 1) };
+    });
+    this.#files(daemon);
     daemon.change("gitPatch", ({ request }) => {
       const asked = (request.paths as string[] | undefined) ?? [];
       const within = (path: string) =>
@@ -847,6 +920,66 @@ export class World {
         checklist: (found.checklist ?? []).map((item) => (item.id === entryId ? { ...item, done } : item)),
       });
     }
+  }
+
+  /** Search, quick open, saves and the file menu's create, rename and delete, over `tree`. */
+  #files(daemon: DemoDaemon): void {
+    const ok = { ok: true };
+    const pathOf = (path: string) => checkoutRelative(path.startsWith("/") ? path : `${ROOT}/${path}`);
+    daemon.change("saveText", ({ request }) => {
+      const path = pathOf(String(request.path ?? ""));
+      const text = String(request.text ?? "");
+      setFileText(path, text ? text.replace(/\n$/, "").split("\n") : undefined);
+      stamps.set(path, (stamps.get(path) ?? 1) + 1);
+      return ok;
+    });
+    daemon.change("files", ({ method, request }) => {
+      const path = pathOf(String(request.path ?? ""));
+      const name = String(request.name ?? "");
+      if (method === "POST") {
+        // Created inside `path`, or beside it when it is a file.
+        const dir = listed(path) ? parent(path) : path;
+        const entry = (tree[dir] ??= {});
+        const created = join(dir, name);
+        if (request.kind === "folder") {
+          entry.dirs = [...new Set([...(entry.dirs ?? []), name])].sort();
+          tree[created] ??= {};
+        } else entry.files = [...new Set([...(entry.files ?? []), name])].sort();
+      } else if (method === "PUT") move(path, join(parent(path), name));
+      else if (method === "DELETE") move(path, undefined);
+      return ok;
+    });
+    daemon.on("findFiles", ({ query }) => {
+      const q = (query.get("q") ?? "").toLowerCase();
+      const limit = Number(query.get("limit")) || 50;
+      const scored = allFiles().flatMap((path) => {
+        const score = fuzzy(path.toLowerCase(), q);
+        return score === undefined ? [] : [{ path, score }];
+      });
+      scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
+      return { path: query.get("path") ?? ROOT, files: scored.slice(0, limit), truncated: scored.length > limit };
+    });
+    daemon.on("search", ({ query }) => {
+      const q = query.get("q") ?? "";
+      let pattern: RegExp;
+      try {
+        const source = query.get("regex") === "true" ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        pattern = new RegExp(query.get("word") === "true" ? `\\b(?:${source})\\b` : source, query.get("case") === "true" ? "" : "i");
+      } catch {
+        throw new DaemonHttpError(400, new Uint8Array(), "Invalid regular expression.");
+      }
+      const include = glob(query.get("include"));
+      const exclude = glob(query.get("exclude"));
+      const matches = allFiles()
+        .filter((path) => (!include || include(path)) && !exclude?.(path))
+        .flatMap((path) =>
+          fileText(path).flatMap((text, i) => {
+            const at = q ? text.search(pattern) : -1;
+            return at < 0 ? [] : [{ path, line: BigInt(i + 1), column: BigInt(at + 1), text }];
+          }),
+        );
+      return { path: query.get("path") ?? ROOT, matches: matches.slice(0, 500), truncated: matches.length > 500 };
+    });
   }
 
   usage() {

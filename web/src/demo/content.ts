@@ -189,6 +189,12 @@ const HUNKS: Record<string, string[]> = {
 /** A file's text; a file the demo has no text for reads as empty. */
 export const fileText = (path: string): string[] => TEXT[path] ?? [];
 
+/** Replace a file's text, as a visitor's save does; `undefined` forgets it. Lasts as long as the page. */
+export function setFileText(path: string, lines: string[] | undefined): void {
+  if (lines) TEXT[path] = lines;
+  else delete TEXT[path];
+}
+
 /** `git diff` output for a changed file; one without canned hunks shows as newly added. */
 export function patchText(path: string): string {
   const hunks = HUNKS[path];
