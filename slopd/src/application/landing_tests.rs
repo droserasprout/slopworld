@@ -648,6 +648,32 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
     assert_eq!(done.cards.len(), 1);
 }
 
+#[tokio::test]
+async fn failure_to_record_a_completed_fast_forward_keeps_the_card_and_checkout() {
+    let fixture = Fixture::new(Vec::new()).await;
+    fixture.card(2).await;
+    let fault = crate::paths::fail_writes(
+        &fixture
+            .manager
+            .cfg_path()
+            .parent()
+            .unwrap()
+            .join(format!("data/worktrees/{TREE}.toml")),
+    );
+    let report = fixture.land(host(), LandOptions::default()).await;
+    assert!(report.landed, "{report:?}");
+    assert_eq!(step(&report, "fast_forward").state, StepState::Ok);
+    assert_eq!(step(&report, "record").state, StepState::Failed);
+    assert_eq!(fixture.main_head(), report.to);
+    assert!(fixture.path.exists());
+    assert_eq!(fixture.board().await.columns[2].cards[0].key, "SW-1");
+    drop(fault);
+    assert_eq!(
+        codes(&fixture.land(host(), dry()).await),
+        ["nothing_to_land"]
+    );
+}
+
 fn client_check() -> crate::config::CheckCfg {
     crate::config::CheckCfg {
         name: "client".into(),
