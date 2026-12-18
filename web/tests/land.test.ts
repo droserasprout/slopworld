@@ -16,6 +16,7 @@ import {
   blockerViews,
   canLand,
   checkViews,
+  isLandOutcome,
   landOptions,
   NO_OVERRIDES,
   outcome,
@@ -120,6 +121,23 @@ describe("land dialog", () => {
     expect(landOptions(false, false, afterChecks, "docs only")).not.toHaveProperty("skipChecksReason");
     const error = reply({ steps: [create(LandStepSchema, { name: "check", state: "failed" })] });
     expect(reconcileOverrides(error, skip)).toEqual(skip);
+  });
+
+  it("keeps a real land refused by a new blocker in plan mode", () => {
+    const refused = reply({
+      blockers: blocked.blockers.slice(0, 1),
+      steps: [create(LandStepSchema, { name: "check", state: "refused", detail: "1 blocker" })],
+    });
+    expect(isLandOutcome(planned, true)).toBe(false);
+    expect(isLandOutcome(refused, false)).toBe(false);
+    expect(blockerViews(refused)[0]?.override?.key).toBe("forceChecklist");
+    expect(canLand(refused, NO_OVERRIDES)).toBe(false);
+    const toggles = { ...NO_OVERRIDES, forceChecklist: true };
+    const rerun = reply({ blockers: refused.blockers, steps: planned.steps });
+    expect(canLand(rerun, toggles)).toBe(true);
+    expect(isLandOutcome(reply({ landed: true }), false)).toBe(true);
+    const failed = reply({ steps: [create(LandStepSchema, { name: "fast_forward", state: "failed" })] });
+    expect(isLandOutcome(failed, false)).toBe(true);
   });
 
   it("lists each check with the run that explains it and waits for started runs", () => {

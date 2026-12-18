@@ -15,6 +15,7 @@ import {
   blockerViews,
   canLand,
   checkViews,
+  isLandOutcome,
   type LandOverrides,
   landOptions,
   NO_OVERRIDES,
@@ -49,8 +50,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
   const [overrides, setOverrides] = createSignal<LandOverrides>(NO_OVERRIDES);
   const [keep, setKeep] = createSignal(false);
   const [reply, setReply] = createSignal<LandReply>();
-  // Set once Land ran: the dialog then shows its outcome instead of the plan.
-  const [landed, setLanded] = createSignal(false);
+  const [showOutcome, setShowOutcome] = createSignal(false);
   const [reason, setReason] = createSignal("");
   const checking = useSubmission();
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -62,7 +62,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
       (result) => {
         setReply(result);
         setOverrides((current) => reconcileOverrides(result, current));
-        setLanded(!dryRun);
+        setShowOutcome(isLandOutcome(result, dryRun));
       },
     );
   onSettled(() => run(true));
@@ -111,7 +111,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
                 </ul>
               </section>
             </Show>
-            <Show when={!landed() && current().blockers.length}>
+            <Show when={!showOutcome() && current().blockers.length}>
               <section aria-label="Blockers">
                 <h4>Blocked</h4>
                 <ul class="land-blockers">
@@ -138,7 +138,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
                 </ul>
               </section>
             </Show>
-            <Show when={!landed() && current().checks.length}>
+            <Show when={!showOutcome() && current().checks.length}>
               <section aria-label="Checks">
                 <h4>Checks</h4>
                 <table class="land-steps">
@@ -168,13 +168,13 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
                 </div>
               </section>
             </Show>
-            <Show when={!landed() && overrides().skipChecks}>
+            <Show when={!showOutcome() && overrides().skipChecks}>
               <Field label="Why land without passed checks (goes on the cards)">
                 <TextInput value={reason()} onInput={setReason} />
               </Field>
             </Show>
             <section aria-label="Steps">
-              <h4>{landed() ? outcome(current()) : "Steps"}</h4>
+              <h4>{showOutcome() ? outcome(current()) : "Steps"}</h4>
               <table class="land-steps">
                 <tbody>
                   <For each={stepViews(current().steps)}>
@@ -201,7 +201,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
           </>
         )}
       </Show>
-      <Show when={!landed()}>
+      <Show when={!showOutcome()}>
         <Checkbox
           checked={keep}
           label="Keep the worktree and its branch"
@@ -218,10 +218,15 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
       </div>
       <footer class="dialog-actions">
         <Button onClick={props.close} disabled={submit.busy()}>
-          {landed() ? "Close" : "Cancel"}
+          {showOutcome() ? "Close" : "Cancel"}
         </Button>
+        <Show when={!showOutcome() && reply()?.blockers.length}>
+          <Button disabled={submit.busy() || checking.busy()} onClick={() => run(true)}>
+            Refresh plan
+          </Button>
+        </Show>
         <Show
-          when={landed()}
+          when={showOutcome()}
           fallback={
             <Button
               kind="primary"

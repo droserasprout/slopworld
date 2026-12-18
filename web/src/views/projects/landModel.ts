@@ -186,6 +186,11 @@ export function rangeLabel(reply: LandReply): string {
   return `${reply.target} ← ${short(reply.to)}  (${short(reply.from)}..${short(reply.to)})`;
 }
 
+/** A refused check has made no changes: keep the plan and its blocker controls visible. */
+export function isLandOutcome(reply: LandReply, dryRun: boolean): boolean {
+  return !dryRun && (reply.landed || !reply.steps.some((step) => step.name === "check" && step.state === "refused"));
+}
+
 /** One line on the outcome of a land (not a dry run). */
 export function outcome(reply: LandReply): string {
   const failed = reply.steps.find((step) => step.state === "failed");
