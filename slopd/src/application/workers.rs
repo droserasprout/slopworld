@@ -355,6 +355,9 @@ pub(crate) fn worker_session_from_template(
     session.autostart = false;
     session.auto_resume = false;
     session.daemon_token = None;
+    // Land is never inherited, not even from template defaults on a root spawn, so a
+    // worker starts without it whether or not it waited in the queue.
+    session.permissions.land = false;
     session
 }
 

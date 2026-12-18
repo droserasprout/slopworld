@@ -1588,6 +1588,45 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn root_spawned_workers_start_without_the_templates_land_grant_queued_or_not() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    manager
+        .application
+        .templates
+        .store_for_test()
+        .write()
+        .await
+        .templates[0]
+        .defaults
+        .permissions
+        .land = true;
+    let request = || worker_request(true, WorkerCheckout::Existing(String::new()));
+    let immediate = workers.create_worker(request()).await.unwrap();
+    let queued = workers.create_worker(request()).await.unwrap();
+    assert_eq!(immediate.queued_ahead, None);
+    assert_eq!(queued.queued_ahead, Some(0));
+    manager.stop(&immediate.session).await.unwrap();
+    workers.dispatch_queued().await;
+    assert!(manager.tmux.exists(&queued.session).await);
+
+    for spawned in [&immediate, &queued] {
+        let live = manager.session_cfg(&spawned.session).await.unwrap();
+        assert!(!live.permissions.land, "{} may land", spawned.session);
+        let persisted = persisted_worker(&manager, &live.state_id).await;
+        assert!(
+            !persisted.permissions.land,
+            "{} reloads with land",
+            spawned.session
+        );
+    }
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Queue a worker under a parent that shows it its own project board by `before`, revoke
 /// that board in the worker editor, switch the parent to `after`, and check the started
 /// and persisted worker still cannot see it.
