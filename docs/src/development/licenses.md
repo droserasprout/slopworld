@@ -53,6 +53,25 @@ Each vendored font or icon set keeps its license text beside it:
 When you add shipped artwork, add its license file and an `[[assets]]` entry with
 `license_file` in `client_components.toml`. Then run `just generate-client-attributions`.
 
+## Colour schemes
+
+The built-in palettes in `web/src/ui/themes/builtins.json` that are not SlopWorld's own
+are ports. The terminal colours are taken as published. The UI colours give each
+upstream colour the role its source gives it. Where that misses the contrast floors in
+`web/tests/themes.test.ts`, only the colour's OKLCH lightness moves; hue and chroma stay.
+
+| Palette | Source |
+| --- | --- |
+| Adwaita Dark, Adwaita Light | libadwaita `src/stylesheet/_colors.scss` and `_palette.scss` (GNOME, LGPL-2.1-or-later); terminal colours from GNOME Console |
+| Dracula | [Dracula specification](https://draculatheme.com/spec) (Zeno Rocha, MIT) |
+| Gruvbox Dark | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) (Pavel Pertsev, MIT) |
+| Monokai | [Monokai.tmTheme](https://monokai.nl/attic/textmate/Monokai.tmTheme) (Wimer Hazenberg); secondary text from Base16 Monokai |
+| Nord | [Nord colors and palettes](https://www.nordtheme.com/docs/colors-and-palettes) (Sven Greb, MIT) |
+| One Dark | Atom `packages/one-dark-ui` and `one-dark-syntax` (GitHub, MIT) |
+| Solarized Dark, Solarized Light | [altercation/solarized](https://github.com/altercation/solarized) (Ethan Schoonover, MIT) |
+| Tango Dark, Tango Light | Tango Desktop Project palette (public domain); terminal colours from GNOME Terminal's Tango scheme |
+| VS Code Dark+ | VS Code `theme-defaults` and the color registry defaults (Microsoft, MIT) |
+
 ## Accepted licenses
 
 The `[licenses] allow` list in `deny.toml` holds the accepted licenses. `just deps-audit`

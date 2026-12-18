@@ -28,7 +28,7 @@ Appearance has two UI theme slots, `uiThemeDark` and `uiThemeLight`; `colorMode`
 (dark, light, system) picks one. The active slot alone decides light or dark:
 `data-theme`, the `appearance` value that the terminal canvas and CodeMirror follow, and
 CodeMirror's fallbacks. Nothing infers it from a palette's colors. A missing theme
-falls back to the slot's default (SlopWorld Calm, Solarized Light). The terminal
+falls back to the slot's default (SlopWorld Basalt, Adwaita Light). The terminal
 matches the active UI theme unless it names its own. `theme.css` holds the two
 defaults' tokens for first paint.
 

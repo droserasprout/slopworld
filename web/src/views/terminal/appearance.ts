@@ -104,9 +104,10 @@ export class TerminalAppearance {
     // Palettes keep their identity across preference writes (`palettes`), so an
     // unrelated write finds the same theme here.
     const palette = terminalPalette(this.target.preferences.layers.get().shared, appearance.get());
-    // Theme selections are opaque colours meant as a tint.
+    // Theme selections are opaque backgrounds; at 80% they keep their own weight and
+    // still let a selected cell's own background show through.
     const selectionColor = palette.selection
-      ? tint(palette.selection, 0.35)
+      ? tint(palette.selection, 0.8)
       : getComputedStyle(host()).getPropertyValue("--selection").trim();
     if (palette.theme === this.#theme && selectionColor === this.selectionColor) return;
     this.#theme = palette.theme;
