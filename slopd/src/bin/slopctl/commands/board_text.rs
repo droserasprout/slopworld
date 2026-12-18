@@ -224,11 +224,14 @@ pub(super) fn card_lines(
     field(&mut out, "assignee", &card.assignee);
     field(&mut out, "priority", &card.priority);
     field(&mut out, "labels", &card.labels.join(", "));
-    if card.archived_ms != 0 {
-        let when = age(u64::try_from(card.archived_ms).unwrap_or_default());
-        let archived = format!("{} ({when})", local_date(card.archived_ms));
-        field(&mut out, "archived", &archived);
-    }
+    // Zero is unknown: a card older than its times, with no recorded history.
+    let dated = |ms: i64| match u64::try_from(ms) {
+        Ok(at) if at > 0 => format!("{} ({})", local_date(ms), age(at)),
+        _ => String::new(),
+    };
+    field(&mut out, "created", &dated(card.created_ms));
+    field(&mut out, "updated", &dated(card.updated_ms));
+    field(&mut out, "archived", &dated(card.archived_ms));
     field(&mut out, "id", &card.id);
     field(&mut out, "was", &card.previous_keys.join(", "));
     if !card.description.is_empty() {

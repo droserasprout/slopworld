@@ -6,7 +6,8 @@ use crate::tests::http_fixture::{serve, serve_sequence};
 const CATALOG: &str = r#"{"can_write":true,"boards":[
   {"id":"b1","name":"SlopWorld","prefix":"SW","columns":[
     {"id":"c-todo","name":"TODO","role":"backlog","cards":[
-      {"id":"u42","key":"SW-42","title":"Fix it","previous_keys":["OLD-7"]},
+      {"id":"u42","key":"SW-42","title":"Fix it","previous_keys":["OLD-7"],
+       "created_ms":1690000000000,"updated_ms":1700000000000},
       {"id":"u43","key":"SW-43","title":"Then this"}]},
     {"id":"c-done","name":"Done","cards":[],"archived_cards":[
       {"id":"u41","key":"SW-41","title":"Newer","archived_ms":1764547200000},
@@ -400,15 +401,20 @@ fn archived_cards_list_newest_first_and_search_their_comments() {
     let detail = board_text::card_lines(&catalog, board, column, card, false);
     assert!(detail.contains("board     SlopWorld / Done"), "{detail}");
     assert!(detail.contains("archived  2023-11-1"), "{detail}");
+    assert!(!detail.contains("created"), "{detail}");
+    let (todo, fix) = (&board.columns[0], &board.columns[0].cards[0]);
+    let detail = board_text::card_lines(&catalog, board, todo, fix, false);
+    assert!(detail.contains("created   2023-07-2"), "{detail}");
+    assert!(detail.contains("updated   2023-11-1"), "{detail}");
 }
 
 #[test]
 fn since_takes_a_date_or_a_span() {
     let now = jiff::Timestamp::now().as_millisecond();
-    let week = since_ms("7d").unwrap();
+    let week = cutoff_ms("--since", "7d").unwrap();
     assert!((now - week - 7 * 86_400_000).abs() < 60_000);
-    assert_eq!(since_ms("1w").unwrap() / 60_000, week / 60_000);
-    let day = since_ms("2026-11-30").unwrap();
+    assert_eq!(cutoff_ms("--since", "1w").unwrap() / 60_000, week / 60_000);
+    let day = cutoff_ms("--since", "2026-11-30").unwrap();
     // Local midnight is within a day of UTC midnight.
     assert!((day - 1_795_996_800_000).abs() <= 86_400_000);
     for wrong in [
@@ -419,7 +425,7 @@ fn since_takes_a_date_or_a_span() {
         "99999999999999d",
         "2026-13-01",
     ] {
-        since_ms(wrong).unwrap_err();
+        cutoff_ms("--since", wrong).unwrap_err();
     }
 }
 
@@ -436,6 +442,15 @@ fn archive_posts_cards_or_a_column_and_restore_finds_archived_cards() {
             (json!("archive-card"), json!("u43"))
         ]
     );
+    // SW-43 has no known update time, so it is never stale.
+    let [body] = posted("board archive --older-than 2024-01-01", 1)
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (&body["action"], &body["card"]),
+        (&json!("archive-card"), &json!("u42"))
+    );
+    assert!(posted("board archive --older-than 2023-01-01 --column todo", 0).is_empty());
     let [body] = posted("board archive --column todo --board SW", 1)
         .try_into()
         .unwrap();

@@ -140,11 +140,15 @@ pub(crate) enum CardArgs {
 pub(crate) enum ArchiveArgs {
     /// Archive cards, or every card of a column with --column
     Archive {
-        #[arg(required_unless_present = "column")]
+        #[arg(required_unless_present_any = ["column", "older_than"])]
         cards: Vec<String>,
         /// Archive every card of this column
         #[arg(long, conflicts_with = "cards")]
         column: Option<String>,
+        /// Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w),
+        /// on the whole board or in --column. Cards with no known update time stay.
+        #[arg(long, conflicts_with = "cards")]
+        older_than: Option<String>,
         #[command(flatten)]
         board: BoardOpt,
     },
@@ -419,7 +423,10 @@ pub(super) fn run(
                 assignee: assignee.map(|name| if name == "me" { session.into() } else { name }),
                 label,
                 search: search.map(|text| text.to_lowercase()),
-                since_ms: since.as_deref().map(since_ms).transpose()?,
+                since_ms: since
+                    .as_deref()
+                    .map(|text| cutoff_ms("--since", text))
+                    .transpose()?,
             };
             if archived {
                 let cards = archived_cards(&board, &filter, limit);
@@ -442,11 +449,16 @@ pub(super) fn run(
         Archive(ArchiveArgs::Archive {
             cards,
             column,
+            older_than,
             board,
         }) => {
             let target = ArchiveTarget {
                 cards: &cards,
                 column: column.as_deref(),
+                older_than: older_than
+                    .as_deref()
+                    .map(|text| cutoff_ms("--older-than", text))
+                    .transpose()?,
                 board: board.board.as_deref(),
             };
             return archive(endpoint, session, json_output, &catalog, &target);
@@ -710,14 +722,16 @@ fn layout_edit(
     })
 }
 
-/// What `board archive` names: cards, or a column of the board.
+/// What `board archive` names: cards, a column of the board, or the cards of the board
+/// or column last updated before a cutoff.
 struct ArchiveTarget<'a> {
     cards: &'a [String],
     column: Option<&'a str>,
+    older_than: Option<i64>,
     board: Option<&'a str>,
 }
 
-/// Each card is its own edit; a column is one edit that archives all its cards.
+/// Each card is its own edit; a whole column is one edit that archives all its cards.
 fn archive(
     endpoint: &Endpoint,
     session: &str,
@@ -726,7 +740,18 @@ fn archive(
     target: &ArchiveTarget<'_>,
 ) -> Result<(), String> {
     let mut archived = Vec::new();
-    if let Some(column) = target.column {
+    if let Some(cutoff) = target.older_than {
+        let board = find_board(catalog, target.board, false)?;
+        let cards = stale_cards(board, target.column, cutoff)?;
+        for card in cards {
+            post(
+                endpoint,
+                session,
+                json!({"action":"archive-card","board":board.id,"card":card.id}),
+            )?;
+            archived.push(card.key.clone());
+        }
+    } else if let Some(column) = target.column {
         let board = find_board(catalog, target.board, false)?;
         let column = find_column(board, column)?;
         post(
@@ -937,9 +962,14 @@ impl Fetch {
             | Pictures(AttachmentArgs::Attach { card, .. } | AttachmentArgs::Detach { card, .. }) => {
                 named(card)
             }
-            Archive(ArchiveArgs::Archive { cards, column, .. }) => match column {
-                Some(_) => Self::summaries(),
-                None => Self::cards(cards),
+            Archive(ArchiveArgs::Archive {
+                cards,
+                column,
+                older_than,
+                ..
+            }) => match (column, older_than) {
+                (None, None) => Self::cards(cards),
+                _ => Self::summaries(),
             },
             Archive(ArchiveArgs::Restore { card, .. }) => named(card),
         }
@@ -1064,6 +1094,24 @@ impl CardFilter {
     }
 }
 
+/// The live cards of the board, or of one column, last updated before `cutoff`. A card
+/// whose update time is unknown (zero) is never stale.
+fn stale_cards<'a>(
+    board: &'a ProjectBoard,
+    column: Option<&str>,
+    cutoff: i64,
+) -> Result<Vec<&'a BoardCard>, String> {
+    let columns: Vec<&BoardColumn> = match column {
+        Some(name) => vec![find_column(board, name)?],
+        None => board.columns.iter().collect(),
+    };
+    Ok(columns
+        .into_iter()
+        .flat_map(|column| &column.cards)
+        .filter(|card| card.updated_ms > 0 && card.updated_ms < cutoff)
+        .collect())
+}
+
 /// A board's archived cards that pass the filter, most recently archived first.
 fn archived_cards<'a>(
     board: &'a ProjectBoard,
@@ -1081,10 +1129,11 @@ fn archived_cards<'a>(
     cards
 }
 
-/// `--since`: a local date (2026-11-30), or a span back from now in days or weeks (7d, 2w).
-fn since_ms(text: &str) -> Result<i64, String> {
+/// `--since` and `--older-than`: a local date (2026-11-30), or a span back from now in
+/// days or weeks (7d, 2w).
+fn cutoff_ms(flag: &str, text: &str) -> Result<i64, String> {
     let invalid = |reason: String| {
-        format!("--since {text}: {reason}; use a date (2026-11-30) or a span (7d, 2w)")
+        format!("{flag} {text}: {reason}; use a date (2026-11-30) or a span (7d, 2w)")
     };
     let span = |unit: char, days: i64| {
         text.strip_suffix(unit)
