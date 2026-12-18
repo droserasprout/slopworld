@@ -166,27 +166,27 @@ function flatten(color: string, under: string): string {
 }
 
 type Entry = Record<string, unknown> & { id: string };
-const uiEntries = (builtins as Entry[]).filter((entry) => "accent" in entry) as (Entry & Record<string, string>)[];
-const terminalEntries = (builtins as Entry[]).filter((entry) => "ansi" in entry) as (Entry & {
-  bg: string;
-  fg: string;
-  ansi: string[];
-})[];
+const UI_FIELDS = ["viewBg", "windowBg", "popoverBg", "accent", "accentText", "edgeLit"] as const;
+type UiEntry = Entry & Record<(typeof UI_FIELDS)[number] | keyof typeof floors, string>;
+type TerminalEntry = Entry & { bg: string; fg: string; ansi: string[] };
+
+// Text tokens need 4.5:1, the rest 3:1, on the view, the window and popovers.
+const floors = {
+  lead: 4.5,
+  dim: 4.5,
+  bad: 4.5,
+  warn: 4.5,
+  faint: 3,
+  accent: 3,
+  global: 3,
+  stateWorking: 3,
+  stateIdle: 3,
+  stateDown: 3,
+};
+const uiEntries = (builtins as Entry[]).filter((entry) => "accent" in entry) as UiEntry[];
+const terminalEntries = (builtins as Entry[]).filter((entry) => "ansi" in entry) as TerminalEntry[];
 
 describe("built-in palettes", () => {
-  // Text tokens need 4.5:1, the rest 3:1, on the view, the window and popovers.
-  const floors: Record<string, number> = {
-    lead: 4.5,
-    dim: 4.5,
-    bad: 4.5,
-    warn: 4.5,
-    faint: 3,
-    accent: 3,
-    global: 3,
-    stateWorking: 3,
-    stateIdle: 3,
-    stateDown: 3,
-  };
   // libadwaita's own white on #3584e4; kept as upstream draws its buttons.
   const accentTextExempt = new Set(["adwaita-dark", "adwaita-light"]);
 
@@ -194,9 +194,9 @@ describe("built-in palettes", () => {
     const view = entry.viewBg;
     const surfaces = [view, flatten(entry.windowBg, view), flatten(entry.popoverBg, view)];
     const misses: string[] = [];
-    for (const [token, floor] of Object.entries(floors)) {
+    for (const [token, floor] of Object.entries(floors) as [keyof typeof floors, number][]) {
       for (const surface of surfaces) {
-        const ratio = contrast(entry[token]!, surface);
+        const ratio = contrast(entry[token], surface);
         if (ratio < floor) misses.push(`${token} on ${surface}: ${ratio.toFixed(2)}`);
       }
     }
