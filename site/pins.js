@@ -5,6 +5,8 @@ const scene = document.querySelector(".scene");
 const hero = document.querySelector(".hero");
 const pins = [...document.querySelectorAll(".pins [data-x]")];
 const MIN_U = 1.5;
+/** Scene pixels between a figure and the bottom of its marker. */
+const LIFT = 6;
 
 const OUTLINE = "#0b110f";
 const FILL = "#243633f0";
@@ -111,6 +113,7 @@ function place() {
     marker(icon, pin.classList.contains("open"));
     icon.style.width = 15 * u + "px";
     icon.style.height = 15 * u + "px";
+    pin.querySelector("button").style.paddingBottom = LIFT * u + "px";
 
     // The cloud sits above the marker, to its left for .l pins, kept on the page.
     const bubble = pin.querySelector(".bubble");
@@ -123,7 +126,7 @@ function place() {
     const [w, h] = cloud(bubble.querySelector("canvas"), bw, bh, tx, 7 + i * 101);
     Object.assign(bubble.style, {
       left: boxLeft - x + "px",
-      top: -(16 * u + h * u) + "px",
+      top: -((16 + LIFT) * u + h * u) + "px",
       width: w * u + "px",
       height: h * u + "px",
     });
