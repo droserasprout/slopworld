@@ -193,18 +193,18 @@ footer a {
 }
 @media (max-width: 760px) {
   nav {
-    height: 60px;
+    height: 52px;
     gap: 14px;
     font-size: 14px;
+  }
+  nav .install {
+    display: none;
   }
   .brand {
     font-size: 15px;
   }
   .brand svg {
     width: 26px;
-  }
-  .install {
-    padding: 7px 11px;
   }
   .bar {
     height: auto;
@@ -239,8 +239,7 @@ footer a {
   }
 }
 @media (max-width: 400px) {
-  nav .docs,
-  nav .install .i {
+  nav .docs {
     display: none;
   }
 }
@@ -280,22 +279,37 @@ h1 {
   gap: 12px;
   margin-top: 22px;
 }
+/* Phones: nav and headline in the scene's sky, the paragraph and buttons under it. */
 @media (max-width: 760px) {
   .hero {
     height: auto !important;
     aspect-ratio: auto !important;
     min-height: 0 !important;
-    display: flex;
-    flex-direction: column;
   }
   .hero .scene {
-    position: static;
-    order: 3;
-    height: 320px;
-    margin-top: 24px;
+    height: 290px;
+    bottom: auto;
+  }
+  .intro {
+    padding-top: 0;
   }
   h1 {
-    font-size: 30px;
+    font-size: 25px;
+    max-width: 7.6em;
+    height: 238px;
+  }
+  .intro p {
+    margin-top: 14px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .cta {
+    margin-top: 14px;
+    gap: 8px;
+  }
+  .cta a {
+    padding: 8px 13px;
+    font-size: 15px;
   }
 }
 
@@ -315,7 +329,17 @@ main {
 }
 @media (max-width: 760px) {
   main {
-    margin-top: 24px;
+    margin-top: 18px;
+  }
+  main.wrap {
+    width: 100%;
+  }
+  .demo {
+    border-inline: 0;
+    border-radius: 0;
+  }
+  footer {
+    padding-inline: 4%;
   }
 }
 
