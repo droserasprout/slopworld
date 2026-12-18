@@ -71,7 +71,7 @@ fn editor(worktrees: &[(&str, &str, &str)]) -> Editor {
                 id: (*id).into(),
                 name: (*name).into(),
                 path: (*path).into(),
-                head: format!("head-of-{id}"),
+                head: ReviewHead::Known(format!("head-of-{id}")),
             })
             .collect(),
     }
@@ -223,7 +223,7 @@ fn entering_review_pins_each_linked_worktree_head_and_reentering_repins() {
                 id: "wt-1".into(),
                 name: "feature".into(),
                 path: "/src/feature".into(),
-                head: head.into(),
+                head: ReviewHead::Known(head.into()),
             }],
         };
         edits::apply(&tx, &edit, editor).unwrap();

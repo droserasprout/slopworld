@@ -3,7 +3,7 @@
 mod action;
 pub(crate) use action::Action;
 mod edits;
-pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, WorktreeTarget};
+pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, ReviewHead, ReviewHeads, WorktreeTarget};
 mod landing;
 pub(crate) use landing::LandingCard;
 mod snapshot;

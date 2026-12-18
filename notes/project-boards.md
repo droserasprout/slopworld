@@ -4,6 +4,11 @@ The board store owns the SQLite transaction for each operation. The database kee
 
 A column may hold a role (`column_roles`, one row per typed column, unique per board): backlog, ready, in_progress, review, blocked or done. Land, prime and `move-card --role` read roles; nothing guesses one from a column's name, so a board created before roles stays untyped until an Admin sets them. Setting a role another column holds is refused, never moved. New boards create Backlog, Ready, In progress, Review, Blocked and Done with their roles.
 
+The board handler authorizes edits before any Git reads. When a move into review or
+a worktree link in review needs a head, the writer rolls back and requests the
+specific ready worktrees it needs. The handler reads them outside the SQLite writer
+lock and retries, so a concurrent board edit cannot cause it to miss a new pin.
+
 An archived card keeps its column and position and carries `archived_ms`. Reads leave it out unless they ask for archived cards. When they ask, the snapshot lists it in the column's `archived_cards`, outside `cards`, so board views and drag code never meet it. Edits refuse an archived card except restore and delete, and no move may anchor before one. Mutation replies never include archived cards, so the client reads again when its catalog shows them. A catalog object records whether it was read with archived cards, and a conditional read reuses only a catalog of the same kind.
 
 Accepted project configuration owns project membership. Project Edit enables a board explicitly. SQLite owns its display name, prefix and enabled state. Disabling a board hides it and preserves its contents. Removing a project archives its active board. Saved agent permissions combine a board access level with a dynamic project selection and explicit board IDs. The daemon scopes reads, writes, mutation replies, and reverse task lookups to that selection. A session lease stabilizes project membership through board commit even if a client disconnects.

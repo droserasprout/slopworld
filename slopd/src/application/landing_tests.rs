@@ -1,7 +1,7 @@
 //! Landing end to end on a real repository: readiness blockers, the fast-forward, the
 //! board record, cleanup, and a rerun after a crash.
 use super::*;
-use crate::application::boards::{Editor, WorktreeTarget};
+use crate::application::boards::{Editor, ReviewHead, WorktreeTarget};
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::shared::wire::{BoardEdit, ProjectBoard};
 use crate::test_support::run_git;
@@ -104,7 +104,7 @@ impl Fixture {
                 id: TREE.into(),
                 name: "feature".into(),
                 path: self.path.to_string_lossy().into_owned(),
-                head: head.into(),
+                head: ReviewHead::Known(head.into()),
             }],
         };
         self.app

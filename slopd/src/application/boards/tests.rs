@@ -68,6 +68,106 @@ async fn enable_project_boards(store: &Store, projects: &[(String, String)]) -> 
 }
 
 #[tokio::test]
+async fn review_edits_request_only_linked_heads_and_retry_the_pin_transaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path().join("boards.sqlite3"));
+    let projects = vec![("root".into(), "Root".into())];
+    let board = enable_project_boards(&store, &projects)
+        .await
+        .boards
+        .remove(0);
+    let mut editor = Editor {
+        author: "agent".into(),
+        worktrees: ["one", "two", "three"]
+            .into_iter()
+            .map(|id| WorktreeTarget {
+                id: id.into(),
+                name: id.into(),
+                path: format!("/src/{id}"),
+                head: ReviewHead::Pending,
+            })
+            .collect(),
+    };
+    let mut edit = BoardEdit {
+        board: board.id.clone(),
+        column: board.columns[0].id.clone(),
+        action: "add-card".into(),
+        text: "Review".into(),
+        ..Default::default()
+    };
+    let added = store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    edit.card = added.created;
+    edit.action = "link".into();
+    edit.kind = "worktree".into();
+    edit.text = "one".into();
+    // Linking outside review needs no heads.
+    store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    edit.action = "move-card".into();
+    edit.column = board.columns[2].id.clone();
+    // Moving outside review needs no heads either.
+    store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    edit.column = board.columns[3].id.clone();
+    let missing = store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.downcast_ref::<ReviewHeads>().unwrap().0, ["one"]);
+    let snapshot = store.run(projects.clone(), None).await.unwrap();
+    assert_eq!(
+        snapshot.boards[0].columns[2].cards.len(),
+        1,
+        "the edit rolled back"
+    );
+    editor.worktrees[0].head = ReviewHead::Known("head-one".into());
+    let reviewed = store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    assert_eq!(
+        reviewed.boards[0].columns[3].cards[0].links[0].reviewed_head,
+        "head-one"
+    );
+    // A new worktree link while in review reads just that worktree.
+    edit.action = "link".into();
+    edit.text = "two".into();
+    let missing = store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.downcast_ref::<ReviewHeads>().unwrap().0, ["two"]);
+    editor.worktrees[1].head = ReviewHead::Known("head-two".into());
+    let linked = store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    assert_eq!(
+        linked.boards[0].columns[3].cards[0].links[1].reviewed_head,
+        "head-two"
+    );
+    // Other link kinds and within-column reordering never request a head.
+    edit.kind = "task".into();
+    edit.text = "assignment".into();
+    store
+        .run(projects.clone(), Some((edit.clone(), editor.clone())))
+        .await
+        .unwrap();
+    edit.action = "move-card".into();
+    for tree in &mut editor.worktrees {
+        tree.head = ReviewHead::Pending;
+    }
+    store.run(projects, Some((edit, editor))).await.unwrap();
+}
+
+#[tokio::test]
 async fn move_from_archive_is_rejected_and_preserves_discussion() {
     let path = std::env::temp_dir().join(format!("boards-{}.sqlite3", uuid::Uuid::new_v4()));
     let store = Store::new(path.clone());

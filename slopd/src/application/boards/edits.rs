@@ -41,15 +41,35 @@ impl From<String> for Editor {
     }
 }
 
-/// A worktree a link may name by ID, name or checkout path. Links store the ID. `head`
-/// is its HEAD commit when the edit may pin it for review (moves and links), else empty.
+/// A worktree a link may name by ID, name or checkout path. Links store the ID.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WorktreeTarget {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) path: String,
-    pub(crate) head: String,
+    pub(crate) head: ReviewHead,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ReviewHead {
+    #[default]
+    Unavailable,
+    Pending,
+    Known(String),
+}
+
+/// The edit's transaction found worktree heads it must pin. The caller reads just
+/// these outside the writer lock and retries the edit, which revalidates the links.
+#[derive(Debug)]
+pub(crate) struct ReviewHeads(pub(crate) Vec<String>);
+
+impl std::fmt::Display for ReviewHeads {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "review needs heads for {}", self.0.join(", "))
+    }
+}
+
+impl std::error::Error for ReviewHeads {}
 
 /// Apply one edit; answers the ID of the card an add-card created.
 pub(super) fn apply(
@@ -584,20 +604,34 @@ fn pin_reviewed(
         .prepare_cached("SELECT target FROM links WHERE card=? AND kind='worktree'")?
         .query_map([card], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    for target in linked
+    let trees: Vec<&WorktreeTarget> = linked
         .iter()
         .filter(|target| only.is_none_or(|only| only == target.as_str()))
-    {
-        let Some(tree) = worktrees
-            .iter()
-            .find(|tree| &tree.id == target && tree.id != "main" && !tree.head.is_empty())
-        else {
+        .filter_map(|target| {
+            worktrees
+                .iter()
+                .find(|tree| &tree.id == target && tree.id != "main")
+        })
+        .collect();
+    let pending: Vec<String> = trees
+        .iter()
+        .filter(|tree| tree.head == ReviewHead::Pending)
+        .map(|tree| tree.id.clone())
+        .collect();
+    if !pending.is_empty() {
+        return Err(ReviewHeads(pending).into());
+    }
+    for tree in trees {
+        let ReviewHead::Known(head) = &tree.head else {
             continue;
         };
+        if head.is_empty() {
+            continue;
+        }
         tx.execute(
             "INSERT INTO reviewed_heads(card,worktree,head) VALUES(?1,?2,?3)
              ON CONFLICT(card,worktree) DO UPDATE SET head=excluded.head WHERE head!=excluded.head",
-            params![card, tree.id, tree.head],
+            params![card, tree.id, head],
         )?;
     }
     Ok(())
