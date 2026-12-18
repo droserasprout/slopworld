@@ -248,6 +248,8 @@ function wrapWords(text: string, width: number): string[] {
 
 /** The program drawn in each agent terminal, so its busy line can follow the agent's state. */
 const tuis = new Map<string, Tui>();
+/** The model each program shows on a visitor's new agent. */
+const MODELS = { claude: "Opus 5.5", codex: "gpt-5.5", pi: "local · qwen3-coder" };
 const NOBODY =
   "Nobody is reading: this is a demo on canned data. Install SlopWorld and the next prompt reaches a real agent.";
 
@@ -436,8 +438,20 @@ function backstage(stage: Stage): void {
 
   world.daemon.print("release", dim("[the agent is stopped: start it from its menu]"));
   for (const name of ["~", "zsh"]) shell(stage, name, name === "~" ? [["34", "~"], " ", green("❯")] : HOST_PROMPT);
-  world.started = (session) => {
-    if (session.name) shell(stage, session.name, HOST_PROMPT);
+  world.started = (session, prompt) => {
+    if (!session.name) return;
+    if (session.host) {
+      shell(stage, session.name, HOST_PROMPT);
+      return;
+    }
+    // A visitor's own agent: the chosen program's screen, and the same answer to every prompt.
+    const command = session.launch?.command ?? "claude";
+    const kind = command === "codex" || command === "pi" ? command : "claude";
+    const program = open(session.name, kind, MODELS[kind]);
+    if (prompt?.trim()) {
+      program.prompt(prompt.trim());
+      program.system(NOBODY);
+    }
   };
 }
 

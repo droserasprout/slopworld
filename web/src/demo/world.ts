@@ -596,8 +596,9 @@ export class World {
     this.daemon.emit({ case: "usage", value: this.usage() });
   }
 
-  /** Called for each session a visitor starts, so a scene can run a program in it. */
-  started: (session: SessionInit) => void = () => undefined;
+  /** Called for each session a visitor starts or creates, so a scene can run a program in
+   * it; `prompt` is an agent's first prompt. */
+  started: (session: SessionInit, prompt?: string) => void = () => undefined;
 
   /** What a visitor may change: enough that clicking around does not hit a wall. */
   #changes(daemon: DemoDaemon): void {
@@ -630,6 +631,40 @@ export class World {
       this.publishSessions();
       this.started(session);
       return { ok: true, session: session.name };
+    });
+    // A visitor's new agent runs the chosen command in the project, as a scripted program.
+    const create = (config: Record<string, unknown>, fallback: string): SessionInit => {
+      const text = (key: string) => (typeof config[key] === "string" ? (config[key] as string) : "");
+      const command = text("command") || "claude";
+      const sandbox = (config.sandbox as string[] | undefined)?.length ? (config.sandbox as string[]) : [command];
+      const session = agent(this.#fresh(text("name") || fallback), command, "idle", {
+        label: text("label"),
+        project: text("project") || project.name,
+      });
+      session.runtime = { ...session.runtime, stateSince: BigInt(Date.now()), lastChange: BigInt(Date.now()) };
+      session.launch = { ...session.launch, command, commandPreset: command, agent: command, sandbox };
+      this.sessions = [...this.sessions, session];
+      this.publishSessions();
+      this.started(session, text("initialPrompt"));
+      return session;
+    };
+    daemon.change("sessionCreate", ({ request }) => {
+      create(request, "agent");
+      return ok;
+    });
+    daemon.change("templateCreate", ({ params, request }) => {
+      const overrides = (request.overrides ?? {}) as Record<string, unknown>;
+      const name = String(request.name || params.name || "agent");
+      const session = create({ ...overrides, name, project: request.project }, name);
+      return { ok: true, session: session.name };
+    });
+    daemon.change("sessionUpdate", ({ params, request }) => {
+      const label = typeof request.label === "string" ? request.label : undefined;
+      this.sessions = this.sessions.map((each) =>
+        each.name === params.name ? ({ ...each, ...(label === undefined ? {} : { label }) } as SessionInit) : each,
+      );
+      this.publishSessions();
+      return ok;
     });
     daemon.change("sessionStop", ({ params }) => {
       const found = this.sessions.find((each) => each.name === params.name);
