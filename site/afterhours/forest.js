@@ -127,6 +127,28 @@ function tower() {
     box(edge, i, 71, 4);
   }
   if (view) {
+    // Furniture against the lit glass: a chair, the fire finder on its stand, and a
+    // woodstove with its pipe up to the ceiling.
+    ctx.save();
+    ctx.beginPath();
+    for (let i = -14; i < 15; i += 5) ctx.rect(i, 63 - up, 4, 5 + up);
+    ctx.clip();
+    const near = "#7c3d17",
+      far = "#b0622a";
+    box(far, 11, 53, 2, 12);
+    box(far, 10, 64, 5, 6);
+    box("#ff7a2a", 11, 67, 3, 1);
+    box(near, -1, 61, 9, 2);
+    box(near, 0, 59, 7, 2);
+    box(near, 0, 56, 1, 3);
+    box(near, 6, 56, 1, 3);
+    box(near, 3, 63, 1, 7);
+    box(near, 1, 69, 5, 1);
+    box(near, -14, 59, 1, 11);
+    box(near, -14, 59, 3, 1);
+    box(near, -14, 64, 5, 1);
+    box(near, -10, 64, 1, 6);
+    ctx.restore();
     box(dark, -33, 77, 14, 3);
     box(edge, -33, 77, 14);
     line(dark, -32, 79, -14, 92, 2);
