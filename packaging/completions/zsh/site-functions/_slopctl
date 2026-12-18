@@ -704,6 +704,7 @@ _arguments "${_arguments_options[@]}" : \
 (archive)
 _arguments "${_arguments_options[@]}" : \
 '()--column=[Archive every card of this column]:COLUMN:_default' \
+'()--older-than=[Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w), on the whole board or in --column. Cards with no known update time stay]:OLDER_THAN:_default' \
 '--board=[]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \

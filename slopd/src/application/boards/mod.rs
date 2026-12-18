@@ -620,10 +620,10 @@ mod archive_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
-mod time_tests;
-#[cfg(test)]
 mod read_tests;
 #[cfg(test)]
 mod role_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod time_tests;

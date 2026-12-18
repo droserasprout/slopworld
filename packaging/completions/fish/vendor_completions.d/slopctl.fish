@@ -346,6 +346,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from detach" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from detach" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l column -d 'Archive every card of this column' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l older-than -d 'Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w), on the whole board or in --column. Cards with no known update time stay' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l board -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l json -d 'Print JSON instead of human-readable output'

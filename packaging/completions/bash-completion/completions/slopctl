@@ -1263,13 +1263,17 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__archive)
-            opts="-h --column --board --json --sidecar --endpoint --help"
+            opts="-h --column --older-than --board --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --column)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --older-than)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
