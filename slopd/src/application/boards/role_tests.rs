@@ -38,7 +38,7 @@ fn a_new_board_types_every_default_column() {
         roles(&board(&tx)),
         [
             ("Backlog", "backlog"),
-            ("Ready", "ready"),
+            ("TODO", "ready"),
             ("In progress", "in_progress"),
             ("Review", "review"),
             ("Blocked", "blocked"),

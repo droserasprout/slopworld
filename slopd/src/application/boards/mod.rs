@@ -521,7 +521,7 @@ fn apply_board_edit(
 /// guesses a role from a column's name.
 const DEFAULT_COLUMNS: [(&str, &str); 6] = [
     ("Backlog", "backlog"),
-    ("Ready", "ready"),
+    ("TODO", "ready"),
     ("In progress", "in_progress"),
     ("Review", "review"),
     ("Blocked", "blocked"),
