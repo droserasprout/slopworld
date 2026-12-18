@@ -2,7 +2,6 @@
 //! daemon; no click in the document navigates the app.
 
 import { createEffect, createMemo, onSettled, untrack } from "solid-js";
-import { noteFailedImport } from "../../app/bundleUpdates";
 import { type AppContext, useApp } from "../../app/context";
 import { type FileTarget, isImage } from "../../app/services/files";
 import { describeError } from "../../protocol/wire";
@@ -11,8 +10,8 @@ import { showNotice } from "../../ui/kit/notice";
 import { canView } from "../files/fileTypes";
 import { imageUrl } from "../readers/ReaderImage";
 import { openReader } from "../readers/targets";
-import { renderMarkdown, resolveReference } from "./markdown";
-import { sanitizeMarkdown } from "./sanitize";
+import { resolveReference } from "./markdown";
+import { drawTasks, highlightCode, markdownFragment } from "./render";
 import "./markdown.css";
 
 /** Ids get this prefix so a heading named "body" cannot shadow a page global. */
@@ -47,7 +46,7 @@ export function MarkdownPreview(props: PreviewProps) {
   createEffect(shown, ({ text }) => {
     stopImages?.();
     stopCode?.();
-    root.replaceChildren(sanitizeMarkdown(renderMarkdown(text)));
+    root.replaceChildren(markdownFragment(text));
     drawTasks(root);
     stopImages = loadImages(
       app,
@@ -103,18 +102,6 @@ export function MarkdownPreview(props: PreviewProps) {
   return (
     <article class="markdown-reader" ref={root} onClick={onClick} onAuxClick={onClick} onPointerOver={onPointerOver} />
   );
-}
-
-/** `[ ]` / `[x]` markers from the parser become read-only checkboxes. */
-function drawTasks(root: HTMLElement): void {
-  for (const marker of root.querySelectorAll<HTMLElement>("span[data-task]")) {
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.disabled = true;
-    box.checked = marker.dataset.task === "done";
-    box.className = "markdown-task";
-    marker.replaceWith(box);
-  }
 }
 
 /**
@@ -185,24 +172,5 @@ function loadImages(app: AppContext, root: HTMLElement, target: FileTarget): () 
     live = false;
     observer.disconnect();
     for (const url of urls) URL.revokeObjectURL(url);
-  };
-}
-
-/** Color fenced blocks that name a language, with the code panes' grammars and colors. */
-function highlightCode(root: HTMLElement): () => void {
-  let live = true;
-  const blocks = [...root.querySelectorAll<HTMLElement>("pre[data-lang] > code")];
-  if (blocks.length)
-    void import("../readers/codeHighlight").then(({ highlightFence }) => {
-      for (const block of blocks) {
-        const code = (block.textContent ?? "").replace(/\n$/, "");
-        // Uncoloured code is still readable; a grammar lost to a client update offers the reload.
-        void highlightFence(code, block.parentElement!.dataset.lang!).then((colored) => {
-          if (live && colored) block.replaceChildren(colored);
-        }, noteFailedImport);
-      }
-    }, noteFailedImport);
-  return () => {
-    live = false;
   };
 }

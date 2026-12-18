@@ -161,3 +161,6 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+.conversation-body.markdown {
+  white-space: normal;
+}

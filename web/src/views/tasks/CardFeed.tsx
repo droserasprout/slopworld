@@ -130,6 +130,7 @@ export function CardFeed(props: {
       key: item.taskEntryKey ?? `${item.activity ? "activity" : "comment"}:${item.entry?.id ?? index}`,
       message: item.message,
       menu: entryMenu(item),
+      markdown: !!item.entry && !item.activity,
     }));
 
   return (

@@ -1,6 +1,6 @@
 //! Message list shared by the task reader and board card feeds: a sender
 //! face (the host keeps its icon), `prefix · sender · age` with the exact time on
-//! hover, and selectable text. Agent senders open their terminal on click.
+//! hover, and selectable text (Markdown for board comments). Agent senders open their terminal on click.
 
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
@@ -8,6 +8,7 @@ import { useApp } from "../../app/context";
 import { formatLocal } from "../../platform/locale";
 import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
+import { MarkdownText } from "../markdown/MarkdownText";
 import { type FeedMessage, relativeTime, senderLabel } from "./feed";
 import "./tasks.css";
 import { AgentFace } from "../../ui/faces/AgentFace";
@@ -20,6 +21,8 @@ export interface ConversationEntry {
   readonly message: FeedMessage;
   /** Opens this entry's ⋯ menu; absent when the entry has none. */
   readonly menu?: (anchor: HTMLElement) => void;
+  /** The body is Markdown (board comments); otherwise it shows as typed. */
+  readonly markdown?: boolean;
 }
 
 function prefix(status: string | null): string {
@@ -93,7 +96,9 @@ export function ConversationFeed(props: { entries: readonly ConversationEntry[];
                   </Show>
                 </header>
                 <Show when={message().body}>
-                  <p class="conversation-body">{message().body}</p>
+                  <Show when={entry().markdown} fallback={<p class="conversation-body">{message().body}</p>}>
+                    <MarkdownText class="conversation-body markdown" text={message().body} />
+                  </Show>
                 </Show>
               </div>
             </li>

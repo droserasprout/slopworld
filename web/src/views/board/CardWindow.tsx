@@ -16,6 +16,7 @@ import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
+import { MarkdownText } from "../markdown/MarkdownText";
 import { openLandDialog } from "../projects/LandDialog";
 import { CardFeed } from "../tasks/CardFeed";
 import { relativeTime } from "../tasks/feed";
@@ -369,26 +370,54 @@ export function CardWindow(props: {
             <section class="card-section" aria-label="Description">
               <h3>
                 <Icon slot="description" /> Description
+                <Show when={props.writable && props.card.description && !describing()}>
+                  <BoardIconButton
+                    label="Edit the description"
+                    icon="edit"
+                    class="card-description-edit-button"
+                    disabled={!editable()}
+                    onClick={() => setDescribing(true)}
+                  />
+                </Show>
               </h3>
               <Show
                 when={props.writable}
                 fallback={
-                  <p class={["card-description", { empty: !props.card.description }]}>
-                    {props.card.description || "No description."}
-                  </p>
+                  <Show
+                    when={props.card.description}
+                    fallback={<p class={["card-description", "empty"]}>No description.</p>}
+                  >
+                    <MarkdownText class="card-description" text={props.card.description} />
+                  </Show>
                 }
               >
                 <Show
                   when={describing()}
                   fallback={
-                    <button
-                      type="button"
-                      class={["card-description", "editable", { empty: !props.card.description }]}
-                      disabled={!editable()}
-                      onClick={() => setDescribing(true)}
+                    <Show
+                      when={props.card.description}
+                      fallback={
+                        <button
+                          type="button"
+                          class={["card-description", "editable", "empty"]}
+                          disabled={!editable()}
+                          onClick={() => setDescribing(true)}
+                        >
+                          Add a more detailed description…
+                        </button>
+                      }
                     >
-                      {props.card.description || "Add a more detailed description…"}
-                    </button>
+                      {/* Links inside stay clickable, so the text is no button: a click that
+                          selects nothing opens the editor, and the heading's pencil is the key path. */}
+                      <div
+                        class={["card-description-view", { editable: editable() }]}
+                        onClick={() => {
+                          if (editable() && !window.getSelection()?.toString()) setDescribing(true);
+                        }}
+                      >
+                        <MarkdownText class="card-description" text={props.card.description} />
+                      </div>
+                    </Show>
                   }
                 >
                   <textarea

@@ -186,3 +186,49 @@
 .markdown-reader sub {
   line-height: 0;
 }
+
+/* Short texts in narrow places: board card descriptions and comments. */
+.markdown-reader.markdown-compact {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  line-height: 1.5;
+}
+.markdown-compact p,
+.markdown-compact ul,
+.markdown-compact ol,
+.markdown-compact blockquote,
+.markdown-compact pre,
+.markdown-compact table,
+.markdown-compact details {
+  margin: 0 0 0.6em;
+}
+.markdown-compact h1,
+.markdown-compact h2,
+.markdown-compact h3,
+.markdown-compact h4,
+.markdown-compact h5,
+.markdown-compact h6 {
+  margin: 0.9em 0 0.4em;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.markdown-compact h1 {
+  font-size: 1.25em;
+}
+.markdown-compact h2 {
+  font-size: 1.15em;
+}
+.markdown-compact h3 {
+  font-size: 1.05em;
+}
+.markdown-compact ul,
+.markdown-compact ol {
+  padding-inline-start: 1.5em;
+}
+.markdown-compact pre {
+  padding: var(--space-2) var(--space-3);
+}
+.markdown-compact hr {
+  margin: 0.9em 0;
+}
