@@ -116,6 +116,56 @@ async fn save_worktree(app: &App, id: &str, name: &str) {
 }
 
 #[tokio::test]
+async fn moving_a_linked_card_into_review_reads_and_pins_its_real_head() {
+    let app = board_app().await;
+    let root = crate::worktrees::tests::repo();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("feature");
+    let head = crate::test_support::run_git(&root, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    crate::worktrees::allocate(&root, &path, "feature", &head)
+        .await
+        .unwrap();
+    app.workspace
+        .configuration
+        .save_worktrees(&crate::worktrees::Store {
+            worktrees: vec![crate::worktrees::Worktree {
+                id: "00000000000000aa".into(),
+                project_id: "0000000000000001".into(),
+                name: "feature".into(),
+                path: path.to_string_lossy().into_owned(),
+                repository: root.join(".git").to_string_lossy().into_owned(),
+                phase: crate::worktrees::WorktreePhase::Ready,
+                ..Default::default()
+            }],
+        })
+        .await
+        .unwrap();
+    let agent = scoped("reviewer");
+    let board = call(&app, &agent, None).await["boards"][0].clone();
+    let board_id = &board["id"];
+    call(&app, &agent, Some(json!({
+        "board":board_id, "action":"add-card", "column":board["columns"][0]["id"], "text":"Feature"
+    }))).await;
+    let linked = call(&app, &agent, Some(json!({
+        "board":board_id, "action":"link", "card":"Another-1", "kind":"worktree", "text":"feature"
+    }))).await;
+    assert_eq!(
+        linked["boards"][0]["columns"][0]["cards"][0]["links"][0]["reviewed_head"],
+        ""
+    );
+    let moved = call(&app, &agent, Some(json!({
+        "board":board_id, "action":"move-card", "card":"Another-1", "column":board["columns"][3]["id"]
+    }))).await;
+    assert_eq!(
+        moved["boards"][0]["columns"][3]["cards"][0]["links"][0]["reviewed_head"],
+        head
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
     let app = board_app().await;
     // A worktree link names the checkout; the board stores the record's ID.
