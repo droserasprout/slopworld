@@ -313,7 +313,11 @@ export function paintOverlook(view, brush) {
           0,
           Math.min(0.72, (x - 80) / 95, (w * 1.25 - x) / 75),
         );
-        const flap = Math.round(2 * Math.sin(t * tau * 28 + phase));
+        // Bursts of quick wingbeats, then a glide on level wings.
+        const flapping = (t * 10 + phase * 0.23) % 1 < 0.45;
+        const flap = flapping
+          ? Math.round(2 * Math.sin(t * tau * 96 + phase))
+          : 0;
         line("#1c2b26", x - 3, y + flap, x, y + 1);
         line("#1c2b26", x, y + 1, x + 3, y + flap);
       }

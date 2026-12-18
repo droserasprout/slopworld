@@ -465,30 +465,42 @@ function watchman(t) {
   box("#8b3424", -11, -16, 3, 9);
   box("#ea662d", -11, -16, 2, 8);
   for (let x = -11; x < -8; x += 2) box("#8b3424", x, -7, 1, 2);
-  // Pipe, ember and drifting puffs.
+  // Pipe and ember. He draws on it twice a loop: the ember flares, then he lets the
+  // smoke out in a short run of puffs. Between draws a thin wisp leaves the bowl.
+  let since = 24;
+  for (const draw of [0.3, 0.78]) since = Math.min(since, ((t - draw + 1) % 1) * 24);
+  const flare = since < 1.4 ? sin((Math.PI * since) / 1.4) : 0;
   line(ink, 5, -18, 12, -20);
   box("#67341e", 11, -23, 5, 4);
   box("#c37338", 14, -22, 2, 3);
-  box("#ff8c38", 11, -23, 5);
-  box("#fff09a", 13, -23);
-  glow(13, -23, 6 + 2 * sin(tau * t * 8), "#ff84375e");
-  for (let i = 0; i < 3; i++) {
-    const age = (t * 8 + i / 3) % 1;
-    const step = floor(age * 8);
+  box(flare > 0.5 ? "#ffc35a" : "#ff8c38", 11, -23, 5);
+  box(flare > 0.5 ? "#fffbe0" : "#fff09a", 13, -23);
+  glow(13, -23, R(5 + 5 * flare), "#ff84375e");
+  const puff = (x, y, age, rise, drift) => {
+    const step = floor(age * 10);
     const size = 1 + floor(age * 3);
-    const px = 13 + floor(step / 3) + (step % 2);
-    const py = -27 - step * 3;
-    box(age < 0.6 ? "#c9cdbf" : "#8f968c", px - (size >> 1), py, size, size);
+    box(
+      age < 0.5 ? "#c9cdbf" : "#8f968c",
+      x + floor((step * drift) / 3) - (size >> 1),
+      y - step * rise,
+      size,
+      size,
+    );
+  };
+  if (since > 6)
+    for (let i = 0; i < 2; i++) puff(13, -26, (t * 6 + i / 2) % 1, 2, 0.5);
+  for (let i = 0; i < 4; i++) {
+    const age = (since - 1.6 - i * 0.25) / 3.2;
+    if (age >= 0 && age < 1) puff(7, -21, age, 2, 3);
   }
-  // The cup and steam rise with the near hand.
-  const lift = R(2 * Math.max(0, sin(t * tau * 3)));
+  // The near hand keeps the mug on the rail.
   line(ink, -4, -14, 0, -7, 5);
-  line(ink, 0, -7, 10, -9 - lift, 5);
+  line(ink, 0, -7, 10, -9, 5);
   line(coat, -4, -14, 0, -7, 4);
-  line(coat, 1, -6, 10, -9 - lift, 3);
-  line(trim, 2, -7, 10, -9 - lift);
-  box(skin, 10, -9 - lift, 4, 3);
-  ctx.translate(13, -13 - lift);
+  line(coat, 1, -6, 10, -9, 3);
+  line(trim, 2, -7, 10, -9);
+  box(skin, 10, -9, 4, 3);
+  ctx.translate(13, -13);
   box("#9ac6bb", -3, 1, 4, 4);
   box(ink, -2, 2, 2, 2);
   box("#d7ead1", 0, 0, 7, 6);

@@ -157,6 +157,30 @@ function haul(t, i, tools, width, ground) {
   }
 }
 
+// Two blows every two seconds, then a pause. Each blow lifts the hammer slowly, brings
+// it down fast and lets it bounce a little off the nail. swing() is how far it is
+// raised (0 on the roof, 1 at the top); impact() is the time since it last landed, as
+// a fraction of a blow, or 1 when it is not falling back from a blow.
+const BLOW = 0.3;
+function blow(t) {
+  const cycle = (t * 12) % 1;
+  return cycle < 2 * BLOW ? (cycle % BLOW) / BLOW : -1;
+}
+function swing(t) {
+  const b = blow(t);
+  if (b < 0) return 0;
+  if (b < 0.6) {
+    const x = b / 0.6;
+    return 1 - (1 - x) ** 2;
+  }
+  if (b < 0.72) return 1 - ((b - 0.6) / 0.12) ** 2;
+  return 0.12 * sin((Math.PI * (b - 0.72)) / 0.28);
+}
+function impact(t) {
+  const b = blow(t);
+  return b >= 0.72 ? (b - 0.72) * 1.1 : 1;
+}
+
 // Two stationary carpenters share a trestle. One holds the roof steady
 // while the other taps the nails home, then pauses between pairs of blows.
 function workshop(t, tools, x, y) {
@@ -192,7 +216,8 @@ function workshop(t, tools, x, y) {
       box(steel, dx + 1, -6, 2, 4);
       box(shell, dx, -3, 6, 2);
     }
-    const nod = R(sin(t * tau * 6 + side));
+    // The holder keeps still; the one with the hammer straightens as it raises it.
+    const nod = side > 0 ? -R(swing(t)) : 0;
     body(shell, 0);
     helmet(t, 2, -22 + nod, shell);
     line(steel, -4, -10, 6, -14, 3);
@@ -218,13 +243,12 @@ function workshop(t, tools, x, y) {
     line("#bc5935", -1, -34, s * 10 - 1, -25, 2);
     line("#ffa451", 0, -34, s * 10, -25);
   }
-  const cycle = (t * 12) % 1;
-  const hit = cycle < 0.6 ? (cycle % 0.3) / 0.3 : 0;
-  const rise = Math.pow(sin(Math.PI * hit), 2);
+  const rise = swing(t);
+  const hit = impact(t);
   // The handle turns about the right carpenter's hand: raised beside its helmet, then
   // down until the head rests on the roof.
   const px = 10,
-    py = -15 + R(sin(t * tau * 6 + 1));
+    py = -15 - R(rise);
   // Raised over the helmet's front, then down onto the roof.
   const angle = -1.92 + rise * 0.7;
   const dx = cos(angle),
@@ -245,7 +269,7 @@ function workshop(t, tools, x, y) {
       box(rim ? ink : along > 0 ? "#e9ead8" : "#a9bfbc", gx, gy);
     }
   }
-  if (hit < 0.32 && cycle < 0.6) {
+  if (hit < 0.32) {
     for (let j = 0; j < 5; j++) {
       box(
         "#ffdd87",
