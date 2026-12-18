@@ -135,6 +135,29 @@ describe("terminal cells", () => {
   });
 });
 
+/** A real feed wired to the pointer as TerminalView wires it; `cached` is the pane's last screen. */
+function wiredFeed(cached: Frame | null = null) {
+  const feed = new TerminalFeed(
+    "agent",
+    () => true,
+    { setTimeout: () => 0, clearTimeout: () => {} },
+    () => undefined,
+  );
+  const { pointer, pane } = setupPane(
+    () => feed.history.get() ?? feed.live.get() ?? cached,
+    () => feed,
+    2,
+  );
+  let previous = feed.live.get();
+  feed.live.subscribe((frame) => {
+    pointer.liveChanged(previous, frame);
+    previous = frame;
+  });
+  feed.history.subscribe((frame) => pointer.historyChanged(frame));
+  feed.reset.subscribe(() => pointer.streamReset());
+  return { feed, pointer, pane };
+}
+
 describe("mouse selection", () => {
   it("publishes a drag as the primary selection and copies it on request", () => {
     const { pointer, pane, captured } = setup();
@@ -263,24 +286,7 @@ describe("mouse selection", () => {
     },
     { when: "the feed resets", next: null, text: "one\ntwo", cols: 20 },
   ])("copies the shown screen once when $when during Select All", ({ next, text, cols }) => {
-    const feed = new TerminalFeed(
-      "agent",
-      () => true,
-      { setTimeout: () => 0, clearTimeout: () => {} },
-      () => undefined,
-    );
-    const { pointer, pane } = setupPane(
-      () => feed.history.get() ?? feed.live.get(),
-      () => feed,
-      2,
-    );
-    let previous = feed.live.get();
-    feed.live.subscribe((frame) => {
-      pointer.liveChanged(previous, frame);
-      previous = frame;
-    });
-    feed.history.subscribe((frame) => pointer.historyChanged(frame));
-    feed.reset.subscribe(() => pointer.streamReset());
+    const { feed, pointer, pane } = wiredFeed();
     feed.receive(page(["one", "two"], { history: 8 }));
     pointer.selectAll();
     expect(pointer.copy()).toBe(true);
@@ -295,6 +301,39 @@ describe("mouse selection", () => {
     ]);
     expect(pointer.range(-1)).toBeUndefined();
     expect(pointer.range(0)).toEqual({ start: 0, end: cols });
+  });
+
+  it("copies the page where Select All began once, then drops it with the new run's first frame", () => {
+    const { feed, pointer, pane } = wiredFeed();
+    feed.setRun(1n);
+    feed.receive(page(["one", "two"], { history: 8 }));
+    pointer.selectAll();
+    expect(pointer.copy()).toBe(true);
+
+    feed.setRun(2n);
+    expect(pane.copy.mock.calls).toEqual([
+      ["one\ntwo", "primary"],
+      ["one\ntwo", "clipboard"],
+    ]);
+
+    feed.receive(page(["new", "run"], { seq: 1n }));
+    expect(pointer.range(0)).toBeUndefined();
+    expect(pointer.copy()).toBe(false);
+    expect(pane.copy).toHaveBeenCalledTimes(2);
+  });
+
+  it("copies the page where Select All began, not the pane's cached screen, when the feed drops its frame", () => {
+    const cached = page(["cached", "screen"]);
+    const { feed, pointer, pane } = wiredFeed(cached);
+    feed.receive(page(["one", "two"], { history: 8 }));
+    pointer.selectAll();
+    expect(pointer.copy()).toBe(true);
+
+    feed.connectionReset(false);
+    expect(pane.copy.mock.calls).toEqual([
+      ["one\ntwo", "primary"],
+      ["one\ntwo", "clipboard"],
+    ]);
   });
 
   it("pastes the primary selection on a middle click", () => {

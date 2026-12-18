@@ -46,5 +46,6 @@ live screen. Most of it is only in the daemon, so `TerminalFeed.collectAll` capt
 the missing rows (oldest first, within the in-flight budget) and the pointer highlights
 at once but publishes PRIMARY, and copies, only when every row has arrived. The feed
 owns validity while that selection is pending. If rows are lost, the pointer selects
-the shown screen (or the screen where selection began if the reset leaves none) and
-honors a queued Copy.
+the shown screen and honors a queued Copy. A reset that leaves no frame (new run,
+reconnect) selects the screen where selection began, never the pane's cached screen,
+and the next live frame drops that selection.

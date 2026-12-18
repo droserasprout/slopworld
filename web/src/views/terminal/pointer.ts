@@ -98,6 +98,11 @@ export class TerminalPointer {
   #stopCollect: (() => void) | null = null;
   /** Copy asked for while Select all waited: copy when the rows arrive. */
   #copyWhenCollected = false;
+  /**
+   * Select all's fallback to the page where it began, taken when the feed had no frame
+   * (new run, reconnect). The next live frame is a different screen, so it drops this.
+   */
+  #pageFallback: Selection | null = null;
 
   constructor(private readonly pane: Pane) {}
 
@@ -324,6 +329,15 @@ export class TerminalPointer {
   }
 
   liveChanged(previous: Frame | null, next: Frame | null): void {
+    if (!previous && next && this.#pageFallback) {
+      const stale = this.#selection === this.#pageFallback;
+      this.#pageFallback = null;
+      if (stale) {
+        this.cancel();
+        this.clear();
+        return;
+      }
+    }
     if (!previous || !next) return;
     if (
       next.altScreen !== previous.altScreen ||
@@ -432,8 +446,13 @@ export class TerminalPointer {
       const buffer = { cols: rows.cols, off: -rows.first, rows: rows.lines.length, lines: rows.lines };
       this.#selectRows(buffer, rows.first, rows.first + rows.lines.length - 1);
     } else {
-      const shown = this.pane.shown() ?? page;
-      this.#selectRows(shown, -shown.off, shownRowCount(shown) - 1 - shown.off);
+      // With no current frame, the page where selection began: the pane's cached screen
+      // may be older.
+      const feed = this.pane.feed();
+      const current = feed?.history.get() ?? feed?.live.get();
+      const shown = current ?? page;
+      const selection = this.#selectRows(shown, -shown.off, shownRowCount(shown) - 1 - shown.off);
+      if (!current) this.#pageFallback = selection;
     }
     if (copy) this.copy();
   }
