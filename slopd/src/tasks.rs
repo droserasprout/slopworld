@@ -87,6 +87,11 @@ pub struct Task {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gate {
+    /// The checkout selected when the round started, even if its worker exits.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worktree_id: String,
     /// Failed rounds sent back to the worker so far.
     #[serde(default)]
     pub attempts: u32,

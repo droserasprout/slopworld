@@ -29,6 +29,7 @@ const AUTHOR: &str = "slopd";
 #[derive(Clone, Debug)]
 struct Gated {
     project: String,
+    project_id: String,
     /// The recipient's worktree ID; empty for the original checkout.
     worktree: String,
     retries: u32,
@@ -89,6 +90,8 @@ impl FinishGates {
         let gate = Gate {
             attempts,
             finish_note: note.unwrap_or_default(),
+            project_id: gated.project_id.clone(),
+            worktree_id: gated.worktree.clone(),
             ..Gate::default()
         };
         let running = Some(
@@ -108,7 +111,7 @@ impl FinishGates {
             })
             .await?;
         self.app.sessions.notify_task(&task).await;
-        self.round(task, gated).await.map(Some)
+        self.round(task, Some(gated)).await.map(Some)
     }
 
     /// Restarts the rounds a stopped daemon left in `checking`, keeping their attempts.
@@ -121,11 +124,7 @@ impl FinishGates {
             }
         };
         for task in tasks.into_iter().filter(|t| t.status == Status::Checking) {
-            let gated = self.gated(&task).await.unwrap_or(Gated {
-                project: String::new(),
-                worktree: String::new(),
-                retries: 0,
-            });
+            let gated = self.recover_gate(&task).await;
             let id = task.id.clone();
             if let Err(error) = self.round(task, gated).await {
                 tracing::warn!(task = %id, "could not restart the finish gate: {error:#}");
@@ -144,18 +143,32 @@ impl FinishGates {
         let project = config.project(&session.project)?;
         project.finish_gate.enabled.then(|| Gated {
             project: project.name.clone(),
+            project_id: project.id.clone(),
             worktree: session.worktree.clone(),
             retries: project.finish_gate.retries,
         })
     }
 
+    /// Persisted rounds belong to the original checkout, even after a temporary
+    /// worker disappears. Legacy rounds can recover only from a surviving session.
+    async fn recover_gate(&self, task: &Task) -> Option<Gated> {
+        let gate = task.gate.as_ref()?;
+        if gate.project_id.is_empty() {
+            return self.gated(task).await;
+        }
+        let config = self.app.config_authority.read_config().await;
+        let project = config.projects.iter().find(|p| p.id == gate.project_id)?;
+        project.finish_gate.enabled.then(|| Gated {
+            project: project.name.clone(),
+            project_id: project.id.clone(),
+            worktree: gate.worktree_id.clone(),
+            retries: project.finish_gate.retries,
+        })
+    }
+
     /// Starts one round's runs and its watcher; settles at once when nothing runs.
-    async fn round(&self, task: Task, gated: Gated) -> Result<Task> {
-        let started = if gated.project.is_empty() {
-            Err(anyhow::anyhow!(
-                "the recipient or its project's gate is gone"
-            ))
-        } else {
+    async fn round(&self, task: Task, gated: Option<Gated>) -> Result<Task> {
+        let started = if let Some(gated) = &gated {
             Checks::new(&self.app)
                 .start(StartRequest {
                     project: gated.project.clone(),
@@ -165,17 +178,22 @@ impl FinishGates {
                     only_worktree: None,
                 })
                 .await
+        } else {
+            Err(anyhow::anyhow!(
+                "the recipient or its project's gate is gone"
+            ))
         };
         let stale = task
             .gate
             .as_ref()
             .map(|gate| gate.runs.clone())
             .unwrap_or_default();
-        let verdict = match started {
-            Err(error) => format!("Checks did not run: {error:#}."),
-            Ok(started) if started.runs.is_empty() => {
-                format!("Checks not needed: {}.", started.not_needed.join(", "))
-            }
+        let (status, verdict) = match started {
+            Err(error) => (Status::Failed, format!("Checks did not run: {error:#}.")),
+            Ok(started) if started.runs.is_empty() => (
+                Status::Done,
+                format!("Checks not needed: {}.", started.not_needed.join(", ")),
+            ),
             Ok(started) => {
                 let runs: Vec<String> = started.runs.into_iter().map(|run| run.id).collect();
                 let (id, recorded) = (task.id.clone(), runs.clone());
@@ -184,7 +202,14 @@ impl FinishGates {
                     .sessions
                     .task_store()
                     .run(move |tasks| tasks.set_gate_runs(&id, recorded))
-                    .await?;
+                    .await;
+                let armed = match armed {
+                    Ok(armed) => armed,
+                    Err(error) => {
+                        cancel_runs(&self.app, &runs).await;
+                        return Err(error);
+                    }
+                };
                 let Some(armed) = armed else {
                     // The task left `checking` meanwhile: nothing waits for these runs.
                     cancel_runs(&self.app, &runs).await;
@@ -196,13 +221,13 @@ impl FinishGates {
                     app: self.app.clone(),
                     task: armed.id.clone(),
                     runs,
-                    retries: gated.retries,
+                    retries: gated.as_ref().map_or(0, |gate| gate.retries),
                 };
                 tokio::spawn(watcher.watch());
                 return Ok(armed);
             }
         };
-        self.settle(&task.id, &stale, GateSettle::Settle(Status::Done, verdict))
+        self.settle(&task.id, &stale, GateSettle::Settle(status, verdict))
             .await
             .map(|settled| settled.unwrap_or(task))
     }

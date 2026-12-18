@@ -148,9 +148,18 @@ impl Checks {
                 started.not_needed.push(check.name.clone());
                 continue;
             }
-            let run = self
+            let run = match self
                 .queue(&target, check, request.trigger, inputs_changed)
-                .await?;
+                .await
+            {
+                Ok(run) => run,
+                Err(error) => {
+                    for run in &started.runs {
+                        self.cancel(&run.id).await;
+                    }
+                    return Err(error);
+                }
+            };
             started.runs.push(run);
         }
         Ok(started)

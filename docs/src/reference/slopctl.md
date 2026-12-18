@@ -118,6 +118,7 @@ main checkout, or a project with no needed checks, finishes at once with a note.
 the result the sender reads. Put `--skip-checks` before the result text. If the
 worker exits while checking, a pass still finishes the task and a failure fails it. A
 daemon restart runs the round's checks again without counting another attempt.
+If the round cannot start, the task fails with the error.
 Canceling the task cancels its runs.
 
 `task delegate --card KEY` and `worker spawn --card KEY` link the new task to that

@@ -162,7 +162,10 @@ async fn passed_checks_settle_the_finish_with_the_result_and_the_verdict() {
     let task = fixture.task().await;
     let checking = fixture.finish(&task.id, None).await.unwrap();
     assert_eq!(checking.status, Status::Checking);
-    assert_eq!(checking.gate.as_ref().unwrap().runs.len(), 1);
+    let gate = checking.gate.as_ref().unwrap();
+    assert_eq!(gate.runs.len(), 1);
+    assert_eq!(gate.project_id, PROJECT);
+    assert_eq!(gate.worktree_id, TREE);
     let done = fixture.settled(&task.id).await;
     assert_eq!(done.status, Status::Done, "{:?}", done.note);
     let note = done.note.unwrap();
@@ -173,6 +176,79 @@ async fn passed_checks_settle_the_finish_with_the_result_and_the_verdict() {
     let run = &checking.gate.unwrap().runs[0];
     let run = Checks::new(&fixture.app).get(run).await.unwrap();
     assert_eq!(run.trigger, Trigger::Finish);
+}
+
+#[tokio::test]
+async fn failure_to_start_checks_fails_the_finish() {
+    let fixture = Fixture::new("true", 2, true, TREE).await;
+    let mut trees = fixture.app.workspace.configuration.records.worktrees();
+    trees.worktrees[0].phase = WorktreePhase::Relocating;
+    fixture._manager.save_worktrees(&trees).await.unwrap();
+    let task = fixture.task().await;
+    let failed = fixture.finish(&task.id, None).await.unwrap();
+    assert_eq!(failed.status, Status::Failed);
+    let note = failed.note.unwrap();
+    assert!(
+        note.starts_with("Built it.\n\nChecks did not run:"),
+        "{note}"
+    );
+    assert!(note.contains("relocating"), "{note}");
+}
+
+#[tokio::test]
+async fn rearm_checks_the_recorded_worktree_after_the_recipient_disappears() {
+    // Simulate a restart with a checking task and no session of its recipient.
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(|tasks| {
+            let recipient = Participant {
+                name: "departed".into(),
+                identity: "4444444444444444".into(),
+            };
+            let task = tasks.create_owned(
+                Participant::named("host".into()),
+                recipient.clone(),
+                "Build it".into(),
+                Some(crate::tasks::WorkerTask {
+                    session: recipient.name.clone(),
+                    parent: "host".into(),
+                    durable: false,
+                }),
+            )?;
+            tasks.update_gated(
+                &recipient.identity,
+                &recipient.name,
+                &task.id,
+                Status::Checking,
+                None,
+                Some(Gate {
+                    project_id: PROJECT.into(),
+                    worktree_id: TREE.into(),
+                    attempts: 1,
+                    worker_exited: true,
+                    finish_note: "Built it.".into(),
+                    ..Default::default()
+                }),
+            )
+        })
+        .await
+        .unwrap();
+    FinishGates::new(&fixture.app).rearm().await;
+    let failed = fixture.settled(&task.id).await;
+    assert_eq!(failed.status, Status::Failed);
+    assert_eq!(failed.gate.unwrap().attempts, 1);
+    assert!(
+        failed
+            .note
+            .unwrap()
+            .contains("Worker exited; checks failed: client exit 1.")
+    );
+    let runs = Checks::new(&fixture.app).worktree_runs(PROJECT, TREE).await;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].status, RunStatus::Failed);
 }
 
 #[tokio::test]

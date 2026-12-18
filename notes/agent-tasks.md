@@ -34,8 +34,9 @@ Project planning and informational assignments belong to [Board](project-boards.
 
 The finish gate (`application/finish_gate.rs`, SW-518) is the only writer of `checking`.
 It keeps the recipient's result in the task's persisted `gate` record while one round of
-checks runs, so the attempt count survives a restart, which reruns the round without
-counting it. `settle_gate` applies only while the task is `checking` on exactly that
+checks runs, along with the project and worktree IDs, so a restart can rerun the round
+even after the recipient exits, without counting another attempt. A round that cannot
+start fails the task. `settle_gate` applies only while the task is `checking` on exactly that
 round's runs; a watcher left over from a cancel, a fail or a restart changes nothing.
 The recipient may only fail a `checking` task. A worker exit marks `worker_exited`
 instead of failing the task; the round then settles it. A failed round returns the task
