@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FontSources, fontChoice, fontValue, PREFERRED, resolveFont } from "../src/platform/fontSources";
+import { autoFont, type FontSources, fontChoice, fontValue, PREFERRED, resolveFont } from "../src/platform/fontSources";
 
 const sources = (
   device: string[],
@@ -55,6 +55,13 @@ describe("Auto", () => {
     const desktop = sources([], [], { platform: "tauri", deviceFallbacks: async (family) => [`fc(${family})`] });
     expect(await resolveFont("terminal", auto, desktop)).toEqual(["fc()"]);
     expect(await resolveFont("ui", auto, sources([], []))).toEqual([]);
+  });
+
+  it("names what it settles on, for the picker's label", async () => {
+    const host = [{ family: second!, monospace: true }];
+    expect(await autoFont("terminal", sources([first!], host))).toEqual({ source: "device", family: first });
+    expect(await autoFont("terminal", sources([], host))).toEqual({ source: "host", family: second });
+    expect(await autoFont("terminal", sources([], []))).toEqual({ source: "auto", family: "" });
   });
 
   it("does not ask the host when it is this machine", async () => {

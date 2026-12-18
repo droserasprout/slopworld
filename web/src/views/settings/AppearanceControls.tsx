@@ -5,6 +5,7 @@ import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { object } from "../../app/services/preferences";
 import {
+  autoFont,
   browserFonts,
   browserFontsGranted,
   canListBrowserFonts,
@@ -98,6 +99,8 @@ export function FontPicker(props: { kind: FontKind }) {
   const [device, setDevice] = createSignal<readonly InstalledFont[] | null>(null);
   const [host, setHost] = createSignal<readonly InstalledFont[]>([]);
   const [local, setLocal] = createSignal(false);
+  // What Auto picks here, for its label; the system's own default when no preferred font is found.
+  const [auto, setAuto] = createSignal("");
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const key = props.kind === "ui" ? "uiFont" : "terminalFont";
@@ -123,15 +126,22 @@ export function FontPicker(props: { kind: FontKind }) {
     try {
       const listDevice = async () =>
         desktop ? desktopFonts(true) : ask || (await browserFontsGranted()) ? browserFonts() : device();
-      const [mine, theirs, same] = await Promise.all([
+      const settled = async () => {
+        const choice = await autoFont(props.kind, sources);
+        if (choice.family) return choice.family;
+        return (await sources.deviceFallbacks("", props.kind))[0] ?? "system default";
+      };
+      const [mine, theirs, same, picked] = await Promise.all([
         listDevice(),
         connected() ? hostFonts(hub) : Promise.resolve([]),
         sources.sameMachine(),
+        settled(),
       ]);
       if (!current()) return;
       setDevice(mine);
       setHost(theirs);
       setLocal(same);
+      setAuto(picked);
     } catch (failure) {
       if (current()) setError(describeError(failure));
     } finally {
@@ -170,10 +180,10 @@ export function FontPicker(props: { kind: FontKind }) {
     return [...named, ...entries("device", fit(listed ?? []))];
   };
   const choices = (): SelectorOption<string>[] => {
-    const auto = { value: "", label: "Auto" };
-    if (local()) return [auto, ...entries("device", fit(device() ?? []))];
+    const automatic = { value: "", label: auto() ? `Auto (${auto()})` : "Auto" };
+    if (local()) return [automatic, ...entries("device", fit(device() ?? []))];
     return [
-      auto,
+      automatic,
       { label: ON_DEVICE, children: deviceEntries },
       {
         label: ON_HOST,

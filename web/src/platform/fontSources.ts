@@ -49,20 +49,28 @@ export interface FontSources {
 
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "accent" }) === 0;
 
+/** What Auto settles on: a preferred family on this device or the host, else none. */
+export async function autoFont(kind: FontKind, sources: FontSources): Promise<FontChoice> {
+  for (const family of PREFERRED[kind]) if (await sources.deviceHas(family, kind)) return { source: "device", family };
+  if (!(await sources.sameMachine())) {
+    const offered = await sources.hostFamilies().catch(() => []);
+    for (const family of PREFERRED[kind]) {
+      if (offered.some((font) => same(font.family, family) && (kind === "ui" || font.monospace))) {
+        return { source: "host", family };
+      }
+    }
+  }
+  return { source: "auto", family: "" };
+}
+
 /** The CSS family names, in order, for a preference; empty leaves the CSS defaults. */
 export async function resolveFont(kind: FontKind, choice: FontChoice, sources: FontSources): Promise<string[]> {
   const local = await sources.sameMachine();
   const device = async (family: string) => [family, ...(await sources.deviceFallbacks(family, kind))];
   const host = async (family: string) => (local ? device(family) : [...(await sources.hostFaces(family)), family]);
-  if (choice.source === "device") return device(choice.family);
-  if (choice.source === "host") return host(choice.family);
-  for (const family of PREFERRED[kind]) if (await sources.deviceHas(family, kind)) return device(family);
-  if (!local) {
-    const offered = await sources.hostFamilies().catch(() => []);
-    for (const family of PREFERRED[kind]) {
-      if (offered.some((font) => same(font.family, family) && (kind === "ui" || font.monospace))) return host(family);
-    }
-  }
+  const settled = choice.source === "auto" ? await autoFont(kind, sources) : choice;
+  if (settled.source === "device") return device(settled.family);
+  if (settled.source === "host") return host(settled.family);
   return [...(await sources.deviceFallbacks("", kind))];
 }
 
