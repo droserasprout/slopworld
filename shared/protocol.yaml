@@ -598,6 +598,7 @@ websocket:
     - files_changed
     - heartbeat
     - command_failed
+    - session_titles
   messages:
     - redraw
     - sub

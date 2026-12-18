@@ -198,11 +198,13 @@ async fn read_heads(worktrees: &mut [WorktreeTarget], needed: &[String]) {
         .collect()
         .await;
     for (index, head) in heads {
-        worktrees[index].head = if head.is_empty() {
-            ReviewHead::Unavailable
-        } else {
-            ReviewHead::Known(head)
-        };
+        if let Some(tree) = worktrees.get_mut(index) {
+            tree.head = if head.is_empty() {
+                ReviewHead::Unavailable
+            } else {
+                ReviewHead::Known(head)
+            };
+        }
     }
 }
 

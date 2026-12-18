@@ -190,7 +190,7 @@ fn shared_memory_follows_project_identity_and_never_a_reused_name() {
     let fresh = profile.join("project-memory/2222222222222222/.claude/memory");
     assert_eq!(
         recreated.last(),
-        Some(&(fresh.to_string_lossy().into_owned(), memory.1.clone()))
+        Some(&(fresh.to_string_lossy().into_owned(), memory.1))
     );
     assert!(!fresh.join("MEMORY.md").exists());
     assert!(source.join("MEMORY.md").is_file());
