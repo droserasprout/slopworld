@@ -119,6 +119,23 @@ describe("Board catalog reads", () => {
     for (const release of releases) release();
   });
 
+  it("polls the catalog for a sole watcher, such as the session form's board choices", async () => {
+    vi.useFakeTimers();
+    try {
+      const replies = [catalog("s-1", { todo: { cards: [card("a")] } }), catalog("s-2", { todo: { cards: [] } })];
+      const { hub } = fakeHub({ "GET boards": () => replies.shift() });
+      const service = new BoardsService(hub);
+      const release = service.watch();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service.catalog.value.get()?.revision).toBe("s-1");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(service.catalog.value.get()?.revision).toBe("s-2");
+      release();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads an opened card by itself, in full and with archived cards", async () => {
     const full = catalog("s-1", { todo: { cards: [card("a", { comments: [{ text: "Hi" }] })] } });
     const { hub, last } = fakeHub({ "GET boards": () => full });

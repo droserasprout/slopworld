@@ -5,6 +5,7 @@ import { Tasks } from "../src/app/services/tasks";
 import { createUsage } from "../src/app/services/usage";
 import { resetDeadline } from "../src/app/services/usageFormat";
 import { Hub, type HubClock } from "../src/hub/hub";
+import { Value } from "../src/hub/value";
 import {
   AckSchema,
   ConfigResultSchema,
@@ -12,12 +13,14 @@ import {
   SessionResultSchema,
   SessionsReplySchema,
   type SessionViewSchema,
+  type Task,
   TaskResultSchema,
   TaskSchema,
   TasksReplySchema,
   UsageSnapshotSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
+import { wantedKey } from "../src/views/tasks/fullTasks";
 
 function pending<T>() {
   let resolve!: (value: T) => void;
@@ -396,6 +399,51 @@ describe("task and usage refresh", () => {
     failing = true;
     expect((await tasks.whole(row("b", 3n)))?.body).toBe("full b");
     hub.stop();
+  });
+
+  it("publishes a retried whole read to every reader and asks again while a shown task is stale", async () => {
+    let failing = true;
+    const call = vi.fn(async () => {
+      if (failing) throw new Error("offline");
+      return { task: create(TaskSchema, { id: "a", body: "full a", updatedMs: 2n }) };
+    });
+    const tasks = new Tasks({ call, endpointIdentity: new Value<number | undefined>(1) } as unknown as Hub);
+    const row = create(TaskSchema, { id: "a", updatedMs: 2n });
+    expect(await tasks.whole(row)).toBeUndefined();
+    // Still missing, so the next poll changes what the view wants; once read, it does not.
+    expect(wantedKey([row], tasks.wholeTasks.get(), 1)).not.toBe(wantedKey([row], tasks.wholeTasks.get(), 2));
+    failing = false;
+    expect((await tasks.whole(row))?.body).toBe("full a");
+    // Every view reads the shared cache, not its own copy of the answer.
+    expect(tasks.wholeTasks.get().get("a")?.body).toBe("full a");
+    expect(wantedKey([row], tasks.wholeTasks.get(), 2)).toBe(wantedKey([row], tasks.wholeTasks.get(), 3));
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the whole-task cache over on another daemon and drops reads to the previous one", async () => {
+    const endpointIdentity = new Value<number | undefined>(1);
+    const answers: ReturnType<typeof pending<{ task: Task }>>[] = [];
+    const call = vi.fn(() => {
+      const answer = pending<{ task: Task }>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const tasks = new Tasks({ call, endpointIdentity } as unknown as Hub);
+    const row = create(TaskSchema, { id: "a", updatedMs: 1n });
+    const first = tasks.whole(row);
+    answers[0]!.resolve({ task: create(TaskSchema, { id: "a", body: "old daemon", updatedMs: 5n }) });
+    await first;
+    const late = tasks.whole(create(TaskSchema, { id: "a", updatedMs: 6n }));
+    endpointIdentity.set(2);
+    expect(tasks.wholeTasks.get().size).toBe(0);
+    // The same ID on the new daemon is read from it, however new the old answer was.
+    const fresh = tasks.whole(row);
+    expect(call).toHaveBeenCalledTimes(3);
+    answers[1]!.resolve({ task: create(TaskSchema, { id: "a", body: "old daemon, later", updatedMs: 6n }) });
+    expect(await late).toBeUndefined();
+    answers[2]!.resolve({ task: create(TaskSchema, { id: "a", body: "new daemon", updatedMs: 1n }) });
+    expect((await fresh)?.body).toBe("new daemon");
+    expect(tasks.wholeTasks.get().get("a")?.body).toBe("new daemon");
   });
 
   it("shows a recorded worker failure even if the spawn request fails", async () => {

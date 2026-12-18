@@ -338,3 +338,30 @@ fn summary_keeps_short_bodies_whole_and_cuts_long_ones_on_a_character() {
     let exact = "x".repeat(SUMMARY_CHARS);
     assert_eq!(task(&exact).summary().body, exact);
 }
+
+#[test]
+fn update_times_increase_per_task_on_ties_and_a_clock_behind_the_record() {
+    // A record stamped an hour ahead stands in for a wall clock that stepped back.
+    let ahead = crate::clock::unix_ms() + 3_600_000;
+    let mut task = Task {
+        id: "t".into(),
+        from: "alice".into(),
+        to: "bob".into(),
+        from_id: "alice".into(),
+        to_id: "bob".into(),
+        body: "check".into(),
+        status: Status::Queued,
+        note: None,
+        history: Vec::new(),
+        created_ms: ahead,
+        updated_ms: ahead,
+        worker: None,
+        gate: None,
+    };
+    task.record_update("bob".into(), Status::Working, None);
+    assert_eq!(task.updated_ms, ahead + 1);
+    // Back to back, within one millisecond or not.
+    task.record_update("bob".into(), Status::Done, Some("ok".into()));
+    assert_eq!(task.updated_ms, ahead + 2);
+    assert_eq!(task.history[1].timestamp_ms, ahead + 2);
+}

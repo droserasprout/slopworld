@@ -227,6 +227,25 @@ describe("browser transport", () => {
     await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow("HTTP 401");
   });
 
+  it("lets health name the error when the browser refuses to create the socket", async () => {
+    stubBrowser(401);
+    vi.stubEnv("DEV", false);
+    const refuse = vi.fn(() => {
+      throw new SyntaxError("invalid subprotocol");
+    });
+    vi.stubGlobal("WebSocket", refuse);
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toBeInstanceOf(
+      PairingRequired,
+    );
+    // A healthy daemon leaves the browser's own error.
+    stubBrowser();
+    vi.stubGlobal("WebSocket", refuse);
+    await expect(new BrowserTransport().connect({ message: vi.fn(), closed: vi.fn() })).rejects.toThrow(
+      "invalid subprotocol",
+    );
+    expect(refuse).toHaveBeenCalledTimes(2);
+  });
+
   it("sends the pairing proof stored for its path with fetches and as a socket subprotocol", async () => {
     stubBrowser();
     const stored = new Map([

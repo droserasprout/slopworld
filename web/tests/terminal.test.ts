@@ -610,6 +610,19 @@ describe("renderer and latency", () => {
       expect(ctx.drawImage).toHaveBeenCalledTimes(1);
     });
 
+    it("paints each slot once when the grid shrinks below the cursor's old row", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const { ctx, renderer } = mockRenderer();
+      const pitch = renderer.metrics.height;
+      const lines = (rows: number) => Array.from({ length: rows }, (_, row) => `line ${row}`);
+      renderer.paint(frame(lines(50), { cx: 0, cy: 49 }), true);
+      ctx.setTransform.mockClear();
+      renderer.paint(frame(lines(40), { cx: 0, cy: 39 }), true);
+      // Row 49 of the old grid would wrap onto slot 8 of the new 41-slot ring.
+      const slots = ctx.setTransform.mock.calls.filter((call) => call[0] === 1 && call[5] === 8 * pitch);
+      expect(slots).toHaveLength(1);
+    });
+
     it("composites only the bands of rows it painted", () => {
       vi.stubGlobal("devicePixelRatio", 1);
       const { ctx, renderer, surfaces } = mockRenderer();

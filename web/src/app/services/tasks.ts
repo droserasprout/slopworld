@@ -3,10 +3,12 @@
 //! while a reader holds it, with the list's revision so an unchanged list is not resent.
 //! The feed holds list rows: each body on one line and cut, without the note or history.
 //! Views that show a task's text read it whole with `whole`, which shares one read
-//! per task and change (its `updatedMs`) among every view showing it.
+//! per task and change (its `updatedMs`, which the daemon raises on every change)
+//! among every view showing it, through the endpoint-scoped `wholeTasks` cache.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
+import { Value } from "../../hub/value";
 import { documentVisibility, visiblePoll } from "../../platform/pageVisibility";
 import type { Task, TaskBatchResult } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
@@ -100,9 +102,10 @@ export function batchError(result: TaskBatchResult): string | null {
   return `Changed ${result.committed.length} tasks; failed ${result.failed.length}; not attempted ${result.unattempted.length}. ${details}`;
 }
 
-interface WholeTask {
-  task?: Task;
-  pending?: { readonly updatedMs: bigint; readonly read: Promise<Task | undefined> };
+/** A whole-task read in flight for a row at least as new as `updatedMs`. */
+interface PendingWhole {
+  readonly updatedMs: bigint;
+  readonly read: Promise<Task | undefined>;
 }
 
 export class Tasks {
@@ -112,8 +115,17 @@ export class Tasks {
   #stopPoll: (() => void) | undefined;
   /** The daemon revision of each list read, so a value only ever pairs with its own. */
   readonly #revisions = new WeakMap<Task[], string>();
-  /** Whole tasks by ID, each with the read in flight for a newer row. */
-  readonly #whole = new Map<string, WholeTask>();
+  /**
+   * Whole tasks by ID, as last read from the current endpoint, shared by every view
+   * showing them. A failed read keeps the last whole task.
+   */
+  readonly wholeTasks = new Value<ReadonlyMap<string, Task>>(new Map());
+  /**
+   * Counts settled list reads, changed or not, so a view can retry a whole task whose
+   * read failed or is still missing on the next poll or reconnect.
+   */
+  readonly polls = new Value(0);
+  readonly #pending = new Map<string, PendingWhole>();
 
   constructor(readonly hub: Hub) {
     this.feed = new Resource(hub, {
@@ -122,6 +134,7 @@ export class Tasks {
         const since = held ? this.#revisions.get(held) : undefined;
         // The host UI is the operator's task board, so it lists agent-to-agent work too.
         const reply = await hub.call("tasks", "GET", { query: { all: true, summary: true, since }, caller: HOST });
+        this.polls.set(this.polls.get() + 1);
         if (reply.unchanged && held) return held;
         const tasks = reply.tasks.sort((a, b) =>
           a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : a.id.localeCompare(b.id),
@@ -130,6 +143,12 @@ export class Tasks {
         this.#forgetWhole(tasks);
         return tasks;
       },
+    });
+    // Another daemon's tasks may share IDs with different histories: start over, and
+    // drop reads still in flight to the previous one.
+    hub.endpointIdentity?.subscribe(() => {
+      this.#pending.clear();
+      this.wholeTasks.set(new Map());
     });
   }
 
@@ -158,35 +177,52 @@ export class Tasks {
     return tasks ? this.#revisions.get(tasks) : undefined;
   }
 
+  /** A whole task is at least as new as its feed row; the daemon's change times rise per task. */
+  static fresh(task: Task | undefined, row: Task): boolean {
+    return !!task && task.updatedMs >= row.updatedMs;
+  }
+
   /**
-   * The task of a feed row whole: body, note and history. Reads it only when no
-   * held or pending read is at least as new as the row, so views showing the same
-   * task share one read per change. A failed read keeps the last whole task.
+   * The task of a feed row whole: body, note and history, published to `wholeTasks`.
+   * Reads it only when no held or pending read is at least as new as the row, so
+   * views showing the same task share one read per change. A failed read keeps the
+   * last whole task; the next call reads again.
    */
-  async whole(row: Task): Promise<Task | undefined> {
-    const entry = this.#whole.get(row.id) ?? {};
-    this.#whole.set(row.id, entry);
-    if (entry.task && entry.task.updatedMs >= row.updatedMs) return entry.task;
-    if (entry.pending && entry.pending.updatedMs >= row.updatedMs) return entry.pending.read;
-    const read = this.hub
+  whole(row: Task): Promise<Task | undefined> {
+    const held = this.wholeTasks.get().get(row.id);
+    if (Tasks.fresh(held, row)) return Promise.resolve(held);
+    const pending = this.#pending.get(row.id);
+    if (pending && pending.updatedMs >= row.updatedMs) return pending.read;
+    const endpoint = this.hub.endpointIdentity?.get();
+    const current = () => this.hub.endpointIdentity?.get() === endpoint;
+    const read: Promise<Task | undefined> = this.hub
       .call("task", "GET", { params: { id: row.id }, caller: HOST })
-      .then(({ task }) => {
-        // A newer read may have landed first; never step back.
-        if (task && (!entry.task || task.updatedMs >= entry.task.updatedMs)) entry.task = task;
-        return entry.task;
-      })
-      .catch(() => entry.task)
+      .then(
+        ({ task }) => {
+          if (!current()) return undefined;
+          const whole = this.wholeTasks.get();
+          const last = whole.get(row.id);
+          // A newer read may have landed first; never step back.
+          if (task && (!last || task.updatedMs >= last.updatedMs)) {
+            this.wholeTasks.set(new Map(whole).set(row.id, task));
+          }
+          return this.wholeTasks.get().get(row.id);
+        },
+        () => (current() ? this.wholeTasks.get().get(row.id) : undefined),
+      )
       .finally(() => {
-        if (entry.pending?.read === read) entry.pending = undefined;
+        if (this.#pending.get(row.id)?.read === read) this.#pending.delete(row.id);
       });
-    entry.pending = { updatedMs: row.updatedMs, read };
+    this.#pending.set(row.id, { updatedMs: row.updatedMs, read });
     return read;
   }
 
   /** Drop whole tasks the list no longer holds. */
   #forgetWhole(rows: readonly Task[]): void {
     const listed = new Set(rows.map((row) => row.id));
-    for (const id of this.#whole.keys()) if (!listed.has(id)) this.#whole.delete(id);
+    const whole = this.wholeTasks.get();
+    if ([...whole.keys()].every((id) => listed.has(id))) return;
+    this.wholeTasks.set(new Map([...whole].filter(([id]) => listed.has(id))));
   }
 
   spawn(body: RequestOf<"workers", "POST">, caller = HOST) {

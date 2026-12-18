@@ -52,9 +52,16 @@ export class BrowserTransport implements Transport {
     // The health check and the socket start together: the check is only there to name
     // a refusal, since browsers hide the HTTP status of a failed WebSocket upgrade.
     const health = checkHealth();
-    // Awaited below, unless the socket cannot even be created.
     health.catch(() => undefined);
-    const opening = openSocket(handlers);
+    let opening: Opening;
+    try {
+      opening = openSocket(handlers);
+    } catch (error) {
+      // A socket the browser refuses to create (a malformed proof protocol, say) still
+      // lets health name a refusal first: a revoked pairing asks to pair again.
+      await health;
+      throw error;
+    }
     // Health decides the error: a refused socket says nothing about why.
     let healthReply: Uint8Array;
     try {

@@ -108,7 +108,9 @@ impl Task {
     fn record_update(&mut self, sender: String, status: Status, note: Option<String>) {
         self.status = status;
         self.note.clone_from(&note);
-        self.updated_ms = crate::clock::unix_ms();
+        // Strictly increasing per task, even when two updates share a millisecond or the
+        // wall clock steps back: readers key a task's whole record on its change time.
+        self.updated_ms = crate::clock::unix_ms().max(self.updated_ms.saturating_add(1));
         self.history.push(TaskUpdate {
             sender,
             status,

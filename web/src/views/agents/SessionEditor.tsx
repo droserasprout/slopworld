@@ -147,7 +147,10 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
   const templates = useResource(launchCatalog.templates);
   const presets = useResource(launchCatalog.presets);
   const prompts = useResource(library.items);
-  const boardCatalog = useResource(boards.catalog);
+  // Watched, not just held: no push refreshes the catalog, so only the board poll
+  // brings another client's project or board changes to the Visible boards choices.
+  onSettled(() => boards.watch());
+  const boardCatalog = useValue(boards.catalog.value);
   const boardError = useValue(boards.catalog.error);
   const presetsError = useValue(launchCatalog.presets.error);
   const capabilities = useValue(app.hub.capabilities);

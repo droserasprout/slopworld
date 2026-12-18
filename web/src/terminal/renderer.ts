@@ -249,7 +249,9 @@ export class TerminalRenderer {
         dirty.add(row);
       }
     }
-    if (oldCursor?.x !== cursor?.x || oldCursor?.y !== cursor?.y || oldCursor?.shape !== cursor?.shape) {
+    // A full paint already redraws every row, and after a resize the old cursor's row
+    // may lie beyond the new grid, where the ring would wrap it onto a live slot.
+    if (!full && (oldCursor?.x !== cursor?.x || oldCursor?.y !== cursor?.y || oldCursor?.shape !== cursor?.shape)) {
       if (oldCursor) dirty.add(oldCursor.y);
       if (cursor) dirty.add(cursor.y);
     }
