@@ -6,8 +6,9 @@ import { gentleTips } from "../app/tips";
 import { openSessionEditor } from "../views/agents/SessionEditor";
 import { openFileView } from "../views/readers/targets";
 import { groups, type LayoutNode } from "../workspace/layout";
-import { bold, dim, fileText, green, orange, red } from "./content";
+import { bold, dim, green, orange, red } from "./content";
 import type { Run } from "./daemon";
+import { type Checkout, isFile } from "./files";
 import {
   agent,
   type CardInit,
@@ -18,8 +19,8 @@ import {
   minutesAgo,
   ROOT,
   type TaskInit,
-  tree,
   type World,
+  type WorldState,
 } from "./world";
 
 interface Stage {
@@ -58,8 +59,8 @@ const resolve = (arg: string) =>
   (arg.startsWith("~") ? HOME + arg.slice(1) : arg.startsWith("/") ? arg : `${ROOT}/${arg}`).replace(/\/+$/, "");
 const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
 
-/** The output of `command`, or null for one the demo does not know. */
-function answer(command: string, sandboxed: boolean): Run[][] | null {
+/** The output of `command` in the main checkout `files`, or null for one the demo does not know. */
+function answer(command: string, sandboxed: boolean, files: Checkout): Run[][] | null {
   // A redirect writes to its target: allowed, unless the sandbox protects the path.
   const redirect = /\s>>?\s*(\S+)\s*$/.exec(command);
   if (redirect) {
@@ -85,22 +86,27 @@ function answer(command: string, sandboxed: boolean): Run[][] | null {
   if (name === "git")
     return [["On branch main"], ["Changes not staged for commit:"], [red("\tmodified:   slopd/src/sandbox/plan.rs")]];
   if (name === "ls") {
-    const listing = inside ? tree[relative] : undefined;
+    const listing = inside ? files.tree[relative] : undefined;
     if (listing) return [[[...(listing.dirs ?? []), ...(listing.files ?? [])].join("  ")]];
-    if (inside) return fileText(relative).length ? [[relative.split("/").pop()!]] : missing;
+    if (inside) return isFile(files, relative) ? [[relative.split("/").pop()!]] : missing;
     if (path === `${HOME}/git`) return [["billing  slopworld"]];
     if (path === HOME) return [["git  notes"]];
     if (hidden === path) return sandboxed ? [] : [[HIDDEN[path]!.join("  ")]];
     return missing;
   }
   if (name === "cat") {
-    if (inside && fileText(relative).length) return fileText(relative).map((line) => [line]);
+    if (inside && isFile(files, relative))
+      return (files.text[relative] ?? "")
+        .replace(/\n$/, "")
+        .split("\n")
+        .map((line) => [line]);
     return (sandboxed && hidden) || !OUTSIDE_FILES[path] ? missing : [[OUTSIDE_FILES[path]]];
   }
   return null;
 }
 
-function shell({ world: { daemon }, wait }: Stage, session: string, prompt: Run[], sandboxed = false): Shell {
+function shell({ world, wait }: Stage, session: string, prompt: Run[], sandboxed = false): Shell {
+  const { daemon } = world;
   let line = "";
   let hinted = false;
   const ready = () => {
@@ -112,7 +118,7 @@ function shell({ world: { daemon }, wait }: Stage, session: string, prompt: Run[
     const command = line.trim();
     if (command === "clear") daemon.clear(session);
     else if (command) {
-      const rows = answer(command, sandboxed);
+      const rows = answer(command, sandboxed, world.checkouts.main!);
       for (const row of rows ?? [[`${sandboxed ? "bash" : "zsh"}: command not found: ${command.split(/\s+/)[0]}`]]) {
         daemon.print(session, ...row);
       }
@@ -444,9 +450,14 @@ function backstage(stage: Stage): void {
       shell(stage, session.name, HOST_PROMPT);
       return;
     }
+    // A custom command runs in the sandbox as a plain shell would.
+    const command = session.launch?.commandPreset || "";
+    if (!(command in MODELS)) {
+      shell(stage, session.name, SANDBOX_PROMPT, true);
+      return;
+    }
     // A visitor's own agent: the chosen program's screen, and the same answer to every prompt.
-    const command = session.launch?.command ?? "claude";
-    const kind = command === "codex" || command === "pi" ? command : "claude";
+    const kind = command as keyof typeof MODELS;
     const program = open(session.name, kind, MODELS[kind]);
     if (prompt?.trim()) {
       program.prompt(prompt.trim());
@@ -564,19 +575,31 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     app.services.git.requestRefresh();
   };
   const [presets, plan, tests] = initialGitFiles();
-  const cards = structuredClone(world.cards);
+  // The turn's reset takes back only what the lead wrote on SW-42: a visitor's own edits stay.
+  const CARD = "c-SW-42";
+  const start = world.findCard(CARD);
+  const home = start && { column: start.column, index: world.cards[start.column]!.indexOf(start.card) };
+  const checked = new Set<bigint>();
+  const written = new Set<bigint>();
+  const write = (text: string) => {
+    const entry = world.entry("lead", text);
+    written.add(entry.id);
+    return entry;
+  };
   /** `slopctl board ARGS` from the lead: SW-42 changes, and the CLI prints its summary line. */
   const board = async (args: string, change: (card: CardInit) => Partial<CardInit>, column?: Column) => {
-    const summary = world.editCard("SW-42", change, column);
+    const summary = world.editCard(CARD, change, column);
     void app.services.boards.catalog.refresh();
-    await lead.run("Bash", `slopctl board ${args}`, 500, [summary]);
+    await lead.run("Bash", `slopctl board ${args}`, 500, [summary || red("Error: card SW-42 is archived or gone")]);
   };
   const check = (id: bigint) =>
     board(`check SW-42 ${id}`, (card) => {
       const item = card.checklist?.find((each) => each.id === id);
+      if (!item || item.done) return {};
+      checked.add(id);
       return {
         checklist: card.checklist?.map((each) => (each === item ? { ...each, done: true } : each)),
-        activity: [...(card.activity ?? []), world.entry("lead", `Checked: ${item?.text ?? ""}`)],
+        activity: [...(card.activity ?? []), write("Completed a checklist item")],
       };
     });
 
@@ -708,11 +731,16 @@ async function leadTurn(stage: Stage): Promise<() => void> {
   await check(4n);
   const note = "Dangling symlinks are skipped like missing binds, with a test. Ready in the Git tab.";
   await board(`comment SW-42 "${note}"`, (card) => ({
-    comments: [...(card.comments ?? []), world.entry("lead", note)],
+    comments: [...(card.comments ?? []), write(note)],
   }));
+  const list = (id?: string) => world.columns.find((each) => each.id === id)?.name ?? "";
   await board(
     "move-card SW-42 Review",
-    (card) => ({ activity: [...(card.activity ?? []), world.entry("lead", "Moved to Review")] }),
+    (card) => {
+      const from = world.findCard(CARD)?.column;
+      if (from === "review" || !world.cards.review) return {};
+      return { activity: [...(card.activity ?? []), write(`Moved: ${list(from)} → ${list("review")}`)] };
+    },
     "review",
   );
   // The turn runs on until it is long enough for the daemon's notice.
@@ -726,9 +754,14 @@ async function leadTurn(stage: Stage): Promise<() => void> {
 
   return () => {
     if (side) app.workspace.close(side);
-    world.sessions = world.sessions.filter((each) => each.name !== "review-1");
+    world.sessions = world.sessions.filter((each) => each.id !== "s-review-1");
     world.tasks = world.tasks.filter((each) => each.id !== "t-118");
-    world.cards = cards;
+    world.editCard(CARD, (card) => ({
+      checklist: card.checklist?.map((item) => (checked.has(item.id ?? 0n) ? { ...item, done: false } : item)),
+      comments: card.comments?.filter((each) => !written.has(each.id ?? 0n)),
+      activity: card.activity?.filter((each) => !written.has(each.id ?? 0n)),
+    }));
+    if (home && world.findCard(CARD)?.column === "review") world.placeCard(CARD, home.column, home.index);
     world.settle();
     world.spend();
     world.publishSessions();
@@ -887,27 +920,36 @@ const scenes: Record<string, Scene> = {
         await replaying();
         void app.services.boards.catalog.refresh();
       };
-      const start = structuredClone(world.cards);
-      const take = (from: Column, key: string) => {
-        const found = world.cards[from].find((each) => each.key === key)!;
-        world.cards[from] = world.cards[from].filter((each) => each !== found);
-        return found;
+      // Each move is taken back at the end of the loop, so a visitor's own edits stay. A card
+      // or list the visitor removed or archived leaves its move out.
+      const undo: (() => void)[] = [];
+      const shift = (id: string, to: Column, front: boolean, assignee?: string) => {
+        const found = world.findCard(id);
+        if (!found || found.card.archivedMs || !world.cards[to]) return;
+        const { column, card } = found;
+        const index = world.cards[column]!.indexOf(card);
+        if (assignee) world.editCard(id, () => ({ assignee }));
+        world.placeCard(id, to, front ? 0 : undefined);
+        undo.unshift(() => {
+          if (assignee) world.editCard(id, (now) => (now.assignee === assignee ? { assignee: card.assignee } : {}));
+          if (world.findCard(id)?.column === to) world.placeCard(id, column, index);
+        });
       };
       await wait(2200);
       await replaying();
-      world.cards.review = [take("doing", "SW-42"), ...world.cards.review];
+      shift("c-SW-42", "review", true);
       await refresh();
       await wait(2400);
       await replaying();
-      world.cards.doing = [...world.cards.doing, { ...take("todo", "SW-44"), assignee: "lead" }];
+      shift("c-SW-44", "doing", false, "lead");
       await refresh();
       await wait(2400);
       await replaying();
-      world.cards.done = [take("review", "SW-40"), ...world.cards.done];
+      shift("c-SW-40", "done", true);
       await refresh();
       await wait(4500);
       await replaying();
-      world.cards = start;
+      for (const step of undo) step();
       await refresh();
     },
   },
@@ -1045,14 +1087,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
   }
 
   // What the scenes change, as it was before the first one: a replay starts over from here.
-  const initial = structuredClone({
-    sessions: world.sessions,
-    gitFiles: world.gitFiles,
-    tasks: world.tasks,
-    cards: world.cards,
-    columns: world.columns,
-    prefix: world.prefix,
-  });
+  const initial = world.snapshot();
   /** Bumped by a replay: every timeline started before it ends at its next wait. */
   let epoch = 0;
   const views = new Map<string, View>();
@@ -1106,7 +1141,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
       views.clear();
       started.clear();
       showing = next;
-      reset(app, world, structuredClone(initial));
+      reset(app, world, initial);
       opening();
       void start(next, sidebar).catch(ended);
       return;
@@ -1136,11 +1171,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
 }
 
 /** Back to the workspace and data the page opened on: no dialog, no panes, the sidebar out. */
-function reset(
-  app: AppContext,
-  world: World,
-  initial: Pick<World, "sessions" | "gitFiles" | "tasks" | "cards" | "columns" | "prefix">,
-): void {
+function reset(app: AppContext, world: World, initial: WorldState): void {
   for (const dialog of document.querySelectorAll(".dialog")) {
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   }
@@ -1149,7 +1180,7 @@ function reset(
   const root = app.workspace.layout.get();
   for (const pane of root ? groups(root).flatMap((each) => each.panes) : []) app.workspace.close(pane.id);
   if (!app.workspace.sidebarVisible.get()) app.workspace.toggleSidebar();
-  Object.assign(world, initial);
+  world.restore(initial);
   world.settle();
   world.spend();
   world.publishSessions();

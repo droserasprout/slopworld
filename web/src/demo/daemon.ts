@@ -24,6 +24,8 @@ interface Call {
   query: URLSearchParams;
   /** The decoded request message. */
   request: Record<string, unknown>;
+  /** The agent the request acts for; "host" for the operator. */
+  caller: string;
 }
 /** A canned reply: the init object for the route's reply message. */
 type Reply = (call: Call) => Record<string, unknown> | undefined;
@@ -229,10 +231,53 @@ export class DemoDaemon implements Transport {
 
   /** Receive what a visitor types into terminal `name`. */
   input(name: string, input: Input): void {
-    this.#inputs.set(name, input);
+    this.#inputs.set(this.#current(name), input);
   }
 
-  async http(method: HttpMethod, path: string, body?: Uint8Array): Promise<Uint8Array> {
+  /** Earlier names of renamed sessions, and the name each goes by now. A script keeps
+   * writing to the name it started with, so its output follows the rename. */
+  readonly #renamed = new Map<string, string>();
+
+  #current(name: string): string {
+    let current = name;
+    for (let hops = 0; this.#renamed.has(current) && hops < 64; hops++) current = this.#renamed.get(current)!;
+    return current;
+  }
+
+  /** Whether a script still writes to `name` under a session renamed away from it. */
+  renamedFrom(name: string): boolean {
+    return this.#renamed.has(name);
+  }
+
+  /** Session `from` is now `to`: its terminal and its input go with it. */
+  rename(from: string, to: string): void {
+    this.#move(from, to);
+    this.#renamed.delete(to);
+    this.#renamed.set(from, to);
+  }
+
+  /** Undo every rename, as a replay starts over with the original names. */
+  forgetRenames(): void {
+    for (const [from, to] of [...this.#renamed].reverse()) this.#move(to, from);
+    this.#renamed.clear();
+  }
+
+  #move(from: string, to: string): void {
+    for (const map of [this.#terminals, this.#inputs] as Map<string, unknown>[]) {
+      if (map.has(from)) map.set(to, map.get(from));
+      map.delete(from);
+    }
+    this.#subscribed.delete(from);
+    this.#dirty.delete(from);
+  }
+
+  async http(
+    method: HttpMethod,
+    path: string,
+    body?: Uint8Array,
+    _keepalive?: boolean,
+    caller?: string,
+  ): Promise<Uint8Array> {
     const [pathname = "", search = ""] = path.split("?");
     for (const route of compiled) {
       const match = route.pattern.exec(pathname);
@@ -240,7 +285,7 @@ export class DemoDaemon implements Transport {
       if (!match || !schemas) continue;
       const params = Object.fromEntries(route.keys.map((key, i) => [key, decodeURIComponent(match[i + 1] ?? "")]));
       const request = body?.length ? (fromBinary(schemas[0], body) as unknown as Record<string, unknown>) : {};
-      const call = { method, params, query: new URLSearchParams(search), request };
+      const call = { method, params, query: new URLSearchParams(search), request, caller: caller || "host" };
       const change = method !== "GET";
       const reply = change ? this.#changes.get(route.name) : this.replies.get(route.name);
       if (change && !reply) {
@@ -305,7 +350,8 @@ export class DemoDaemon implements Transport {
 
   // ---- terminals -------------------------------------------------------------
 
-  terminal(name: string): Terminal {
+  terminal(given: string): Terminal {
+    const name = this.#current(given);
     let terminal = this.#terminals.get(name);
     if (!terminal) {
       terminal = new Terminal();
@@ -319,7 +365,8 @@ export class DemoDaemon implements Transport {
   readonly #dirty = new Set<string>();
   #flushing: ReturnType<typeof setTimeout> | null = null;
 
-  #draw(name: string): void {
+  #draw(given: string): void {
+    const name = this.#current(given);
     if (!this.#subscribed.has(name)) return;
     this.#dirty.add(name);
     this.#flushing ??= setTimeout(() => {

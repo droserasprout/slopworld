@@ -62,6 +62,7 @@ const TEXT: Record<string, string[]> = {
     "- Leave the main checkout alone; work in a worktree.",
   ],
   "Cargo.toml": ["[workspace]", 'members = ["slopd"]', 'resolver = "2"'],
+  ".gitignore": ["/target", "node_modules/", "/.worktrees/"],
   justfile: [
     "# Run `just` to list recipes.",
     "",
@@ -186,27 +187,47 @@ const HUNKS: Record<string, string[]> = {
   ],
 };
 
-/** A file's text; a file the demo has no text for reads as empty. */
-export const fileText = (path: string): string[] => TEXT[path] ?? [];
+/** Every canned file's text as it sits on disk, newline-terminated. A file the demo has no text for is empty. */
+export const cannedText = (path: string): string => (TEXT[path] ? `${TEXT[path].join("\n")}\n` : "");
 
-/** Replace a file's text, as a visitor's save does; `undefined` forgets it. Lasts as long as the page. */
-export function setFileText(path: string, lines: string[] | undefined): void {
-  if (lines) TEXT[path] = lines;
-  else delete TEXT[path];
+/** The canned `git diff` of a changed file, while its text is the canned one; undefined
+ * for a file without canned hunks. */
+export function cannedPatch(path: string): string | undefined {
+  const hunks = HUNKS[path];
+  if (!hunks) return undefined;
+  const head = ["index 4c1e9aa..b7d02f3 100644", `--- a/${path}`, `+++ b/${path}`, ...hunks];
+  return [`diff --git a/${path} b/${path}`, ...head, ""].join("\n");
 }
 
-/** `git diff` output for a changed file; one without canned hunks shows as newly added. */
-export function patchText(path: string): string {
-  const hunks = HUNKS[path];
-  const lines = fileText(path);
-  const head = hunks
-    ? ["index 4c1e9aa..b7d02f3 100644", `--- a/${path}`, `+++ b/${path}`, ...hunks]
-    : [
-        "new file mode 100644",
-        "--- /dev/null",
-        `+++ b/${path}`,
-        `@@ -0,0 +1,${lines.length} @@`,
-        ...lines.map((line) => `+${line}`),
-      ];
-  return [`diff --git a/${path} b/${path}`, ...head, ""].join("\n");
+/** The changed files' lines at the last commit: each pair is what the change wrote, then what it replaced. */
+const REPLACED: Record<string, [now: string[], before: string[]]> = {
+  "slopd/src/sandbox/presets.rs": [
+    [
+      "    match expanded.symlink_metadata() {",
+      "        Ok(meta) if meta.is_symlink() && !expanded.exists() => {",
+      "            return Ok(Bind::Skipped(expanded));",
+      "        }",
+      "        Ok(_) => {}",
+      "        Err(_) => return Ok(Bind::Skipped(expanded)),",
+      "    }",
+    ],
+    ["    if !expanded.exists() {", "        return Err(PresetError::MissingSource(expanded));", "    }"],
+  ],
+  "slopd/src/sandbox/plan.rs": [
+    [
+      "        match resolve_bind(path)? {",
+      "            Bind::Mount(path) => binds.push(path),",
+      "            // Named in the preview, so a skipped mount is never a surprise.",
+      "            Bind::Skipped(path) => skipped.push(path),",
+      "        }",
+    ],
+    ["        binds.push(resolve_bind(path)?);"],
+  ],
+};
+
+/** A canned file's text at the last commit. */
+export function cannedBase(path: string): string {
+  const text = cannedText(path);
+  const replaced = REPLACED[path];
+  return replaced ? text.replace(`${replaced[0].join("\n")}\n`, `${replaced[1].join("\n")}\n`) : text;
 }
