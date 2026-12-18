@@ -74,9 +74,19 @@ impl Store {
     }
 
     pub(crate) async fn insert(&mut self, run: CheckRun) -> Result<()> {
+        let id = run.id.clone();
         self.runs.push(run);
-        self.prune();
-        self.save().await
+        let pruned = self.prune();
+        if let Err(error) = self.save().await {
+            // No runner will own this run if queueing it failed. Restore the previous
+            // records, including any old runs the insertion would have pruned.
+            self.runs.retain(|run| run.id != id);
+            self.runs
+                .extend(pruned.into_iter().filter(|run| run.id != id));
+            return Err(error);
+        }
+        self.remove_logs(pruned);
+        Ok(())
     }
 
     /// Applies `change` to the run and saves; `false` when the run is gone.
@@ -89,7 +99,8 @@ impl Store {
             return Ok(false);
         };
         change(run);
-        self.prune();
+        let pruned = self.prune();
+        self.remove_logs(pruned);
         self.save().await?;
         Ok(true)
     }
@@ -99,28 +110,32 @@ impl Store {
         self.path.with_file_name("checks").join(format!("{id}.log"))
     }
 
-    /// Drops the oldest finished runs of each worktree beyond [`KEEP`], with their logs.
-    fn prune(&mut self) {
+    /// Drops the oldest finished runs of each worktree beyond [`KEEP`]. The caller
+    /// removes their logs once it accepts the new set of records.
+    fn prune(&mut self) -> Vec<CheckRun> {
         self.runs
             .sort_by(|a, b| b.queued_ms.cmp(&a.queued_ms).then_with(|| b.id.cmp(&a.id)));
-        let logs = self.path.with_file_name("checks");
         let mut seen: std::collections::HashMap<(String, String), usize> = Default::default();
-        self.runs.retain(|run| {
-            let count = seen
-                .entry((run.project_id.clone(), run.worktree_id.clone()))
-                .or_default();
-            *count += 1;
-            let keep = *count <= KEEP || !run.status.is_terminal();
-            if !keep {
-                let log = logs.join(format!("{}.log", run.id));
-                if let Err(error) = std::fs::remove_file(&log)
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
-                    tracing::warn!(log = %log.display(), "removing an old check log: {error}");
-                }
+        self.runs
+            .extract_if(.., |run| {
+                let count = seen
+                    .entry((run.project_id.clone(), run.worktree_id.clone()))
+                    .or_default();
+                *count += 1;
+                *count > KEEP && run.status.is_terminal()
+            })
+            .collect()
+    }
+
+    fn remove_logs(&self, pruned: Vec<CheckRun>) {
+        for run in pruned {
+            let log = self.log_path(&run.id);
+            if let Err(error) = std::fs::remove_file(&log)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(log = %log.display(), "removing an old check log: {error}");
             }
-            keep
-        });
+        }
     }
 
     async fn save(&self) -> Result<()> {

@@ -54,6 +54,40 @@ async fn a_restart_marks_unfinished_runs_interrupted() {
 }
 
 #[tokio::test]
+async fn a_failed_queue_save_keeps_existing_runs_and_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("checks.json");
+    let mut store = Store::empty(path.clone());
+    std::fs::create_dir_all(dir.path().join("checks")).unwrap();
+    for index in 0..KEEP {
+        store
+            .insert(run(
+                &format!("r{index}"),
+                "w",
+                index as u64,
+                RunStatus::Passed,
+            ))
+            .await
+            .unwrap();
+    }
+    let old_log = store.log_path("r0");
+    std::fs::write(&old_log, "old run").unwrap();
+    // The next atomic write cannot replace a directory with the records file.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(
+        store
+            .insert(run("failed-queue", "w", KEEP as u64, RunStatus::Queued))
+            .await
+            .is_err()
+    );
+    assert!(store.get("failed-queue").is_none());
+    assert_eq!(store.list("p", Some("w")).len(), KEEP);
+    assert!(store.get("r0").is_some());
+    assert!(old_log.exists());
+}
+
+#[tokio::test]
 async fn only_the_newest_finished_runs_of_each_worktree_are_kept_with_their_logs() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::empty(dir.path().join("checks.json"));
