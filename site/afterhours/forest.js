@@ -98,6 +98,10 @@ function tower() {
   const dark = view ? "#231f19" : night ? "#111a22" : "#251c21",
     wood = view ? "#553b24" : night ? "#39404a" : "#633a2a",
     edge = view ? "#b77138" : night ? "#708080" : "#c77642";
+  // On the overlooks the watchman stands on the balcony: the cabin is raised to
+  // clear his cap and the rail comes up to his waist.
+  const up = view ? 10 : 0,
+    rail = view ? 67 : 71;
   // Trestle and switchback stair flights.
   for (let level = 0; level < 3; level++) {
     const y = 80 + level * 22,
@@ -115,11 +119,11 @@ function tower() {
     line(wood, side * 13 - 1, 79, side * 20 - 1, 153);
     line(dark, side * 21, 79, side * 14, 90, 2);
   }
-  box(dark, -16, 60, 33, 18);
+  box(dark, -16, 60 - up, 33, 18 + up);
   box(wood, -15, 71, 31, 6);
   for (let i = -14; i < 15; i += 5) {
-    box("#ffac36", i, 62, 4, 8);
-    box(i < 5 ? "#fff5a3" : "#ffcf51", i, 63, 4, 5);
+    box("#ffac36", i, 62 - up, 4, 8 + up);
+    box(i < 5 ? "#fff5a3" : "#ffcf51", i, 63 - up, 4, 5 + up);
     box(edge, i, 71, 4);
   }
   if (view) {
@@ -127,24 +131,24 @@ function tower() {
     box(edge, -33, 77, 14);
     line(dark, -32, 79, -14, 92, 2);
     line(wood, -32, 79, -14, 92);
-    box(dark, -33, 71, 12);
-    box(dark, -33, 71, 1, 7);
+    box(dark, -33, rail, 12);
+    box(dark, -33, rail, 1, 77 - rail);
   }
   box(dark, -22, 77, 45, 3);
   box(edge, -22, 77, 36);
-  for (let x = -21; x <= 21; x += 6) box(dark, x, 71, 1, 7);
-  box(dark, -22, 71, 45);
-  box(dark, -20, 59, 41, 2);
+  for (let x = -21; x <= 21; x += 6) box(dark, x, rail, 1, 77 - rail);
+  box(dark, -22, rail, 45);
+  box(dark, -20, 59 - up, 41, 2);
   for (let j = 0; j < 8; j++) {
-    box(dark, -j * 2 - 4, 51 + j, 9 + j * 4);
-    box(wood, -j * 2 - 4, 51 + j, 5 + j);
-    box(edge, -j * 2 - 4, 51 + j, 2);
+    box(dark, -j * 2 - 4, 51 - up + j, 9 + j * 4);
+    box(wood, -j * 2 - 4, 51 - up + j, 5 + j);
+    box(edge, -j * 2 - 4, 51 - up + j, 2);
   }
   if (view) {
-    box(dark, 10, 32, 1, 25);
-    box(dark, 7, 39, 7);
-    glow(10, 32, 7, "#ff5722aa");
-    box("#ff8845", 10, 32);
+    box(dark, 10, 32 - up, 1, 25);
+    box(dark, 7, 39 - up, 7);
+    glow(10, 32 - up, 7, "#ff5722aa");
+    box("#ff8845", 10, 32 - up);
   } else {
     box(dark, -15, 31, 1, 28);
     box(dark, -18, 37, 7);
@@ -418,10 +422,13 @@ function watchman(t) {
   box(coat, -8, -16, 9, 13);
   box("#293c3e", -9, -8, 11, 6);
   if (view) {
-    line(ink, -9, -15, -12, -6, 5);
-    line(coat, -9, -15, -12, -6, 3);
-    line(trim, -11, -13, -13, -6);
-    line(ink, -12, -6, -7, -3, 4);
+    // Forearm laid along the rail.
+    line(ink, -9, -15, -11, -8, 5);
+    line(coat, -9, -15, -11, -8, 3);
+    line(trim, -11, -13, -12, -8);
+    line(ink, -12, -9, -2, -9, 4);
+    line(coat, -11, -8, -3, -8, 2);
+    box(skin, -2, -9, 3, 3);
   } else {
     line(ink, -9, -15, -16, -1, 5);
     line(coat, -9, -14, -15, -2, 3);
@@ -455,11 +462,9 @@ function watchman(t) {
   for (let i = -7; i < 4; i += 3) box("#8c3930", i, -27, 1, 2);
   box("#8e3428", -10, -17, 11, 4);
   box("#e26531", -9, -17, 10, 2);
-  for (let i = 0; i < 18; i++) {
-    const y = -17 + (sin(i * 0.3 + t * tau * 4) * i) / 8;
-    box("#8b3424", -10 - i, y, 1, 3);
-    box("#ea662d", -10 - i, y);
-  }
+  box("#8b3424", -11, -16, 3, 9);
+  box("#ea662d", -11, -16, 2, 8);
+  for (let x = -11; x < -8; x += 2) box("#8b3424", x, -7, 1, 2);
   // Pipe, ember and drifting puffs.
   line(ink, 5, -18, 12, -20);
   box("#67341e", 11, -23, 5, 4);
@@ -467,14 +472,14 @@ function watchman(t) {
   box("#ff8c38", 11, -23, 5);
   box("#fff09a", 13, -23);
   glow(13, -23, 6 + 2 * sin(tau * t * 8), "#ff84375e");
-  for (let i = 0; i < 46; i++) {
-    const age = (t * 4 + i / 46) % 1;
-    const px = 13 + age * 18 + sin(age * 12 - t * tau * 3) * (1 + age * 3);
-    const py = -25 - age * 32;
-    ctx.globalAlpha = (1 - age) * 0.54;
-    oval("#e3e6d6", px, py, floor(age * 3), floor(age * 2));
+  for (let i = 0; i < 3; i++) {
+    const age = (t * 8 + i / 3) % 1;
+    const step = floor(age * 8);
+    const size = 1 + floor(age * 3);
+    const px = 13 + floor(step / 3) + (step % 2);
+    const py = -27 - step * 3;
+    box(age < 0.6 ? "#c9cdbf" : "#8f968c", px - (size >> 1), py, size, size);
   }
-  ctx.globalAlpha = 1;
   // The cup and steam rise with the near hand.
   const lift = R(2 * Math.max(0, sin(t * tau * 3)));
   line(ink, -4, -14, 0, -7, 5);
@@ -708,9 +713,9 @@ function render(t) {
     ctx.translate(towerX * 2, 0);
     ctx.scale(-1, 1);
     watchman(t);
-    box("#241f19", towerX + 39, roof + 40, 28, 2);
-    box("#b77138", towerX + 39, roof + 40, 28);
-    for (const x of [40, 52, 65]) box("#241f19", towerX + x, roof + 41, 2, 11);
+    box("#241f19", towerX + 39, roof + 32, 28, 2);
+    box("#b77138", towerX + 39, roof + 32, 28);
+    for (const x of [40, 52, 65]) box("#241f19", towerX + x, roof + 33, 2, 19);
     ctx.restore();
   } else {
     glow(towerX - 30, roof - 40, 7, "#ff442299");

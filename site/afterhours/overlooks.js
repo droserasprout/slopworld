@@ -296,7 +296,8 @@ export function paintOverlook(view, brush) {
     ctx.restore();
   });
   function animate(t) {
-    glow(tx * 2 + 20, 2 * (32 + dy), 12, "#ff56208a");
+    // The beacon tops the cabin that tower() raises for the watchman.
+    glow(tx * 2 + 20, 2 * (22 + dy), 12, "#ff56208a");
     if (hollow) {
       // A small flock crosses the band of light and disappears into the dark firs.
       for (const [dx, dy, phase] of [
