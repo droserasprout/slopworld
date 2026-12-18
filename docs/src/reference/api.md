@@ -126,6 +126,7 @@ any decoding error. Client messages stay uncompressed.
 | `files_changed` | Paths of this socket's `watch` request: `armed` (watched from now on), `changed` (read again) and `lost` (watched no longer), with the same three lists for checkouts. Carries no file data; at most one every two seconds. |
 | `heartbeat` | Empty; sent after 20 s with nothing else to send. |
 | `command_failed` | A `paste` or `paste_prompt` the daemon refused or could not deliver: `session`, `action` (`paste`, `image` or `prompt`) and `message`. Sent only to the socket that sent the command. |
+| `session_titles` | Listed sessions whose title changed since the last push, with nothing else in the catalog changed: `name`, `run_id` and `title` per row. A later `sessions` carries every title; a row whose run differs ignores its entry. |
 
 Catalogs arrive on connect and again when changed.
 
