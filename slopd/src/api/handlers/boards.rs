@@ -178,25 +178,27 @@ fn link_worktrees(
 /// writer lock. Git failures leave those heads unavailable, just as a non-ready record.
 async fn read_heads(worktrees: &mut [WorktreeTarget], needed: &[String]) {
     use futures::StreamExt;
-    let heads: Vec<_> = futures::stream::iter(
-        worktrees
-            .iter_mut()
-            .filter(|tree| tree.head == ReviewHead::Pending && needed.contains(&tree.id)),
-    )
-    .map(|tree| async move {
-        let head = crate::worktrees::git(
-            std::path::Path::new(&tree.path),
-            &["rev-parse", "--verify", "HEAD^{commit}"],
-        )
-        .await
-        .unwrap_or_default();
-        (tree, head)
-    })
-    .buffered(8)
-    .collect()
-    .await;
-    for (tree, head) in heads {
-        tree.head = if head.is_empty() {
+    let paths: Vec<_> = worktrees
+        .iter()
+        .enumerate()
+        .filter(|(_, tree)| tree.head == ReviewHead::Pending && needed.contains(&tree.id))
+        .map(|(index, tree)| (index, tree.path.clone()))
+        .collect();
+    let heads: Vec<_> = futures::stream::iter(paths)
+        .map(|(index, path)| async move {
+            let head = crate::worktrees::git(
+                std::path::Path::new(&path),
+                &["rev-parse", "--verify", "HEAD^{commit}"],
+            )
+            .await
+            .unwrap_or_default();
+            (index, head)
+        })
+        .buffered(8)
+        .collect()
+        .await;
+    for (index, head) in heads {
+        worktrees[index].head = if head.is_empty() {
             ReviewHead::Unavailable
         } else {
             ReviewHead::Known(head)
