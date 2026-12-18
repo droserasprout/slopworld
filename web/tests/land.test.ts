@@ -20,6 +20,7 @@ import {
   NO_OVERRIDES,
   outcome,
   rangeLabel,
+  reconcileOverrides,
   runsEnded,
   stepViews,
 } from "../src/views/projects/landModel";
@@ -78,14 +79,28 @@ describe("land dialog", () => {
   it("skips the checks only with a reason, which goes only with the skip", () => {
     const unchecked = reply({
       blockers: [create(LandBlockerSchema, { code: "checks", message: "No passed run", overridable: true })],
-      steps: planned.steps,
+      steps: [create(LandStepSchema, { name: "check", state: "refused", detail: "1 blocker" })],
     });
     const views = blockerViews(unchecked);
     expect(views[0]?.override?.key).toBe("skipChecks");
     const skip = { ...NO_OVERRIDES, skipChecks: true };
+    expect(reconcileOverrides(unchecked, skip)).toEqual(skip);
     expect(canLand(unchecked, skip)).toBe(false);
     expect(canLand(unchecked, skip, "  ")).toBe(false);
     expect(canLand(unchecked, skip, "docs only")).toBe(true);
+    expect(canLand(unchecked, NO_OVERRIDES, "docs only")).toBe(false);
+    const otherBlocker = reply({ blockers: [...unchecked.blockers, ...blocked.blockers], steps: unchecked.steps });
+    expect(canLand(otherBlocker, skip, "docs only")).toBe(false);
+    const fixedOnly = reply({
+      blockers: [create(LandBlockerSchema, { code: "checks", message: "No passed run", overridable: false })],
+      steps: unchecked.steps,
+    });
+    expect(canLand(fixedOnly, skip, "docs only")).toBe(false);
+    const failed = reply({
+      blockers: unchecked.blockers,
+      steps: [create(LandStepSchema, { name: "check", state: "failed" })],
+    });
+    expect(canLand(failed, skip, "docs only")).toBe(false);
     expect(landOptions(false, true, skip, " docs only ")).toEqual({
       dryRun: false,
       keepWorktree: true,
@@ -95,6 +110,16 @@ describe("land dialog", () => {
       skipChecksReason: "docs only",
     });
     expect(landOptions(true, false, NO_OVERRIDES, "docs only")).not.toHaveProperty("skipChecksReason");
+  });
+
+  it("forgets the skip once the checks pass", () => {
+    const skip = { ...NO_OVERRIDES, skipChecks: true };
+    const afterChecks = reconcileOverrides(planned, skip);
+    expect(afterChecks).toEqual(NO_OVERRIDES);
+    expect(canLand(planned, afterChecks)).toBe(true);
+    expect(landOptions(false, false, afterChecks, "docs only")).not.toHaveProperty("skipChecksReason");
+    const error = reply({ steps: [create(LandStepSchema, { name: "check", state: "failed" })] });
+    expect(reconcileOverrides(error, skip)).toEqual(skip);
   });
 
   it("lists each check with the run that explains it and waits for started runs", () => {

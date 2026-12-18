@@ -70,14 +70,33 @@ function overridden(blocker: LandBlocker, overrides: LandOverrides): boolean {
   return blocker.overridable && !!override && overrides[override.key];
 }
 
+function canSkipChecks(reply: LandReply): boolean {
+  return reply.blockers.some((blocker) => blocker.code === "checks" && blocker.overridable);
+}
+
+/** Forget the skip when the checks no longer offer it, e.g. after a passed run. */
+export function reconcileOverrides(reply: LandReply, overrides: LandOverrides): LandOverrides {
+  const observed = reply.steps.some(
+    (step) => step.name === "check" && (step.state === "ok" || step.state === "refused"),
+  );
+  return overrides.skipChecks && observed && !canSkipChecks(reply) ? { ...overrides, skipChecks: false } : overrides;
+}
+
 /**
- * A dry run that refused nothing and failed nothing, whose blockers the current toggles
- * all override. The dialog reruns the dry run when a toggle changes; the second test
- * covers the moment between.
+ * The dry run must have no failed steps and every blocker must be overridden. A check
+ * step refused before the skip reason was entered may now pass: the real land rechecks
+ * all blockers with the current reason.
  */
 export function canLand(reply: LandReply | undefined, overrides: LandOverrides, skipReason = ""): boolean {
-  if (!reply || reply.steps.some((step) => step.state === "failed" || step.state === "refused")) return false;
+  if (!reply) return false;
   if (overrides.skipChecks && !skipReason.trim()) return false;
+  const skippingChecks = overrides.skipChecks && canSkipChecks(reply);
+  if (
+    reply.steps.some(
+      (step) => step.state === "failed" || (step.state === "refused" && !(step.name === "check" && skippingChecks)),
+    )
+  )
+    return false;
   return reply.blockers.every((blocker) => overridden(blocker, overrides));
 }
 

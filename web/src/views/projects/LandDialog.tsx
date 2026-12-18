@@ -20,6 +20,7 @@ import {
   NO_OVERRIDES,
   outcome,
   rangeLabel,
+  reconcileOverrides,
   runsEnded,
   short,
   stepViews,
@@ -60,6 +61,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
       () => projects.land(props.target.project, props.target.id, landOptions(dryRun, keep(), overrides(), reason())),
       (result) => {
         setReply(result);
+        setOverrides((current) => reconcileOverrides(result, current));
         setLanded(!dryRun);
       },
     );
@@ -81,7 +83,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
     );
   const toggle = (key: keyof LandOverrides, value: boolean) => {
     setOverrides({ ...overrides(), [key]: value });
-    run(true);
+    onSettled(() => run(true));
   };
 
   return (
@@ -206,7 +208,7 @@ function LandDialog(props: { app: AppContext; target: LandTarget; close: () => v
           disabled={submit.busy()}
           onChange={(value) => {
             setKeep(value);
-            run(true);
+            onSettled(() => run(true));
           }}
         />
         <p class="browse-secondary">If the demo VM runs this worktree, switch it first.</p>
