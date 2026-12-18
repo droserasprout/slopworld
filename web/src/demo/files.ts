@@ -1,5 +1,5 @@
-//! A checkout's files for the landing-page demo: listings, working text, what the last
-//! commit holds, and the diffs between them. `World` keeps one per checkout.
+//! A checkout's files for the landing-page demo: listings, working text, the index, what
+//! HEAD holds, and the diffs between them. `World` keeps one per checkout.
 
 import { cannedBase, cannedPatch, cannedText } from "./content";
 
@@ -8,20 +8,24 @@ export interface Listing {
   dirs?: string[];
   files?: string[];
 }
-/** A changed file as `git status --porcelain` codes it, with line counts. */
+/** A changed file as `git status --porcelain` codes it, with line counts from HEAD. */
 export interface GitFile {
   path: string;
   status: string;
   added: bigint;
   deleted: bigint;
 }
+/** Files by path relative to the checkout root, byte for byte. */
+export type Files = Record<string, string>;
 export interface Checkout {
   /** Directory listings by path relative to the checkout root; "" is the root. */
   tree: Record<string, Listing>;
-  /** Each file's text, byte for byte. */
-  text: Record<string, string>;
-  /** Each file's text at the last commit; a file without one is untracked. */
-  base: Record<string, string>;
+  /** Each file's working text. */
+  text: Files;
+  /** What the index holds: the next commit. */
+  index: Files;
+  /** What HEAD holds. */
+  base: Files;
   /** Each saved file's version, so a reader reloads it after a save. */
   stamps: Record<string, number>;
 }
@@ -41,6 +45,8 @@ const TREE: Record<string, Listing> = {
 };
 /** Files the main checkout holds but has not committed. */
 const UNTRACKED = ["slopd/src/sandbox/presets_tests.rs"];
+/** Files whose canned change is staged. */
+const STAGED = ["slopd/src/sandbox/presets.rs"];
 
 export const parent = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 export const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
@@ -52,28 +58,38 @@ const listFiles = (tree: Record<string, Listing>) =>
   Object.entries(tree).flatMap(([dir, { files = [] }]) => files.map((file) => join(dir, file)));
 const sorted = (names: Iterable<string>) => [...new Set(names)].sort();
 
-/** The main checkout as the page opens on it. */
-export function cannedCheckout(): Checkout {
-  const tree = structuredClone(TREE);
-  const files = listFiles(tree);
-  return {
-    tree,
-    text: Object.fromEntries(files.map((path) => [path, cannedText(path)])),
-    base: Object.fromEntries(files.filter((path) => !UNTRACKED.includes(path)).map((path) => [path, cannedBase(path)])),
-    stamps: {},
-  };
+/** What HEAD holds as the page opens. */
+export function cannedHead(): Files {
+  return Object.fromEntries(
+    listFiles(TREE)
+      .filter((path) => !UNTRACKED.includes(path))
+      .map((path) => [path, cannedBase(path)]),
+  );
 }
 
-/** A new checkout of what `from` has committed, as a new worktree starts. */
-export function committedCheckout(from: Checkout): Checkout {
-  const checkout: Checkout = { tree: { "": {} }, text: { ...from.base }, base: { ...from.base }, stamps: {} };
-  for (const path of Object.keys(from.base)) addEntry(checkout, path, "file");
+/** The main checkout as the page opens on it: one staged change, one unstaged, one untracked file. */
+export function cannedCheckout(): Checkout {
+  const tree = structuredClone(TREE);
+  const base = cannedHead();
+  const text = Object.fromEntries(listFiles(tree).map((path) => [path, cannedText(path)]));
+  const index = { ...base };
+  for (const path of STAGED) index[path] = text[path]!;
+  return { tree, text, index, base, stamps: {} };
+}
+
+/** A clean checkout of `head`, as a new worktree starts. */
+export function checkoutOf(head: Files): Checkout {
+  const checkout: Checkout = { tree: { "": {} }, text: { ...head }, index: { ...head }, base: { ...head }, stamps: {} };
+  for (const path of Object.keys(head)) addEntry(checkout, path, "file");
   return checkout;
 }
 
 export const isFile = (checkout: Checkout, path: string) => !!checkout.tree[parent(path)]?.files?.includes(leaf(path));
 export const isDir = (checkout: Checkout, path: string) => path in checkout.tree;
 export const allFiles = (checkout: Checkout) => listFiles(checkout.tree);
+/** A file's working text; undefined when there is no such file. */
+export const working = (checkout: Checkout, path: string) =>
+  isFile(checkout, path) ? (checkout.text[path] ?? "") : undefined;
 
 /** Add a file or directory, and the directories above it. */
 export function addEntry(checkout: Checkout, path: string, kind: "file" | "dir"): void {
@@ -89,6 +105,17 @@ export function addEntry(checkout: Checkout, path: string, kind: "file" | "dir")
     home.dirs = sorted([...(home.dirs ?? []), leaf(path)]);
     tree[path] ??= {};
   }
+}
+
+/** Set or remove one working file. */
+export function writeFile(checkout: Checkout, path: string, text: string | undefined): void {
+  if (text === undefined) {
+    if (isFile(checkout, path)) move(checkout, path, undefined);
+    return;
+  }
+  if (!isFile(checkout, path)) addEntry(checkout, path, "file");
+  if (checkout.text[path] !== text) checkout.stamps[path] = (checkout.stamps[path] ?? 1) + 1;
+  checkout.text[path] = text;
 }
 
 /** Rename `from` to `to`, or remove it when `to` is undefined, with everything under it.
@@ -120,39 +147,90 @@ export function move(checkout: Checkout, from: string, to: string | undefined): 
   });
 }
 
-/** A file's status against the last commit, given its entry before the change; undefined when clean. */
-export function gitEntry(checkout: Checkout, path: string, prior?: GitFile): GitFile | undefined {
-  const text = isFile(checkout, path) ? (checkout.text[path] ?? "") : undefined;
-  const before = checkout.base[path];
-  const index = prior && prior.status[0] !== " " && prior.status[0] !== "?" ? prior.status[0]! : "";
-  if (text === undefined) {
-    if (before === undefined) return undefined;
-    return { path, status: index === "D" ? "D " : `${index || " "}D`, added: 0n, deleted: count(before) };
+/** One file's porcelain status: HEAD against the index, then the index against the working file. */
+function gitEntry(checkout: Checkout, path: string): GitFile | undefined {
+  const head = checkout.base[path];
+  const staged = checkout.index[path];
+  const work = working(checkout, path);
+  if (head === undefined && staged === undefined) {
+    return work === undefined ? undefined : { path, status: "??", ...counts(undefined, work) };
   }
-  if (before === undefined) return { path, status: index ? `${index}M` : "??", added: count(text), deleted: 0n };
-  if (text === before) return index ? { ...prior!, status: `${index} ` } : undefined;
-  const { added, deleted } = counts(before, text);
-  return { path, status: `${index || " "}M`, added, deleted };
+  // A file deleted in the index and present again on disk is untracked until staged.
+  if (staged === undefined && work !== undefined) return { path, status: "??", ...counts(head, work) };
+  const x = head === staged ? " " : head === undefined ? "A" : staged === undefined ? "D" : "M";
+  const y = staged === work ? " " : work === undefined ? "D" : "M";
+  if (x === " " && y === " ") return undefined;
+  return { path, status: x + y, ...counts(head, work) };
 }
 
-/** `git diff` of one file in `checkout`. The canned changes keep their canned patch until edited. */
-export function patch(checkout: Checkout, path: string, canned: boolean): string {
-  const text = isFile(checkout, path) ? (checkout.text[path] ?? "") : undefined;
-  const fixed = canned && text === cannedText(path) ? cannedPatch(path) : undefined;
-  return fixed ?? diff(path, checkout.base[path], text);
+/** Every changed file of a checkout, by path. */
+export function gitStatus(checkout: Checkout): GitFile[] {
+  const paths = sorted([...Object.keys(checkout.base), ...Object.keys(checkout.index), ...allFiles(checkout)]);
+  return paths.flatMap((path) => {
+    const entry = gitEntry(checkout, path);
+    return entry ? [entry] : [];
+  });
 }
 
+/** `git diff` of one file from `before` to `after`; undefined text is an absent file. The
+ * canned changes keep their canned hunks. */
+export function patch(path: string, before: string | undefined, after: string | undefined): string {
+  if (before === after) return "";
+  if (before === cannedBase(path) && after === cannedText(path)) {
+    const canned = cannedPatch(path);
+    if (canned) return canned;
+  }
+  return diff(path, before, after);
+}
+
+/** A matcher for the checkout's `.gitignore`: anchored, directory-only and name patterns. */
+export function ignorer(checkout: Checkout): (path: string, dir: boolean) => boolean {
+  const rules = (working(checkout, ".gitignore") ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"))
+    .map((line) => {
+      const dirOnly = line.endsWith("/");
+      const body = line.replace(/\/$/, "");
+      const anchored = body.includes("/");
+      const source = body
+        .replace(/^\//, "")
+        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*/g, "[^/]*")
+        .replace(/\?/g, "[^/]");
+      return { dirOnly, anchored, pattern: new RegExp(`^${source}$`) };
+    });
+  return (path, dir) => {
+    const parts = path.split("/");
+    return parts.some((part, i) => {
+      const isDir = dir || i < parts.length - 1;
+      const prefix = parts.slice(0, i + 1).join("/");
+      return rules.some(
+        (rule) => (!rule.dirOnly || isDir) && (rule.anchored ? rule.pattern.test(prefix) : rule.pattern.test(part)),
+      );
+    });
+  };
+}
+
+/** Lines of a text; a last line without its newline carries NO_EOL, so the newline counts as a change. */
+const NO_EOL = "\u0000";
 const lines = (text: string) => {
+  if (!text) return [];
   const all = text.split("\n");
   if (all.at(-1) === "") all.pop();
+  else all[all.length - 1] += NO_EOL;
   return all;
 };
-const count = (text: string) => BigInt(lines(text).length);
 
 type Op = [kind: " " | "-" | "+", line: string];
 
+/** Past this many line pairs a diff replaces the whole file rather than search for the shortest edit. */
+const DIFF_LIMIT = 4_000_000;
+
 /** The shortest line edit from `a` to `b`, by longest common subsequence. */
 function edits(a: string[], b: string[]): Op[] {
+  if (a.length * b.length > DIFF_LIMIT)
+    return [...a.map((line): Op => ["-", line]), ...b.map((line): Op => ["+", line])];
   const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
@@ -170,8 +248,9 @@ function edits(a: string[], b: string[]): Op[] {
   return ops;
 }
 
-function counts(before: string, after: string): { added: bigint; deleted: bigint } {
-  const ops = edits(lines(before), lines(after));
+/** Lines added and removed from `before` to `after`. */
+export function counts(before: string | undefined, after: string | undefined): { added: bigint; deleted: bigint } {
+  const ops = edits(lines(before ?? ""), lines(after ?? ""));
   return {
     added: BigInt(ops.filter(([kind]) => kind === "+").length),
     deleted: BigInt(ops.filter(([kind]) => kind === "-").length),
@@ -201,7 +280,11 @@ function diff(path: string, before: string | undefined, after: string | undefine
     const newCount = at("+", span);
     const oldStart = oldCount ? at("-", earlier) + 1 : at("-", earlier);
     const newStart = newCount ? at("+", earlier) + 1 : at("+", earlier);
-    hunks.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`, ...span.map(([kind, line]) => kind + line));
+    hunks.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
+    for (const [kind, line] of span) {
+      if (line.endsWith(NO_EOL)) hunks.push(kind + line.slice(0, -1), "\\ No newline at end of file");
+      else hunks.push(kind + line);
+    }
   }
   return [...head, ...hunks, ""].join("\n");
 }

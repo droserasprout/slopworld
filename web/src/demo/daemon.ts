@@ -256,10 +256,21 @@ export class DemoDaemon implements Transport {
     this.#renamed.set(from, to);
   }
 
-  /** Undo every rename, as a replay starts over with the original names. */
-  forgetRenames(): void {
-    for (const [from, to] of [...this.#renamed].reverse()) this.#move(to, from);
+  /** A removed session: its terminal, its input and the names that led to it go. */
+  forget(name: string): void {
+    const current = this.#current(name);
+    for (const [from, to] of [...this.#renamed]) if (this.#current(to) === current) this.#renamed.delete(from);
+    this.#terminals.delete(current);
+    this.#inputs.delete(current);
+  }
+
+  /** Every terminal empty, every input and rename forgotten, as a replay starts over; open
+   * terminals show the empty screen until the scenes draw them again. */
+  reset(): void {
+    this.#terminals.clear();
+    this.#inputs.clear();
     this.#renamed.clear();
+    for (const name of this.#subscribed) this.#draw(name);
   }
 
   #move(from: string, to: string): void {

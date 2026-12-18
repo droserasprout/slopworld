@@ -1,6 +1,7 @@
 import { create, type DescMessage, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { DemoDaemon } from "../src/demo/daemon";
+import { checkoutOf } from "../src/demo/files";
 import { ROOT, World } from "../src/demo/world";
 import { routes } from "../src/protocol/gen/routes";
 import type { DaemonHttpError, HttpMethod } from "../src/transport/types";
@@ -68,12 +69,15 @@ describe("demo daemon files", () => {
     const conflict = await refusal(
       call("files", "POST", { body: { path: `${ROOT}/notes`, name: "README.md", kind: "file" } }),
     );
-    expect(conflict).toEqual({ status: 409, message: `A path already exists: ${ROOT}/notes/README.md.` });
+    expect(conflict).toEqual({ status: 400, message: `A path already exists: ${ROOT}/notes/README.md.` });
     expect(
       await refusal(call("files", "PUT", { body: { path: `${ROOT}/notes/README.md`, name: "sandbox-isolation.md" } })),
-    ).toMatchObject({ status: 409 });
+    ).toMatchObject({ status: 400 });
+    expect(await refusal(call("files", "DELETE", { body: { path: `${ROOT}/nowhere.md` } }))).toMatchObject({
+      status: 404,
+    });
     await call("files", "PUT", { body: { path: `${ROOT}/notes`, name: "journal" } });
-    const listing = await call("browse", "GET", { query: { path: `${ROOT}/journal` } });
+    const listing = await call("browse", "GET", { query: { path: `${ROOT}/journal`, files: "true" } });
     expect(listing.files).toEqual(["README.md", "sandbox-isolation.md"]);
     expect((await call("read", "GET", { query: { path: `${ROOT}/journal/README.md` } })).text).toContain("# Notes");
   });
@@ -89,6 +93,41 @@ describe("demo daemon files", () => {
     expect(main.files.map((file: { path: string }) => file.path)).not.toContain("README.md");
     const spike = await call("git", "GET", { query: { path: tree.path } });
     expect(spike.files.map((file: { path: string }) => file.path)).toEqual(["README.md"]);
+  });
+
+  it("stages, commits what is staged and discards back to the index", async () => {
+    const { call, refusal } = demo();
+    const status = async () =>
+      Object.fromEntries(
+        (await call("git", "GET", { query: { path: ROOT } })).files.map((file: { path: string; status: string }) => [
+          file.path,
+          file.status,
+        ]),
+      );
+    const plan = "slopd/src/sandbox/plan.rs";
+    const presets = "slopd/src/sandbox/presets.rs";
+    expect(await status()).toMatchObject({ [presets]: "M ", [plan]: " M", "slopd/src/sandbox/presets_tests.rs": "??" });
+    // Staged, then edited again: the commit takes the staged text and the edit stays.
+    const read = await call("read", "GET", { query: { path: `${ROOT}/${presets}` } });
+    await call("saveText", "PUT", {
+      body: { path: `${ROOT}/${presets}`, original: read.text, text: `${read.text}// more\n` },
+    });
+    expect((await status())[presets]).toBe("MM");
+    const staged = await call("gitPatch", "POST", { body: { root: ROOT, paths: [presets], mode: "staged" } });
+    expect(staged.text).not.toContain("// more");
+    await call("git", "POST", { body: { operation: { case: "commit", value: "Fix presets" } } });
+    expect((await status())[presets]).toBe(" M");
+    expect(await refusal(call("git", "POST", { body: { operation: { case: "commit", value: "Again" } } }))).toEqual({
+      status: 400,
+      message: "nothing to commit",
+    });
+    await call("git", "POST", { body: { operation: { case: "discard", value: { path: presets, status: " M" } } } });
+    expect((await status())[presets]).toBeUndefined();
+    expect((await call("read", "GET", { query: { path: `${ROOT}/${presets}` } })).text).toBe(read.text);
+    await call("git", "POST", { body: { operation: { case: "stage", value: { path: plan } } } });
+    expect((await status())[plan]).toBe("M ");
+    await call("git", "POST", { body: { operation: { case: "unstage", value: { path: plan } } } });
+    expect((await status())[plan]).toBe(" M");
   });
 
   it("searches dot paths only when asked, and excludes whole directories", async () => {
@@ -119,6 +158,13 @@ describe("demo daemon agents", () => {
     const config = await call("config", "GET");
     const saved = config.values.session.find((each: { name: string }) => each.name === "scout");
     expect(saved).toMatchObject({ command: "codex", network: "none" });
+    expect(
+      await refusal(call("sessionUpdate", "PUT", { params: { name: "scout" }, body: { ...saved, name: "ranger" } })),
+    ).toEqual({ status: 400, message: "stop scout before renaming it" });
+    expect(await refusal(call("session", "DELETE", { params: { name: "scout" } }))).toMatchObject({
+      message: "Agent scout is running. Stop it before deleting it.",
+    });
+    await call("sessionStop", "POST", { params: { name: "scout" } });
     await call("sessionUpdate", "PUT", {
       params: { name: "scout" },
       body: { ...saved, name: "ranger", label: "Ranger" },
@@ -148,16 +194,18 @@ describe("demo daemon agents", () => {
     });
     expect(reply.task).toMatchObject({ id: "t-119", from: "lead" });
     const worker = world.sessions.find((each) => each.name === reply.worker.name)!;
-    expect(worker).toMatchObject({ worktree: "flaky", dir: `${ROOT}/.worktrees/flaky` });
+    const tree = world.worktrees.find((each) => each.name === "flaky")!;
+    expect(tree.id).toMatch(/^[0-9a-f]{16}$/);
+    expect(worker).toMatchObject({ worktree: tree.id, dir: `${ROOT}/.worktrees/flaky` });
     expect(worker.worker).toMatchObject({ parent: "lead", parentBound: true, taskId: "t-119" });
     const projects = await call("projects", "GET");
-    const flaky = projects.checkouts[0].worktrees.find((each: { id: string }) => each.id === "flaky");
+    const flaky = projects.checkouts[0].worktrees.find((each: { id: string }) => each.id === tree.id);
     expect(flaky.attachments).toEqual([worker.name]);
-    expect(await refusal(call("worktree", "DELETE", { params: { id: "flaky" } }))).toEqual({
+    expect(await refusal(call("worktree", "DELETE", { params: { id: tree.id } }))).toEqual({
       status: 409,
       message: `Worktree remains attached to ${worker.name}. Remove or move these sessions first.`,
     });
-    const land = await call("worktreeLand", "POST", { params: { id: "flaky" }, body: { project: "slopworld" } });
+    const land = await call("worktreeLand", "POST", { params: { id: tree.id }, body: { project: "slopworld" } });
     expect(land.landed).toBe(false);
     expect(land.blockers.map((each: { code: string }) => each.code)).toEqual([
       "nothing_to_land",
@@ -165,42 +213,78 @@ describe("demo daemon agents", () => {
       "attached",
     ]);
   });
+
+  it("spawns from the commit the dialog previewed, and names a blank worktree itself", async () => {
+    const { call, world } = demo();
+    const preview = await call("worktreePreview", "POST", { body: { project: "slopworld", base: "" } });
+    expect(preview.commit).toBe(world.worktrees[0]!.head);
+    const reply = await call("workers", "POST", {
+      body: { project: "slopworld", template: "tests", body: "Go", newWorktree: true, base: preview.commit },
+    });
+    const worker = world.sessions.find((each) => each.name === reply.worker.name)!;
+    const tree = world.worktrees.find((each) => each.id === worker.worktree)!;
+    expect(tree).toMatchObject({ name: tree.id.slice(0, 8), head: preview.commit });
+  });
+
+  it("opens an agent's shell in that agent's checkout", async () => {
+    const { call, world } = demo();
+    const shell = await call("run", "POST", { body: { project: "slopworld", like: "lead" } });
+    expect(shell.session).toBe("lead-shell");
+    const session = world.sessions.find((each) => each.name === "lead-shell")!;
+    const lead = world.sessions.find((each) => each.name === "lead")!;
+    expect(session).toMatchObject({ host: false, worktree: lead.worktree ?? "", dir: lead.dir });
+  });
 });
 
 describe("demo daemon worktrees", () => {
   it("refuses names a checkout holds and moves a renamed worktree", async () => {
     const { call, refusal } = demo();
-    expect(await refusal(call("worktrees", "POST", { body: { name: "main" } }))).toEqual({
-      status: 409,
-      message: 'local branch "main" already exists',
-    });
-    const renamed = await call("worktree", "PUT", { params: { id: "preset-path-check" }, body: { name: "symlinks" } });
-    expect(renamed).toMatchObject({ id: "preset-path-check", path: `${ROOT}/.worktrees/symlinks` });
+    expect(await refusal(call("worktrees", "POST", { body: { name: "main" } }))).toMatchObject({ status: 400 });
+    const spike = await call("worktrees", "POST", { body: { name: "spike" } });
+    expect(await refusal(call("worktrees", "POST", { body: { name: "spike" } }))).toMatchObject({ status: 409 });
+    const renamed = await call("worktree", "PUT", { params: { id: spike.id }, body: { name: "symlinks" } });
+    expect(renamed).toMatchObject({ id: spike.id, path: `${ROOT}/.worktrees/symlinks` });
     const registered = await call("worktrees", "POST", { body: { path: "/srv/checkouts/billing" } });
-    expect(registered).toMatchObject({ id: "billing", path: "/srv/checkouts/billing", managed: false });
+    expect(registered).toMatchObject({ path: "/srv/checkouts/billing", managed: false });
   });
 
   it("lands a worktree's commits on main", async () => {
     const { call, world } = demo();
-    const dry = await call("worktreeLand", "POST", {
-      params: { id: "preset-path-check" },
-      body: { project: "slopworld", dryRun: true },
-    });
-    expect(dry).toMatchObject({ landed: false, blockers: [] });
+    const id = world.worktrees[1]!.id;
+    const land = (body: Record<string, unknown>) =>
+      call("worktreeLand", "POST", { params: { id }, body: { project: "slopworld", ...body } });
+    const dry = await land({ dryRun: true });
+    expect(dry.landed).toBe(false);
     expect(dry.commits).toHaveLength(2);
-    const land = await call("worktreeLand", "POST", {
-      params: { id: "preset-path-check" },
-      body: { project: "slopworld" },
-    });
-    expect(land.landed).toBe(true);
+    // main's own changes and SW-42's open checklist stand in the way.
+    expect(dry.blockers.map((each: { code: string }) => each.code)).toEqual(["target_dirty", "checklist_open"]);
+    world.checkouts.main = checkoutOf(world.log[world.worktrees[0]!.head]!.files);
+    const landed = await land({ forceChecklist: true });
+    expect(landed.landed).toBe(true);
     expect(world.worktrees.map((each) => each.id)).toEqual(["main"]);
     expect(world.worktrees[0]!.head).toBe("c27f5d3");
+    const card = world.findCard("SW-42")!;
+    expect(card.column).toBe("done");
+    expect(card.card.comments?.at(-1)?.text).toMatch(/^Landed .* on main \(2 commits\)\. Checklist forced\.$/);
     const notes = await call("read", "GET", { query: { path: `${ROOT}/notes/sandbox-isolation.md` } });
     expect(notes.text).toContain("dangling symlink is skipped");
   });
 });
 
 describe("demo daemon board", () => {
+  it("takes back a whole edit that fails part way", async () => {
+    const { board, refusal, world } = demo();
+    const before = world.findCard("SW-42")!;
+    expect(
+      await refusal(board({ action: "move-card", card: "SW-42", column: "done", before: "c-nowhere" })),
+    ).toMatchObject({ status: 400 });
+    expect(world.findCard("SW-42")!.column).toBe(before.column);
+    expect(await refusal(board({ action: "link", card: "SW-42", kind: "card", text: "SW-42" }))).toEqual({
+      status: 400,
+      message: "a card cannot link to itself",
+    });
+  });
+
   it("never reuses a key, and records activity in the daemon's words", async () => {
     const { board, world } = demo();
     const first = await board({ action: "add-card", column: "todo", text: "One", labels: ["ui"], priority: "low" });
@@ -251,12 +335,14 @@ describe("demo replay", () => {
     const read = await call("read", "GET", { query: { path: `${ROOT}/README.md` } });
     await call("saveText", "PUT", { body: { path: `${ROOT}/README.md`, original: read.text, text: "gone\n" } });
     await call("worktrees", "POST", { body: { name: "spike" } });
-    await call("sessionUpdate", "PUT", { params: { name: "lead" }, body: { ...world.configs[0], name: "boss" } });
-    expect(daemon.renamedFrom("lead")).toBe(true);
+    await call("sessionStop", "POST", { params: { name: "release" } }).catch(() => undefined);
+    const release = world.configs.find((each) => each.name === "release")!;
+    await call("sessionUpdate", "PUT", { params: { name: "release" }, body: { ...release, name: "boss" } });
+    expect(daemon.renamedFrom("release")).toBe(true);
     world.restore(initial);
     expect((await call("read", "GET", { query: { path: `${ROOT}/README.md` } })).text).toBe(read.text);
-    expect(world.worktrees.map((each) => each.id)).toEqual(["main", "preset-path-check"]);
-    expect(world.sessions.some((each) => each.name === "lead")).toBe(true);
-    expect(daemon.renamedFrom("lead")).toBe(false);
+    expect(world.worktrees.map((each) => each.name)).toEqual(["main", "preset-path-check"]);
+    expect(world.sessions.some((each) => each.name === "release")).toBe(true);
+    expect(daemon.renamedFrom("release")).toBe(false);
   });
 });

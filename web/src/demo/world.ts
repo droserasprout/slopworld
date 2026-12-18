@@ -4,7 +4,6 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type {
   BoardCardSchema,
-  LandCommitSchema,
   LibraryItemSchema,
   NotificationSchema,
   ProjectSchema,
@@ -13,16 +12,21 @@ import type {
   TaskSchema,
 } from "../protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../transport/types";
+import { cannedText } from "./content";
 import type { DemoDaemon } from "./daemon";
 import {
   addEntry,
   allFiles,
   type Checkout,
   cannedCheckout,
-  committedCheckout,
+  cannedHead,
+  checkoutOf,
+  counts,
+  type Files,
   type GitFile,
-  gitEntry,
+  gitStatus,
   hiddenPath,
+  ignorer,
   isDir,
   isFile,
   join,
@@ -30,6 +34,8 @@ import {
   move,
   parent,
   patch,
+  working,
+  writeFile,
 } from "./files";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
@@ -51,7 +57,6 @@ interface WorktreeInit {
   base?: string;
   managed?: boolean;
 }
-type CommitInit = MessageInitShape<typeof LandCommitSchema>;
 /** The parts of the agent editor's draft the launch preview repeats. */
 interface PreviewDraft {
   command?: string;
@@ -188,11 +193,6 @@ function shell(
 /** The scope a file or diff pane of the main checkout belongs to. */
 export const fileScope = { scope: SCOPE, source: "files" };
 
-export const initialGitFiles = () => [
-  { path: "slopd/src/sandbox/presets.rs", status: "M ", added: 31n, deleted: 9n },
-  { path: "slopd/src/sandbox/plan.rs", status: " M", added: 7n, deleted: 2n },
-  { path: "slopd/src/sandbox/presets_tests.rs", status: "??", added: 7n, deleted: 0n },
-];
 export function agent(
   name: string,
   command: string,
@@ -270,33 +270,43 @@ function refuse(status: number, message: string): never {
   throw new DaemonHttpError(status, new Uint8Array(), message);
 }
 
+/** A commit: its subject, its parent and every file it holds. */
+interface Commit {
+  subject: string;
+  parent?: string;
+  signed: boolean;
+  files: Files;
+}
 /** The commit main's checkout is on as the page opens. */
 const HEAD = "6d3f7b2";
-/** The preset-path-check worktree's commits, which main lacks. */
-const PRESET_COMMITS: (CommitInit & { sha: string })[] = [
-  { sha: "a41c9e0", subject: "Skip dangling symlink binds", signed: true },
-  { sha: "c27f5d3", subject: "Note skipped binds in the isolation notes", signed: true },
-];
+/** The preset-path-check worktree: its id, and its two commits that main lacks. */
+const PRESET = "5f2c9a81d4e07b36";
 
-/** Main as the page opens, and the preset-path-check worktree with its two commits applied. */
-function cannedCheckouts(): Record<string, Checkout> {
-  const main = cannedCheckout();
-  const branch = committedCheckout(main);
-  const append = (path: string, text: string) => {
-    branch.text[path] = (branch.base[path] ?? "") + text;
-    branch.base[path] = branch.text[path];
+/** The commits as the page opens: HEAD, and preset-path-check's two on top of it. */
+function cannedLog(): Record<string, Commit> {
+  const head = cannedHead();
+  const first = {
+    ...head,
+    "slopd/src/sandbox/mod.rs": `${head["slopd/src/sandbox/mod.rs"]}\n/// Binds a launch skipped because their source is missing.\npub type Skipped = Vec<PathBuf>;\n`,
   };
-  append(
-    "slopd/src/sandbox/mod.rs",
-    "\n/// Binds a launch skipped because their source is missing.\npub type Skipped = Vec<PathBuf>;\n",
-  );
-  append("notes/sandbox-isolation.md", "\nA bind whose source is a dangling symlink is skipped, like a missing one.\n");
-  return { main, "preset-path-check": branch };
+  const second = {
+    ...first,
+    "notes/sandbox-isolation.md": `${head["notes/sandbox-isolation.md"]}\nA bind whose source is a dangling symlink is skipped, like a missing one.\n`,
+  };
+  return {
+    [HEAD]: { subject: "Check preset paths before launch", signed: true, files: head },
+    a41c9e0: { subject: "Skip dangling symlink binds", parent: HEAD, signed: true, files: first },
+    c27f5d3: { subject: "Note skipped binds in the isolation notes", parent: "a41c9e0", signed: true, files: second },
+  };
 }
 
 /** A short commit id no other commit has. */
 let commitNumber = 0x3a7;
 const newCommit = () => ((++commitNumber * 0x9e3779b1) >>> 0).toString(16).padStart(8, "0").slice(0, 7);
+/** A worktree id as the daemon allocates them: 16 hex digits. */
+let worktreeNumber = 0x51;
+const newWorktreeId = () =>
+  [0x9e3779b1, 0x85ebca77].map((k) => ((++worktreeNumber * k) >>> 0).toString(16).padStart(8, "0")).join("");
 
 /** The templates' defaults: what an agent made from one starts with. */
 const TEMPLATES: Record<string, { description: string; defaults: ConfigInit }> = {
@@ -318,8 +328,9 @@ const TEMPLATES: Record<string, { description: string; defaults: ConfigInit }> =
     defaults: { command: "claude", sandbox: ["claude"], network: "host" },
   },
 };
-/** Names the demo's own scripts give the agents they start. */
-const SCRIPTED = ["review-1", "explain-1"];
+/** Sessions the demo's own scripts drive, and the agents they start: a visitor's session
+ * never takes one of these names, nor renames one. */
+const SCRIPTED = ["~", "watch", "zsh", "lead", "docs", "docs-links", "tests", "review-1", "explain-1"];
 
 /** A saved configuration's fields, without the ones a request left unset: they keep the defaults. */
 function given(config: ConfigInit | undefined): ConfigInit {
@@ -381,18 +392,32 @@ const CARD_ACTIONS = [
   ...["label", "unlabel", "comment", "edit-comment", "remove-comment", "remove-activity", "add-check", "edit-check"],
   ...["remove-check", "check", "uncheck", "link", "unlink", "attach", "detach"],
 ];
-/** A worktree's id and directory name from its name. */
-const slug = (name: string) =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[-.]+|-+$/g, "");
+
+/** Refuse a worktree name as `slopd` does. */
+function checkName(name: string): void {
+  if (!name) refuse(400, "invalid worktree name");
+  if (name.startsWith("-") || !/^[\p{L}\p{N} ._+@-]+$/u.test(name) || name === "." || name === "..")
+    refuse(
+      400,
+      `invalid worktree name ${JSON.stringify(name)}: use letters, digits, spaces and . _ - + @, and do not start with -`,
+    );
+  if (name === "main" || /^[0-9a-f]{16}$/.test(name))
+    refuse(
+      400,
+      `invalid worktree name ${JSON.stringify(name)}: \`main\` and 16-character hex names are reserved for the main checkout and worktree IDs`,
+    );
+}
+
+/** The files the scenes' agents change in main: the staged one, the unstaged one, the untracked one. */
+const STAGED_FILE = "slopd/src/sandbox/presets.rs";
+export const SCRIPT_FILES = [STAGED_FILE, "slopd/src/sandbox/plan.rs", "slopd/src/sandbox/presets_tests.rs"];
+/** A version of one of those files: as at HEAD, as the canned change has it, or absent. */
+type Version = "head" | "changed" | "none";
+const HEAD_FILES = cannedHead();
 
 /** What a replay puts back. */
 const STATE = [
   "sessions",
-  "gitFiles",
   "tasks",
   "columns",
   "prefix",
@@ -402,9 +427,10 @@ const STATE = [
   "configs",
   "worktrees",
   "checkouts",
-  "worktreeGit",
-  "commits",
-  "forks",
+  "log",
+  "reviewed",
+  "preferences",
+  "scriptCommits",
 ] as const;
 export type WorldState = Pick<World, (typeof STATE)[number]>;
 
@@ -421,9 +447,6 @@ export class World {
     agent("tests", "pi", "working"),
     agent("release", "claude", "down"),
   ];
-
-  /** Changed files of the main checkout, as `git status --porcelain` codes. */
-  gitFiles = initialGitFiles();
 
   tasks: TaskInit[] = [
     {
@@ -487,10 +510,10 @@ export class World {
 
   /** The board's lists in display order; each holds `cards[id]`. */
   columns: BoardList[] = [
-    { id: "todo", name: "Todo" },
-    { id: "doing", name: "Doing" },
-    { id: "review", name: "Review" },
-    { id: "done", name: "Done" },
+    { id: "todo", name: "Todo", role: "ready" },
+    { id: "doing", name: "Doing", role: "in_progress" },
+    { id: "review", name: "Review", role: "review" },
+    { id: "done", name: "Done", role: "done" },
   ];
   /** The prefix of card keys. */
   prefix = "SW";
@@ -534,7 +557,7 @@ export class World {
           { id: 4n, text: "Review by a second agent", done: false },
         ],
         links: [
-          { kind: "worktree", target: `${ROOT}/.worktrees/preset-path-check` },
+          { kind: "worktree", target: PRESET },
           { kind: "card", target: "c-SW-40" },
           { kind: "url", target: "https://slopworld.space/sandbox/sandbox-presets.html" },
         ],
@@ -601,19 +624,22 @@ export class World {
     ],
   };
 
-  /** The board itself: whether the project has one, and the counters that keep keys and ids unique. */
-  board = { name: "slopworld", enabled: true, issued: 46, cardsMade: 0, listsMade: 0 };
+  /** The board itself: whether the project has one, its revision, and the counters that keep keys and ids unique. */
+  board = { name: "slopworld", enabled: true, revision: 1, issued: 46, cardsMade: 0, listsMade: 0 };
   /** Pictures a visitor attached to cards, by attachment id. */
   pictures = new Map<string, { mime: string; data: Uint8Array }>();
+  /** The worktree head each card had when it entered review, by card id, then worktree id. */
+  reviewed: Record<string, Record<string, string>> = {};
 
   /** Each agent's saved configuration, as the config file holds it. */
   configs: ConfigInit[] = this.sessions.flatMap((each) => (each.host ? [] : [configOf(each)]));
 
-  /** The project's checkouts: the main one first. */
-  worktrees: WorktreeInit[] = [
+  /** The project's checkouts: the main one first. A worktree's `landed` is the tip a land
+   * fast-forwarded main to, so a later land only cleans up. */
+  worktrees: (WorktreeInit & { landed?: string })[] = [
     { id: "main", projectId: "p-slopworld", name: "main", path: ROOT, phase: "ready", branch: "main", head: HEAD },
     {
-      id: "preset-path-check",
+      id: PRESET,
       projectId: "p-slopworld",
       name: "preset-path-check",
       path: `${ROOT}/.worktrees/preset-path-check`,
@@ -621,27 +647,109 @@ export class World {
       branch: "preset-path-check",
       base: "main",
       managed: true,
-      head: PRESET_COMMITS.at(-1)!.sha,
+      head: "c27f5d3",
     },
   ];
+  /** Every commit, by short id. */
+  log: Record<string, Commit> = cannedLog();
   /** Each checkout's files, by worktree id. */
-  checkouts: Record<string, Checkout> = cannedCheckouts();
-  /** Changed files of the worktrees other than main, by id; main's are `gitFiles`. */
-  worktreeGit: Record<string, GitFile[]> = {};
-  /** Commits by checkout: main's since the page opened, and each worktree's that main lacks. */
-  commits: Record<string, CommitInit[]> = { main: [], "preset-path-check": structuredClone(PRESET_COMMITS) };
-  /** How many of main's commits each worktree has. */
-  forks: Record<string, number> = { "preset-path-check": 0 };
+  checkouts: Record<string, Checkout> = { main: cannedCheckout(), [PRESET]: checkoutOf(this.log.c27f5d3!.files) };
+  /** The client's preferences: they last until the replay starts over. */
+  preferences = {
+    revision: 1n,
+    sharedJson: JSON.stringify({ colorMode: "dark", uiThemeDark: "slopworld-moss" }),
+    deviceJson: "{}",
+  };
 
   /** Everything a visitor or a scene changes, so a replay can start over from it. */
   snapshot(): WorldState {
     return structuredClone(Object.fromEntries(STATE.map((key) => [key, this[key]]))) as WorldState;
   }
 
+  /** Start over from `state`: the data, and every terminal, which the scenes draw again. */
   restore(state: WorldState): void {
+    const revision = this.preferences.revision;
     Object.assign(this, structuredClone(state));
-    this.daemon.forgetRenames();
+    this.generation++;
+    this.daemon.reset();
+    // The client keeps preferences it has read; a newer revision makes it read them again.
+    this.preferences.revision = revision + 1n;
+    this.daemon.emit({ case: "clientPreferencesChanged", value: { revision: this.preferences.revision } });
+    this.board.revision++;
   }
+
+  /** Commits the scenes made on main, which their reset takes back. */
+  scriptCommits: string[] = [];
+
+  /** Whether a scene may still change `path` in main: neither its text nor its index holds
+   * anything but the versions the scenes write, so a visitor's edit stays. */
+  #scripted(path: string): boolean {
+    const checkout = this.checkouts.main!;
+    const known = [HEAD_FILES[path], cannedText(path), undefined];
+    return known.includes(working(checkout, path)) && known.includes(checkout.index[path]);
+  }
+
+  /** Put one of the scenes' files of main at a canned version: as at HEAD, as changed, or absent. */
+  scriptSet(path: string, versions: { work?: Version; index?: Version }): void {
+    if (!this.#scripted(path)) return;
+    const checkout = this.checkouts.main!;
+    const text = (version: Version) =>
+      version === "head" ? HEAD_FILES[path] : version === "changed" ? cannedText(path) : undefined;
+    if (versions.work) writeFile(checkout, path, text(versions.work));
+    if (versions.index) {
+      const staged = text(versions.index);
+      if (staged === undefined) delete checkout.index[path];
+      else checkout.index[path] = staged;
+    }
+  }
+
+  /** Stage one of the scenes' files of main as it is. */
+  scriptStage(path: string): void {
+    if (!this.#scripted(path)) return;
+    const checkout = this.checkouts.main!;
+    const work = working(checkout, path);
+    if (work === undefined) delete checkout.index[path];
+    else checkout.index[path] = work;
+  }
+
+  /** Commit what the scenes staged in main; their other staged files stay staged. */
+  scriptCommit(subject: string): void {
+    const checkout = this.checkouts.main!;
+    const paths = SCRIPT_FILES.filter((path) => this.#scripted(path) && checkout.index[path] !== checkout.base[path]);
+    if (!paths.length) return;
+    const main = this.worktrees.find((each) => each.id === "main")!;
+    this.scriptCommits = [...this.scriptCommits, this.#commit(main, subject, paths)];
+    this.#publishProjects();
+  }
+
+  /** The scenes' files of main as the page opened on them, and the scenes' commits taken
+   * back while main still sits on one. */
+  scriptReset(): void {
+    const main = this.worktrees.find((each) => each.id === "main")!;
+    const checkout = this.checkouts.main!;
+    if (this.scriptCommits.includes(main.head)) {
+      let head = main.head;
+      while (this.scriptCommits.includes(head)) head = this.log[head]!.parent!;
+      for (const path of SCRIPT_FILES) {
+        const text = this.log[head]!.files[path];
+        if (text === undefined) delete checkout.base[path];
+        else checkout.base[path] = text;
+      }
+      this.worktrees = this.worktrees.map((each) => (each.id === "main" ? { ...each, head } : each));
+      this.scriptCommits = [];
+    }
+    for (const path of SCRIPT_FILES) {
+      if (checkout.base[path] !== HEAD_FILES[path]) continue;
+      this.scriptSet(path, {
+        work: "changed",
+        index: path === STAGED_FILE ? "changed" : path in HEAD_FILES ? "head" : "none",
+      });
+    }
+    this.#publishProjects();
+  }
+
+  /** Bumped by every replay: a program's late answer checks it before writing. */
+  generation = 0;
 
   constructor(readonly daemon: DemoDaemon) {
     daemon.greeting = () => [
@@ -669,10 +777,30 @@ export class World {
     daemon.on("usage", () => this.usage());
     daemon.on("tasks", () => ({ tasks: this.tasks }));
     daemon.on("task", ({ params }) => ({ task: this.tasks.find((each) => each.id === params.id) }));
-    daemon.on("boards", ({ query }) => this.boards(query.get("archived") === "true"));
+    daemon.on("boards", ({ query }) => {
+      // The revision moves with every edit: a reader holding it gets `unchanged`.
+      const revision = String(this.board.revision);
+      if (query.get("since") === revision && !query.get("card") && !query.get("task"))
+        return { unchanged: true, revision };
+      return {
+        ...this.boards(query.get("archived") === "true", {
+          summary: query.get("summary") === "true",
+          cards: query.getAll("card").filter(Boolean),
+          task: query.get("task") ?? "",
+        }),
+        revision,
+      };
+    });
     daemon.on("boardAttachment", ({ params }) => {
-      const picture = this.pictures.get(params.id ?? "");
-      return picture ?? { mime: "image/svg+xml", data: new TextEncoder().encode(LAUNCH_ERROR) };
+      const id = params.id ?? "";
+      const picture = this.pictures.get(id);
+      if (picture) return picture;
+      // The canned picture on SW-42, while the card still holds it.
+      const held = this.columns.some(({ id: list }) =>
+        this.cards[list]?.some((card) => card.attachments?.some((each) => each.id === id)),
+      );
+      if (id === "a-1" && held) return { mime: "image/svg+xml", data: new TextEncoder().encode(LAUNCH_ERROR) };
+      return refuse(404, "attachment not found");
     });
     daemon.on("templates", () => ({
       templates: Object.entries(TEMPLATES).map(([name, { description, defaults }]) => ({
@@ -712,25 +840,59 @@ export class World {
     daemon.on("browse", ({ query }) => {
       const path = query.get("path") ?? ROOT;
       const found = this.locate(path);
-      const listing = found?.checkout.tree[found.path] ?? {};
-      const shown = (name: string) => query.get("hidden") !== "false" || !name.startsWith(".");
-      return { path, dirs: (listing.dirs ?? []).filter(shown), files: (listing.files ?? []).filter(shown) };
+      const listing = found && isDir(found.checkout, found.path) ? found.checkout.tree[found.path]! : undefined;
+      if (!found || !listing) return refuse(404, `No such file or directory: ${path}`);
+      const { checkout } = found;
+      const hidden = query.get("hidden") === "true";
+      const wantFiles = query.get("files") === "true";
+      const filter = query.get("filter") ?? "";
+      const limit = Math.min(Math.max(Number(query.get("limit")) || 500, 1), 500);
+      const hideIgnored = query.get("gitignore") === "true";
+      const ignored = ignorer(checkout);
+      const inside = (name: string) => join(found.path, name);
+      const shown = (name: string) => (hidden || !name.startsWith(".")) && name.includes(filter);
+      let dirs = (listing.dirs ?? []).filter(shown);
+      let files = wantFiles ? (listing.files ?? []).filter(shown) : [];
+      if (hideIgnored) {
+        dirs = dirs.filter((name) => !ignored(inside(name), true));
+        files = files.filter((name) => !ignored(inside(name), false));
+      }
+      const truncated = dirs.length + files.length > limit;
+      dirs = dirs.slice(0, limit);
+      files = files.slice(0, Math.max(limit - dirs.length, 0));
+      const empty = (name: string) => {
+        const entries = checkout.tree[inside(name)] ?? {};
+        return ![...(entries.dirs ?? []), ...(entries.files ?? [])].some((each) => hidden || !each.startsWith("."));
+      };
+      return {
+        path,
+        parent: path === "/" ? undefined : parent(path) || "/",
+        dirs,
+        emptyDirs: wantFiles ? dirs.filter(empty) : [],
+        gitignoredDirs: hideIgnored ? [] : dirs.filter((name) => ignored(inside(name), true)),
+        files,
+        gitignoredFiles: hideIgnored ? [] : files.filter((name) => ignored(inside(name), false)),
+        truncated,
+      };
     });
     daemon.on("git", ({ query }) => {
       const path = query.get("path") ?? ROOT;
       const found = this.locate(path);
-      const files = found ? this.git(found.id) : [];
-      const sum = (pick: (file: GitFile) => bigint) => files.reduce((total, file) => total + pick(file), 0n);
+      if (!found) return { repo: false, path };
+      const files = this.git(found.id);
+      const sum = (list: GitFile[], pick: (file: GitFile) => bigint) =>
+        list.reduce((total, file) => total + pick(file), 0n);
       return {
-        repo: !!found,
+        repo: true,
         path,
-        root: found?.tree.path ?? path,
-        branch: found?.tree.branch ?? "",
+        root: found.tree.path,
+        branch: found.tree.branch,
         changed: BigInt(files.length),
-        added: sum((file) => file.added),
-        deleted: sum((file) => file.deleted),
+        added: sum(files, (file) => file.added),
+        deleted: sum(files, (file) => file.deleted),
         countsComplete: true,
         files,
+        parent: found.id === "main" ? undefined : this.#parent(found.tree),
       };
     });
     daemon.on("config", () => ({
@@ -858,79 +1020,73 @@ export class World {
     this.#sessions(daemon);
     this.#workers(daemon);
     daemon.change("run", ({ request }) => {
-      const session = shell(this.#fresh("zsh"), { label: "zsh", project: String(request.project ?? "") });
+      // An agent's shell runs in its sandbox, in its checkout; a host shell in the checkout asked for.
+      const like = String(request.like ?? "");
+      const source = like ? this.sessions.find((each) => each.name === like) : undefined;
+      if (like && !source) refuse(404, `session ${like} not found`);
+      const tree = source ? this.#worktreeFor(source.worktree) : this.#worktreeFor(String(request.worktree ?? ""));
+      const base = source ? `${like}-shell` : "zsh";
+      const session = shell(this.#fresh(base), {
+        label: String(request.label || (source ? `shell in ${like}` : "zsh")),
+        project: String(source?.project ?? request.project ?? ""),
+        dir: tree?.path ?? ROOT,
+      });
+      Object.assign(session, this.#placement(tree), source ? { host: false } : {});
       this.sessions = [...this.sessions, session];
       this.publishSessions();
       this.started(session);
       return { ok: true, session: session.name };
     });
 
-    // Preferences last as long as the page: a changed setting holds until the replay restarts.
-    const preferences = {
-      revision: 1n,
-      sharedJson: JSON.stringify({ colorMode: "dark", uiThemeDark: "slopworld-moss" }),
-      deviceJson: "{}",
-    };
-    daemon.on("clientPreferences", () => preferences);
+    daemon.on("clientPreferences", () => this.preferences);
     daemon.change("clientPreferences", ({ request }) => {
-      preferences.revision++;
-      if (typeof request.sharedJson === "string") preferences.sharedJson = request.sharedJson;
-      if (typeof request.deviceJson === "string") preferences.deviceJson = request.deviceJson;
-      return preferences;
+      this.preferences = {
+        revision: this.preferences.revision + 1n,
+        sharedJson: typeof request.sharedJson === "string" ? request.sharedJson : this.preferences.sharedJson,
+        deviceJson: typeof request.deviceJson === "string" ? request.deviceJson : this.preferences.deviceJson,
+      };
+      return this.preferences;
     });
 
     daemon.change("git", ({ request }) => {
       const id = String(request.worktree || "") || this.locate(String(request.expectedRoot || ROOT))?.id || "main";
-      const checkout = this.checkouts[id];
-      if (!checkout) refuse(404, `worktree ${id} no longer exists`);
+      const tree = this.worktrees.find((each) => each.id === id) ?? refuse(404, `worktree ${id} no longer exists`);
+      const checkout = this.checkouts[id]!;
       const operation = request.operation as { case?: string; value?: unknown } | undefined;
-      const target = (operation?.value as { path?: string } | undefined)?.path ?? "";
-      const selected = (path: string) => path === target || path.startsWith(`${target}/`);
-      const staged = (status: string) => (status === "??" ? "A " : `${status[0] === " " ? status[1] : status[0]} `);
-      const unstaged = (status: string) => (status[0] === "A" ? "??" : ` ${status[0]}`);
-      const isStaged = (status: string) => status[0] !== " " && status !== "??";
-      let files = this.git(id);
-      const each = (pick: (path: string) => boolean, change: (status: string) => string) => {
-        files = files.map((file) => (pick(file.path) ? { ...file, status: change(file.status) } : file));
+      const selection = (operation?.value ?? {}) as { path?: string; status?: string };
+      const target = selection.path ?? "";
+      const selected = (path: string) => !target || path === target || path.startsWith(`${target}/`);
+      const tracked = () => [...new Set([...Object.keys(checkout.index), ...allFiles(checkout)])];
+      const stage = (path: string) => {
+        const work = working(checkout, path);
+        if (work === undefined) delete checkout.index[path];
+        else checkout.index[path] = work;
       };
-      if (operation?.case === "stage") each(selected, staged);
-      else if (operation?.case === "unstage") each(selected, unstaged);
-      else if (operation?.case === "stageAll") each(() => true, staged);
+      const unstage = (path: string) => {
+        const head = checkout.base[path];
+        if (head === undefined) delete checkout.index[path];
+        else checkout.index[path] = head;
+      };
+      if (operation?.case === "stage") tracked().filter(selected).forEach(stage);
+      else if (operation?.case === "stageAll") tracked().forEach(stage);
+      else if (operation?.case === "unstage")
+        [...new Set([...Object.keys(checkout.index), ...Object.keys(checkout.base)])].filter(selected).forEach(unstage);
       else if (operation?.case === "unstageAll")
-        each(
-          () => true,
-          (status) => (isStaged(status) ? unstaged(status) : status),
-        );
+        [...new Set([...Object.keys(checkout.index), ...Object.keys(checkout.base)])].forEach(unstage);
       else if (operation?.case === "discard") {
-        // Back to the last commit; an untracked file goes.
-        for (const file of files.filter((each) => selected(each.path))) {
-          const before = checkout.base[file.path];
-          if (before === undefined) move(checkout, file.path, undefined);
-          else {
-            if (!isFile(checkout, file.path)) addEntry(checkout, file.path, "file");
-            checkout.text[file.path] = before;
-            checkout.stamps[file.path] = (checkout.stamps[file.path] ?? 1) + 1;
-          }
-        }
-        files = files.filter((file) => !selected(file.path));
+        // Only what the index lacks: the working file goes back to the index, an untracked one goes.
+        const status = selection.status ?? refuse(400, "discard requires a file");
+        if (status !== "??" && !(/^[ MARCTD][MDT]$/.test(status) && status !== "DD"))
+          refuse(400, "cannot discard this status");
+        if (isDir(checkout, target)) refuse(400, "cannot discard a directory");
+        if (status === "??") writeFile(checkout, target, undefined);
+        else writeFile(checkout, target, checkout.index[target]);
       } else if (operation?.case === "commit") {
-        const committed = files.filter((file) => isStaged(file.status));
-        if (!committed.length) refuse(400, "nothing to commit");
-        for (const { path } of committed) {
-          if (isFile(checkout, path)) checkout.base[path] = checkout.text[path] ?? "";
-          else delete checkout.base[path];
-        }
-        files = files.flatMap((file) => {
-          if (!isStaged(file.status)) return [file];
-          const left = gitEntry(checkout, file.path);
-          return left ? [left] : [];
-        });
-        const sha = newCommit();
-        this.commits[id] = [...(this.commits[id] ?? []), { sha, subject: String(operation.value ?? ""), signed: true }];
-        this.worktrees = this.worktrees.map((tree) => (tree.id === id ? { ...tree, head: sha } : tree));
-        this.#publishProjects();
+        const message = String(operation.value ?? "");
+        if (!message.trim()) refuse(400, "empty commit message");
+        this.#commit(tree, message);
       }
-      this.setGit(id, files);
+      this.#publishProjects();
       return ok;
     });
 
@@ -960,15 +1116,97 @@ export class World {
       return { task: this.tasks[0] };
     });
 
+    // One edit applies whole or not at all, as slopd runs it in one transaction.
     daemon.change("boards", ({ request }) => {
-      const created = this.#editBoard(request as BoardEdit);
-      return { ...this.boards(false), created };
+      const before = structuredClone({
+        cards: this.cards,
+        columns: this.columns,
+        prefix: this.prefix,
+        board: this.board,
+        pictures: this.pictures,
+        reviewed: this.reviewed,
+      });
+      let created = "";
+      try {
+        created = this.#editBoard(request as BoardEdit);
+      } catch (error) {
+        Object.assign(this, before);
+        throw error;
+      }
+      this.board.revision++;
+      return { ...this.boards(false), created, revision: String(this.board.revision) };
     });
+  }
+
+  /** Commit what checkout `tree` has staged, as a new commit on its branch. */
+  #commit(tree: WorktreeInit, subject: string, only?: string[]): string {
+    const checkout = this.checkouts[tree.id]!;
+    const paths = [...new Set([...Object.keys(checkout.index), ...Object.keys(checkout.base)])].filter(
+      (path) => (!only || only.includes(path)) && checkout.index[path] !== checkout.base[path],
+    );
+    if (!paths.length) refuse(400, "nothing to commit");
+    for (const path of paths) {
+      const staged = checkout.index[path];
+      if (staged === undefined) delete checkout.base[path];
+      else checkout.base[path] = staged;
+    }
+    const sha = newCommit();
+    const files = { ...this.log[tree.head]!.files };
+    for (const path of paths) {
+      if (checkout.base[path] === undefined) delete files[path];
+      else files[path] = checkout.base[path];
+    }
+    this.log[sha] = { subject, parent: tree.head, signed: true, files };
+    this.worktrees = this.worktrees.map((each) => (each.id === tree.id ? { ...each, head: sha } : each));
+    return sha;
+  }
+
+  /** Commit ids from `sha` back to the first commit, newest first. */
+  #ancestors(sha: string): string[] {
+    const out: string[] = [];
+    for (let at: string | undefined = sha; at && this.log[at]; at = this.log[at]!.parent) out.push(at);
+    return out;
+  }
+
+  /** The commits `tip` has that `base` lacks, oldest first. */
+  #ahead(tip: string, base: string): string[] {
+    const known = new Set(this.#ancestors(base));
+    return this.#ancestors(tip)
+      .filter((sha) => !known.has(sha))
+      .reverse();
+  }
+
+  /** A worktree compared with main, as the Git tab's committed section reads it. */
+  #parent(tree: WorktreeInit) {
+    const main = this.worktrees[0]!;
+    const theirs = new Set(this.#ancestors(main.head));
+    const mergeBase = this.#ancestors(tree.head).find((sha) => theirs.has(sha)) ?? "";
+    const before = this.log[mergeBase]?.files ?? {};
+    const after = this.log[tree.head]?.files ?? {};
+    const files = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((path) => before[path] !== after[path])
+      .sort()
+      .map((path) => ({
+        path,
+        status: before[path] === undefined ? "A " : after[path] === undefined ? "D " : "M ",
+        ...counts(before[path], after[path]),
+      }));
+    return {
+      name: "main",
+      mergeBase,
+      ahead: BigInt(this.#ahead(tree.head, main.head).length),
+      behind: BigInt(this.#ahead(main.head, tree.head).length),
+      files,
+      countsComplete: true,
+      added: files.reduce((total, file) => total + file.added, 0n),
+      deleted: files.reduce((total, file) => total + file.deleted, 0n),
+    };
   }
 
   /** Agents: create, edit, rename, remove and run them, with their saved configuration. */
   #sessions(daemon: DemoDaemon): void {
     const ok = { ok: true };
+    const running = (session: SessionInit) => !!session.runtime?.alive;
     daemon.change("sessionCreate", ({ request }) => {
       this.#create(request as ConfigInit);
       return ok;
@@ -986,13 +1224,20 @@ export class World {
     });
     daemon.change("sessionUpdate", ({ params, request }) => {
       const from = params.name ?? "";
-      const session = this.sessions.find((each) => each.name === from) ?? refuse(404, `session ${from} not found`);
-      const saved =
-        this.configs.find((each) => each.name === from) ?? refuse(404, `session ${from} has no saved configuration`);
+      const session = this.sessions.find((each) => each.name === from) ?? refuse(404, `no such session: ${from}`);
+      const saved = this.configs.find((each) => each.name === from) ?? refuse(404, `no such session: ${from}`);
+      if (saved.worker) refuse(400, `Task-owned worker ${from} cannot be edited. Retry its task instead.`);
       const config = request as ConfigInit;
       const to = config.name?.trim() || from;
-      if (to !== from) this.#claim(to);
       const tree = this.#worktreeFor(config.worktree);
+      const moved =
+        (tree?.id ?? "") !== (session.worktree ?? "") || (config.project || saved.project) !== session.project;
+      if (moved && running(session)) refuse(400, "stop the session before moving it to another worktree");
+      if (to !== from) {
+        if (SCRIPTED.includes(from)) refuse(400, `The demo's script drives ${from}; rename an agent you made.`);
+        if (running(session)) refuse(400, `stop ${from} before renaming it`);
+        this.#claim(to);
+      }
       const next: ConfigInit = {
         ...given(config),
         name: to,
@@ -1020,9 +1265,11 @@ export class World {
     });
     daemon.change("session", ({ params }) => {
       const name = params.name ?? "";
-      if (!this.sessions.some((each) => each.name === name)) refuse(404, `session ${name} not found`);
-      this.sessions = this.sessions.filter((each) => each.name !== name);
+      const session = this.sessions.find((each) => each.name === name) ?? refuse(404, `no such session: ${name}`);
+      if (!session.host && running(session)) refuse(400, `Agent ${name} is running. Stop it before deleting it.`);
+      this.sessions = this.sessions.filter((each) => each !== session);
       this.configs = this.configs.filter((each) => each.name !== name);
+      this.daemon.forget(name);
       this.settle(name);
       this.publishSessions();
       return ok;
@@ -1040,17 +1287,28 @@ export class World {
       return ok;
     });
     daemon.change("sessionStop", ({ params }) => {
-      const found = this.sessions.find((each) => each.name === params.name);
+      const name = params.name ?? "";
+      const found = this.sessions.find((each) => each.name === name) ?? refuse(404, `no such session: ${name}`);
       // A shell ends with its process; an agent stays, stopped.
-      if (found?.host) this.sessions = this.sessions.filter((each) => each !== found);
-      else this.#runtime(params.name ?? "", { state: "down", alive: false, processRunning: false });
+      if (found.host) {
+        this.sessions = this.sessions.filter((each) => each !== found);
+        this.daemon.forget(name);
+      } else {
+        this.#runtime(name, { state: "down", alive: false, processRunning: false });
+        this.daemon.print(name, ["2", "[the agent stopped]"]);
+      }
       this.publishSessions();
       return ok;
     });
     for (const route of ["sessionStart", "sessionResume", "sessionRestart"] as const) {
       daemon.change(route, ({ params }) => {
-        this.#runtime(params.name ?? "", { state: "idle", alive: true, processRunning: true, runId: nextRun++ });
+        const name = params.name ?? "";
+        const found = this.sessions.find((each) => each.name === name) ?? refuse(404, `no such session: ${name}`);
+        if (route === "sessionStart" && running(found)) refuse(400, `${name} is already running`);
+        this.#runtime(name, { state: "idle", alive: true, processRunning: true, runId: nextRun++ });
         this.publishSessions();
+        // A script draws its own agents; any other session gets a new program.
+        if (!this.driven.has(name)) this.started(this.sessions.find((each) => each.name === name)!);
         return ok;
       });
     }
@@ -1066,6 +1324,10 @@ export class World {
     });
   }
 
+  /** Sessions a scene draws itself: starting one leaves its terminal to the scene. The host
+   * shells are left out: a restarted one gets a fresh prompt. */
+  readonly driven = new Set(SCRIPTED.filter((name) => !["~", "zsh"].includes(name)));
+
   /** A new agent from its configuration, running the chosen command as a scripted program. */
   #create(config: ConfigInit, worker?: SessionInit["worker"]): SessionInit {
     const name = config.name?.trim() || this.#fresh("agent");
@@ -1080,7 +1342,8 @@ export class World {
       sandbox: config.sandbox?.length ? config.sandbox : command ? [command] : [],
       stateId: `${name}-${nextRun}`,
     };
-    const session = agent(name, command, "idle", {
+    const starts = saved.autostart ?? true;
+    const session = agent(name, command, starts ? "idle" : "down", {
       label: saved.label ?? "",
       project: saved.project,
       ...this.#placement(tree),
@@ -1091,11 +1354,12 @@ export class World {
     this.configs = [...this.configs, saved];
     this.sessions = [...this.sessions, session];
     this.publishSessions();
-    this.started(session, saved.initialPrompt);
+    if (starts) this.started(session, saved.initialPrompt);
+    else this.daemon.print(name, ["2", "[the agent is stopped: start it from its menu]"]);
     return session;
   }
 
-  /** Refuse `name` for a new or renamed agent when a session holds it, or a script still writes to it. */
+  /** Refuse `name` for a new or renamed agent when a session holds it, or a script drives it. */
   #claim(name: string): void {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) refuse(400, `invalid session name ${JSON.stringify(name)}`);
     if (this.sessions.some((each) => each.name === name)) refuse(409, `session ${name} already exists`);
@@ -1107,17 +1371,18 @@ export class World {
   #renamed(from: string, to: string): void {
     this.daemon.rename(from, to);
     const rename = (name?: string) => (name === from ? to : name);
-    this.tasks = this.tasks.map(
-      (task) =>
-        ({
-          ...task,
-          from: rename(task.from),
-          to: rename(task.to),
-          ...(task.worker
-            ? { worker: { ...task.worker, session: rename(task.worker.session), parent: rename(task.worker.parent) } }
-            : {}),
-        }) as TaskInit,
-    );
+    // Only the tasks that name it change: a script holds the others and updates them in place.
+    for (const task of this.tasks) {
+      if (task.from !== from && task.to !== from && task.worker?.session !== from && task.worker?.parent !== from)
+        continue;
+      task.from = rename(task.from);
+      task.to = rename(task.to);
+      if (task.worker) {
+        task.worker.session = rename(task.worker.session) ?? "";
+        task.worker.parent = rename(task.worker.parent) ?? "";
+      }
+    }
+    this.tasks = [...this.tasks];
     this.sessions = this.sessions.map((each) =>
       each.worker?.parent === from ? ({ ...each, worker: { ...each.worker, parent: to } } as SessionInit) : each,
     );
@@ -1154,11 +1419,12 @@ export class World {
   /** Put card `id` in list `column` at `index` (the end without one); false when either is gone. */
   placeCard(id: string, column: string, index?: number): boolean {
     const found = this.findCard(id);
-    if (!found || found.card.archivedMs || !this.cards[column]) return false;
+    if (!this.board.enabled || !found || found.card.archivedMs || !this.cards[column]) return false;
     this.cards[found.column] = this.cards[found.column]!.filter((each) => each !== found.card);
     const cards = this.cards[column]!;
     const at = index === undefined ? cards.length : Math.min(index, cards.length);
     this.cards[column] = [...cards.slice(0, at), found.card, ...cards.slice(at)];
+    this.board.revision++;
     return true;
   }
 
@@ -1167,10 +1433,14 @@ export class World {
    * (`card_summary`), or "" when the card or the list is gone or the card is archived. */
   editCard(ref: string, change: (card: CardInit) => Partial<CardInit>, column?: Column): string {
     const found = this.findCard(ref);
-    if (!found || found.card.archivedMs || (column && !this.cards[column])) return "";
+    if (!this.board.enabled || !found || found.card.archivedMs || (column && !this.cards[column])) return "";
     const changed = { ...found.card, ...change(found.card) } as CardInit;
     this.cards[found.column] = this.cards[found.column]!.map((each) => (each === found.card ? changed : each));
-    if (column && column !== found.column) this.placeCard(changed.id ?? "", column);
+    if (column && column !== found.column) {
+      this.placeCard(changed.id ?? "", column);
+      this.#pinReview(changed, column);
+    }
+    this.board.revision++;
     const name = this.columns.find((each) => each.id === (column ?? found.column))?.name ?? "";
     const checklist = changed.checklist ?? [];
     const comments = changed.comments?.length ?? 0;
@@ -1368,11 +1638,15 @@ export class World {
                 this.entry(author, `Moved: ${listName(home)} → ${listName(column)}`),
               ],
             } as CardInit);
+      // The destination is checked before the card leaves its list.
+      const next = before ? this.#cardRef(before) : undefined;
+      if (next && next.column !== column) refuse(400, "destination card moved or disappeared");
+      if (next?.card.archivedMs) refuse(400, "destination card is archived");
       this.cards[home] = this.cards[home]!.filter((each) => each !== found);
       const cards = this.cards[column]!;
-      const at = before ? cards.findIndex((each) => each.id === this.#cardRef(before).card.id) : -1;
-      if (before && cards[at]?.archivedMs) refuse(400, "destination card is archived");
+      const at = next ? cards.indexOf(next.card) : -1;
       this.cards[column] = at < 0 ? [...cards, moved] : [...cards.slice(0, at), moved, ...cards.slice(at)];
+      if (home !== column) this.#pinReview(moved, column);
     } else if (action === "remove-card") this.cards[home] = this.cards[home]!.filter((each) => each !== found);
     else if (action === "archive-card")
       update(() => ({ archivedMs: BigInt(Date.now()) }), `Archived from ${listName(home)}`);
@@ -1433,22 +1707,22 @@ export class World {
     } else if (action === "link") {
       required(kind, "resource kind");
       required(text, "resource target");
+      const { stored } = this.#linkTarget(kind, text, found.id ?? "", true);
       update(
         (card) => ({
           links: [
-            ...(card.links ?? []).filter((each) => each.kind !== kind || each.target !== text.trim()),
-            { kind, target: text.trim() },
+            ...(card.links ?? []).filter((each) => each.kind !== kind || each.target !== stored),
+            { kind, target: stored },
           ],
         }),
         "Attached a link",
       );
     } else if (action === "unlink") {
-      if (!found.links?.some((each) => each.kind === kind && each.target === text.trim()))
-        refuse(400, `not linked: ${kind} ${text.trim()}`);
-      update(
-        (card) => ({ links: card.links!.filter((each) => each.kind !== kind || each.target !== text.trim()) }),
-        "Removed a link",
-      );
+      const { forms } = this.#linkTarget(kind, text, found.id ?? "", false);
+      const linked = (each: { kind?: string; target?: string }) =>
+        each.kind === kind && forms.includes(each.target ?? "");
+      if (!found.links?.some(linked)) refuse(400, `not linked: ${kind} ${text.trim()}`);
+      update((card) => ({ links: card.links!.filter((each) => !linked(each)) }), "Removed a link");
     } else if (action === "attach") {
       if (!data?.length) refuse(400, "picture is required");
       const picture = {
@@ -1461,12 +1735,59 @@ export class World {
       };
       this.pictures.set(picture.id, { mime: kind, data });
       update((card) => ({ attachments: [...(card.attachments ?? []), picture] }), "Attached a picture");
-    } else if (action === "detach")
+    } else if (action === "detach") {
+      if (!found.attachments?.some((each) => each.id === text)) refuse(400, "picture no longer exists");
+      this.pictures.delete(text);
       update(
         (card) => ({ attachments: (card.attachments ?? []).filter((each) => each.id !== text) }),
         "Removed a picture",
       );
+    }
     return "";
+  }
+
+  /** What a link to `text` stores, and every form of it an unlink matches: a card by id,
+   * key or former key; a worktree by id, name or path. A new link must name a real target. */
+  #linkTarget(kind: string, text: string, self: string, linking: boolean): { stored: string; forms: string[] } {
+    const target = text.trim();
+    if (kind === "card") {
+      const found = this.columns
+        .flatMap(({ id }) => this.cards[id] ?? [])
+        .find(
+          (card) =>
+            card.id === target ||
+            card.key?.toLowerCase() === target.toLowerCase() ||
+            !!card.previousKeys?.some((key) => key.toLowerCase() === target.toLowerCase()),
+        );
+      if (!found) {
+        if (linking) refuse(400, `no card ${target}`);
+        return { stored: target, forms: [target] };
+      }
+      if (linking && found.id === self) refuse(400, "a card cannot link to itself");
+      return { stored: found.id ?? "", forms: [found.id ?? "", found.key ?? "", ...(found.previousKeys ?? [])] };
+    }
+    if (kind === "worktree") {
+      const tree =
+        this.worktrees.find((each) => each.id === target) ??
+        this.worktrees.find((each) => each.name === target || each.path === target);
+      if (!tree) {
+        if (linking) refuse(400, `no worktree ${target} in this project`);
+        return { stored: target, forms: [target] };
+      }
+      return { stored: tree.id, forms: [tree.id, tree.name, tree.path] };
+    }
+    return { stored: text, forms: [text] };
+  }
+
+  /** A card entering the review list pins the heads of its linked worktrees: land checks them. */
+  #pinReview(card: CardInit, column: string): void {
+    if (this.columns.find((each) => each.id === column)?.role !== "review") return;
+    const pins: Record<string, string> = {};
+    for (const link of card.links ?? []) {
+      const tree = link.kind === "worktree" ? this.worktrees.find((each) => each.id === link.target) : undefined;
+      if (tree && tree.id !== "main") pins[tree.id] = tree.head;
+    }
+    this.reviewed[card.id ?? ""] = { ...this.reviewed[card.id ?? ""], ...pins };
   }
 
   /** The card a board edit names, or the daemon's refusal. */
@@ -1505,31 +1826,13 @@ export class World {
 
   /** A checkout's changed files. */
   git(id: string): GitFile[] {
-    return id === "main" ? this.gitFiles : (this.worktreeGit[id] ?? []);
-  }
-
-  setGit(id: string, files: GitFile[]): void {
-    if (id === "main") this.gitFiles = files;
-    else this.worktreeGit[id] = files;
-  }
-
-  /** Bring the Git status of `paths` in checkout `id` up to date with their text. */
-  #touch(id: string, paths: string[]): void {
-    const checkout = this.checkouts[id]!;
-    let files = this.git(id);
-    for (const path of paths) {
-      const prior = files.find((each) => each.path === path);
-      const next = gitEntry(checkout, path, prior);
-      files = prior
-        ? files.flatMap((each) => (each === prior ? (next ? [next] : []) : [each]))
-        : [...files, ...(next ? [next] : [])];
-    }
-    this.setGit(id, files);
+    const checkout = this.checkouts[id];
+    return checkout ? gitStatus(checkout) : [];
   }
 
   /** The project and its checkouts; a worktree lists the sessions attached to it. */
   projects() {
-    const worktrees = this.worktrees.map((tree) => ({
+    const worktrees = this.worktrees.map(({ landed: _landed, ...tree }) => ({
       ...tree,
       attachments:
         tree.id === "main"
@@ -1546,36 +1849,39 @@ export class World {
   /** Worktrees and workers: a spawned worker is a new scripted agent with its task. */
   #workers(daemon: DemoDaemon): void {
     const ok = { ok: true };
-    const baseOf = (base: string) =>
-      this.worktrees.find((each) => each.id === base || each.branch === base) ?? refuse(400, `unknown base ${base}`);
-    daemon.change("worktreePreview", ({ request }) => ({ commit: baseOf(String(request.base || "main")).head }));
-    daemon.change("worktrees", ({ request }) => ({
-      ...this.#addWorktree(String(request.name ?? ""), String(request.base || "main"), String(request.path ?? "")),
+    daemon.change("worktreePreview", ({ request, caller }) => ({
+      commit: this.#base(String(request.base ?? ""), caller),
+    }));
+    daemon.change("worktrees", ({ request, caller }) => ({
+      ...this.#addWorktree(String(request.name ?? ""), String(request.base ?? ""), String(request.path ?? ""), caller),
     }));
     daemon.change("worktree", ({ method, params, request }) => {
       const id = params.id ?? "";
-      const found = this.worktrees.find((each) => each.id === id) ?? refuse(404, `worktree ${id} no longer exists`);
+      const found = this.worktrees.find((each) => each.id === id) ?? refuse(404, `no worktree ${id}`);
       if (id === "main") refuse(400, "the project's own checkout cannot be renamed or removed");
+      const attached = this.#attached(id);
+      if (attached.length)
+        refuse(409, `Worktree remains attached to ${attached.join(", ")}. Remove or move these sessions first.`);
       if (method === "DELETE") {
-        const attached = this.#attached(id);
-        if (attached.length)
-          refuse(409, `Worktree remains attached to ${attached.join(", ")}. Remove or move these sessions first.`);
+        if (this.git(id).length)
+          refuse(
+            400,
+            "The worktree has tracked changes, untracked files, or ignored files. Resolve them before removal, or force it.",
+          );
         this.#dropWorktree(id);
         return ok;
       }
+      if (!found.managed || found.phase !== "ready") refuse(400, "only ready managed worktrees can be renamed");
       const name = String(request.name ?? "").trim();
-      if (!name) refuse(400, "worktree name is required");
-      // A managed worktree moves with its name; a registered one stays where it is.
-      const path = found.managed ? `${ROOT}/.worktrees/${slug(name)}` : found.path;
+      checkName(name);
+      const path = `${ROOT}/.worktrees/${name}`;
       if (path !== found.path && this.worktrees.some((each) => each.path === path))
         refuse(409, `destination ${path} already exists`);
       const renamed = { ...found, name, path };
       this.worktrees = this.worktrees.map((each) => (each === found ? renamed : each));
-      this.sessions = this.sessions.map((each) =>
-        each.worktree === id ? ({ ...each, ...this.#placement(renamed) } as SessionInit) : each,
-      );
-      this.publishSessions();
-      return { ...renamed };
+      this.#publishProjects();
+      const { landed: _landed, ...reply } = renamed;
+      return reply;
     });
     daemon.change("worktreeLand", ({ params, request }) => this.#land(params.id ?? "", request));
     daemon.change("workers", ({ request, caller }) => {
@@ -1584,7 +1890,7 @@ export class World {
       const name = String(request.name ?? "").trim() || this.#numbered(template);
       this.#claim(name);
       const worktree = request.newWorktree
-        ? this.#addWorktree(String(request.worktreeName || name), String(request.base || "main"), "").id
+        ? this.#addWorktree(String(request.worktreeName ?? ""), String(request.base ?? ""), "", caller).id
         : String(request.worktree ?? "");
       const id = this.#taskId();
       const body = String(request.body ?? "");
@@ -1625,33 +1931,42 @@ export class World {
     });
   }
 
-  /** A new worktree off `base` at `.worktrees/NAME`, or one registered at `path`. */
-  #addWorktree(given: string, base: string, path: string): WorktreeInit {
-    const name = given.trim() || (path ? leaf(path.replace(/\/+$/, "")) : "");
-    const id = slug(name);
-    if (!id) refuse(400, "worktree name is required");
-    const from =
-      this.worktrees.find((each) => each.id === base || each.branch === base) ?? refuse(400, `unknown base ${base}`);
-    const target = path ? path.replace(/\/+$/, "") : `${ROOT}/.worktrees/${id}`;
-    if (!path && this.worktrees.some((each) => each.branch === id)) refuse(409, `local branch "${id}" already exists`);
+  /** The commit a new worktree starts from: a commit, a branch, a worktree's id or name,
+   * or with none the caller's own checkout. */
+  #base(revision: string, caller: string): string {
+    if (!revision) {
+      const own = caller === "host" ? undefined : this.sessions.find((each) => each.name === caller)?.worktree;
+      return this.worktrees.find((each) => each.id === (own || "main"))!.head;
+    }
+    const tree = this.worktrees.find((each) => [each.id, each.name, each.branch].includes(revision));
+    if (tree) return tree.head;
+    const commit = Object.keys(this.log).find((sha) => revision.length >= 4 && sha.startsWith(revision.slice(0, 7)));
+    return commit ?? refuse(400, `unknown revision ${revision}`);
+  }
+
+  /** A new worktree at `.worktrees/NAME` from `base`, or one registered at `path`. */
+  #addWorktree(given: string, base: string, path: string, caller: string): WorktreeInit {
+    const id = newWorktreeId();
+    const name = given.trim() || (path ? leaf(path.replace(/\/+$/, "")) : id.slice(0, 8));
+    checkName(name);
+    const head = this.#base(base, caller);
+    const target = path ? path.replace(/\/+$/, "") : `${ROOT}/.worktrees/${name}`;
+    if (!path && this.worktrees.some((each) => each.branch === name))
+      refuse(409, `local branch "${name}" already exists`);
     if (this.worktrees.some((each) => each.path === target)) refuse(409, `destination ${target} already exists`);
-    if (this.worktrees.some((each) => each.id === id)) refuse(409, `worktree ${id} already exists`);
     const tree: WorktreeInit = {
       id,
       projectId: "p-slopworld",
       name,
       path: target,
       phase: "ready",
-      branch: id,
-      base: from.branch,
+      branch: name,
+      base: base || "main",
       managed: !path,
-      head: from.head,
+      head,
     };
     this.worktrees = [...this.worktrees, tree];
-    this.checkouts[id] = committedCheckout(this.checkouts[from.id ?? "main"]!);
-    this.worktreeGit[id] = [];
-    this.commits[id] = from.id === "main" ? [] : structuredClone(this.commits[from.id ?? ""] ?? []);
-    this.forks[id] = from.id === "main" ? (this.commits.main?.length ?? 0) : (this.forks[from.id ?? ""] ?? 0);
+    this.checkouts[id] = checkoutOf(this.log[head]!.files);
     this.#publishProjects();
     return tree;
   }
@@ -1659,9 +1974,6 @@ export class World {
   #dropWorktree(id: string): void {
     this.worktrees = this.worktrees.filter((each) => each.id !== id);
     delete this.checkouts[id];
-    delete this.worktreeGit[id];
-    delete this.commits[id];
-    delete this.forks[id];
     this.#publishProjects();
   }
 
@@ -1669,125 +1981,219 @@ export class World {
     return this.sessions.filter((each) => each.worktree === id).map((each) => each.name ?? "");
   }
 
-  /** Land worktree `id` on main by fast-forward, as `slopd` plans and refuses it. */
+  /** Land worktree `id` on main by fast-forward, as `slopd` plans it, refuses it, and
+   * records it on the cards that link the worktree. */
   #land(id: string, request: Record<string, unknown>) {
-    const tree = this.worktrees.find((each) => each.id === id) ?? refuse(404, `worktree ${id} no longer exists`);
+    const tree = this.worktrees.find((each) => each.id === id) ?? refuse(404, `no worktree ${id}`);
     if (id === "main") refuse(400, "the project's own checkout has nothing to land");
     const main = this.worktrees[0]!;
-    const commits = this.commits[id] ?? [];
+    const tip = tree.head;
+    const ahead = this.#ahead(tip, main.head);
+    const behind = this.#ahead(main.head, tip).length;
     const dry = !!request.dryRun;
-    const cleanup = !request.keepWorktree && !!tree.managed;
+    const options = {
+      stop: !!request.stopSessions,
+      keep: !!request.keepWorktree,
+      checklist: !!request.forceChecklist,
+      review: !!request.forceReview,
+    };
+    const cleanup = !options.keep && !!tree.managed;
+    const already = tree.landed === tip && this.#ancestors(main.head).includes(tip);
     const plural = (count: number) => (count === 1 ? "" : "s");
+    const unfinished = (task: TaskInit) => ["queued", "accepted", "working"].includes(task.status ?? "");
     const blockers: { code: string; message: string; overridable: boolean }[] = [];
     const block = (code: string, message: string, overridable = false) => blockers.push({ code, message, overridable });
 
     const dirty = this.git(id).map((file) => file.path);
-    if (dirty.length && (cleanup || commits.length))
+    if (dirty.length && (cleanup || !already))
       block("dirty", `The worktree has uncommitted changes: ${dirty.join(", ")}. Commit or discard them first.`);
-    const behind = (this.commits.main?.length ?? 0) - (this.forks[id] ?? 0);
-    const changed = this.#landed(id);
-    // Git refuses to fast-forward over the project's checkout where it has changes to the same files.
-    const clash = this.gitFiles.map((file) => file.path).filter((path) => changed.includes(path));
-    if (!commits.length) block("nothing_to_land", "The worktree has no commits that main lacks.");
-    else if (behind > 0)
-      block(
-        "not_fast_forward",
-        `main has ${behind} commit${plural(behind)} the worktree lacks. Rebase onto main first.`,
-      );
-    else if (clash.length)
-      block(
-        "target_dirty",
-        `The project's checkout has uncommitted or untracked files: ${clash.join(", ")}. Commit or remove them yourself; land never stashes.`,
-      );
-    const attached = this.#attached(id);
-    for (const task of this.tasks.filter(
-      (each) => attached.includes(each.to ?? "") && ["queued", "accepted", "working"].includes(each.status ?? ""),
-    ))
-      block("task_running", `Task ${task.id} to ${task.to} is still ${task.status}.`);
-    const busy = this.tasks.some(
-      (each) => attached.includes(each.to ?? "") && ["queued", "accepted", "working"].includes(each.status ?? ""),
-    );
-    if (attached.length && cleanup) {
-      const hint = busy ? "" : " Stopped sessions stay attached, so --stop-sessions lands and keeps the worktree.";
-      block("attached", `Sessions use the worktree: ${attached.join(", ")}. Move or remove them first.${hint}`, !busy);
+    if (!already) {
+      const targetDirty = this.git("main").map((file) => file.path);
+      if (!ahead.length) block("nothing_to_land", "The worktree has no commits that main lacks.");
+      else {
+        if (behind)
+          block(
+            "not_fast_forward",
+            `main has ${behind} commit${plural(behind)} the worktree lacks. Rebase onto main first.`,
+          );
+        if (targetDirty.length)
+          block(
+            "target_dirty",
+            `The project's checkout has uncommitted or untracked files: ${targetDirty.join(", ")}. Commit or remove them yourself; land never stashes.`,
+          );
+      }
     }
-
-    const stops = request.stopSessions && cleanup ? attached : [];
-    const refused = blockers.some((each) => !(each.overridable && each.code === "attached" && stops.length));
-    const reply = { landed: false, target: "main", from: main.head, to: tree.head, commits, blockers };
-    const count = `${commits.length} commit${plural(commits.length)}`;
+    // The cards that link this worktree, and what they still ask for.
+    const cards = this.columns.flatMap(({ id: list }) =>
+      (this.cards[list] ?? [])
+        .filter(
+          (card) => !card.archivedMs && card.links?.some((link) => link.kind === "worktree" && link.target === id),
+        )
+        .map((card) => ({ card, list })),
+    );
+    if (!already) {
+      for (const { card } of cards) {
+        const open = (card.checklist ?? []).filter((item) => !item.done).map((item) => item.text ?? "");
+        if (open.length)
+          block(
+            "checklist_open",
+            `${card.key} has ${open.length} unchecked item${plural(open.length)}: ${open.join("; ")}`,
+            true,
+          );
+      }
+      for (const { card } of cards) {
+        const pinned = this.reviewed[card.id ?? ""]?.[id];
+        if (!pinned || pinned === tip) continue;
+        const since = this.#ancestors(tip).includes(pinned) ? this.#ahead(tip, pinned).length : undefined;
+        block(
+          "review_moved",
+          since === undefined
+            ? `The branch was rewritten since ${card.key} entered review. Review it again: move the card out of review and back.`
+            : `The branch moved since ${card.key} entered review (${since} new commit${plural(since)}). Review it again: move the card out of review and back.`,
+          true,
+        );
+      }
+    }
+    const attached = this.#attached(id);
+    const linkedTasks = new Set(
+      cards.flatMap(({ card }) => (card.links ?? []).filter((link) => link.kind === "task").map((link) => link.target)),
+    );
+    const busy = new Set<string>();
+    for (const task of this.tasks.filter(
+      (each) => unfinished(each) && (attached.includes(each.to ?? "") || linkedTasks.has(each.id)),
+    )) {
+      block("task_running", `Task ${task.id} to ${task.to} is still ${task.status}.`);
+      busy.add(task.to ?? "");
+    }
+    if (attached.length && cleanup && !(already && !cleanup)) {
+      const stoppable = attached.every((name) => !busy.has(name));
+      const hint = stoppable ? " Stopped sessions stay attached, so --stop-sessions lands and keeps the worktree." : "";
+      block(
+        "attached",
+        `Sessions use the worktree: ${attached.join(", ")}. Move or remove them first.${hint}`,
+        stoppable,
+      );
+    }
+    const overridden = (each: { code: string; overridable: boolean }) =>
+      each.overridable &&
+      ((each.code === "attached" && options.stop) ||
+        (each.code === "checklist_open" && options.checklist) ||
+        (each.code === "review_moved" && options.review));
+    const refused = blockers.some((each) => !overridden(each));
+    const commits = ahead.map((sha) => ({ sha, subject: this.log[sha]!.subject, signed: this.log[sha]!.signed }));
+    const reply = { landed: false, target: "main", from: main.head, to: tip, commits, blockers };
+    const count = `${ahead.length} commit${plural(ahead.length)}`;
     if (refused)
       return {
         ...reply,
         steps: [{ name: "check", state: "refused", detail: `${blockers.length} blocker${plural(blockers.length)}` }],
       };
-    const removes = cleanup && !stops.length;
-    const remove = removes
-      ? `worktree ${tree.name}`
-      : stops.length
-        ? `sessions stay attached: ${stops.join(", ")}`
-        : "kept on request";
-    if (dry)
-      return {
-        ...reply,
-        steps: [
-          { name: "check", state: "ok", detail: `${count} to land on main` },
-          { name: "fast_forward", state: "planned", detail: `main: ${main.head}..${tree.head}` },
-          { name: "remove", state: removes ? "planned" : "skipped", detail: remove },
-        ],
-      };
+
+    const stops = options.stop && cleanup ? attached : [];
+    const removes = cleanup && !attached.length;
+    const keeps = stops.length ? `sessions stay attached: ${stops.join(", ")}` : options.keep ? "kept on request" : "";
+    const keys = cards.map(({ card }) => card.key ?? "");
+    const state = dry ? "planned" : "ok";
+    const steps = [
+      { name: "check", state: "ok", detail: already ? "already on main" : `${count} to land on main` },
+      already
+        ? { name: "fast_forward", state: "skipped", detail: `${tip} is already on main` }
+        : { name: "fast_forward", state, detail: `main: ${main.head}..${tip} (${count})` },
+    ];
+    if (dry) {
+      steps.push(
+        keys.length
+          ? { name: "board", state: "planned", detail: `comment on and move to done: ${keys.join(", ")}` }
+          : { name: "board", state: "skipped", detail: "no linked cards" },
+      );
+      if (stops.length) steps.push({ name: "stop_sessions", state: "planned", detail: stops.join(", ") });
+      steps.push({
+        name: "remove",
+        state: removes ? "planned" : "skipped",
+        detail: removes ? `worktree ${tree.name}` : keeps,
+      });
+      return { ...reply, steps };
+    }
 
     for (const name of stops) this.#runtime(name, { state: "down", alive: false, processRunning: false });
-    // main takes the worktree's commits and their files.
-    const target = this.checkouts.main!;
-    const source = this.checkouts[id]!;
-    for (const path of changed) {
-      const text = source.base[path];
-      if (text === undefined) {
-        delete target.base[path];
-        move(target, path, undefined);
-      } else {
-        target.base[path] = text;
-        if (!isFile(target, path)) addEntry(target, path, "file");
-        target.text[path] = text;
-        target.stamps[path] = (target.stamps[path] ?? 1) + 1;
-      }
-    }
-    this.commits.main = [...(this.commits.main ?? []), ...commits];
-    this.commits[id] = [];
-    this.forks[id] = this.commits.main.length;
-    this.worktrees = this.worktrees.map((each) => (each.id === "main" ? { ...each, head: tree.head } : each));
+    if (!already) this.#fastForward(tip);
+    this.worktrees = this.worktrees.map((each) => (each.id === id ? { ...each, landed: tip } : each));
+    // Each linked card gets the land's comment and moves to the done list, as slopd records it.
+    const done = this.columns.find((each) => each.role === "done");
+    const lines = cards.map(({ card, list }) => {
+      if (list === done?.id && already) return `${card.key}: done`;
+      let text = already ? `Landed ${tip} on main.` : `Landed ${main.head}..${tip} on main (${count}).`;
+      if (options.checklist && card.checklist?.some((item) => !item.done)) text += " Checklist forced.";
+      if (
+        options.review &&
+        blockers.some((each) => each.code === "review_moved" && each.message.includes(` ${card.key} `))
+      )
+        text += " Landed although the branch moved since review.";
+      this.editCard(card.id ?? "", (now) => ({ comments: [...(now.comments ?? []), this.entry("host", text)] }));
+      if (!done) return `${card.key}: commented; the board has no done column`;
+      if (list !== done.id)
+        this.editCard(
+          card.id ?? "",
+          (now) => ({
+            activity: [...(now.activity ?? []), this.entry("host", `Moved: ${this.#listName(list)} → ${done.name}`)],
+          }),
+          done.id as Column,
+        );
+      return `${card.key}: done`;
+    });
+    steps.push(
+      keys.length
+        ? { name: "board", state: "ok", detail: lines.join("; ") }
+        : { name: "board", state: "skipped", detail: "no linked cards" },
+    );
+    if (stops.length)
+      steps.push({ name: "stop_sessions", state: "ok", detail: stops.map((name) => `${name}: stopped`).join("; ") });
     if (removes) this.#dropWorktree(id);
-    else this.#publishProjects();
+    steps.push({
+      name: "remove",
+      state: removes ? "ok" : "skipped",
+      detail: removes ? `worktree ${tree.name}` : keeps,
+    });
     this.publishSessions();
-    return {
-      ...reply,
-      landed: true,
-      steps: [
-        { name: "check", state: "ok", detail: `${count} to land on main` },
-        { name: "fast_forward", state: "ok", detail: `main: ${main.head}..${tree.head} (${count})` },
-        { name: "remove", state: removes ? "ok" : "skipped", detail: remove },
-      ],
-    };
+    return { ...reply, landed: !already, steps };
   }
 
-  /** The files worktree `id` has committed differently from main. */
-  #landed(id: string): string[] {
-    const ours = this.checkouts[id]?.base ?? {};
-    const theirs = this.checkouts.main?.base ?? {};
-    return [...new Set([...Object.keys(ours), ...Object.keys(theirs)])].filter((path) => ours[path] !== theirs[path]);
+  #listName(id: string): string {
+    return this.columns.find((each) => each.id === id)?.name ?? "";
+  }
+
+  /** Move main to `tip`: its checkout takes the files that changed between the two commits. */
+  #fastForward(tip: string): void {
+    const main = this.worktrees[0]!;
+    const before = this.log[main.head]!.files;
+    const after = this.log[tip]!.files;
+    const checkout = this.checkouts.main!;
+    for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (before[path] === after[path]) continue;
+      const text = after[path];
+      if (text === undefined) {
+        delete checkout.base[path];
+        delete checkout.index[path];
+      } else {
+        checkout.base[path] = text;
+        checkout.index[path] = text;
+      }
+      writeFile(checkout, path, text);
+    }
+    this.worktrees = this.worktrees.map((each) => (each.id === "main" ? { ...each, head: tip } : each));
   }
 
   /** Search, quick open, reads, saves and the file menu's create, rename and delete, per checkout. */
   #files(daemon: DemoDaemon): void {
     const ok = { ok: true };
     const encoder = new TextEncoder();
-    const where = (path: string) => this.locate(path) ?? refuse(404, `No such file or directory: ${path}`);
-    const absolute = (found: { tree: WorktreeInit; path: string }) => join(found.tree.path ?? ROOT, found.path);
+    const missing = (path: string): never => refuse(404, `No such file or directory: ${path}`);
+    const where = (path: string) => this.locate(path) ?? missing(path);
+    const absolute = (found: { tree: WorktreeInit; path: string }) => join(found.tree.path, found.path);
     daemon.on("read", ({ query }) => {
       const path = query.get("path") ?? "";
-      const found = this.locate(path);
-      const text = found && isFile(found.checkout, found.path) ? (found.checkout.text[found.path] ?? "") : "";
+      const found = where(path);
+      const text = working(found.checkout, found.path) ?? missing(path);
       return { text, path, bytes: BigInt(encoder.encode(text).length) };
     });
     daemon.on("fileStat", ({ query }) => {
@@ -1796,15 +2202,32 @@ export class World {
       return { isFile: isFound, stamp: isFound ? String(found.checkout.stamps[found.path] ?? 1) : "" };
     });
     daemon.change("gitPatch", ({ request }) => {
-      const found = this.locate(String(request.root || ROOT));
-      if (!found) return { text: "" };
+      const found = where(String(request.root || ROOT));
+      const { checkout } = found;
       const asked = (request.paths as string[] | undefined) ?? [];
       const within = (path: string) =>
         !asked.length || asked.some((each) => path === each || path.startsWith(`${each}/`));
+      const mode = String(request.mode || "working");
+      if (mode === "committed") {
+        const before = this.log[String(request.base ?? "")]?.files ?? refuse(400, `unknown revision ${request.base}`);
+        const after = this.log[found.tree.head]!.files;
+        const paths = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(within).sort();
+        return { text: paths.map((path) => patch(path, before[path], after[path])).join("") };
+      }
+      const rows = this.git(found.id).filter((file) => within(file.path));
+      const sides = (path: string, status: string): [string | undefined, string | undefined] => {
+        const work = working(checkout, path);
+        if (mode === "staged") return [checkout.base[path], checkout.index[path]];
+        if (mode === "unstaged") return status === "??" ? [undefined, work] : [checkout.index[path], work];
+        if (mode === "untracked") return [undefined, status === "??" ? work : undefined];
+        return [checkout.base[path], work];
+      };
       return {
-        text: this.git(found.id)
-          .filter((file) => within(file.path))
-          .map((file) => patch(found.checkout, file.path, found.id === "main"))
+        text: rows
+          .map((file) => {
+            const [before, after] = sides(file.path, file.status);
+            return patch(file.path, before, after);
+          })
           .join(""),
       };
     });
@@ -1812,13 +2235,13 @@ export class World {
       const root = String(request.root || "");
       const given = String(request.path ?? "");
       const found = where(given.startsWith("/") || !root ? given : join(root, given));
+      if (root && this.locate(root)?.id !== found.id) refuse(400, `${given} is outside ${root}`);
       const { checkout, path } = found;
-      if (!isFile(checkout, path)) refuse(404, `No such file or directory: ${absolute(found)}`);
-      if ((checkout.text[path] ?? "") !== String(request.original ?? ""))
+      const current = working(checkout, path) ?? missing(absolute(found));
+      if (current !== String(request.original ?? ""))
         refuse(409, "File changed on disk. Copy your edits or reload before saving.");
-      checkout.text[path] = String(request.text ?? "");
-      checkout.stamps[path] = (checkout.stamps[path] ?? 1) + 1;
-      this.#touch(found.id, [path]);
+      writeFile(checkout, path, String(request.text ?? ""));
+      this.#publishProjects();
       return ok;
     });
     daemon.change("files", ({ method, request }) => {
@@ -1827,55 +2250,53 @@ export class World {
       const name = String(request.name ?? "").trim();
       const exists = (each: string) => isFile(checkout, each) || isDir(checkout, each);
       const free = (each: string) => {
-        if (exists(each)) refuse(409, `A path already exists: ${absolute({ ...found, path: each })}.`);
+        if (exists(each)) refuse(400, `A path already exists: ${absolute({ ...found, path: each })}.`);
       };
       const named = () => {
         if (!name || name.includes("/") || name === "." || name === "..") refuse(400, "Enter a name without slashes.");
       };
+      if (!exists(path)) missing(absolute(found));
       if (method === "POST") {
         named();
+        const kind = String(request.kind || "file");
+        if (kind !== "file" && kind !== "folder") refuse(400, `unknown kind ${kind}`);
         // Created inside `path`, or beside it when it is a file.
         const dir = isFile(checkout, path) ? parent(path) : path;
         const created = join(dir, name);
         free(created);
-        addEntry(checkout, created, request.kind === "folder" ? "dir" : "file");
-        if (request.kind !== "folder") this.#touch(found.id, [created]);
-        return ok;
-      }
-      if (!path || !exists(path)) refuse(404, `No such file or directory: ${absolute(found)}`);
-      if (method === "PUT") {
+        addEntry(checkout, created, kind === "folder" ? "dir" : "file");
+      } else if (method === "PUT") {
         named();
         const target = join(parent(path), name);
-        if (target === path) return ok;
-        free(target);
-        const moved = move(checkout, path, target);
-        this.#touch(
-          found.id,
-          moved.flatMap(([from, to]) => (to === undefined ? [from] : [from, to])),
-        );
-      } else
-        this.#touch(
-          found.id,
-          move(checkout, path, undefined).map(([from]) => from),
-        );
+        if (target !== path) {
+          free(target);
+          move(checkout, path, target);
+        }
+      } else move(checkout, path, undefined);
+      this.#publishProjects();
       return ok;
     });
-    /** The files a search covers: under the asked directory, dot paths only when asked. */
+    /** The files a search covers: under the asked directory, dot paths and ignored files only when asked. */
     const scope = (query: URLSearchParams) => {
-      const found = where(query.get("path") ?? ROOT);
+      const asked = query.get("path") ?? ROOT;
+      const found = where(asked);
       const hidden = query.get("hidden") === "true";
+      const ignored = query.get("gitignore") === "false" ? () => false : ignorer(found.checkout);
+      const inside = found.path ? `${found.path}/` : "";
       const files = allFiles(found.checkout).filter(
-        (path) => (!found.path || path.startsWith(`${found.path}/`)) && (hidden || !hiddenPath(path)),
+        (path) => path.startsWith(inside) && (hidden || !hiddenPath(path)) && !ignored(path, false),
       );
-      return { found, files };
+      // Paths come back relative to the asked directory.
+      return { found, files, relative: (path: string) => path.slice(inside.length) };
     };
+    const limitOf = (query: URLSearchParams, fallback: number) => Math.max(Number(query.get("limit")) || fallback, 1);
     daemon.on("findFiles", ({ query }) => {
-      const { files } = scope(query);
+      const { files, relative } = scope(query);
       const q = (query.get("q") ?? "").toLowerCase();
-      const limit = Number(query.get("limit")) || 50;
+      const limit = limitOf(query, 50);
       const scored = files.flatMap((path) => {
-        const score = fuzzy(path.toLowerCase(), q);
-        return score === undefined ? [] : [{ path, score }];
+        const score = fuzzy(relative(path).toLowerCase(), q);
+        return score === undefined ? [] : [{ path: relative(path), score }];
       });
       scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
       return { path: query.get("path") ?? ROOT, files: scored.slice(0, limit), truncated: scored.length > limit };
@@ -1887,23 +2308,27 @@ export class World {
         const source = query.get("regex") === "true" ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         pattern = new RegExp(
           query.get("word") === "true" ? `\\b(?:${source})\\b` : source,
-          query.get("case") === "true" ? "" : "i",
+          query.get("case") === "true" ? "u" : "iu",
         );
       } catch {
         refuse(400, "Invalid regular expression.");
       }
       const include = glob(query.get("include"));
       const exclude = glob(query.get("exclude"));
-      const { found, files } = scope(query);
+      const { found, files, relative } = scope(query);
+      const limit = limitOf(query, 500);
       const matches = files
+        .map(relative)
         .filter((path) => (!include || include(path)) && !exclude?.(path))
         .flatMap((path) =>
-          (found.checkout.text[path] ?? "").split("\n").flatMap((text, i) => {
+          (found.checkout.text[(found.path ? `${found.path}/` : "") + path] ?? "").split("\n").flatMap((text, i) => {
             const at = q ? text.search(pattern) : -1;
-            return at < 0 ? [] : [{ path, line: BigInt(i + 1), column: BigInt(at + 1), text }];
+            // Columns count bytes, as ripgrep reports them.
+            const column = BigInt(encoder.encode(text.slice(0, at)).length + 1);
+            return at < 0 ? [] : [{ path, line: BigInt(i + 1), column, text }];
           }),
         );
-      return { path: query.get("path") ?? ROOT, matches: matches.slice(0, 500), truncated: matches.length > 500 };
+      return { path: query.get("path") ?? ROOT, matches: matches.slice(0, limit), truncated: matches.length > limit };
     });
   }
 
@@ -1936,34 +2361,55 @@ export class World {
     };
   }
 
-  /** The board as a full read; archived cards ride along only when the read asks for them. */
-  boards(archived: boolean) {
-    const counted = (cards: CardInit[]) =>
-      cards.map((each) => ({ ...each, commentCount: BigInt(each.comments?.length ?? 0) }) as CardInit);
+  /** The board as a read asks for it: archived cards only on request; with `cards`, those
+   * cards and summaries of the cards they link; with `task`, the cards linking it; with
+   * `summary`, no comments or activity. */
+  boards(archived: boolean, read: { summary?: boolean; cards?: string[]; task?: string } = {}) {
+    const all = this.columns.flatMap(({ id }) => this.cards[id] ?? []);
+    const names = (card: CardInit, ref: string) =>
+      card.id === ref || card.key === ref || !!card.previousKeys?.includes(ref);
+    const named = read.cards?.length ? all.filter((card) => read.cards!.some((ref) => names(card, ref))) : undefined;
+    const linked = new Set(
+      (named ?? []).flatMap((card) =>
+        (card.links ?? []).filter((link) => link.kind === "card").map((link) => link.target),
+      ),
+    );
+    const keep = (card: CardInit) =>
+      (!named || named.includes(card) || linked.has(card.id ?? "")) &&
+      (!read.task || !!card.links?.some((link) => link.kind === "task" && link.target === read.task));
+    const shown = (card: CardInit) => {
+      const brief = read.summary || (named && !named.includes(card));
+      const counted = { ...card, commentCount: BigInt(card.comments?.length ?? 0) };
+      return (brief ? { ...counted, comments: [], activity: [] } : counted) as CardInit;
+    };
     return {
       canWrite: true,
       canAdmin: true,
-      boards: this.board.enabled ? [this.#board(archived, counted)] : [],
-    };
-  }
-
-  #board(archived: boolean, counted: (cards: CardInit[]) => CardInit[]) {
-    return {
-      id: "p-slopworld",
-      name: this.board.name,
-      prefix: this.prefix,
-      columns: this.columns.map(({ id, name, role }) => {
-        const cards = this.cards[id] ?? [];
-        return {
-          id,
-          name,
-          role: role ?? "",
-          cards: counted(cards.filter((card) => !card.archivedMs)),
-          archivedCards: archived
-            ? counted(cards.filter((card) => card.archivedMs).sort((a, b) => Number(b.archivedMs! - a.archivedMs!)))
-            : [],
-        };
-      }),
+      summary: !!read.summary,
+      boards: this.board.enabled
+        ? [
+            {
+              id: "p-slopworld",
+              name: this.board.name,
+              prefix: this.prefix,
+              columns: this.columns.map(({ id, name, role }) => {
+                const cards = (this.cards[id] ?? []).filter(keep);
+                return {
+                  id,
+                  name,
+                  role: role ?? "",
+                  cards: cards.filter((card) => !card.archivedMs).map(shown),
+                  archivedCards: archived
+                    ? cards
+                        .filter((card) => card.archivedMs)
+                        .sort((a, b) => Number(b.archivedMs! - a.archivedMs!))
+                        .map(shown)
+                    : [],
+                };
+              }),
+            },
+          ]
+        : [],
     };
   }
 

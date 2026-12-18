@@ -8,16 +8,16 @@ import { openFileView } from "../views/readers/targets";
 import { groups, type LayoutNode } from "../workspace/layout";
 import { bold, dim, green, orange, red } from "./content";
 import type { Run } from "./daemon";
-import { type Checkout, isFile } from "./files";
+import { type Checkout, gitStatus, isFile } from "./files";
 import {
   agent,
   type CardInit,
   type Column,
   fileScope,
   HOME,
-  initialGitFiles,
   minutesAgo,
   ROOT,
+  SCRIPT_FILES,
   type TaskInit,
   type World,
   type WorldState,
@@ -59,8 +59,28 @@ const resolve = (arg: string) =>
   (arg.startsWith("~") ? HOME + arg.slice(1) : arg.startsWith("/") ? arg : `${ROOT}/${arg}`).replace(/\/+$/, "");
 const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
 
-/** The output of `command` in the main checkout `files`, or null for one the demo does not know. */
-function answer(command: string, sandboxed: boolean, files: Checkout): Run[][] | null {
+/** `git status` of a checkout, short of the hints. */
+function status(files: Checkout, branch: string): Run[][] {
+  const rows = gitStatus(files);
+  if (!rows.length) return [[`On branch ${branch}`], ["nothing to commit, working tree clean"]];
+  const staged = rows.filter((row) => row.status[0] !== " " && row.status[0] !== "?");
+  const unstaged = rows.filter((row) => row.status[1] !== " " && row.status[1] !== "?");
+  const untracked = rows.filter((row) => row.status === "??");
+  const word = (code: string) => (code === "A" ? "new file" : code === "D" ? "deleted" : "modified");
+  const out: Run[][] = [[`On branch ${branch}`]];
+  if (staged.length)
+    out.push(["Changes to be committed:"], ...staged.map((row) => [green(`\t${word(row.status[0]!)}:   ${row.path}`)]));
+  if (unstaged.length)
+    out.push(
+      ["Changes not staged for commit:"],
+      ...unstaged.map((row) => [red(`\t${word(row.status[1]!)}:   ${row.path}`)]),
+    );
+  if (untracked.length) out.push(["Untracked files:"], ...untracked.map((row) => [red(`\t${row.path}`)]));
+  return out;
+}
+
+/** The output of `command` in the checkout `files` on `branch`, or null for one the demo does not know. */
+function answer(command: string, sandboxed: boolean, files: Checkout, branch: string): Run[][] | null {
   // A redirect writes to its target: allowed, unless the sandbox protects the path.
   const redirect = /\s>>?\s*(\S+)\s*$/.exec(command);
   if (redirect) {
@@ -83,8 +103,7 @@ function answer(command: string, sandboxed: boolean, files: Checkout): Run[][] |
   if (name === "echo") return [[args.join(" ")]];
   if (name === "touch") return [];
   if (name === "curl") return [[green("HTTP/2 200")]];
-  if (name === "git")
-    return [["On branch main"], ["Changes not staged for commit:"], [red("\tmodified:   slopd/src/sandbox/plan.rs")]];
+  if (name === "git") return status(files, branch);
   if (name === "ls") {
     const listing = inside ? files.tree[relative] : undefined;
     if (listing) return [[[...(listing.dirs ?? []), ...(listing.files ?? [])].join("  ")]];
@@ -118,7 +137,11 @@ function shell({ world, wait }: Stage, session: string, prompt: Run[], sandboxed
     const command = line.trim();
     if (command === "clear") daemon.clear(session);
     else if (command) {
-      const rows = answer(command, sandboxed, world.checkouts.main!);
+      // The session's own worktree, or main.
+      const id = world.sessions.find((each) => each.name === session)?.worktree || "main";
+      const tree = world.worktrees.find((each) => each.id === id);
+      const files = world.checkouts[id] ?? world.checkouts.main!;
+      const rows = answer(command, sandboxed, files, tree?.branch || tree?.name || "main");
       for (const row of rows ?? [[`${sandboxed ? "bash" : "zsh"}: command not found: ${command.split(/\s+/)[0]}`]]) {
         daemon.print(session, ...row);
       }
@@ -259,7 +282,8 @@ const MODELS = { claude: "Opus 5.5", codex: "gpt-5.5", pi: "local · qwen3-coder
 const NOBODY =
   "Nobody is reading: this is a demo on canned data. Install SlopWorld and the next prompt reaches a real agent.";
 
-function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude" | "codex" | "pi", model: string): Tui {
+function tui({ world, wait }: Stage, session: string, kind: "claude" | "codex" | "pi", model: string): Tui {
+  const { daemon } = world;
   const claude = kind === "claude";
   const mark = claude ? ">" : "›";
   let input = "";
@@ -302,7 +326,9 @@ function tui({ world: { daemon }, wait }: Stage, session: string, kind: "claude"
       else if (each === "Enter" && input.trim()) {
         program.prompt(input.trim());
         input = "";
-        setTimeout(() => program.system(NOBODY), 700);
+        // A replay in between has redrawn the terminal: the answer is dropped.
+        const generation = world.generation;
+        setTimeout(() => generation === world.generation && program.system(NOBODY), 700);
       }
     }
     daemon.foot(session);
@@ -570,16 +596,21 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     if (!stage.driving()) move();
   };
   const ok = (passed: number): Run[] => ["test result: ", green("ok"), `. ${passed} passed; 0 failed`];
-  const git = (...files: ReturnType<typeof initialGitFiles>) => {
-    world.gitFiles = files;
+  // The lead edits main: the turn starts from HEAD with only plan.rs changed.
+  const [presets, plan, tests] = SCRIPT_FILES;
+  const edit = (path: string) => {
+    world.scriptSet(path, { work: "changed" });
     app.services.git.requestRefresh();
   };
-  const [presets, plan, tests] = initialGitFiles();
+  world.scriptReset();
+  world.scriptSet(presets!, { work: "head", index: "head" });
+  world.scriptSet(tests!, { work: "none", index: "none" });
   // The turn's reset takes back only what the lead wrote on SW-42: a visitor's own edits stay.
   const CARD = "c-SW-42";
   const start = world.findCard(CARD);
   const home = start && { column: start.column, index: world.cards[start.column]!.indexOf(start.card) };
-  const checked = new Set<bigint>();
+  /** The checklist items the lead ticked, by id, with their text. */
+  const checked = new Map<bigint, string>();
   const written = new Set<bigint>();
   const write = (text: string) => {
     const entry = world.entry("lead", text);
@@ -596,7 +627,7 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     board(`check SW-42 ${id}`, (card) => {
       const item = card.checklist?.find((each) => each.id === id);
       if (!item || item.done) return {};
-      checked.add(id);
+      checked.set(id, item.text ?? "");
       return {
         checklist: card.checklist?.map((each) => (each === item ? { ...each, done: true } : each)),
         activity: [...(card.activity ?? []), write("Completed a checklist item")],
@@ -604,7 +635,7 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     });
 
   // Each loop's turn follows the last one in the transcript, so scrolling back reads them all.
-  git({ ...plan!, status: " M" });
+  edit(plan!);
   await wait(900);
   await lead.ask("Take SW-42. Get the fix reviewed before you finish.");
   const started = Date.now();
@@ -625,7 +656,7 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     [dim("214 "), red("-    if !expanded.exists() {")],
     [dim("214 "), green("+    match expanded.symlink_metadata() {")],
   );
-  git({ ...plan!, status: " M" }, { ...presets!, status: " M", added: 12n, deleted: 3n });
+  edit(presets!);
   lead.work("Testing");
   await lead.run("Bash", "just test sandbox", 1500, ok(47));
   await check(2n);
@@ -723,7 +754,7 @@ async function leadTurn(stage: Stage): Promise<() => void> {
   await lead.say();
   lead.work("Editing");
   await lead.run("Update", "slopd/src/sandbox/presets_tests.rs", 900, [dim("Added 7 lines")]);
-  git({ ...plan!, status: " M" }, { ...presets!, status: " M", added: 12n, deleted: 3n }, { ...tests!, status: "??" });
+  edit(tests!);
   lead.work("Testing");
   await lead.run("Bash", "just test sandbox", 1500, ok(48));
   world.spend("anthropic_session", 1);
@@ -734,15 +765,19 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     comments: [...(card.comments ?? []), write(note)],
   }));
   const list = (id?: string) => world.columns.find((each) => each.id === id)?.name ?? "";
+  let moved = false;
   await board(
     "move-card SW-42 Review",
     (card) => {
       const from = world.findCard(CARD)?.column;
       if (from === "review" || !world.cards.review) return {};
+      moved = true;
       return { activity: [...(card.activity ?? []), write(`Moved: ${list(from)} → ${list("review")}`)] };
     },
     "review",
   );
+  // Where the move left it: the reset puts it back only from there.
+  const placed = moved ? (world.cards.review?.findIndex((each) => each.id === CARD) ?? -1) : -1;
   // The turn runs on until it is long enough for the daemon's notice.
   lead.work("Thinking");
   do await lead.say();
@@ -757,11 +792,15 @@ async function leadTurn(stage: Stage): Promise<() => void> {
     world.sessions = world.sessions.filter((each) => each.id !== "s-review-1");
     world.tasks = world.tasks.filter((each) => each.id !== "t-118");
     world.editCard(CARD, (card) => ({
-      checklist: card.checklist?.map((item) => (checked.has(item.id ?? 0n) ? { ...item, done: false } : item)),
+      checklist: card.checklist?.map((item) =>
+        item.done && checked.get(item.id ?? 0n) === item.text ? { ...item, done: false } : item,
+      ),
       comments: card.comments?.filter((each) => !written.has(each.id ?? 0n)),
       activity: card.activity?.filter((each) => !written.has(each.id ?? 0n)),
     }));
-    if (home && world.findCard(CARD)?.column === "review") world.placeCard(CARD, home.column, home.index);
+    const now = world.findCard(CARD);
+    if (home && placed >= 0 && now?.column === "review" && world.cards.review!.indexOf(now.card) === placed)
+      world.placeCard(CARD, home.column, home.index);
     world.settle();
     world.spend();
     world.publishSessions();
@@ -814,14 +853,11 @@ const scenes: Record<string, Scene> = {
       const diff = openDiff(stage, "slopd/src/sandbox/presets.rs");
       await wait(4000);
       await replaying();
-      world.gitFiles = world.gitFiles.map((file) => ({
-        ...file,
-        status: file.status === "??" ? "A " : `${file.status.trim()} `,
-      }));
+      for (const path of SCRIPT_FILES) world.scriptStage(path);
       app.services.git.requestRefresh();
       await wait(2600);
       await replaying();
-      world.gitFiles = [];
+      world.scriptCommit("Fix the preset path check");
       app.services.git.requestRefresh();
       await wait(2400);
 
@@ -929,10 +965,13 @@ const scenes: Record<string, Scene> = {
         const { column, card } = found;
         const index = world.cards[column]!.indexOf(card);
         if (assignee) world.editCard(id, () => ({ assignee }));
-        world.placeCard(id, to, front ? 0 : undefined);
+        if (!world.placeCard(id, to, front ? 0 : undefined)) return;
+        const placed = world.cards[to]!.indexOf(world.findCard(id)!.card);
         undo.unshift(() => {
           if (assignee) world.editCard(id, (now) => (now.assignee === assignee ? { assignee: card.assignee } : {}));
-          if (world.findCard(id)?.column === to) world.placeCard(id, column, index);
+          // Only a card still where the move left it goes back.
+          const now = world.findCard(id);
+          if (now?.column === to && world.cards[to]!.indexOf(now.card) === placed) world.placeCard(id, column, index);
         });
       };
       await wait(2200);
@@ -981,13 +1020,13 @@ const scenes: Record<string, Scene> = {
     async play(stage) {
       const { app, world, wait, replaying } = stage;
       const refresh = () => app.services.git.requestRefresh();
-      const set = async (path: string, status: string) => {
+      const add = async (path: string) => {
         await replaying();
-        world.gitFiles = world.gitFiles.map((file) => (file.path.endsWith(path) ? { ...file, status } : file));
+        world.scriptStage(SCRIPT_FILES.find((each) => each.endsWith(path))!);
         refresh();
       };
       await replaying();
-      world.gitFiles = initialGitFiles();
+      world.scriptReset();
       refresh();
       // Both diffs share the preview tab, as a click on each Git row would open them.
       let pane = openDiff(stage, "slopd/src/sandbox/presets.rs");
@@ -995,14 +1034,14 @@ const scenes: Record<string, Scene> = {
       await replaying();
       pane = openDiff(stage, "slopd/src/sandbox/plan.rs");
       await wait(2600);
-      await set("plan.rs", "M ");
+      await add("plan.rs");
       await wait(2200);
-      await set("presets_tests.rs", "A ");
+      await add("presets_tests.rs");
       await wait(2600);
       await replaying();
       app.workspace.close(pane);
       // Committed: the tree is clean until the next loop.
-      world.gitFiles = [];
+      world.scriptCommit("Fix the preset path check");
       refresh();
       await wait(3200);
     },
