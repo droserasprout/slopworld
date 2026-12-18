@@ -10,9 +10,9 @@ import type {
   SessionViewSchema,
   TaskSchema,
 } from "../protocol/gen/slopworld_pb";
+import { DaemonHttpError } from "../transport/types";
 import { fileText, patchText, setFileText } from "./content";
 import type { DemoDaemon } from "./daemon";
-import { DaemonHttpError } from "../transport/types";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 export type TaskInit = MessageInitShape<typeof TaskSchema>;
@@ -33,7 +33,16 @@ interface PreviewDraft {
 /** A column of the demo board. */
 export type Column = "todo" | "doing" | "review" | "done";
 /** Board edits as the client sends them (`BoardEdit` in the protocol). */
-type BoardEdit = Partial<Record<"action" | "card" | "column" | "before" | "text", string>> & { entryId?: bigint };
+type BoardEdit = Partial<Record<"action" | "card" | "column" | "before" | "text" | "kind", string>> & {
+  entryId?: bigint;
+  data?: Uint8Array;
+};
+/** A list on the demo board; `role` is what land and moves by role treat it as. */
+interface BoardList {
+  id: string;
+  name: string;
+  role?: string;
+}
 /** Each agent preset's private transcript paths, as its preset lists them. */
 const PRIVATE: Record<string, string[]> = {
   claude: ["~/.claude/projects", "/tmp/claude-0"],
@@ -104,8 +113,9 @@ const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 /** Whether `path` is a file in `tree`. */
 const listed = (path: string) => !!tree[parent(path)]?.files?.includes(base(path));
-const allFiles = () =>
-  Object.entries(tree).flatMap(([dir, { files = [] }]) => files.map((file) => join(dir, file)));
+const allFiles = () => Object.entries(tree).flatMap(([dir, { files = [] }]) => files.map((file) => join(dir, file)));
+/** Pictures a visitor attached to cards, by attachment id. */
+const pictures = new Map<string, { mime: string; data: Uint8Array }>();
 /** Each saved file's version, so a reader reloads it after a save. */
 const stamps = new Map<string, number>();
 
@@ -118,7 +128,8 @@ function move(from: string, to: string | undefined): void {
   home.files = home.files?.filter((each) => each !== name);
   home.dirs = home.dirs?.filter((each) => each !== name);
   if (to !== undefined) {
-    const target = (tree[parent(to)] ??= {});
+    tree[parent(to)] ??= {};
+    const target = tree[parent(to)]!;
     if (wasFile) target.files = [...(target.files ?? []), base(to)].sort();
     else target.dirs = [...(target.dirs ?? []), base(to)].sort();
   }
@@ -159,7 +170,17 @@ function glob(list: string | null): ((path: string) => boolean) | undefined {
     .split(",")
     .map((each) => each.trim())
     .filter(Boolean)
-    .map((each) => new RegExp(`^${each.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*")}$`));
+    .map(
+      (each) =>
+        new RegExp(
+          `^${each
+            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replace(/\*\*/g, "\u0000")
+            .replace(/\*/g, "[^/]*")
+            .replace(/\?/g, "[^/]")
+            .replace(/\u0000/g, ".*")}$`,
+        ),
+    );
   if (!globs.length) return undefined;
   return (path) => globs.some((each) => each.test(path) || each.test(base(path)));
 }
@@ -345,7 +366,17 @@ export class World {
     },
   ];
 
-  cards = {
+  /** The board's lists in display order; each holds `cards[id]`. */
+  columns: BoardList[] = [
+    { id: "todo", name: "Todo" },
+    { id: "doing", name: "Doing" },
+    { id: "review", name: "Review" },
+    { id: "done", name: "Done" },
+  ];
+  /** The prefix of card keys. */
+  prefix = "SW";
+  /** Each list's cards, archived ones included (`archivedMs` set). */
+  cards: Record<Column, CardInit[]> & Record<string, CardInit[]> = {
     todo: [
       card("SW-44", "DNS proxy for granular network access", {
         priority: "high",
@@ -477,8 +508,11 @@ export class World {
     daemon.on("usage", () => this.usage());
     daemon.on("tasks", () => ({ tasks: this.tasks }));
     daemon.on("task", ({ params }) => ({ task: this.tasks.find((each) => each.id === params.id) }));
-    daemon.on("boards", () => this.boards());
-    daemon.on("boardAttachment", () => ({ mime: "image/svg+xml", data: new TextEncoder().encode(LAUNCH_ERROR) }));
+    daemon.on("boards", ({ query }) => this.boards(query.get("archived") === "true"));
+    daemon.on("boardAttachment", ({ params }) => {
+      const picture = pictures.get(params.id ?? "");
+      return picture ?? { mime: "image/svg+xml", data: new TextEncoder().encode(LAUNCH_ERROR) };
+    });
     daemon.on("templates", () => ({
       templates: [
         { name: "review", version: 1n, description: "Read-only reviewer" },
@@ -832,7 +866,7 @@ export class World {
 
     daemon.change("boards", ({ request }) => {
       this.#editBoard(request as BoardEdit);
-      return this.boards();
+      return this.boards(false);
     });
   }
 
@@ -843,13 +877,14 @@ export class World {
     const columns = Object.keys(this.cards) as Column[];
     const home = columns.find((each) => this.cards[each].some((card) => card.key === key));
     const found = home && this.cards[home].find((card) => card.key === key);
-    if (!home || !found) return "";
+    // A list the visitor removed or renamed away leaves the replay's move undone.
+    if (!home || !found || (column && !this.cards[column])) return "";
     const changed = { ...found, ...change(found) } as CardInit;
     if (column && column !== home) {
       this.cards[home] = this.cards[home].filter((card) => card !== found);
       this.cards[column] = [...this.cards[column], changed];
     } else this.cards[home] = this.cards[home].map((card) => (card === found ? changed : card));
-    const name = this.boards().boards[0]!.columns.find((each) => each.id === (column ?? home))!.name;
+    const name = this.columns.find((each) => each.id === (column ?? home))?.name ?? "";
     const checklist = changed.checklist ?? [];
     const comments = changed.comments?.length ?? 0;
     return [
@@ -884,42 +919,137 @@ export class World {
     );
   }
 
-  /** The card edits a visitor is likely to try. The rest leave the board as it is. */
-  #editBoard({ action, card: id, column, before, text, entryId }: BoardEdit): void {
-    const columns = Object.keys(this.cards) as (keyof World["cards"])[];
-    const home = columns.find((each) => this.cards[each].some((card) => card.id === id));
-    const found = home && this.cards[home].find((card) => card.id === id);
-    const update = (change: CardInit) => {
-      if (home)
-        this.cards[home] = this.cards[home].map((card) =>
-          card === found ? ({ ...card, ...change } as CardInit) : card,
+  /** A board edit as `slopd` applies it, on the canned board; `delete-archive` is the
+   * one edit left out, since the demo has no archived boards. */
+  #editBoard({ action, card: id, column, before, text = "", kind = "", entryId, data }: BoardEdit): void {
+    const columns = this.columns.map((each) => each.id);
+    const home = columns.find((each) => this.cards[each]?.some((card) => card.id === id));
+    const found = home ? this.cards[home]!.find((card) => card.id === id) : undefined;
+    const update = (change: (card: CardInit) => Partial<CardInit>) => {
+      if (home && found)
+        this.cards[home] = this.cards[home]!.map((card) =>
+          card === found ? ({ ...card, ...change(card) } as CardInit) : card,
         );
     };
     const target = columns.find((each) => each === column);
-    if (action === "add-card" && target && text) {
-      const numbers = columns.flatMap((each) => this.cards[each].map((card) => Number(card.key?.slice(3)) || 0));
-      this.cards[target] = [...this.cards[target], card(`SW-${Math.max(...numbers) + 1}`, text)];
-    } else if (!found || !home) return;
-    else if (action === "move-card" && target) {
-      this.cards[home] = this.cards[home].filter((card) => card !== found);
-      const at = this.cards[target].findIndex((card) => card.id === before);
-      const cards = this.cards[target];
-      this.cards[target] = at < 0 ? [...cards, found] : [...cards.slice(0, at), found, ...cards.slice(at)];
-    } else if (action === "remove-card") this.cards[home] = this.cards[home].filter((card) => card !== found);
-    else if (action === "title") update({ title: text });
-    else if (action === "describe") update({ description: text });
-    else if (action === "assign") update({ assignee: text });
-    else if (action === "priority") update({ priority: text });
-    else if (action === "label") update({ labels: [...new Set([...(found.labels ?? []), text ?? ""])].sort() });
-    else if (action === "unlabel") update({ labels: (found.labels ?? []).filter((label) => label !== text) });
-    else if (action === "comment" && text) {
-      update({ comments: [...(found.comments ?? []), comment(Date.now(), "host", text, 0)] });
-    } else if (action === "check" || action === "uncheck") {
-      const done = action === "check";
-      update({
-        checklist: (found.checklist ?? []).map((item) => (item.id === entryId ? { ...item, done } : item)),
-      });
+    const listAt = (list: string) => this.columns.findIndex((each) => each.id === list);
+    const nextId = () => BigInt(Date.now()) + BigInt(++this.#entries);
+
+    // Lists and the board itself.
+    if (action === "add-column" && text) {
+      let n = this.columns.length + 1;
+      while (columns.includes(`list-${n}`)) n++;
+      this.columns = [...this.columns, { id: `list-${n}`, name: text }];
+      this.cards[`list-${n}`] = [];
+      return;
     }
+    if (action === "rename-column" && target && text) {
+      this.columns = this.columns.map((each) => (each.id === target ? { ...each, name: text } : each));
+      return;
+    }
+    if (action === "move-column" && target) {
+      const moved = this.columns[listAt(target)]!;
+      const rest = this.columns.filter((each) => each !== moved);
+      const at = rest.findIndex((each) => each.id === before);
+      this.columns = at < 0 ? [...rest, moved] : [...rest.slice(0, at), moved, ...rest.slice(at)];
+      return;
+    }
+    if (action === "remove-column" && target) {
+      if (this.columns.length > 1 && !this.cards[target]?.length) {
+        this.columns = this.columns.filter((each) => each.id !== target);
+        delete this.cards[target];
+      }
+      return;
+    }
+    if (action === "set-column-role" && target) {
+      // At most one list holds each role.
+      this.columns = this.columns.map((each) =>
+        each.id === target ? { ...each, role: text } : each.role === text ? { ...each, role: "" } : each,
+      );
+      return;
+    }
+    if (action === "archive-column" && target) {
+      const now = BigInt(Date.now());
+      this.cards[target] = this.cards[target]!.map((card) => (card.archivedMs ? card : { ...card, archivedMs: now }));
+      return;
+    }
+    if (action === "set-prefix" && /^[A-Z][A-Z0-9]*$/.test(text) && text !== this.prefix) {
+      for (const list of columns) {
+        this.cards[list] = this.cards[list]!.map((card) => {
+          const number = card.key?.slice(this.prefix.length + 1);
+          return { ...card, key: `${text}-${number}`, previousKeys: [...(card.previousKeys ?? []), card.key ?? ""] };
+        });
+      }
+      this.prefix = text;
+      return;
+    }
+    if (action === "add-card" && target && text) {
+      const numbers = columns.flatMap((each) =>
+        this.cards[each]!.map((card) => Number(card.key?.slice(this.prefix.length + 1)) || 0),
+      );
+      this.cards[target] = [...this.cards[target]!, card(`${this.prefix}-${Math.max(0, ...numbers) + 1}`, text)];
+      return;
+    }
+
+    // One card.
+    if (!found || !home) return;
+    if (action === "move-card" && target) {
+      this.cards[home] = this.cards[home]!.filter((card) => card !== found);
+      const cards = this.cards[target]!;
+      const at = cards.findIndex((card) => card.id === before);
+      this.cards[target] = at < 0 ? [...cards, found] : [...cards.slice(0, at), found, ...cards.slice(at)];
+    } else if (action === "remove-card") this.cards[home] = this.cards[home]!.filter((card) => card !== found);
+    else if (action === "archive-card") update(() => ({ archivedMs: BigInt(Date.now()) }));
+    else if (action === "restore-card") update(() => ({ archivedMs: 0n }));
+    else if (action === "title" && text) update(() => ({ title: text }));
+    else if (action === "describe") update(() => ({ description: text }));
+    else if (action === "assign") update(() => ({ assignee: text }));
+    else if (action === "priority") update(() => ({ priority: text }));
+    else if (action === "label" && text)
+      update((card) => ({ labels: [...new Set([...(card.labels ?? []), text])].sort() }));
+    else if (action === "unlabel")
+      update((card) => ({ labels: (card.labels ?? []).filter((label) => label !== text) }));
+    else if (action === "comment" && text)
+      update((card) => ({ comments: [...(card.comments ?? []), this.entry("host", text)] }));
+    else if (action === "edit-comment" && text)
+      update((card) => ({
+        comments: (card.comments ?? []).map((each) => (each.id === entryId ? { ...each, text } : each)),
+      }));
+    else if (action === "add-check" && text)
+      update((card) => ({ checklist: [...(card.checklist ?? []), { id: nextId(), text, done: false }] }));
+    else if (action === "edit-check" && text)
+      update((card) => ({
+        checklist: (card.checklist ?? []).map((item) => (item.id === entryId ? { ...item, text } : item)),
+      }));
+    else if (action === "remove-check")
+      update((card) => ({ checklist: (card.checklist ?? []).filter((item) => item.id !== entryId) }));
+    else if (action === "check" || action === "uncheck") {
+      const done = action === "check";
+      update((card) => ({
+        checklist: (card.checklist ?? []).map((item) => (item.id === entryId ? { ...item, done } : item)),
+      }));
+    } else if (action === "link" && kind && text)
+      update((card) => ({
+        links: [
+          ...(card.links ?? []).filter((each) => each.kind !== kind || each.target !== text),
+          { kind, target: text },
+        ],
+      }));
+    else if (action === "unlink")
+      update((card) => ({ links: (card.links ?? []).filter((each) => each.kind !== kind || each.target !== text) }));
+    else if (action === "attach" && data) {
+      const picture = {
+        id: `a-${nextId()}`,
+        name: text,
+        mime: kind,
+        size: BigInt(data.length),
+        author: "host",
+        timestampMs: BigInt(Date.now()),
+      };
+      pictures.set(picture.id, { mime: kind, data });
+      update((card) => ({ attachments: [...(card.attachments ?? []), picture] }));
+    } else if (action === "detach")
+      update((card) => ({ attachments: (card.attachments ?? []).filter((each) => each.id !== text) }));
   }
 
   /** Search, quick open, saves and the file menu's create, rename and delete, over `tree`. */
@@ -939,7 +1069,8 @@ export class World {
       if (method === "POST") {
         // Created inside `path`, or beside it when it is a file.
         const dir = listed(path) ? parent(path) : path;
-        const entry = (tree[dir] ??= {});
+        tree[dir] ??= {};
+        const entry = tree[dir]!;
         const created = join(dir, name);
         if (request.kind === "folder") {
           entry.dirs = [...new Set([...(entry.dirs ?? []), name])].sort();
@@ -964,7 +1095,10 @@ export class World {
       let pattern: RegExp;
       try {
         const source = query.get("regex") === "true" ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        pattern = new RegExp(query.get("word") === "true" ? `\\b(?:${source})\\b` : source, query.get("case") === "true" ? "" : "i");
+        pattern = new RegExp(
+          query.get("word") === "true" ? `\\b(?:${source})\\b` : source,
+          query.get("case") === "true" ? "" : "i",
+        );
       } catch {
         throw new DaemonHttpError(400, new Uint8Array(), "Invalid regular expression.");
       }
@@ -1011,8 +1145,8 @@ export class World {
     };
   }
 
-  boards() {
-    const column = (id: keyof World["cards"], name: string) => ({ id, name, cards: this.cards[id] });
+  /** The board as a full read; archived cards ride along only when the read asks for them. */
+  boards(archived: boolean) {
     return {
       canWrite: true,
       canAdmin: true,
@@ -1020,13 +1154,19 @@ export class World {
         {
           id: "p-slopworld",
           name: "slopworld",
-          prefix: "SW",
-          columns: [
-            column("todo", "Todo"),
-            column("doing", "Doing"),
-            column("review", "Review"),
-            column("done", "Done"),
-          ],
+          prefix: this.prefix,
+          columns: this.columns.map(({ id, name, role }) => {
+            const cards = this.cards[id] ?? [];
+            return {
+              id,
+              name,
+              role: role ?? "",
+              cards: cards.filter((card) => !card.archivedMs),
+              archivedCards: archived
+                ? cards.filter((card) => card.archivedMs).sort((a, b) => Number(b.archivedMs! - a.archivedMs!))
+                : [],
+            };
+          }),
         },
       ],
     };

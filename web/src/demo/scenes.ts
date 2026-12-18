@@ -888,7 +888,7 @@ const scenes: Record<string, Scene> = {
         void app.services.boards.catalog.refresh();
       };
       const start = structuredClone(world.cards);
-      const take = (from: keyof World["cards"], key: string) => {
+      const take = (from: Column, key: string) => {
         const found = world.cards[from].find((each) => each.key === key)!;
         world.cards[from] = world.cards[from].filter((each) => each !== found);
         return found;
@@ -1050,6 +1050,8 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     gitFiles: world.gitFiles,
     tasks: world.tasks,
     cards: world.cards,
+    columns: world.columns,
+    prefix: world.prefix,
   });
   /** Bumped by a replay: every timeline started before it ends at its next wait. */
   let epoch = 0;
@@ -1134,7 +1136,11 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
 }
 
 /** Back to the workspace and data the page opened on: no dialog, no panes, the sidebar out. */
-function reset(app: AppContext, world: World, initial: Pick<World, "sessions" | "gitFiles" | "tasks" | "cards">): void {
+function reset(
+  app: AppContext,
+  world: World,
+  initial: Pick<World, "sessions" | "gitFiles" | "tasks" | "cards" | "columns" | "prefix">,
+): void {
   for (const dialog of document.querySelectorAll(".dialog")) {
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   }
