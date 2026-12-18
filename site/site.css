@@ -101,70 +101,70 @@ nav a:not(.install):hover {
   pointer-events: none;
   background: #0d1512;
 }
+/* Browser-style tabs on the page above the client, so they read as the page's, not the app's. */
 .demo {
-  background: #1b1d14;
-  border: 1px solid #4a4c35;
-  border-radius: 8px;
-  overflow: hidden;
-  box-shadow: 0 -10px 32px #0008;
+  position: relative;
 }
 .bar {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  height: 56px;
-  padding: 0 16px;
-  border-bottom: 1px solid #3f412d;
-}
-.bar [role="status"] {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font: 13px Jet;
-  color: #ced676;
-  min-width: 118px;
-}
-.bar [role="status"]::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  background: currentColor;
+  align-items: end;
+  gap: 14px;
+  height: 46px;
 }
 .scenes {
   display: flex;
-  margin: auto;
-  background: #121410;
-  border: 1px solid #393b29;
-  border-radius: 6px;
-  padding: 3px;
+  gap: 2px;
+  margin-right: auto;
 }
 .bar button {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   border: 0;
   background: none;
-  color: #ccc8af;
+  color: #b4b4bc;
   cursor: pointer;
   font-size: 14px;
-  padding: 7px 14px;
-  border-radius: 4px;
 }
-.bar button:hover {
-  color: #fff;
+.scenes button {
+  width: 190px;
+  padding: 10px 14px;
+  border-radius: 8px 8px 0 0;
+  background: #26262a;
 }
-.scenes [aria-pressed="true"] {
-  color: #dce984;
-  background: #353b20;
+.scenes button:hover {
+  background: #34343a;
+  color: #f0f0f2;
 }
+.scenes [aria-pressed="true"],
+.scenes [aria-pressed="true"]:hover {
+  background: #16170e;
+  color: #f0f0f2;
+}
+.bar [role="status"] {
+  align-self: center;
+  font: 13px Jet;
+  color: #b8b39a;
+  text-shadow: 0 1px 3px #000;
+}
+#replay,
 #expand {
-  border-left: 1px solid #444630;
-  border-radius: 0;
-  padding-left: 16px;
+  align-self: center;
+  color: #ddd7bb;
+  text-shadow: 0 1px 3px #000;
+  padding: 7px 9px;
+  border-radius: 5px;
+}
+#replay:hover,
+#expand:hover {
+  background: #3a3a42;
+  color: #f0f0f2;
 }
 .demo iframe {
   display: block;
-  border: 0;
+  border: 1px solid #3a3a40;
+  border-radius: 0 8px 8px 8px;
+  box-shadow: 0 -10px 32px #0008;
   width: 100%;
   height: clamp(520px, 46vw, 760px);
   background: #16170e;
@@ -176,13 +176,13 @@ nav a:not(.install):hover {
   position: fixed;
   inset: 0;
   z-index: 9;
-  border: 0;
-  border-radius: 0;
+  background: #11150f;
   display: flex;
   flex-direction: column;
 }
 .expanded .demo iframe {
   flex: 1;
+  border-radius: 0;
   height: auto;
 }
 footer {
@@ -299,34 +299,31 @@ main {
   main.wrap {
     width: 100%;
   }
-  .demo {
-    border-inline: 0;
-    border-radius: 0;
-  }
   .bar {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 0 12px;
-    padding: 0 10px 10px;
+    gap: 4px;
+    padding: 0 4px 0 6px;
   }
-  .bar [role="status"] {
-    margin-right: auto;
-    min-height: 44px;
-  }
-  .scenes {
-    order: 4;
-    width: 100%;
-  }
-  .scenes button {
-    flex: 1;
-    justify-content: center;
-    padding: 8px 2px;
-  }
+  .bar [role="status"],
   .scenes .i {
     display: none;
   }
+  .scenes {
+    flex: 1;
+  }
+  .scenes button {
+    flex: 1;
+    width: auto;
+    justify-content: center;
+    padding: 10px 4px;
+  }
+  #replay {
+    font-size: 0;
+    gap: 0;
+  }
   .demo iframe {
     height: 72svh;
+    border-inline: 0;
+    border-radius: 0;
   }
   footer {
     padding-inline: 4%;
