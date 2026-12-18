@@ -181,6 +181,73 @@ fn cap_by_parent(
     }
 }
 
+/// The access a queued worker starts with. `fresh` is what a spawn gets now from the
+/// template and the parent. Each setting the worker editor changed during the wait (it
+/// differs from the queued `granted` access) keeps the saved value, capped by `fresh`, so
+/// an edit can only narrow current policy; every other setting takes `fresh`.
+fn keep_queued_edits(
+    granted: &QueuedAccess,
+    saved: &SessionCfg,
+    mut fresh: SessionCfg,
+    project: &str,
+) -> SessionCfg {
+    fn pick<T: PartialEq + Clone>(saved: &T, granted: &T, fresh: &T) -> T {
+        (if saved == granted { fresh } else { saved }).clone()
+    }
+    let crate::config::AgentPermissions {
+        followup,
+        cancel,
+        terminal,
+        lifecycle,
+        delete,
+        board_access,
+        own_project_board,
+        visible_boards,
+        worktrees,
+    } = &saved.permissions;
+    let (g, f) = (&granted.permissions, &fresh.permissions);
+    let edited = crate::config::AgentPermissions {
+        followup: pick(followup, &g.followup, &f.followup),
+        cancel: pick(cancel, &g.cancel, &f.cancel),
+        terminal: pick(terminal, &g.terminal, &f.terminal),
+        lifecycle: pick(lifecycle, &g.lifecycle, &f.lifecycle),
+        delete: pick(delete, &g.delete, &f.delete),
+        board_access: pick(board_access, &g.board_access, &f.board_access),
+        own_project_board: pick(
+            own_project_board,
+            &g.own_project_board,
+            &f.own_project_board,
+        ),
+        visible_boards: pick(visible_boards, &g.visible_boards, &f.visible_boards),
+        worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
+    };
+    fresh.permissions = edited.intersect(f, project);
+
+    let crate::config::WorkerPolicy {
+        enabled,
+        templates,
+        all_templates,
+        recursive,
+    } = &saved.workers;
+    let g = &granted.workers;
+    let f = &mut fresh.workers;
+    let edited_enabled = pick(enabled, &g.enabled, &f.enabled);
+    let edited_recursive = pick(recursive, &g.recursive, &f.recursive);
+    f.enabled &= edited_enabled;
+    f.recursive &= edited_recursive;
+    // The template allowlist is one setting: the edited selection within the current one.
+    let edited_allowlist = *all_templates != g.all_templates || *templates != g.templates;
+    if edited_allowlist && !*all_templates {
+        f.templates = if f.all_templates {
+            templates.clone()
+        } else {
+            templates.intersection(&f.templates).cloned().collect()
+        };
+        f.all_templates = false;
+    }
+    fresh
+}
+
 pub(crate) fn prepare(
     cfg: &Config,
     context: &Caller,
@@ -989,8 +1056,8 @@ impl Workers {
 
     /// The spawn waited without bound, so check its authority again as a new spawn would
     /// (SW-305): the same parent identity, an unrotated root credential, current policy.
-    /// The worker gets the access a spawn would get now, except where the worker editor
-    /// changed it during the wait.
+    /// The worker gets the access a spawn would get now, narrowed by settings the worker
+    /// editor changed during the wait.
     async fn recheck_queued(
         &self,
         config: &Config,
@@ -1049,28 +1116,7 @@ impl Workers {
         sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
-        // Inherited access follows current policy. Access the worker editor saved while
-        // the worker waited stays, within what the parent agent may hand down now.
-        let mut next = current.session;
-        let edited_permissions = session.permissions != entry.granted.permissions;
-        let edited_workers = session.workers != entry.granted.workers;
-        if edited_permissions || edited_workers {
-            let mut edited = session.clone();
-            if let Caller::Agent {
-                permissions,
-                policy,
-                ..
-            } = &context
-            {
-                cap_by_parent(&mut edited, permissions, policy, &project.id);
-            }
-            if edited_permissions {
-                next.permissions = edited.permissions;
-            }
-            if edited_workers {
-                next.workers = edited.workers;
-            }
-        }
+        let next = keep_queued_edits(&entry.granted, session, current.session, &project.id);
         if next.permissions != session.permissions || next.workers != session.workers {
             self.set_access(
                 &session.name,

@@ -40,8 +40,10 @@ entries leave from anywhere in the queue (one-shot rows forgotten, checkout remo
 the head starts, after the SW-305-style recheck the unbounded wait needs: the parent by
 identity (a reused name is a different agent), the pinned root generation for root spawns,
 then `prepare` with current policy; the worker gets that access (`set_access`) before
-`launch`. Permissions or delegation policy the worker editor changed during the wait
-(they differ from the queued access) stay, capped by the parent agent's current access.
+`launch`. Each permission or delegation setting the worker editor changed during the wait
+(it differs from the queued access; the template allowlist counts as one) keeps its saved
+value capped by that fresh access, so an edit only narrows current policy; unedited
+settings take the fresh value.
 A refusal or a vanished parent (for example an exited one-shot orchestrator) fails
 the task. A direct `agent start` of a queued worker bypasses the cap; dispatch then delivers
 its worker prompt. The queue is in memory only: recovery after a restart fails queued

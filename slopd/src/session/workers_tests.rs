@@ -2,7 +2,9 @@ use super::*;
 use crate::agent_templates::AgentTemplate;
 use crate::application::workers::Workers;
 use crate::application::workers::tests::allocation_fixture;
-use crate::application::workers::{WorkerCheckout, WorkerRequest, worker_session_from_template};
+use crate::application::workers::{
+    WorkerCheckout, WorkerRequest, WorkerSpawn, worker_session_from_template,
+};
 use crate::application::worktrees::WorktreeRequest;
 use crate::application::worktrees::Worktrees;
 use crate::config::{Config, Daemon, Limits, ProjectCfg, SessionCfg};
@@ -1412,15 +1414,12 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[tokio::test]
-async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
-    use crate::config::{AgentPermissions, BoardAccess};
-    use crate::storage::{target::StorageBinding, workspace::Store};
-
-    let Some(_) = isolated_worker_runtime() else {
-        return;
-    };
-    let (manager, root, workers) = capped_worker_fixture(1).await;
+/// A recursive agent parent and a template that delegates recursively, with one running
+/// worker filling the single slot and a durable agent-spawned worker queued behind it.
+async fn queued_behind_running_with_delegation(
+    manager: &Arc<SessionRuntime>,
+    workers: &Workers,
+) -> (WorkerSpawn, WorkerSpawn) {
     let recursive = crate::config::WorkerPolicy {
         enabled: true,
         recursive: true,
@@ -1461,6 +1460,28 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
         .await
         .unwrap();
     assert_eq!(queued.queued_ahead, Some(0));
+    (running, queued)
+}
+
+/// The durable worker's record as the session store persisted it.
+async fn persisted_worker(manager: &Arc<SessionRuntime>, state_id: &str) -> SessionCfg {
+    use crate::storage::{target::StorageBinding, workspace::Store};
+    let settings = manager.cfg_path();
+    let config = settings.parent().unwrap();
+    let binding = StorageBinding::new(config, &config.join("data"), settings).unwrap();
+    let records = Store::<SessionCfg>::load(&binding).await.unwrap();
+    records.get(state_id).unwrap().clone()
+}
+
+#[tokio::test]
+async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
+    use crate::config::{AgentPermissions, BoardAccess};
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) = queued_behind_running_with_delegation(&manager, &workers).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
     assert!(before.workers.enabled);
@@ -1500,11 +1521,63 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
     let started = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(started.permissions, permissions);
     assert_eq!(started.workers, policy);
-    let settings = manager.cfg_path();
-    let config = settings.parent().unwrap();
-    let binding = StorageBinding::new(config, &config.join("data"), settings).unwrap();
-    let records = Store::<SessionCfg>::load(&binding).await.unwrap();
-    let saved = records.get(&started.state_id).unwrap();
+    let saved = persisted_worker(&manager, &started.state_id).await;
+    assert_eq!(saved.permissions, permissions);
+    assert_eq!(saved.workers, policy);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
+    use crate::config::{AgentPermissions, BoardAccess};
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) = queued_behind_running_with_delegation(&manager, &workers).await;
+    let before = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(before.permissions.board_access, BoardAccess::Write);
+    assert!(before.workers.recursive && before.workers.all_templates);
+
+    // Root edits settings unrelated to what the template narrows next.
+    let mut permissions = AgentPermissions {
+        followup: AgentPermissions::default().terminal,
+        ..before.permissions
+    };
+    let mut policy = before.workers;
+    policy.recursive = false;
+    workers
+        .set_access(
+            &queued.session,
+            &queued.task.id,
+            permissions.clone(),
+            Some(policy.clone()),
+        )
+        .await
+        .unwrap();
+    // The template turns board access off and limits delegation to one template; the
+    // parent still allows both.
+    let allowlist: std::collections::BTreeSet<String> = ["review".to_owned()].into();
+    {
+        let mut store = manager.application.templates.store_for_test().write().await;
+        let defaults = &mut store.templates[0].defaults;
+        defaults.permissions.board_access = BoardAccess::Off;
+        defaults.workers.all_templates = false;
+        defaults.workers.templates.clone_from(&allowlist);
+    }
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    permissions.board_access = BoardAccess::Off;
+    policy.all_templates = false;
+    policy.templates = allowlist;
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions, permissions);
+    assert_eq!(started.workers, policy);
+    let saved = persisted_worker(&manager, &started.state_id).await;
     assert_eq!(saved.permissions, permissions);
     assert_eq!(saved.workers, policy);
     manager.stop(&queued.session).await.unwrap();
