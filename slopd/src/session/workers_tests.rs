@@ -1419,6 +1419,7 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
 async fn queued_behind_running_with_delegation(
     manager: &Arc<SessionRuntime>,
     workers: &Workers,
+    parent: crate::config::AgentPermissions,
 ) -> (WorkerSpawn, WorkerSpawn) {
     let recursive = crate::config::WorkerPolicy {
         enabled: true,
@@ -1432,6 +1433,7 @@ async fn queued_behind_running_with_delegation(
             name: "caller".into(),
             project: "repo".into(),
             workers: recursive.clone(),
+            permissions: parent,
             ..Default::default()
         })
         .await
@@ -1481,7 +1483,8 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = queued_behind_running_with_delegation(&manager, &workers).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
     assert!(before.workers.enabled);
@@ -1536,7 +1539,8 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = queued_behind_running_with_delegation(&manager, &workers).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
     assert!(before.workers.recursive && before.workers.all_templates);
@@ -1582,6 +1586,80 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
     assert_eq!(saved.workers, policy);
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Queue a worker under a parent that shows it its own project board by `before`, revoke
+/// that board in the worker editor, switch the parent to `after`, and check the started
+/// and persisted worker still cannot see it.
+async fn own_board_revocation_survives_a_parent_route_switch(
+    before: fn(&str) -> crate::config::AgentPermissions,
+    after: fn(&str) -> crate::config::AgentPermissions,
+) {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let project = manager.config().await.project("repo").unwrap().id.clone();
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, before(&project)).await;
+    let mut saved = manager.session_cfg(&queued.session).await.unwrap();
+    assert!(saved.permissions.sees_board(&project, Some(&project)));
+
+    saved.permissions.own_project_board = false;
+    saved.permissions.visible_boards.remove(&project);
+    workers
+        .set_access(&queued.session, &queued.task.id, saved.permissions, None)
+        .await
+        .unwrap();
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions = after(&project);
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert!(!started.permissions.sees_board(&project, Some(&project)));
+    let persisted = persisted_worker(&manager, &started.state_id).await;
+    assert!(!persisted.permissions.sees_board(&project, Some(&project)));
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn own_board_by_checkbox(_: &str) -> crate::config::AgentPermissions {
+    crate::config::AgentPermissions::default()
+}
+
+fn own_board_by_grant(project: &str) -> crate::config::AgentPermissions {
+    crate::config::AgentPermissions {
+        own_project_board: false,
+        visible_boards: [project.to_owned()].into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn queued_own_board_revocation_survives_a_parent_switch_to_an_explicit_grant() {
+    Box::pin(own_board_revocation_survives_a_parent_route_switch(
+        own_board_by_checkbox,
+        own_board_by_grant,
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn queued_own_board_revocation_survives_a_parent_switch_to_the_checkbox() {
+    Box::pin(own_board_revocation_survives_a_parent_route_switch(
+        own_board_by_grant,
+        own_board_by_checkbox,
+    ))
+    .await;
 }
 
 #[tokio::test]

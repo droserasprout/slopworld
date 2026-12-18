@@ -41,7 +41,8 @@ the head starts, after the SW-305-style recheck the unbounded wait needs: the pa
 identity (a reused name is a different agent), the pinned root generation for root spawns,
 then `prepare` with current policy; the worker gets that access (`set_access`) before
 `launch`. Each permission or delegation setting the worker editor changed during the wait
-(it differs from the queued access; the template allowlist counts as one) keeps its saved
+(it differs from the queued access; the template allowlist counts as one, and so does seeing
+the worker's own project board, whether by the checkbox or an explicit grant) keeps its saved
 value capped by that fresh access, so an edit only narrows current policy; unedited
 settings take the fresh value.
 A refusal or a vanished parent (for example an exited one-shot orchestrator) fails

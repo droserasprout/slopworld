@@ -201,12 +201,22 @@ fn keep_queued_edits(
         lifecycle,
         delete,
         board_access,
-        own_project_board,
-        visible_boards,
+        own_project_board: _,
+        visible_boards: _,
         worktrees,
         land,
     } = &saved.permissions;
     let (g, f) = (&granted.permissions, &fresh.permissions);
+    // Seeing the worker's own project board is one setting with two routes, the dynamic
+    // checkbox and an explicit grant, and the parent may switch routes during the wait.
+    // Merge it apart from the other boards so an edit to it survives the switch.
+    let sees_own =
+        |access: &crate::config::AgentPermissions| access.sees_board(project, Some(project));
+    let other_boards = |access: &crate::config::AgentPermissions| {
+        let mut boards = access.visible_boards.clone();
+        boards.remove(project);
+        boards
+    };
     let edited = crate::config::AgentPermissions {
         followup: pick(followup, &g.followup, &f.followup),
         cancel: pick(cancel, &g.cancel, &f.cancel),
@@ -214,12 +224,12 @@ fn keep_queued_edits(
         lifecycle: pick(lifecycle, &g.lifecycle, &f.lifecycle),
         delete: pick(delete, &g.delete, &f.delete),
         board_access: pick(board_access, &g.board_access, &f.board_access),
-        own_project_board: pick(
-            own_project_board,
-            &g.own_project_board,
-            &f.own_project_board,
+        own_project_board: pick(&sees_own(&saved.permissions), &sees_own(g), &sees_own(f)),
+        visible_boards: pick(
+            &other_boards(&saved.permissions),
+            &other_boards(g),
+            &other_boards(f),
         ),
-        visible_boards: pick(visible_boards, &g.visible_boards, &f.visible_boards),
         worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
         land: pick(land, &g.land, &f.land),
     };
