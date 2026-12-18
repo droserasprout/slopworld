@@ -65,7 +65,7 @@ impl FinishGates {
             return Ok(None);
         };
         let attempts = task.gate.as_ref().map_or(0, |gate| gate.attempts);
-        let skipped = match (skip, gated.worktree.is_empty()) {
+        let skipped = match (skip, matches!(gated.worktree.as_str(), "" | "main")) {
             (Some(reason), _) => Some(reason),
             (None, true) => Some("no worktree".to_owned()),
             (None, false) => None,

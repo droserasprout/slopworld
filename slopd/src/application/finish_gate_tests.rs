@@ -342,13 +342,16 @@ async fn skipped_and_ungated_finishes_settle_at_once() {
     assert!(fixture.finish(&task.id, None).await.is_none());
 
     // The original checkout has nothing to check.
-    let fixture = Fixture::new("exit 1", 2, true, "").await;
-    let task = fixture.task().await;
-    let done = fixture.finish(&task.id, None).await.unwrap();
-    assert_eq!(
-        done.note.as_deref(),
-        Some("Built it.\n\nChecks skipped: no worktree.")
-    );
+    for worktree in ["", "main"] {
+        let fixture = Fixture::new("exit 1", 2, true, worktree).await;
+        let task = fixture.task().await;
+        let done = fixture.finish(&task.id, None).await.unwrap();
+        assert_eq!(done.status, Status::Done);
+        assert_eq!(
+            done.note.as_deref(),
+            Some("Built it.\n\nChecks skipped: no worktree.")
+        );
+    }
 
     let fixture = Fixture::new("exit 1", 2, false, TREE).await;
     let task = fixture.task().await;
