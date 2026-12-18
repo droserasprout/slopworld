@@ -103,6 +103,7 @@ impl Record for Worktree {
             "phase",
             "error",
             "relocation",
+            "landed",
         ]
     }
     fn validate(&self) -> Result<()> {
@@ -145,6 +146,13 @@ impl Record for Worktree {
                 intent,
                 old.and_then(|old| old.get("relocation")),
                 &["source", "destination"],
+            );
+        }
+        if let Some(landed) = next.get_mut("landed") {
+            super::document::preserve(
+                landed,
+                old.and_then(|old| old.get("landed")),
+                &["target", "tip"],
             );
         }
         Ok(next)

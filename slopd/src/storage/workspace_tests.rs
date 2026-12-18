@@ -90,6 +90,31 @@ fn worktree_phases_keep_saved_names_and_reject_unknown_values() {
 }
 
 #[test]
+fn a_worktree_landing_receipt_is_replaced_and_reloads_with_its_new_tip() {
+    use crate::worktrees::{LandedTip, WorktreePhase};
+    let mut tree = Worktree {
+        id: "1111111111111111".into(),
+        project_id: "2222222222222222".into(),
+        name: "feature".into(),
+        path: "/tmp/feature".into(),
+        repository: "/tmp/repo/.git".into(),
+        phase: WorktreePhase::Ready,
+        ..Default::default()
+    };
+    let old = tree.document(0, None).unwrap();
+    assert!(Worktree::decode(&old).unwrap().landed.is_none());
+    tree.landed = Some(LandedTip {
+        target: "refs/heads/main".into(),
+        tip: "first".into(),
+    });
+    let first = tree.document(0, Some(&old)).unwrap();
+    assert_eq!(Worktree::decode(&first).unwrap().landed, tree.landed);
+    tree.landed.as_mut().unwrap().tip = "second".into();
+    let second = tree.document(0, Some(&first)).unwrap();
+    assert_eq!(Worktree::decode(&second).unwrap().landed, tree.landed);
+}
+
+#[test]
 fn relocation_evidence_preserves_extensions_and_retires_with_the_intent() {
     use crate::worktrees::{RelocationIntent, WorktreePhase};
     let mut row = Worktree {

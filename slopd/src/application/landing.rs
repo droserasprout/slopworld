@@ -513,7 +513,11 @@ impl Landing {
         // Record the successful merge before the board and cleanup. Without that
         // evidence a contained tip cannot safely resume land.
         if merged && let Err(error) = self.record_fast_forward(&selected, &readiness.git).await {
-            report.step("record", StepState::Failed, format!("{error:#}"));
+            report.step(
+                "record",
+                StepState::Failed,
+                format!("Could not save the fast-forward record: {error:#}. Resolve the cards and remove the worktree manually."),
+            );
             crate::application::projects::publish(&self.app).await;
             return Ok(report);
         }
