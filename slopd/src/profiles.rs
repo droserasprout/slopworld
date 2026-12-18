@@ -4,7 +4,7 @@
 //! app gets the paths of its chosen profile mounted over them, so agents never share the
 //! host's own configuration. Hooks and MCP servers an agent adds stay inside SlopWorld.
 //! A profile lives under `<data>/profiles/<app>/<name>/`, laid out like a home directory.
-//! Project paths (Claude's `~/.claude/memory`) hold one directory per SlopWorld project, so
+//! Project paths (Claude's `~/.claude/memory`) hold one directory per persistent project ID, so
 //! agents of a profile share them within a project and never across projects.
 
 use std::path::{Path, PathBuf};
@@ -12,10 +12,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
+use crate::config::ProjectCfg;
 use crate::presets::{SandboxPreset, Table};
 
 /// The profile an agent uses when it names none.
 pub(crate) const DEFAULT: &str = "default";
+const PROJECT_MEMORY: &str = "project-memory";
 
 /// What SlopWorld knows about an app with profiles.
 pub(crate) struct App {
@@ -29,7 +31,7 @@ pub(crate) struct App {
     /// Keys of a JSON state file worth importing; the rest is per-machine state.
     pub(crate) state_keys: &'static [(&'static str, &'static [&'static str])],
     /// Directories relative to the home directory that agents see per project: stored at
-    /// `<profile>/<path>/<project>/` and mounted at `~/<path>`.
+    /// `<profile>/project-memory/<project-id>/<path>/` and mounted at `~/<path>`.
     pub(crate) project_paths: &'static [&'static str],
 }
 
@@ -96,6 +98,30 @@ pub(crate) fn app(name: &str) -> Option<&'static App> {
 
 pub(crate) fn root() -> PathBuf {
     crate::paths::data_root().join("profiles")
+}
+
+/// Deleted projects can leave memory in profiles. Reserve those IDs as long as
+/// their directories exist, just as the workspace allocator reserves cache IDs.
+pub(crate) fn retains_project(profiles: &Path, id: &str) -> Result<bool> {
+    for app in APPS.iter().filter(|app| !app.project_paths.is_empty()) {
+        let entries = match std::fs::read_dir(profiles.join(app.name)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).context("reading profiles for project memory"),
+        };
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            match std::fs::symlink_metadata(entry.path().join(PROJECT_MEMORY).join(id)) {
+                Ok(_) => return Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error).context("checking retained project memory"),
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// A profile name: one path component a person can type.
@@ -166,13 +192,26 @@ fn expanded(preset: &SandboxPreset, environment: &crate::desktop::Environment) -
 /// Only names the paths; [`prepare`] refuses a profile that does not exist.
 pub(crate) fn binds(
     s: &crate::config::SessionCfg,
+    p: &ProjectCfg,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<(String, String)>> {
-    Ok(mounts(s, presets, environment)?
+    Ok(mounts(s, p, presets, environment)?
         .into_iter()
         .map(|mount| (mount.source, mount.host))
         .collect())
+}
+
+/// The shared-memory feature may only point Claude at a mounted project path.
+pub(crate) fn has_project_memory(
+    s: &crate::config::SessionCfg,
+    p: &ProjectCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<bool> {
+    Ok(mounts(s, p, presets, environment)?
+        .iter()
+        .any(|mount| mount.nested))
 }
 
 struct Mount {
@@ -184,6 +223,7 @@ struct Mount {
 
 fn mounts(
     s: &crate::config::SessionCfg,
+    p: &ProjectCfg,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<Mount>> {
@@ -202,24 +242,27 @@ fn mounts(
                 nested: false,
             });
         }
-        out.extend(project_mounts(app, &profile, &paths, &s.project)?);
+        out.extend(project_mounts(app, &profile, &paths, p)?);
     }
     out.sort_by_key(|mount| Path::new(&mount.host).components().count());
     Ok(out)
 }
 
 /// The project's directory of each project path that lies inside one of the preset's
-/// profile directories. An agent outside a project shares none.
+/// profile directories. Temporary workspaces and drafts share none.
 fn project_mounts(
     app: &App,
     profile: &Path,
     paths: &[String],
-    project: &str,
+    project: &ProjectCfg,
 ) -> Result<Vec<Mount>> {
-    if project.trim().is_empty() || app.project_paths.is_empty() {
+    if project.temp || project.id.is_empty() || app.project_paths.is_empty() {
         return Ok(Vec::new());
     }
-    crate::config::project_name_component(project)?;
+    anyhow::ensure!(
+        crate::storage_id::valid(&project.id),
+        "invalid project identity"
+    );
     let home = dirs::home_dir().context("no home directory")?;
     let mut out = Vec::new();
     for rel in app.project_paths {
@@ -232,8 +275,9 @@ fn project_mounts(
         }
         out.push(Mount {
             source: profile
+                .join(PROJECT_MEMORY)
+                .join(&project.id)
                 .join(rel)
-                .join(project)
                 .to_string_lossy()
                 .into_owned(),
             host: host.to_string_lossy().into_owned(),
@@ -247,6 +291,7 @@ fn project_mounts(
 /// sandbox's throwaway home. A JSON file starts as `{}`, which the CLIs accept as empty.
 pub(crate) fn prepare(
     s: &crate::config::SessionCfg,
+    p: &ProjectCfg,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<()> {
@@ -262,7 +307,7 @@ pub(crate) fn prepare(
             app.label
         );
     }
-    for mount in mounts(s, presets, environment)? {
+    for mount in mounts(s, p, presets, environment)? {
         create_entry(Path::new(&mount.source), &mount.host)?;
         if !mount.nested {
             create_mount_point(&mount.host)?;
@@ -436,11 +481,12 @@ fn create_entry(source: &Path, host: &str) -> Result<()> {
 /// transcripts start from the profile rather than from the host.
 pub(crate) fn seed_source(
     s: &crate::config::SessionCfg,
+    p: &ProjectCfg,
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
     host: &str,
 ) -> Option<String> {
-    let binds = binds(s, presets, environment).ok()?;
+    let binds = binds(s, p, presets, environment).ok()?;
     binds.iter().rev().find_map(|(source, root)| {
         let rel = Path::new(host).strip_prefix(root).ok()?;
         Some(Path::new(source).join(rel).to_string_lossy().into_owned())

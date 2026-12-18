@@ -93,6 +93,11 @@ references and retained state. Unreadable trash metadata cannot free an identity
 Rename/restore preserve identity. Stop retains state; reset/delete move it to trash;
 temporary errands clean it up. Persistent `/tmp` shares that lifetime.
 
+`profiles.rs` owns shared app memory. Its project mounts use persistent project IDs,
+and the workspace identity allocator reserves IDs with retained profile memory.
+Claude's `shared-memory` feature requires a project mount, so host and temporary
+launches omit it and use the CLI's default memory location.
+
 Private roots must not nest, even across presets. Use one root with seed entries.
 A missing private source still gets an empty copy at first launch (`network.rs`).
 Skipping it let writes land in a shared cached parent (`~/.claude`), and the copy

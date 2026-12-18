@@ -112,10 +112,12 @@ requests. These flag settings override `/tui fullscreen` and the shared and priv
 settings files.
 
 Claude Code's `shared-memory` sets `autoMemoryDirectory` to `~/.claude/memory`, where
-the daemon mounts the profile's `.claude/memory/<project>/`. Agents of one profile and
-project share their auto memory and it stays with the profile; Claude's default memory
-lives under the private `~/.claude/projects`, which no other agent sees.
-Host errands omit the `shared-memory` feature and use the host CLI's memory settings.
+the daemon mounts the profile's `project-memory/<project-id>/.claude/memory/`.
+Agents of one profile and persistent project share their auto memory. It stays with the
+profile through project renames, and a new project with a reused name gets a fresh directory.
+Temporary sandboxed projects omit the `shared-memory` feature and use Claude's default
+memory under the private `~/.claude/projects`, which no other agent sees. Host errands
+omit the feature and use the host CLI's memory settings.
 
 ## Global preset and composition
 
@@ -219,8 +221,8 @@ choice dialog; they wait for the composer instead.
 
 Conversations stay private per agent, so resume picks the agent's own conversation:
 `~/.claude/projects` for Claude, and `~/.codex/sessions`, `~/.codex/archived_sessions`
-and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's auto memory lives
-under `projects` and is private too.
+and the thread index (`CODEX_SQLITE_HOME`) for Codex. Claude Code's default auto memory
+lives under `projects`; persistent projects can share it through the `shared-memory` feature.
 
 Hooks, MCP servers and notify commands are commands that agents can edit; they run
 in every agent on the same profile, inside its sandbox, never on the host. Give an

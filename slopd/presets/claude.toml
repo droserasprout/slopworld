@@ -57,7 +57,8 @@ settings = '{"attribution":{"commit":"","pr":"","sessionUrl":false}}'
 
 # Claude keeps auto memory under the private ~/.claude/projects by default, so each
 # agent would remember alone. slopd mounts the profile's memory directory for the
-# agent's project at ~/.claude/memory: agents of one profile and project share it.
+# agent's persistent project at ~/.claude/memory: agents of one profile and project share it.
+# Host errands and temporary workspaces omit this feature.
 [[command.features]]
 name = "shared-memory"
 description = "Auto memory shared by the agents of a profile in each project, kept in the profile"

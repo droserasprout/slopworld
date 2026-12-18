@@ -12,6 +12,7 @@ pub(crate) struct WorkspaceIdentities {
     agents: PathBuf,
     projects: PathBuf,
     worktrees: PathBuf,
+    profiles: PathBuf,
 }
 
 impl WorkspaceIdentities {
@@ -20,6 +21,7 @@ impl WorkspaceIdentities {
             agents: binding.data.join("agents"),
             projects: binding.config.join("projects"),
             worktrees: binding.data.join("worktrees"),
+            profiles: binding.data.join("profiles"),
         }
     }
 
@@ -39,12 +41,14 @@ impl WorkspaceIdentities {
     ) -> Result<String> {
         let mut occupied: HashSet<_> = cfg.projects.iter().map(|p| p.id.clone()).collect();
         occupied.extend(worktrees.worktrees.iter().map(|w| w.project_id.clone()));
-        Reservation {
+        let reservation = Reservation {
             occupied,
             records: self.projects.clone(),
             retained: Some(crate::sandbox::cache::root()),
-        }
-        .allocate()
+        };
+        crate::storage_id::allocate(|id| {
+            Ok(reservation.contains(id)? || crate::profiles::retains_project(&self.profiles, id)?)
+        })
     }
 
     pub(crate) fn allocate_worktree_identity(&self, occupied: HashSet<String>) -> Result<String> {

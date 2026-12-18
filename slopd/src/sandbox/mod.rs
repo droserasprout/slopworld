@@ -126,7 +126,8 @@ pub(crate) fn build_plan(
     let network = cfg.network_of(s, p);
     let dns = cfg.dns_of(s, p);
     let agent_shell = agent_shell_path(cfg)?;
-    let mut agent_argv = shell_split(&cfg.command_of(s))?;
+    let shared_memory = crate::profiles::has_project_memory(s, p, presets, environment)?;
+    let mut agent_argv = shell_split(&cfg.command_for_launch(s, shared_memory))?;
     anyhow::ensure!(
         agent_argv.first().is_some_and(|arg| !arg.is_empty()),
         "agent command has no executable"

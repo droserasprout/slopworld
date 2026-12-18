@@ -121,6 +121,7 @@ pub(super) struct BuildArgs<'a> {
 
 struct BindContext<'a> {
     s: &'a SessionCfg,
+    p: &'a ProjectCfg,
     presets: &'a [&'a SandboxPreset],
     /// Resolved access rules, narrowest last.
     rules: &'a [access::Rule],
@@ -163,6 +164,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let resolv = mounts::resolver_bind(network, dns, &s.state_id);
     let bind = BindContext {
         s,
+        p,
         presets,
         rules: &rules,
         empty_file: &empty_file,

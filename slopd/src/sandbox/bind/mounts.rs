@@ -127,7 +127,7 @@ pub(super) fn push_private_binds(
     bind: &BindContext<'_>,
 ) -> anyhow::Result<()> {
     // App profiles replace the host's configuration first; private copies may sit inside them.
-    for (source, host) in crate::profiles::binds(bind.s, bind.presets, bind.environment)? {
+    for (source, host) in crate::profiles::binds(bind.s, bind.p, bind.presets, bind.environment)? {
         push_args(a, &["--bind", &source, &host]);
     }
 

@@ -119,12 +119,13 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
         profile: "work".into(),
         ..Default::default()
     };
-    let error = prepare(&session, &[claude], &environment)
+    let project = ProjectCfg::default();
+    let error = prepare(&session, &project, &[claude], &environment)
         .unwrap_err()
         .to_string();
     assert!(error.contains("\"work\""), "{error}");
     create(&table, "claude", "work", false).unwrap();
-    let mounts = binds(&session, &[claude], &environment).unwrap();
+    let mounts = binds(&session, &project, &[claude], &environment).unwrap();
     let profile = dir("claude", "work").unwrap();
     assert_eq!(
         mounts,
@@ -140,14 +141,14 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
         ]
     );
     // An agent naming no profile uses the default one.
-    prepare(&SessionCfg::default(), &[claude], &environment).unwrap_err();
-    prepare(&session, &[claude], &environment).unwrap();
+    prepare(&SessionCfg::default(), &project, &[claude], &environment).unwrap_err();
+    prepare(&session, &project, &[claude], &environment).unwrap();
     detach("claude", "work").unwrap().remove().unwrap();
-    prepare(&session, &[claude], &environment).unwrap_err();
+    prepare(&session, &project, &[claude], &environment).unwrap_err();
 }
 
 #[test]
-fn agents_of_a_project_share_its_memory_directory_in_the_profile() {
+fn shared_memory_follows_project_identity_and_never_a_reused_name() {
     let Some(home) = isolated_home() else { return };
     let table = Table::builtins();
     let claude = table.sandbox("claude").unwrap();
@@ -158,29 +159,115 @@ fn agents_of_a_project_share_its_memory_directory_in_the_profile() {
         project: "slopworld".into(),
         ..Default::default()
     };
-    let mounts = binds(&session, &[claude], &environment).unwrap();
+    let mut project = ProjectCfg::named("slopworld").with_id("1111111111111111");
+    let source = profile.join("project-memory/1111111111111111/.claude/memory");
+    let mounts = binds(&session, &project, &[claude], &environment).unwrap();
     let memory = (
-        profile
-            .join(".claude/memory/slopworld")
-            .to_string_lossy()
-            .into_owned(),
+        source.to_string_lossy().into_owned(),
         home.join(".claude/memory").to_string_lossy().into_owned(),
     );
     assert_eq!(mounts.last(), Some(&memory), "{mounts:?}");
-    prepare(&session, &[claude], &environment).unwrap();
-    assert!(profile.join(".claude/memory/slopworld").is_dir());
+    prepare(&session, &project, &[claude], &environment).unwrap();
+    assert!(source.is_dir());
+    write(&source.join("MEMORY.md"), "first project");
     assert!(
         !home.join(".claude/memory").exists(),
         "the mount point is inside the profile mount, never on the host"
     );
-    // Without a project there is nothing to share, and a bad name is refused.
-    let mounts = binds(&SessionCfg::default(), &[claude], &environment).unwrap();
-    assert!(!mounts.contains(&memory));
+    // Renames preserve the directory; a recreated project receives a fresh one.
+    project.name = "renamed".into();
+    let renamed = binds(&session, &project, &[claude], &environment).unwrap();
+    assert_eq!(renamed.last(), Some(&memory));
+    project.name = "slopworld".into();
+    project.id = "2222222222222222".into();
+    // A legacy name-keyed memory cannot be attributed safely to a new identity.
+    write(
+        &profile.join(".claude/memory/slopworld/MEMORY.md"),
+        "legacy",
+    );
+    prepare(&session, &project, &[claude], &environment).unwrap();
+    let recreated = binds(&session, &project, &[claude], &environment).unwrap();
+    let fresh = profile.join("project-memory/2222222222222222/.claude/memory");
+    assert_eq!(
+        recreated.last(),
+        Some(&(fresh.to_string_lossy().into_owned(), memory.1.clone()))
+    );
+    assert!(!fresh.join("MEMORY.md").exists());
+    assert!(source.join("MEMORY.md").is_file());
+    assert!(profile.join(".claude/memory/slopworld/MEMORY.md").is_file());
+    assert!(retains_project(&root(), "1111111111111111").unwrap());
+    assert!(retains_project(&root(), "2222222222222222").unwrap());
+    assert!(!retains_project(&root(), "3333333333333333").unwrap());
+    project.id = "../up".into();
+    binds(&session, &project, &[claude], &environment).unwrap_err();
+}
+
+#[test]
+fn temporary_claude_projects_launch_without_shared_memory() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    let claude = table.sandbox("claude").unwrap();
+    let environment = crate::desktop::Environment::inherited();
+    create(&table, "claude", DEFAULT, false).unwrap();
+    let profile = dir("claude", DEFAULT).unwrap();
+    let checkout = home.join("checkout");
+    std::fs::create_dir(&checkout).unwrap();
     let session = SessionCfg {
-        project: "../up".into(),
+        project: "review".into(),
+        command: "claude".into(),
         ..Default::default()
     };
-    binds(&session, &[claude], &environment).unwrap_err();
+    let mut project = ProjectCfg::at("review", checkout.to_string_lossy().into_owned())
+        .with_id("1111111111111111");
+    let cfg = crate::config::Config::default();
+    // Both saved temporary projects (with IDs) and fresh errands (without IDs)
+    // use the CLI's default private memory and create no project storage.
+    project.temp = true;
+    for id in ["1111111111111111", ""] {
+        project.id = id.into();
+        prepare(&session, &project, &[claude], &environment).unwrap();
+        let plan = crate::sandbox::build_plan(
+            &cfg,
+            &session,
+            &project,
+            &[claude],
+            &crate::worktrees::Store::default(),
+            &environment,
+        )
+        .unwrap();
+        assert!(
+            !plan
+                .command
+                .iter()
+                .any(|arg| arg.contains("autoMemoryDirectory"))
+        );
+        assert!(
+            !plan
+                .mounts
+                .contains(&home.join(".claude/memory").to_string_lossy().into_owned())
+        );
+        assert!(!profile.join("project-memory").exists());
+    }
+    project.temp = false;
+    project.id = "1111111111111111".into();
+    let plan = crate::sandbox::build_plan(
+        &cfg,
+        &session,
+        &project,
+        &[claude],
+        &crate::worktrees::Store::default(),
+        &environment,
+    )
+    .unwrap();
+    assert!(
+        plan.command
+            .iter()
+            .any(|arg| arg.contains("autoMemoryDirectory"))
+    );
+    assert!(
+        plan.mounts
+            .contains(&home.join(".claude/memory").to_string_lossy().into_owned())
+    );
 }
 
 #[test]
@@ -190,7 +277,8 @@ fn a_launch_makes_missing_host_mount_points_the_way_the_cli_would() {
     let claude = table.sandbox("claude").unwrap();
     let environment = crate::desktop::Environment::inherited();
     create(&table, "claude", DEFAULT, false).unwrap();
-    prepare(&SessionCfg::default(), &[claude], &environment).unwrap();
+    let project = ProjectCfg::default();
+    prepare(&SessionCfg::default(), &project, &[claude], &environment).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join(".claude.json")).unwrap(),
         "{}\n"
@@ -198,7 +286,7 @@ fn a_launch_makes_missing_host_mount_points_the_way_the_cli_would() {
     assert!(home.join(".claude").is_dir());
     // An existing host file is never rewritten.
     std::fs::write(home.join(".claude.json"), r#"{"theme":"dark"}"#).unwrap();
-    prepare(&SessionCfg::default(), &[claude], &environment).unwrap();
+    prepare(&SessionCfg::default(), &project, &[claude], &environment).unwrap();
     assert_eq!(
         std::fs::read_to_string(home.join(".claude.json")).unwrap(),
         r#"{"theme":"dark"}"#
