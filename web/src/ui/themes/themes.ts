@@ -232,6 +232,9 @@ export function activeSlot(shared: PreferenceLayer, systemLight: boolean): Appea
 /** The active slot, for views that draw outside CSS (terminal canvas, CodeMirror). */
 export const appearance = new Value<Appearance>("dark");
 
+/** The UI font size until someone sets one; the type scale is drawn for 14. */
+export const DEFAULT_UI_FONT_SIZE = 13;
+
 export function applyAppearance(preferences: PreferencesService): void {
   const system = systemPrefersLight();
   const root = document.documentElement;
@@ -250,7 +253,7 @@ export function applyAppearance(preferences: PreferencesService): void {
       else root.style.removeProperty(token);
     }
     appearance.set(slot);
-    const uiSize = bounded(device.uiFontSize, 0, 24, 14) || 14;
+    const uiSize = bounded(device.uiFontSize, 0, 24, DEFAULT_UI_FONT_SIZE) || DEFAULT_UI_FONT_SIZE;
     root.style.setProperty("--ui-font-scale", String(uiSize / 14));
     root.style.setProperty("--ui-scale", String(bounded(device.uiScale, 0.75, 1.75, 1)));
     root.style.setProperty("--sidebar-w", `${sidebarWidth(device.sidebarWidth)}px`);

@@ -23,7 +23,7 @@ import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
 import type { SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
-import { appearance, parseTheme, slotKey } from "../../ui/themes/themes";
+import { appearance, DEFAULT_UI_FONT_SIZE, parseTheme, slotKey } from "../../ui/themes/themes";
 import { controls, Group, SettingRow } from "./controls";
 
 import { fontGroups } from "./fontGroups";
@@ -208,7 +208,7 @@ export function FontPicker(props: { kind: FontKind }) {
         () => `Auto uses the first of ${PREFERRED[props.kind].join(", ")} on this device, else on the host.`,
       )}
       {props.kind === "ui"
-        ? c.number("device", "uiFontSize", "Font size", 14, 0, 24, 1, "0 uses the default sizes.")
+        ? c.number("device", "uiFontSize", "Font size", DEFAULT_UI_FONT_SIZE, 0, 24, 1, "0 uses the default size.")
         : c.number("device", "terminalSize", "Font size", DEFAULT_TERMINAL_FONT.size, 8, 40)}
       <Show when={props.kind === "terminal"}>
         {c.check(
