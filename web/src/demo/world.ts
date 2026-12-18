@@ -391,14 +391,14 @@ export class World {
         },
       },
       { case: "sessions", value: { sessions: this.sessions } },
-      { case: "projects", value: { projects: [project] } },
+      { case: "projects", value: { projects: [project], checkouts: [{ project: project.name, worktrees }] } },
       { case: "library", value: { library: libraryItems } },
       { case: "usage", value: this.usage() },
     ];
     daemon.on("health", () => ({ ok: true, version: "0.3.0", hostname: "tank", protocolVersion: 2 }));
     daemon.on("sessions", () => ({ sessions: this.sessions }));
     daemon.on("session", ({ params }) => this.sessions.find((each) => each.name === params.name));
-    daemon.on("projects", () => ({ projects: [project] }));
+    daemon.on("projects", () => ({ projects: [project], checkouts: [{ project: project.name, worktrees }] }));
     daemon.on("worktrees", () => ({ worktrees }));
     daemon.on("library", () => ({ library: libraryItems }));
     daemon.on("usage", () => this.usage());
