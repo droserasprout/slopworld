@@ -72,8 +72,9 @@ branch moved since review, or without passed checks, giving a reason that goes o
 the cards. **Stop these agents** stops idle attached sessions; they stay attached,
 so the worktree is kept until you move or remove them.
 
-If a step after the fast-forward fails, the merge stays: the dialog shows the Git
-commands of the failed step, and **Land again** finishes the rest. If the demo VM
+If a step after the fast-forward fails, the merge stays. Once the daemon has saved
+the record of the fast-forward, **Land again** finishes the rest. If saving that
+record failed, resolve the cards and remove the worktree manually. If the demo VM
 runs the worktree, switch it to another checkout first. From a shell:
 
 ```sh

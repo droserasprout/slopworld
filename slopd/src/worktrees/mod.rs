@@ -41,6 +41,13 @@ pub(crate) struct RelocationIntent {
     pub destination: String,
 }
 
+/// A completed fast-forward by land, kept until the worktree is removed or lands again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LandedTip {
+    pub target: String,
+    pub tip: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Worktree {
     pub id: String,
@@ -56,6 +63,8 @@ pub(crate) struct Worktree {
     // Present exactly while a checkout relocation is pending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relocation: Option<RelocationIntent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed: Option<LandedTip>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

@@ -137,6 +137,7 @@ fn benchmark_worktree_parse() -> Result<()> {
                     phase: crate::worktrees::WorktreePhase::Ready,
                     error: String::new(),
                     relocation: None,
+                    landed: None,
                 })
                 .collect(),
         };

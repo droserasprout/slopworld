@@ -94,8 +94,10 @@ lander runs at a time and Git runs unguarded. It reports every blocker at once; 
 any dirty or untracked file in the main checkout is `target_dirty`. The merge rechecks the
 target ref, the symbolic HEAD and the worktree tip immediately before `merge --ff-only`
 (hooks off, autostash off), so a concurrent commit refuses instead of being overwritten.
-Land is resumable: a rerun that finds the tip already on the target (and not the recorded
-base) skips the merge and the board comment and finishes cleanup. Entering a review-role
+Land records a successful fast-forward on the worktree before recording cards or cleaning
+up. A rerun with that recorded tip on the same target skips the merge and resumes the
+remaining steps. If Git completed but the receipt could not be saved, a rerun refuses
+the contained tip and board and checkout cleanup need manual recovery. Entering a review-role
 column pins the worktree HEAD per card (`reviewed_heads`); a moved or rewritten branch is
 `review_moved`. The Land permission is never inherited by spawned workers.
 Attachment is configuration (a session's `worktree`), not a running process, so

@@ -299,6 +299,7 @@ impl<'a> Coordinator<'a> {
                 phase: WorktreePhase::Allocating,
                 error: String::new(),
                 relocation: None,
+                landed: None,
             },
         })
     }

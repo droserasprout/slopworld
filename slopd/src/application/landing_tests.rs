@@ -557,6 +557,43 @@ async fn a_worktree_with_nothing_new_is_not_landed_or_removed() {
 }
 
 #[tokio::test]
+async fn a_worktree_reset_to_a_newer_target_cannot_bypass_review_or_land() {
+    let fixture = Fixture::new(Vec::new()).await;
+    fixture.card(2).await;
+    fixture
+        .edit(
+            BoardEdit {
+                action: "add-check".into(),
+                board: PROJECT.into(),
+                card: "SW-1".into(),
+                text: "Finish the feature".into(),
+                ..Default::default()
+            },
+            "",
+        )
+        .await;
+    std::fs::write(fixture.root.join("other.txt"), "x").unwrap();
+    run_git(&fixture.root, &["add", "other.txt"]);
+    run_git(&fixture.root, &["commit", "-qm", "Elsewhere"]);
+    run_git(&fixture.path, &["reset", "-q", "--hard", "master"]);
+    let report = fixture.land(agent("lead"), LandOptions::default()).await;
+    assert_eq!(codes(&report), ["nothing_to_land", "checklist_open"]);
+    assert!(!report.landed);
+    assert!(fixture.path.exists());
+    let board = fixture.board().await;
+    assert_eq!(board.columns[2].cards[0].key, "SW-1");
+    assert!(
+        board
+            .columns
+            .iter()
+            .find(|c| c.role == "done")
+            .unwrap()
+            .cards
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn a_branch_behind_its_target_must_be_rebased_first() {
     let fixture = Fixture::new(Vec::new()).await;
     std::fs::write(fixture.root.join("other.txt"), "x").unwrap();
@@ -580,8 +617,25 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
     run_git(&fixture.path, &["commit", "-qm", "Ignore target"]);
     std::fs::create_dir(fixture.path.join("target")).unwrap();
     std::fs::write(fixture.path.join("target/out"), "build").unwrap();
-    // The earlier land merged and stopped.
-    run_git(&fixture.root, &["merge", "--ff-only", "-q", "feature"]);
+    // The earlier land merged and recorded the fast-forward, then stopped before
+    // moving the card or cleaning up.
+    let landing = Landing::new(&fixture.app);
+    let selected = landing.select("repo", "feature").await.unwrap();
+    let mut log = GitLog::default();
+    let readiness = landing.observe(&selected, &host(), &mut log).await.unwrap();
+    assert_eq!(
+        Landing::merge(&mut LandReport::default(), &mut log, &readiness, &selected).await,
+        Some(true)
+    );
+    // Even a real fast-forward alone doesn't prove that land completed its commit.
+    assert_eq!(
+        codes(&fixture.land(host(), dry()).await),
+        ["nothing_to_land"]
+    );
+    landing
+        .record_fast_forward(&selected, &readiness.git)
+        .await
+        .unwrap();
     let report = fixture.land(host(), LandOptions::default()).await;
     assert!(report.landed, "{report:?}");
     assert_eq!(step(&report, "fast_forward").state, StepState::Skipped);

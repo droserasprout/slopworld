@@ -5,9 +5,8 @@
 //! session boundary or worktree gate held), validate (collect every blocker), commit (the
 //! fast-forward, which rechecks the commits it depends on), publish, board, clean up.
 //! The `landing` mutex makes it one lander at a time; it is taken with neither guard held,
-//! and removal takes them itself. Land is idempotent instead of persisting a phase: a
-//! rerun finds the tip already in the target and goes on with the board and cleanup, so a
-//! crash anywhere is recovered by landing again. A failure after the fast-forward never
+//! and removal takes them itself. A rerun recognizes a recorded fast-forward and goes on
+//! with the board and cleanup. A failure after the fast-forward never
 //! rolls Git back; the report says which step failed.
 //! `worktrees/land.rs` owns the Git commands, `boards/landing.rs` the card reads and
 //! records, `worktrees.rs` the removal.
@@ -16,8 +15,8 @@ use crate::application::boards::LandingCard;
 use crate::config::{ProjectCfg, expand};
 use crate::worktrees::checkout::RemovalOptions;
 use crate::worktrees::land::{self, GitCall, GitLog, LandCommit, Observation, PATH_LIMIT};
-use crate::worktrees::{Worktree, WorktreePhase};
-use anyhow::{Result, anyhow, bail};
+use crate::worktrees::{LandedTip, Worktree, WorktreePhase};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -138,10 +137,17 @@ struct Readiness {
 }
 
 impl Readiness {
-    /// The tip is already in the target and is not merely the commit the worktree
-    /// started from, so an earlier land got as far as the fast-forward.
+    /// A previous land fast-forwarded this exact tip onto this target.
     fn already_landed(&self) -> bool {
-        self.git.contained && !self.worktree.base.is_empty() && self.git.tip != self.worktree.base
+        self.git.contained
+            && self.worktree.landed.as_ref().is_some_and(|landed| {
+                landed.tip == self.git.tip
+                    && self
+                        .git
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| target.reference == landed.target)
+            })
     }
 
     fn cleanup(&self, options: LandOptions) -> bool {
@@ -504,6 +510,13 @@ impl Landing {
         };
         report.landed = true;
 
+        // Record the successful merge before the board and cleanup. Without that
+        // evidence a contained tip cannot safely resume land.
+        if merged && let Err(error) = self.record_fast_forward(&selected, &readiness.git).await {
+            report.step("record", StepState::Failed, format!("{error:#}"));
+            crate::application::projects::publish(&self.app).await;
+            return Ok(report);
+        }
         // Publish, then the board before cleanup, so the record survives a failed removal.
         crate::application::projects::publish(&self.app).await;
         self.record_on_board(&mut report, &readiness, &request, merged)
@@ -528,6 +541,38 @@ impl Landing {
         self.clean_up(&mut report, &mut log, &readiness, selected, admit)
             .await;
         Ok(report)
+    }
+
+    /// Persist the receipt under the usual catalog guards, updating the current
+    /// record so another worktree's changes cannot be overwritten.
+    async fn record_fast_forward(&self, selected: &Selected, git: &Observation) -> Result<()> {
+        let target = git.target.as_ref().context("no target branch")?;
+        self.app
+            .sessions
+            .session_read_operation(async {
+                let _mutation = self.app.workspace.worktrees.mutation.lock().await;
+                let configuration = &self.app.workspace.configuration;
+                let mut store = configuration.records.worktrees();
+                let worktree = store
+                    .worktrees
+                    .iter_mut()
+                    .find(|tree| {
+                        tree.id == selected.worktree.id && tree.project_id == selected.project.id
+                    })
+                    .context("the landed worktree's record is gone")?;
+                ensure!(
+                    worktree.phase == WorktreePhase::Ready
+                        && worktree.path == selected.worktree.path
+                        && worktree.repository == selected.worktree.repository,
+                    "the landed worktree changed during the fast-forward"
+                );
+                worktree.landed = Some(LandedTip {
+                    target: target.reference.clone(),
+                    tip: git.tip.clone(),
+                });
+                configuration.save_worktrees(&store).await
+            })
+            .await
     }
 
     /// Observes the worktree and reports the check step; `None` when landing stops here.
