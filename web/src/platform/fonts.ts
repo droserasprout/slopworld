@@ -49,37 +49,26 @@ export function setTerminalFont(preference: Partial<TerminalFontPreference>): vo
   terminalFontPreference.set(normalize({ ...terminalFontPreference.get(), ...preference }));
 }
 
-const fallback = [
-  "JetBrainsMono Nerd Font Mono",
-  "JetBrains Mono",
-  "DejaVu Sans Mono",
-  "Noto Sans Mono",
-  "Noto Color Emoji",
-];
+/** Auto's order of preference; `theme.css` names the same families for first paint. */
+export const PREFERRED_FONTS: Readonly<Record<"ui" | "terminal", readonly string[]>> = {
+  ui: ["Inter", "Noto Sans", "DejaVu Sans"],
+  terminal: ["JetBrainsMono Nerd Font Mono", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono"],
+};
+const fallback = [...PREFERRED_FONTS.terminal, "Noto Color Emoji"];
 /** Color emoji families, by name; daemon faces carry `emoji` in their alias. */
 const isEmojiFamily = (name: string) => /emoji/i.test(name);
 const nativeFallbacks = new Map<string, Promise<readonly string[]>>();
 
-export function terminalFontSpec(
-  preference: TerminalFontPreference,
-  resolved: readonly string[] = [],
-  host: ClipboardHost = "tauri",
-): FontSpec {
-  const names = [
-    ...new Set(
-      [
-        ...(host === "browser" ? [...resolved, preference.family] : [preference.family, ...resolved]),
-        ...fallback,
-      ].filter(Boolean),
-    ),
-  ];
+/** The terminal's font at `size`: the resolved families (`resolveFont`), then the defaults. */
+export function terminalFontSpec(size: number, resolved: readonly string[] = []): FontSpec {
+  const names = [...new Set([...resolved, ...fallback].filter(Boolean))];
   // Quote font names and escape CSS string delimiters.
   const quote = (list: readonly string[]) =>
     list
       .map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`)
       .join(", ");
   const family = `${quote(names)}, monospace`;
-  return { size: preference.size, family, emoji: `${quote(names.filter(isEmojiFamily))}, ${family}` };
+  return { size, family, emoji: `${quote(names.filter(isEmojiFamily))}, ${family}` };
 }
 
 export function systemFontFallbacks(host: ClipboardHost, family: string): Promise<readonly string[]> {
@@ -178,17 +167,4 @@ export function browserFontFallbacks(family: string, generation: number): Promis
 export interface InstalledFont {
   readonly family: string;
   readonly monospace: boolean;
-}
-
-export async function installedFonts(hub: import("../hub/hub").Hub): Promise<readonly InstalledFont[]> {
-  if (hub.transport.kind === "tauri") return invoke<InstalledFont[]>("window_installed_fonts");
-  const response = await fetch(daemonPath(media.fontCatalog), {
-    headers: clientHeaders(),
-    credentials: "same-origin",
-    redirect: "error",
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error(`Font catalog HTTP ${response.status}`);
-  const catalog = (await response.json()) as { families: InstalledFont[] };
-  return catalog.families;
 }

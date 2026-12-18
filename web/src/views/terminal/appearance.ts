@@ -4,13 +4,8 @@
 import type { PreferencesService } from "../../app/services/preferences";
 import type { Hub } from "../../hub/hub";
 import type { ClipboardHost } from "../../platform/clipboard";
-import {
-  browserFontFallbacks,
-  systemFontFallbacks,
-  terminalFontPreference,
-  terminalFontSpec,
-  watchPixelRatio,
-} from "../../platform/fonts";
+import { fontChoice, liveFontSources, resolveFont } from "../../platform/fontSources";
+import { terminalFontPreference, terminalFontSpec, watchPixelRatio } from "../../platform/fonts";
 import type { TerminalRenderer } from "../../terminal/renderer";
 import { type Theme, tint } from "../../terminal/theme";
 import { appearance, bounded, terminalPalette } from "../../ui/themes/themes";
@@ -42,7 +37,7 @@ export class TerminalAppearance {
 
   /** Apply the font and the theme now and follow their sources; returns the stop function. */
   start(): () => void {
-    const { hub, preferences, platform } = this.target;
+    const { hub, preferences } = this.target;
     const measure = () => this.#measure();
     const resolve = () => this.#resolveFont();
     // The slot's CSS (`--selection`) is on <html> before `appearance` publishes, and
@@ -58,7 +53,8 @@ export class TerminalAppearance {
       this.#applyTheme();
     });
     const offFont = terminalFontPreference.subscribe(resolve);
-    const offReconnect = platform === "browser" ? hub.onConnected(resolve) : () => {};
+    // Host fonts and the same-machine check need the daemon.
+    const offReconnect = hub.onConnected(resolve);
     const offRatio = watchPixelRatio(measure);
     document.fonts.addEventListener("loadingdone", measure);
     this.#applyTheme();
@@ -77,7 +73,7 @@ export class TerminalAppearance {
   #measure(): void {
     const renderer = this.target.renderer();
     if (!renderer) return;
-    const font = terminalFontSpec(terminalFontPreference.get(), this.#families, this.target.platform);
+    const font = terminalFontSpec(terminalFontPreference.get().size, this.#families);
     const { device } = this.target.preferences.layers.get();
     renderer.setFont({
       ...font,
@@ -87,22 +83,16 @@ export class TerminalAppearance {
     this.target.measured();
   }
 
-  /** Measure with the bare family at once, then again with its fallbacks once they are known. */
+  /** Measure with the bare family at once, then again with the resolved families once known. */
   #resolveFont(): void {
     const { hub, platform } = this.target;
     const revision = ++this.#fontRevision;
     const generation = hub.generation;
-    const { family } = terminalFontPreference.get();
-    this.#families = [];
+    const choice = fontChoice(terminalFontPreference.get().family, platform);
+    this.#families = choice.family ? [choice.family] : [];
     this.#measure();
-    const loading =
-      platform === "browser"
-        ? hub.connected
-          ? browserFontFallbacks(family, generation)
-          : Promise.resolve([])
-        : systemFontFallbacks(platform, family);
-    void loading.then((resolved) => {
-      if (revision !== this.#fontRevision || (platform === "browser" && generation !== hub.generation)) return;
+    void resolveFont("terminal", choice, liveFontSources(hub)).then((resolved) => {
+      if (revision !== this.#fontRevision || generation !== hub.generation) return;
       this.#families = resolved;
       this.#measure();
     });

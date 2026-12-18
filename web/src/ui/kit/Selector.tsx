@@ -14,6 +14,14 @@ export interface SelectorOption<T> {
   readonly tone?: MenuTone;
   /** Opens a nested list instead of choosing a value. */
   readonly children?: () => readonly SelectorOption<T>[];
+  /** An action row: runs instead of choosing a value. */
+  readonly run?: () => void;
+  /** A typed entry: Enter chooses what `choose` makes of the text. */
+  readonly input?: {
+    readonly placeholder: string;
+    validate?(text: string): string | null;
+    choose(text: string): T;
+  };
 }
 
 /** A button showing the current choice that opens its options under itself. */
@@ -33,21 +41,33 @@ export function Selector<T>(props: {
       if (option.children) {
         const found = find(option.children());
         if (found) return found;
-      } else if (Object.is(option.value, props.value())) return option;
+      } else if (!option.run && !option.input && Object.is(option.value, props.value())) return option;
     }
     return undefined;
   };
   const current = () => find(options())?.label ?? props.placeholder ?? String(props.value() ?? "");
   const items = (list: readonly SelectorOption<T>[]): MenuItem[] =>
-    list.map((option) => ({
-      label: option.label,
-      disabled: option.disabled,
-      tip: option.tip,
-      tone: option.tone,
-      checked: option.children ? undefined : Object.is(option.value, props.value()),
-      children: option.children ? () => items(option.children!()) : undefined,
-      run: option.children ? undefined : () => props.onChange(option.value as T),
-    }));
+    list.map((option) => {
+      const base = { label: option.label, disabled: option.disabled, tip: option.tip, tone: option.tone };
+      const typed = option.input;
+      if (typed) {
+        return {
+          ...base,
+          input: {
+            placeholder: typed.placeholder,
+            validate: typed.validate,
+            submit: (text: string) => props.onChange(typed.choose(text)),
+          },
+        };
+      }
+      if (option.run) return { ...base, run: option.run };
+      return {
+        ...base,
+        checked: option.children ? undefined : Object.is(option.value, props.value()),
+        children: option.children ? () => items(option.children!()) : undefined,
+        run: option.children ? undefined : () => props.onChange(option.value as T),
+      };
+    });
   return (
     <MenuButton
       text={current()}

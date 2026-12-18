@@ -4,9 +4,23 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { object } from "../../app/services/preferences";
-import { DEFAULT_TERMINAL_FONT, type InstalledFont, installedFonts } from "../../platform/fonts";
+import {
+  browserFonts,
+  browserFontsGranted,
+  canListBrowserFonts,
+  desktopFonts,
+  type FontKind,
+  type FontSource,
+  fontChoice,
+  fontValue,
+  hostFonts,
+  liveFontSources,
+  PREFERRED,
+} from "../../platform/fontSources";
+import { DEFAULT_TERMINAL_FONT, type InstalledFont } from "../../platform/fonts";
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
+import type { SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { appearance, parseTheme, slotKey } from "../../ui/themes/themes";
 import { controls, Group, SettingRow } from "./controls";
@@ -70,61 +84,114 @@ export function ThemeImport(props: { kind: "ui" | "terminal" }) {
   );
 }
 
-export function FontPicker(props: { kind: "ui" | "terminal" }) {
+const ON_DEVICE = "This device";
+const ON_HOST = "Host";
+
+export function FontPicker(props: { kind: FontKind }) {
   const { hub } = useApp();
   const c = controls();
   const status = useValue(hub.status);
-  const [catalog, setCatalog] = createSignal<readonly InstalledFont[]>([]);
+  const sources = liveFontSources(hub);
+  const platform = hub.transport.kind;
+  const desktop = platform === "tauri";
+  // Null until listed: a browser lists this device's fonts only with permission.
+  const [device, setDevice] = createSignal<readonly InstalledFont[] | null>(null);
+  const [host, setHost] = createSignal<readonly InstalledFont[]>([]);
+  const [local, setLocal] = createSignal(false);
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const key = props.kind === "ui" ? "uiFont" : "terminalFont";
-  const value = () => String(c.read("device", key) ?? "");
+  const raw = () => String(c.read("device", key) ?? "");
+  const saved = () => fontChoice(raw(), platform);
+  // A bare name from before the two lists means what it meant then; store it tagged.
+  createEffect(raw, (value) => {
+    const choice = fontChoice(value, platform);
+    if (choice.source !== "auto" && value !== fontValue(choice.source, choice.family)) {
+      c.set("device", key, fontValue(choice.source, choice.family));
+    }
+  });
   let revision = 0;
   onCleanup(() => {
     revision++;
   });
-  const available = () => hub.transport.kind === "tauri" || status().kind === "connected";
-  const rescan = async () => {
+  const connected = () => status().kind === "connected";
+  const rescan = async (ask = false) => {
     const request = ++revision;
-    const generation = hub.generation;
-    const current = () => request === revision && (hub.transport.kind === "tauri" || hub.generation === generation);
+    const current = () => request === revision;
     setBusy(true);
     setError("");
     try {
-      const fonts = await installedFonts(hub);
-      if (current()) setCatalog(fonts);
+      const listDevice = async () =>
+        desktop ? desktopFonts(true) : ask || (await browserFontsGranted()) ? browserFonts() : device();
+      const [mine, theirs, same] = await Promise.all([
+        listDevice(),
+        connected() ? hostFonts(hub) : Promise.resolve([]),
+        sources.sameMachine(),
+      ]);
+      if (!current()) return;
+      setDevice(mine);
+      setHost(theirs);
+      setLocal(same);
     } catch (failure) {
       if (current()) setError(describeError(failure));
     } finally {
       if (current()) setBusy(false);
     }
   };
-  createEffect(available, (ready) => {
-    if (ready) void rescan();
-    else {
-      revision++;
-      setBusy(false);
-      setCatalog([]);
-    }
-  });
-  const choices = () => {
-    const fonts = catalog()
-      .filter((font) => props.kind === "ui" || font.monospace)
-      .map(({ family }) => family);
-    const saved = value();
-    if (saved && !fonts.some((font) => font === saved)) fonts.push(saved);
+  createEffect(connected, () => void rescan());
+  const fit = (fonts: readonly InstalledFont[]) =>
+    fonts.filter((font) => props.kind === "ui" || font.monospace).map(({ family }) => family);
+  const entries = (source: FontSource, names: readonly string[]): SelectorOption<string>[] => {
+    const choice = saved();
+    const all = choice.source === source && !names.includes(choice.family) ? [...names, choice.family] : names;
+    return fontGroups(all).map(({ label, faces }) =>
+      faces.length === 1
+        ? { value: fontValue(source, faces[0]!), label: faces[0]! }
+        : { label, children: () => faces.map((name) => ({ value: fontValue(source, name), label: name })) },
+    );
+  };
+  const deviceEntries = (): SelectorOption<string>[] => {
+    const listed = device();
+    const named: SelectorOption<string>[] = desktop
+      ? []
+      : [
+          ...(listed === null && canListBrowserFonts()
+            ? [{ label: "Show this device's fonts", run: () => void rescan(true) }]
+            : []),
+          {
+            label: "Font name",
+            input: {
+              placeholder: "Font name on this device",
+              validate: (text: string) => (text.trim() ? null : "Type a font family name."),
+              choose: (text: string) => fontValue("device", text.trim()),
+            },
+          },
+        ];
+    return [...named, ...entries("device", fit(listed ?? []))];
+  };
+  const choices = (): SelectorOption<string>[] => {
+    const auto = { value: "", label: "Auto" };
+    if (local()) return [auto, ...entries("device", fit(device() ?? []))];
     return [
-      { value: "", label: "Auto" },
-      ...fontGroups(fonts).map(({ label, faces }) =>
-        faces.length === 1
-          ? { value: faces[0]!, label: faces[0]! }
-          : { label, children: () => faces.map((name) => ({ value: name, label: name })) },
-      ),
+      auto,
+      { label: ON_DEVICE, children: deviceEntries },
+      {
+        label: ON_HOST,
+        children: () =>
+          connected() ? entries("host", fit(host())) : [{ label: "Waiting for the daemon", disabled: true, value: "" }],
+      },
     ];
   };
   return (
     <Group title="Font" scope="device">
-      {c.select("device", key, props.kind === "ui" ? "UI font" : "Terminal font", choices, "")}
+      {c.select(
+        "device",
+        key,
+        props.kind === "ui" ? "UI font" : "Terminal font",
+        choices,
+        "",
+        () => `Auto uses the first of ${PREFERRED[props.kind].join(", ")} on this device, else on the host.`,
+      )}
       {props.kind === "ui"
         ? c.number("device", "uiFontSize", "Font size", 14, 0, 24, 1, "0 uses the default sizes.")
         : c.number("device", "terminalSize", "Font size", DEFAULT_TERMINAL_FONT.size, 8, 40)}
@@ -137,13 +204,10 @@ export function FontPicker(props: { kind: "ui" | "terminal" }) {
           "WebKit (Safari, the desktop app) cannot turn them off: there, off draws ASCII glyph by glyph, which is slower.",
         )}
       </Show>
-      <Button disabled={!available() || busy()} onClick={() => void rescan()}>
+      <Button disabled={busy()} onClick={() => void rescan()}>
         Rescan installed fonts
       </Button>
       <Status busy={busy()} error={error()} />
-      <Show when={!available()}>
-        <Status>Waiting for the daemon</Status>
-      </Show>
     </Group>
   );
 }

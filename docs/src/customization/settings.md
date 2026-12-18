@@ -40,6 +40,15 @@ preference. The default themes are SlopWorld Basalt and Adwaita Light. An import
 theme fills the slot in use. The terminal matches the UI theme unless **Appearance >
 Terminal** names its own.
 
+The **UI font** and **Terminal font** lists have two groups: **This device**, the
+fonts on the machine showing SlopWorld, and **Host**, the fonts on the daemon's machine,
+which the daemon sends over. A desktop app on the daemon's own machine has one list.
+Browsers list this device's fonts only with permission: Chromium asks when you choose
+**Show this device's fonts**; in any browser, **Font name** takes a family typed in.
+**Auto** uses the first preferred font installed on this device, else the host's copy,
+else the system default: Inter, Noto Sans, then DejaVu Sans for the UI, and JetBrains
+Mono (the Nerd Font build first), DejaVu Sans Mono, then Noto Sans Mono for terminals.
+
 **Appearance > Code** shows or hides line numbers in code panes. Files, diffs and
 search results are highlighted in the client; the daemon host needs no pager,
 editor or highlighter.

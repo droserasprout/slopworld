@@ -26,6 +26,7 @@ pub fn run() -> anyhow::Result<()> {
             window::window_inhibit_idle,
             window::window_open_devtools,
             window::window_installed_fonts,
+            window::window_hostname,
             window::window_find_binaries,
             daemon::daemon_http,
             daemon::daemon_http_cancel,

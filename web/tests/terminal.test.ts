@@ -691,13 +691,13 @@ describe("renderer and latency", () => {
   });
 
   it("quotes and deduplicates selected and fallback font names", () => {
-    const font = terminalFontSpec({ family: 'Space "Mono"', size: 16 }, ["Noto Sans Mono", "Noto Sans Mono"]);
+    const font = terminalFontSpec(16, ['Space "Mono"', "Noto Sans Mono", "Noto Sans Mono"]);
     expect(font.family).toContain('"Space \\22 Mono\\22 "');
     expect(font.family.match(/"Noto Sans Mono"/g)).toHaveLength(1);
   });
 
   it("puts color emoji faces before the terminal font for emoji presentation", () => {
-    const font = terminalFontSpec({ family: "Mono", size: 14 }, ["DejaVu Sans", "Twemoji"]);
+    const font = terminalFontSpec(14, ["Mono", "DejaVu Sans", "Twemoji"]);
     expect(font.emoji).toBe(`"Twemoji", "Noto Color Emoji", ${font.family}`);
   });
 });

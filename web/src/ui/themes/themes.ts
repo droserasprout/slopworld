@@ -2,7 +2,7 @@
 
 import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
 import { Value } from "../../hub/value";
-import { browserFontFallbacks } from "../../platform/fonts";
+import { fontChoice, liveFontSources, resolveFont } from "../../platform/fontSources";
 import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
 import builtins from "./builtins.json";
 
@@ -254,12 +254,11 @@ export function applyAppearance(preferences: PreferencesService): void {
         );
       else root.style.removeProperty("--font-ui");
     };
-    apply(font ? [font] : []);
-    if (font && preferences.hub.transport.kind === "browser" && preferences.hub.connected) {
-      void browserFontFallbacks(font, generation).then((families) => {
-        if (request === fontRevision && generation === preferences.hub.generation) apply([...families, font]);
-      });
-    }
+    const choice = fontChoice(font, preferences.hub.transport.kind);
+    apply(choice.family ? [choice.family] : []);
+    void resolveFont("ui", choice, liveFontSources(preferences.hub)).then((families) => {
+      if (request === fontRevision && generation === preferences.hub.generation) apply(families);
+    });
   };
   system.subscribe(update);
   preferences.layers.subscribe(update);

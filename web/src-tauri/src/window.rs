@@ -105,6 +105,15 @@ pub fn window_open_devtools(window: tauri::WebviewWindow) {
     window.open_devtools();
 }
 
+/// This machine's name, as the daemon reports its own: the font picker shows one list
+/// when the desktop app runs where its daemon does.
+#[tauri::command]
+pub fn window_hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
 #[derive(serde::Serialize)]
 pub struct InstalledFont {
     family: String,

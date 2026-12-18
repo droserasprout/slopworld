@@ -41,7 +41,7 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
     source: `url("api/fonts/${fallback.hash}")`,
     descriptors: { unicodeRange: "U+1f600" },
   });
-  const spec = terminalFontSpec({ family: "Selected Font", size: 14 }, chain, "browser");
+  const spec = terminalFontSpec(14, [...chain, "Selected Font"]);
   expect(spec.family).toMatch(new RegExp(`^"${alias(primary)}", "${alias(fallback)}", "Selected Font"`));
   // The daemon's emoji face leads emoji presentation; its alias keeps that role.
   expect(alias(fallback)).toBe(`slop-emoji-${fallback.hash}`);

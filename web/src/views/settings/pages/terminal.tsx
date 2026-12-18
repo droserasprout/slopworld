@@ -1,7 +1,8 @@
 //! Appearance › Terminal: terminal scheme, font and cursor.
 
-import { For } from "solid-js";
+import { createEffect, createSignal, For, onCleanup } from "solid-js";
 import { useApp } from "../../../app/context";
+import { fontChoice, liveFontSources, resolveFont } from "../../../platform/fontSources";
 import { terminalFontPreference, terminalFontSpec } from "../../../platform/fonts";
 import { css } from "../../../terminal/theme";
 import { useValue } from "../../../ui/reactive";
@@ -11,8 +12,24 @@ import { controls, Group, options } from "../controls";
 
 export function Terminal() {
   const c = controls();
-  const layers = useValue(useApp().services.preferences.layers);
+  const { hub, services } = useApp();
+  const layers = useValue(services.preferences.layers);
   const font = useValue(terminalFontPreference);
+  // The preview resolves the font as terminals do.
+  const [families, setFamilies] = createSignal<readonly string[]>([]);
+  let request = 0;
+  onCleanup(() => request++);
+  createEffect(
+    () => font().family,
+    (family) => {
+      const current = ++request;
+      const choice = fontChoice(family, hub.transport.kind);
+      setFamilies(choice.family ? [choice.family] : []);
+      void resolveFont("terminal", choice, liveFontSources(hub)).then((resolved) => {
+        if (current === request) setFamilies(resolved);
+      });
+    },
+  );
   // Tracked: under "system" the OS scheme flips the preview without a preference change.
   const slot = useValue(appearance);
   const theme = () => terminalPalette(layers().shared, slot()).theme;
@@ -51,7 +68,7 @@ export function Terminal() {
           style={{
             background: css(theme().bg),
             color: css(theme().fg),
-            "font-family": terminalFontSpec(font()).family,
+            "font-family": terminalFontSpec(font().size, families()).family,
             "font-size": `${font().size}px`,
           }}
         >

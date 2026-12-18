@@ -248,7 +248,7 @@ function TerminalView(props: ViewProps) {
   }
 
   onSettled(() => {
-    renderer = new TerminalRenderer(canvas, defaultTheme, terminalFontSpec(terminalFontPreference.get()));
+    renderer = new TerminalRenderer(canvas, defaultTheme, terminalFontSpec(terminalFontPreference.get().size));
     // A sidebar width drag resizes the pane on every pointer move; fit once when it ends.
     const observer = new ResizeObserver(() => {
       if (!app.workspace.layoutDragging.get()) fit();
