@@ -3,7 +3,7 @@
 import { useApp } from "../../../app/context";
 import { Button, Status } from "../../../ui/kit/Fields";
 import { useValue } from "../../../ui/reactive";
-import { DEFAULT_COLOR_MODE, DEFAULT_THEMES, palettes, slotKey } from "../../../ui/themes/themes";
+import { DEFAULT_COLOR_MODE, DEFAULT_THEMES, slotKey, slotPalettes } from "../../../ui/themes/themes";
 import { FontPicker, Preview, ThemeImport } from "../AppearanceControls";
 import { controls, Group, options } from "../controls";
 
@@ -26,7 +26,7 @@ export function Appearance() {
             "shared",
             slotKey(slot),
             slot === "dark" ? "Dark theme" : "Light theme",
-            () => palettes(layers().shared, "ui").map(({ id, label }) => ({ value: id, label })),
+            () => slotPalettes(layers().shared, slot).map(({ id, label }) => ({ value: id, label })),
             DEFAULT_THEMES[slot],
           ),
         )}

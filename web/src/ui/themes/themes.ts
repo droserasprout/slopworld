@@ -32,6 +32,8 @@ const isColor = (value: unknown): value is string =>
 export interface Palette {
   readonly id: string;
   readonly label: string;
+  /** Which slot a UI theme is drawn for; untagged themes suit both. */
+  readonly appearance?: Appearance;
   readonly ui?: Readonly<Record<string, string>>;
   readonly terminal?: Theme;
   readonly selection?: string;
@@ -56,6 +58,10 @@ function palette(value: PreferenceLayer): Palette {
   ) {
     throw new Error("The theme needs a version of 1, a stable ID, and a label.");
   }
+  const tag = value.appearance;
+  if (tag !== undefined && tag !== "dark" && tag !== "light") {
+    throw new Error("The theme's appearance is dark or light.");
+  }
   if (typeof value.accent !== "undefined") {
     if (!isColor(value.accent) || !isColor(value.viewBg) || !isColor(value.lead)) {
       throw new Error("The UI theme needs accent, viewBg, and lead colors.");
@@ -67,7 +73,7 @@ function palette(value: PreferenceLayer): Palette {
       if (!isColor(color)) throw new Error(`Invalid color for ${field}.`);
       ui[token] = color;
     }
-    return { id, label, ui };
+    return tag ? { id, label, appearance: tag, ui } : { id, label, ui };
   }
   if (
     !isColor(fg) ||
@@ -163,6 +169,14 @@ function uiThemeId(shared: PreferenceLayer, slot: Appearance): unknown {
 
 function choose(entries: readonly Palette[], id: unknown): Palette | undefined {
   return entries.find((entry) => entry.id === id);
+}
+
+/** The UI themes a slot offers: its own and untagged ones, and its current choice whatever it is. */
+export function slotPalettes(shared: PreferenceLayer, slot: Appearance): readonly Palette[] {
+  const chosen = uiThemeId(shared, slot);
+  return palettes(shared, "ui").filter(
+    (entry) => !entry.appearance || entry.appearance === slot || entry.id === chosen,
+  );
 }
 
 /** The UI palette of a slot: its chosen theme, else the slot's default. */

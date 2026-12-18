@@ -36,9 +36,10 @@ from blanking while the window is open.
 
 **Appearance > Interface** has a **Dark theme** and a **Light theme**. **Color mode**
 picks which one is used; **System**, the default, follows the device's light or dark
-preference. The default themes are SlopWorld Basalt and Adwaita Light. An imported UI
-theme fills the slot in use. The terminal matches the UI theme unless **Appearance >
-Terminal** names its own.
+preference. The default themes are SlopWorld Basalt and Adwaita Light. Each list offers
+the themes made for it. An imported UI theme with `appearance = "dark"` or `"light"`
+fills that slot; one without fills the slot in use and is offered in both lists. The
+terminal matches the UI theme unless **Appearance > Terminal** names its own.
 
 The **UI font** and **Terminal font** lists have two groups: **This device**, the
 fonts on the machine showing SlopWorld, and **Host**, the fonts on the daemon's machine,

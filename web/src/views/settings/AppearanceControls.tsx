@@ -71,9 +71,14 @@ export function ThemeImport(props: { kind: "ui" | "terminal" }) {
               if (!palette[props.kind]) throw new Error(`Choose a ${props.kind === "ui" ? "UI" : "terminal"} theme.`);
               const key = props.kind === "ui" ? "uiThemes" : "terminalThemes";
               c.set("shared", key, { ...object(c.read("shared", key)), [palette.id]: text });
-              // A UI theme fills the slot in use, so the import shows at once.
-              c.set("shared", props.kind === "ui" ? slotKey(appearance.get()) : "terminalTheme", palette.id);
-              setMessage(`Applied ${palette.label}.`);
+              // A UI theme fills its own slot, an untagged one the slot in use.
+              const slot = palette.appearance ?? appearance.get();
+              c.set("shared", props.kind === "ui" ? slotKey(slot) : "terminalTheme", palette.id);
+              setMessage(
+                props.kind === "ui" && slot !== appearance.get()
+                  ? `Set ${palette.label} as the ${slot} theme.`
+                  : `Applied ${palette.label}.`,
+              );
             } catch (failure) {
               if (current()) setError(describeError(failure));
             }

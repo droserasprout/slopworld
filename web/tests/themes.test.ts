@@ -9,6 +9,7 @@ import {
   parseTheme,
   sidebarWidth,
   slotKey,
+  slotPalettes,
   terminalPalette,
   uiPalette,
 } from "../src/ui/themes/themes";
@@ -60,6 +61,7 @@ describe("theme files", () => {
     ["a reserved ID", ui("match-ui")],
     ["an ID with a path", ui("../mine")],
     ["a blank label", ui("mine").replace('label = "mine"', 'label = " "')],
+    ["an appearance other than dark or light", ui("mine", 'appearance = "dim"')],
   ])("refuses %s", (_name, text) => {
     expect(() => parseTheme(text)).toThrow();
   });
@@ -74,6 +76,18 @@ describe("theme choice", () => {
     const own = ids.filter((id) => id.startsWith("slopworld-"));
     expect(own.length).toBeGreaterThan(0);
     expect(ids.slice(0, own.length)).toEqual(own);
+  });
+
+  it("lists each slot's own themes, untagged ones, and the slot's current choice", () => {
+    const shared = { uiThemes: { a: ui("lit", 'appearance = "light"'), b: ui("any") } };
+    const ids = (layer: Record<string, unknown>, slot: "dark" | "light") =>
+      slotPalettes(layer, slot).map(({ id }) => id);
+    expect(ids(shared, "dark")).toEqual(expect.arrayContaining([DEFAULT_THEMES.dark, "any"]));
+    expect(ids(shared, "dark")).not.toContain("lit");
+    expect(ids(shared, "dark")).not.toContain(DEFAULT_THEMES.light);
+    expect(ids(shared, "light")).toEqual(expect.arrayContaining([DEFAULT_THEMES.light, "lit", "any"]));
+    expect(ids(shared, "light")).not.toContain(DEFAULT_THEMES.dark);
+    expect(ids({ ...shared, [slotKey("dark")]: "lit" }, "dark")).toContain("lit");
   });
 
   it("lets a user theme replace a built-in one with its ID", () => {
@@ -219,6 +233,13 @@ describe("built-in palettes", () => {
     const colors = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14];
     expect(colors.filter((i) => contrast(entry.ansi[i]!, entry.bg) < 4.5)).toEqual([]);
     expect(contrast(entry.ansi[8]!, entry.bg)).toBeGreaterThanOrEqual(4);
+  });
+
+  it("tags every UI palette dark or light, defaults included", () => {
+    for (const entry of uiEntries) expect(["dark", "light"]).toContain(entry.appearance);
+    for (const slot of ["dark", "light"] as const) {
+      expect(palettes({}, "ui").find(({ id }) => id === DEFAULT_THEMES[slot])?.appearance).toBe(slot);
+    }
   });
 
   it("carries only the fields the loader reads", () => {
