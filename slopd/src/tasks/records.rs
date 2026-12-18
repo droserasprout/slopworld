@@ -116,6 +116,8 @@ impl Records {
         } else {
             crate::paths::create_atomic(&path, &text, Some(0o600))?;
         }
+        #[cfg(test)]
+        pause::reached(&self.directory);
         self.documents.insert(task.id.clone(), raw);
         Ok(())
     }
@@ -127,5 +129,43 @@ impl Records {
         }
         self.documents.remove(id);
         Ok(())
+    }
+}
+
+/// Test hook: hold one record write after its file is synced and before it returns, as a
+/// stalled disk would, so a test can observe readers while the writer is inside `put`.
+#[cfg(test)]
+pub(crate) mod pause {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender};
+
+    type Armed = (PathBuf, Sender<()>, Receiver<()>);
+    static ARMED: Mutex<Vec<Armed>> = Mutex::new(Vec::new());
+
+    /// Arm a one-shot pause for the next write under `directory` (the store's data
+    /// directory). Returns (entered, release): the write reports on `entered`, then waits
+    /// for `release` or for it to be dropped.
+    pub(crate) fn arm(directory: &Path) -> (Receiver<()>, Sender<()>) {
+        let directory = crate::paths::normalize(directory).unwrap().join("tasks");
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        ARMED
+            .lock()
+            .unwrap()
+            .push((directory, entered_tx, release_rx));
+        (entered_rx, release_tx)
+    }
+
+    pub(super) fn reached(directory: &Path) {
+        let armed = {
+            let mut armed = ARMED.lock().unwrap_or_else(|error| error.into_inner());
+            let found = armed.iter().position(|(path, ..)| path == directory);
+            found.map(|index| armed.remove(index))
+        };
+        if let Some((_, entered, release)) = armed {
+            entered.send(()).unwrap_or_default();
+            release.recv().unwrap_or_default();
+        }
     }
 }

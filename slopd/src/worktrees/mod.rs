@@ -364,7 +364,7 @@ pub(crate) mod tests;
 
 /// Remove only the selected checkout in the daemon, then retire its Git registration.
 /// Cleanliness and retained HEAD are checked by checkout before this filesystem stage.
-/// Git never receives write access to the checkout parent, which contains other sessions.
+/// Git is never handed the checkout path to delete; the parent contains other sessions.
 /// `force` overrides a worktree lock; submodule storage always needs manual resolution.
 pub(crate) async fn remove_tree(w: &Worktree, force: bool) -> Result<()> {
     let checkout = Path::new(&w.path);
@@ -416,7 +416,20 @@ pub(crate) async fn remove_tree(w: &Worktree, force: bool) -> Result<()> {
     .context("joining worktree file deletion")??;
     // From here the checkout is missing, which is what the retry path expects: it retires
     // only this registration (no unrelated worktree is pruned) and deletes the tombstone.
-    forget_missing(w, force).await?;
+    // Retire the registration validated above, by its metadata directory: a checkout
+    // restored at the old path meanwhile is never handed to Git.
+    #[cfg(test)]
+    tests::pause_after_tombstone(Path::new(&w.path)).await;
+    let (admin, checkout) = (gitdir.clone(), PathBuf::from(&w.path));
+    tokio::task::spawn_blocking(move || {
+        anyhow::ensure!(
+            registration_names(&admin, &checkout)?,
+            "the worktree's Git registration changed during removal"
+        );
+        retire_registration(&admin, force)
+    })
+    .await
+    .context("joining worktree registration retirement")??;
     delete_tombstone(w).await
 }
 
@@ -448,17 +461,60 @@ pub(crate) async fn delete_tombstone(w: &Worktree) -> Result<()> {
     .context("joining worktree file deletion")?
 }
 
-/// Retry an authorized removal after the checkout no longer exists.
-/// Git checks the path's `.git` link before deleting anything, so it refuses a plain
-/// directory recreated in the checkout's place.
-/// Git needs `--force` twice to retire a locked registration.
+/// Retire the Git registration of a checkout that no longer exists; nothing when there is
+/// none. Only this registration is retired: no unrelated worktree is pruned.
 pub(crate) async fn forget_missing(w: &Worktree, force: bool) -> Result<()> {
-    let repo = Path::new(&w.repository);
-    let mut args = vec!["worktree", "remove"];
-    if force {
-        args.extend(["--force", "--force"]);
-    }
-    args.push(&w.path);
-    git(repo, &args).await?;
-    Ok(())
+    let repository = PathBuf::from(&w.repository);
+    let checkout = PathBuf::from(&w.path);
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut found = Vec::new();
+        let entries = match std::fs::read_dir(repository.join("worktrees")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let admin = entry?.path();
+            if std::fs::symlink_metadata(&admin)?.is_dir() && registration_names(&admin, &checkout)?
+            {
+                found.push(admin);
+            }
+        }
+        match found.as_slice() {
+            [] => Ok(()),
+            [admin] => retire_registration(admin, force),
+            _ => bail!("several Git registrations name {}", checkout.display()),
+        }
+    })
+    .await
+    .context("joining worktree registration retirement")?
+}
+
+/// Whether the administrative directory `admin` (`<common>/worktrees/<id>`) registers the
+/// checkout at `checkout`: its `gitdir` file names `checkout/.git`, absolutely or
+/// relative to `admin` (`worktree.useRelativePaths`).
+fn registration_names(admin: &Path, checkout: &Path) -> Result<bool> {
+    let text = match std::fs::read_to_string(admin.join("gitdir")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let named = crate::paths::normalize(&admin.join(text.trim()))?;
+    Ok(named == crate::paths::normalize(&checkout.join(".git"))?)
+}
+
+/// Retire a registration by deleting its administrative directory, as `git worktree
+/// prune` does. Git is never given the checkout path: `git worktree remove` validates
+/// whatever stands there now and deletes it, so a checkout restored or recreated at that
+/// path would be lost. `gitdir` goes first, so an interrupted delete leaves an entry Git
+/// already treats as prunable and that names no checkout. `force` overrides a lock.
+fn retire_registration(admin: &Path, force: bool) -> Result<()> {
+    anyhow::ensure!(
+        force || !admin.join("locked").try_exists()?,
+        "cannot remove a locked worktree; unlock it or force the removal"
+    );
+    std::fs::remove_file(admin.join("gitdir"))
+        .with_context(|| format!("retiring Git registration {}", admin.display()))?;
+    std::fs::remove_dir_all(admin)
+        .with_context(|| format!("retiring Git registration {}", admin.display()))
 }

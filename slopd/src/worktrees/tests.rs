@@ -1,6 +1,27 @@
 use super::*;
 use crate::application::projects::Projects;
 use crate::application::worktrees::Worktrees;
+use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
+
+type Pause = (PathBuf, Arc<Notify>, Arc<Notify>);
+static TOMBSTONE_PAUSES: Mutex<Vec<Pause>> = Mutex::new(Vec::new());
+
+/// Stops `remove_tree` for `checkout` after the tombstone rename, before the Git
+/// registration is retired.
+pub(crate) async fn pause_after_tombstone(checkout: &Path) {
+    let pause = {
+        let mut pauses = TOMBSTONE_PAUSES.lock().unwrap();
+        pauses
+            .iter()
+            .position(|(path, _, _)| path == checkout)
+            .map(|at| pauses.remove(at))
+    };
+    if let Some((_, reached, release)) = pause {
+        reached.notify_one();
+        release.notified().await;
+    }
+}
 
 pub(crate) fn repo() -> PathBuf {
     let path = std::env::temp_dir().join(format!("slop-worktree-test-{}", uuid::Uuid::new_v4()));
@@ -47,6 +68,90 @@ async fn restricted_worktree_creation() {
         ..Default::default()
     };
     remove_tree(&w, false).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A checkout restored at the old path after the tombstone rename (a backup restore, say)
+/// matches the registration being retired. Forced cleanup retires only the registration
+/// and never hands Git the path, so the restored files survive.
+#[tokio::test]
+async fn forced_removal_keeps_a_checkout_restored_at_the_path_after_the_tombstone() {
+    let root = repo();
+    let id = crate::storage_id::allocate(|_| Ok(false)).unwrap();
+    let path = root.join("restored");
+    std::fs::create_dir(&path).unwrap();
+    let base = git(&root, &["rev-parse", "HEAD"]).await.unwrap();
+    allocate(&root, &path, "restored", &base).await.unwrap();
+    let w = Worktree {
+        id: id.clone(),
+        name: "restored".into(),
+        path: path.to_string_lossy().into_owned(),
+        repository: root.join(".git").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    TOMBSTONE_PAUSES
+        .lock()
+        .unwrap()
+        .push((path.clone(), reached.clone(), release.clone()));
+    let removal = tokio::spawn({
+        let w = w.clone();
+        async move { remove_tree(&w, true).await }
+    });
+    reached.notified().await;
+    // Restore the checkout, with its `.git` link and an unsaved file, while parked.
+    let tombstone = root.join(format!(".slopd-removing-{id}"));
+    std::fs::create_dir(&path).unwrap();
+    std::fs::copy(tombstone.join(".git"), path.join(".git")).unwrap();
+    std::fs::copy(tombstone.join("file"), path.join("file")).unwrap();
+    std::fs::write(path.join("unsaved"), "sentinel").unwrap();
+    release.notify_one();
+    removal.await.unwrap().unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(path.join("unsaved")).unwrap(),
+        "sentinel"
+    );
+    assert!(!tombstone.exists());
+    let listing = git(&root, &["worktree", "list", "--porcelain"])
+        .await
+        .unwrap();
+    assert!(!listing.contains("restored"), "{listing}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The retry path retires only the named registration, by its metadata: a missing
+/// sibling stays registered, and a locked one needs force.
+#[tokio::test]
+async fn forgetting_a_missing_checkout_retires_only_its_registration() {
+    let root = repo();
+    let base = git(&root, &["rev-parse", "HEAD"]).await.unwrap();
+    let mut records = Vec::new();
+    for name in ["gone", "sibling"] {
+        let path = root.join(name);
+        std::fs::create_dir(&path).unwrap();
+        allocate(&root, &path, name, &base).await.unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        records.push(Worktree {
+            name: name.into(),
+            path: path.to_string_lossy().into_owned(),
+            repository: root.join(".git").to_string_lossy().into_owned(),
+            ..Default::default()
+        });
+    }
+    git(&root, &["worktree", "lock", &records[0].path])
+        .await
+        .unwrap();
+    let error = forget_missing(&records[0], false).await.unwrap_err();
+    assert!(format!("{error:#}").contains("locked"), "{error:#}");
+    forget_missing(&records[0], true).await.unwrap();
+    // Already retired: a repeated cleanup finds nothing and succeeds.
+    forget_missing(&records[0], true).await.unwrap();
+    let listing = git(&root, &["worktree", "list", "--porcelain"])
+        .await
+        .unwrap();
+    assert!(!listing.contains(&records[0].path), "{listing}");
+    assert!(listing.contains(&records[1].path), "{listing}");
     std::fs::remove_dir_all(root).unwrap();
 }
 

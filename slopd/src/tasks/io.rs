@@ -79,9 +79,26 @@ impl TaskIo {
 
     /// Read accepted state without the writer: a write holds the index only to publish,
     /// never across its disk sync. The read sees every write that has answered its caller.
+    /// Only for single-task lookups, which copy one record on the runtime worker.
     fn read<T>(self, operation: impl FnOnce(&Index) -> T) -> T {
         let index = read_index(&self.store.accepted);
         operation(&index)
+    }
+
+    /// `read` for bulk reads, which copy every matching body and history: they run in the
+    /// blocking pool with the lease, so a large mailbox never occupies a runtime worker.
+    async fn read_blocking<T: Send + 'static>(
+        self,
+        operation: impl FnOnce(&Index) -> T + Send + 'static,
+    ) -> Result<T> {
+        let accepted = self.store.accepted;
+        let lease = self.lease;
+        tokio::task::spawn_blocking(move || {
+            let _lease = lease;
+            operation(&read_index(&accepted))
+        })
+        .await
+        .context("task read owner panicked")
     }
     pub(crate) async fn create_owned_async(
         self,
@@ -98,7 +115,7 @@ impl TaskIo {
         .await
     }
     pub(crate) async fn all_tasks_async(self) -> Result<Vec<Task>> {
-        Ok(self.read(Index::all))
+        self.read_blocking(Index::all).await
     }
     /// The current revision, with every task unless it equals `known`; as list rows
     /// (`Task::summary`) when `summary` is set.
@@ -107,7 +124,7 @@ impl TaskIo {
         known: Option<String>,
         summary: bool,
     ) -> Result<(String, Option<Vec<Task>>)> {
-        Ok(self.read(move |tasks| {
+        self.read_blocking(move |tasks| {
             let revision = tasks.revision();
             let changed = known.as_deref() != Some(revision.as_str());
             let listed = changed.then(|| {
@@ -118,10 +135,12 @@ impl TaskIo {
                 }
             });
             (revision, listed)
-        }))
+        })
+        .await
     }
     pub(crate) async fn tasks_for_async(self, who: &str) -> Result<Vec<Task>> {
-        Ok(self.read(|tasks| tasks.visible(who)))
+        let who = who.to_owned();
+        self.read_blocking(move |tasks| tasks.visible(&who)).await
     }
     pub(crate) async fn task_for_async(self, who: &str, id: &str) -> Result<Option<Task>> {
         Ok(self.read(|tasks| tasks.get(who, id)))

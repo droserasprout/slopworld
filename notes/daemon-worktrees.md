@@ -55,9 +55,11 @@ An occupied path still fails edits of its own project: that is the right owner.
 Removal checks cleanliness and retained branches with helper execution blocked, then
 removes only the selected checkout's files in the daemon. Cleanliness includes ignored
 files and uses bounded empty/nonempty status capture, so large build-output inventories
-report local files rather than an output-limit error. Git registration cleanup
-has writable authority only for the recorded metadata, never the checkout parent or
-sibling checkouts. Locked worktrees and submodules require manual resolution. Deletion
+report local files rather than an output-limit error. Registration cleanup never hands
+Git the checkout path: the daemon deletes the validated `worktrees/ID` metadata directory
+itself, as `git worktree prune` would, because `git worktree remove` deletes whatever
+valid checkout stands at the path by then (one restored there after the rename, say).
+Locked worktrees and submodules require manual resolution. Deletion
 first renames the checkout to a hidden `.slopd-removing-ID` sibling, retires the
 registration, then deletes that tombstone, so the checkout path is always intact or
 gone, never half-deleted. A failure after the rename retains the record for

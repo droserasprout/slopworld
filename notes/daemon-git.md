@@ -5,13 +5,17 @@ must not execute repository helpers or mutate repository/global configuration.
 Required filters or unavailable enforcement can make inspection fail. Agent launch
 policy is separate; see [sandbox](sandbox-isolation.md).
 
-Every Git child starts through `git/exec.rs`: the daemon spawns its own running image
-(`/proc/self/exe`) in a wrapper mode that a pre-main hook catches. The wrapper applies the
-seccomp filter (no new processes) to itself, then execs Git. Worktree mutations run under
-the same filter with no write confinement: refusing writes through agent-planted metadata
-symlinks would guard against a deliberate attack, which is outside the sandbox threat model. Never restrict a Git child with `pre_exec`: std then forks the
-whole daemon instead of using `posix_spawn`, which stalls every daemon thread for
-milliseconds per child and grows with the daemon's memory.
+Inspections, worktree operations and land start Git through `git/exec.rs`: the daemon
+spawns its own running image (`/proc/self/exe`) in a wrapper mode that a pre-main hook
+catches. The wrapper applies the seccomp filter (no new processes) to itself, then execs
+Git. Worktree mutations run under the same filter with no write confinement: refusing
+writes through agent-planted metadata symlinks would guard against a deliberate attack,
+which is outside the sandbox threat model. The exception is the Git tab's root-only
+actions (`git/mutation.rs`: stage, unstage, discard, commit), which start `git` directly
+and unfiltered, because they are the user's own Git and commit hooks must run. Never
+restrict a Git child with `pre_exec`: std then forks the whole daemon instead of using
+`posix_spawn`, which stalls every daemon thread for milliseconds per child and grows with
+the daemon's memory.
 
 Inspection paths are literal filesystem identities, not Git pathspec expressions.
 Unsupported UTF-8 paths fail explicitly rather than becoming replacement-character
