@@ -43,6 +43,10 @@ nav {
   font-weight: 500;
   position: relative;
 }
+/* Keeps stars in the scene from running into the letters. */
+nav a:not(.install) {
+  text-shadow: 0 1px 3px #000, 0 0 8px #0b110fcc;
+}
 nav a:not(.install):hover {
   color: #fff;
 }
@@ -102,6 +106,7 @@ nav a:not(.install):hover {
   border: 1px solid #4a4c35;
   border-radius: 8px;
   overflow: hidden;
+  box-shadow: 0 -10px 32px #0008;
 }
 .bar {
   display: flex;
@@ -191,62 +196,17 @@ footer {
 footer a {
   text-decoration: underline;
 }
-@media (max-width: 760px) {
-  nav {
-    height: 52px;
-    gap: 14px;
-    font-size: 14px;
-  }
-  nav .install {
-    display: none;
-  }
-  .brand {
-    font-size: 15px;
-  }
-  .brand svg {
-    width: 26px;
-  }
-  .bar {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 0 12px;
-    padding: 0 10px 10px;
-  }
-  .bar [role="status"] {
-    margin-right: auto;
-    min-height: 44px;
-  }
-  .scenes {
-    order: 4;
-    width: 100%;
-  }
-  .scenes button {
-    flex: 1;
-    justify-content: center;
-    padding: 8px 2px;
-  }
-  .scenes .i {
-    display: none;
-  }
-  .demo iframe {
-    height: 72svh;
-  }
-  footer {
-    font-size: 11px;
-  }
-  footer span {
-    display: none;
-  }
-}
-@media (max-width: 400px) {
-  nav .docs {
-    display: none;
-  }
-}
 
+/* pins.js crops the scene around --focus (% across it) and places markers to match. */
 .hero {
+  --focus: 66;
   position: relative;
   overflow: hidden;
+  width: 100%;
+  aspect-ratio: 912 / 392;
+  min-height: 560px;
+  /* Wide screens crop the sky, so the demo bar stays on the first screen. */
+  max-height: max(560px, 86svh);
 }
 .hero .scene {
   position: absolute;
@@ -279,27 +239,49 @@ h1 {
   gap: 12px;
   margin-top: 22px;
 }
-/* Phones: nav and headline in the scene's sky, the paragraph and buttons under it. */
+main {
+  position: relative;
+  margin-top: -4.5vw;
+}
+
+/* Phones: nav and headline in the scene's sky, the paragraph and buttons under it,
+   the demo full width. */
 @media (max-width: 760px) {
+  nav {
+    height: 52px;
+    gap: 14px;
+    font-size: 14px;
+  }
+  nav .install {
+    display: none;
+  }
+  .brand {
+    font-size: 15px;
+  }
+  .brand svg {
+    width: 26px;
+  }
   .hero {
-    height: auto !important;
-    aspect-ratio: auto !important;
-    min-height: 0 !important;
+    --sky: 290px;
+    /* Moves the moon off the headline. */
+    --focus: 54;
+    aspect-ratio: auto;
+    min-height: 0;
+    max-height: none;
   }
   .hero .scene {
-    height: 290px;
-    bottom: auto;
+    height: var(--sky);
   }
   .intro {
     padding-top: 0;
   }
+  /* Fills the sky under the nav; grows rather than overlaps if the text is enlarged. */
   h1 {
     font-size: 25px;
     max-width: 7.6em;
-    height: 238px;
+    min-height: calc(var(--sky) - 52px);
   }
   .intro p {
-    margin-top: 14px;
     font-size: 14px;
     line-height: 1.45;
   }
@@ -311,23 +293,6 @@ h1 {
     padding: 8px 13px;
     font-size: 15px;
   }
-}
-
-.hero {
-  aspect-ratio: 912 / 392;
-  min-height: 560px;
-  /* Wide screens crop the sky, so the demo bar stays on the first screen. */
-  max-height: max(560px, 86svh);
-  width: 100%;
-}
-main {
-  position: relative;
-  margin-top: -4.5vw;
-}
-.demo {
-  box-shadow: 0 -10px 32px #0008;
-}
-@media (max-width: 760px) {
   main {
     margin-top: 18px;
   }
@@ -338,8 +303,42 @@ main {
     border-inline: 0;
     border-radius: 0;
   }
+  .bar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 0 10px 10px;
+  }
+  .bar [role="status"] {
+    margin-right: auto;
+    min-height: 44px;
+  }
+  .scenes {
+    order: 4;
+    width: 100%;
+  }
+  .scenes button {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 2px;
+  }
+  .scenes .i {
+    display: none;
+  }
+  .demo iframe {
+    height: 72svh;
+  }
   footer {
     padding-inline: 4%;
+    font-size: 11px;
+  }
+  footer span {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  nav .docs {
+    display: none;
   }
 }
 
