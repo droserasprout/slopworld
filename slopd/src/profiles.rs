@@ -4,6 +4,8 @@
 //! app gets the paths of its chosen profile mounted over them, so agents never share the
 //! host's own configuration. Hooks and MCP servers an agent adds stay inside SlopWorld.
 //! A profile lives under `<data>/profiles/<app>/<name>/`, laid out like a home directory.
+//! Project paths (Claude's `~/.claude/memory`) hold one directory per SlopWorld project, so
+//! agents of a profile share them within a project and never across projects.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +28,9 @@ pub(crate) struct App {
     pub(crate) never_import: &'static [&'static str],
     /// Keys of a JSON state file worth importing; the rest is per-machine state.
     pub(crate) state_keys: &'static [(&'static str, &'static [&'static str])],
+    /// Directories relative to the home directory that agents see per project: stored at
+    /// `<profile>/<path>/<project>/` and mounted at `~/<path>`.
+    pub(crate) project_paths: &'static [&'static str],
 }
 
 pub(crate) const APPS: &[App] = &[
@@ -59,6 +64,9 @@ pub(crate) const APPS: &[App] = &[
                 "lastReleaseNotesSeen",
             ],
         )],
+        // Auto memory, pointed here by the preset's `shared-memory` feature. Claude's default
+        // location is under the private `~/.claude/projects`, which no other agent sees.
+        project_paths: &[".claude/memory"],
     },
     App {
         name: "codex",
@@ -77,6 +85,7 @@ pub(crate) const APPS: &[App] = &[
             ".codex/version.json",
         ],
         state_keys: &[],
+        project_paths: &[],
     },
 ];
 
@@ -150,7 +159,8 @@ fn expanded(preset: &SandboxPreset, environment: &crate::desktop::Environment) -
         .collect()
 }
 
-/// Mounts for a launch: each profile path of each app preset, from the agent's profile.
+/// Mounts for a launch: each profile path of each app preset, from the agent's profile,
+/// then the agent's project directory of each project path.
 /// Shallow paths first, so a file inside a profile directory lands on top of it.
 /// Only names the paths; [`prepare`] refuses a profile that does not exist.
 pub(crate) fn binds(
@@ -158,18 +168,77 @@ pub(crate) fn binds(
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
 ) -> Result<Vec<(String, String)>> {
+    Ok(mounts(s, presets, environment)?
+        .into_iter()
+        .map(|mount| (mount.source, mount.host))
+        .collect())
+}
+
+struct Mount {
+    source: String,
+    host: String,
+    /// The mount point is inside another profile mount, so it is never made on the host.
+    nested: bool,
+}
+
+fn mounts(
+    s: &crate::config::SessionCfg,
+    presets: &[&SandboxPreset],
+    environment: &crate::desktop::Environment,
+) -> Result<Vec<Mount>> {
     let mut out = Vec::new();
     for preset in presets.iter().filter(|preset| !preset.profile.is_empty()) {
         let Some(app) = app(&preset.name) else {
             continue;
         };
         let profile = dir(app.name, name_of(s))?;
-        for host in expanded(preset, environment) {
-            let source = path_in(&profile, &host)?;
-            out.push((source.to_string_lossy().into_owned(), host));
+        let paths = expanded(preset, environment);
+        for host in &paths {
+            let source = path_in(&profile, host)?;
+            out.push(Mount {
+                source: source.to_string_lossy().into_owned(),
+                host: host.clone(),
+                nested: false,
+            });
         }
+        out.extend(project_mounts(app, &profile, &paths, &s.project)?);
     }
-    out.sort_by_key(|(_, host)| Path::new(host).components().count());
+    out.sort_by_key(|mount| Path::new(&mount.host).components().count());
+    Ok(out)
+}
+
+/// The project's directory of each project path that lies inside one of the preset's
+/// profile directories. An agent outside a project shares none.
+fn project_mounts(
+    app: &App,
+    profile: &Path,
+    paths: &[String],
+    project: &str,
+) -> Result<Vec<Mount>> {
+    if project.trim().is_empty() || app.project_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    crate::config::project_name_component(project)?;
+    let home = dirs::home_dir().context("no home directory")?;
+    let mut out = Vec::new();
+    for rel in app.project_paths {
+        let host = home.join(rel);
+        let inside = paths
+            .iter()
+            .any(|path| !is_file(path) && host.starts_with(path) && host != Path::new(path));
+        if !inside {
+            continue;
+        }
+        out.push(Mount {
+            source: profile
+                .join(rel)
+                .join(project)
+                .to_string_lossy()
+                .into_owned(),
+            host: host.to_string_lossy().into_owned(),
+            nested: true,
+        });
+    }
     Ok(out)
 }
 
@@ -192,9 +261,11 @@ pub(crate) fn prepare(
             app.label
         );
     }
-    for (source, host) in binds(s, presets, environment)? {
-        create_entry(Path::new(&source), &host)?;
-        create_mount_point(&host)?;
+    for mount in mounts(s, presets, environment)? {
+        create_entry(Path::new(&mount.source), &mount.host)?;
+        if !mount.nested {
+            create_mount_point(&mount.host)?;
+        }
     }
     Ok(())
 }

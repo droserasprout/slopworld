@@ -55,6 +55,14 @@ name = "no-attribution"
 description = "No Co-Authored-By trailers, PR footers, or session links in commits and PRs"
 settings = '{"attribution":{"commit":"","pr":"","sessionUrl":false}}'
 
+# Claude keeps auto memory under the private ~/.claude/projects by default, so each
+# agent would remember alone. slopd mounts the profile's memory directory for the
+# agent's project at ~/.claude/memory: agents of one profile and project share it.
+[[command.features]]
+name = "shared-memory"
+description = "Auto memory shared by the agents of a profile in each project, kept in the profile"
+settings = '{"autoMemoryDirectory":"~/.claude/memory"}'
+
 # SessionStart also fires after compaction (source "compact"), so the briefing returns
 # when the context is summarized. Plain stdout from the hook becomes agent context.
 [[command.features]]

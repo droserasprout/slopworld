@@ -111,6 +111,11 @@ and session quality surveys, and `no-attribution` removes Claude attribution
 requests. These flag settings override `/tui fullscreen` and the shared and private
 settings files.
 
+Claude Code's `shared-memory` sets `autoMemoryDirectory` to `~/.claude/memory`, where
+the daemon mounts the profile's `.claude/memory/<project>/`. Agents of one profile and
+project share their auto memory and it stays with the profile; Claude's default memory
+lives under the private `~/.claude/projects`, which no other agent sees.
+
 ## Global preset and composition
 
 Every sandbox starts from the whole host. The implicit `global` preset holds what

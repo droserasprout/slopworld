@@ -145,6 +145,43 @@ fn an_agent_mounts_its_chosen_profile_and_refuses_a_missing_one() {
 }
 
 #[test]
+fn agents_of_a_project_share_its_memory_directory_in_the_profile() {
+    let Some(home) = isolated_home() else { return };
+    let table = Table::builtins();
+    let claude = table.sandbox("claude").unwrap();
+    let environment = crate::desktop::Environment::inherited();
+    create(&table, "claude", DEFAULT, false).unwrap();
+    let profile = dir("claude", DEFAULT).unwrap();
+    let session = SessionCfg {
+        project: "slopworld".into(),
+        ..Default::default()
+    };
+    let mounts = binds(&session, &[claude], &environment).unwrap();
+    let memory = (
+        profile
+            .join(".claude/memory/slopworld")
+            .to_string_lossy()
+            .into_owned(),
+        home.join(".claude/memory").to_string_lossy().into_owned(),
+    );
+    assert_eq!(mounts.last(), Some(&memory), "{mounts:?}");
+    prepare(&session, &[claude], &environment).unwrap();
+    assert!(profile.join(".claude/memory/slopworld").is_dir());
+    assert!(
+        !home.join(".claude/memory").exists(),
+        "the mount point is inside the profile mount, never on the host"
+    );
+    // Without a project there is nothing to share, and a bad name is refused.
+    let mounts = binds(&SessionCfg::default(), &[claude], &environment).unwrap();
+    assert!(!mounts.contains(&memory));
+    let session = SessionCfg {
+        project: "../up".into(),
+        ..Default::default()
+    };
+    binds(&session, &[claude], &environment).unwrap_err();
+}
+
+#[test]
 fn a_launch_makes_missing_host_mount_points_the_way_the_cli_would() {
     let Some(home) = isolated_home() else { return };
     let table = Table::builtins();

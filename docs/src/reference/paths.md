@@ -46,7 +46,7 @@ keep theirs.
 | `<DATA>/sessions/<state-id>/` | Per-agent private state. The daemon assigns the opaque state ID at creation. |
 | `<DATA>/sessions/.trash/` | Recoverable private-state trash. |
 | `<DATA>/sessions/.deleting/` | Private state detached for deletion; the daemon removes it, also after a crash at startup. |
-| `<DATA>/profiles/<app>/<name>/` | App profiles: named copies of an agent CLI's configuration home (such as `~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents. Each holds that profile's agent CLI login; protect it like `credentials.toml`. |
+| `<DATA>/profiles/<app>/<name>/` | App profiles: named copies of an agent CLI's configuration home (such as `~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents. Each holds that profile's agent CLI login; protect it like `credentials.toml`. Claude profiles keep each project's shared auto memory in `.claude/memory/<project>/`. |
 | `<DATA>/librespot/` | Spotify sign-in cached by librespot (`credentials.json`), mode `0700`. Deleting it signs the jukebox out of Spotify. |
 | `<DATA>/notifications.json` | Pending notifications. |
 | `<DATA>/timer-state.json` | Timer state. |
