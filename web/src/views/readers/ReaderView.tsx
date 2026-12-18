@@ -87,6 +87,7 @@ function ReaderView(props: ViewProps) {
     const link = (event.target as Element | null)?.closest?.("a[href]");
     const href = link && text.contains(link) ? ((link as HTMLAnchorElement).getAttribute("href") ?? "") : "";
     if (href && !href.startsWith("#")) items.push({ label: "Copy link address", run: copy(href) });
+    items.push({ label: "", separator: true }, { label: "Close pane", run: () => workspace.close(props.pane.id) });
     openMenu(event.clientX, event.clientY, items);
   }
 

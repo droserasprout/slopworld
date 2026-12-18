@@ -233,6 +233,9 @@ function CodeView(props: ViewProps) {
       { label: "", separator: true },
       { label: "Select all", run: () => view.selectAll() },
       { label: "Find", run: () => view.find() },
+      { label: "", separator: true },
+      // The pane's close guard still asks about unsaved edits.
+      { label: "Close pane", run: () => workspace.close(props.pane.id) },
     );
     openMenu(event.clientX, event.clientY, items);
   }
