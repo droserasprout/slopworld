@@ -78,6 +78,19 @@ impl Config {
         self.command_with_shell(s, preset_cmd, crate::shells::command)
     }
 
+    /// Resolve the command with the features supported by this launch's mounts.
+    pub(crate) fn command_for_launch(&self, s: &SessionCfg, shared_memory: bool) -> String {
+        self.command_with_shell(
+            s,
+            |name| {
+                crate::presets::table()
+                    .command_for_launch(name, shared_memory)
+                    .map(|preset| preset.cmd.clone())
+            },
+            crate::shells::command,
+        )
+    }
+
     /// [`Self::command_of`] against a shell catalog snapshot taken before the caller's locks.
     pub(crate) fn command_in(&self, s: &SessionCfg, shells: &crate::shells::Catalog) -> String {
         self.command_with(s, preset_cmd, shells)

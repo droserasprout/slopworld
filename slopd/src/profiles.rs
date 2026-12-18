@@ -41,6 +41,7 @@ pub(crate) const APPS: &[App] = &[
         never_import: &[
             ".claude/.credentials.json",
             ".claude/projects",
+            ".claude/memory",
             ".claude/sessions",
             ".claude/session-env",
             ".claude/shell-snapshots",

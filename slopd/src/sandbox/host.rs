@@ -78,7 +78,7 @@ pub(super) fn host_command(cfg: &Config, s: &SessionCfg, shell: Option<&str>) ->
     let asked = s.cmd.is_some() || s.command.trim() != cfg.defaults.shell.trim();
     match shell {
         Some(sh) if !asked => sh.to_string(),
-        _ => cfg.command_of(s),
+        _ => cfg.command_for_launch(s, false),
     }
 }
 

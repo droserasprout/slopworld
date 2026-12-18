@@ -72,6 +72,7 @@ fn import_skips_private_state(home: &Path) {
     write(&home.join(".claude/skills/a/SKILL.md"), "skill");
     write(&home.join(".claude/.credentials.json"), "host login");
     write(&home.join(".claude/projects/p/t.jsonl"), "transcript");
+    write(&home.join(".claude/memory/p/MEMORY.md"), "host memory");
     write(&home.join(".claude/history.jsonl"), "history");
     write(
         &home.join(".claude.json"),
@@ -89,6 +90,7 @@ fn import_skips_private_state(home: &Path) {
     assert!(profile.join(".claude/settings.json").is_file());
     assert!(profile.join(".claude/skills/a/SKILL.md").is_file());
     assert!(!profile.join(".claude/projects").exists());
+    assert!(!profile.join(".claude/memory").exists());
     assert!(!profile.join(".claude/history.jsonl").exists());
     assert_eq!(
         std::fs::read_to_string(profile.join(".claude/.credentials.json")).unwrap(),

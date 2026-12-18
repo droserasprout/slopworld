@@ -552,10 +552,25 @@ impl Table {
     /// Resolve a launchable command: the app with its enabled features flattened
     /// into the command line.
     pub fn command(&self, name: &str) -> Option<std::borrow::Cow<'_, CommandPreset>> {
+        self.command_for_launch(name, true)
+    }
+
+    /// The shared-memory feature requires the sandbox's per-project profile mount.
+    pub(crate) fn command_for_launch(
+        &self,
+        name: &str,
+        shared_memory: bool,
+    ) -> Option<std::borrow::Cow<'_, CommandPreset>> {
         use std::borrow::Cow;
         let app = self.app(name)?;
         if app.features.is_empty() {
             return Some(Cow::Borrowed(app));
+        }
+        let mut app = Cow::Borrowed(app);
+        if name == "claude" && !shared_memory {
+            app.to_mut()
+                .features
+                .retain(|feature| feature.name != "shared-memory");
         }
         // Catalog admission validated the features; a failure here means the
         // definition bypassed it, and launching half of its tuning would be worse.

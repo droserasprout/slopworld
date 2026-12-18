@@ -56,3 +56,30 @@ fn host_commands_reject_invalid_or_missing_executables() {
         host_argv(&cfg, &session, &project).unwrap_err();
     }
 }
+
+#[test]
+fn host_claude_keeps_feature_settings_except_shared_memory() {
+    let cfg = Config::default();
+    let project = ProjectCfg::named("repo");
+    let session = SessionCfg {
+        command: "claude".into(),
+        args: Some("--model opus".into()),
+        ..Default::default()
+    };
+    let sandboxed = shell_split(&cfg.command_of(&session)).unwrap();
+    let host = host_argv(&cfg, &session, &project).unwrap();
+    let settings = |args: &[String]| -> serde_json::Value {
+        let flag = args.iter().position(|arg| arg == "--settings").unwrap();
+        serde_json::from_str(&args[flag + 1]).unwrap()
+    };
+    let mut expected = settings(&sandboxed);
+    assert_eq!(
+        expected
+            .as_object_mut()
+            .unwrap()
+            .remove("autoMemoryDirectory"),
+        Some(serde_json::json!("~/.claude/memory"))
+    );
+    assert_eq!(settings(&host), expected);
+    assert_eq!(&host[host.len() - 2..], ["--model", "opus"]);
+}

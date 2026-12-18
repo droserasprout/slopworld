@@ -115,6 +115,7 @@ Claude Code's `shared-memory` sets `autoMemoryDirectory` to `~/.claude/memory`, 
 the daemon mounts the profile's `.claude/memory/<project>/`. Agents of one profile and
 project share their auto memory and it stays with the profile; Claude's default memory
 lives under the private `~/.claude/projects`, which no other agent sees.
+Host errands omit the `shared-memory` feature and use the host CLI's memory settings.
 
 ## Global preset and composition
 
@@ -206,7 +207,7 @@ The `claude` and `codex` presets list them as `profile` paths, and each agent ge
 them from its SlopWorld profile: a named copy of the app's configuration home, chosen
 in the agent editor (`default` unless it names another). Manage profiles under
 **Settings > Storage > App profiles**, either empty or imported from this computer;
-import skips logins, transcripts, and per-machine state. Logins, settings, skills,
+import skips logins, transcripts, auto memory, and per-machine state. Logins, settings, skills,
 plugins, prompts, and MCP servers are shared by the agents on one profile: renew a
 login once in any of them, and edits made in one apply to the others.
 
