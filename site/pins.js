@@ -6,7 +6,7 @@ const hero = document.querySelector(".hero");
 const pins = [...document.querySelectorAll(".pins [data-x]")];
 const MIN_U = 1.5;
 /** Scene pixels between a figure and the bottom of its marker. */
-const LIFT = 6;
+const LIFT = 14;
 
 const OUTLINE = "#0b110f";
 const FILL = "#243633f0";
