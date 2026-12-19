@@ -156,10 +156,12 @@ function tower() {
     box(dark, -33, rail, 12);
     box(dark, -33, rail, 1, 77 - rail);
   }
-  box(dark, -22, 77, 45, 3);
-  box(edge, -22, 77, 36);
-  for (let x = -21; x <= 21; x += 6) box(dark, x, rail, 1, 77 - rail);
-  box(dark, -22, rail, 45);
+  // On the overlooks the deck also reaches past the cabin's far wall, for the radio.
+  const deck = view ? 50 : 45;
+  box(dark, -22, 77, deck, 3);
+  box(edge, -22, 77, deck - 9);
+  for (let x = -21; x <= deck - 22; x += 6) box(dark, x, rail, 1, 77 - rail);
+  box(dark, -22, rail, deck);
   box(dark, -20, 59 - up, 41, 2);
   for (let j = 0; j < 8; j++) {
     box(dark, -j * 2 - 4, 51 - up + j, 9 + j * 4);
@@ -778,7 +780,7 @@ function render(t) {
     for (const x of [40, 52, 65]) box("#241f19", towerX + x, roof + 33, 2, 19);
     ctx.restore();
     // On the rail past the cabin's far wall.
-    radio(t, towerX + 35, roof + 32);
+    radio(t, towerX + 40, roof + 32);
   } else {
     glow(towerX - 30, roof - 40, 7, "#ff442299");
     watchman(t);

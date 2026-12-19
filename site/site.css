@@ -12,10 +12,22 @@
 * {
   box-sizing: border-box;
 }
+/* SlopWorld Moss, the client's default dark theme; the page's own background stays the
+   scene's ground, so the two meet without a seam. */
+:root {
+  --accent: #97993f;
+  --accent-lit: #b8bb5c;
+  --accent-fg: #14150a;
+  --fg: #f0e8c8;
+  --fg-muted: #f0e8c8a6;
+  --surface-1: #26281d;
+  --surface-3: #303226;
+  --line: #ffffff24;
+}
 body {
   margin: 0;
   background: #11150f;
-  color: #f0e8c8;
+  color: var(--fg);
   font:
     16px / 1.5 Grotesk,
     sans-serif;
@@ -60,7 +72,7 @@ nav a:not(.install):hover {
 }
 .brand svg {
   width: 32px;
-  color: #d1d970;
+  color: var(--accent-lit);
   shape-rendering: crispEdges;
 }
 .install,
@@ -73,18 +85,18 @@ nav a:not(.install):hover {
   font-weight: 700;
 }
 .install {
-  background: #d1d970;
-  color: #14150a;
+  background: var(--accent);
+  color: var(--accent-fg);
 }
 .install:hover {
-  background: #e0df87;
+  background: var(--accent-lit);
 }
 .ghost {
-  border: 1px solid #f0e8c855;
+  border: 1px solid var(--line);
   background: #11150fb0;
 }
 .ghost:hover {
-  border-color: #f0e8c8;
+  border-color: var(--fg-muted);
 }
 .i {
   width: 17px;
@@ -101,19 +113,20 @@ nav a:not(.install):hover {
   pointer-events: none;
   background: #0d1512;
 }
-/* Browser-style tabs on the page above the client, so they read as the page's, not the app's. */
+/* The demo's scenes as numbered steps above it, joined by a line that is gold up to the
+   current one: the page's, not the client's. Gold and hard shadows as on the pins. */
 .demo {
+  --gold: #dcc465;
   position: relative;
 }
 .bar {
   display: flex;
-  align-items: end;
+  align-items: center;
   gap: 14px;
-  height: 46px;
+  margin-bottom: 14px;
 }
 .scenes {
   display: flex;
-  gap: 2px;
   margin-right: auto;
 }
 .bar button {
@@ -122,48 +135,61 @@ nav a:not(.install):hover {
   gap: 8px;
   border: 0;
   background: none;
-  color: #b4b4bc;
+  color: var(--fg-muted);
   cursor: pointer;
   font-size: 14px;
 }
 .scenes button {
-  width: 190px;
-  padding: 10px 14px;
-  border-radius: 8px 8px 0 0;
-  background: #26262a;
+  gap: 6px;
+  padding: 0;
+  font: 15px Jet;
+  color: #f0e8c8d9;
+  text-shadow: 0 1px 3px #000, 0 0 8px #0b110fcc;
 }
-.scenes button:hover {
-  background: #34343a;
-  color: #f0f0f2;
+.scenes .n {
+  display: block;
+  image-rendering: pixelated;
+  filter: drop-shadow(var(--u) var(--u) 0 #0b110fb3);
 }
-.scenes [aria-pressed="true"],
-.scenes [aria-pressed="true"]:hover {
-  background: #16170e;
-  color: #f0f0f2;
+.scenes button + button::before {
+  content: "";
+  width: clamp(20px, 4vw, 64px);
+  height: 3px;
+  margin-inline: 10px;
+  background: #dcc46559;
+  box-shadow: 2px 2px 0 #0b110fb3;
+}
+.scenes button:hover,
+.scenes [aria-pressed="true"] {
+  color: var(--fg);
+}
+.scenes [aria-pressed="true"]::before,
+.scenes button:has(~ [aria-pressed="true"])::before {
+  background: var(--gold);
 }
 .bar [role="status"] {
   align-self: center;
   font: 13px Jet;
-  color: #b8b39a;
+  color: var(--fg-muted);
   text-shadow: 0 1px 3px #000;
 }
 #replay,
 #expand {
   align-self: center;
-  color: #ddd7bb;
+  color: var(--fg);
   text-shadow: 0 1px 3px #000;
   padding: 7px 9px;
   border-radius: 5px;
 }
 #replay:hover,
 #expand:hover {
-  background: #3a3a42;
-  color: #f0f0f2;
+  background: var(--surface-3);
+  color: var(--fg);
 }
 .demo iframe {
   display: block;
-  border: 1px solid #3a3a40;
-  border-radius: 0 8px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   box-shadow: 0 -10px 32px #0008;
   width: 100%;
   height: clamp(520px, 46vw, 760px);
@@ -180,16 +206,18 @@ nav a:not(.install):hover {
   display: flex;
   flex-direction: column;
 }
+.expanded .bar {
+  margin: 0;
+  padding: 10px 14px;
+}
 .expanded .demo iframe {
   flex: 1;
   border-radius: 0;
   height: auto;
 }
 footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  color: #a9a58b;
+  text-align: right;
+  color: var(--fg-muted);
   font: 13px / 1.6 Jet;
   padding: 18px 0 40px;
 }
@@ -201,7 +229,8 @@ footer a {
 .hero {
   --focus: 66;
   position: relative;
-  overflow: hidden;
+  /* Clip, not hidden: focusing a pin at the edge must not scroll the scene sideways. */
+  overflow: clip;
   width: 100%;
   aspect-ratio: 912 / 392;
   min-height: 560px;
@@ -230,7 +259,7 @@ h1 {
   max-width: 30em;
   margin-top: 14px;
   font-size: clamp(15px, 1.15vw, 18px);
-  color: #e3dcc0;
+  color: var(--fg);
   text-shadow: 0 1px 4px #000;
 }
 .cta {
@@ -301,20 +330,17 @@ main {
   }
   .bar {
     gap: 4px;
-    padding: 0 4px 0 6px;
+    padding-inline: 4%;
   }
   .bar [role="status"],
-  .scenes .i {
+  .scenes button + button::before {
     display: none;
   }
   .scenes {
-    flex: 1;
+    gap: 12px;
   }
-  .scenes button {
-    flex: 1;
-    width: auto;
-    justify-content: center;
-    padding: 10px 4px;
+  .scenes .t {
+    font-size: 14px;
   }
   #replay {
     font-size: 0;
@@ -328,9 +354,6 @@ main {
   footer {
     padding-inline: 4%;
     font-size: 11px;
-  }
-  footer span {
-    display: none;
   }
 }
 @media (max-width: 400px) {
@@ -370,6 +393,7 @@ main {
   border: 0;
   background: none;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 .pins canvas {
   display: block;
@@ -394,11 +418,11 @@ main {
   padding: 1px 4px 2px;
   font-size: 12.5px;
   line-height: 1.35;
-  color: #dcd6bb;
+  color: var(--fg);
 }
 .bubble b {
   font: 12px Jet;
-  color: #d1d970;
+  color: var(--accent-lit);
 }
 .pins li:hover .bubble,
 .pins li:focus-within .bubble,
@@ -411,7 +435,7 @@ main {
   z-index: 3;
 }
 .pins button:focus-visible {
-  outline: 2px solid #d1d970;
+  outline: 2px solid var(--accent-lit);
   outline-offset: 2px;
 }
 @media (pointer: coarse) {
@@ -419,4 +443,32 @@ main {
     min-width: 44px;
     min-height: 48px;
   }
+}
+
+/* Name chips beside the pin markers (pins.js layTag()). */
+.pins .tag {
+  position: absolute;
+  z-index: -1;
+}
+.pins .tag canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pins .tag span {
+  position: absolute;
+  top: 50%;
+  translate: 0 -52%;
+  white-space: nowrap;
+  font: 12px Jet;
+  color: var(--accent-fg);
+}
+.pins button {
+  isolation: isolate;
+}
+/* A hard drop shadow of one art pixel under marker and chip. */
+.pins button > canvas,
+.pins .tag canvas {
+  filter: drop-shadow(var(--u) var(--u) 0 #0b110fb3);
 }

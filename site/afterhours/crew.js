@@ -17,18 +17,54 @@ const haulers = [
   [-1, 0.91, "planks", rust],
 ];
 
-/** A fall, in seconds: it pitches forward, lies face down, tries once, and stands back up. */
-const FALL = 4.2;
+/** A fall, in seconds: it pitches forward, lies face down, tries once, gets up onto its
+ * hands, catches its breath, then gets its feet under it, rocking back as it straightens. */
+const FALL = 4.4;
+const ease = (x) => x * x * (3 - 2 * x);
 function fallAngle(s) {
   const flat = Math.PI / 2;
-  const ease = (x) => x * x * (3 - 2 * x);
+  const kneel = 0.95;
   if (s < 0.45) return flat * (s / 0.45) ** 2;
   // A small bounce as it lands.
   if (s < 0.6) return flat - 0.14 * sin((Math.PI * (s - 0.45)) / 0.15);
   // One failed push-up while it lies there.
   if (s > 2.3 && s < 2.7) return flat - 0.18 * sin((Math.PI * (s - 2.3)) / 0.4);
-  if (s < FALL - 0.6) return flat;
-  return flat * (1 - ease((s - (FALL - 0.6)) / 0.6));
+  if (s < 3) return flat;
+  if (s < 3.5) return flat - (flat - kneel) * ease((s - 3) / 0.5);
+  if (s < 3.75) return kneel + 0.04 * sin((Math.PI * (s - 3.5)) / 0.25);
+  if (s < 4.15) return kneel - (kneel + 0.12) * ease((s - 3.75) / 0.4);
+  return -0.12 * (1 - ease((s - 4.15) / 0.25));
+}
+/** Getting up, it walks its feet in under itself: this far forward once it stands. */
+const RISE = 12;
+/** A dropped crate leaves its hands this long into the fall, flies, bounces and settles
+ * this far ahead; the hauler walks up to it and takes PICK seconds to lift it. */
+const RELEASE = 0.2,
+  FLIGHT = 0.5,
+  SETTLE = 0.25,
+  THROW = 46,
+  PICK = 1;
+
+/** A puff of trail dust kicked up at (x, y), k from 0 to 1 as it spreads and fades. */
+function dust({ ctx, box }, x, y, k) {
+  ctx.globalAlpha = 0.55 * (1 - k);
+  for (const side of [-1, 1]) {
+    box("#a8946a", R(x + side * (3 + 7 * k)) - 1, R(y - 2 - 3 * k), 2, 2);
+    box("#a8946a", R(x + side * (1 + 4 * k)), R(y - 1 - 5 * k));
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** A crate on its own, centred at (x, y) and turned by `angle`. */
+function looseCrate(tools, x, y, angle, direction) {
+  const { ctx } = tools;
+  ctx.save();
+  ctx.translate(R(x), R(y));
+  ctx.rotate(angle);
+  ctx.scale(direction, 1);
+  ctx.translate(-12, 9);
+  load(tools, "crate", "cargo");
+  ctx.restore();
 }
 
 // One 24-pixel stride. During stance, distance + offset is the
@@ -92,26 +128,65 @@ function load({ box, line }, kind, part = "all") {
 function haul(t, i, tools, width, ground) {
   const { ctx, box, line, oval, body, helmet, beam } = tools;
   const [direction, start, cargo, color, trips] = haulers[i];
-  let f = (t + start) % 1;
+  const length = width + 64;
+  const across = (d) => (direction > 0 ? d - 32 : width + 32 - d);
+  const lane = (x) => ground(x) + (direction > 0 ? -4 : 5);
+  let d = ((t + start) % 1) * length;
   let down = 0;
+  let dip = 0;
+  // A crate it dropped: where it is, and how it is turned.
+  let loose = null;
+  // Dust kicked up where it or its crate lands, drawn over both.
+  const puffs = [];
   if (trips !== undefined) {
-    // The lap still takes one loop: it stops where it trips and walks a little faster
-    // for the rest of the lap.
-    const length = FALL / 24;
-    const at =
-      (direction > 0 ? trips * width + 32 : width + 32 - trips * width) /
-      (width + 64);
-    const since = (t - at + start + 2) % 1;
-    if (since < length) {
-      f = at;
-      down = fallAngle(since * 24);
-    } else f = (at + (since - length) / (1 - length)) % 1;
+    // The lap still takes one loop: it walks a little faster for the rest of it.
+    const at = direction > 0 ? trips * width + 32 : width + 32 - trips * width;
+    const drops = cargo !== "pack";
+    const pick = drops ? PICK : 0;
+    const speed = (length - RISE) / (24 - FALL - pick);
+    const walk = drops ? (THROW - 12 - RISE) / speed : 0;
+    const s = ((t + start - at / length + 2) % 1) * 24;
+    if (s < FALL) {
+      down = fallAngle(s);
+      if (s > 3) d = at + RISE * (1 - sin(Math.max(down, 0)));
+      else d = at;
+    } else if (s < FALL + walk) d = at + RISE + speed * (s - FALL);
+    else if (s < FALL + walk + pick) d = at + THROW - 12;
+    else d = at + RISE + speed * (s - FALL - pick);
+    d %= length;
+
+    const xa = across(at);
+    const ya = lane(xa);
+    const xl = xa + direction * THROW;
+    const yl = lane(xl) - 7;
+    if (s > 0.45 && s < 0.95) puffs.push([xa + direction * 24, ya, (s - 0.45) / 0.5]);
+    if (drops && s >= RELEASE && s < FALL + walk + pick) {
+      const flown = s - RELEASE;
+      if (flown < FLIGHT) {
+        // From its hands, as they were mid-fall, in an arc, tumbling forward.
+        const k = flown / FLIGHT;
+        const x0 = xa + direction * 14;
+        const y0 = ya - 7;
+        loose = [x0 + (xl - x0) * k, y0 + (yl - y0) * k - 32 * k * (1 - k), (direction * Math.PI * k) / 2];
+      } else if (flown < FLIGHT + SETTLE) {
+        const k = (flown - FLIGHT) / SETTLE;
+        loose = [xl + direction * 2 * k, yl - 3 * sin(Math.PI * k), direction * (Math.PI / 2 + 0.12 * sin(Math.PI * k))];
+      } else loose = [xl + direction * 2, yl, (direction * Math.PI) / 2];
+      if (flown >= FLIGHT && flown < FLIGHT + 0.5) puffs.push([xl, yl + 7, (flown - FLIGHT) / 0.5]);
+      if (s >= FALL + walk) {
+        // It crouches, lifts the crate upright into its gripper and straightens.
+        const p = (s - FALL - walk) / pick;
+        dip = R(3 * sin(Math.PI * p));
+        const q = ease(Math.min(1, Math.max(0, (p - 0.2) / 0.6)));
+        loose.push(q);
+      }
+    }
   }
-  const distance = R((width + 64) * f);
-  const x = direction > 0 ? distance - 32 : width + 32 - distance;
-  const y = ground(x) + (direction > 0 ? -4 : 5);
+  const distance = R(d);
+  const x = across(distance);
+  const y = lane(x);
   const slope = (dx) => ground(x + dx * direction) - ground(x);
-  const bob = R(1 - cos((tau * distance) / 12));
+  const bob = R(1 - cos((tau * distance) / 12)) - dip;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(direction, 1);
@@ -125,7 +200,7 @@ function haul(t, i, tools, width, ground) {
   for (const phase of [0, 12]) {
     const { offset, lift } = stride(distance, phase);
     const bottom = slope(offset) - lift;
-    const knee = R(offset / 2) + lift;
+    const knee = R(offset / 2) + lift + dip;
     line(ink, -2, -9 - bob, knee - 2, -6 - lift, 3);
     line(ink, knee - 2, -6 - lift, offset - 2, bottom - 3, 3);
     box(phase ? steel : "#303e47", knee - 1, -6 - lift, 2, 2);
@@ -135,26 +210,22 @@ function haul(t, i, tools, width, ground) {
   ctx.translate(0, -bob);
   const head = -22;
   // Face down, the lamp lights only the patch of trail under it.
-  if (down < 0.3) beam(t, i, f, head, bob, slope);
+  if (down < 0.3) beam(t, i, distance / length, head, bob, slope);
   body(color, R(-cos((tau * distance) / 24) * 4));
   helmet(t, i, head, color);
-  // A pack stays on its back; what it carried in front lands on the trail ahead.
-  const drops = down > 0 && cargo !== "pack";
-  load(tools, cargo, drops ? "arm" : "all");
+  load(tools, cargo, loose ? "arm" : "all");
   if (down >= 0.3) tools.glow(12, head + 6, 12, "#ffd98066");
   ctx.restore();
-  if (drops) {
-    const k = Math.min(1, down / (Math.PI / 2));
-    ctx.save();
-    // Thrown clear of its head as it falls, tossed back into its hands as it stands.
-    ctx.translate(
-      x + direction * R(44 * k),
-      y + R(2 * k - 10 * sin(Math.PI * k)),
-    );
-    ctx.scale(direction, 1);
-    load(tools, cargo, "cargo");
-    ctx.restore();
+  if (loose) {
+    let [cx, cy, angle, q] = loose;
+    if (q !== undefined) {
+      cx += (x + direction * 12 - cx) * q;
+      cy += (y - bob - 9 - cy) * q;
+      angle *= 1 - q;
+    }
+    looseCrate(tools, cx, cy, angle, direction);
   }
+  for (const [px, py, k] of puffs) dust(tools, px, py, k);
 }
 
 // Two blows every two seconds, then a pause. Each blow lifts the hammer slowly, brings

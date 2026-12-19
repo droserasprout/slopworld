@@ -31,20 +31,20 @@
     <div class="cta"><a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install on Linux</a><a class="ghost" href="#demo">Try the demo ↓</a></div>
   </div>
   <ol class="pins">
-    <li class="l" data-x="616" data-y="122"><button aria-label="You" aria-describedby="pin-you" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-you" role="tooltip"><canvas></canvas><span><b>You</b>Any browser, phone included</span></span></li>
-    <li class="l" data-x="556" data-y="264"><button aria-label="Lead" aria-describedby="pin-lead" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-lead" role="tooltip"><canvas></canvas><span><b>Lead</b>Assigns tasks, reads the reports</span></span></li>
-    <li class="l" data-x="703" data-y="126"><button aria-label="Jukebox" aria-describedby="pin-jukebox" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-jukebox" role="tooltip"><canvas></canvas><span><b>Jukebox</b>Radio or the OST, on the server or in your browser</span></span></li>
-    <li class="l" data-x="782" data-y="246"><button aria-label="Board" aria-describedby="pin-board" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-board" role="tooltip"><canvas></canvas><span><b>Board</b>Agents take cards and tick their checklists</span></span></li>
-    <li data-x="336" data-y="328"><button aria-label="Workers" aria-describedby="pin-workers" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-workers" role="tooltip"><canvas></canvas><span><b>Workers</b>Sandboxed, each in its own worktree</span></span></li>
+    <li class="l" data-x="616" data-y="122"><button aria-label="Client" aria-describedby="pin-client" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-client" role="tooltip"><canvas></canvas><span><b>Client</b>Any browser, mobile included.</span></span></li>
+    <li class="l" data-x="556" data-y="264"><button aria-label="Agents" aria-describedby="pin-agents" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-agents" role="tooltip"><canvas></canvas><span><b>Agents</b>Run any CLI, prompt agents, orchestrate workers.</span></span></li>
+    <li class="l" data-x="721" data-y="137" data-lift="8"><button aria-label="Jukebox" aria-describedby="pin-jukebox" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-jukebox" role="tooltip"><canvas></canvas><span><b>Jukebox</b>Enjoy the original soundtrack or internet radio.<br>On the host or in the browser.</span></span></li>
+    <li class="l" data-x="782" data-y="246"><button aria-label="Board" aria-describedby="pin-board" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-board" role="tooltip"><canvas></canvas><span><b>Board</b>Kanban-style board for agents and humans.</span></span></li>
+    <li data-x="336" data-y="328"><button aria-label="Workers" aria-describedby="pin-workers" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-workers" role="tooltip"><canvas></canvas><span><b>Workers</b>Own sandbox, permissions, isolated worktrees.</span></span></li>
   </ol>
 </header>
 <main class="wrap">
   <section class="demo" id="demo" aria-label="Interactive demo">
     <div class="bar">
       <div class="scenes" role="group" aria-label="Demo scenes">
-        <button data-scene="hero" aria-pressed="true"><svg class="i" viewBox="0 0 18 18"><path d="M2 4l5 5-5 5m7 0h7"/></svg>Execute</button>
-        <button data-scene="board"><svg class="i" viewBox="0 0 18 18"><path d="M3 3v12M9 3v7M15 3v10" stroke-width="3"/></svg>Plan</button>
-        <button data-scene="git"><svg class="i" viewBox="0 0 18 18"><path d="M3 5v8m12-8v1q0 4-6 4t-6 3"/><circle cx="3" cy="3" r="2"/><circle cx="3" cy="15" r="2"/><circle cx="15" cy="3" r="2"/></svg>Review</button>
+        <button data-scene="hero" aria-pressed="true"><canvas class="n" aria-hidden="true"></canvas><span class="t">Execute</span></button>
+        <button data-scene="board"><canvas class="n" aria-hidden="true"></canvas><span class="t">Plan</span></button>
+        <button data-scene="git"><canvas class="n" aria-hidden="true"></canvas><span class="t">Review</span></button>
       </div>
       <span role="status">Demo playing</span>
       <button id="replay"><svg class="i" viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/></svg>Replay</button>
@@ -52,7 +52,7 @@
     </div>
     <iframe title="SlopWorld demo workspace" allowfullscreen></iframe>
   </section>
-  <footer>Sample data. Click inside the demo to take over; Replay starts over.<span>Open source · MIT · <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a></span></footer>
+  <footer>Open source · MIT · <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a></footer>
 </main>
 </body>
 </html>

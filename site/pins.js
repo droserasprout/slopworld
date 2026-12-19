@@ -1,4 +1,4 @@
-// Round "?" markers on figures in the scene, which is cropped to cover its box around
+// Round markers with an icon and a name chip on figures in the scene, which is cropped to cover its box around
 // the hero's --focus (bottom-aligned, like the scene's ?bg mode). Markers and clouds
 // are drawn in the scene's own pixels, never smaller than MIN_U.
 const scene = document.querySelector(".scene");
@@ -7,18 +7,22 @@ const pins = [...document.querySelectorAll(".pins [data-x]")];
 const MIN_U = 1.5;
 /** Scene pixels between a figure and the bottom of its marker. */
 const LIFT = 14;
+// A pin with data-lift sets its own, for a figure tucked under something.
 
 const OUTLINE = "#0b110f";
-const FILL = "#243633f0";
-const RIM = "#3e5854f0";
-const SHADE = "#1a2826f0";
+// Clouds in Moss surfaces: the panel, lit by the popover tone, shaded by the background.
+const FILL = "#26281df0";
+const RIM = "#3a3c2df0";
+const SHADE = "#1e1f15f0";
 
-/** Paints a mask of art pixels: outline around it, a lit top rim, a shaded underside. */
+/** Paints a mask of art pixels: outline around it, a lit top rim, a shaded underside,
+ * and with colors.halo a ring of that colour around the outline. */
 function paint(canvas, w, h, inside, colors) {
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext("2d");
   const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && inside(x, y);
+  const edge = (x, y) => !at(x, y) && (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1));
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       let color;
@@ -27,8 +31,10 @@ function paint(canvas, w, h, inside, colors) {
         else if (!at(x, y - 1)) color = colors.rim;
         else if (!at(x, y + 1) || !at(x, y + 2)) color = colors.shade;
         else color = colors.fill;
-      } else if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) {
+      } else if (edge(x, y)) {
         color = OUTLINE;
+      } else if (colors.halo && (edge(x - 1, y) || edge(x + 1, y) || edge(x, y - 1) || edge(x, y + 1))) {
+        color = colors.halo;
       }
       if (color) {
         g.fillStyle = color;
@@ -37,17 +43,45 @@ function paint(canvas, w, h, inside, colors) {
     }
 }
 
-const QUESTION = [".###.", "#...#", "....#", "..##.", "..#..", ".....", "..#.."];
+/** Icons on the markers, by pin name, centred. */
+const ICONS = {
+  Client: ["#########", "#.#.#####", "#########", "#.......#", "#.......#", "#.......#", "#########"],
+  Agents: ["....#....", "..#####..", ".#.....#.", ".#.#.#.#.", ".#.....#.", ".#.###.#.", "..#####.."],
+  Jukebox: ["...######", "...#....#", "...#....#", "...#....#", ".###..###", "####.####", ".##...##."],
+  Board: ["###.###.###", "###.###.###", "........###", "###.......", "###........"],
+  Workers: ["#########", "##.....##", "#.#...#.#", "#..#.#..#", "#...#...#", "#..#.#..#", "#.#...#.#", "##.....##", "#########"],
+};
 
-/** A 15×15 round button with a question mark, sitting on the bottom centre. */
-function marker(canvas, open) {
-  const inside = (x, y) => (x - 7) ** 2 + (y - 7) ** 2 <= 37;
-  paint(canvas, 15, 15, inside, {
-    fill: open ? "#d1d970" : "#a9ae5c",
-    rim: open ? "#eef0a8" : "#c9cf78",
-    shade: open ? "#9fa64e" : "#7d8243",
-    dot: (x, y) => QUESTION[y - 4]?.[x - 5] === "#",
-  });
+/** The marker canvas, in art pixels: the button, its outline and a halo. */
+const SIZE = 21;
+
+/** Marker and chip colours: Moss gold with a cream-lit rim, in a faint cream halo; open,
+ * the page's cream in a faint sand halo. */
+const GOLD = { fill: "#dcc465", rim: "#e4d28d", shade: "#a4934c", halo: "#f0e8c84d" };
+const CREAM = { fill: "#f0e8c8", rim: "#f5f0db", shade: "#ada790", halo: "#b8b39a66" };
+const colours = (open) => (open ? CREAM : GOLD);
+
+/** A round button with the pin's icon, sitting on the bottom centre. */
+function marker(canvas, open, name) {
+  const inside = (x, y) => (x - 10) ** 2 + (y - 10) ** 2 <= 56;
+  const glyph = ICONS[name] ?? [];
+  const ox = 10 - Math.floor(((glyph[0]?.length ?? 1) - 1) / 2);
+  const oy = 10 - Math.floor((glyph.length - 1) / 2);
+  paint(canvas, SIZE, SIZE, inside, { ...colours(open), dot: (x, y) => glyph[y - oy]?.[x - ox] === "#" });
+}
+
+/** The name chip: a pill tucked behind the marker, w art pixels wide, round at its far end. */
+const CHIP_H = 13;
+function chip(canvas, w, open, flip) {
+  const r = (CHIP_H - 1) / 2;
+  const inside = (x, y) => {
+    const fx = flip ? w - 1 - x : x;
+    if (y < 2 || y > CHIP_H - 3) return false;
+    const cx = w - 2 - r + 2;
+    if (fx <= cx) return true;
+    return (fx - cx) ** 2 + (y - r) ** 2 <= (r - 2) ** 2 + 1;
+  };
+  paint(canvas, w, CHIP_H, inside, colours(open));
 }
 
 /** A seeded random, so each pin keeps its cloud's shape across resizes. */
@@ -61,8 +95,11 @@ function rng(seed) {
 const M = 9; // puffs and outline around the text box
 const T = 11; // the trail of puffs under it
 
-/** A cloud around a bw×bh box at (M, M), trailing down to x = tx. */
-function cloud(canvas, bw, bh, tx, seed) {
+/**
+ * A cloud around a bw×bh box, trailing down to x = tx; `below` turns it upside down,
+ * trailing up, with the light still from above. Returns its size and the box's top.
+ */
+function cloud(canvas, bw, bh, tx, seed, below) {
   const w = bw + 2 * M;
   const h = bh + M + T;
   const rand = rng(seed);
@@ -78,67 +115,122 @@ function cloud(canvas, bw, bh, tx, seed) {
   puffs.push([tx + lean, M + bh + 4, 2.4], [tx, M + bh + 8.5, 1.4]);
   const inside = (x, y) => {
     const px = x + 0.5;
-    const py = y + 0.5;
+    const py = below ? h - y - 0.5 : y + 0.5;
     if (px >= M && px <= M + bw && py >= M && py <= M + bh) return true;
     return puffs.some(([cx, cy, r]) => (px - cx) ** 2 + (py - cy) ** 2 <= r * r);
   };
   paint(canvas, w, h, inside, { fill: FILL, rim: RIM, shade: SHADE });
-  return [w, h];
+  return [w, h, below ? T : M];
 }
 
+/** The scene's crop: scale, scene pixels per art pixel, and where its origin lands. */
+let view;
+
+/** Puts a pin at scene pixel (sx, sy), hidden outside the crop, and lays out its cloud. */
+function put(pin, i, sx, sy) {
+  const { s, u, left, top } = view;
+  const x = left + sx * s;
+  const y = top + sy * s;
+  pin.style.setProperty("--x", x + "px");
+  pin.style.setProperty("--y", y + "px");
+  pin.hidden =
+    x < scene.offsetLeft ||
+    x > scene.offsetLeft + scene.clientWidth ||
+    y < scene.offsetTop ||
+    y > scene.offsetTop + scene.clientHeight;
+  if (pin.hidden) return;
+
+  const lift = Number(pin.dataset.lift ?? LIFT);
+  const icon = pin.querySelector("button > canvas");
+  marker(icon, pin.classList.contains("open"), pin.querySelector("button").getAttribute("aria-label"));
+  icon.style.width = SIZE * u + "px";
+  icon.style.height = SIZE * u + "px";
+  pin.querySelector("button").style.paddingBottom = lift * u + "px";
+  layTag(pin, x, lift);
+
+  // The cloud sits above the marker, to its left for .l pins, kept on the page; with no
+  // room above, it hangs below the marker instead.
+  const bubble = pin.querySelector(".bubble");
+  const text = bubble.querySelector("span");
+  const bw = Math.ceil(text.offsetWidth / u);
+  const bh = Math.ceil(text.offsetHeight / u);
+  const want = pin.classList.contains("l") ? x - (bw + M) * u : x - (M + 5) * u;
+  const boxLeft = Math.min(Math.max(want, 8), hero.clientWidth - 8 - (bw + 2 * M) * u);
+  const tx = Math.round((x - boxLeft) / u);
+  const above = (SIZE + 1 + lift + bh + M + T) * u;
+  const below = y - above < 8;
+  const [w, h, textTop] = cloud(bubble.querySelector("canvas"), bw, bh, tx, 7 + i * 101, below);
+  Object.assign(bubble.style, {
+    left: boxLeft - x + "px",
+    top: (below ? -(lift - 1) * u : -((SIZE + 1 + lift) * u + h * u)) + "px",
+    width: w * u + "px",
+    height: h * u + "px",
+  });
+  text.style.left = M * u + "px";
+  text.style.top = textTop * u + "px";
+}
+
+/** The name chip beside the marker, on its right unless that runs off the hero. */
+function layTag(pin, x, lift) {
+  const { u } = view;
+  let tag = pin.querySelector(".tag");
+  if (!tag) {
+    tag = document.createElement("span");
+    tag.className = "tag";
+    tag.append(document.createElement("canvas"), document.createElement("span"));
+    pin.querySelector("button").append(tag);
+  }
+  const name = pin.querySelector("button").getAttribute("aria-label");
+  const text = tag.querySelector("span");
+  text.textContent = name;
+  const tw = Math.ceil(text.offsetWidth / u);
+  const w = 11 + 3 + tw + 6;
+  // Right of the marker, else left; with no room either side, no chip.
+  const y = view.top + pin.dataset.y * view.s;
+  const top = y - (lift + 4 + CHIP_H) * u;
+  const box = (l, r) => ({ l, r, t: top, b: top + CHIP_H * u });
+  const free = (b) => b.l >= 8 && b.r <= hero.clientWidth - 8 && ![...laid].some(([p, o]) => p !== pin && o.l < b.r && b.l < o.r && o.t < b.b && b.t < o.b);
+  const right = box(x - 11 * u, x + w * u);
+  const left = box(x - w * u, x + 11 * u);
+  const flip = !free(right);
+  if (flip && !free(left)) return tag.remove();
+  laid.set(pin, flip ? left : right);
+  chip(tag.querySelector("canvas"), w, pin.classList.contains("open"), flip);
+  Object.assign(tag.style, {
+    width: w * u + "px",
+    height: CHIP_H * u + "px",
+    bottom: (lift + 4) * u + "px",
+    left: flip ? `calc(50% - ${w * u}px)` : "50%",
+  });
+  Object.assign(text.style, { left: (flip ? 6 : 14) * u + "px" });
+}
+
+/** Chips laid out so far in this pass, as hero boxes. */
+let laid = new Map();
+
 function place() {
+  laid = new Map();
   const focus = Number(getComputedStyle(hero).getPropertyValue("--focus")) / 100;
   scene.contentDocument?.body?.style.setProperty("--focus", focus * 100 + "%");
   const sw = scene.clientWidth;
   const sh = scene.clientHeight;
   if (!sw || !sh) return;
   const s = Math.max(sw / 912, sh / 392);
-  const u = Math.max(s, MIN_U);
-  const left = scene.offsetLeft + (sw - 912 * s) * focus;
-  const top = scene.offsetTop + sh - 392 * s;
-  const width = hero.clientWidth;
-  pins.forEach((pin, i) => {
-    const x = left + pin.dataset.x * s;
-    const y = top + pin.dataset.y * s;
-    pin.style.setProperty("--x", x + "px");
-    pin.style.setProperty("--y", y + "px");
-    pin.hidden =
-      x < scene.offsetLeft ||
-      x > scene.offsetLeft + sw ||
-      y < scene.offsetTop ||
-      y > scene.offsetTop + sh;
-    if (pin.hidden) return;
-
-    const icon = pin.querySelector("button canvas");
-    marker(icon, pin.classList.contains("open"));
-    icon.style.width = 15 * u + "px";
-    icon.style.height = 15 * u + "px";
-    pin.querySelector("button").style.paddingBottom = LIFT * u + "px";
-
-    // The cloud sits above the marker, to its left for .l pins, kept on the page.
-    const bubble = pin.querySelector(".bubble");
-    const text = bubble.querySelector("span");
-    const bw = Math.ceil(text.offsetWidth / u);
-    const bh = Math.ceil(text.offsetHeight / u);
-    const want = pin.classList.contains("l") ? x - (bw + M) * u : x - (M + 5) * u;
-    const boxLeft = Math.min(Math.max(want, 8), width - 8 - (bw + 2 * M) * u);
-    const tx = Math.round((x - boxLeft) / u);
-    const [w, h] = cloud(bubble.querySelector("canvas"), bw, bh, tx, 7 + i * 101);
-    Object.assign(bubble.style, {
-      left: boxLeft - x + "px",
-      top: -((16 + LIFT) * u + h * u) + "px",
-      width: w * u + "px",
-      height: h * u + "px",
-    });
-    text.style.left = text.style.top = M * u + "px";
-  });
+  view = {
+    s,
+    u: Math.max(s, MIN_U),
+    left: scene.offsetLeft + (sw - 912 * s) * focus,
+    top: scene.offsetTop + sh - 392 * s,
+  };
+  hero.querySelector(".pins").style.setProperty("--u", view.u + "px");
+  pins.forEach((pin, i) => put(pin, i, pin.dataset.x, pin.dataset.y));
 }
 
 function setOpen(pin, open) {
   if (pin.classList.contains("open") === open) return;
   pin.classList.toggle("open", open);
   pin.querySelector("button").setAttribute("aria-expanded", open);
-  marker(pin.querySelector("button canvas"), open);
+  if (view) put(pin, pins.indexOf(pin), pin.dataset.x, pin.dataset.y);
 }
 for (const pin of pins) {
   pin.querySelector("button").addEventListener("click", (event) => {
@@ -154,6 +246,33 @@ document.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") for (const pin of pins) setOpen(pin, false);
 });
+// The demo's steps carry markers like the pins', a number on each; the current one is
+// cream, like an open pin. Drawn a little smaller than the pins.
+ICONS["1"] = ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."];
+ICONS["2"] = [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"];
+ICONS["3"] = [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###."];
+const steps = [...document.querySelectorAll(".scenes button")];
+function drawSteps() {
+  const u = matchMedia("(max-width: 760px)").matches ? 1.25 : 1.5;
+  steps.forEach((button, i) => {
+    const canvas = button.querySelector(".n");
+    marker(canvas, button.getAttribute("aria-pressed") === "true", String(i + 1));
+    canvas.style.width = canvas.style.height = SIZE * u + "px";
+    button.style.setProperty("--u", u + "px");
+  });
+}
+new MutationObserver(drawSteps).observe(document.querySelector(".scenes"), { subtree: true, attributeFilter: ["aria-pressed"] });
+matchMedia("(max-width: 760px)").addEventListener("change", drawSteps);
+drawSteps();
+
+// Once the scene is up, the markers hop one after another, in whole art pixels like the
+// scene, to show they open.
+const HOP = [-2, -3, -3, -2, 0, -1, 0];
+function jump(pin) {
+  const button = pin.querySelector("button");
+  HOP.forEach((dy, i) => setTimeout(() => (button.style.translate = dy ? `-50% ${dy * view.u}px` : ""), i * 70));
+}
+setTimeout(() => view && pins.forEach((pin, i) => setTimeout(() => jump(pin), i * 180)), 800);
 new ResizeObserver(place).observe(scene);
 scene.addEventListener("load", place);
 document.fonts.ready.then(place);
