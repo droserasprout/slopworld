@@ -1213,13 +1213,14 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
 /** The message that tells the page holding the demo that the first scene is on screen. */
 const READY = "slop-demo-ready";
 let announced = false;
-/** Once the first scene is set up and the fonts are in, tell the page: it shows the demo
- * whole then, not pane by pane. */
+/** Once the first scene is set up and the fonts are in (or 0.8 s on), tell the page: it
+ * shows the demo whole then, not pane by pane. Timers, not animation frames: a browser
+ * holds those back in a frame below the fold. */
 async function announceReady(): Promise<void> {
   if (announced) return;
   announced = true;
-  await document.fonts.ready;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 800))]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
   if (window.parent !== window) window.parent.postMessage({ type: READY }, location.origin);
 }
 

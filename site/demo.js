@@ -41,7 +41,7 @@ addEventListener("message", (event) => {
 frame.addEventListener("load", () => {
   // Cloudflare Pages serves demo.html as /app/demo.
   loaded = /\/demo(\.html)?$/.test(frame.contentWindow.location.pathname);
-  if (loaded) setTimeout(() => demo.classList.add("ready"), 5000);
+  if (loaded) setTimeout(() => demo.classList.add("ready"), 3000);
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();
   });
