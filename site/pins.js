@@ -272,7 +272,16 @@ function jump(pin) {
   const button = pin.querySelector("button");
   HOP.forEach((dy, i) => setTimeout(() => (button.style.translate = dy ? `-50% ${dy * view.u}px` : ""), i * 70));
 }
-setTimeout(() => view && pins.forEach((pin, i) => setTimeout(() => jump(pin), i * 180)), 800);
+// The scene is up once its first frame is drawn (forest.js sets renderFrame as it does).
+// Then it fades in with the pins, and they hop.
+function sceneUp() {
+  if (hero.classList.contains("ready") || !scene.contentWindow?.renderFrame) return;
+  hero.classList.add("ready");
+  place();
+  setTimeout(() => view && pins.forEach((pin, i) => setTimeout(() => jump(pin), i * 180)), 500);
+}
+scene.addEventListener("load", sceneUp);
+sceneUp();
 new ResizeObserver(place).observe(scene);
 scene.addEventListener("load", place);
 document.fonts.ready.then(place);

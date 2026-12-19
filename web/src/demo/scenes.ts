@@ -1162,6 +1162,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
     await scene.setup(stage);
     // `sidebar=0` folds the sidebar away, as a phone visitor would.
     if (!sidebar && workspace.sidebarVisible.get()) workspace.toggleSidebar();
+    void announceReady();
     while (scene.play) await scene.play(stage);
   };
   const opening = () => {
@@ -1207,6 +1208,19 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
   await new Promise((resolve) => setTimeout(resolve, 300));
   opening();
   await start(name, query.get("sidebar") !== "0").catch(ended);
+}
+
+/** The message that tells the page holding the demo that the first scene is on screen. */
+const READY = "slop-demo-ready";
+let announced = false;
+/** Once the first scene is set up and the fonts are in, tell the page: it shows the demo
+ * whole then, not pane by pane. */
+async function announceReady(): Promise<void> {
+  if (announced) return;
+  announced = true;
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (window.parent !== window) window.parent.postMessage({ type: READY }, location.origin);
 }
 
 /** Back to the workspace and data the page opened on: no dialog, no panes, the sidebar out. */

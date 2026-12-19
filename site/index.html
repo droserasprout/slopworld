@@ -7,6 +7,8 @@
   <meta name="description" content="Self-hosted on Linux: Claude Code, Codex and any CLI in sandboxed tmux sessions, with a task board and Git review in one browser tab.">
   <link rel="icon" href="favicon.png">
   <link rel="stylesheet" href="site.css">
+  <link rel="preload" href="fonts/spacegrotesk-400-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-regular.woff2" as="font" type="font/woff2" crossorigin>
   <script defer src="demo.js"></script>
   <script defer src="pins.js"></script>
 </head>
@@ -51,6 +53,7 @@
       <button id="expand" aria-label="Expand demo" title="Expand demo"><svg class="i" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
     </div>
     <iframe title="SlopWorld demo workspace" allowfullscreen></iframe>
+    <div class="cover" aria-hidden="true">Starting the demo…</div>
   </section>
   <footer>Open source · MIT · <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a></footer>
 </main>

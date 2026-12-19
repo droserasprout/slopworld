@@ -30,9 +30,18 @@ function play(scene, replay = false) {
   frame.contentWindow.location.replace(url.href);
 }
 
+// The client says when its first scene is on screen; the cover over it goes then, or a
+// few seconds after it loads if that message never comes.
+const demo = document.querySelector(".demo");
+addEventListener("message", (event) => {
+  if (event.origin === location.origin && event.source === frame.contentWindow && event.data?.type === "slop-demo-ready")
+    demo.classList.add("ready");
+});
+
 frame.addEventListener("load", () => {
   // Cloudflare Pages serves demo.html as /app/demo.
   loaded = /\/demo(\.html)?$/.test(frame.contentWindow.location.pathname);
+  if (loaded) setTimeout(() => demo.classList.add("ready"), 5000);
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();
   });

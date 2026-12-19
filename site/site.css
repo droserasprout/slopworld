@@ -111,13 +111,44 @@ nav a:not(.install):hover {
   display: block;
   border: 0;
   pointer-events: none;
-  background: #0d1512;
 }
 /* The demo's scenes as numbered steps above it, joined by a line that is gold up to the
    current one: the page's, not the client's. Gold and hard shadows as on the pins. */
 .demo {
   --gold: #dcc465;
+  --demo-h: clamp(520px, 46vw, 760px);
   position: relative;
+}
+/* Over the demo until its first scene is on screen (demo.js), so it does not build up
+   pane by pane. */
+.demo .cover {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--demo-h);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #16170e;
+  font: 13px Jet;
+  color: var(--fg-muted);
+  transition:
+    opacity 0.3s ease-out,
+    visibility 0.3s;
+}
+.demo.ready .cover {
+  opacity: 0;
+  visibility: hidden;
+}
+.expanded .demo .cover {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero .scene,
+  .pins,
+  .demo .cover {
+    transition: none;
+  }
 }
 .bar {
   display: flex;
@@ -192,7 +223,7 @@ nav a:not(.install):hover {
   border-radius: 8px;
   box-shadow: 0 -10px 32px #0008;
   width: 100%;
-  height: clamp(520px, 46vw, 760px);
+  height: var(--demo-h);
   background: #16170e;
 }
 .expanded {
@@ -236,6 +267,18 @@ footer a {
   min-height: 560px;
   /* Wide screens crop the sky, so the demo bar stays on the first screen. */
   max-height: max(560px, 86svh);
+  /* Until the scene draws: its sky and forest, roughly. */
+  background: linear-gradient(#121e20, #273d3d 18%, #4d5a4c 30%, #384b41 46%, #17251e 66%, #11150f);
+}
+/* The scene and its pins fade in together once its first frame is drawn (pins.js). */
+.hero .scene,
+.pins {
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+}
+.hero.ready .scene,
+.hero.ready .pins {
+  opacity: 1;
 }
 .hero .scene {
   position: absolute;
@@ -301,6 +344,10 @@ main {
   .hero .scene {
     height: var(--sky);
   }
+  .hero {
+    background-size: 100% var(--sky);
+    background-repeat: no-repeat;
+  }
   .intro {
     padding-top: 0;
   }
@@ -346,8 +393,11 @@ main {
     font-size: 0;
     gap: 0;
   }
-  .demo iframe {
-    height: 72svh;
+  .demo {
+    --demo-h: 72svh;
+  }
+  .demo iframe,
+  .demo .cover {
     border-inline: 0;
     border-radius: 0;
   }
