@@ -25,6 +25,8 @@ boards start with all six; on older boards an Admin sets them.
   worker** creates a linked task; select a linked task to open its feed.
 - The **Feed** lists comments, moves and linked task updates, newest first; a repeated
   task update appears only with a new note. Admins edit or remove comments.
+- Descriptions and comments render as Markdown. In their editors Enter adds a line,
+  Ctrl/Cmd+Enter saves or posts, Escape cancels a description edit.
 - Right-click a card to move, assign, prioritize, archive or delete it, or spawn a
   worker. Read-only boards and archives offer only **Open card**.
 
