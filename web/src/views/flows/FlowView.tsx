@@ -132,12 +132,25 @@ function FlowView(props: ViewProps) {
 
   const texts = (value: FlowSource): FlowTexts => ({ text: value.text, testText: value.testText });
 
+  /** The flow the editor was mounted for; a pane reused for another flow mounts afresh. */
+  let mountedFor = "";
+
   /** Show a saved version: the editor takes it unless it holds a draft. */
   createEffect(
-    () => [source(), name()] as const,
-    ([value, flowName]) => {
+    () => [source(), project(), name()] as const,
+    ([value, projectId, flowName]) => {
+      const key = `${projectId}\n${flowName}`;
+      let editor = untrack(widget);
+      if (editor && mountedFor !== key) {
+        editor.destroy();
+        editor = undefined;
+        setWidget(undefined);
+        setDirty(false);
+        setConflict(false);
+        setCheckError(null);
+        setTests(null);
+      }
       if (!value) return;
-      const editor = untrack(widget);
       if (editor) {
         if (untrack(dirty)) return;
         if (value.summary?.hash === untrack(baseHash)) return;
@@ -148,12 +161,22 @@ function FlowView(props: ViewProps) {
         editor.reset(baseline);
         return;
       }
+      if (mountedFor === key) return;
+      mountedFor = key;
       baseline = texts(value);
       setBaseHash(value.summary?.hash ?? "");
       setDiagnostics(value.diagnostics);
       void import("./flowEditor")
         .then(({ mountFlowEditor }) => {
-          if (untrack(widget) || untrack(name) !== flowName) return;
+          // Another flow took the pane while the editor loaded.
+          if (mountedFor !== key) return;
+          // A newer saved version may have arrived meanwhile.
+          const latest = untrack(source);
+          if (latest) {
+            baseline = texts(latest);
+            setBaseHash(latest.summary?.hash ?? "");
+            setDiagnostics(latest.diagnostics);
+          }
           setWidget(
             mountFlowEditor(host, {
               ...baseline,
@@ -170,25 +193,11 @@ function FlowView(props: ViewProps) {
           );
         })
         .catch((failure: unknown) => {
+          if (mountedFor === key) mountedFor = "";
           noteFailedImport(failure);
           setError(isFailedImport(failure) ? FAILED_PART : describeError(failure));
         });
     },
-  );
-
-  // A pane reused for another flow drops the editor of the previous one.
-  createEffect(
-    () => [project(), name()] as const,
-    () => {
-      const editor = untrack(widget);
-      if (!editor) return;
-      editor.destroy();
-      setWidget(undefined);
-      setDirty(false);
-      setConflict(false);
-      setTests(null);
-    },
-    { defer: true },
   );
 
   const summary = () => source()?.summary;
