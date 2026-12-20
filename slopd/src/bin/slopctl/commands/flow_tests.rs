@@ -408,29 +408,23 @@ fn dry_run_replays_a_recorded_event_and_leaves_inputs_to_it() {
 }
 
 #[test]
-fn runs_keep_the_named_flow_and_live_runs_newest_first() {
-    let (endpoint, server) = serve(
-        "200 OK",
-        r#"{"runs":[
-          {"id":"r1","flow":"deliver","status":"done","started_ms":1},
-          {"id":"r2","flow":"deliver","status":"waiting","started_ms":2},
-          {"id":"r3","flow":"triage","status":"running","started_ms":3},
-          {"id":"r4","flow":"deliver","status":"needs_you","started_ms":4}]}"#,
-    );
-    run(
-        &endpoint,
-        HOST,
-        true,
-        flow_command("flow runs --project p-1 --live deliver"),
-    )
-    .unwrap();
-    let recorded = server.join().unwrap().unwrap();
-    assert!(
-        recorded.starts_with("GET /api/runs?project=p-1 "),
-        "{recorded}"
-    );
-    assert!(is_live("uncertain"));
-    assert!(!is_live("cancelled"));
+fn runs_send_the_project_flow_and_live_filters_to_the_daemon() {
+    for (command, path) in [
+        ("flow runs", "GET /api/runs "),
+        (
+            "flow runs --project p-1 --live deliver",
+            "GET /api/runs?project=p-1&flow=deliver&live=true ",
+        ),
+        ("flow runs deliver", "GET /api/runs?flow=deliver "),
+    ] {
+        let (endpoint, server) = serve(
+            "200 OK",
+            r#"{"runs":[{"id":"r2","flow":"deliver","status":"waiting","started_ms":2}]}"#,
+        );
+        run(&endpoint, HOST, false, flow_command(command)).unwrap();
+        let recorded = server.join().unwrap().unwrap();
+        assert!(recorded.starts_with(path), "{command}: {recorded}");
+    }
 }
 
 #[test]

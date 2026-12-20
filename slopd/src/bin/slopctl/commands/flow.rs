@@ -273,12 +273,22 @@ fn decode<T: DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| format!("unexpected reply: {error}"))
 }
 
-/// A list route narrowed by the daemon to `project` (ID or name) when given.
-fn in_project(route: &str, project: Option<&str>) -> String {
-    match project {
-        Some(project) => format!("{route}?project={}", encode_component(project)),
-        None => route.to_owned(),
+/// A list route with the daemon's optional filters (`project` is an ID or name); absent
+/// filters are left out of the query.
+fn filtered(route: &str, filters: &[(&str, Option<&str>)]) -> String {
+    let query: Vec<String> = filters
+        .iter()
+        .filter_map(|(key, value)| value.map(|value| format!("{key}={}", encode_component(value))))
+        .collect();
+    if query.is_empty() {
+        route.to_owned()
+    } else {
+        format!("{route}?{}", query.join("&"))
     }
+}
+
+fn in_project(route: &str, project: Option<&str>) -> String {
+    filtered(route, &[("project", project)])
 }
 
 /// The caller's flows, in `project` when given.
@@ -563,22 +573,18 @@ impl Flows<'_> {
         Ok(())
     }
 
-    /// Runs, narrowed by the daemon to `project` when given; the flow name and `--live` are
-    /// applied here.
+    /// Runs as the daemon filters them by project, flow name and liveness.
     fn runs(&self, project: Option<&str>, name: Option<&str>, live: bool) -> Result<(), String> {
-        let reply: RunsReply = decode(self.get(&in_project(routes::FLOW_RUNS, project))?)?;
-        let mut runs: Vec<RunSummary> = reply
-            .runs
-            .into_iter()
-            .filter(|run| name.is_none_or(|name| run.flow == name))
-            .filter(|run| !live || is_live(&run.status))
-            .collect();
-        runs.sort_by_key(|run| std::cmp::Reverse(run.started_ms));
-        if self.json_output {
-            print_json(&json!({"runs": runs}));
-        } else {
-            outln!("{}", text::run_list(&runs));
-        }
+        let path = filtered(
+            routes::FLOW_RUNS,
+            &[
+                ("project", project),
+                ("flow", name),
+                ("live", live.then_some("true")),
+            ],
+        );
+        let reply = self.get(&path)?;
+        self.emit(reply, |reply: &RunsReply| text::run_list(&reply.runs))?;
         Ok(())
     }
 
@@ -597,11 +603,6 @@ impl Flows<'_> {
         self.emit(reply, text::run_summary)?;
         Ok(())
     }
-}
-
-/// A run that has not ended.
-fn is_live(status: &str) -> bool {
-    !matches!(status, "done" | "failed" | "cancelled")
 }
 
 /// Exit 1 when the check found errors or tests failed, after the report is printed.
