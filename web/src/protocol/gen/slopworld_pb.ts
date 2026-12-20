@@ -8042,7 +8042,8 @@ export const FlowSourceSchema: GenMessage<FlowSource> = /*@__PURE__*/
 
 /**
  * Create or replace a flow's source (and tests). Diagnostics never block saving; they block
- * enabling. A stale `base_hash` is refused with 409.
+ * enabling. Without `base_hash` it only creates: 409 when the flow exists. A stale `base_hash`
+ * is refused with 409. The daemon stores the text as sent (no formatter).
  *
  * @generated from message slopworld.FlowSave
  */
