@@ -540,6 +540,11 @@ message Task {
   optional string recipient_held = 13;
   // The finish gate's record, once a finish ran the project checks.
   optional TaskGate gate = 14;
+  // Structured result fields the sender declared (`result=` in flows, `--result` in slopctl).
+  repeated TaskResultField result = 15;
+  // The recipient's finished fields as a JSON object, checked against `result`; absent until a
+  // finish supplies them.
+  optional string fields_json = 16;
   reserved 7;
   reserved "summary";
 }
@@ -551,6 +556,16 @@ message TaskGate {
   repeated string runs = 2;
   // Why the finish skipped the checks; empty when they ran.
   string skipped = 3;
+}
+
+// One declared structured-result field. The recipient finishes with
+// `slopctl task finish --field NAME=VALUE`; the daemon checks each value against its kind and
+// refuses a finish that misses a field or adds an undeclared one.
+message TaskResultField {
+  string name = 1;
+  // `text`, `int`, `bool`, or `choice` (one of `choices`).
+  string kind = 2;
+  repeated string choices = 3;
 }
 
 message TaskUpdate {
@@ -646,6 +661,7 @@ message RecognizeResult {
 message CreateTaskReq {
   optional string to = 1;
   optional string body = 2;
+  repeated TaskResultField result = 3;
 }
 
 message SpawnWorkerReq {
@@ -660,6 +676,7 @@ message SpawnWorkerReq {
   optional string base = 7;
   optional string worktree_name = 8;
   optional string name = 9;
+  repeated TaskResultField result = 11;
 }
 
 message UpdateTaskReq {
@@ -667,6 +684,9 @@ message UpdateTaskReq {
   optional string note = 2;
   // A finish that skips the project's finish gate says why; the sender sees the reason.
   optional string skip_checks = 3;
+  // Structured result values as given (`--field NAME=VALUE`), parsed against the task's
+  // declared `result`; only with status `done`.
+  map<string, string> fields = 4;
 }
 
 message RemoveTasksReq {

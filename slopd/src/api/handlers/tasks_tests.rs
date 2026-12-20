@@ -428,6 +428,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
             status: Some("accepted".into()),
             note: None,
             skip_checks: None,
+            fields: std::collections::HashMap::new(),
         }),
     )
     .await
@@ -443,6 +444,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
             status: Some("working".into()),
             note: Some("reviewing".into()),
             skip_checks: None,
+            fields: std::collections::HashMap::new(),
         })
     };
     update_task(
@@ -507,6 +509,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
             status: Some("done".into()),
             note: Some("verified".into()),
             skip_checks: None,
+            fields: std::collections::HashMap::new(),
         })
     };
     assert_eq!(
@@ -689,6 +692,7 @@ async fn unknown_task_endpoints_fail_before_persistence() {
             Proto(wire::CreateTaskReq {
                 to: Some(to.into()),
                 body: Some("work".into()),
+                result: Vec::new(),
             }),
         )
         .await;
@@ -902,6 +906,7 @@ async fn worker_api_maps_checkouts_and_returns_committed_identity() {
                     } else {
                         String::new()
                     }),
+                    result: Vec::new(),
                 }),
             )
             .await
@@ -1237,6 +1242,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
                 status: Some(status.into()),
                 note: Some("latest result".into()),
                 skip_checks: None,
+                fields: std::collections::HashMap::new(),
             }),
         )
         .await
@@ -1250,6 +1256,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
                 status: Some("canceled".into()),
                 note: None,
                 skip_checks: None,
+                fields: std::collections::HashMap::new(),
             }),
         )
         .await;
@@ -1407,6 +1414,7 @@ async fn only_the_recipient_may_revise_a_final_result() {
                 status: Some(status.into()),
                 note: Some(status.into()),
                 skip_checks: None,
+                fields: std::collections::HashMap::new(),
             }),
         )
     };
@@ -1583,6 +1591,7 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
                 status: Some(status.into()),
                 note: None,
                 skip_checks: skip.map(Into::into),
+                fields: std::collections::HashMap::new(),
             }),
         )
         .await
@@ -1599,6 +1608,7 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
             status: Some("done".into()),
             note: Some("result".into()),
             skip_checks: Some("docs only".into()),
+            fields: std::collections::HashMap::new(),
         }),
     )
     .await

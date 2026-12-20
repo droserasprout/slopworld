@@ -47,6 +47,9 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             runs: gate.runs,
             skipped: gate.skipped,
         }),
+        // Structured results (SW-693) are not stored yet.
+        result: Vec::new(),
+        fields_json: None,
     }
 }
 
