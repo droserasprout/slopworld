@@ -80,3 +80,20 @@ pub(crate) trait Executor: Send + Sync {
     /// Withdraws what a cancelled run left open: its decisions and the unfinished tasks it sent.
     fn cancel(&self, ctx: &RunContext) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
+
+/// Child runs, owned by the engine (M2) and used by the executor (M3) for `flows.start`,
+/// `run.wait`, `run.result` and the run half of `wait_any`/`wait_all`.
+pub(crate) trait ChildRuns: Send + Sync {
+    /// Starts `flow` in the parent's project with `inputs` (by name), caused by the parent run:
+    /// the result is a `Run` value, or an error (unknown flow, invalid input, live key, limits).
+    fn start(
+        &self,
+        ctx: &RunContext,
+        flow: &str,
+        inputs: &Json,
+    ) -> impl Future<Output = Outcome> + Send;
+
+    /// The child's final outcome once it ended (`RunOutcome` value: id, status, ok, value,
+    /// error), None while it is live. Unknown run: an error outcome.
+    fn ended(&self, run: &str) -> impl Future<Output = Option<Outcome>> + Send;
+}
