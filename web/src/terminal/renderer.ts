@@ -19,7 +19,7 @@
 //! rotated or the offset changed. A hidden pane `release`s its surfaces and caches; the
 //! next paint rebuilds them.
 
-import type { Frame } from "./frames";
+import { type Frame, shownLine } from "./frames";
 import { liveShift } from "./historyRows";
 import type { RowRange } from "./selection";
 import { isNarrowRun, parseLine, type Run, scalarUnits } from "./sgr";
@@ -71,6 +71,38 @@ type LayerContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 function createLayer(): Layer {
   return typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+}
+
+/** Device-pixel top of layer row `row`: rows meet on whole device pixels. */
+function rowEdge(row: number, height: number, dpr: number): number {
+  return Math.round(row * height * dpr);
+}
+
+/**
+ * How far a view `shift` rows between lines is drawn up, in whole device pixels: a
+ * fractional source offset would resample every glyph.
+ */
+function rowLift(shift: number, height: number, dpr: number): number {
+  return Math.round(shift * (height * dpr));
+}
+
+/**
+ * CSS-pixel top of shown row `row` on the canvas, where `paint` draws it for a view
+ * `shift` rows between lines. Hit testing and overlays use this geometry, not the
+ * unrounded lift.
+ */
+export function shownRowTop(row: number, shift: number, height: number, dpr: number): number {
+  return (rowEdge(row, height, dpr) - rowLift(shift, height, dpr)) / dpr;
+}
+
+/** The shown row `paint` draws at CSS-pixel `y` below the canvas top; not clamped. */
+export function shownRowAt(y: number, shift: number, height: number, dpr: number): number {
+  const device = y * dpr + rowLift(shift, height, dpr);
+  const row = Math.floor(device / (height * dpr));
+  // Rounded edges sit within half a device pixel of the exact ones.
+  if (rowEdge(row + 1, height, dpr) <= device) return row + 1;
+  if (rowEdge(row, height, dpr) > device) return row - 1;
+  return row;
 }
 
 export class TerminalRenderer {
@@ -127,6 +159,11 @@ export class TerminalRenderer {
   get metrics(): CellMetrics {
     this.#scale();
     return this.#metrics;
+  }
+
+  /** Device pixels per CSS pixel at the last paint; row geometry is snapped to them. */
+  get dpr(): number {
+    return this.#dpr;
   }
 
   setTheme(theme: Theme): void {
@@ -236,9 +273,7 @@ export class TerminalRenderer {
     }
     const oldCursor = this.#paintedCursor;
     // The layer's last row is the one below a view between lines.
-    const lines = Array.from({ length: frame.rows + 1 }, (_, row) =>
-      row < frame.rows ? (frame.lines[row] ?? "") : (frame.below ?? ""),
-    );
+    const lines = Array.from({ length: frame.rows + 1 }, (_, row) => shownLine(frame, row) ?? "");
     const dirty = new Set<number>();
     const ranges = new Map<number, RowRange>();
     for (let row = 0; row < lines.length; row++) {
@@ -261,7 +296,7 @@ export class TerminalRenderer {
     if (cursor && dirty.has(cursor.y)) this.#paintCursor(frame, cursor.x, cursor.y, slot(cursor.y));
 
     // Whole device pixels: a fractional source offset would resample every glyph.
-    const lift = Math.round((frame.shift ?? 0) * this.#pitch);
+    const lift = rowLift(frame.shift ?? 0, this.#metrics.height, this.#dpr);
     this.#screen.setTransform(1, 0, 0, 1, 0, 0);
     if (full || moved || lift !== this.#composedLift) {
       this.#composite(lift, 0, lines.length);

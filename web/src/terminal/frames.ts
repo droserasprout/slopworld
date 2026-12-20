@@ -40,6 +40,18 @@ export interface Frame {
   readonly below?: string;
 }
 
+type ShownRows = Pick<Frame, "rows" | "lines" | "shift" | "below">;
+
+/** Rows intersecting the viewport, including the bottom strip between whole lines. */
+export function shownRowCount(frame: ShownRows): number {
+  return frame.rows + ((frame.shift ?? 0) > 0 && frame.below !== undefined ? 1 : 0);
+}
+
+export function shownLine(frame: ShownRows, row: number): string | undefined {
+  if (row < frame.rows) return frame.lines[row];
+  if (row < shownRowCount(frame)) return frame.below;
+}
+
 export class DeltaError extends Error {}
 
 function isLive(view: ScreenView): boolean {

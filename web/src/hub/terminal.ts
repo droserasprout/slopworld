@@ -129,6 +129,7 @@ export class TerminalFeed {
     private readonly clock: HubClock,
     private readonly scrollbackLimit: () => number | undefined,
     private readonly scrolls: ScrollBudget = UNLIMITED,
+    private readonly canCapture: () => boolean = () => true,
   ) {}
 
   retain(): void {
@@ -421,6 +422,7 @@ export class TerminalFeed {
 
   /** What the view lacks first, then lookahead; a live pane warms one window once. */
   #pump(): void {
+    if (!this.canCapture()) return;
     const live = this.live.get();
     if (!live || live.altScreen || !this.#freshScreen) return;
     const max = Math.min(live.history, this.#maxHistory());
