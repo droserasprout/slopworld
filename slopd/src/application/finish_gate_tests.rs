@@ -408,3 +408,48 @@ fn failure_output_keeps_the_last_lines_within_the_byte_limit() {
     assert!(text.len() <= FAILURE_BYTES + 200, "{}", text.len());
     assert_eq!(printable("a\u{1b}[1;31mb\u{1b}[0m\r\u{7}c"), "abc");
 }
+
+#[tokio::test]
+async fn a_held_task_is_gated_with_the_project_gate_off_and_records_the_pass() {
+    let fixture = Fixture::new("true", 1, false, TREE).await;
+    let plain = fixture.task().await;
+    // The project's gate is off: an ordinary task is not gated.
+    assert!(fixture.finish(&plain.id, None).await.is_none());
+    let held = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(|tasks| {
+            tasks.create_with(
+                Participant::named("host".into()),
+                worker(),
+                "Build it".into(),
+                None,
+                crate::tasks::TaskOptions {
+                    result: Vec::new(),
+                    hold_gate: true,
+                },
+            )
+        })
+        .await
+        .unwrap();
+    let checking = fixture.finish(&held.id, None).await.unwrap();
+    assert_eq!(checking.status, Status::Checking);
+    let done = fixture.settled(&held.id).await;
+    assert_eq!(done.status, Status::Done);
+    assert!(done.gate.unwrap().passed);
+}
+
+#[tokio::test]
+async fn checks_still_failing_after_the_retries_settle_done_without_a_pass() {
+    let fixture = Fixture::new("false", 0, true, TREE).await;
+    let task = fixture.task().await;
+    fixture.finish(&task.id, None).await.unwrap();
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done, "{:?}", done.note);
+    assert!(!done.gate.unwrap().passed);
+    // A skipped gate never counts as a pass.
+    let skipped = fixture.task().await;
+    let done = fixture.finish(&skipped.id, Some("docs")).await.unwrap();
+    assert!(!done.gate.unwrap().passed);
+}
