@@ -1,0 +1,130 @@
+//! The Start dialog's model: one field per declared `FlowInput`, and the inputs object a start
+//! sends (`FlowStart.inputs_json`). Pure, so the mapping is tested without a page.
+//!
+//! Raw values go as the daemon expects them (as `slopctl flow start` sends them): numbers and
+//! booleans as JSON scalars; a worktree (ID), agent (name), card (key), text or choice as a
+//! string. A field left empty is omitted when the input has a default, so the daemon applies
+//! it; an agent input defaulting to `"attached"` is prefilled with the worktree's attached
+//! agent instead, which the user sees and may change.
+
+import type { FlowInput, SessionView } from "../../protocol/gen/slopworld_pb";
+import type { StartInputs } from "../../app/services/runs";
+
+/** The default that means "the agent attached to the worktree". */
+export const ATTACHED = "attached";
+
+export type InputKind = "worktree" | "agent" | "card" | "str" | "int" | "bool" | "choice";
+
+const KINDS: ReadonlySet<string> = new Set(["worktree", "agent", "card", "str", "int", "bool", "choice"]);
+
+/** An unknown kind reads as text, the kind every value can be typed as. */
+export function inputKind(input: FlowInput): InputKind {
+  return KINDS.has(input.kind) ? (input.kind as InputKind) : "str";
+}
+
+/** An input's declared default, parsed; undefined when it has none or it does not parse. */
+export function declaredDefault(input: FlowInput): unknown {
+  if (input.defaultJson === undefined) return undefined;
+  try {
+    return JSON.parse(input.defaultJson) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+export const hasDefault = (input: FlowInput) => input.defaultJson !== undefined;
+
+/** What the dialog holds per input: typed text, or a checkbox's state. */
+export type Draft = Readonly<Record<string, string | boolean>>;
+
+/** A field's starting value: the declared default where it is a concrete value, else empty. */
+export function initialDraft(inputs: readonly FlowInput[]): Record<string, string | boolean> {
+  const draft: Record<string, string | boolean> = {};
+  for (const input of inputs) {
+    const value = declaredDefault(input);
+    const kind = inputKind(input);
+    if (kind === "bool") draft[input.name] = value === true;
+    else if (kind === "agent" && value === ATTACHED) draft[input.name] = "";
+    else if (typeof value === "string" || typeof value === "number") draft[input.name] = String(value);
+    else draft[input.name] = "";
+  }
+  return draft;
+}
+
+/** Agents attached to a worktree (sessions in it), configured agents first, by name. */
+export function attachedAgents(sessions: readonly SessionView[], worktree: string): SessionView[] {
+  if (!worktree) return [];
+  return sessions
+    .filter((session) => !session.host && session.worktree === worktree && (session.launch?.agent || session.worker?.enabled))
+    .sort((a, b) => Number(!!a.worker?.enabled) - Number(!!b.worker?.enabled) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Fill empty agent inputs that default to the attached agent with the first agent attached to
+ * the flow's worktree input, when there is exactly one worktree input and it is chosen.
+ */
+export function prefillAttached(
+  inputs: readonly FlowInput[],
+  draft: Draft,
+  sessions: readonly SessionView[],
+): Record<string, string | boolean> {
+  const next = { ...draft };
+  const worktrees = inputs.filter((input) => inputKind(input) === "worktree");
+  const worktree = worktrees.length === 1 ? String(draft[worktrees[0]!.name] ?? "") : "";
+  const attached = attachedAgents(sessions, worktree)[0];
+  if (!attached) return next;
+  for (const input of inputs) {
+    if (inputKind(input) !== "agent" || declaredDefault(input) !== ATTACHED) continue;
+    if (!next[input.name]) next[input.name] = attached.name;
+  }
+  return next;
+}
+
+const NEEDS: Record<InputKind, string> = {
+  worktree: "Pick a worktree.",
+  agent: "Pick an agent.",
+  card: "Pick a card.",
+  str: "Fill this in.",
+  int: "Enter a whole number.",
+  bool: "",
+  choice: "Pick one.",
+};
+
+export interface StartMapping {
+  readonly inputs: StartInputs;
+  /** Field problems by input name; nothing is sent while any remain. */
+  readonly problems: Readonly<Record<string, string>>;
+}
+
+/** The inputs object for a start, or the problems that stop it. */
+export function startInputs(declared: readonly FlowInput[], draft: Draft): StartMapping {
+  const inputs: Record<string, string | number | boolean> = {};
+  const problems: Record<string, string> = {};
+  for (const input of declared) {
+    const kind = inputKind(input);
+    const raw = draft[input.name];
+    if (kind === "bool") {
+      inputs[input.name] = raw === true;
+      continue;
+    }
+    const text = typeof raw === "string" ? raw.trim() : "";
+    if (!text) {
+      if (!hasDefault(input)) problems[input.name] = NEEDS[kind];
+      continue;
+    }
+    if (kind === "int") {
+      if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) {
+        problems[input.name] = `A whole number, not "${text}".`;
+        continue;
+      }
+      inputs[input.name] = Number(text);
+      continue;
+    }
+    if (kind === "choice" && input.choices.length && !input.choices.includes(text)) {
+      problems[input.name] = `One of ${input.choices.join(", ")}.`;
+      continue;
+    }
+    inputs[input.name] = text;
+  }
+  return { inputs, problems };
+}

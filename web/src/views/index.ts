@@ -3,6 +3,7 @@
 import { boardView } from "./board/BoardView";
 import { flowsView } from "./flows/FlowsView";
 import { flowView } from "./flows/FlowView";
+import { runView } from "./flows/RunView";
 import { helpView } from "./help/ShortcutHelpView";
 import { inboxView } from "./inbox/InboxView";
 import { jukeboxView } from "./jukebox/JukeboxView";
@@ -26,5 +27,6 @@ registerViews([
   taskView,
   flowsView,
   flowView,
+  runView,
   inboxView,
 ]);

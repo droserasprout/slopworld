@@ -40,14 +40,6 @@ export function toggleInbox(app: AppContext): void {
   else app.workspace.focus(inbox.id);
 }
 
-/** Navigations to a decision: each scrolls to it once, even to the same decision again. */
-let navigations = 0;
-
-/** Open the Inbox at one decision. */
-export function openDecision(app: AppContext, id: string | undefined): void {
-  app.workspace.open("inbox", id ? { decision: id, nav: String(++navigations) } : {}, { reuseBy: [] });
-}
-
 /**
  * The scroll a pane's props ask for: a key for the navigation to its decision once that is
  * listed, or null when there is none, it is not listed yet, or `done` is this navigation.

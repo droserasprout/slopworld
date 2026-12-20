@@ -1,8 +1,8 @@
-//! Context links of decisions (`FlowLink`): which ones open a pane here, and how.
-//! A worktree opens in Git with its branch diff; tasks and cards open their own views. A card
-//! link may name a card by key, which only the board catalog resolves: the link waits for the
-//! catalog instead of handing the board a key for an ID. Run pages come with the run views;
-//! until then a run, agent or check link is a label.
+//! Links of decisions and runs (`FlowLink`): which ones open a pane here, and how.
+//! A worktree opens in Git with its branch diff; tasks and cards open their own views, a run its
+//! run page (`run` view), a decision the Inbox at it, an agent its terminal. A card link may name
+//! a card by key, which only the board catalog resolves: the link waits for the catalog instead
+//! of handing the board a key for an ID. A check link is a label.
 
 import type { AppContext } from "../../app/context";
 import type { BrowseScope } from "../../app/services/projects";
@@ -10,12 +10,28 @@ import type { Resource } from "../../hub/resource";
 import type { BoardCatalog, Decision, FlowLink } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
+import { openTerminal } from "../agents/sessionUi";
 import { diffCommitted } from "../git/gitDiffs";
 import { openTask } from "../tasks/taskActions";
 
 /** Whether a link opens something in this client. */
 export function linkOpens(link: Pick<FlowLink, "kind">): boolean {
-  return link.kind === "task" || link.kind === "card" || link.kind === "worktree";
+  return OPENS.has(link.kind);
+}
+
+const OPENS: ReadonlySet<string> = new Set(["task", "card", "worktree", "run", "decision", "agent"]);
+
+/** Open a run's page; opening it again brings the open page forward. */
+export function openRun(app: AppContext, id: string): void {
+  app.workspace.open("run", { id }, { reuseBy: ["id"] });
+}
+
+/** Navigations to a decision: each scrolls to it once, even to the same decision again. */
+let navigations = 0;
+
+/** Open the Inbox at one decision. */
+export function openDecision(app: AppContext, id: string | undefined): void {
+  app.workspace.open("inbox", id ? { decision: id, nav: String(++navigations) } : {}, { reuseBy: [] });
 }
 
 /** A decision's context: its `about` links, then its run when `about` does not name it. */
@@ -119,6 +135,18 @@ export function openFlowLink(app: AppContext, link: FlowLink, projectId?: string
   }
   if (link.kind === "worktree") {
     openWorktree(app, link.id, link.label, projectId);
+    return;
+  }
+  if (link.kind === "run") {
+    openRun(app, link.id);
+    return;
+  }
+  if (link.kind === "decision") {
+    openDecision(app, link.id);
+    return;
+  }
+  if (link.kind === "agent") {
+    openTerminal(app, link.id);
     return;
   }
   if (link.kind === "card") openCard(app, link);

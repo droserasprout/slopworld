@@ -18,6 +18,7 @@ import { LibraryService } from "./services/library";
 import { NotificationsService } from "./services/notifications";
 import { PreferencesService } from "./services/preferences";
 import { ProjectsService } from "./services/projects";
+import { RunsService } from "./services/runs";
 import { SearchService } from "./services/search";
 import { Sessions } from "./services/sessions";
 import { Tasks } from "./services/tasks";
@@ -34,6 +35,7 @@ export interface Services {
   notifications: NotificationsService;
   preferences: PreferencesService;
   projects: ProjectsService;
+  runs: RunsService;
   files: FilesService;
   search: SearchService;
   sessions: Sessions;
@@ -59,6 +61,7 @@ export function createServices(hub: Hub): Services {
     notifications,
     preferences,
     projects,
+    runs: new RunsService(hub),
     files,
     search: new SearchService(hub, projects, files),
     sessions: new Sessions(hub),
