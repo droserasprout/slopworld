@@ -31,9 +31,23 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn queue_input(self: &Arc<Self>, name: &str, item: Input) {
+        self.queue_item(name, QueuedInput::new(item)).await;
+    }
+
+    /// Input the user typed or pasted from a client. Once the session's current run
+    /// receives it, it answers the needs-input entry pending now; an empty input answers
+    /// nothing, and a failed or discarded one leaves the entry pending.
+    pub(crate) async fn queue_user_input(self: &Arc<Self>, name: &str, command: Input) {
+        let mut item = QueuedInput::new(command);
+        if item.command.types_something() {
+            item.answers.extend(self.notifications.needs_input(name));
+        }
+        self.queue_item(name, item).await;
+    }
+
+    async fn queue_item(self: &Arc<Self>, name: &str, mut item: QueuedInput) {
         let trace = current_input_trace();
         // Gaps delay delivery but are not themselves terminal input.
-        let mut item = QueuedInput::new(item);
         if let Some(trace) = &trace
             && !matches!(&item.command, Input::Gap(_) | Input::Fence(_))
         {
@@ -82,7 +96,10 @@ impl SessionRuntime {
                     self.dispatch_queued_input(name, &identity, run_id, item)
                         .await;
                 }
-                None => Self::send_input(&self.tmux, name, item).await,
+                // No live row: nothing pending to answer.
+                None => {
+                    Self::send_input(&self.tmux, name, item).await;
+                }
             }
         }
     }
@@ -120,13 +137,14 @@ impl SessionRuntime {
         }
     }
 
-    /// Recheck ownership and send while lifecycle changes are excluded.
+    /// Recheck ownership and send while lifecycle changes are excluded. A delivered user
+    /// input then resolves the needs-input entries it answers.
     pub(in crate::session) async fn dispatch_queued_input(
-        &self,
+        self: &Arc<Self>,
         name: &str,
         identity: &str,
         run_id: u64,
-        item: QueuedInput,
+        mut item: QueuedInput,
     ) -> bool {
         // Inline fallback from root input already holds this terminal's read guard.
         let _terminal = if self.terminal_read_held(name) {
@@ -165,12 +183,21 @@ impl SessionRuntime {
             }
             return true;
         }
+        let answers = std::mem::take(&mut item.answers);
         #[cfg(test)]
-        if let Some(sink) = self.input_sink.lock().unwrap().as_ref() {
+        let sink = self.input_sink.lock().unwrap().clone();
+        #[cfg(test)]
+        let delivered = if let Some(sink) = sink {
             sink.send(item.command).unwrap();
-            return true;
+            true
+        } else {
+            Self::send_input(&self.tmux, name, item).await
+        };
+        #[cfg(not(test))]
+        let delivered = Self::send_input(&self.tmux, name, item).await;
+        if delivered && !answers.is_empty() {
+            self.answered(name, &answers).await;
         }
-        Self::send_input(&self.tmux, name, item).await;
         true
     }
 
@@ -183,7 +210,8 @@ impl SessionRuntime {
         ui.dialog(live.screen.as_ref()?)
     }
 
-    pub(crate) async fn send_input(tmux: &Tmux, name: &str, item: QueuedInput) {
+    /// Whether tmux took it.
+    pub(crate) async fn send_input(tmux: &Tmux, name: &str, item: QueuedInput) -> bool {
         for trace in &item.traces {
             trace.dispatch();
         }
@@ -211,16 +239,17 @@ impl SessionRuntime {
                 if done.send(()).is_err() {
                     tracing::trace!("input fence receiver retired");
                 }
-                return;
+                return true;
             }
             Input::Gap(delay) => {
                 tokio::time::sleep(delay).await;
-                return;
+                return true;
             }
         };
         for trace in item.traces {
             trace.done(res.is_ok());
         }
+        let delivered = res.is_ok();
         if let Err(e) = res {
             if what == "paste" {
                 tracing::warn!("paste to {name}: {e:#}");
@@ -228,10 +257,13 @@ impl SessionRuntime {
                 tracing::debug!("{what} to {name}: {e:#}");
             }
         }
+        delivered
     }
 
+    /// Keys the user typed in a client.
     pub async fn send_keys(self: &Arc<Self>, name: &str, keys: Vec<String>, literal: bool) {
-        self.queue_input(name, Input::Keys { keys, literal }).await;
+        self.queue_user_input(name, Input::Keys { keys, literal })
+            .await;
     }
 
     pub async fn send_mouse(self: &Arc<Self>, name: &str, ev: MouseInput, count: u8) {
@@ -251,10 +283,24 @@ impl SessionRuntime {
         }
     }
 
+    /// A daemon paste (a startup prompt); it answers no input request.
     pub async fn paste(self: &Arc<Self>, name: &str, text: &str) -> Result<()> {
         let _perf = crate::perf::timer("input-paste-admission");
         self.ensure_paste_ready(name).await?;
+        self.queue_input(
+            name,
+            Input::Paste {
+                bytes: text.as_bytes().to_vec(),
+            },
+        )
+        .await;
+        Ok(())
+    }
 
+    /// Text the user pasted in a client.
+    pub(crate) async fn paste_typed(self: &Arc<Self>, name: &str, text: &str) -> Result<()> {
+        let _perf = crate::perf::timer("input-paste-admission");
+        self.ensure_paste_ready(name).await?;
         self.queue_paste(name, text.as_bytes().to_vec()).await;
         Ok(())
     }
@@ -273,8 +319,9 @@ impl SessionRuntime {
         Ok(())
     }
 
+    /// A paste the user made in a client: text, a rendered prompt, an image path.
     pub(crate) async fn queue_paste(self: &Arc<Self>, name: &str, bytes: Vec<u8>) {
-        self.queue_input(name, Input::Paste { bytes }).await;
+        self.queue_user_input(name, Input::Paste { bytes }).await;
     }
 
     pub async fn resize(self: &Arc<Self>, name: &str, cols: u16, rows: u16) -> Result<()> {

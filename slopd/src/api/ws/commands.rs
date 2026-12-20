@@ -289,7 +289,6 @@ async fn handle_keys(req: KeysReq, m: &App, cap: &Cap, tx: &WsTx) {
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);
     m.sessions.send_keys(&req.name, req.keys, req.literal).await;
-    m.sessions.input_reached(&req.name).await;
 }
 
 async fn handle_resize(req: ResizeReq, m: &App, cap: &Cap, tx: &WsTx) {
@@ -345,11 +344,8 @@ async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Ev
         };
         ("image", result)
     } else {
-        ("paste", m.sessions.paste(&req.name, &req.text).await)
+        ("paste", m.sessions.paste_typed(&req.name, &req.text).await)
     };
-    if result.is_ok() {
-        m.sessions.input_reached(&req.name).await;
-    }
     command_failed(req.name, action, result)
 }
 
@@ -359,9 +355,6 @@ async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) -> Op
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);
     let result = m.sessions.paste_prompt(&req.name, &req.prompt).await;
-    if result.is_ok() {
-        m.sessions.input_reached(&req.name).await;
-    }
     command_failed(req.name, "prompt", result)
 }
 

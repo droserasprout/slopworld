@@ -170,14 +170,15 @@ impl SessionRuntime {
         self.notify(draft).await;
     }
 
-    /// Keys or a paste from a client reached the session: whatever it rang for is being
-    /// answered, so its needs-input alert resolves and the next bell rings anew.
-    pub(crate) async fn input_reached(self: &std::sync::Arc<Self>, name: &str) {
-        self.notifications
-            .clear_kinds(name, &[NotificationKind::NeedsInput]);
-        // Read first: this runs on every keystroke, and the bell is rarely latched.
-        let rung = self.live.read().await.get(name).is_some_and(|l| l.bell);
-        if rung {
+    /// The user's input reached the session's run: the needs-input entries it answers
+    /// resolve, and when one was still pending the bell latch clears so the next prompt
+    /// rings anew. A newer prompt has its own entry and keeps it, latch included.
+    pub(in crate::session) async fn answered(
+        self: &std::sync::Arc<Self>,
+        name: &str,
+        entries: &[u64],
+    ) {
+        if self.notifications.resolve_ids(entries) > 0 {
             self.clear_bell(name).await;
         }
     }

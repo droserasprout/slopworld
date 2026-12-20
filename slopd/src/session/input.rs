@@ -34,6 +34,9 @@ pub(crate) enum Input {
 pub(crate) struct QueuedInput {
     pub(crate) command: Input,
     pub(crate) traces: Vec<Arc<crate::latency::InputTrace>>,
+    /// Needs-input entries this input answers once delivered: those pending for the
+    /// session when the user typed it. A prompt raised after that has its own entry.
+    pub(crate) answers: Vec<u64>,
 }
 
 impl QueuedInput {
@@ -41,6 +44,7 @@ impl QueuedInput {
         Self {
             command,
             traces: Vec::new(),
+            answers: Vec::new(),
         }
     }
 
@@ -49,6 +53,22 @@ impl QueuedInput {
         Self {
             command,
             traces: vec![trace],
+            answers: Vec::new(),
+        }
+    }
+}
+
+impl Input {
+    /// Whether delivering it puts something in front of the agent: an empty key list or
+    /// paste answers nothing.
+    pub(crate) fn types_something(&self) -> bool {
+        match self {
+            Input::Keys { keys, .. } => keys.iter().any(|key| !key.is_empty()),
+            Input::Bytes(bytes) | Input::Paste { bytes } => !bytes.is_empty(),
+            Input::AgentPaste { .. }
+            | Input::AgentEnter { .. }
+            | Input::Gap(_)
+            | Input::Fence(_) => false,
         }
     }
 }
@@ -86,6 +106,7 @@ pub(super) fn merge_input(items: Vec<QueuedInput>) -> Vec<QueuedInput> {
             };
             if merged {
                 previous.traces.append(&mut item.traces);
+                previous.answers.append(&mut item.answers);
             }
             merged
         } else {

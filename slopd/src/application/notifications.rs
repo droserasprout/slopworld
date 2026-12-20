@@ -278,10 +278,21 @@ impl Notifications {
 
     /// Remove exactly these entries, found resolved by a caller that read them earlier.
     /// An entry raised since has a new id, so it stays.
-    pub(crate) fn resolve_ids(&self, ids: &[u64]) {
-        if !ids.is_empty() {
-            self.remove(|view| ids.contains(&view.id));
+    /// Returns how many of them were still pending.
+    pub(crate) fn resolve_ids(&self, ids: &[u64]) -> usize {
+        if ids.is_empty() {
+            return 0;
         }
+        self.remove(|view| ids.contains(&view.id)).len()
+    }
+
+    /// The session's pending needs-input entry (at most one: a new one supersedes it).
+    pub(crate) fn needs_input(&self, session: &str) -> Option<u64> {
+        self.state()
+            .pending
+            .iter()
+            .find(|view| view.kind == NotificationKind::NeedsInput && view.session == session)
+            .map(|view| view.id)
     }
 
     /// Pending failed-task alerts as (entry id, task ID), so a caller can skip reading

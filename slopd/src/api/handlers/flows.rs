@@ -158,6 +158,8 @@ enum DecisionCaller {
         name: String,
         /// ID and name of the session's project.
         project: Option<(String, String)>,
+        /// What the agent may read beyond its decisions: boards, for card references.
+        permissions: crate::config::AgentPermissions,
     },
 }
 
@@ -181,28 +183,36 @@ impl DecisionCaller {
     }
 }
 
-/// The caller `task_principal` resolved, with what decisions need to know about it.
+/// The caller `task_principal` resolved, with what decisions need to know about it. One
+/// session snapshot gives its identity, project and permissions, so a rename or name
+/// reuse between reads cannot mix two sessions. A session names its project by name,
+/// never by ID.
 async fn decision_caller(m: &App, name: String) -> Result<DecisionCaller, ApiError> {
     if name == crate::tasks::HOST {
         return Ok(DecisionCaller::Host);
     }
-    let participant = m
-        .sessions
-        .task_participant(&name)
-        .await
-        .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
-    let own = m
+    let session = m
         .sessions
         .session_cfg(&name)
         .await
-        .map(|session| session.project)
-        .unwrap_or_default();
-    let project = find_project(&*m.config_authority.read_config().await, &own)
-        .map(|project| (project.id, project.name));
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "task session no longer exists"))?;
+    if session.state_id.is_empty() {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "task session has no stable identity",
+        ));
+    }
+    let project = m
+        .config_authority
+        .read_config()
+        .await
+        .project(&session.project)
+        .map(|project| (project.id.clone(), project.name.clone()));
     Ok(DecisionCaller::Agent {
-        identity: participant.identity,
+        identity: session.state_id,
         name,
         project,
+        permissions: session.permissions,
     })
 }
 
@@ -416,7 +426,17 @@ pub(crate) async fn ask_decision(
     };
     let viewer = match &caller {
         DecisionCaller::Host => Viewer::Any,
-        DecisionCaller::Agent { identity, .. } => Viewer::Agent(identity),
+        // Agents ask only in their own project, checked above.
+        DecisionCaller::Agent {
+            identity,
+            permissions,
+            project,
+            ..
+        } => Viewer::Agent {
+            identity,
+            permissions,
+            project: project.as_ref().map_or("", |(id, _)| id.as_str()),
+        },
     };
     let decision = Inbox::new(&m)
         .ask(request, viewer)

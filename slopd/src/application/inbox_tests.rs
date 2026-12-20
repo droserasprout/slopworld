@@ -300,11 +300,17 @@ async fn an_agent_may_name_only_tasks_it_takes_part_in() {
         ..question("Deploy?")
     };
     let inbox = Inbox::new(&app);
+    let permissions = crate::config::AgentPermissions::default();
+    let agent = |identity| Viewer::Agent {
+        identity,
+        permissions: &permissions,
+        project: P1,
+    };
     assert!(matches!(
-        inbox.ask(request(), Viewer::Agent("z")).await,
+        inbox.ask(request(), agent("z")).await,
         Err(DecisionError::Invalid(_))
     ));
-    let asked = inbox.ask(request(), Viewer::Agent("x")).await.unwrap();
+    let asked = inbox.ask(request(), agent("x")).await.unwrap();
     assert_eq!(asked.about[0].label, "Port the parser");
 }
 
@@ -601,11 +607,13 @@ async fn questions_of_departed_agents_are_withdrawn_and_others_stay() {
         .unwrap();
     let host = inbox.ask(question("Host's"), Viewer::Any).await.unwrap();
 
-    // The first tick checks; later ticks check only after a departure or a config change.
-    assert!(inbox.askers_changed().await);
-    assert!(!inbox.askers_changed().await);
+    // The first tick checks; later ticks check only after a departure, a config change
+    // or an agent's ask.
+    let first = inbox.asker_check_due().await.unwrap();
+    inbox.asker_checked(first);
+    assert!(inbox.asker_check_due().await.is_none());
     app.services.inbox.departures.mark();
-    assert!(inbox.askers_changed().await);
+    assert!(inbox.asker_check_due().await.is_some());
 
     let withdrawn = inbox.withdraw_orphans().await.unwrap();
     let ids: Vec<&str> = withdrawn.iter().map(|d| d.id.as_str()).collect();
@@ -674,5 +682,150 @@ async fn a_late_answer_publishes_the_expiry_it_lost_to() {
     assert_eq!(
         card_activity(&app, &key).await.last().unwrap().1,
         "Decision “Deploy?” expired; the default answered: Wait"
+    );
+}
+
+/// An agent ask in the inbox tests' project, as `identity`.
+fn asked_by(identity: &str) -> AskRequest {
+    AskRequest {
+        asker: Actor::Agent {
+            id: identity.into(),
+            name: "gone".into(),
+        },
+        ..question("Deploy?")
+    }
+}
+
+fn open_ids(decisions: Vec<Decision>) -> Vec<String> {
+    decisions.into_iter().map(|decision| decision.id).collect()
+}
+
+#[tokio::test]
+async fn an_ask_committed_after_its_agent_departed_is_withdrawn_on_the_next_tick() {
+    let app = app();
+    let inbox = Inbox::new(&app);
+    // The agent is forgotten and a tick consumes the departure: nothing to withdraw yet.
+    app.services.inbox.departures.mark();
+    inbox.maintain(unix_ms()).await;
+    // Its ask, delayed in reference lookup or behind the change lock, commits only now.
+    let late = inbox
+        .ask(asked_by("bbbbbbbbbbbbbbbb"), Viewer::Any)
+        .await
+        .unwrap();
+    assert_eq!(
+        open_ids(app.services.decisions.open().await.unwrap()),
+        vec![late.id.clone()]
+    );
+    // No departure and no config change since, yet the next tick checks it.
+    inbox.maintain(unix_ms()).await;
+    assert!(app.services.decisions.open().await.unwrap().is_empty());
+    assert!(decision_notices(&app).is_empty());
+    // Host asks never make the check due.
+    inbox.ask(question("Host's"), Viewer::Any).await.unwrap();
+    assert!(inbox.asker_check_due().await.is_none());
+}
+
+#[tokio::test]
+async fn failed_reconciliation_and_asker_checks_are_retried_on_later_ticks() {
+    let app = app();
+    let inbox = Inbox::new(&app);
+    // An orphan, and an open decision whose notice was never raised (both committed
+    // straight to the store, as before a crash).
+    let orphan = app
+        .services
+        .decisions
+        .ask(asked_by("bbbbbbbbbbbbbbbb"), unix_ms())
+        .await
+        .value
+        .unwrap();
+    // A notice persisted for a decision that is no longer open.
+    app.services.notifications.raise(
+        &NotificationSettings::default(),
+        NotificationDraft {
+            kind: NotificationKind::Decision,
+            session: String::new(),
+            title: "stale".into(),
+            body: String::new(),
+            task_id: String::new(),
+            decision: Some("0000000000000000".into()),
+        },
+    );
+
+    // The first tick's reconciliation and asker check both fail to read the store.
+    app.services
+        .decisions
+        .failing_reads
+        .store(2, std::sync::atomic::Ordering::Release);
+    inbox.maintain(unix_ms()).await;
+    assert_eq!(decision_notices(&app), vec!["0000000000000000".to_owned()]);
+    assert_eq!(
+        open_ids(app.services.decisions.open().await.unwrap()),
+        vec![orphan.id.clone()]
+    );
+
+    // The next tick retries both, with no departure or config change in between.
+    inbox.maintain(unix_ms()).await;
+    assert!(decision_notices(&app).is_empty());
+    assert!(app.services.decisions.open().await.unwrap().is_empty());
+    // Done: later ticks neither reconcile nor check again.
+    assert!(inbox.asker_check_due().await.is_none());
+}
+
+#[tokio::test]
+async fn agents_name_cards_only_on_boards_they_may_read() {
+    let app = app();
+    let key = card(&app, "Secret plan").await;
+    let inbox = Inbox::new(&app);
+    let request = || AskRequest {
+        about: vec![Reference::new(RefKind::Card, key.clone())],
+        ..question("Deploy?")
+    };
+    let ask_as = |permissions: crate::config::AgentPermissions| {
+        let request = request();
+        let inbox = &inbox;
+        async move {
+            inbox
+                .ask(
+                    request,
+                    Viewer::Agent {
+                        identity: "x",
+                        permissions: &permissions,
+                        project: P1,
+                    },
+                )
+                .await
+        }
+    };
+    let defaults = crate::config::AgentPermissions::default;
+    // Board access off, or its own board hidden: the card answers as missing, title unread.
+    for denied in [
+        crate::config::AgentPermissions {
+            board_access: crate::config::BoardAccess::Off,
+            ..defaults()
+        },
+        crate::config::AgentPermissions {
+            own_project_board: false,
+            ..defaults()
+        },
+    ] {
+        let refused = ask_as(denied).await;
+        assert!(
+            matches!(&refused, Err(DecisionError::Invalid(message))
+                if message == &format!("No card `{key}` in this project.")),
+            "{refused:?}"
+        );
+    }
+    assert!(app.services.decisions.open().await.unwrap().is_empty());
+    // A read grant for the board, or the default own board, shows it.
+    let granted = crate::config::AgentPermissions {
+        own_project_board: false,
+        board_access: crate::config::BoardAccess::Read,
+        visible_boards: [P1.to_owned()].into(),
+        ..defaults()
+    };
+    assert_eq!(ask_as(granted).await.unwrap().about[0].label, "Secret plan");
+    assert_eq!(
+        ask_as(defaults()).await.unwrap().about[0].label,
+        "Secret plan"
     );
 }

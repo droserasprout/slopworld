@@ -261,6 +261,9 @@ pub(crate) struct DecisionStore {
     /// The earliest open deadline after the last commit, so idle maintenance ticks skip the
     /// database: [`DEADLINE_UNKNOWN`] until the connection has read it.
     next_deadline: Arc<AtomicU64>,
+    /// Test hook: this many coming reads fail, as a transient store failure would.
+    #[cfg(test)]
+    pub(crate) failing_reads: Arc<AtomicU32>,
 }
 
 impl DecisionStore {
@@ -271,6 +274,8 @@ impl DecisionStore {
             sink,
             open: Arc::default(),
             next_deadline: Arc::new(AtomicU64::new(DEADLINE_UNKNOWN)),
+            #[cfg(test)]
+            failing_reads: Arc::default(),
         }
     }
 
@@ -506,6 +511,18 @@ impl DecisionStore {
         &self,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T, DecisionError> + Send + 'static,
     ) -> Result<T, DecisionError> {
+        #[cfg(test)]
+        if self
+            .failing_reads
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(DecisionError::Internal(anyhow::anyhow!(
+                "injected read failure"
+            )));
+        }
         let store = self.clone();
         tokio::task::spawn_blocking(move || {
             let mut slot = connection(&store.db);

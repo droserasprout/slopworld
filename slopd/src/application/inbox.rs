@@ -78,16 +78,36 @@ impl Departures {
     }
 }
 
+/// What the last successful asker check saw. A check is due when any part moved: a
+/// session was forgotten, the configuration changed, or an agent's ask committed since
+/// (its asker may have departed while the ask waited, after a check had already run).
+struct AskerCheckpoint {
+    departures: u64,
+    agent_asks: u64,
+    config: Arc<crate::config::Config>,
+}
+
+impl AskerCheckpoint {
+    fn same(&self, other: &Self) -> bool {
+        self.departures == other.departures
+            && self.agent_asks == other.agent_asks
+            && Arc::ptr_eq(&self.config, &other.config)
+    }
+}
+
 /// Daemon-lifetime Inbox state beside the decision store.
 pub(crate) struct InboxRuntime {
     pub(crate) signal: Arc<InboxSignal>,
     pub(crate) departures: Arc<Departures>,
     /// Held from a change's commit through its effects.
     changes: Arc<tokio::sync::Mutex<()>>,
-    /// Persisted notices are reconciled with the store once, on the first tick.
+    /// Persisted notices were reconciled with the store; ticks retry until they are.
     reconciled: AtomicBool,
-    /// The departures and configuration the last asker check saw; None before the first.
-    askers_seen: Mutex<Option<(u64, Arc<crate::config::Config>)>>,
+    /// Agent asks committed, counted after each commit for the asker check.
+    agent_asks: AtomicU64,
+    /// The last successful asker check; None before the first. A failed check leaves it,
+    /// so the next tick retries.
+    askers_seen: Mutex<Option<AskerCheckpoint>>,
     /// Test hook: a committed ask waits here before its effects.
     #[cfg(test)]
     pub(crate) ask_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
@@ -100,6 +120,7 @@ impl InboxRuntime {
             departures: Arc::default(),
             changes: Arc::default(),
             reconciled: AtomicBool::new(false),
+            agent_asks: AtomicU64::new(0),
             askers_seen: Mutex::new(None),
             #[cfg(test)]
             ask_pause: Mutex::new(None),
@@ -120,13 +141,37 @@ pub(crate) struct InboxContent {
     pub(crate) alerts: Vec<NotificationView>,
 }
 
-/// Who a reference check is for: agents may name only tasks they take part in.
+/// Who a reference check is for. Agents may name only tasks they take part in and cards
+/// on boards they may read, as the board routes decide; anything else answers as missing.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Viewer<'a> {
     /// The user or a flow run.
     Any,
-    /// An agent's stable identity.
-    Agent(&'a str),
+    Agent {
+        /// The agent's stable identity.
+        identity: &'a str,
+        permissions: &'a crate::config::AgentPermissions,
+        /// The agent's own project ID, which its own-board permission names.
+        project: &'a str,
+    },
+}
+
+impl Viewer<'_> {
+    /// Whether the viewer may read cards on `board` (a project ID): board access of at
+    /// least Read and the board shown to it, the board routes' `agent_scope` checks.
+    fn reads_board(&self, board: &str) -> bool {
+        match self {
+            Viewer::Any => true,
+            Viewer::Agent {
+                permissions,
+                project,
+                ..
+            } => {
+                permissions.board_access >= crate::config::BoardAccess::Read
+                    && permissions.sees_board(board, Some(project))
+            }
+        }
+    }
 }
 
 /// Decision operations with their notice, card and push effects. Borrowed from the
@@ -217,6 +262,10 @@ impl<'a> Inbox<'a> {
             #[cfg(test)]
             inbox.pause_ask().await;
             let decision = inbox.publish(committed).await?;
+            if matches!(decision.asker, Actor::Agent { .. }) {
+                // After the commit: a check that ran before the insert missed this one.
+                inbox.runtime().agent_asks.fetch_add(1, Ordering::AcqRel);
+            }
             inbox.raise_notice(&decision).await;
             inbox.runtime().signal.changed();
             Ok(decision)
@@ -300,21 +349,26 @@ impl<'a> Inbox<'a> {
         committed.value
     }
 
-    /// The maintenance tick: reconcile persisted notices once, expire due decisions,
-    /// withdraw the questions of agents that are gone, resolve failed-task alerts.
+    /// The maintenance tick: reconcile persisted notices until that succeeds once, expire
+    /// due decisions, withdraw the questions of agents that are gone, resolve failed-task
+    /// alerts. A failed reconciliation or asker check is retried on the next tick.
     pub(crate) async fn maintain(&self, now: u64) {
-        if !self.runtime().reconciled.swap(true, Ordering::AcqRel)
-            && let Err(error) = self.reconcile_notices().await
-        {
-            tracing::warn!("reconciling decision notices: {error}");
+        if !self.runtime().reconciled.load(Ordering::Acquire) {
+            match self.reconcile_notices().await {
+                Ok(()) => self.runtime().reconciled.store(true, Ordering::Release),
+                Err(error) => tracing::warn!("reconciling decision notices: {error}"),
+            }
         }
         if let Err(error) = self.expire_due(now).await {
             tracing::warn!("decision deadlines: {error}");
         }
-        if self.askers_changed().await
-            && let Err(error) = self.withdraw_orphans().await
-        {
-            tracing::warn!("withdrawing questions of departed agents: {error}");
+        if let Some(checkpoint) = self.asker_check_due().await {
+            match self.withdraw_orphans().await {
+                Ok(_) => self.asker_checked(checkpoint),
+                Err(error) => {
+                    tracing::warn!("withdrawing questions of departed agents: {error}");
+                }
+            }
         }
         self.resolve_task_alerts().await;
     }
@@ -344,21 +398,30 @@ impl<'a> Inbox<'a> {
         .await
     }
 
-    /// Whether a session was forgotten or the configuration changed since the last asker
-    /// check; true on the first tick, so a restart reconciles too.
-    async fn askers_changed(&self) -> bool {
-        let config = self.app.config_authority.snapshot().await;
-        let departures = self.runtime().departures.count();
-        let mut seen = self
-            .runtime()
+    /// The checkpoint to record if an asker check now succeeds, when one is due: on the
+    /// first tick (so a restart reconciles too) and whenever a session was forgotten, the
+    /// configuration changed or an agent asked since the last successful check. Read
+    /// before the check, so anything after it makes the next tick check again.
+    async fn asker_check_due(&self) -> Option<AskerCheckpoint> {
+        let runtime = self.runtime();
+        let now = AskerCheckpoint {
+            departures: runtime.departures.count(),
+            agent_asks: runtime.agent_asks.load(Ordering::Acquire),
+            config: self.app.config_authority.snapshot().await,
+        };
+        let seen = runtime
             .askers_seen
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let changed = seen
-            .as_ref()
-            .is_none_or(|(count, old)| *count != departures || !Arc::ptr_eq(old, &config));
-        *seen = Some((departures, config));
-        changed
+        (!seen.as_ref().is_some_and(|seen| seen.same(&now))).then_some(now)
+    }
+
+    fn asker_checked(&self, checkpoint: AskerCheckpoint) {
+        *self
+            .runtime()
+            .askers_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(checkpoint);
     }
 
     /// Withdraw open questions whose agent no longer exists under any name. Stopped and
@@ -531,8 +594,10 @@ impl<'a> Inbox<'a> {
             .filter(|reference| reference.kind == RefKind::Card)
             .map(|reference| reference.id.clone())
             .collect();
-        let mut found_cards = if cards.is_empty() {
-            Vec::new()
+        // A board the viewer may not read answers as one without the card, before any
+        // lookup, so a guessed key reveals nothing.
+        let mut found_cards = if cards.is_empty() || !viewer.reads_board(project) {
+            cards.iter().map(|_| None).collect()
         } else {
             let projects =
                 super::boards::identities(&*self.app.config_authority.read_config().await);
@@ -575,7 +640,7 @@ impl<'a> Inbox<'a> {
                     let tasks = self.app.sessions.task_store();
                     let task = match viewer {
                         Viewer::Any => tasks.task_any_async(&reference.id).await?,
-                        Viewer::Agent(identity) => {
+                        Viewer::Agent { identity, .. } => {
                             tasks.task_for_async(identity, &reference.id).await?
                         }
                     }

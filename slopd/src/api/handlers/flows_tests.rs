@@ -298,3 +298,111 @@ fn alerts_and_decision_notices_project_onto_the_wire() {
     };
     assert_eq!(alert_views(&[plain]).unwrap()[0].decision, None);
 }
+
+#[tokio::test]
+async fn an_agent_asks_in_the_project_its_session_names_not_one_with_that_id() {
+    const NAMED: &str = "aaaaaaaaaaaaaaab";
+    // Project A is named after project B's ID.
+    let m = crate::application::test_application(Config {
+        projects: vec![
+            ProjectCfg::at(OTHER, "/tmp").with_id(NAMED),
+            ProjectCfg::at("other", "/tmp").with_id(OTHER),
+        ],
+        sessions: vec![SessionCfg {
+            name: "alice".into(),
+            project: OTHER.into(),
+            state_id: "aaaaaaaaaaaaaaaa".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    m.sessions.sync_from_config().await;
+    let Proto(own) = ask(&m, scoped("alice"), asking("")).await.unwrap();
+    assert_eq!(own.project, NAMED);
+    // Naming its project by name is its own; B, by B's name, is not.
+    let Proto(named) = ask(&m, scoped("alice"), asking(OTHER)).await.unwrap();
+    assert_eq!(named.project, NAMED);
+    assert_eq!(
+        status(ask(&m, scoped("alice"), asking("other")).await),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn card_references_follow_the_agents_board_permissions() {
+    let mut cfg = Config {
+        projects: vec![ProjectCfg::at("own", "/tmp").with_id(OWN)],
+        ..Default::default()
+    };
+    for (name, state, permissions) in [
+        (
+            "reader",
+            "aaaaaaaaaaaaaaaa",
+            crate::config::AgentPermissions::default(),
+        ),
+        (
+            "off",
+            "bbbbbbbbbbbbbbbb",
+            crate::config::AgentPermissions {
+                board_access: crate::config::BoardAccess::Off,
+                ..Default::default()
+            },
+        ),
+        (
+            "hidden",
+            "cccccccccccccccc",
+            crate::config::AgentPermissions {
+                own_project_board: false,
+                ..Default::default()
+            },
+        ),
+    ] {
+        cfg.sessions.push(SessionCfg {
+            name: name.into(),
+            project: "own".into(),
+            state_id: state.into(),
+            permissions,
+            ..Default::default()
+        });
+    }
+    let m = crate::application::test_application(cfg);
+    m.sessions.sync_from_config().await;
+    let boards = &m.services.boards;
+    let projects = vec![(OWN.to_owned(), "own".to_owned())];
+    let edit = |action: &str, column: String, text: &str| wire::BoardEdit {
+        board: OWN.into(),
+        action: action.into(),
+        column,
+        text: text.into(),
+        ..Default::default()
+    };
+    boards
+        .run(
+            projects.clone(),
+            Some((edit("enable-board", String::new(), "own"), "host".into())),
+        )
+        .await
+        .unwrap();
+    let column = boards.run(projects.clone(), None).await.unwrap().boards[0].columns[0]
+        .id
+        .clone();
+    let catalog = boards
+        .run(
+            projects,
+            Some((edit("add-card", column, "Secret plan"), "host".into())),
+        )
+        .await
+        .unwrap();
+    let key = catalog.boards[0].columns[0].cards[0].key.clone();
+    let about = || wire::DecisionAsk {
+        about: vec![format!("card:{key}")],
+        ..asking("")
+    };
+    for denied in ["off", "hidden"] {
+        let refused = ask(&m, scoped(denied), about()).await.unwrap_err();
+        assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+        assert!(!format!("{refused:?}").contains("Secret plan"));
+    }
+    let Proto(seen) = ask(&m, scoped("reader"), about()).await.unwrap();
+    assert_eq!(seen.about[0].label, "Secret plan");
+}

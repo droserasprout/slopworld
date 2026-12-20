@@ -257,36 +257,92 @@ async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
 }
 
 #[tokio::test]
-async fn input_reaching_a_session_resolves_its_needs_input_alert_and_bell() {
-    let manager = crate::session::test_manager(Config::default());
-    manager
-        .live
-        .write()
-        .await
-        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+async fn delivered_user_input_resolves_only_the_prompt_it_answered() {
+    // No tmux server on this socket: a send without the test sink fails.
+    let manager = crate::session::test_manager_with_socket(
+        Config::default(),
+        format!("slopd-answer-{}", uuid::Uuid::new_v4()),
+    );
+    let (tx, mut queued) = tokio::sync::mpsc::unbounded_channel();
+    let mut live = Live::new(SessionCfg::named("agent"));
+    live.input.sender = Some(tx);
+    manager.live.write().await.insert("agent".into(), live);
+    let (identity, run) = {
+        let live = manager.live.read().await;
+        (live["agent"].cfg.state_id.clone(), live["agent"].run_id)
+    };
+    let pending = || manager.notifications().needs_input("agent");
+    let typed = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect();
+
     manager
         .apply_frame("agent", agent_frame("Allow edit?", "agent", true))
         .await;
-    let needs_input = || {
-        manager
-            .notifications()
-            .pending()
-            .iter()
-            .filter(|view| {
-                view.kind == crate::application::notifications::NotificationKind::NeedsInput
-            })
-            .count()
-    };
-    assert_eq!(needs_input(), 1);
+    let first = pending().unwrap();
+
+    // Typed while the prompt is pending, but tmux refuses it: the prompt stays.
+    manager.send_keys("agent", typed(&["y"]), true).await;
+    let refused = queued.try_recv().unwrap();
+    assert_eq!(refused.answers, vec![first]);
+    manager
+        .dispatch_queued_input("agent", &identity, run, refused)
+        .await;
+    assert_eq!(pending(), Some(first));
     assert!(manager.bell_for_test("agent").await);
 
-    manager.input_reached("agent").await;
-    assert_eq!(needs_input(), 0);
+    // Typed again; before it is delivered, a new prompt replaces the first.
+    manager.send_keys("agent", typed(&["y"]), true).await;
+    let stale = queued.try_recv().unwrap();
+    manager.clear_bell("agent").await;
+    manager
+        .apply_frame("agent", agent_frame("Allow write?", "agent", true))
+        .await;
+    let second = pending().unwrap();
+    assert_ne!(second, first);
+    let (sink, mut delivered) = tokio::sync::mpsc::unbounded_channel();
+    *manager.input_sink.lock().unwrap() = Some(sink);
+    manager
+        .dispatch_queued_input("agent", &identity, run, stale)
+        .await;
+    delivered.try_recv().unwrap();
+    assert_eq!(
+        pending(),
+        Some(second),
+        "the newer prompt is not answered yet"
+    );
+    assert!(manager.bell_for_test("agent").await);
+
+    // Empty keys and daemon pastes answer nothing; a user's paste does.
+    manager.send_keys("agent", Vec::new(), true).await;
+    assert!(queued.try_recv().unwrap().answers.is_empty());
+    manager.paste("agent", "startup prompt").await.unwrap();
+    assert!(queued.try_recv().unwrap().answers.is_empty());
+    manager.paste_typed("agent", "yes").await.unwrap();
+    let answer = queued.try_recv().unwrap();
+    assert_eq!(answer.answers, vec![second]);
+
+    // Delivered to a replaced run, it is discarded and answers nothing.
+    manager
+        .dispatch_queued_input(
+            "agent",
+            &identity,
+            run + 1,
+            QueuedInput {
+                answers: vec![second],
+                ..QueuedInput::new(Input::Keys {
+                    keys: typed(&["y"]),
+                    literal: true,
+                })
+            },
+        )
+        .await;
+    assert_eq!(pending(), Some(second));
+
+    // Delivered to the run it was typed for: the prompt resolves, the next bell rings anew.
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    assert_eq!(pending(), None);
     assert!(!manager.bell_for_test("agent").await);
-    // Again, and for a session that is gone: nothing to do.
-    manager.input_reached("agent").await;
-    manager.input_reached("missing").await;
-    assert_eq!(needs_input(), 0);
 }
 
 #[tokio::test]

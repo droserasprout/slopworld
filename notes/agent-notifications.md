@@ -21,10 +21,12 @@ The pending entries of the alert kinds (needs input, task failed, agent exited) 
 Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). Each resolves when its cause
 clears, or by explicit `dismiss`:
 
-- Needs input: keys, a paste or a prompt from a client reach the session
-  (`SessionRuntime::input_reached`), or the idle agent goes back to Working with new
-  output (`FrameEffects::resumed`); a title-only change is no answer. Both clear the bell
-  latch so the next prompt rings anew. Stopping the session also resolves it.
+- Needs input: keys, a paste or a prompt from a client are delivered to the session, or
+  the idle agent goes back to Working with new output (`FrameEffects::resumed`); a
+  title-only change is no answer. User input carries the entry pending when it was typed
+  (`QueuedInput::answers`) and resolves exactly that one only after tmux took it for the
+  same run: a refused or discarded send, or a newer prompt's entry, stays. Both clear the
+  bell latch so the next prompt rings anew. Stopping the session also resolves it.
 - Agent exited: the next run's first frame (`revived`); forgetting the session.
 - Task failed: one alert per task (superseded by task ID, not session). The maintenance
   tick (`Inbox::resolve_task_alerts`) snapshots the pending alerts, reads their tasks and
@@ -43,10 +45,11 @@ Decision changes run as owned operations under one change lock (`Inbox::owned`):
 commit and its notice, card activity and push finish together even if the request is
 dropped, and a close cannot overtake the ask's notice. The first maintenance tick
 reconciles `notifications.json` against `flows.sqlite3` (drops notices of closed
-decisions, raises missing ones). An agent's open questions are withdrawn once its
-identity is gone from both config and the live map; stopped or renamed agents keep
-them. The check runs on the first tick and after a session is forgotten or the config
-changes. A deadline is enforced inside every write transaction, so an answer after it
+decisions, raises missing ones), and later ticks retry until that succeeds. An agent's
+open questions are withdrawn once its identity is gone from both config and the live
+map; stopped or renamed agents keep them. The check runs on the first tick and after a
+session is forgotten, the config changes or an agent's ask commits (it may have waited
+past its asker's departure); a failed check is retried on the next tick. A deadline is enforced inside every write transaction, so an answer after it
 loses to the default even before the tick.
 
 Traps:
