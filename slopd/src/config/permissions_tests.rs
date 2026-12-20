@@ -45,3 +45,24 @@ fn spawned_workers_never_inherit_land() {
     assert!(worker.worktrees);
     assert!(!worker.land, "a worker must not land its own work");
 }
+
+#[test]
+fn flow_access_narrows_and_host_commands_are_never_inherited() {
+    let parent = AgentPermissions {
+        flows: FlowAccess::Project,
+        host_commands: ["vm-live".into()].into(),
+        ..Default::default()
+    };
+    let template = AgentPermissions {
+        flows: FlowAccess::Own,
+        host_commands: ["vm-live".into()].into(),
+        ..Default::default()
+    };
+    let inherited = template.intersect(&parent, "project");
+    assert_eq!(inherited.flows, FlowAccess::Own);
+    assert!(inherited.host_commands.is_empty());
+    let parsed: AgentPermissions =
+        serde_json::from_str(r#"{"flows":"project","host_commands":["vm-live"]}"#).unwrap();
+    assert_eq!(parsed.flows, FlowAccess::Project);
+    assert_eq!(AgentPermissions::default().flows, FlowAccess::Deny);
+}

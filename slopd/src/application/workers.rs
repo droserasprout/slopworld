@@ -205,6 +205,8 @@ fn keep_queued_edits(
         visible_boards: _,
         worktrees,
         land,
+        flows,
+        host_commands: _,
     } = &saved.permissions;
     let (g, f) = (&granted.permissions, &fresh.permissions);
     // Seeing the worker's own project board is one setting with two routes, the dynamic
@@ -232,6 +234,8 @@ fn keep_queued_edits(
         ),
         worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
         land: pick(land, &g.land, &f.land),
+        flows: pick(flows, &g.flows, &f.flows),
+        host_commands: std::collections::BTreeSet::new(),
     };
     fresh.permissions = edited.intersect(f, project);
 

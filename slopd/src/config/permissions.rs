@@ -30,6 +30,18 @@ pub enum BoardAccess {
     Admin,
 }
 
+/// Who may write, change, start and cancel flows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowAccess {
+    #[default]
+    Deny,
+    /// Flows the agent owns.
+    Own,
+    /// Every flow in the agent's project.
+    Project,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentPermissions {
@@ -44,6 +56,10 @@ pub struct AgentPermissions {
     pub worktrees: bool,
     /// Land worktrees, which moves the project's base branch. Never inherited.
     pub land: bool,
+    pub flows: FlowAccess,
+    /// Programs `host.run` may execute outside the sandbox. Never inherited by spawned workers;
+    /// agent-written flows get only what the user grants.
+    pub host_commands: std::collections::BTreeSet<String>,
 }
 
 impl Default for AgentPermissions {
@@ -59,6 +75,8 @@ impl Default for AgentPermissions {
             visible_boards: Default::default(),
             worktrees: false,
             land: false,
+            flows: FlowAccess::Deny,
+            host_commands: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -92,6 +110,9 @@ impl AgentPermissions {
             // A spawned worker never lands, whatever its template or parent allows: it
             // would otherwise merge its own work into the base branch.
             land: false,
+            flows: self.flows.min(ceiling.flows),
+            // Like landing: a spawned worker never inherits host commands.
+            host_commands: std::collections::BTreeSet::new(),
         }
     }
 }

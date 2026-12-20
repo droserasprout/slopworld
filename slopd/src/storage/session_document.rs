@@ -64,6 +64,8 @@ const PERMISSIONS: &[&str] = &[
     "visible_boards",
     "worktrees",
     "land",
+    "flows",
+    "host_commands",
 ];
 
 // Field metadata stays explicit because disk extension lifetimes are not part of
