@@ -13,6 +13,7 @@ import {
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
+import { findPane } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
 const notices = vi.hoisted(() => [] as { text: string; tone: string; action?: { label: string; run: () => void } }[]);
@@ -186,12 +187,13 @@ describe("notification presentation", () => {
     expect(shown).toHaveLength(1);
   });
 
-  it("stays quiet about the session the user is looking at and clears what it left pending", () => {
+  it("stays quiet about the session the user is looking at and leaves it pending", () => {
     const { emit, sent, workspace, shown, setFocused } = setup();
     workspace.open("terminal", { session: "a" });
     emit("notification", delivery({ id: 5n, kind: "needs_input", persistent: true }));
     expect(notices).toEqual([]);
-    expect(dismissals(sent)).toEqual([{ ids: [5n], session: undefined }]);
+    // Seeing never removes an Inbox item: only the daemon or an explicit dismissal does.
+    expect(dismissals(sent)).toEqual([]);
 
     // Unfocused, the same session notifies like any other.
     setFocused(false);
@@ -199,24 +201,52 @@ describe("notification presentation", () => {
     expect(shown).toHaveLength(1);
   });
 
-  it("still alerts a failure of the session the user is looking at, without leaving it pending", () => {
+  it("still alerts a failure of the session the user is looking at, and leaves it pending", () => {
     const { emit, sent, workspace, shown } = setup();
     workspace.open("terminal", { session: "a" });
     emit("notification", delivery({ id: 8n, kind: "session_died", title: "a exited", persistent: true }));
     expect(notices.map((n) => [n.text, n.tone])).toEqual([["a exited", "danger"]]);
-    expect(dismissals(sent)).toEqual([{ ids: [8n], session: undefined }]);
+    expect(dismissals(sent)).toEqual([]);
     expect(shown).toEqual([]);
   });
 
-  it("clears a session's pending notifications when its pane gains focus", () => {
-    const { emit, sent, workspace, setFocused } = setup();
+  it("keeps a session's pending notifications when its pane gains focus", () => {
+    const { emit, sent, workspace, setFocused, notifications } = setup();
     setFocused(false);
     workspace.open("terminal", { session: "b" });
     emit("attention", create(AttentionSchema, { pending: [delivery({ id: 7n, session: "a", persistent: true })] }));
     workspace.open("terminal", { session: "a" });
-    expect(dismissals(sent)).toEqual([]);
     setFocused(true);
-    expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
+    expect(dismissals(sent)).toEqual([]);
+    expect(notifications.forSession("a").map((n) => n.id)).toEqual([7n]);
+  });
+
+  it("leaves a latched bell alone while the session has a pending notification", () => {
+    const { emit, sent, workspace, sessions } = setup();
+    emit("attention", create(AttentionSchema, { pending: [delivery({ id: 7n, session: "a", persistent: true })] }));
+    workspace.open("terminal", { session: "a" });
+    sessions.set([create(SessionViewSchema, { name: "a", runtime: { bell: true } }), sessions.get()[1]!]);
+    // A dismissal naming the session would remove its pending entry too.
+    expect(dismissals(sent)).toEqual([]);
+  });
+
+  it("opens a decision's notification in the Inbox", () => {
+    const { emit, workspace, shown, setFocused } = setup();
+    emit("notification", delivery({ id: 3n, kind: "decision", session: "", taskId: "d-1", title: "Land SW-1?" }));
+    expect(notices.map((n) => [n.text, n.tone, n.action?.label])).toEqual([["Land SW-1?", "info", "Open"]]);
+    notices[0]!.action!.run();
+    const opened = () => {
+      const layout = workspace.layout.get();
+      const focused = workspace.focused.get();
+      return layout && focused ? findPane(layout, focused)?.pane : undefined;
+    };
+    expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-1" } });
+
+    setFocused(false);
+    emit("notification", delivery({ id: 4n, kind: "decision", session: "", taskId: "d-2", title: "Deploy?" }));
+    expect(shown.map((n) => n.tag)).toEqual(["slopworld-d-2"]);
+    shown[0]!.clicked();
+    expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-2" } });
   });
 
   it("clears a latched bell with no notice behind it when its pane is focused", () => {
@@ -259,13 +289,12 @@ describe("notification presentation", () => {
     expect(dismissals(sent)).toEqual([]);
   });
 
-  it("keeps an idle window's pending marks until the user comes back", () => {
+  it("keeps an idle window's pending marks when the user comes back", () => {
     const { emit, sent, workspace, setPresent } = setup();
     workspace.open("terminal", { session: "a" });
     setPresent(false);
     emit("attention", create(AttentionSchema, { pending: [delivery({ id: 7n, session: "a", persistent: true })] }));
-    expect(dismissals(sent)).toEqual([]);
     setPresent(true);
-    expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
+    expect(dismissals(sent)).toEqual([]);
   });
 });

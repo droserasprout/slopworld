@@ -6,6 +6,7 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { describeError } from "../protocol/wire";
+import { InboxButton } from "../views/inbox/InboxButton";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
 import { CommandPalette } from "./CommandPalette";
@@ -30,8 +31,8 @@ export function App() {
     const current = status();
     return current.kind === "unpaired" ? current : undefined;
   };
-  const boardKeys = () => {
-    const keys = app.commands.keysFor("board.toggle");
+  const keysOf = (command: string) => {
+    const keys = app.commands.keysFor(command);
     return keys.length ? ` (${keys[0]})` : "";
   };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
@@ -127,12 +128,22 @@ export function App() {
                   type="button"
                   class="topbar-button"
                   aria-label="Board"
-                  title={`Board${boardKeys()}`}
+                  title={`Board${keysOf("board.toggle")}`}
                   onClick={() => app.commands.run("board.toggle")}
                 >
                   <Icon slot="board" />
                 </button>
               </Show>
+              <button
+                type="button"
+                class="topbar-button"
+                aria-label="Flows"
+                title={`Flows${keysOf("flows.toggle")}`}
+                onClick={() => app.commands.run("flows.toggle")}
+              >
+                <Icon slot="flows" />
+              </button>
+              <InboxButton keys={keysOf("inbox.toggle")} />
               <button
                 type="button"
                 class="topbar-button"

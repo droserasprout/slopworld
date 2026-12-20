@@ -265,6 +265,30 @@ glyph = "cod-project"
 code = "eb30"
 note = "the Board view: columns of cards"
 
+[flows]
+glyph = "cod-type_hierarchy"
+code = "ebb9"
+note = "the Flows view: programs that branch into steps"
+
+[inbox]
+glyph = "cod-inbox"
+code = "eb09"
+note = "the Inbox view: decisions and alerts waiting for the user"
+
+[beaker]
+glyph = "cod-beaker"
+code = "ea79"
+note = "a flow's tests"
+
+[save]
+glyph = "cod-save"
+code = "eb4b"
+
+[warning]
+glyph = "cod-warning"
+code = "ea6c"
+note = "a flow diagnostic that does not block enabling"
+
 # Usage window icons.
 
 [usage_claude]

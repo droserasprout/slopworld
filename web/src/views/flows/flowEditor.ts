@@ -1,0 +1,134 @@
+//! The lazily loaded flow editor: CodeMirror with Python highlighting and daemon diagnostics.
+//!
+//! One view shows either of a flow's two files, `NAME.star` or `NAME_test.star`; each keeps its
+//! own state (text, selection, undo history) while the other is shown. `@codemirror/lint` asks
+//! `check` for diagnostics shortly after typing stops, sending both drafts, and keeps the reply
+//! only while the document is the one it checked. The page (`FlowView`) owns saving, the
+//! source's lifetime and what a failed check shows.
+
+import { python } from "@codemirror/lang-python";
+import { syntaxHighlighting } from "@codemirror/language";
+import { forceLinting, lintGutter, linter } from "@codemirror/lint";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { basicSetup } from "codemirror";
+import type { FlowDiagnostic } from "../../protocol/gen/slopworld_pb";
+import { appearance } from "../../ui/themes/themes";
+import { codeHighlighter } from "../readers/codeHighlight";
+import { codeTheme } from "../readers/codeTheme";
+import { type FlowFile, lintDiagnostics } from "./diagnostics";
+
+/** Typing pauses this long before the daemon checks the draft. */
+const CHECK_DELAY_MS = 600;
+
+export interface FlowTexts {
+  readonly text: string;
+  readonly testText: string;
+}
+
+export interface FlowEditorOptions extends FlowTexts {
+  /** The flow's name: diagnostics name their file by it. */
+  readonly name: string;
+  readonly file: FlowFile;
+  readonly editable: boolean;
+  /** Either file's text changed. */
+  changed(): void;
+  save(): void;
+  /** Diagnostics for both drafts; null when the check failed (the page says why). */
+  check(texts: FlowTexts): Promise<readonly FlowDiagnostic[] | null>;
+}
+
+export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions) {
+  const theme = new Compartment();
+  let file = options.file;
+  let alive = true;
+
+  const extensions = (which: FlowFile): Extension[] => [
+    EditorState.readOnly.of(!options.editable),
+    EditorView.editable.of(options.editable),
+    EditorView.contentAttributes.of({
+      "aria-label": which === "test" ? `${options.name}_test.star` : `${options.name}.star`,
+      tabindex: "0",
+    }),
+    keymap.of([
+      {
+        key: "Mod-s",
+        run: () => {
+          if (options.editable) options.save();
+          return true;
+        },
+      },
+    ]),
+    basicSetup,
+    theme.of(codeTheme(appearance.get())),
+    syntaxHighlighting(codeHighlighter),
+    python(),
+    lintGutter(),
+    linter(
+      async (view) => {
+        const doc = view.state.doc;
+        const diagnostics = await options.check(texts());
+        return diagnostics && alive ? lintDiagnostics(doc, diagnostics, options.name, which) : [];
+      },
+      { delay: CHECK_DELAY_MS },
+    ),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) options.changed();
+    }),
+  ];
+
+  const states: Record<FlowFile, EditorState> = {
+    flow: EditorState.create({ doc: options.text, extensions: extensions("flow") }),
+    test: EditorState.create({ doc: options.testText, extensions: extensions("test") }),
+  };
+  const view = new EditorView({ parent, state: states[file] });
+  const offAppearance = appearance.subscribe((slot) => view.dispatch({ effects: theme.reconfigure(codeTheme(slot)) }));
+
+  /** Both drafts: the shown file from the view, the other from its kept state. */
+  function texts(): FlowTexts {
+    states[file] = view.state;
+    return { text: states.flow.doc.toString(), testText: states.test.doc.toString() };
+  }
+
+  return {
+    texts,
+    file: () => file,
+    /** Show the other file, keeping this one's state for when it comes back. */
+    show(next: FlowFile) {
+      if (next === file || !alive) return;
+      states[file] = view.state;
+      file = next;
+      view.setState(states[next]);
+      // The kept state may predate a color-mode change.
+      view.dispatch({ effects: theme.reconfigure(codeTheme(appearance.get())) });
+      view.focus();
+    },
+    /** Replace both files with saved text, dropping undo history. */
+    reset(next: FlowTexts) {
+      if (!alive) return;
+      states.flow = EditorState.create({ doc: next.text, extensions: extensions("flow") });
+      states.test = EditorState.create({ doc: next.testText, extensions: extensions("test") });
+      view.setState(states[file]);
+    },
+    /** Check again now, as after a save or a failed check. */
+    recheck() {
+      if (alive) forceLinting(view);
+    },
+    jump(line: number) {
+      if (!alive || !Number.isSafeInteger(line) || line < 1) return;
+      const anchor = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
+      view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) });
+      view.focus();
+    },
+    focus() {
+      view.focus();
+    },
+    destroy() {
+      alive = false;
+      offAppearance();
+      view.destroy();
+    },
+  };
+}
+
+export type FlowEditor = ReturnType<typeof mountFlowEditor>;

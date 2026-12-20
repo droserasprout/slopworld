@@ -1,0 +1,218 @@
+/* The Inbox, laid out for a phone first: one column of cards with wide buttons. */
+
+.inbox-view {
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 760px;
+  margin-inline: auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.inbox-toolbar h1 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.inbox-project,
+.inbox-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.inbox-project h2,
+.inbox-alerts h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--fg-muted);
+}
+
+.inbox-alerts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.inbox-dim {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  scroll-margin-top: var(--space-3);
+}
+
+.inbox-card.highlighted {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.inbox-card.refused {
+  border-color: var(--danger);
+}
+
+.inbox-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-card-header h3 {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.inbox-body {
+  overflow-wrap: anywhere;
+}
+
+.inbox-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inbox-link {
+  display: inline-block;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+button.inbox-link {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.inbox-earlier summary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.inbox-earlier ol {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+}
+
+.inbox-comment .textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.inbox-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Thumb-sized targets: a review is often answered from a phone. */
+.inbox-choices .btn {
+  min-height: 40px;
+  flex: 1 1 auto;
+}
+
+.inbox-choice.default {
+  border-style: dashed;
+}
+
+.inbox-deadline {
+  color: var(--warning);
+  font-size: var(--text-sm);
+}
+
+.inbox-refusal {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
+.inbox-refusal span {
+  color: var(--fg);
+}
+
+.inbox-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--accent);
+}
+
+.inbox-alert.failed {
+  color: var(--danger);
+}
+
+.inbox-alert-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.inbox-alert-body {
+  font-size: var(--text-sm);
+}
+
+.inbox-alert-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.inbox-alert-actions .btn {
+  min-height: 36px;
+}
+
+/* The top bar entry's count. */
+
+.inbox-button {
+  position: relative;
+}
+
+.inbox-badge {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--danger);
+  color: var(--on-danger);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  box-sizing: border-box;
+}

@@ -9,8 +9,10 @@ import type { Hub } from "../hub/hub";
 import { BoardsService } from "./services/boards";
 import { createLaunchCatalog, type LaunchCatalog } from "./services/catalog";
 import { FilesService } from "./services/files";
+import { FlowsService } from "./services/flows";
 import { GitService } from "./services/git";
 import { HostAvatarService } from "./services/hostAvatar";
+import { InboxService } from "./services/inbox";
 import { JukeboxService } from "./services/jukebox";
 import { LibraryService } from "./services/library";
 import { NotificationsService } from "./services/notifications";
@@ -23,8 +25,10 @@ import { createUsage } from "./services/usage";
 
 export interface Services {
   boards: BoardsService;
+  flows: FlowsService;
   git: GitService;
   hostAvatar: HostAvatarService;
+  inbox: InboxService;
   jukebox: JukeboxService;
   library: LibraryService;
   notifications: NotificationsService;
@@ -43,13 +47,16 @@ export function createServices(hub: Hub): Services {
   const projects = new ProjectsService(hub, preferences);
   const watches = new FileWatches(hub);
   const files = new FilesService(hub, projects, watches);
+  const notifications = new NotificationsService(hub);
   return {
     boards: new BoardsService(hub),
+    flows: new FlowsService(hub),
     git: new GitService(hub, projects, watches),
     hostAvatar: new HostAvatarService(hub),
+    inbox: new InboxService(hub, notifications),
     jukebox: new JukeboxService(hub, preferences),
     library: new LibraryService(hub),
-    notifications: new NotificationsService(hub),
+    notifications,
     preferences,
     projects,
     files,

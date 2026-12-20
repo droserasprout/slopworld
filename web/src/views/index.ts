@@ -1,7 +1,10 @@
 //! Every workspace view. Add one import and one array entry per view.
 
 import { boardView } from "./board/BoardView";
+import { flowsView } from "./flows/FlowsView";
+import { flowView } from "./flows/FlowView";
 import { helpView } from "./help/ShortcutHelpView";
+import { inboxView } from "./inbox/InboxView";
 import { jukeboxView } from "./jukebox/JukeboxView";
 import { projectsView } from "./projects/ProjectsView";
 import { codeView } from "./readers/CodeView";
@@ -21,4 +24,7 @@ registerViews([
   codeView,
   readerView,
   taskView,
+  flowsView,
+  flowView,
+  inboxView,
 ]);

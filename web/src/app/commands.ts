@@ -1,8 +1,8 @@
 //! Workspace-level commands and their default chords.
 //!
 //! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
-//! workspace tree, F2–F6 sidebar tabs, F9 the Open section, F10 board, F12 terminal, ? help, Ctrl+` palette, Alt+Z/X
-//! sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
+//! workspace tree, F2–F6 sidebar tabs, F7 flows, F8 inbox, F9 the Open section, F10 board, F12 terminal,
+//! ? help, Ctrl+` palette, Alt+Z/X sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
 //! splits and pane focus. Feature commands live with their features and register through
 //! `CommandRegistry`.
 
@@ -14,8 +14,10 @@ import { openPaletteAt } from "../ui/CommandPalette";
 import { showHint } from "../ui/kit/bubble";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
+import { newFlowDialog, toggleFlows } from "../views/flows/FlowsView";
 import { browseCommands } from "../views/git/gitCommands";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
+import { toggleInbox } from "../views/inbox/InboxView";
 import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
 import { libraryCommands } from "../views/library/libraryCommands";
 import { projectCommands } from "../views/projects/projectCommands";
@@ -69,6 +71,9 @@ export function workspaceCommands(app: AppContext): Command[] {
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
     { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F10"], run: () => toggleBoard(app) },
+    { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F7"], run: () => toggleFlows(app) },
+    { id: "inbox.toggle", title: "Toggle Inbox", category: "View", keys: ["F8"], run: () => toggleInbox(app) },
+    { id: "flows.new", title: "New flow", category: "Create", run: () => newFlowDialog() },
     {
       id: "jukebox.open",
       title: "Open jukebox",

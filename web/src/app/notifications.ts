@@ -5,7 +5,10 @@
 //! most recently. This client reports focus and that ability, skips progress on the
 //! session the user is attending to (failures still alert), raises a system notification
 //! only while the user is not attending (or when the in-app channel is off), and keeps
-//! one per session.
+//! one per session. A decision's notification opens it in the Inbox.
+//!
+//! Attending decides only what shows, never what stays pending: a pending notification is an
+//! Inbox alert until its cause clears in the daemon or the user dismisses it.
 //!
 //! Attending means a focused window with user input in the last `IDLE_MS`: a desktop
 //! left fullscreen with the screensaver inhibited stays focused for hours with nobody
@@ -13,9 +16,11 @@
 
 import type { Notification as Delivery } from "../protocol/gen/slopworld_pb";
 import { showNotice } from "../ui/kit/notice";
+import { openDecision } from "../views/inbox/InboxView";
 import { openTerminal } from "../views/agents/sessionUi";
 import { findPane } from "../workspace/layout";
 import type { AppContext } from "./context";
+import { DECISION_NOTIFICATION, notifiedDecision } from "./services/inbox";
 import { isFailure } from "./services/notifications";
 
 const BODY_CHARS = 160;
@@ -117,26 +122,30 @@ function brief(text: string): string {
 
 function tone(kind: string) {
   if (isFailure(kind)) return "danger" as const;
-  return kind === "needs_input" ? ("info" as const) : ("success" as const);
+  return kind === "needs_input" || kind === DECISION_NOTIFICATION ? ("info" as const) : ("success" as const);
 }
 
 export function bindNotifications(app: AppContext, host: NotificationHost = browserHost): void {
   const { notifications, preferences } = app.services;
   const known = (name: string) => app.hub.sessions.get().some((session) => session.name === name);
-  const open = (name: string) => {
-    if (known(name)) openTerminal(app, name);
+  /** What a delivery's Open does: its decision in the Inbox, else its session's terminal. */
+  const opener = (delivery: Delivery): (() => void) | undefined => {
+    if (delivery.kind === DECISION_NOTIFICATION) return () => openDecision(app, notifiedDecision(delivery));
+    const name = delivery.session;
+    return known(name) ? () => openTerminal(app, name) : undefined;
   };
 
-  // The focused pane of a window the user is attending to is the only thing that counts
-  // as seen; the daemon keeps notices of merely visible panes, and of a focused window
-  // nobody has touched for a while. Dismissing also clears a latched bell, so the next
-  // one notifies again.
+  // The focused pane of a window the user is attending to counts as watched: it decides
+  // what shows, not what stays pending. A bell the daemon latched while notifications for it
+  // are off leaves no pending entry, only the latch, which gates the next bell's notice; a
+  // watched pane clears that latch alone (a dismissal naming the session, sent only while
+  // nothing of the session is pending, so it removes nothing).
   const attending = () => host.focused() && host.present();
   const rung = (name: string) =>
     app.hub.sessions.get().some((session) => session.name === name && session.runtime?.bell);
   const seen = () => {
     const name = attending() ? focusedSession(app) : null;
-    if (name && (notifications.forSession(name).length || rung(name))) notifications.dismiss([], name);
+    if (name && rung(name) && !notifications.forSession(name).length) notifications.dismiss([], name);
   };
   const report = () => {
     notifications.focus(host.focused(), host.canNotify());
@@ -151,24 +160,22 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
 
   notifications.onDelivery((delivery: Delivery) => {
     const watched = attending();
-    // The user is already looking at it: nothing left pending, and nothing to tell unless
-    // it failed, since a dead pane or a failed task does not explain itself.
-    if (watched && delivery.session && focusedSession(app) === delivery.session) {
-      if (delivery.persistent) notifications.dismiss([delivery.id]);
-      if (!isFailure(delivery.kind)) return;
-    }
+    // The user is already looking at it: nothing to tell unless it failed, since a dead pane
+    // or a failed task does not explain itself. It stays pending all the same.
+    if (watched && delivery.session && focusedSession(app) === delivery.session && !isFailure(delivery.kind)) return;
     const body = brief(delivery.body);
     const inApp = delivery.inApp && preferences.layers.get().device.showAlerts !== false;
+    const open = opener(delivery);
     if (inApp) {
       showNotice(
         body ? `${delivery.title}: ${body}` : delivery.title,
         tone(delivery.kind),
-        known(delivery.session) ? { label: "Open", run: () => open(delivery.session) } : undefined,
+        open ? { label: "Open", run: open } : undefined,
       );
     }
     if (delivery.os && (!watched || !inApp)) {
       const tag = `slopworld-${delivery.session || delivery.taskId || delivery.id}`;
-      host.show(delivery.title, body, tag, () => open(delivery.session));
+      host.show(delivery.title, body, tag, () => open?.());
     }
   });
 }
