@@ -12,6 +12,7 @@ import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { closeOrAsk } from "../../ui/kit/draftGuard";
 import { ExternalLink } from "../../ui/kit/ExternalLink";
+import { TextArea } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
@@ -128,9 +129,22 @@ export function CardWindow(props: {
   const setDescription = (text: string | null) => setDescriptionDraft(text);
   const [describing, setDescribing] = createSignal(false);
 
-  // The description and the comment box save only on Save or Post. Every way out of
-  // the window (Escape, the backdrop, the close cross, a card link, closing the pane)
-  // asks before dropping them; the title saves on blur and needs no question.
+  const cancelDescription = () => {
+    setDescription(null);
+    setDescribing(false);
+  };
+  const saveDescription = () => {
+    const text = description();
+    if (!editable() || text === props.card.description) return;
+    void save({ action: "describe", text }).then(
+      () => {
+        if (description() === text) cancelDescription();
+      },
+      () => {},
+    );
+  };
+
+  // Leaving the window asks before dropping drafts. The title saves on blur.
   const [unsavedComment, setUnsavedComment] = createSignal(false);
   const unsavedDescription = () => {
     const draft = descriptionDraft();
@@ -420,46 +434,26 @@ export function CardWindow(props: {
                     </Show>
                   }
                 >
-                  <textarea
-                    class="input card-description-edit"
+                  <TextArea
+                    class="card-description-edit"
                     rows={6}
-                    aria-label="Description"
+                    label="Description"
                     value={description()}
-                    ref={(element) => queueMicrotask(() => element.focus())}
-                    onInput={(event) => setDescription(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        setDescription(null);
-                        setDescribing(false);
-                      }
-                    }}
+                    autofocus
+                    onInput={setDescription}
+                    onSubmit={saveDescription}
+                    onEscape={cancelDescription}
                   />
                   <div class="board-entry-actions">
                     <button
                       type="button"
                       class="btn primary"
                       disabled={props.busy || description() === props.card.description}
-                      onClick={() =>
-                        void save({ action: "describe", text: description() }).then(
-                          () => {
-                            setDescription(null);
-                            setDescribing(false);
-                          },
-                          () => {},
-                        )
-                      }
+                      onClick={saveDescription}
                     >
                       Save
                     </button>
-                    <button
-                      type="button"
-                      class="btn plain"
-                      onClick={() => {
-                        setDescription(null);
-                        setDescribing(false);
-                      }}
-                    >
+                    <button type="button" class="btn plain" onClick={cancelDescription}>
                       Cancel
                     </button>
                   </div>

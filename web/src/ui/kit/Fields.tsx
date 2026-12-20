@@ -78,6 +78,10 @@ export function TextInput(props: {
 }
 
 export function TextArea(props: {
+  autofocus?: boolean;
+  class?: string;
+  onSubmit?: () => void;
+  onEscape?: () => void;
   label?: string;
   initial?: string;
   value?: string;
@@ -88,7 +92,20 @@ export function TextArea(props: {
 }) {
   return (
     <textarea
-      class={["input", "textarea", { mono: props.monospace }]}
+      ref={(element) => {
+        if (props.autofocus) queueMicrotask(() => element.focus());
+      }}
+      class={["input", "textarea", props.class, { mono: props.monospace }]}
+      onKeyDown={(event) => {
+        if (event.isComposing) return;
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && props.onSubmit) {
+          event.preventDefault();
+          if (!event.repeat) props.onSubmit();
+        } else if (event.key === "Escape" && props.onEscape) {
+          event.preventDefault();
+          props.onEscape();
+        }
+      }}
       aria-label={props.label}
       value={props.value ?? props.initial ?? ""}
       rows={props.rows ?? 4}

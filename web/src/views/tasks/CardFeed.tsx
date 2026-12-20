@@ -10,7 +10,7 @@ import type { BoardChange } from "../../app/services/boards";
 import type { BoardCard, ProjectBoard, Task } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { useMinuteClock } from "../../ui/clock";
-import { Button, TextInput } from "../../ui/kit/Fields";
+import { Button, TextArea } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
@@ -147,12 +147,13 @@ export function CardFeed(props: {
       </div>
       <Show when={props.card && props.writable}>
         <div class="task-reader-row">
-          <TextInput
+          <TextArea
             label="Comment"
             value={comment()}
             placeholder="Write a comment…"
             onInput={(text) => setDraft(text, editing())}
-            onEnter={post}
+            rows={3}
+            onSubmit={post}
           />
           <Button disabled={busy() || !comment().trim()} onClick={post}>
             {editing() === null ? "Post" : "Save"}

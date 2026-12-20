@@ -277,8 +277,9 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
   const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
   await window.getByRole("button", { name: "Add a more detailed description…" }).click();
   const description = "## Steps to reproduce\n\n- [x] Open the board";
-  await window.getByRole("textbox", { name: "Description" }).fill(description);
-  await window.getByRole("button", { name: "Save", exact: true }).click();
+  const draft = window.getByRole("textbox", { name: "Description" });
+  await draft.fill(description);
+  await draft.press("Control+Enter");
   await expect(window.getByRole("heading", { name: "Steps to reproduce" })).toBeVisible();
   const task = window.getByRole("region", { name: "Description" }).getByRole("checkbox");
   await expect(task).toBeChecked();
@@ -287,8 +288,15 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
   await expect(window.getByRole("textbox", { name: "Description" })).toHaveValue(description);
   await window.getByRole("button", { name: "Cancel", exact: true }).click();
 
-  await window.getByRole("textbox", { name: "Comment" }).fill("**Looks good**");
-  await window.getByRole("button", { name: "Post" }).click();
+  const comment = window.getByRole("textbox", { name: "Comment" });
+  await comment.fill("**Looks good**");
+  await comment.press("Enter");
+  await comment.press("Enter");
+  await comment.pressSequentially("- Next step");
+  await expect(comment).toHaveValue("**Looks good**\n\n- Next step");
+  await comment.press("Control+Enter");
+  await expect(comment).toHaveValue("");
+  await expect(window.locator("li").filter({ hasText: /^Next step$/ })).toBeVisible();
   await expect(window.locator("strong").filter({ hasText: "Looks good" })).toBeVisible();
 });
 
