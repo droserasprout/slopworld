@@ -32,7 +32,7 @@ use starlark::values::{
 
 use super::{MAX_JOURNAL, MAX_OPERATIONS};
 use crate::flows::api::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
-use crate::flows::api::decl::{FlowDecl, MAIN};
+use crate::flows::api::decl::{FlowDecl, MAIN, TriggerSpec};
 use crate::flows::api::values::from_json;
 use crate::flows::api::{dialect, globals};
 
@@ -148,6 +148,96 @@ pub(crate) fn evaluate_with(
         calls: capped.calls.get(),
         operations: counter.count(),
         line,
+    }
+}
+
+/// What the module's top level declares, for the check pipeline: no `main` runs.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Declared {
+    pub(crate) declaration: Option<FlowDecl>,
+    /// The top level failed (or never called `flow()`): message and 1-based line.
+    pub(crate) failure: Option<(String, Option<u32>)>,
+    /// An API call the top level made, which a flow must make from its functions.
+    pub(crate) top_level_call: Option<(Call, Option<u32>)>,
+    /// Whether `main` can be called with the declared inputs by name (plus `event` when the
+    /// flow has a non-start trigger); `None` when there is no `main` to ask.
+    pub(crate) main_accepts_inputs: Option<bool>,
+}
+
+/// Runs only the entry's top level (loads included) and reports its declaration.
+pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declared {
+    let refuse = Suspending;
+    let ctx = FlowContext::new(&refuse);
+    let counter = Arc::new(Operations::new(limits.operations));
+    let globals = globals();
+    let loader = Loader::new(sources, &globals, &counter, &ctx.log);
+    let ast = match parse(sources, entry) {
+        Ok(ast) => ast,
+        Err(step) => {
+            return Declared {
+                failure: failure_of(step),
+                ..Declared::default()
+            };
+        }
+    };
+    let printer = LogPrinter { log: &ctx.log };
+    Module::with_temp_heap(|module| {
+        let mut eval = Evaluator::new(&module);
+        eval.extra = Some(&ctx);
+        eval.set_print_handler(&printer);
+        eval.set_loader(&loader);
+        counter.instrument(&mut eval, &module);
+        let mut declared = Declared::default();
+        if let Err(error) = eval.eval_module(ast, loader.globals) {
+            let line = error_line(&error, entry);
+            if let Some(Interrupt::Suspended(call)) = ctx.interrupt.borrow().clone() {
+                declared.top_level_call = Some((call, line));
+            } else {
+                declared.failure = failure_of(stopped_step(&ctx, &counter, entry, &error, line));
+            }
+        }
+        declared.declaration = ctx.declaration.borrow().clone();
+        if let (Some(decl), Some(main)) = (&declared.declaration, module.get(MAIN)) {
+            if let Some(spec) = main.parameters_spec() {
+                let mut names: Vec<&str> =
+                    decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
+                if decl
+                    .triggers
+                    .iter()
+                    .any(|trigger| *trigger != TriggerSpec::Start)
+                {
+                    names.push("event");
+                }
+                declared.main_accepts_inputs = Some(spec.can_fill_with_args(0, &names));
+            }
+        }
+        if declared.declaration.is_none()
+            && declared.failure.is_none()
+            && declared.top_level_call.is_none()
+        {
+            declared.failure = Some((
+                "the flow does not declare itself: call flow(name=..., on=..., main=...) once at the top level"
+                    .to_owned(),
+                None,
+            ));
+        }
+        declared
+    })
+}
+
+fn failure_of(step: Step) -> Option<(String, Option<u32>)> {
+    match step {
+        Step::Failed { message, line } => Some((message, line)),
+        Step::Next(_) | Step::Done(_) => None,
+    }
+}
+
+/// The handler of a declaration-only evaluation: every call suspends.
+struct Suspending;
+
+impl CallHandler for Suspending {
+    fn answer(&self, _call: &Call) -> Answer {
+        Answer::Pending
     }
 }
 

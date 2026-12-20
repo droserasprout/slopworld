@@ -1,1 +1,789 @@
-//! placeholder
+//! The save-time check pipeline: the daemon is the only checker, so the editor, `slopctl flow
+//! check` and enabling a flow all read these diagnostics.
+//!
+//! Stages in order (`priv/notes/flows-contracts.md`, "Check pipeline"): `syntax` (the parser;
+//! nothing else runs when it fails), `lint` (starlark's linter), `types` (the typechecker
+//! against the flow API), `workspace` (static SlopWorld rules here; live ones through
+//! [`WorkspaceChecks`]) and `test` (the flow's `NAME_test.star`). Any `error` makes the flow
+//! invalid, and an invalid flow cannot be turned on or dry-run. Checking is pure: it reads only
+//! the texts it is given.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde_json::Value as Json;
+use starlark::analysis::{AstModuleLint, EvalSeverity};
+use starlark::codemap::{FileSpan, ResolvedSpan};
+use starlark::syntax::AstModule;
+use starlark::syntax::ast::{ArgumentP, AstExpr, AstLiteral, ExprP};
+use starlark::typing::{AstModuleTypecheck, Interface};
+
+use super::evaluate::{Limits, Sources, check_load_path, declare, sha256_hex};
+use super::testing::{TestResult, run_tests};
+use crate::config::timer_trigger::duration;
+use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
+use crate::flows::api::{dialect, globals};
+
+// ── Diagnostics ────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Severity {
+    /// Blocks enabling the flow.
+    Error,
+    Warning,
+}
+
+impl Severity {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Syntax,
+    Lint,
+    Types,
+    Workspace,
+    Test,
+}
+
+impl Stage {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Stage::Syntax => "syntax",
+            Stage::Lint => "lint",
+            Stage::Types => "types",
+            Stage::Workspace => "workspace",
+            Stage::Test => "test",
+        }
+    }
+}
+
+/// A 1-based source range; 0 where unknown (a diagnostic about the whole file).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Range {
+    pub(crate) line: u32,
+    pub(crate) column: u32,
+    pub(crate) end_line: u32,
+    pub(crate) end_column: u32,
+}
+
+impl Range {
+    fn of(span: ResolvedSpan) -> Self {
+        let one = |n: usize| u32::try_from(n.saturating_add(1)).unwrap_or(u32::MAX);
+        Self {
+            line: one(span.begin.line),
+            column: one(span.begin.column),
+            end_line: one(span.end.line),
+            end_column: one(span.end.column),
+        }
+    }
+
+    fn line(line: Option<u32>) -> Self {
+        let line = line.unwrap_or(0);
+        Self {
+            line,
+            column: u32::from(line > 0),
+            end_line: line,
+            end_column: u32::from(line > 0),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Diagnostic {
+    pub(crate) severity: Severity,
+    pub(crate) stage: Stage,
+    pub(crate) message: String,
+    pub(crate) range: Range,
+    /// Lint or check name (`unused-variable`, `wait-without-timeout`).
+    pub(crate) code: String,
+    /// The file: `deliver.star`, `lib.star` or `deliver_test.star`.
+    pub(crate) path: String,
+}
+
+impl Diagnostic {
+    fn new(
+        severity: Severity,
+        stage: Stage,
+        code: &str,
+        path: &str,
+        range: Range,
+        message: String,
+    ) -> Self {
+        Self {
+            severity,
+            stage,
+            message,
+            range,
+            code: code.to_owned(),
+            path: path.to_owned(),
+        }
+    }
+
+    fn of_error(stage: Stage, code: &str, path: &str, error: &starlark::Error) -> Self {
+        let (path, range) = match error.span() {
+            Some(span) => (span.filename().to_owned(), Range::of(span.resolve_span())),
+            None => (path.to_owned(), Range::default()),
+        };
+        Self::new(
+            Severity::Error,
+            stage,
+            code,
+            &path,
+            range,
+            error.without_diagnostic().to_string(),
+        )
+    }
+}
+
+// ── Request and report ─────────────────────────────────────────────────
+
+/// What to check: the flow's text under its path, its tests, and the other files of the
+/// project's flow directory it may `load()`.
+#[derive(Clone, Debug)]
+pub(crate) struct CheckRequest<'a> {
+    /// `deliver.star`.
+    pub(crate) path: &'a str,
+    pub(crate) text: &'a str,
+    /// `deliver_test.star`'s text, when the flow has tests.
+    pub(crate) test_text: Option<&'a str>,
+    pub(crate) run_tests: bool,
+    /// Other flow files by path, for `load()`; the flow's own path is overridden by `text`.
+    pub(crate) others: &'a Sources,
+}
+
+/// The declaration in readable form, and whether the flow passed every check.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Summary {
+    /// `flow(name=...)`; empty when the top level did not declare one.
+    pub(crate) title: String,
+    pub(crate) description: String,
+    pub(crate) triggers: Vec<TriggerSummary>,
+    pub(crate) inputs: Vec<(String, ParamSpec)>,
+    pub(crate) key: Option<String>,
+    /// No `error` diagnostics.
+    pub(crate) valid: bool,
+    /// sha256 of the checked text.
+    pub(crate) hash: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TriggerSummary {
+    /// `start`, `schedule` or `event`.
+    pub(crate) kind: String,
+    /// `card.moved(to="review")`, `schedule(every="1h")`, `start()`.
+    pub(crate) summary: String,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CheckReport {
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) tests: Vec<TestResult>,
+    pub(crate) summary: Summary,
+}
+
+/// Live checks against workspace configuration: unknown template, agent, column or Library
+/// prompt; an owner lacking a permission the flow uses. Implemented by the flow service
+/// (wave 2), which knows the project and the owner; checking alone uses [`NoWorkspaceChecks`].
+pub(crate) trait WorkspaceChecks {
+    fn check(&self, flow: &FlowFacts) -> Vec<Diagnostic>;
+}
+
+/// No live checks.
+pub(crate) struct NoWorkspaceChecks;
+
+impl WorkspaceChecks for NoWorkspaceChecks {
+    fn check(&self, _flow: &FlowFacts) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+}
+
+/// What the static pass learned about a flow, for the live checks.
+#[derive(Clone, Debug)]
+pub(crate) struct FlowFacts {
+    pub(crate) path: String,
+    pub(crate) declaration: Option<FlowDecl>,
+    pub(crate) calls: Vec<CallSite>,
+}
+
+/// One call expression in the flow: the dotted callee (`worker.spawn`, `host.run`, `wt.rebase`)
+/// and its literal arguments (`None` where an argument is not a literal).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CallSite {
+    pub(crate) callee: String,
+    pub(crate) positional: Vec<Option<Json>>,
+    pub(crate) keywords: Vec<(String, Option<Json>)>,
+    pub(crate) range: Range,
+}
+
+impl CallSite {
+    fn keyword(&self, name: &str) -> Option<&Option<Json>> {
+        self.keywords
+            .iter()
+            .find(|(keyword, _)| keyword == name)
+            .map(|(_, value)| value)
+    }
+
+    /// The last segment of the callee: `rebase` for `wt.rebase`.
+    fn method(&self) -> &str {
+        self.callee.rsplit('.').next().unwrap_or(&self.callee)
+    }
+}
+
+// ── Pipeline ───────────────────────────────────────────────────────────
+
+pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> CheckReport {
+    let mut sources = request.others.clone();
+    sources.insert(request.path.to_owned(), request.text.to_owned());
+    let mut diagnostics = Vec::new();
+    let mut tests = Vec::new();
+    let mut declaration = None;
+
+    // Stage: syntax. Nothing else can run on a file that does not parse.
+    if let Some(ast) = syntax(request.path, request.text, &mut diagnostics) {
+        lint(&ast, request.path, &mut diagnostics);
+        types(request.path, request.text, &sources, &mut diagnostics);
+        let calls = call_sites(&ast);
+        let declared = declare(&sources, request.path, Limits::default());
+        declaration = declared.declaration.clone();
+        workspace_static(request.path, &declared, &calls, &mut diagnostics);
+        diagnostics.extend(workspace.check(&FlowFacts {
+            path: request.path.to_owned(),
+            declaration: declaration.clone(),
+            calls,
+        }));
+        if request.run_tests
+            && let Some(test_text) = request.test_text
+        {
+            tests = test_stage(request.path, test_text, &sources, &mut diagnostics);
+        }
+    }
+
+    let valid = !diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error);
+    CheckReport {
+        diagnostics,
+        tests,
+        summary: summary(declaration.as_ref(), valid, request.text),
+    }
+}
+
+/// `deliver.star` → `deliver_test.star`.
+pub(crate) fn test_path(path: &str) -> String {
+    let stem = path.strip_suffix(".star").unwrap_or(path);
+    format!("{stem}_test.star")
+}
+
+fn syntax(path: &str, text: &str, out: &mut Vec<Diagnostic>) -> Option<AstModule> {
+    match AstModule::parse(path, text.to_owned(), &dialect()) {
+        Ok(ast) => Some(ast),
+        Err(error) => {
+            out.push(Diagnostic::of_error(Stage::Syntax, "syntax", path, &error));
+            None
+        }
+    }
+}
+
+fn lint(ast: &AstModule, path: &str, out: &mut Vec<Diagnostic>) {
+    let names: HashSet<String> = globals()
+        .names()
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    for lint in ast.lint(Some(&names)) {
+        let severity = match lint.severity {
+            EvalSeverity::Error => Severity::Error,
+            EvalSeverity::Warning | EvalSeverity::Advice => Severity::Warning,
+            // starlark ships the unused-name lints disabled; flows want them (as warnings).
+            EvalSeverity::Disabled if lint.short_name.starts_with("unused-") => Severity::Warning,
+            EvalSeverity::Disabled => continue,
+        };
+        out.push(Diagnostic::new(
+            severity,
+            Stage::Lint,
+            &lint.short_name,
+            path,
+            Range::of(lint.location.resolve_span()),
+            lint.problem,
+        ));
+    }
+}
+
+/// Typechecks the flow against the API, and each file it loads first (their errors carry their
+/// own path), so loaded names have types.
+fn types(path: &str, text: &str, sources: &Sources, out: &mut Vec<Diagnostic>) {
+    let mut interfaces = HashMap::new();
+    let mut visiting = Vec::new();
+    typecheck_file(path, text, sources, &mut interfaces, &mut visiting, out);
+}
+
+fn typecheck_file(
+    path: &str,
+    text: &str,
+    sources: &Sources,
+    interfaces: &mut HashMap<String, Interface>,
+    visiting: &mut Vec<String>,
+    out: &mut Vec<Diagnostic>,
+) -> Option<Interface> {
+    let ast = AstModule::parse(path, text.to_owned(), &dialect()).ok()?;
+    visiting.push(path.to_owned());
+    let mut loads = HashMap::new();
+    for load in ast.loads() {
+        let module = load.module_id.to_owned();
+        let range = Range::of(load.span.resolve_span());
+        let problem = match check_load_path(&module) {
+            Err(error) => Some(error.to_string()),
+            Ok(()) if visiting.contains(&module) => Some(format!("load cycle through `{module}`")),
+            Ok(()) => None,
+        };
+        if let Some(problem) = problem {
+            out.push(Diagnostic::new(
+                Severity::Error,
+                Stage::Types,
+                "load",
+                path,
+                range,
+                problem,
+            ));
+            continue;
+        }
+        if let Some(interface) = interfaces.get(&module) {
+            loads.insert(module, interface.clone());
+            continue;
+        }
+        let Some(loaded) = sources.get(&module) else {
+            out.push(Diagnostic::new(
+                Severity::Error,
+                Stage::Types,
+                "load",
+                path,
+                range,
+                format!("load: `{module}` does not exist in this project"),
+            ));
+            continue;
+        };
+        if let Some(interface) = typecheck_file(&module, loaded, sources, interfaces, visiting, out)
+        {
+            interfaces.insert(module.clone(), interface.clone());
+            loads.insert(module, interface);
+        }
+    }
+    visiting.pop();
+    let (errors, _, interface, _) = ast.typecheck(&globals(), &loads);
+    out.extend(
+        errors
+            .iter()
+            .map(|error| Diagnostic::of_error(Stage::Types, "type", path, error)),
+    );
+    Some(interface)
+}
+
+fn test_stage(
+    path: &str,
+    test_text: &str,
+    sources: &Sources,
+    out: &mut Vec<Diagnostic>,
+) -> Vec<TestResult> {
+    let test_path = test_path(path);
+    match run_tests(sources, path, &test_path, test_text, Limits::default()) {
+        Ok(results) => {
+            for result in results.iter().filter(|result| !result.passed) {
+                out.push(Diagnostic::new(
+                    Severity::Error,
+                    Stage::Test,
+                    "test-failed",
+                    &test_path,
+                    Range::line(result.line),
+                    format!("{}: {}", result.name, result.message),
+                ));
+            }
+            results
+        }
+        Err(error) => {
+            out.push(Diagnostic::new(
+                Severity::Error,
+                Stage::Test,
+                "test-file",
+                &test_path,
+                Range::line(error.line),
+                error.message,
+            ));
+            Vec::new()
+        }
+    }
+}
+
+// ── Static workspace checks ────────────────────────────────────────────
+
+/// Calls that wait, by callee (`wait=True` only where the flag makes them wait). Methods are
+/// matched by name: only flow values (`Task`, `Worker`, `Run`) have `wait` and `result`.
+fn waits(site: &CallSite) -> bool {
+    match site.callee.as_str() {
+        "task.send" | "task.followup" | "worker.spawn" => {
+            matches!(site.keyword("wait"), Some(Some(Json::Bool(true))))
+        }
+        "card.wait_column" | "task.wait_finished" | "checks.run" | "wait_any" | "wait_all"
+        | "wait_event" => true,
+        callee => callee.contains('.') && matches!(site.method(), "wait" | "result"),
+    }
+}
+
+/// Keyword arguments and positions that hold durations, checked with Timers' parser.
+fn durations(site: &CallSite) -> Vec<&Json> {
+    let mut values: Vec<&Json> = site
+        .keywords
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "timeout" | "deadline" | "wall_time" | "every"
+            )
+        })
+        .filter_map(|(_, value)| value.as_ref())
+        .collect();
+    if site.callee == "sleep"
+        && let Some(Some(value)) = site.positional.first()
+    {
+        values.push(value);
+    }
+    values
+}
+
+fn workspace_static(
+    path: &str,
+    declared: &super::evaluate::Declared,
+    calls: &[CallSite],
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut push = |severity, code: &str, range, message: String| {
+        out.push(Diagnostic::new(
+            severity,
+            Stage::Workspace,
+            code,
+            path,
+            range,
+            message,
+        ));
+    };
+
+    // The declaration itself.
+    if let Some((call, line)) = &declared.top_level_call {
+        push(
+            Severity::Error,
+            "top-level-call",
+            Range::line(*line),
+            format!(
+                "{} runs at the top level; call the flow API from main and its functions",
+                call.name
+            ),
+        );
+    } else if let Some((message, line)) = &declared.failure {
+        push(
+            Severity::Error,
+            "declaration",
+            Range::line(*line),
+            message.clone(),
+        );
+    }
+    let decl = declared.declaration.as_ref();
+    if let Some(decl) = decl {
+        if let Some(key) = &decl.key
+            && !decl.inputs.iter().any(|(name, _)| name == key)
+        {
+            push(
+                Severity::Error,
+                "unknown-key",
+                flow_range(calls),
+                format!("key `{key}` is not one of the flow's inputs"),
+            );
+        }
+        if decl.key.is_none() && decl.triggers.contains(&TriggerSpec::Start) {
+            push(
+                Severity::Warning,
+                "start-without-key",
+                flow_range(calls),
+                "an explicitly started flow without key= may run twice on the same subject"
+                    .to_owned(),
+            );
+        }
+        if declared.main_accepts_inputs == Some(false) {
+            let mut names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
+            if decl
+                .triggers
+                .iter()
+                .any(|trigger| *trigger != TriggerSpec::Start)
+            {
+                names.push("event");
+            }
+            push(
+                Severity::Error,
+                "main-parameters",
+                flow_range(calls),
+                format!(
+                    "main cannot take the declared inputs by name: {}",
+                    names.join(", ")
+                ),
+            );
+        }
+    }
+
+    // Calls.
+    let allowed = decl
+        .map(|decl| decl.limits.host_commands.as_slice())
+        .unwrap_or_default();
+    for site in calls {
+        if waits(site) && !matches!(site.keyword("timeout"), Some(Some(json)) if !json.is_null()) {
+            push(
+                Severity::Warning,
+                "wait-without-timeout",
+                site.range,
+                format!(
+                    "{} waits without timeout=; the run may wait until its wall time",
+                    site.callee
+                ),
+            );
+        }
+        if site.callee == "ask.host" && open_question_without_comment(site) {
+            push(
+                Severity::Error,
+                "ask-without-answer",
+                site.range,
+                "ask.host without choices is an open question: give choices= or comment=\"required\"".to_owned(),
+            );
+        }
+        if site.callee == "host.run" {
+            host_run(site, allowed, &mut push);
+        }
+        for value in durations(site) {
+            if let Some(text) = value.as_str()
+                && let Err(error) = duration(text)
+            {
+                push(
+                    Severity::Error,
+                    "duration",
+                    site.range,
+                    format!("{}: `{text}` is not a duration: {error}", site.callee),
+                );
+            }
+        }
+    }
+}
+
+fn open_question_without_comment(site: &CallSite) -> bool {
+    let no_choices = match site.keyword("choices") {
+        None | Some(Some(Json::Null)) => true,
+        Some(Some(Json::Object(choices))) => choices.is_empty(),
+        Some(_) => false,
+    };
+    let no_comment = match site.keyword("comment") {
+        None => true,
+        Some(Some(Json::String(comment))) => comment == "none",
+        Some(_) => false,
+    };
+    no_choices && no_comment
+}
+
+fn host_run(
+    site: &CallSite,
+    allowed: &[String],
+    push: &mut impl FnMut(Severity, &str, Range, String),
+) {
+    if allowed.is_empty() {
+        push(
+            Severity::Error,
+            "host-command",
+            site.range,
+            "host.run needs the command in limits(host_commands=[...]) on flow()".to_owned(),
+        );
+        return;
+    }
+    if let Some(Some(Json::String(command))) = site.positional.first()
+        && !allowed.iter().any(|allowed| allowed == command)
+    {
+        push(
+            Severity::Error,
+            "host-command",
+            site.range,
+            format!("host.run(\"{command}\") is not in limits(host_commands=...)"),
+        );
+    }
+}
+
+/// Where declaration diagnostics point: the `flow(...)` call, else the file.
+fn flow_range(calls: &[CallSite]) -> Range {
+    calls
+        .iter()
+        .find(|site| site.callee == "flow")
+        .map_or_else(Range::default, |site| site.range)
+}
+
+// ── Call sites ─────────────────────────────────────────────────────────
+
+/// Every call expression of the module, in source order.
+pub(crate) fn call_sites(ast: &AstModule) -> Vec<CallSite> {
+    let mut sites = Vec::new();
+    ast.statement()
+        .visit_expr(|expr| collect(ast, expr, &mut sites));
+    sites.sort_by_key(|site| (site.range.line, site.range.column));
+    sites
+}
+
+fn collect(ast: &AstModule, expr: &AstExpr, sites: &mut Vec<CallSite>) {
+    if let ExprP::Call(callee, args) = &expr.node
+        && let Some(callee) = dotted(callee)
+    {
+        let mut positional = Vec::new();
+        let mut keywords = Vec::new();
+        for arg in &args.args {
+            match &arg.node {
+                ArgumentP::Positional(value) => positional.push(literal(value)),
+                ArgumentP::Named(name, value) => keywords.push((name.node.clone(), literal(value))),
+                ArgumentP::Args(_) | ArgumentP::KwArgs(_) => {}
+            }
+        }
+        let span: FileSpan = ast.file_span(expr.span);
+        sites.push(CallSite {
+            callee,
+            positional,
+            keywords,
+            range: Range::of(span.resolve_span()),
+        });
+    }
+    expr.visit_expr(|child| collect(ast, child, sites));
+}
+
+/// `a.b.c` as text; `None` for other callees (`f()()`, `x[0]()`).
+fn dotted(expr: &AstExpr) -> Option<String> {
+    match &expr.node {
+        ExprP::Identifier(ident) => Some(ident.node.ident.clone()),
+        ExprP::Dot(object, name) => Some(format!("{}.{}", dotted(object)?, name.node)),
+        // Calls on results (`worker.spawn(...).result()`) keep the method name.
+        ExprP::Call(callee, _) => Some(format!("{}()", dotted(callee)?)),
+        _ => None,
+    }
+}
+
+/// A literal argument as JSON: strings, numbers, `True`/`False`/`None`, and lists, tuples and
+/// dicts of literals.
+fn literal(expr: &AstExpr) -> Option<Json> {
+    match &expr.node {
+        ExprP::Literal(AstLiteral::String(text)) => Some(Json::String(text.node.clone())),
+        ExprP::Literal(AstLiteral::Int(int)) => {
+            int.node.to_string().parse::<i64>().ok().map(Json::from)
+        }
+        ExprP::Identifier(ident) => match ident.node.ident.as_str() {
+            "True" => Some(Json::Bool(true)),
+            "False" => Some(Json::Bool(false)),
+            "None" => Some(Json::Null),
+            _ => None,
+        },
+        ExprP::List(items) | ExprP::Tuple(items) => items
+            .iter()
+            .map(literal)
+            .collect::<Option<Vec<_>>>()
+            .map(Json::Array),
+        ExprP::Dict(pairs) => {
+            let mut map = serde_json::Map::new();
+            for (key, value) in pairs {
+                let Some(Json::String(key)) = literal(key) else {
+                    return None;
+                };
+                // A dict value that is not a literal (`choice(...)`) still counts as present.
+                map.insert(key, literal(value).unwrap_or(Json::Null));
+            }
+            Some(Json::Object(map))
+        }
+        _ => None,
+    }
+}
+
+// ── Summary ────────────────────────────────────────────────────────────
+
+fn summary(decl: Option<&FlowDecl>, valid: bool, text: &str) -> Summary {
+    Summary {
+        title: decl.map(|decl| decl.name.clone()).unwrap_or_default(),
+        description: decl
+            .map(|decl| decl.description.clone())
+            .unwrap_or_default(),
+        triggers: decl
+            .map(|decl| decl.triggers.iter().map(trigger_summary).collect())
+            .unwrap_or_default(),
+        inputs: decl.map(|decl| decl.inputs.clone()).unwrap_or_default(),
+        key: decl.and_then(|decl| decl.key.clone()),
+        valid,
+        hash: sha256_hex(text),
+    }
+}
+
+/// A trigger as the user would write it: `card.moved(to="review")`.
+pub(crate) fn trigger_summary(trigger: &TriggerSpec) -> TriggerSummary {
+    let (kind, summary) = match trigger {
+        TriggerSpec::Start => ("start", "start()".to_owned()),
+        TriggerSpec::Schedule {
+            at,
+            every,
+            timezone,
+        } => {
+            let args: BTreeMap<&str, Json> = [("at", at), ("every", every), ("timezone", timezone)]
+                .into_iter()
+                .filter_map(|(name, value)| Some((name, Json::String(value.clone()?))))
+                .collect();
+            ("schedule", format!("schedule({})", arguments(&args)))
+        }
+        TriggerSpec::Event { kind, filter } => {
+            let args: BTreeMap<&str, Json> = filter
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.clone()))
+                .collect();
+            ("event", format!("{kind}({})", arguments(&args)))
+        }
+    };
+    TriggerSummary {
+        kind: kind.to_owned(),
+        summary,
+    }
+}
+
+fn arguments(args: &BTreeMap<&str, Json>) -> String {
+    args.iter()
+        .map(|(name, value)| format!("{name}={}", starlark_repr(value)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// JSON as Starlark source: `True`, `None`, `"text"`, `[1, 2]`.
+fn starlark_repr(value: &Json) -> String {
+    match value {
+        Json::Null => "None".to_owned(),
+        Json::Bool(true) => "True".to_owned(),
+        Json::Bool(false) => "False".to_owned(),
+        Json::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(starlark_repr)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Json::Object(map) => format!(
+            "{{{}}}",
+            map.iter()
+                .map(|(key, value)| format!(
+                    "{}: {}",
+                    Json::String(key.clone()),
+                    starlark_repr(value)
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Json::Number(_) | Json::String(_) => value.to_string(),
+    }
+}
+
+#[cfg(test)]
+#[path = "check_tests.rs"]
+mod tests;
