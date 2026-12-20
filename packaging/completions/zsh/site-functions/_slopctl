@@ -1419,6 +1419,499 @@ esac
     ;;
 esac
 ;;
+(flow)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_slopctl__subcmd__flow_commands" \
+"*::: :->flow" \
+&& ret=0
+
+    case $state in
+    (flow)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-flow-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name\: the file stem of NAME.star:_default' \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The flow file, NAME.star:_files' \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The flow file, NAME.star:_files' \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name\: the file stem of NAME.star:_default' \
+&& ret=0
+;;
+(dry-run)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--event=[Replay this recorded event as the trigger\: board\:SEQ or workspace\:SEQ]:OUTBOX:SEQ:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name:_default' \
+'*::inputs -- Flow inputs\: --INPUT VALUE ...:_default' \
+&& ret=0
+;;
+(enable)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--dry-run[Handle real events but only record what the flow would do]' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name:_default' \
+&& ret=0
+;;
+(disable)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name\: the file stem of NAME.star:_default' \
+&& ret=0
+;;
+(approve)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name\: the file stem of NAME.star:_default' \
+&& ret=0
+;;
+(start)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- Flow name:_default' \
+'*::inputs -- Flow inputs\: --INPUT VALUE ...:_default' \
+&& ret=0
+;;
+(runs)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--live[Only runs that have not ended (running, waiting, needing you, uncertain)]' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::name -- Only this flow'\''s runs:_default' \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_slopctl__subcmd__flow__subcmd__run_commands" \
+"*::: :->run" \
+&& ret=0
+
+    case $state in
+    (run)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-flow-run-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id -- Run ID, from `flow runs` or `flow start`:_default' \
+&& ret=0
+;;
+(cancel)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(retry)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(skip)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(reassign)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+':agent -- Agent name:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__flow__subcmd__run__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-flow-run-help-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(cancel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(retry)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(skip)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reassign)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__flow__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-flow-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dry-run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(enable)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(disable)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(approve)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(start)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(runs)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__flow__subcmd__help__subcmd__run_commands" \
+"*::: :->run" \
+&& ret=0
+
+    case $state in
+    (run)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-flow-help-run-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(cancel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(retry)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(skip)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reassign)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(decision)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_slopctl__subcmd__decision_commands" \
+"*::: :->decision" \
+&& ret=0
+
+    case $state in
+    (decision)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-decision-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--all[Also list answered, withdrawn and expired ones]' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(answer)
+_arguments "${_arguments_options[@]}" : \
+'--comment=[The answer'\''s comment]:TEXT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+'::choice -- The chosen choice'\''s key:_default' \
+&& ret=0
+;;
+(ask)
+_arguments "${_arguments_options[@]}" : \
+'*--choice=[A choice the user can pick; repeatable]:KEY[=LABEL]:_default' \
+'--title=[Short title for the Inbox]:TITLE:_default' \
+'*--about=[What the question is about\: worktree\:ID, card\:KEY or task\:ID; repeatable]:REF:_default' \
+'--comment=[Whether the answer takes a comment]:COMMENT:(optional required)' \
+'--deadline=[Time the user has to answer before the default applies, such as 24h]:D:_default' \
+'--default=[The choice that answers the decision when the deadline passes]:KEY:_default' \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':text -- The question, in Markdown; its first line is the title unless --title is given:_default' \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+'--timeout=[Give up after this long, such as 30min or 2h]:D:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(withdraw)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':id:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__decision__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-decision-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(answer)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(ask)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(withdraw)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (usage)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
@@ -2179,6 +2672,142 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(flow)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__flow_commands" \
+"*::: :->flow" \
+&& ret=0
+
+    case $state in
+    (flow)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-flow-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(test)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dry-run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(enable)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(disable)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(approve)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(start)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(runs)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__flow__subcmd__run_commands" \
+"*::: :->run" \
+&& ret=0
+
+    case $state in
+    (run)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-flow-run-command-$line[1]:"
+        case $line[1] in
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(cancel)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(retry)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(skip)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reassign)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(decision)
+_arguments "${_arguments_options[@]}" : \
+":: :_slopctl__subcmd__help__subcmd__decision_commands" \
+"*::: :->decision" \
+&& ret=0
+
+    case $state in
+    (decision)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:slopctl-help-decision-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(answer)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(ask)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(withdraw)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (usage)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2328,6 +2957,8 @@ _slopctl_commands() {
 'worktree:Manage project worktrees; mutations require worktree management permission' \
 'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
+'flow:Write, check, turn on and start flows, and follow their runs' \
+'decision:Ask the user questions in the Inbox and wait for answers; the user answers them' \
 'usage:Show account quota\: each provider'\''s usage windows, reset times and the reading'\''s age' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
@@ -2988,6 +3619,97 @@ _slopctl__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl config set commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__decision_commands] )) ||
+_slopctl__subcmd__decision_commands() {
+    local commands; commands=(
+'list:List open decisions you can see, newest first' \
+'show:Show a decision\: question, choices, links, deadline and answer' \
+'answer:Answer a decision (requires the root token); the first answer wins' \
+'ask:Ask the user a question in the Inbox and print its ID' \
+'wait:Wait until a decision is answered and print the answer' \
+'withdraw:Withdraw a question you asked' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl decision commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__answer_commands] )) ||
+_slopctl__subcmd__decision__subcmd__answer_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision answer commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__ask_commands] )) ||
+_slopctl__subcmd__decision__subcmd__ask_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision ask commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help_commands() {
+    local commands; commands=(
+'list:List open decisions you can see, newest first' \
+'show:Show a decision\: question, choices, links, deadline and answer' \
+'answer:Answer a decision (requires the root token); the first answer wins' \
+'ask:Ask the user a question in the Inbox and print its ID' \
+'wait:Wait until a decision is answered and print the answer' \
+'withdraw:Withdraw a question you asked' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl decision help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__answer_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__answer_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help answer commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__ask_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__ask_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help ask commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__list_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__show_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__wait_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help wait commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__help__subcmd__withdraw_commands] )) ||
+_slopctl__subcmd__decision__subcmd__help__subcmd__withdraw_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision help withdraw commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__list_commands] )) ||
+_slopctl__subcmd__decision__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__show_commands] )) ||
+_slopctl__subcmd__decision__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__wait_commands] )) ||
+_slopctl__subcmd__decision__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision wait commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__decision__subcmd__withdraw_commands] )) ||
+_slopctl__subcmd__decision__subcmd__withdraw_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl decision withdraw commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__doctor_commands] )) ||
 _slopctl__subcmd__doctor_commands() {
     local commands; commands=()
@@ -3036,6 +3758,274 @@ _slopctl__subcmd__endpoint__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl endpoint list commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__flow_commands] )) ||
+_slopctl__subcmd__flow_commands() {
+    local commands; commands=(
+'list:List flows\: mode, owner, approval, validity and live runs' \
+'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
+'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
+'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
+'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
+'enable:Turn a flow on; it must be valid and, when required, approved' \
+'disable:Turn a flow off; live runs continue' \
+'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'start:Start a flow; its inputs are flags after NAME' \
+'runs:List runs, newest first; with NAME, only that flow'\''s' \
+'run:Inspect and steer one run' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl flow commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__apply_commands] )) ||
+_slopctl__subcmd__flow__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow apply commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__approve_commands] )) ||
+_slopctl__subcmd__flow__subcmd__approve_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow approve commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__check_commands] )) ||
+_slopctl__subcmd__flow__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__disable_commands] )) ||
+_slopctl__subcmd__flow__subcmd__disable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow disable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__dry-run_commands] )) ||
+_slopctl__subcmd__flow__subcmd__dry-run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow dry-run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__enable_commands] )) ||
+_slopctl__subcmd__flow__subcmd__enable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow enable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help_commands() {
+    local commands; commands=(
+'list:List flows\: mode, owner, approval, validity and live runs' \
+'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
+'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
+'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
+'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
+'enable:Turn a flow on; it must be valid and, when required, approved' \
+'disable:Turn a flow off; live runs continue' \
+'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'start:Start a flow; its inputs are flags after NAME' \
+'runs:List runs, newest first; with NAME, only that flow'\''s' \
+'run:Inspect and steer one run' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl flow help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__apply_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help apply commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__approve_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__approve_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help approve commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__check_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__disable_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__disable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help disable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__dry-run_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__dry-run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help dry-run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__enable_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__enable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help enable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__list_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run_commands() {
+    local commands; commands=(
+'show:Show a run\: its timeline of calls, current wait and deadline, log and what it created' \
+'cancel:Cancel a run; agents, worktrees and tasks it created stay' \
+'retry:Re-execute an uncertain run'\''s last call' \
+'skip:Record an uncertain run'\''s last call as skipped and go on' \
+'reassign:Send the run'\''s fix tasks to AGENT from now on' \
+    )
+    _describe -t commands 'slopctl flow help run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__cancel_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__cancel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help run cancel commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__reassign_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__reassign_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help run reassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__retry_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__retry_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help run retry commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__show_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help run show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__skip_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__run__subcmd__skip_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help run skip commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__runs_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__runs_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help runs commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__show_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__start_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help start commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__test_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help test commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__list_commands] )) ||
+_slopctl__subcmd__flow__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run_commands() {
+    local commands; commands=(
+'show:Show a run\: its timeline of calls, current wait and deadline, log and what it created' \
+'cancel:Cancel a run; agents, worktrees and tasks it created stay' \
+'retry:Re-execute an uncertain run'\''s last call' \
+'skip:Record an uncertain run'\''s last call as skipped and go on' \
+'reassign:Send the run'\''s fix tasks to AGENT from now on' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl flow run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__cancel_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__cancel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run cancel commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help_commands() {
+    local commands; commands=(
+'show:Show a run\: its timeline of calls, current wait and deadline, log and what it created' \
+'cancel:Cancel a run; agents, worktrees and tasks it created stay' \
+'retry:Re-execute an uncertain run'\''s last call' \
+'skip:Record an uncertain run'\''s last call as skipped and go on' \
+'reassign:Send the run'\''s fix tasks to AGENT from now on' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'slopctl flow run help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__cancel_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__cancel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help cancel commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__help_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help help commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__reassign_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__reassign_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help reassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__retry_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__retry_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help retry commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__show_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__skip_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__help__subcmd__skip_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run help skip commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__reassign_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__reassign_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run reassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__retry_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__retry_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run retry commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__show_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__run__subcmd__skip_commands] )) ||
+_slopctl__subcmd__flow__subcmd__run__subcmd__skip_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow run skip commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__runs_commands] )) ||
+_slopctl__subcmd__flow__subcmd__runs_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow runs commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__show_commands] )) ||
+_slopctl__subcmd__flow__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__start_commands] )) ||
+_slopctl__subcmd__flow__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow start commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__test_commands] )) ||
+_slopctl__subcmd__flow__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow test commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help_commands] )) ||
 _slopctl__subcmd__help_commands() {
     local commands; commands=(
@@ -3048,6 +4038,8 @@ _slopctl__subcmd__help_commands() {
 'worktree:Manage project worktrees; mutations require worktree management permission' \
 'check:Run the project'\''s checks on a worktree in a sandbox, list runs and read their logs' \
 'task:Manage delegated tasks; without an ID, show and updates act on your one open task' \
+'flow:Write, check, turn on and start flows, and follow their runs' \
+'decision:Ask the user questions in the Inbox and wait for answers; the user answers them' \
 'usage:Show account quota\: each provider'\''s usage windows, reset times and the reading'\''s age' \
 'peers:List sessions visible to the caller, including host' \
 'status:Show caller, endpoint, daemon reachability, and pending task counts' \
@@ -3374,6 +4366,48 @@ _slopctl__subcmd__help__subcmd__config__subcmd__set_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help config set commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__help__subcmd__decision_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision_commands() {
+    local commands; commands=(
+'list:List open decisions you can see, newest first' \
+'show:Show a decision\: question, choices, links, deadline and answer' \
+'answer:Answer a decision (requires the root token); the first answer wins' \
+'ask:Ask the user a question in the Inbox and print its ID' \
+'wait:Wait until a decision is answered and print the answer' \
+'withdraw:Withdraw a question you asked' \
+    )
+    _describe -t commands 'slopctl help decision commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__answer_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__answer_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision answer commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__ask_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__ask_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision ask commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__list_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__show_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__wait_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision wait commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__decision__subcmd__withdraw_commands] )) ||
+_slopctl__subcmd__help__subcmd__decision__subcmd__withdraw_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help decision withdraw commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__help__subcmd__doctor_commands] )) ||
 _slopctl__subcmd__help__subcmd__doctor_commands() {
     local commands; commands=()
@@ -3396,6 +4430,115 @@ _slopctl__subcmd__help__subcmd__endpoint__subcmd__add_commands() {
 _slopctl__subcmd__help__subcmd__endpoint__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help endpoint list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow_commands() {
+    local commands; commands=(
+'list:List flows\: mode, owner, approval, validity and live runs' \
+'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
+'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
+'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
+'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
+'enable:Turn a flow on; it must be valid and, when required, approved' \
+'disable:Turn a flow off; live runs continue' \
+'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'start:Start a flow; its inputs are flags after NAME' \
+'runs:List runs, newest first; with NAME, only that flow'\''s' \
+'run:Inspect and steer one run' \
+    )
+    _describe -t commands 'slopctl help flow commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__apply_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow apply commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__approve_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__approve_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow approve commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__check_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow check commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__disable_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__disable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow disable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__dry-run_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__dry-run_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow dry-run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__enable_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__enable_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow enable commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__list_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run_commands() {
+    local commands; commands=(
+'show:Show a run\: its timeline of calls, current wait and deadline, log and what it created' \
+'cancel:Cancel a run; agents, worktrees and tasks it created stay' \
+'retry:Re-execute an uncertain run'\''s last call' \
+'skip:Record an uncertain run'\''s last call as skipped and go on' \
+'reassign:Send the run'\''s fix tasks to AGENT from now on' \
+    )
+    _describe -t commands 'slopctl help flow run commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__cancel_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__cancel_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow run cancel commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__reassign_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__reassign_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow run reassign commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__retry_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__retry_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow run retry commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__show_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow run show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__skip_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__run__subcmd__skip_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow run skip commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__runs_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__runs_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow runs commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__show_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow show commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__start_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow start commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__test_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__test_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow test commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__help_commands] )) ||
 _slopctl__subcmd__help__subcmd__help_commands() {

@@ -184,6 +184,65 @@ never imply a role.
 a key, earlier key or ID; both are stored as IDs. Unknown targets are refused;
 `unlink` fails when nothing matches.
 
+## Flows
+
+A flow is a project's `NAME.star` program that reacts to workspace events or is started
+with inputs. Commands take a flow name; `--project` defaults to a nonempty
+`SLOPWORLD_PROJECT`, and without it a name found in one project only is enough. See
+`slopctl flow --help`.
+
+- `flow list` prints each flow's mode (`off`, `dry_run`, `on`), owner, approval,
+  validity and live runs; `flow show NAME` adds its triggers, inputs and diagnostics.
+- `flow check deliver.star` checks a local file and the `deliver_test.star` beside it
+  without saving, printing `deliver.star:12:5: error: ... [stage/code]` lines and test
+  results; it exits 1 on any error or failed test. `flow test NAME` runs the saved
+  flow's tests the same way.
+- `flow apply deliver.star` saves the file (and its tests) as flow `deliver`: a new
+  flow is created, an existing one replaced only if nobody saved it since `apply` read
+  it; otherwise nothing is saved and the command says so. Without a local test file the
+  saved tests stay. Diagnostics never block saving; errors block turning a flow on.
+- `flow enable NAME` turns it on (`--dry-run` records what it would do instead),
+  `flow disable NAME` off. `flow approve NAME` (root token) prints the saved version
+  and approves exactly that one.
+- `flow start NAME --worktree W` starts a run. Inputs are the flow's own flags after
+  the name (`--INPUT VALUE` or `--INPUT=VALUE`; a bare flag is `true`); options such as
+  `--project` and `--json` go before it. Unknown and missing required inputs are refused
+  before anything starts. An agent input that defaults to the attached agent is the
+  caller when an agent starts the flow. `flow dry-run NAME [--event board:SEQ]`
+  runs it against a recorded event or the given inputs with no side effects.
+- `flow runs [NAME]` lists runs, newest first (`--live`: only unfinished ones).
+  `flow run show ID` prints the timeline of calls with results, errors and links, the
+  current wait and deadline, the log and what the run created. `flow run cancel ID`
+  stops a run, `retry` re-executes and `skip` records as skipped an uncertain call, and
+  `flow run reassign ID AGENT` sends its fix tasks to another agent.
+
+## Decisions
+
+Decisions are questions to the user in the Inbox. Agents ask, read their own and
+withdraw them; only the root token answers. See `slopctl decision --help`.
+
+```sh
+id=$(slopctl decision ask "Land feature x?" --choice land --choice "changes=Request changes" \
+  --comment optional --about worktree:feature-x --deadline 24h --default land)
+slopctl decision wait "$id"
+```
+
+`decision ask` prints the new ID. Each `--choice` is `KEY` or `KEY=LABEL`; without one
+the question is open and the answer is a comment. `--comment optional|required` sets
+every choice's comment rule, or the open question's (required by default).
+`--deadline D` needs `--default KEY`, the answer when `D` passes. `--title` defaults to
+the text's first line; `--about` repeats.
+
+`decision wait ID` prints the answer when one comes and exits 0, also for a deadline's
+default; 1 when the question was withdrawn; 2 when `--timeout D` passes first. Like
+`task wait` it rides out daemon restarts and prints progress on stderr.
+
+`decision list` shows open decisions (`--all`: also closed ones), `decision show ID`
+the question, choices, links, deadline and answer. `decision answer ID CHOICE
+[--comment TEXT]` answers; an open question takes `--comment TEXT` alone. A missing
+required comment or an unknown choice is refused before sending. `decision withdraw
+ID` takes a question back.
+
 ## Projects
 
 With the root token, `slopctl project list` prints one name per line (`--json`: a
@@ -268,8 +327,10 @@ manages it.
 
 `slopctl prime` prints the calling agent's name, project, open tasks (or the
 `SLOPWORLD_TASK_ID` launch task), cards linked to those tasks or assigned to it outside
-the `done`-role column (all, without roles), and the house rules for worktrees,
-delegation, tasks and the board. The Claude Code and Codex
+the `done`-role column (all, without roles), the flows of its project with their
+triggers, inputs and start command (left out when there are none or they cannot be
+read), and the house rules for worktrees, delegation, tasks, the board and asking the
+user through `decision ask`. The Claude Code and Codex
 `briefing` feature runs it at session start and after compaction
 ([App features](../sandbox/sandbox-presets.md#app-features)). An unreadable section,
 such as the board without permission, becomes one line; the command still succeeds.
@@ -327,7 +388,8 @@ prints `{"checks": [{"id", "level", "summary", "fix"}]}`.
 
 `--json` prints a pretty JSON result shaped per command; `logs` prints one compact
 object per line. Help and completions stay text. Usage errors exit 2; refusals and
-connection failures exit 1.
+connection failures exit 1. `flow check` and `flow test` exit 1 on errors or failed
+tests, and `decision wait` exits 1 when withdrawn and 2 on its timeout.
 
 ## Shell completions
 
