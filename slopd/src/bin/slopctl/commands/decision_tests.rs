@@ -552,3 +552,64 @@ fn timeouts_stay_within_one_second_and_366_days() {
             .contains("1s to 366d")
     );
 }
+
+#[test]
+fn a_reply_without_a_state_is_invalid_but_unknown_states_keep_waiting() {
+    let (endpoint, server) = serve("200 OK", "{}");
+    let error =
+        wait_for_decision(&endpoint, "worker-1", "d1", Duration::from_millis(1), None).unwrap_err();
+    assert_eq!(error, "unexpected reply for decision d1: it has no state");
+    server.join().unwrap().unwrap();
+
+    let reviewing = OPEN.replace(r#""state":"open""#, r#""state":"reviewing""#);
+    let (endpoint, server) =
+        serve_sequence(vec![("200 OK", reviewing), ("200 OK", ANSWERED.to_owned())]);
+    let mut lines = Vec::new();
+    let waited = wait_reporting(
+        &endpoint,
+        "worker-1",
+        "d1",
+        Duration::from_millis(1),
+        None,
+        &mut |line| lines.push(line),
+    )
+    .unwrap();
+    assert!(matches!(waited, Waited::Closed(_)), "{waited:?}");
+    assert!(
+        lines[0].starts_with("Waiting for decision d1: reviewing ("),
+        "{lines:?}"
+    );
+    server.join().unwrap().unwrap();
+}
+
+#[test]
+fn an_outage_before_any_read_never_reports_the_decision_open() {
+    let (endpoint, server) = serve_sequence(vec![
+        (
+            "503 Service Unavailable",
+            r#"{"error":"restarting"}"#.to_owned(),
+        ),
+        ("200 OK", ANSWERED.to_owned()),
+    ]);
+    let mut lines = Vec::new();
+    let waited = wait_reporting(
+        &endpoint,
+        "worker-1",
+        "d1",
+        Duration::from_millis(1),
+        None,
+        &mut |line| lines.push(line),
+    )
+    .unwrap();
+    assert!(matches!(waited, Waited::Closed(_)), "{waited:?}");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("Waiting for decision d1: daemon unreachable (restarting)"),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains(": open")),
+        "{lines:?}"
+    );
+    server.join().unwrap().unwrap();
+}

@@ -505,6 +505,21 @@ pub(crate) fn wait_for_decision(
     interval: Duration,
     timeout: Option<Duration>,
 ) -> Result<Waited, String> {
+    wait_reporting(endpoint, session, id, interval, timeout, &mut |line| {
+        eprintln!("{line}");
+    })
+}
+
+/// [`wait_for_decision`], with progress lines handed to `report` (stderr in use). A state
+/// is reported only after a reply carried it; outages report themselves, never `open`.
+fn wait_reporting(
+    endpoint: &Endpoint,
+    session: &str,
+    id: &str,
+    interval: Duration,
+    timeout: Option<Duration>,
+    report: &mut dyn FnMut(String),
+) -> Result<Waited, String> {
     let path = decision_path(id);
     let started = Instant::now();
     // Every step is bounded by the deadline: requests time out by then, credential
@@ -517,6 +532,7 @@ pub(crate) fn wait_for_decision(
     let mut contacted = false;
     let mut last = None;
     let mut reported_at: Option<Instant> = None;
+    let mut reported: Option<String> = None;
     loop {
         if expired() {
             return Ok(Waited::TimedOut(last));
@@ -529,10 +545,28 @@ pub(crate) fn wait_for_decision(
             Ok(value) => {
                 failures = 0;
                 contacted = true;
-                let state = value.get("state").and_then(Value::as_str).unwrap_or("");
+                // An empty Decision decodes with an empty state; waiting on it would never end.
+                let state = match value.get("state").and_then(Value::as_str) {
+                    Some(state) if !state.trim().is_empty() => one_line(state),
+                    _ => {
+                        return Err(format!(
+                            "unexpected reply for decision {id}: it has no state"
+                        ));
+                    }
+                };
                 // Unknown states from a newer daemon count as closed only when named so.
-                if matches!(state, "answered" | "withdrawn" | "expired") {
+                if matches!(state.as_str(), "answered" | "withdrawn" | "expired") {
                     return Ok(Waited::Closed(value));
+                }
+                if reported.as_deref() != Some(state.as_str())
+                    || reported_at.is_none_or(|at| at.elapsed() >= WAIT_HEARTBEAT)
+                {
+                    report(format!(
+                        "Waiting for decision {id}: {state} ({} s elapsed). The wait is active. Do not poll decision show.",
+                        started.elapsed().as_secs()
+                    ));
+                    reported_at = Some(Instant::now());
+                    reported = Some(state);
                 }
                 last = Some(value);
                 interval
@@ -551,10 +585,10 @@ pub(crate) fn wait_for_decision(
                     return Err(error.message);
                 }
                 failures = failures.saturating_add(1);
-                eprintln!(
+                report(format!(
                     "Waiting for decision {id}: daemon unreachable ({}). Still waiting; decisions survive daemon restarts.",
                     one_line(&error.message)
-                );
+                ));
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
                 {
@@ -565,13 +599,6 @@ pub(crate) fn wait_for_decision(
             }
             Err(error) => return Err(error.message),
         };
-        if reported_at.is_none_or(|at| at.elapsed() >= WAIT_HEARTBEAT) {
-            eprintln!(
-                "Waiting for decision {id}: open ({} s elapsed). The wait is active. Do not poll decision show.",
-                started.elapsed().as_secs()
-            );
-            reported_at = Some(Instant::now());
-        }
         let pause = match deadline {
             Some(deadline) => pause.min(deadline.saturating_duration_since(Instant::now())),
             None => pause,
