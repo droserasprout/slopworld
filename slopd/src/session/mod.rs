@@ -122,6 +122,9 @@ struct Live {
     state_since: u64,
     // Preserve the bell notification until a client subscribes. Its original frame is temporary.
     bell: bool,
+    // The agent went idle since its last output, so its next output answers what it was
+    // waiting for. Title-only frames that make it Working again leave it set.
+    went_idle: bool,
     // Terminal snapshot.
     cols: u16,
     rows: u16,
@@ -173,6 +176,7 @@ impl Live {
             activity_at: None,
             state_since: 0,
             bell: false,
+            went_idle: false,
             cols: Live::BOOT_COLS,
             rows: Live::BOOT_ROWS,
             screen: None,

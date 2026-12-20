@@ -43,31 +43,51 @@ impl Store {
         .await
     }
 
-    /// Record `text` as activity by `author` on each named card of the project's board, in
-    /// one transaction. Cards removed since the ask are skipped. Returns how many it wrote.
-    pub(crate) async fn record_decision(
+    /// Record each answer's activity on the cards it names, in one transaction. Cards
+    /// removed since the ask are skipped. A (decision, card) pair is written once, however
+    /// often it is recorded or named (repeats, a key and its former key), so a restart can
+    /// replay answers whose writes may have been lost. Returns how many rows it wrote.
+    pub(crate) async fn record_decisions(
         &self,
         projects: Vec<(String, String)>,
-        board: String,
-        references: Vec<String>,
-        author: String,
-        text: String,
+        answers: Vec<DecisionActivity>,
     ) -> Result<usize> {
         self.transaction(projects, Access::Write, move |tx, _| {
             let mut written = 0;
-            for reference in &references {
-                if let Some(card) = find_card(tx, &board, reference)? {
-                    written += tx.execute(
-                        "INSERT INTO card_activity(card,author,text,timestamp_ms)
-                         VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
-                        params![card, author, text],
+            for answer in &answers {
+                for reference in &answer.cards {
+                    let Some(card) = find_card(tx, &answer.board, reference)? else {
+                        continue;
+                    };
+                    let first = tx.execute(
+                        "INSERT OR IGNORE INTO decision_activity(decision,card) VALUES(?,?)",
+                        params![answer.decision, card],
                     )?;
+                    if first == 1 {
+                        written += tx.execute(
+                            "INSERT INTO card_activity(card,author,text,timestamp_ms)
+                             VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
+                            params![card, answer.author, answer.text],
+                        )?;
+                    }
                 }
             }
             Ok(written)
         })
         .await
     }
+}
+
+/// What one answered decision leaves on the cards of its project's board.
+#[derive(Clone, Debug)]
+pub(crate) struct DecisionActivity {
+    pub(crate) decision: String,
+    /// The decision's project, whose board holds the cards.
+    pub(crate) board: String,
+    /// Card references as asked: IDs, keys or former keys.
+    pub(crate) cards: Vec<String>,
+    pub(crate) author: String,
+    pub(crate) text: String,
 }
 
 #[cfg(test)]

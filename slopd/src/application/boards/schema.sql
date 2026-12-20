@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS card_activity (
     author TEXT NOT NULL, text TEXT NOT NULL, timestamp_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS activity_card ON card_activity(card, sequence);
+-- The cards an Inbox answer was recorded on, so a replay writes each activity row once.
+CREATE TABLE IF NOT EXISTS decision_activity (
+    decision TEXT NOT NULL, card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE,
+    PRIMARY KEY(decision,card)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS card_labels (
     card TEXT NOT NULL REFERENCES cards ON DELETE CASCADE, label TEXT NOT NULL COLLATE NOCASE,
     PRIMARY KEY(card,label)

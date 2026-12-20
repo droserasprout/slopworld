@@ -316,13 +316,20 @@ impl SessionRuntime {
             .notices
             .extend(SessionNotice::turn_end(name, l, delta.next_state));
         effects.revived = previous.state == State::Down && delta.next_state != State::Down;
-        // An idle agent producing output again has had its input request answered; a
-        // title change alone is no answer. Before this frame's own bell latches below, so
+        // An agent producing output again after going idle has had its input request
+        // answered; a title change alone is no answer, even when it makes the agent
+        // Working before the output comes. Before this frame's own bell latches below, so
         // a bell that comes with the work still raises its notice.
+        if previous.state == State::Idle {
+            l.went_idle = true;
+        }
         effects.resumed = matches!(l.role, SessionRole::Agent(_))
-            && previous.state == State::Idle
+            && l.went_idle
             && delta.next_state == State::Working
             && delta.output_changed;
+        if delta.output_changed {
+            l.went_idle = false;
+        }
         if effects.resumed && l.bell {
             l.bell = false;
             effects.announce = true;

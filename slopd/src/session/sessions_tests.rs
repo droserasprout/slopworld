@@ -993,3 +993,57 @@ async fn project_rename_and_removal_wait_for_unsaved_agents_and_temp_names_stay_
     projects.update_project("foo", renamed).await.unwrap();
     assert!(manager.config().await.project("bar").is_some());
 }
+
+#[tokio::test]
+async fn a_renamed_agents_exit_alert_clears_when_it_restarts() {
+    let (manager, root, socket) = rename_fixture(false).await;
+    manager.notifications().raise(
+        &crate::config::NotificationSettings::default(),
+        crate::application::notifications::NotificationDraft {
+            kind: crate::application::notifications::NotificationKind::SessionDied,
+            session: "old".into(),
+            title: "old exited".into(),
+            body: String::new(),
+            task_id: String::new(),
+            decision: None,
+        },
+    );
+    manager
+        .edits()
+        .update("old", replacement("renamed"))
+        .await
+        .unwrap();
+    let died = || {
+        manager
+            .notifications()
+            .pending()
+            .into_iter()
+            .map(|view| view.session)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(died(), vec!["renamed".to_owned()]);
+    // The next run's first frame revives it under its new name.
+    manager
+        .apply_frame(
+            "renamed",
+            crate::emu::Frame {
+                lines: vec!["$".into()],
+                content_hash: 1,
+                activity_hash: 1,
+                history: 0,
+                scrolled: 0,
+                cx: 0,
+                cy: 0,
+                cursor_shape: 1,
+                cursor_blink: true,
+                app_mouse: false,
+                app_drag: false,
+                alt_screen: false,
+                title: String::new(),
+                bell: false,
+            },
+        )
+        .await;
+    assert!(died().is_empty());
+    cleanup_rename_fixture(&manager, root, &socket, &["old", "renamed"]).await;
+}

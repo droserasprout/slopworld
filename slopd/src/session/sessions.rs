@@ -125,6 +125,7 @@ impl SessionRuntime {
             };
             if old != new {
                 self.retire_watches(old);
+                self.notifications.rename_session(old, new);
             }
             let reader = take_reader_for_abort(&mut l);
             // Input consumers and captures are bound to the old tmux name.

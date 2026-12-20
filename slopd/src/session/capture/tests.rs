@@ -230,17 +230,21 @@ async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
         .await;
     assert_eq!(needs_input(), 1);
 
-    // Idle on the prompt, only the title changes: still waiting for the user.
+    // Idle on the prompt, only the title changes: still waiting for the user, though the
+    // title alone makes it Working.
     idle().await;
     manager
         .apply_frame("agent", frame("Allow edit? ", "⠋ agent", false))
         .await;
     assert_eq!(needs_input(), 1);
-
-    // It went idle on the prompt; the user's answer starts it working again.
-    idle().await;
     manager
-        .apply_frame("agent", frame("Editing…", "agent", false))
+        .apply_frame("agent", frame("Allow edit? ", "⠙ agent", false))
+        .await;
+    assert_eq!(needs_input(), 1);
+
+    // The user's answer then starts it printing again, with no idle state in between.
+    manager
+        .apply_frame("agent", frame("Editing…", "⠹ agent", false))
         .await;
     assert_eq!(needs_input(), 0);
     assert!(

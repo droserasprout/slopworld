@@ -22,12 +22,13 @@ Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). Each resolves when it
 clears, or by explicit `dismiss`:
 
 - Needs input: keys, a paste or a prompt from a client are delivered to the session, or
-  the idle agent goes back to Working with new output (`FrameEffects::resumed`); a
-  title-only change is no answer. User input carries the entry pending when it was typed
+  the agent prints new output after going idle (`FrameEffects::resumed`, `Live::went_idle`);
+  a title-only change is no answer, even though it makes the agent Working again. User input carries the entry pending when it was typed
   (`QueuedInput::answers`) and resolves exactly that one only after tmux took it for the
   same run: a refused or discarded send, or a newer prompt's entry, stays. Both clear the
   bell latch so the next prompt rings anew. Stopping the session also resolves it.
-- Agent exited: the next run's first frame (`revived`); forgetting the session.
+- Agent exited: the next run's first frame (`revived`); forgetting the session. Renaming
+  a stopped agent moves its pending entries to the new name (`rename_session`).
 - Task failed: one alert per task (superseded by task ID, not session). The maintenance
   tick (`Inbox::resolve_task_alerts`) snapshots the pending alerts, reads their tasks and
   removes exactly the snapshotted entries whose task is no longer `failed` or is gone, so
@@ -38,14 +39,16 @@ long.
 
 A new decision raises a persistent `decision` notice carrying `decision` (the ID, not
 `task_id`), one per decision rather than per session and kind. It leaves only when the
-decision leaves the Inbox (`resolve_decision`) or by its own id: dismissing by session
-spares it. Every pending-list change bumps the Inbox revision and pushes `inbox`.
+decision leaves the Inbox (`resolve_decision`): `dismiss`, by session or by id, spares it. Every pending-list change bumps the Inbox revision and pushes `inbox`.
 
 Decision changes run as owned operations under one change lock (`Inbox::owned`): the
 commit and its notice, card activity and push finish together even if the request is
 dropped, and a close cannot overtake the ask's notice. The first maintenance tick
 reconciles `notifications.json` against `flows.sqlite3` (drops notices of closed
-decisions, raises missing ones), and later ticks retry until that succeeds. An agent's
+decisions, raises missing ones) and replays answers onto their cards, and later ticks
+retry until that succeeds; a failed card write re-arms it. Card activity is keyed by
+decision and card in the board's `decision_activity`, so replays and repeated references
+write one row. An agent's
 open questions are withdrawn once its identity is gone from both config and the live
 map; stopped or renamed agents keep them. The check runs on the first tick and after a
 session is forgotten, the config changes or an agent's ask commits (it may have waited

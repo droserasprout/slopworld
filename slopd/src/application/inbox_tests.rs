@@ -829,3 +829,48 @@ async fn agents_name_cards_only_on_boards_they_may_read() {
         "Secret plan"
     );
 }
+
+#[tokio::test]
+async fn answers_whose_card_activity_was_lost_are_replayed_once_after_a_restart() {
+    let app = app();
+    let key = card(&app, "Ship").await;
+    let inbox = Inbox::new(&app);
+    // The same card twice: one row per answer all the same.
+    let about = || AskRequest {
+        about: vec![
+            Reference::new(RefKind::Card, key.clone()),
+            Reference::new(RefKind::Card, key.clone()),
+        ],
+        ..question("Deploy?")
+    };
+    let land = || Reply {
+        choice: "land".into(),
+        comment: String::new(),
+    };
+    let lost = inbox.ask(about(), Viewer::Any).await.unwrap();
+    let kept = inbox.ask(about(), Viewer::Any).await.unwrap();
+    // One answer is recorded normally; the other commits and the daemon dies before its
+    // card write (a failed board write leaves the same state).
+    inbox.answer(&kept.id, land()).await.unwrap();
+    app.services
+        .decisions
+        .answer(&lost.id, land(), unix_ms())
+        .await
+        .value
+        .unwrap();
+    let answers = |activity: Vec<(String, String)>| {
+        activity
+            .into_iter()
+            .filter(|(_, text)| text == "Answered “Deploy?”: Land it")
+            .count()
+    };
+    assert_eq!(answers(card_activity(&app, &key).await), 1);
+
+    // The first tick after the restart replays both; only the lost one writes.
+    inbox.maintain(unix_ms()).await;
+    assert_eq!(answers(card_activity(&app, &key).await), 2);
+    assert!(decision_notices(&app).is_empty());
+    // Replaying again writes nothing.
+    inbox.reconcile().await.unwrap();
+    assert_eq!(answers(card_activity(&app, &key).await), 2);
+}

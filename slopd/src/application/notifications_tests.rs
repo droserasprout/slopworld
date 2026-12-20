@@ -351,10 +351,47 @@ fn decision_notices_are_one_per_decision_and_leave_only_with_it() {
     );
     notifications.resolve_decision("d1");
     assert_eq!(notifications.pending().len(), 1);
-    // Its own id still dismisses it explicitly.
-    let id = notifications.pending()[0].id;
-    notifications.dismiss(&[id], None);
+    // Its own id does not dismiss it either; an alert's id beside it still does.
+    let decision = notifications.pending()[0].id;
+    let alert = notifications
+        .raise(&settings, draft(NotificationKind::NeedsInput, "bob"))
+        .unwrap();
+    let removed = notifications.dismiss(&[decision, alert], None);
+    assert_eq!(
+        removed.iter().map(|view| view.id).collect::<Vec<_>>(),
+        vec![alert]
+    );
+    assert_eq!(
+        notifications
+            .pending()
+            .into_iter()
+            .map(|view| view.decision)
+            .collect::<Vec<_>>(),
+        vec![Some("d2".to_owned())]
+    );
+    notifications.resolve_decision("d2");
     assert!(notifications.pending().is_empty());
+}
+
+#[test]
+fn a_renamed_sessions_entries_follow_it() {
+    let notifications = Notifications::new(EventPublisher::new(16));
+    let settings = NotificationSettings::default();
+    notifications.raise(&settings, draft(NotificationKind::SessionDied, "old"));
+    notifications.raise(&settings, draft(NotificationKind::NeedsInput, "other"));
+    notifications.rename_session("old", "new");
+    // A new session under the old name clears nothing of the renamed one's.
+    notifications.clear_kinds("old", &[NotificationKind::SessionDied]);
+    let sessions = || {
+        notifications
+            .pending()
+            .into_iter()
+            .map(|view| view.session)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sessions(), vec!["new".to_owned(), "other".to_owned()]);
+    notifications.clear_kinds("new", &[NotificationKind::SessionDied]);
+    assert_eq!(sessions(), vec!["other".to_owned()]);
 }
 
 #[test]

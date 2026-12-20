@@ -490,6 +490,23 @@ impl DecisionStore {
         .await
     }
 
+    /// Answered and expired decisions about cards, oldest first: the answers a restart
+    /// replays onto their cards, whose writes are idempotent.
+    pub(crate) async fn answered_about_cards(&self) -> Result<Vec<Decision>, DecisionError> {
+        self.read(|tx| {
+            list(
+                tx,
+                "SELECT id FROM decisions
+                 WHERE state IN ('answered','expired')
+                   AND EXISTS (SELECT 1 FROM json_each(about)
+                               WHERE json_extract(value, '$.kind')='card')
+                 ORDER BY created_ms, rowid",
+                None,
+            )
+        })
+        .await
+    }
+
     /// A run's project and flow name, for `run:ID` references.
     pub(crate) async fn run_flow(
         &self,
@@ -968,7 +985,7 @@ fn select_ids(tx: &Transaction<'_>, sql: &str, value: &str) -> Result<Vec<String
         .collect::<rusqlite::Result<_>>()?)
 }
 
-/// The decisions `sql` selects (IDs, at most 200: lists return the newest), folded.
+/// The decisions `sql` selects (by ID), folded.
 fn list(
     tx: &Transaction<'_>,
     sql: &str,

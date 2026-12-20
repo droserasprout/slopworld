@@ -259,14 +259,27 @@ impl Notifications {
     }
 
     /// Remove the given ids, and every alert of `session` when it is given. A decision
-    /// notice leaves with its decision, so only its own id dismisses it. Returns what was
-    /// removed.
+    /// notice stays until its decision leaves the Inbox, so neither path dismisses it.
+    /// Returns what was removed.
     pub(crate) fn dismiss(&self, ids: &[u64], session: Option<&str>) -> Vec<NotificationView> {
         self.remove(|view| {
-            ids.contains(&view.id)
-                || (view.kind != NotificationKind::Decision
-                    && session == Some(view.session.as_str()))
+            view.kind != NotificationKind::Decision
+                && (ids.contains(&view.id) || session == Some(view.session.as_str()))
         })
+    }
+
+    /// A stopped session was renamed: its pending entries follow it, so its restart or
+    /// removal resolves them, and a new session under the old name inherits none.
+    pub(crate) fn rename_session(&self, old: &str, new: &str) {
+        let mut state = self.state();
+        let mut moved = false;
+        for view in state.pending.iter_mut().filter(|view| view.session == old) {
+            new.clone_into(&mut view.session);
+            moved = true;
+        }
+        if moved {
+            self.publish_pending(&state);
+        }
     }
 
     /// The decision left the Inbox (answered, withdrawn or expired).

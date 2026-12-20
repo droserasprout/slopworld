@@ -11,6 +11,7 @@
 //! signal's revision. The API handlers, the maintenance tick and the flow engine
 //! (`ask.host`, run cancellation) all come through [`Inbox`].
 
+use super::boards::DecisionActivity;
 use super::notifications::{NotificationDraft, NotificationKind, NotificationView};
 use super::{Application, Event, EventPublisher};
 use crate::clock::unix_ms;
@@ -354,7 +355,7 @@ impl<'a> Inbox<'a> {
     /// alerts. A failed reconciliation or asker check is retried on the next tick.
     pub(crate) async fn maintain(&self, now: u64) {
         if !self.runtime().reconciled.load(Ordering::Acquire) {
-            match self.reconcile_notices().await {
+            match self.reconcile().await {
                 Ok(()) => self.runtime().reconciled.store(true, Ordering::Release),
                 Err(error) => tracing::warn!("reconciling decision notices: {error}"),
             }
@@ -376,6 +377,23 @@ impl<'a> Inbox<'a> {
     /// Notices persisted in `notifications.json` against the store: a notice whose
     /// decision is no longer open goes, an open decision without one gets one (a crash can
     /// fall between the commit and the notice).
+    /// Startup repair, retried until it succeeds: notices against the store, then every
+    /// answer replayed onto its cards (a crash or a failed board write between an answer's
+    /// commit and its activity loses nothing; the board writes each pair once).
+    async fn reconcile(&self) -> Result<(), DecisionError> {
+        self.reconcile_notices().await?;
+        let answers: Vec<DecisionActivity> = self
+            .store()
+            .answered_about_cards()
+            .await?
+            .iter()
+            .filter_map(card_activity)
+            .collect();
+        self.record_on_cards(answers)
+            .await
+            .map_err(DecisionError::Internal)
+    }
+
     pub(crate) async fn reconcile_notices(&self) -> Result<(), DecisionError> {
         self.owned(|app| async move {
             let inbox = Inbox::new(&app);
@@ -533,32 +551,27 @@ impl<'a> Inbox<'a> {
             .services
             .notifications
             .resolve_decision(&decision.id);
-        if let Some((author, text)) = activity(decision) {
-            self.record_on_cards(decision, author, text).await;
+        if let Some(answer) = card_activity(decision)
+            && let Err(error) = self.record_on_cards(vec![answer]).await
+        {
+            // The answer stands; the next tick's reconciliation replays it onto the cards.
+            tracing::warn!("recording decision {} on its cards: {error:#}", decision.id);
+            self.runtime().reconciled.store(false, Ordering::Release);
         }
         self.runtime().signal.changed();
     }
 
-    async fn record_on_cards(&self, decision: &Decision, author: String, text: String) {
-        let cards: Vec<String> = decision
-            .about
-            .iter()
-            .filter(|reference| reference.kind == RefKind::Card)
-            .map(|reference| reference.id.clone())
-            .collect();
-        if cards.is_empty() {
-            return;
+    async fn record_on_cards(&self, answers: Vec<DecisionActivity>) -> anyhow::Result<()> {
+        if answers.is_empty() {
+            return Ok(());
         }
         let projects = super::boards::identities(&*self.app.config_authority.read_config().await);
-        if let Err(error) = self
-            .app
+        self.app
             .services
             .boards
-            .record_decision(projects, decision.project.clone(), cards, author, text)
+            .record_decisions(projects, answers)
             .await
-        {
-            tracing::warn!("recording decision {} on its cards: {error:#}", decision.id);
-        }
+            .map(drop)
     }
 
     // ── References ──
@@ -665,6 +678,27 @@ impl<'a> Inbox<'a> {
         }
         Ok(labelled)
     }
+}
+
+/// What an answer leaves on the cards it is about; None without an answer or cards.
+fn card_activity(decision: &Decision) -> Option<DecisionActivity> {
+    let cards: Vec<String> = decision
+        .about
+        .iter()
+        .filter(|reference| reference.kind == RefKind::Card)
+        .map(|reference| reference.id.clone())
+        .collect();
+    if cards.is_empty() {
+        return None;
+    }
+    let (author, text) = activity(decision)?;
+    Some(DecisionActivity {
+        decision: decision.id.clone(),
+        board: decision.project.clone(),
+        cards,
+        author,
+        text,
+    })
 }
 
 /// What an answer leaves on the decision's cards: author and text. Withdrawn decisions

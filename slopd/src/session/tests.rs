@@ -127,6 +127,7 @@ fn placeholder() -> Live {
         activity_at: None,
         state_since: 0,
         bell: false,
+        went_idle: false,
         cols: Live::BOOT_COLS,
         rows: Live::BOOT_ROWS,
         screen: None,
