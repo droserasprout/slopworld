@@ -5,7 +5,7 @@
 //! inputs; `flow_text` formats replies.
 
 use super::super::HOST;
-use super::super::format::print_json;
+use super::super::format::{one_line, print_json, terminal_safe};
 use super::super::http::{Endpoint, FailureKind, TIMEOUTS, request, send};
 use super::common::encode_component;
 use super::flow_inputs::{Required, inputs_json, parse_flags};
@@ -51,7 +51,7 @@ pub(crate) enum FlowArgs {
     Test(FlowName),
     /// Run a saved flow against a recorded event or given inputs, with no side effects
     #[command(
-        after_help = "Inputs are flags after NAME, as for flow start; options go before them.\nWith --event, missing inputs are left to the event."
+        after_help = "Inputs are flags after NAME, as for flow start: every word after NAME is an input except --event, which may also come before NAME. Other options go before NAME.\nWith --event, missing inputs are left to the event."
     )]
     DryRun {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -59,16 +59,15 @@ pub(crate) enum FlowArgs {
         /// Replay this recorded event as the trigger: board:SEQ or workspace:SEQ
         #[arg(long, value_name = "OUTBOX:SEQ")]
         event: Option<String>,
-        /// Flow name
-        name: String,
-        /// Flow inputs: --INPUT VALUE ...
+        /// The flow name, then its inputs: NAME --INPUT VALUE ...
         #[arg(
-            num_args = 0..,
+            required = true,
+            num_args = 1..,
             trailing_var_arg = true,
             allow_hyphen_values = true,
-            value_name = "--INPUT VALUE"
+            value_name = "NAME [--INPUT VALUE]"
         )]
-        inputs: Vec<String>,
+        words: Vec<String>,
     },
     /// Turn a flow on; it must be valid and, when required, approved
     Enable {
@@ -82,28 +81,35 @@ pub(crate) enum FlowArgs {
     },
     /// Turn a flow off; live runs continue
     Disable(FlowName),
-    /// Approve the flow's saved source, as shown first (requires the root token)
+    /// Approve the version of a flow you reviewed, named by its full hash (requires the root token)
     #[command(
-        after_help = "Approves exactly the version this command reads and prints; if the flow is saved again in between, nothing is approved."
+        after_help = "Review the source first (`slopctl flow show NAME` prints the full hash), then pass that hash. If the saved version is no longer the one with that hash, nothing is approved."
     )]
-    Approve(FlowName),
+    Approve {
+        #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        project: Option<String>,
+        /// The full source hash of the reviewed version, from `flow show`
+        #[arg(long, value_name = "HASH")]
+        hash: Option<String>,
+        /// Flow name
+        name: String,
+    },
     /// Start a flow; its inputs are flags after NAME
     #[command(
-        after_help = "Inputs are the flow's own flags after NAME, e.g. `slopctl flow start deliver --worktree W`; `flow show NAME` lists them. Options such as --project and --json go before NAME.\nAn agent input that defaults to the attached agent is you when an agent starts the flow.\nUnknown inputs and missing required ones are refused before anything starts."
+        after_help = "Inputs are the flow's own flags after NAME, e.g. `slopctl flow start deliver --worktree W`; `flow show NAME` lists them. Every word after NAME is an input; options such as --project and --json go before NAME.\nAn agent input that defaults to the attached agent is you when an agent starts the flow.\nUnknown inputs and missing required ones are refused before anything starts."
     )]
     Start {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: Option<String>,
-        /// Flow name
-        name: String,
-        /// Flow inputs: --INPUT VALUE ...
+        /// The flow name, then its inputs: NAME --INPUT VALUE ...
         #[arg(
-            num_args = 0..,
+            required = true,
+            num_args = 1..,
             trailing_var_arg = true,
             allow_hyphen_values = true,
-            value_name = "--INPUT VALUE"
+            value_name = "NAME [--INPUT VALUE]"
         )]
-        inputs: Vec<String>,
+        words: Vec<String>,
     },
     /// List runs, newest first; with NAME, only that flow's
     Runs {
@@ -171,9 +177,8 @@ pub(super) fn run(
         FlowArgs::DryRun {
             project,
             event,
-            name,
-            inputs,
-        } => flows.dry_run(&FlowName { project, name }, event.as_deref(), &inputs),
+            words,
+        } => flows.dry_run(project, event, &words),
         FlowArgs::Enable {
             project,
             dry_run,
@@ -183,12 +188,12 @@ pub(super) fn run(
             if dry_run { "dry_run" } else { "on" },
         ),
         FlowArgs::Disable(flow) => flows.set_mode(&flow, "off"),
-        FlowArgs::Approve(flow) => flows.approve(&flow),
-        FlowArgs::Start {
+        FlowArgs::Approve {
             project,
+            hash,
             name,
-            inputs,
-        } => flows.start(&FlowName { project, name }, &inputs),
+        } => flows.approve(&FlowName { project, name }, hash.as_deref()),
+        FlowArgs::Start { project, words } => flows.start(project, &words),
         FlowArgs::Runs {
             project,
             live,
@@ -247,6 +252,25 @@ impl LocalFlow {
             text,
             test_text,
         })
+    }
+}
+
+/// The flow name and the words after it. Clap hands over everything from NAME on, so a
+/// flow input that shares a name with a slopctl option (`--project`, `--endpoint`) after
+/// NAME stays an input and never selects another project or daemon.
+fn split_name(project: Option<String>, words: &[String]) -> Result<(FlowName, &[String]), String> {
+    match words.split_first() {
+        Some((name, rest)) if !name.starts_with('-') => Ok((
+            FlowName {
+                project,
+                name: name.clone(),
+            },
+            rest,
+        )),
+        _ => Err(
+            "Give the flow name first, then its inputs: slopctl flow start NAME --INPUT VALUE."
+                .into(),
+        ),
     }
 }
 
@@ -328,7 +352,7 @@ impl Flows<'_> {
             decode(value)
         } else {
             let typed = decode(value)?;
-            outln!("{}", render(&typed));
+            outln!("{}", terminal_safe(&render(&typed)));
             Ok(typed)
         }
     }
@@ -469,10 +493,9 @@ impl Flows<'_> {
         &self,
         project: &str,
         name: &str,
-        words: &[String],
+        flags: Vec<(String, Option<String>)>,
         required: Required,
     ) -> Result<String, String> {
-        let flags = parse_flags(words)?;
         let source: FlowSource = decode(self.source(project, name)?)?;
         let declared = source
             .summary
@@ -482,23 +505,40 @@ impl Flows<'_> {
         inputs_json(name, &declared, flags, caller, required)
     }
 
+    /// Every word after NAME is an input except `--event`, the documented event selector,
+    /// which may come on either side of NAME but only once.
     fn dry_run(
         &self,
-        flow: &FlowName,
-        event: Option<&str>,
+        project: Option<String>,
+        event: Option<String>,
         words: &[String],
     ) -> Result<(), String> {
-        let (outbox, seq) = match event {
+        let (flow, rest) = split_name(project, words)?;
+        let mut flags = parse_flags(rest)?;
+        let after = match flags.iter().position(|(name, _)| name == "event") {
+            Some(at) => Some(
+                flags
+                    .remove(at)
+                    .1
+                    .ok_or_else(|| "--event needs OUTBOX:SEQ, such as board:42.".to_owned())?,
+            ),
+            None => None,
+        };
+        let event = match (event, after) {
+            (Some(_), Some(_)) => return Err("--event is given twice.".into()),
+            (before, after) => before.or(after),
+        };
+        let (outbox, seq) = match &event {
             Some(event) => parse_event(event)?,
             None => (String::new(), 0),
         };
-        let project = self.project_of(flow)?;
+        let project = self.project_of(&flow)?;
         let required = if event.is_some() {
             Required::None
         } else {
             Required::All
         };
-        let inputs_json = self.inputs(&project, &flow.name, words, required)?;
+        let inputs_json = self.inputs(&project, &flow.name, flags, required)?;
         let body = json!({"outbox": outbox, "seq": seq, "inputs_json": inputs_json});
         let reply = self.write(
             "POST",
@@ -520,20 +560,24 @@ impl Flows<'_> {
         Ok(())
     }
 
-    /// Show the saved version, then approve exactly its hash: a save in between makes the
-    /// daemon refuse instead of approving source nobody reviewed.
-    fn approve(&self, flow: &FlowName) -> Result<(), String> {
-        let project = self.project_of(flow)?;
-        let source: FlowSource = decode(self.source(&project, &flow.name)?)?;
-        let hash = source
-            .summary
-            .as_ref()
-            .map(|summary| summary.hash.clone())
-            .filter(|hash| !hash.is_empty())
-            .ok_or_else(|| format!("Flow {} has no saved source to approve.", flow.name))?;
-        if !self.json_output {
-            outln!("{}", text::flow_source(&source));
+    /// Approve exactly the version the user reviewed, named by its full hash: the daemon
+    /// refuses when the saved source is another version, so a replacement made before or
+    /// during the review is never approved in its place.
+    fn approve(&self, flow: &FlowName, hash: Option<&str>) -> Result<(), String> {
+        let hash = hash.map(str::trim).unwrap_or_default();
+        if hash.is_empty() {
+            return Err(format!(
+                "flow approve needs --hash HASH, the full hash `slopctl flow show {}` prints for the version you reviewed.",
+                flow.name
+            ));
         }
+        if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!(
+                "`{hash}` is not a full source hash; pass the 64-character hash `slopctl flow show {}` prints.",
+                flow.name
+            ));
+        }
+        let project = self.project_of(flow)?;
         let reply = send(
             self.endpoint,
             self.session,
@@ -544,23 +588,24 @@ impl Flows<'_> {
         );
         match reply {
             Ok(value) => {
-                let short: String = hash.chars().take(12).collect();
                 self.emit(value, |summary: &FlowSummary| {
-                    format!("Approved {short}. {}", text::settings(summary))
+                    format!("Approved {hash}. {}", text::settings(summary))
                 })?;
                 Ok(())
             }
             Err(error) if error.kind == FailureKind::Refused(409) => Err(format!(
-                "Nothing approved: flow {} was saved again after it was shown ({}). Review it again.",
-                flow.name, error.message
+                "Nothing approved: the saved version of flow {} is not {hash} ({}). Review it again with `slopctl flow show {}`.",
+                flow.name, error.message, flow.name
             )),
             Err(error) => Err(error.message),
         }
     }
 
-    fn start(&self, flow: &FlowName, words: &[String]) -> Result<(), String> {
-        let project = self.project_of(flow)?;
-        let inputs_json = self.inputs(&project, &flow.name, words, Required::All)?;
+    fn start(&self, project: Option<String>, words: &[String]) -> Result<(), String> {
+        let (flow, rest) = split_name(project, words)?;
+        let flags = parse_flags(rest)?;
+        let project = self.project_of(&flow)?;
+        let inputs_json = self.inputs(&project, &flow.name, flags, Required::All)?;
         let reply = self.write(
             "POST",
             &flow_path(routes::FLOW_START, &project, &flow.name),
@@ -568,7 +613,7 @@ impl Flows<'_> {
         )?;
         let run: RunSummary = self.emit(reply, text::run_summary)?;
         if !self.json_output {
-            outln!("next      slopctl flow run show {}", run.id);
+            outln!("next      slopctl flow run show {}", one_line(&run.id));
         }
         Ok(())
     }

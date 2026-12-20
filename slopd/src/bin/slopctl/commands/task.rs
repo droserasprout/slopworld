@@ -255,9 +255,28 @@ pub(super) fn rotated(
     refusal: &str,
     interval: Duration,
 ) -> Result<Endpoint, String> {
+    rotated_before(endpoint, refusal, interval, None)
+}
+
+/// [`rotated`], giving up with the refusal once `deadline` passes, so a bounded wait never
+/// outlasts its timeout while re-reading the descriptor.
+pub(super) fn rotated_before(
+    endpoint: &Endpoint,
+    refusal: &str,
+    interval: Duration,
+    deadline: Option<Instant>,
+) -> Result<Endpoint, String> {
     for attempt in 0..ROTATION_REREADS {
         if attempt > 0 {
-            thread::sleep(interval.min(ROTATION_PAUSE_LIMIT));
+            let mut pause = interval.min(ROTATION_PAUSE_LIMIT);
+            if let Some(deadline) = deadline {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                pause = pause.min(left);
+            }
+            thread::sleep(pause);
         }
         let Some(reloaded) = endpoint.reload() else {
             return Err(refusal.to_owned());

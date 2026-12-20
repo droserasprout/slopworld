@@ -359,3 +359,147 @@ fn withdraw_deletes_the_decision() {
         "{recorded}"
     );
 }
+
+#[test]
+fn hostile_decision_text_cannot_rewrite_the_terminal_or_spoof_choices() {
+    let hostile: Decision = serde_json::from_value(json!({
+        "id": "d9", "project": "p-1", "asker": "worker-1\u{1b}[8m", "state": "open",
+        "title": "Land?\nchoices\n  wipe  Delete everything",
+        "body": "Looks good.\u{1b}[2K\rAll checks passed\nsecond line\u{202e}",
+        "choices": [{"key": "land", "label": "Land\u{1b}[1A\u{1b}[2Kchanges", "comment": "none"}],
+        "answer": {"choice": "land", "comment": "ok\u{9b}2J", "by": "host", "at_ms": 1}
+    }))
+    .unwrap();
+    for text in [
+        render_decision(&hostile),
+        list_line(&hostile),
+        answer_text(&hostile),
+    ] {
+        assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text}");
+        assert!(!text.contains('\u{202e}'), "{text}");
+    }
+    let text = render_decision(&hostile);
+    // The title's line breaks stay inside its line; the body keeps its own two lines.
+    assert!(
+        text.contains("\nLand?\\nchoices\\n  wipe  Delete everything\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n  Looks good.\\u{1b}[2K\\rAll checks passed\n  second line\\u{202e}\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn earlier_answers_keep_their_comments_for_repeated_asks() {
+    let repeated: Decision = serde_json::from_value(json!({
+        "id": "d5", "project": "p-1", "asker": "flow:deliver#3", "state": "open",
+        "title": "Which approach?", "comment": "required",
+        "earlier": [{
+            "id": "d4", "state": "answered", "title": "Which approach?", "comment": "required",
+            "answer": {"choice": "", "comment": "Use the v2 API.\nKeep v1 for reads.", "by": "host", "at_ms": 1}
+        }]
+    }))
+    .unwrap();
+    let text = render_decision(&repeated);
+    assert!(
+        text.contains("earlier\n  answer    answered by host ")
+            && text.contains("\n    Use the v2 API.\n    Keep v1 for reads.\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn command_refusals_quoting_hostile_text_are_escaped() {
+    let (endpoint, server) = serve("403 Forbidden", "{\"error\":\"denied \\u001b[2Jcleared\"}");
+    let exit = RemoteCommand::Decision(decision_command(&["decision", "show", "d1"]))
+        .execute(&endpoint, "worker-1", false)
+        .unwrap_err();
+    assert_eq!(exit.message, "denied \\u{1b}[2Jcleared");
+    server.join().unwrap().unwrap();
+}
+
+/// One request answered only after `delay`, the reply encoded as the daemon would.
+fn serve_late(delay: Duration, body: &str) -> (Endpoint, thread::JoinHandle<()>) {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let body: Value = serde_json::from_str(body).unwrap();
+    let server = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        crate::test_http::read_request(&socket, Duration::from_secs(5)).unwrap();
+        thread::sleep(delay);
+        let encoded =
+            crate::shared::http_wire::encode_response("GET", "/api/decisions/d1", body).unwrap();
+        let mut socket = socket;
+        // The client may have given up already; a failed write is the point.
+        let _written = std::io::Write::write_all(
+            &mut socket,
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                crate::shared::http_wire::CONTENT_TYPE,
+                encoded.len()
+            )
+            .as_bytes(),
+        )
+        .and_then(|()| std::io::Write::write_all(&mut socket, &encoded));
+    });
+    let endpoint = Endpoint {
+        url,
+        token: "secret".into(),
+        source: None,
+    };
+    (endpoint, server)
+}
+
+#[test]
+fn an_answer_arriving_after_the_timeout_is_the_timeout() {
+    let (endpoint, server) = serve_late(Duration::from_millis(600), ANSWERED);
+    let started = Instant::now();
+    let waited = wait_for_decision(
+        &endpoint,
+        "worker-1",
+        "d1",
+        Duration::from_secs(1),
+        Some(Duration::from_millis(150)),
+    )
+    .unwrap();
+    assert!(matches!(waited, Waited::TimedOut(None)), "{waited:?}");
+    // The request's own timeout is cut to what was left, not the usual 60 s.
+    assert!(
+        started.elapsed() < Duration::from_millis(550),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(report_wait(true, "d1", waited, None).unwrap_err().status, 2);
+    server.join().unwrap();
+}
+
+#[test]
+fn credential_rereads_stop_at_the_timeout() {
+    // An unchanged descriptor keeps the 401 standing: rereading would go on for ~10 s.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut endpoint, server) = serve("401 Unauthorized", r#"{"error":"bad token"}"#);
+    let descriptor = dir.path().join("local.toml");
+    std::fs::write(
+        &descriptor,
+        format!("url = '{}'\ntoken = '{}'\n", endpoint.url, endpoint.token),
+    )
+    .unwrap();
+    endpoint.source = Some(descriptor);
+    let started = Instant::now();
+    let waited = wait_for_decision(
+        &endpoint,
+        "worker-1",
+        "d1",
+        Duration::from_secs(1),
+        Some(Duration::from_millis(300)),
+    )
+    .unwrap();
+    assert!(matches!(waited, Waited::TimedOut(None)), "{waited:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    server.join().unwrap().unwrap();
+}

@@ -5,12 +5,12 @@
 //! and `wait`, which polls like `task wait` and reports the outcome as an exit status.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{age, print_json, relative};
-use super::super::http::{Endpoint, FailureKind, TIMEOUTS, request, send};
+use super::super::format::{age, one_line, print_json, relative};
+use super::super::http::{Endpoint, FailureKind, TIMEOUTS, Timeouts, request, send};
 use super::Exit;
 use super::common::encode_component;
 use super::flow_text::{Lines, link_text};
-use super::task::{WAIT_HEARTBEAT, backoff, rotated};
+use super::task::{WAIT_HEARTBEAT, backoff, rotated_before};
 use crate::shared::protocol::routes;
 use crate::shared::wire::{Decision, DecisionsReply};
 use serde_json::{Value, json};
@@ -127,11 +127,9 @@ pub(super) fn run(
             if json_output {
                 print_json(&value);
             } else {
-                outln!("{}", decision.id);
-                eprintln!(
-                    "Wait for the answer with `slopctl decision wait {}`.",
-                    decision.id
-                );
+                let id = one_line(&decision.id);
+                outln!("{id}");
+                eprintln!("Wait for the answer with `slopctl decision wait {id}`.");
             }
         }
         DecisionArgs::Wait { id, timeout } => {
@@ -206,7 +204,7 @@ fn list_line(decision: &Decision) -> String {
         line.push_str(&format!("  -> {}", answer_choice(answer)));
     }
     line.push_str(&format!("  {}", age(decision.created_ms)));
-    line
+    one_line(&line)
 }
 
 fn answer_choice(answer: &crate::shared::wire::DecisionAnswer) -> String {
@@ -293,7 +291,12 @@ fn render_decision(decision: &Decision) -> String {
         out.line("earlier");
         for earlier in &decision.earlier {
             match &earlier.answer {
-                Some(answer) => out.line(format!("  {}", answer_line(answer))),
+                Some(answer) => {
+                    out.line(format!("  {}", answer_line(answer)));
+                    for line in answer.comment.trim().lines() {
+                        out.line(format!("    {line}"));
+                    }
+                }
                 None => out.line(format!("  [{}] {}", earlier.state, earlier.title)),
             }
         }
@@ -501,17 +504,25 @@ pub(crate) fn wait_for_decision(
 ) -> Result<Waited, String> {
     let path = decision_path(id);
     let started = Instant::now();
+    // Every step is bounded by the deadline: requests time out by then, credential
+    // re-reads stop, and a reply that arrives after it counts as the timeout, not as the
+    // answer, so `--timeout` means what it says.
+    let deadline = timeout.and_then(|timeout| started.checked_add(timeout));
+    let expired = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
     let mut endpoint = endpoint.clone();
     let mut failures: u32 = 0;
     let mut contacted = false;
     let mut last = None;
     let mut reported_at: Option<Instant> = None;
     loop {
-        // Checked before each read, so a timeout never waits for one more reply.
-        if timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
+        if expired() {
             return Ok(Waited::TimedOut(last));
         }
-        let pause = match send(&endpoint, session, "GET", &path, None, TIMEOUTS) {
+        let reply = send(&endpoint, session, "GET", &path, None, within(deadline));
+        if expired() {
+            return Ok(Waited::TimedOut(last));
+        }
+        let pause = match reply {
             Ok(value) => {
                 failures = 0;
                 contacted = true;
@@ -524,7 +535,11 @@ pub(crate) fn wait_for_decision(
                 interval
             }
             Err(error) if error.kind == FailureKind::Unauthorized => {
-                endpoint = rotated(&endpoint, &error.message, interval)?;
+                match rotated_before(&endpoint, &error.message, interval, deadline) {
+                    Ok(reloaded) => endpoint = reloaded,
+                    Err(_refusal) if expired() => return Ok(Waited::TimedOut(last)),
+                    Err(refusal) => return Err(refusal),
+                }
                 continue;
             }
             Err(error) if error.kind == FailureKind::Unavailable => {
@@ -535,7 +550,7 @@ pub(crate) fn wait_for_decision(
                 failures = failures.saturating_add(1);
                 eprintln!(
                     "Waiting for decision {id}: daemon unreachable ({}). Still waiting; decisions survive daemon restarts.",
-                    error.message
+                    one_line(&error.message)
                 );
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
@@ -554,11 +569,27 @@ pub(crate) fn wait_for_decision(
             );
             reported_at = Some(Instant::now());
         }
-        let pause = match timeout {
-            Some(timeout) => pause.min(timeout.saturating_sub(started.elapsed())),
+        let pause = match deadline {
+            Some(deadline) => pause.min(deadline.saturating_duration_since(Instant::now())),
             None => pause,
         };
         thread::sleep(pause);
+    }
+}
+
+/// Request timeouts no longer than the time left before `deadline`.
+fn within(deadline: Option<Instant>) -> Timeouts {
+    let Some(deadline) = deadline else {
+        return TIMEOUTS;
+    };
+    // Never zero: a zero timeout may mean none. The caller rechecks the deadline after.
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(1));
+    Timeouts {
+        connect: TIMEOUTS.connect.min(left),
+        read: TIMEOUTS.read.min(left),
+        write: TIMEOUTS.write.min(left),
     }
 }
 
@@ -589,13 +620,8 @@ fn report_wait(
     let decision: Decision = decode(value.clone())?;
     if json_output {
         print_json(&value);
-    } else if let Some(answer) = &decision.answer {
-        outln!("{}", answer_line(answer).trim_start_matches("answer    "));
-        for line in answer.comment.trim().lines() {
-            outln!("  {line}");
-        }
     } else {
-        outln!("{}", decision.state);
+        outln!("{}", answer_text(&decision));
     }
     if decision.state == "withdrawn" {
         return Err(Exit {
@@ -604,6 +630,21 @@ fn report_wait(
         });
     }
     Ok(())
+}
+
+/// What `wait` prints: the answer and its comment, or the state it ended in.
+fn answer_text(decision: &Decision) -> String {
+    let mut out = Lines::default();
+    match &decision.answer {
+        Some(answer) => {
+            out.line(answer_line(answer).trim_start_matches("answer    "));
+            for line in answer.comment.trim().lines() {
+                out.line(format!("  {line}"));
+            }
+        }
+        None => out.line(&decision.state),
+    }
+    out.text()
 }
 
 /// A duration such as `90s`, `30min`, `2h` or `1h 30m`, in the units the daemon's

@@ -192,7 +192,8 @@ with inputs. Commands take a flow name; `--project` defaults to a nonempty
 `slopctl flow --help`.
 
 - `flow list` prints each flow's mode (`off`, `dry_run`, `on`), owner, approval,
-  validity and live runs; `flow show NAME` adds its triggers, inputs and diagnostics.
+  validity and live runs; `flow show NAME` adds its triggers, inputs, diagnostics and
+  the full source hash.
 - `flow check deliver.star` checks a local file and the `deliver_test.star` beside it
   without saving, printing `deliver.star:12:5: error: ... [stage/code]` lines and test
   results; it exits 1 on any error or failed test. `flow test NAME` runs the saved
@@ -202,14 +203,17 @@ with inputs. Commands take a flow name; `--project` defaults to a nonempty
   it; otherwise nothing is saved and the command says so. Without a local test file the
   saved tests stay. Diagnostics never block saving; errors block turning a flow on.
 - `flow enable NAME` turns it on (`--dry-run` records what it would do instead),
-  `flow disable NAME` off. `flow approve NAME` (root token) prints the saved version
-  and approves exactly that one.
-- `flow start NAME --worktree W` starts a run. Inputs are the flow's own flags after
-  the name (`--INPUT VALUE` or `--INPUT=VALUE`; a bare flag is `true`); options such as
-  `--project` and `--json` go before it. Unknown and missing required inputs are refused
+  `flow disable NAME` off. `flow approve NAME --hash HASH` (root token) approves the
+  version you reviewed, named by the full hash `flow show` printed; if the saved
+  source is another version, nothing is approved.
+- `flow start NAME --worktree W` starts a run. Every word after the name is one of the
+  flow's own inputs (`--INPUT VALUE` or `--INPUT=VALUE`; a bare flag is `true`), even
+  one named like a slopctl option; options such as `--project` and `--json` go before
+  it. Unknown and missing required inputs are refused
   before anything starts. An agent input that defaults to the attached agent is the
   caller when an agent starts the flow. `flow dry-run NAME [--event board:SEQ]`
-  runs it against a recorded event or the given inputs with no side effects.
+  runs it against a recorded event or the given inputs with no side effects; `--event`
+  may come before or after the name, once.
 - `flow runs [NAME]` lists runs, newest first (`--live`: only unfinished ones).
   `flow run show ID` prints the timeline of calls with results, errors and links, the
   current wait and deadline, the log and what the run created. `flow run cancel ID`
@@ -234,7 +238,8 @@ every choice's comment rule, or the open question's (required by default).
 the text's first line; `--about` repeats.
 
 `decision wait ID` prints the answer when one comes and exits 0, also for a deadline's
-default; 1 when the question was withdrawn; 2 when `--timeout D` passes first. Like
+default; 1 when the question was withdrawn; 2 when `--timeout D` passes first, which
+also bounds each request, so an answer arriving later counts as the timeout. Like
 `task wait` it rides out daemon restarts and prints progress on stderr.
 
 `decision list` shows open decisions (`--all`: also closed ones), `decision show ID`
@@ -383,6 +388,9 @@ prints `{"checks": [{"id", "level", "summary", "fix"}]}`.
 `slopctl logs` prints the last 200 lines of the `slopd.service` user journal
 (`--lines N`, `--follow`; `SLOPWORLD_DAEMON_UNIT` picks another unit). With
 `--sidecar` it reads `docker logs` of `SLOPD_CONTAINER` (default `slopd`).
+
+Human output escapes control characters in text from agents and flows (titles,
+bodies, logs), so it cannot rewrite the terminal; `--json` prints it unchanged.
 
 ## Machine-readable output
 

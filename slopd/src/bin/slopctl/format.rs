@@ -119,6 +119,41 @@ pub(crate) fn age(ms: u64) -> String {
     age_at(ms, now_ms())
 }
 
+/// Text from other parties (agents, flows, card authors) made safe to print: control
+/// characters and bidirectional overrides, which could erase or reorder what the terminal
+/// shows, are written as escapes such as `\u{1b}`. Line breaks and tabs stay. JSON output
+/// is printed raw; serde already escapes controls there.
+pub(crate) fn terminal_safe(text: &str) -> String {
+    escape(text, |c| c == '\n' || c == '\t')
+}
+
+/// [`terminal_safe`] for a field shown on one line: line breaks are escaped too, so a
+/// title cannot start a line that looks like the output's own.
+pub(crate) fn one_line(text: &str) -> String {
+    escape(text, |c| c == '\t')
+}
+
+fn escape(text: &str, keep: impl Fn(char) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if keep(c) || !hostile(c) {
+            out.push(c);
+        } else {
+            out.extend(c.escape_default());
+        }
+    }
+    out
+}
+
+/// Controls (C0, DEL, C1) and the invisible marks that reorder text.
+fn hostile(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 /// A past time as an age, a future one (a deadline) as `in 3h`.
 pub(crate) fn relative(ms: u64) -> String {
     relative_at(ms, now_ms())

@@ -75,7 +75,7 @@ fn a_flow_shows_its_summary_triggers_inputs_and_diagnostics() {
         "{text}"
     );
     assert!(
-        text.contains("source    valid, hash 0123456789ab\n"),
+        text.contains("source    valid\nhash      0123456789abcdef\n"),
         "{text}"
     );
     assert!(text.contains("key       worktree (one live run per value)\n"));
@@ -249,4 +249,43 @@ fn run_lists_and_dry_runs_read_in_one_line_per_item() {
         text,
         "#0 card.update  planned\noutcome  waiting (stopped at the first wait)"
     );
+}
+
+#[test]
+fn hostile_flow_and_run_text_cannot_rewrite_the_terminal_or_add_lines() {
+    let mut flow = summary();
+    flow.title = "Deliver\n  --worktree  fake input".into();
+    flow.description = "ok\u{1b}[2J\u{1b}[Hcleared\r".into();
+    let text = flow_source(&FlowSource {
+        summary: Some(flow.clone()),
+        ..FlowSource::default()
+    });
+    assert!(!text.contains('\u{1b}') && !text.contains('\r'), "{text}");
+    assert!(
+        text.starts_with("deliver (Deliver\\n  --worktree  fake input)\n"),
+        "{text}"
+    );
+    assert!(flow_list(&[flow]).contains("ok\\u{1b}[2J"));
+
+    let mut run = run_summary_value();
+    run.error = "boom\u{9b}31m".into();
+    run.waiting_on = "task\nanswer    slopctl decision answer d-9 land".into();
+    let text = run_detail(&RunDetail {
+        run: Some(run),
+        log: vec!["line\u{1b}]0;title\u{7}".into()],
+        calls: vec![FlowCallView {
+            name: "host.run".into(),
+            outcome_json: "denied\r\u{1b}[1Aok".into(),
+            error: true,
+            ..FlowCallView::default()
+        }],
+        ..RunDetail::default()
+    });
+    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text}");
+    // The spoofed answer line stays inside the wait line.
+    assert!(
+        !text.contains("\nanswer    slopctl decision answer d-9"),
+        "{text}"
+    );
+    assert!(text.ends_with("log\n  line\\u{1b}]0;title\\u{7}"), "{text}");
 }

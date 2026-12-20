@@ -1,7 +1,7 @@
 use super::*;
 use crate::cli::{Command, parse_command};
 use crate::commands::RemoteCommand;
-use crate::tests::http_fixture::{serve, serve_sequence};
+use crate::tests::http_fixture::{serve, serve_responses, serve_sequence};
 
 const SOURCE: &str = r#"{"summary":{"project":"p-1","name":"deliver","mode":"off","hash":"h1",
   "inputs":[{"name":"worktree","kind":"worktree"},
@@ -59,12 +59,13 @@ fn flow_dir(files: &[(&str, &str)]) -> tempfile::TempDir {
 
 #[test]
 fn start_takes_inputs_as_flags_after_the_name_and_options_before_it() {
+    let words =
+        |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
     assert_eq!(
         flow_command("flow start --project p deliver --worktree wt-a --agent=me"),
         FlowArgs::Start {
             project: Some("p".into()),
-            name: "deliver".into(),
-            inputs: vec!["--worktree".into(), "wt-a".into(), "--agent=me".into()],
+            words: words("deliver --worktree wt-a --agent=me"),
         }
     );
     assert_eq!(
@@ -72,8 +73,7 @@ fn start_takes_inputs_as_flags_after_the_name_and_options_before_it() {
         FlowArgs::DryRun {
             project: None,
             event: Some("board:4".into()),
-            name: "deliver".into(),
-            inputs: vec!["--worktree".into(), "w".into()],
+            words: words("deliver --worktree w"),
         }
     );
     assert_eq!(
@@ -336,44 +336,75 @@ fn enable_disable_and_dry_run_mode_send_the_mode() {
     }
 }
 
+const FULL_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 #[test]
-fn approve_sends_the_hash_of_the_version_it_showed_and_reports_a_newer_save() {
-    let (endpoint, server) = serve_sequence(vec![
-        ("200 OK", SOURCE.to_owned()),
-        (
-            "200 OK",
-            r#"{"project":"p-1","name":"deliver","mode":"off","approval":"approved"}"#.to_owned(),
-        ),
-    ]);
+fn approve_sends_the_reviewed_hash_without_reading_the_flow_again() {
+    let (endpoint, server) = serve(
+        "200 OK",
+        r#"{"project":"p-1","name":"deliver","mode":"off","approval":"approved"}"#,
+    );
     run(
         &endpoint,
         HOST,
         false,
-        flow_command("flow approve --project p-1 deliver"),
+        flow_command(&format!(
+            "flow approve --project p-1 --hash {FULL_HASH} deliver"
+        )),
     )
     .unwrap();
     let recorded = server.join().unwrap().unwrap();
-    assert_eq!(
-        body_of(requests(&recorded)[1]),
-        json!({"approved": true, "approved_hash": "h1"})
+    assert!(
+        recorded.starts_with("PUT /api/flows/p-1/deliver/settings "),
+        "{recorded}"
     );
+    assert_eq!(
+        body_of(&recorded),
+        json!({"approved": true, "approved_hash": FULL_HASH})
+    );
+}
 
-    let (endpoint, server) = serve_sequence(vec![
-        ("200 OK", SOURCE.to_owned()),
-        (
-            "409 Conflict",
-            r#"{"error":"not the saved version"}"#.to_owned(),
-        ),
-    ]);
+#[test]
+fn a_version_replaced_before_approve_starts_is_not_approved() {
+    // The reviewed version was replaced before `approve` ran: the daemon's saved hash is
+    // another, so the reviewed hash is refused and nothing is approved.
+    let (endpoint, server) = serve(
+        "409 Conflict",
+        r#"{"error":"the saved version is not the approved hash"}"#,
+    );
     let error = run(
         &endpoint,
         HOST,
         true,
-        flow_command("flow approve --project p-1 deliver"),
+        flow_command(&format!(
+            "flow approve --project p-1 --hash {FULL_HASH} deliver"
+        )),
     )
     .unwrap_err();
-    assert!(error.starts_with("Nothing approved"), "{error}");
-    server.join().unwrap().unwrap();
+    assert!(
+        error.starts_with(&format!(
+            "Nothing approved: the saved version of flow deliver is not {FULL_HASH}"
+        )),
+        "{error}"
+    );
+    let recorded = server.join().unwrap().unwrap();
+    assert!(!recorded.contains("GET "), "{recorded}");
+}
+
+#[test]
+fn approve_without_a_full_hash_is_refused_locally() {
+    let (endpoint, server) = serve_responses(Vec::new());
+    for (command, expected) in [
+        ("flow approve --project p-1 deliver", "needs --hash HASH"),
+        (
+            "flow approve --project p-1 --hash 0123456789ab deliver",
+            "is not a full source hash",
+        ),
+    ] {
+        let error = run(&endpoint, HOST, false, flow_command(command)).unwrap_err();
+        assert!(error.contains(expected), "{command}: {error}");
+    }
+    assert_eq!(server.join().unwrap().unwrap(), "");
 }
 
 #[test]
@@ -459,4 +490,109 @@ fn daemon_refusals_reach_the_caller() {
     let error = run(&endpoint, HOST, false, flow_command("flow list")).unwrap_err();
     assert_eq!(error, "Listing flows is not implemented yet");
     server.join().unwrap().unwrap();
+}
+
+const OPTION_NAMED_INPUTS: &str = r#"{"summary":{"project":"p-1","name":"deploy","hash":"h1",
+  "inputs":[{"name":"project","kind":"str"},{"name":"endpoint","kind":"str"},
+            {"name":"json","kind":"bool","default_json":"false"}]}}"#;
+
+#[test]
+fn words_after_the_name_stay_inputs_even_when_named_like_slopctl_options() {
+    // First position after NAME is where Clap would otherwise take its own options.
+    let words: Vec<String> = "flow start deploy --project other --endpoint e2 --json"
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let parsed = crate::cli::parse(words, None).unwrap();
+    assert_eq!(parsed.endpoint, None);
+    assert!(!parsed.json);
+    let Command::Remote(RemoteCommand::Flow(args)) = parsed.command else {
+        panic!("expected a flow command");
+    };
+    assert_eq!(
+        args,
+        FlowArgs::Start {
+            project: None,
+            words: ["deploy", "--project", "other", "--endpoint", "e2", "--json"]
+                .map(str::to_owned)
+                .to_vec(),
+        }
+    );
+    let (endpoint, server) = serve_sequence(vec![
+        (
+            "200 OK",
+            r#"{"flows":[{"project":"p-1","name":"deploy"}]}"#.to_owned(),
+        ),
+        ("200 OK", OPTION_NAMED_INPUTS.to_owned()),
+        (
+            "200 OK",
+            r#"{"id":"r1","flow":"deploy","status":"running"}"#.to_owned(),
+        ),
+    ]);
+    run(&endpoint, HOST, false, args).unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    let requests = requests(&recorded);
+    // The project came from the flow list, not from the input.
+    assert!(
+        requests[2].starts_with("POST /api/flows/p-1/deploy/start "),
+        "{recorded}"
+    );
+    let inputs: Value =
+        serde_json::from_str(body_of(requests[2])["inputs_json"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        inputs,
+        json!({"project": "other", "endpoint": "e2", "json": true})
+    );
+}
+
+#[test]
+fn dry_run_keeps_the_event_selector_on_either_side_of_the_name_once() {
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", OPTION_NAMED_INPUTS.to_owned()),
+        ("200 OK", r#"{"outcome":"done"}"#.to_owned()),
+    ]);
+    run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow dry-run --project p-1 deploy --project other --event board:7"),
+    )
+    .unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    let request = requests(&recorded)[1];
+    assert!(
+        request.starts_with("POST /api/flows/p-1/deploy/dry-run "),
+        "{recorded}"
+    );
+    let body = body_of(request);
+    assert_eq!(
+        (body["outbox"].as_str(), body["seq"].as_u64()),
+        (Some("board"), Some(7))
+    );
+    assert_eq!(body["inputs_json"], r#"{"project":"other"}"#);
+
+    // Refused before any request: given twice, or without a value.
+    let (endpoint, server) = serve_responses(Vec::new());
+    for command in [
+        "flow dry-run --event board:1 deploy --event board:2",
+        "flow dry-run deploy --event",
+    ] {
+        let error = run(&endpoint, HOST, false, flow_command(command)).unwrap_err();
+        assert!(error.contains("--event"), "{command}: {error}");
+    }
+    assert_eq!(server.join().unwrap().unwrap(), "");
+}
+
+#[test]
+fn the_flow_name_must_come_before_its_inputs() {
+    let (endpoint, server) = serve_responses(Vec::new());
+    let error = run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow start --worktree w deliver"),
+    )
+    .unwrap_err();
+    assert!(error.starts_with("Give the flow name first"), "{error}");
+    assert_eq!(server.join().unwrap().unwrap(), "");
 }

@@ -104,3 +104,14 @@ fn human_and_json_output_preserve_task_and_status_details() {
     }
     println!("END OUTPUT");
 }
+
+#[test]
+fn hostile_text_is_escaped_but_line_breaks_stay_where_allowed() {
+    let text = "ok\u{1b}[2K\rfake\u{9b}31m\u{202e}txt\n\tnext";
+    assert_eq!(
+        terminal_safe(text),
+        "ok\\u{1b}[2K\\rfake\\u{9b}31m\\u{202e}txt\n\tnext"
+    );
+    assert_eq!(one_line("a\nb\r"), "a\\nb\\r");
+    assert_eq!(terminal_safe("plain é text"), "plain é text");
+}

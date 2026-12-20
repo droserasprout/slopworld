@@ -4,7 +4,7 @@
 //! add plain stdout to the agent's context; every section degrades to one line and the
 //! command never fails, because a failed hook would only leave the agent unbriefed.
 
-use super::super::format::print_json;
+use super::super::format::{one_line, print_json, terminal_safe};
 use super::super::http::{Endpoint, request};
 use super::board::fetch;
 use super::common::encode_component;
@@ -196,7 +196,8 @@ pub(super) fn run_prime(
     if json_output {
         print_json(&json!({ "briefing": text }));
     } else {
-        out!("{text}");
+        // Task bodies and card titles come from other agents.
+        out!("{}", terminal_safe(&text));
     }
     Ok(())
 }
@@ -341,60 +342,63 @@ fn render(briefing: &Briefing<'_>) -> String {
 }
 
 /// What happens to the agent's work: each flow's triggers and inputs, and for flows started
-/// explicitly the command that starts one.
-#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+/// explicitly the command that starts one. Every field is written as one line
+/// ([`one_line`]): flows may be agent-written, and their text must not open sections or
+/// rules of its own in the briefing.
 fn render_flows(out: &mut String, flows: &[FlowSummary]) {
     if flows.is_empty() {
         return;
     }
     out.push_str("\n## Flows in this project\n");
     for flow in flows.iter().take(FLOW_LIMIT) {
-        write!(out, "- `{}`", flow.name).expect("writing to a String cannot fail");
+        let mut head = format!("- `{}`", flow.name);
         if flow.mode != "on" {
-            write!(out, " ({})", flow.mode.replace('_', " "))
-                .expect("writing to a String cannot fail");
+            head.push_str(&format!(" ({})", flow.mode.replace('_', " ")));
         }
         let description = flow.description.trim().lines().next().unwrap_or("");
         if !description.is_empty() {
-            write!(out, ": {description}").expect("writing to a String cannot fail");
+            head.push_str(&format!(": {description}"));
         }
-        out.push('\n');
+        push_line(out, &head);
         let triggers: Vec<&str> = flow
             .triggers
             .iter()
             .map(|trigger| trigger.summary.as_str())
             .collect();
         if !triggers.is_empty() {
-            writeln!(out, "  Runs on: {}", triggers.join(", "))
-                .expect("writing to a String cannot fail");
+            push_line(out, &format!("  Runs on: {}", triggers.join(", ")));
         }
         if !flow.inputs.is_empty() {
             let inputs: Vec<String> = flow.inputs.iter().map(input_text).collect();
-            writeln!(out, "  Inputs: {}", inputs.join("; "))
-                .expect("writing to a String cannot fail");
+            push_line(out, &format!("  Inputs: {}", inputs.join("; ")));
         }
         if flow
             .triggers
             .iter()
             .any(|trigger| trigger.r#type == "start")
         {
-            writeln!(out, "  Start: `{}`", start_command(flow))
-                .expect("writing to a String cannot fail");
+            push_line(out, &format!("  Start: `{}`", start_command(flow)));
         }
     }
     if flows.len() > FLOW_LIMIT {
-        writeln!(
+        push_line(
             out,
-            "- {} more; `slopctl flow list` lists them",
-            flows.len() - FLOW_LIMIT
-        )
-        .expect("writing to a String cannot fail");
+            &format!(
+                "- {} more; `slopctl flow list` lists them",
+                flows.len() - FLOW_LIMIT
+            ),
+        );
     }
     out.push_str(
         "Start a flow with `slopctl flow start NAME --INPUT VALUE`, for example \
          `slopctl flow start deliver --worktree W`; `slopctl flow show NAME` explains one, \
          `slopctl flow runs NAME` follows its runs.\n",
     );
+}
+
+fn push_line(out: &mut String, line: &str) {
+    out.push_str(&one_line(line));
+    out.push('\n');
 }
 
 /// `worktree` (worktree, required), `agent` (agent, default: you).

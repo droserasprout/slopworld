@@ -1499,8 +1499,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name -- Flow name:_default' \
-'*::inputs -- Flow inputs\: --INPUT VALUE ...:_default' \
+'*::words -- The flow name, then its inputs\: NAME --INPUT VALUE ...:_default' \
 && ret=0
 ;;
 (enable)
@@ -1529,12 +1528,13 @@ _arguments "${_arguments_options[@]}" : \
 (approve)
 _arguments "${_arguments_options[@]}" : \
 '--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--hash=[The full source hash of the reviewed version, from \`flow show\`]:HASH:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name -- Flow name\: the file stem of NAME.star:_default' \
+':name -- Flow name:_default' \
 && ret=0
 ;;
 (start)
@@ -1545,8 +1545,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name -- Flow name:_default' \
-'*::inputs -- Flow inputs\: --INPUT VALUE ...:_default' \
+'*::words -- The flow name, then its inputs\: NAME --INPUT VALUE ...:_default' \
 && ret=0
 ;;
 (runs)
@@ -3769,7 +3768,7 @@ _slopctl__subcmd__flow_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \
@@ -3818,7 +3817,7 @@ _slopctl__subcmd__flow__subcmd__help_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \
@@ -4442,7 +4441,7 @@ _slopctl__subcmd__help__subcmd__flow_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the flow'\''s saved source, as shown first (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \

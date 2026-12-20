@@ -2,7 +2,7 @@
 //! and `--json`, which prints the daemon's reply unchanged; this module only formats the
 //! typed wire values.
 
-use super::super::format::{age, relative};
+use super::super::format::{age, one_line, relative};
 use super::flow_inputs::{describe_default, describe_kind};
 use crate::shared::wire::{
     FlowCallView, FlowCheckReply, FlowDiagnostic, FlowDryRunReply, FlowInput, FlowLink, FlowSource,
@@ -12,13 +12,15 @@ use crate::shared::wire::{
 /// Arguments and results longer than this are cut in timelines; `--json` has them whole.
 const VALUE_LIMIT: usize = 160;
 
-/// Text built line by line.
+/// Text built line by line. Each line is escaped as one line ([`one_line`]): fields come
+/// from agents and flows, and must not erase, recolor or add lines the reader takes for
+/// the CLI's own. Multi-line fields are pushed a line at a time.
 #[derive(Default)]
 pub(super) struct Lines(String);
 
 impl Lines {
     pub(super) fn line(&mut self, text: impl AsRef<str>) {
-        self.0.push_str(text.as_ref());
+        self.0.push_str(&one_line(text.as_ref()));
         self.0.push('\n');
     }
 
@@ -99,20 +101,18 @@ fn summary_lines(out: &mut Lines, summary: &FlowSummary) {
         summary.owner,
         approval(summary)
     ));
-    let hash: String = summary.hash.chars().take(12).collect();
     out.line(format!(
-        "source    {}{}",
+        "source    {}",
         if summary.valid {
             "valid"
         } else {
             "invalid (errors block enabling)"
-        },
-        if hash.is_empty() {
-            String::new()
-        } else {
-            format!(", hash {hash}")
         }
     ));
+    // In full: `flow approve NAME --hash HASH` takes it back to name the version reviewed.
+    if !summary.hash.is_empty() {
+        out.line(format!("hash      {}", summary.hash));
+    }
     if let Some(key) = &summary.key {
         out.line(format!("key       {key} (one live run per value)"));
     }
@@ -241,19 +241,22 @@ pub(super) fn saved(source: &FlowSource, created: bool) -> String {
                 "; invalid, so it cannot be turned on"
             }
         ));
+        if !summary.hash.is_empty() {
+            out.line(format!("hash      {}", summary.hash));
+        }
     }
     diagnostic_lines(&mut out, &source.diagnostics, "");
     out.text()
 }
 
 pub(super) fn settings(summary: &FlowSummary) -> String {
-    format!(
+    one_line(&format!(
         "{}/{}: mode {}{}",
         summary.project,
         summary.name,
         summary.mode,
         approval(summary)
-    )
+    ))
 }
 
 pub(super) fn dry_run(reply: &FlowDryRunReply) -> String {
