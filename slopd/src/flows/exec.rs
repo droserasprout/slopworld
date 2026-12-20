@@ -34,6 +34,9 @@ pub(crate) struct RunContext {
     pub(crate) mode: FlowMode,
     /// After `run reassign`: replaces the run's `agent` input as task recipient.
     pub(crate) agent_override: Option<Json>,
+    /// Journal index of the call being executed or checked. With `run`, the idempotency key of
+    /// repeatable writes (board edits), so a retried call after a crash does not apply twice.
+    pub(crate) index: u32,
     pub(crate) now_ms: u64,
 }
 
