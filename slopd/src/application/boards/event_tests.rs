@@ -134,6 +134,11 @@ fn field_edits_write_updated_assigned_and_labeled_and_repeats_write_none() {
         ("label", "daemon", vec![]),
         ("unlabel", "daemon", labeled(&[], &["daemon"])),
         ("unlabel", "daemon", vec![]),
+        // Labels match without regard to case; removal reports the stored spelling.
+        ("label", "Bug", labeled(&["Bug"], &[])),
+        ("label", "bug", vec![]),
+        ("unlabel", "bug", labeled(&[], &["Bug"])),
+        ("unlabel", "BUG", vec![]),
     ] {
         expect(&tx, &edit(action, "SW-1", text), &expected);
     }

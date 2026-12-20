@@ -557,6 +557,9 @@ fn edit_card(
     editor: &Editor,
 ) -> Result<Option<Change>> {
     let author = editor.author.as_str();
+    // The label as stored: labels match without regard to case, and consumers match the
+    // spelling `card.labeled` reported when it was added.
+    let mut unlabeled = None;
     match action {
         Action::Title => {
             required(&e.text, "card title")?;
@@ -616,9 +619,20 @@ fn edit_card(
             tx.execute("DELETE FROM cards WHERE id=?", [&e.card])?;
             return Ok(Some(removed));
         }
+        Action::Unlabel => {
+            unlabeled = tx
+                .query_row(
+                    "DELETE FROM card_labels WHERE card=? AND label=? RETURNING label",
+                    params![e.card, e.text.trim()],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            if unlabeled.is_none() {
+                return Ok(None);
+            }
+        }
         Action::Priority
         | Action::Label
-        | Action::Unlabel
         | Action::AddCheck
         | Action::Check
         | Action::Uncheck
@@ -630,8 +644,10 @@ fn edit_card(
     }
     // Read before the activity insert below resets it: whether the edit's own statement
     // changed a row. Triggers' writes do not count, and a repeated edit changes none.
-    let changed = tx.changes() > 0;
-    let change = card_change(tx, action, e).filter(|_| changed);
+    // A RETURNING statement's count is not reliable once its row was read, so an unlabel
+    // decides from the row it returned.
+    let changed = unlabeled.is_some() || tx.changes() > 0;
+    let change = card_change(tx, action, e, unlabeled).filter(|_| changed);
     if changed && let Some(activity) = action.activity(&e.text) {
         tx.execute(
             "INSERT INTO card_activity(card,author,text,timestamp_ms) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
@@ -642,8 +658,14 @@ fn edit_card(
 }
 
 /// The event-worthy change a card edit's statement made, if it changed a row. Checklist
-/// text, comment edits, activity removal and pictures produce no event.
-fn card_change(tx: &Transaction<'_>, action: Action, e: &BoardEdit) -> Option<Change> {
+/// text, comment edits, activity removal and pictures produce no event. `unlabeled` is
+/// the stored label an unlabel removed.
+fn card_change(
+    tx: &Transaction<'_>,
+    action: Action,
+    e: &BoardEdit,
+    unlabeled: Option<String>,
+) -> Option<Change> {
     Some(match action {
         Action::Title => Change::Updated { field: "title" },
         Action::Describe => Change::Updated {
@@ -659,7 +681,7 @@ fn card_change(tx: &Transaction<'_>, action: Action, e: &BoardEdit) -> Option<Ch
         },
         Action::Unlabel => Change::Labeled {
             added: Vec::new(),
-            removed: vec![e.text.trim().to_owned()],
+            removed: vec![unlabeled?],
         },
         // The comment's insert is the last statement, so its row ID is the new comment.
         Action::Comment => Change::Commented {
@@ -894,12 +916,6 @@ fn edit_metadata(tx: &Transaction<'_>, action: Action, e: &BoardEdit) -> Result<
             tx.execute(
                 "INSERT OR IGNORE INTO card_labels(card,label) VALUES(?,?)",
                 params![e.card, label(&e.text)?],
-            )?;
-        }
-        Action::Unlabel => {
-            tx.execute(
-                "DELETE FROM card_labels WHERE card=? AND label=?",
-                params![e.card, e.text.trim()],
             )?;
         }
         Action::AddCheck => {
