@@ -88,6 +88,8 @@ message Project {
   repeated ProjectCheck checks = 8;
   ProjectLand land = 9;
   ProjectFinishGate finish_gate = 10;
+  // Agent-written flows need the user's approval before they can be turned on (default on).
+  optional bool flow_approval = 11;
 }
 
 message ProjectFinishGate {
@@ -128,6 +130,11 @@ message AgentPermissions {
   optional bool worktrees = 6;
   // Land worktrees: move the project's base branch. Never inherited by spawned workers.
   optional bool land = 13;
+  // Write, change, start and cancel flows: `deny` (default), `own` (flows it owns), `project`.
+  optional string flows = 14;
+  // Commands `host.run` may execute outside the sandbox (exact program names). Empty by
+  // default; never inherited by agent-written flows unless the user grants it.
+  repeated string host_commands = 15;
 }
 
 message AgentPermissionsReq {

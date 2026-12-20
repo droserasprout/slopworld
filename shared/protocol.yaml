@@ -727,6 +727,7 @@ enums:
   run_status: [running, waiting, needs_you, uncertain, done, failed, cancelled]
   flow_mode: ["off", dry_run, "on"]
   decision_state: [open, answered, withdrawn, expired]
+  flow_permission: [deny, own, project]
 
 constants:
   host_identity: host

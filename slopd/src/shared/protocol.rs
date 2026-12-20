@@ -242,6 +242,11 @@ pub(crate) mod enums {
         pub(crate) const WITHDRAWN: &str = "withdrawn";
         pub(crate) const EXPIRED: &str = "expired";
     }
+    pub(crate) mod flow_permission {
+        pub(crate) const DENY: &str = "deny";
+        pub(crate) const OWN: &str = "own";
+        pub(crate) const PROJECT: &str = "project";
+    }
 }
 
 pub(crate) const HOST_IDENTITY: &str = "host";
