@@ -98,7 +98,7 @@ impl Inbox for FakeInbox {
 }
 
 pub(super) struct Fixture {
-    _manager: Arc<crate::session::SessionRuntime>,
+    pub(super) manager: Arc<crate::session::SessionRuntime>,
     pub(super) app: Application,
     pub(super) executor: DaemonExecutor<FakeRuns, FakeInbox>,
     pub(super) root: PathBuf,
@@ -191,7 +191,7 @@ impl Fixture {
         let app = Application::from_runtime(&manager);
         let fixture = Self {
             executor: DaemonExecutor::new(&app, FakeRuns::default(), FakeInbox::default()),
-            _manager: manager,
+            manager,
             app,
             root,
             trees,

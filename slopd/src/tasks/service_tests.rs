@@ -1130,24 +1130,37 @@ fn a_reopened_task_drops_the_previous_finishs_fields_and_verdict() {
 }
 
 #[test]
-fn only_the_sender_holds_an_unfinished_task_to_the_gate() {
+fn only_the_sender_holds_a_task_to_the_gate_and_a_reopen_keeps_the_hold() {
     let mut f = Fixture::new();
     let task = f.create("work");
     let error = f.tasks.hold_gate(&task.id, "agent").unwrap_err();
     assert!(error.to_string().contains("Only the sender"), "{error}");
-    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
-    // Holding again changes nothing; a finished task is reopened first.
-    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
     f.tasks
         .update("agent", "agent", &task.id, Status::Done, None)
         .unwrap();
-    let error = f.tasks.hold_gate(&task.id, "host").unwrap_err();
-    assert!(error.to_string().contains("reopen it first"), "{error}");
-    assert!(
-        Tasks::load_records(&f.root)
-            .unwrap()
-            .get("host", &task.id)
-            .unwrap()
-            .hold_gate
+    // A finished task is held before the follow-up reopens it; the reopen keeps the hold.
+    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
+    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
+    f.tasks
+        .reopen_for_followup(&task.id, "agent", "host")
+        .unwrap()
+        .unwrap();
+    let reopened = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(
+        (reopened.status, reopened.hold_gate),
+        (Status::Queued, true)
     );
+
+    let canceled = f.create("other work");
+    let ids = [canceled.id.clone()];
+    let result = f
+        .tasks
+        .cancel_supervised("host", "host", &ids, false, &ids)
+        .unwrap();
+    assert!(result.failed.is_empty());
+    let error = f.tasks.hold_gate(&canceled.id, "host").unwrap_err();
+    assert!(error.to_string().contains("canceled"), "{error}");
 }

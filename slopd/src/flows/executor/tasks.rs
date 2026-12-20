@@ -3,9 +3,11 @@
 //! its identity) and the parent of its workers. Recipients are bounded like an agent
 //! caller's: the run's owner, the run's own workers, or agents its `followup` scope reaches.
 //!
-//! `wait=True` holds the task to the project's finish gate (`TaskOptions::hold_gate`) and
-//! parks on a gated task wait; `Task.ok` is then true only for a done task whose gate passed
-//! (any done task when the project has no checks). A plain `.wait()` reports `ok` = done.
+//! `wait=True` holds the task to the recipient project's finish gate
+//! (`TaskOptions::hold_gate`; a follow-up holds before it delivers) and parks on a task wait.
+//! Every read of a held task (`get`, `.wait()`, groups, events) says `ok` only for a done task
+//! whose gate passed, or any done task when the gate's project has no checks; an unheld task
+//! is `ok` when done. Reads keep to the run's read scope (`readable`).
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
@@ -79,7 +81,7 @@ async fn task(app: &Application, id: &str) -> Result<Task> {
 
 /// Whether the run may read `task`: one it sent or received, or one its owner may read
 /// (the host reads every task).
-fn readable(ctx: &RunContext, task: &Task) -> bool {
+pub(super) fn readable(ctx: &RunContext, task: &Task) -> bool {
     let label = ctx.actor.label();
     task.from_id == label
         || task.to_id == label
@@ -90,8 +92,35 @@ fn readable(ctx: &RunContext, task: &Task) -> bool {
         }
 }
 
-async fn has_checks(app: &Application, ctx: &RunContext) -> Result<bool> {
-    Ok(!project(app, ctx).await?.checks.is_empty())
+/// Whether `task`'s finish gate has checks to run: those of the project the gate ran in,
+/// else of the recipient's project (as `finish_gate` picks it), not the run's. A recipient
+/// without a project (the host, a removed session) has none.
+async fn gate_checks(app: &Application, task: &Task) -> bool {
+    let gate_project = task
+        .gate
+        .as_ref()
+        .map(|gate| gate.project_id.clone())
+        .filter(|id| !id.is_empty());
+    let recipient_project = match gate_project {
+        Some(_) => None,
+        None => app
+            .sessions
+            .session_cfg_by_identity(&task.to_id)
+            .await
+            .map(|session| session.project),
+    };
+    let config = app.config_authority.read_config().await;
+    let project = match (&gate_project, &recipient_project) {
+        (Some(id), _) => config.projects.iter().find(|project| project.id == *id),
+        (None, Some(name)) => config.project(name),
+        (None, None) => None,
+    };
+    project.is_some_and(|project| !project.checks.is_empty())
+}
+
+/// [`task_value`] with the gate's checks read for `task`.
+pub(super) async fn value_of(app: &Application, task: &Task, gated: bool) -> values::Task {
+    task_value(task, gated, gate_checks(app, task).await)
 }
 
 // ── Recipients ─────────────────────────────────────────────────────────
@@ -244,7 +273,7 @@ async fn send(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     if let Some((boards, cards)) = linked {
         boards.link_task(app, ctx, &cards, &task.id).await?;
     }
-    let value = task_value(&task, args.wait, has_checks(app, ctx).await?);
+    let value = value_of(app, &task, args.wait).await;
     if !args.wait {
         return done(value);
     }
@@ -294,6 +323,17 @@ async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Ex
         .await
         .ok_or_else(|| anyhow!("the recipient of task {} no longer exists", task.id))?;
     reaches(ctx, &session, &project(app, ctx).await?.name, "followup")?;
+    // `wait=True` holds the task before the reopen and the delivery: a recipient finishing
+    // right after the text arrives is then already gated. A failed delivery leaves the hold,
+    // which only gates the sender's own task more.
+    if args.wait {
+        let by = Writer::from(&participant(ctx));
+        let id = args.task.clone();
+        app.sessions
+            .task_store()
+            .run(move |tasks| tasks.hold_gate(&id, by))
+            .await?;
+    }
     // Root delivery under the run's name: the checks above are the run's authority, and the
     // run sent the task, as a reopen needs.
     crate::application::worker_tasks::followup(
@@ -306,21 +346,8 @@ async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Ex
     )
     .await
     .map_err(|error| anyhow!("{}", error.message))?;
-    let task = if args.wait {
-        let by = Writer::from(&participant(ctx));
-        let id = args.task.clone();
-        app.sessions
-            .task_store()
-            .run(move |tasks| tasks.hold_gate(&id, by))
-            .await?
-    } else {
-        self::task(app, &args.task).await?
-    };
-    let value = task_value(
-        &task,
-        args.wait || task.hold_gate,
-        has_checks(app, ctx).await?,
-    );
+    let task = self::task(app, &args.task).await?;
+    let value = value_of(app, &task, args.wait || task.hold_gate).await;
     if !args.wait {
         return done(value);
     }
@@ -374,11 +401,7 @@ async fn get(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
     if !readable(ctx, &task) {
         bail!("no task {}", args.task);
     }
-    done(task_value(
-        &task,
-        task.hold_gate,
-        has_checks(app, ctx).await?,
-    ))
+    done(value_of(app, &task, task.hold_gate).await)
 }
 
 /// `task.wait` (a task's or a worker's `.wait()`) and `worker.result`: at once when the task
@@ -395,7 +418,7 @@ async fn wait(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     }
     if task.status.is_terminal() {
         return Ok(Executed::Done(
-            shape(app, ctx, Some(call), &task, false).await?,
+            shape(app, Some(call), &task, task.hold_gate).await?,
         ));
     }
     Ok(Executed::Wait {
@@ -512,13 +535,11 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
 /// for `worker.result` (an error unless done), else the `Task`.
 async fn shape(
     app: &Application,
-    ctx: &RunContext,
     call: Option<&Call>,
     task: &Task,
     gated: bool,
 ) -> Result<Outcome> {
-    let has_checks = has_checks(app, ctx).await?;
-    let value = task_value(task, gated, has_checks);
+    let value = value_of(app, task, gated).await;
     Ok(match call.map(|call| call.name.as_str()) {
         Some("worker.result") if task.status == Status::Done => Outcome::Value(value.fields),
         Some("worker.result") => Outcome::Error(format!(
@@ -569,7 +590,6 @@ fn ended(call: Option<&Call>, id: &str) -> Result<Outcome> {
 /// Re-checks a task wait: pending until the task ends (a held task ends after its gate).
 pub(super) async fn check(
     app: &Application,
-    ctx: &RunContext,
     call: Option<&Call>,
     id: &str,
     gated: bool,
@@ -585,7 +605,8 @@ pub(super) async fn check(
     if !task.status.is_terminal() {
         return Ok(Checked::Pending);
     }
-    Ok(Checked::Ready(shape(app, ctx, call, &task, gated).await?))
+    let gated = gated || task.hold_gate;
+    Ok(Checked::Ready(shape(app, call, &task, gated).await?))
 }
 
 /// A task's final value in a group wait (`Task` for tasks and workers), None while open.
@@ -597,13 +618,20 @@ pub(super) async fn group_member(
     if let Some(task) = dry::finished(id) {
         return Ok(Some(serde_json::to_value(task)?));
     }
-    let Some(task) = app.sessions.task_store().task_any_async(id).await? else {
-        bail!("task {id} no longer exists");
+    let Some(task) = app
+        .sessions
+        .task_store()
+        .task_any_async(id)
+        .await?
+        .filter(|task| readable(ctx, task))
+    else {
+        // One answer for gone and unreadable tasks, as `task.get` gives.
+        bail!("no task {id}");
     };
     if !task.status.is_terminal() {
         return Ok(None);
     }
-    let value = task_value(&task, false, has_checks(app, ctx).await?);
+    let value = value_of(app, &task, task.hold_gate).await;
     Ok(Some(serde_json::to_value(value)?))
 }
 

@@ -4,7 +4,9 @@ use serde_json::{Value as Json, json};
 
 use crate::flows::events::{Actor, EventKind, NewEvent};
 use crate::flows::exec::{Checked, Executed};
-use crate::flows::executor::tests::{AGENT, ELSEWHERE, Fixture, PROJECT, agent_ref, call, ready};
+use crate::flows::executor::tests::{
+    AGENT, ELSEWHERE, Fixture, OTHER, PROJECT, agent_ref, call, ready,
+};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::tasks::{Status, Writer};
 
@@ -148,7 +150,7 @@ async fn a_member_that_failed_or_vanished_ends_the_group_with_its_error() {
         runs: Vec::new(),
     };
     let checked = fixture.executor.check_call(&ctx, None, &spec, None).await;
-    assert!(matches!(checked, Checked::Ready(Outcome::Error(e)) if e.contains("no longer exists")));
+    assert!(matches!(checked, Checked::Ready(Outcome::Error(e)) if e.contains("no task gone")));
 
     for (args, expected) in [
         (json!({"of": []}), "needs a task"),
@@ -272,4 +274,139 @@ async fn a_sleep_parks_until_its_deadline() {
         .error(&ctx, "sleep", json!({"duration": "a while"}))
         .await;
     assert!(error.contains("duration"), "{error}");
+}
+
+fn handed(seq: i64, kind: EventKind) -> crate::flows::events::WorkspaceEvent {
+    crate::flows::events::WorkspaceEvent {
+        outbox: kind.outbox(),
+        seq,
+        project: PROJECT.into(),
+        actor: Actor::Host,
+        cause: None,
+        at_ms: 1,
+        kind,
+    }
+}
+
+#[tokio::test]
+async fn a_woken_event_wait_checks_the_given_event_without_scanning() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = json!({"trigger": {"type": "event", "kind": "worktree.created", "filter": {}}});
+    let (spec, _) = wait(fixture.execute(&ctx, "wait_event", args.clone()).await);
+    fixture
+        .app
+        .services
+        .flow_events
+        .workspace
+        .record(created(PROJECT, "logged"));
+    // Woken by another event: no match, though the log holds one ...
+    let other = handed(
+        1_000,
+        EventKind::WorktreeRemoved {
+            worktree: "w".into(),
+            name: "w".into(),
+        },
+    );
+    let call = call("wait_event", args.clone());
+    let checked = fixture
+        .executor
+        .check_call(&ctx, Some(&call), &spec, Some(&other))
+        .await;
+    assert_eq!(checked, Checked::Pending);
+    // ... which the catch-up check after a restart (no event) finds.
+    let caught = fixture
+        .executor
+        .check_call(&ctx, Some(&call), &spec, None)
+        .await;
+    assert_eq!(ready(caught)["worktree"]["name"], "logged");
+}
+
+#[tokio::test]
+async fn an_event_shows_only_what_the_run_may_read() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Visible", "ready").await;
+    let theirs = fixture
+        .app
+        .sessions
+        .create_task_with(
+            crate::tasks::Participant::named("host".into()),
+            crate::tasks::Participant {
+                name: "other".into(),
+                identity: OTHER.into(),
+            },
+            "Theirs".into(),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let finished = handed(
+        1,
+        EventKind::TaskFinished {
+            task: theirs.id.clone(),
+            status: "queued".into(),
+        },
+    );
+    let column = |name: &str| crate::flows::events::ColumnRef {
+        id: name.into(),
+        name: name.into(),
+        role: None,
+    };
+    let moved = handed(
+        2,
+        EventKind::CardMoved {
+            card: crate::flows::events::CardRef {
+                id: card.id.clone(),
+                key: card.key.clone(),
+                board: PROJECT.into(),
+            },
+            from: column("Ready"),
+            to: column("Done"),
+        },
+    );
+    let app = &fixture.app;
+
+    // The host-owned run with board access reads both subjects.
+    let ctx = fixture.ctx();
+    let task = super::event_value(app, &ctx, &finished)
+        .await
+        .unwrap()
+        .task
+        .unwrap();
+    assert_eq!(
+        (task.id.as_str(), task.recipient.as_str()),
+        (theirs.id.as_str(), "other")
+    );
+    let event = super::event_value(app, &ctx, &moved).await.unwrap();
+    assert_eq!(event.card.unwrap().key, card.key);
+    assert_eq!(event.details["to"]["name"], "Done");
+
+    // A run owned by `agent` sees the task only by ID ...
+    let mut owned = fixture.ctx();
+    owned.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    let task = super::event_value(app, &owned, &finished)
+        .await
+        .unwrap()
+        .task
+        .unwrap();
+    assert_eq!(task.id, theirs.id);
+    assert!(task.recipient.is_empty() && task.status.is_empty() && task.note.is_none());
+
+    // ... and a run without board access sees no card and no details of a card event.
+    let mut blind = fixture.ctx();
+    blind.permissions.board_access = crate::config::BoardAccess::Off;
+    let event = super::event_value(app, &blind, &moved).await.unwrap();
+    assert_eq!(event.kind, "card.moved");
+    assert!(event.card.is_none());
+    assert_eq!(event.details, json!({}));
+    // Nor does one that may read boards but not this one.
+    let mut elsewhere = fixture.ctx();
+    elsewhere.permissions.own_project_board = false;
+    let event = super::event_value(app, &elsewhere, &moved).await.unwrap();
+    assert!(event.card.is_none());
+    assert_eq!(event.details, json!({}));
 }

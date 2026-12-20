@@ -568,8 +568,10 @@ impl Tasks {
         }))
     }
 
-    /// Holds an unfinished task to its project's finish gate from now on (a flow's
-    /// `task.followup(wait=True)` on a task sent without it). Only the sender holds it.
+    /// Holds a task to its project's finish gate from its next finish on (a flow's
+    /// `task.followup(wait=True)` on a task sent without it). Only the sender holds it. A
+    /// finished task may be held too: the sender holds it before the follow-up reopens and
+    /// delivers, so a recipient finishing right after the delivery is already gated.
     pub(crate) fn hold_gate(&mut self, id: &str, by: impl Into<Writer>) -> Result<Task> {
         let by = by.into();
         let entry = self.entry(id).context("Task is unavailable.")?;
@@ -577,10 +579,7 @@ impl Tasks {
             entry.task.sent_by(by.identity()),
             "Only the sender can hold a task to the finish gate."
         );
-        ensure!(
-            !entry.task.status.is_terminal(),
-            "Task is finished; reopen it first."
-        );
+        ensure!(entry.task.status != Status::Canceled, "Task is canceled.");
         if entry.task.hold_gate {
             return Ok(entry.task);
         }

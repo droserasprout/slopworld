@@ -136,6 +136,26 @@ impl SessionRuntime {
         self.live.write().await.insert(name.into(), live);
         rx
     }
+
+    /// A live agent row for `cfg` at a ready prompt, with its queued input.
+    pub(crate) async fn agent_input_fixture(
+        &self,
+        cfg: SessionCfg,
+    ) -> mpsc::UnboundedReceiver<QueuedInput> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let name = cfg.name.clone();
+        let mut live = Live::new(cfg);
+        live.role = SessionRole::Agent(AgentLifetime::Temporary);
+        live.input.sender = Some(tx);
+        self.live.write().await.insert(name.clone(), live);
+        let mut emu = SessionEmu::new(80, 24);
+        emu.feed(b"\x1b[?2004hready> ");
+        self.apply_frame(&name, emu.render()).await;
+        if let Some(live) = self.live.write().await.get_mut(&name) {
+            live.capture.emu = Some(Arc::new(Mutex::new(emu)));
+        }
+        rx
+    }
 }
 
 impl SessionRuntime {

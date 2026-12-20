@@ -1,6 +1,7 @@
 //! The core waits (`wait_any`, `wait_all`, `wait_event`, `sleep`) and the re-check of every
 //! [`WaitSpec`]. A check reads state, not just the event that woke it: a task that already
-//! ended, a card already in its column, an event appended while the engine was down.
+//! ended, a card already in its column. An event wait matches the event the engine passes;
+//! without one (the tick after a restart) it scans once from the wait's positions.
 //!
 //! Group waits answer in the order the script listed its operands. A check that knows the
 //! waiting call reads that order from its `of`; without it, tasks come before runs (the
@@ -225,12 +226,19 @@ async fn first_match(
 }
 
 /// A workspace event as a flow reads it, its subjects read now (a removed subject keeps
-/// what the event named).
+/// what the event named). The run's read scope applies as it does to `card.get` and
+/// `task.get`: a card event shows its card and details only when the run may read that
+/// board, and a task the run may not read stays a bare ID.
 pub(crate) async fn event_value(
     app: &Application,
     ctx: &RunContext,
     event: &WorkspaceEvent,
 ) -> Result<values::Event> {
+    let card = card_of(&event.kind);
+    let sees_card = card.is_none_or(|card| {
+        ctx.permissions.board_access >= BoardAccess::Read
+            && ctx.permissions.sees_board(&card.board, Some(&ctx.project))
+    });
     let mut value = values::Event {
         seq: event.seq,
         source: match event.outbox {
@@ -241,10 +249,14 @@ pub(crate) async fn event_value(
         kind: event.kind.name().to_owned(),
         project: event.project.clone(),
         actor: event.actor.label(),
-        details: serde_json::to_value(&event.kind)?,
+        details: if sees_card {
+            serde_json::to_value(&event.kind)?
+        } else {
+            Json::Object(serde_json::Map::new())
+        },
         ..values::Event::default()
     };
-    if let Some(card) = card_of(&event.kind) {
+    if let Some(card) = card.filter(|_| sees_card) {
         let read = match Boards::open(app, ctx, BoardAccess::Read).await {
             Ok(boards) => boards
                 .cards(app, std::slice::from_ref(&card.id))
@@ -266,8 +278,8 @@ pub(crate) async fn event_value(
         | EventKind::TaskFinished { task, .. }
         | EventKind::TaskRemoved { task } => {
             let found = app.sessions.task_store().task_any_async(task).await?;
-            value.task = Some(match found {
-                Some(found) => tasks::task_value(&found, false, false),
+            value.task = Some(match found.filter(|found| tasks::readable(ctx, found)) {
+                Some(found) => tasks::value_of(app, &found, found.hold_gate).await,
                 None => values::Task {
                     id: task.clone(),
                     ..values::Task::default()
@@ -364,7 +376,7 @@ pub(super) async fn check<R: ChildRuns, I: Inbox>(
     event: Option<&WorkspaceEvent>,
 ) -> Result<Checked> {
     match spec {
-        WaitSpec::Task { task, gated } => tasks::check(app, ctx, call, task, *gated).await,
+        WaitSpec::Task { task, gated } => tasks::check(app, call, task, *gated).await,
         WaitSpec::Group {
             all,
             tasks,
@@ -391,11 +403,13 @@ pub(super) async fn check<R: ChildRuns, I: Inbox>(
             after_board,
             after_workspace,
         } => {
+            // The engine passes the event that woke the wait; only the tick after a
+            // restart comes without one, and then one catch-up scan from the wait's
+            // positions finds what was appended while the engine was down.
             let found = match event {
-                Some(event) if wanted(ctx, trigger, *after_board, *after_workspace, event) => {
-                    Some(event.clone())
-                }
-                _ => first_match(app, ctx, trigger, *after_board, *after_workspace).await?,
+                Some(event) => wanted(ctx, trigger, *after_board, *after_workspace, event)
+                    .then(|| event.clone()),
+                None => first_match(app, ctx, trigger, *after_board, *after_workspace).await?,
             };
             match found {
                 Some(event) => {

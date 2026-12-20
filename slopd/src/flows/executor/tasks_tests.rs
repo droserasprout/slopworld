@@ -5,7 +5,7 @@ use serde_json::{Value as Json, json};
 use crate::config::PermissionScope;
 use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed};
-use crate::flows::executor::tests::{AGENT, Fixture, OTHER, agent_ref, ready};
+use crate::flows::executor::tests::{AGENT, ELSEWHERE, Fixture, OTHER, STRANGER, agent_ref, ready};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::tasks::{Gate, Status, Writer, result::FieldValue};
 
@@ -213,11 +213,11 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
     let value = ready(fixture.check(&ctx, "task.send", args, &spec).await);
     assert_eq!(value["ok"], true);
 
-    // A plain wait on the skipped one reports ok = done.
-    let plain = fixture
-        .value(&ctx, "task.wait", json!({"task": task}))
-        .await;
-    assert_eq!(plain["ok"], true);
+    // The task is held, so every read of the skipped one agrees it is not ok.
+    for name in ["task.wait", "task.get"] {
+        let read = fixture.value(&ctx, name, json!({"task": task})).await;
+        assert_eq!(read["ok"], false, "{name}");
+    }
 }
 
 #[tokio::test]
@@ -447,4 +447,170 @@ async fn a_spawn_the_owners_worker_policy_refuses_starts_nothing() {
         )
         .await;
     assert!(orphan.contains("owner gone no longer exists"), "{orphan}");
+}
+
+/// A task from the host to `other`, which a run owned by `agent` may not read.
+async fn hosts_task_to_other(fixture: &Fixture) -> crate::tasks::Task {
+    fixture
+        .app
+        .sessions
+        .create_task_with(
+            crate::tasks::Participant::named("host".into()),
+            crate::tasks::Participant {
+                name: "other".into(),
+                identity: OTHER.into(),
+            },
+            "Theirs".into(),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_group_wait_refuses_a_task_the_run_may_not_read() {
+    let fixture = Fixture::new(&[]).await;
+    let theirs = hosts_task_to_other(&fixture).await;
+    end(&fixture, &theirs.id, Status::Done, None, &[]).await;
+    let of = json!({"of": [{"$ref": "task", "id": theirs.id}]});
+    // The host-owned run reads it ...
+    let read = fixture.value(&fixture.ctx(), "wait_any", of.clone()).await;
+    assert_eq!(read["value"]["status"], "done");
+    // ... a run owned by `agent` gets the answer an unknown task gets, through both paths.
+    let mut ctx = fixture.ctx();
+    ctx.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    for name in ["wait_any", "wait_all"] {
+        let refused = fixture.error(&ctx, name, of.clone()).await;
+        assert!(refused.contains("no task"), "{refused}");
+    }
+    let spec = WaitSpec::Group {
+        all: false,
+        tasks: vec![theirs.id.clone()],
+        runs: Vec::new(),
+    };
+    let checked = fixture.check(&ctx, "wait_any", of, &spec).await;
+    assert!(
+        matches!(&checked, Checked::Ready(Outcome::Error(e)) if e.contains("no task")),
+        "{checked:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_held_task_in_a_group_is_ok_only_on_a_passed_gate() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let Executed::Wait { effect, .. } = fixture
+        .execute(
+            &ctx,
+            "task.send",
+            json!({"to": "agent", "text": "Fix", "wait": true}),
+        )
+        .await
+    else {
+        panic!("expected a wait");
+    };
+    let held = id(&effect);
+    let skipped = Gate {
+        skipped: "no time".into(),
+        ..Gate::default()
+    };
+    end(&fixture, &held, Status::Done, Some(skipped), &[]).await;
+    let of = json!({"of": [{"$ref": "task", "id": held}]});
+    let any = fixture.value(&ctx, "wait_any", of.clone()).await;
+    assert_eq!(
+        (
+            any["value"]["status"].as_str(),
+            any["value"]["ok"].as_bool()
+        ),
+        (Some("done"), Some(false))
+    );
+    let all = fixture.value(&ctx, "wait_all", of).await;
+    assert_eq!(all[0]["ok"], false);
+}
+
+#[tokio::test]
+async fn a_gated_tasks_ok_follows_its_recipients_project_checks_not_the_runs() {
+    // `repo` (the run's project) has checks; `stranger` works in `elsewhere`, which has none,
+    // so its finish is not gated and a done task is ok.
+    let fixture = Fixture::new(&["true"]).await;
+    let mut ctx = fixture.ctx();
+    ctx.owner = Actor::Agent {
+        id: STRANGER.into(),
+        name: "stranger".into(),
+    };
+    let args = json!({"to": "stranger", "text": "Fix", "wait": true});
+    let Executed::Wait { spec, effect, .. } =
+        fixture.execute(&ctx, "task.send", args.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    end(&fixture, &id(&effect), Status::Done, None, &[]).await;
+    assert_eq!(
+        ready(fixture.check(&ctx, "task.send", args, &spec).await)["ok"],
+        true
+    );
+
+    // The other way round: no checks in `repo`, checks in `elsewhere`; a done task whose
+    // gate did not pass is not ok.
+    let fixture = Fixture::with(&[], |config| {
+        let elsewhere = config
+            .projects
+            .iter_mut()
+            .find(|project| project.name == "elsewhere")
+            .unwrap();
+        elsewhere.checks = vec![crate::config::CheckCfg {
+            name: "check".into(),
+            command: "true".into(),
+            paths: Vec::new(),
+            timeout_s: 60,
+            network: false,
+        }];
+    })
+    .await;
+    let args = json!({"to": "stranger", "text": "Fix", "wait": true});
+    let Executed::Wait { spec, effect, .. } =
+        fixture.execute(&ctx, "task.send", args.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    let failed = Gate {
+        project_id: ELSEWHERE.into(),
+        ..Gate::default()
+    };
+    end(&fixture, &id(&effect), Status::Done, Some(failed), &[]).await;
+    assert_eq!(
+        ready(fixture.check(&ctx, "task.send", args, &spec).await)["ok"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn a_followup_wait_holds_the_task_before_delivering_the_text() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let sent = fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "Fix"}))
+        .await;
+    let task = id(&sent);
+    end(&fixture, &task, Status::Done, None, &[]).await;
+    assert!(!fixture.task(&task).await.hold_gate);
+    // A live recipient whose terminal (no tmux here) refuses the text: the delivery fails
+    // after the run's checks, so whatever the store holds now was done before delivering.
+    let cfg = fixture.app.sessions.session_cfg("agent").await.unwrap();
+    let _input = fixture.manager.agent_input_fixture(cfg).await;
+    let failed = fixture
+        .error(
+            &ctx,
+            "task.followup",
+            json!({"task": task, "text": "Again", "wait": true}),
+        )
+        .await;
+    assert!(failed.contains("tmux"), "{failed}");
+    let after = fixture.task(&task).await;
+    // Held before the delivery; the failed delivery leaves the previous result.
+    assert_eq!((after.status, after.hold_gate), (Status::Done, true));
 }
