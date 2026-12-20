@@ -1,14 +1,14 @@
 //! The lazily loaded flow editor: CodeMirror with Python highlighting and daemon diagnostics.
 //!
 //! One view shows either of a flow's two files, `NAME.star` or `NAME_test.star`; each keeps its
-//! own state (text, selection, undo history) while the other is shown. `@codemirror/lint` asks
-//! `check` for diagnostics shortly after typing stops, sending both drafts, and keeps the reply
-//! only while the document is the one it checked. The page model (`flowPage.ts`) owns saving,
+//! own state (text, selection, undo history) while the other is shown. `FlowLint` asks `check`
+//! for diagnostics shortly after typing stops, sending both drafts, and shows the newest reply
+//! only while the document is the one it checked; `recheck` checks again at once. The page model (`flowPage.ts`) owns saving,
 //! the source's lifetime and which replies show.
 
 import { python } from "@codemirror/lang-python";
 import { syntaxHighlighting } from "@codemirror/language";
-import { forceLinting, linter, lintGutter } from "@codemirror/lint";
+import { lintGutter } from "@codemirror/lint";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
@@ -17,6 +17,7 @@ import { appearance } from "../../ui/themes/themes";
 import { codeHighlighter } from "../readers/codeHighlight";
 import { codeTheme } from "../readers/codeTheme";
 import { type FlowFile, lintDiagnostics } from "./diagnostics";
+import { FlowLint } from "./flowLint";
 import type { FlowTexts } from "./flowPage";
 
 /** Typing pauses this long before the daemon checks the draft. */
@@ -60,16 +61,10 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
     syntaxHighlighting(codeHighlighter),
     python(),
     lintGutter(),
-    linter(
-      async (view) => {
-        const doc = view.state.doc;
-        const diagnostics = await options.check(texts());
-        return diagnostics && alive ? lintDiagnostics(doc, diagnostics, options.name, which) : [];
-      },
-      { delay: CHECK_DELAY_MS },
-    ),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) options.changed();
+      if (!update.docChanged) return;
+      lint.changed();
+      options.changed();
     }),
   ];
 
@@ -78,6 +73,17 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
     test: EditorState.create({ doc: options.testText, extensions: extensions("test") }),
   };
   const view = new EditorView({ parent, state: states[file] });
+  // Checks send both drafts; the answer is placed in the file shown when the check started.
+  const lint = new FlowLint(
+    view,
+    async (state) => {
+      const which = file;
+      const diagnostics = await options.check(texts());
+      return diagnostics && alive ? lintDiagnostics(state.doc, diagnostics, options.name, which) : null;
+    },
+    CHECK_DELAY_MS,
+  );
+  lint.changed();
   const offAppearance = appearance.subscribe((slot) => view.dispatch({ effects: theme.reconfigure(codeTheme(slot)) }));
 
   /** Both drafts: the shown file from the view, the other from its kept state. */
@@ -95,6 +101,7 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
       states[file] = view.state;
       file = next;
       view.setState(states[next]);
+      lint.now();
       // The kept state may predate a color-mode change.
       view.dispatch({ effects: theme.reconfigure(codeTheme(appearance.get())) });
       view.focus();
@@ -105,10 +112,11 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
       states.flow = EditorState.create({ doc: next.text, extensions: extensions("flow") });
       states.test = EditorState.create({ doc: next.testText, extensions: extensions("test") });
       view.setState(states[file]);
+      lint.changed();
     },
     /** Check again now, as after a save or a failed check. */
     recheck() {
-      if (alive) forceLinting(view);
+      if (alive) lint.now();
     },
     jump(line: number) {
       if (!alive || !Number.isSafeInteger(line) || line < 1) return;
@@ -121,6 +129,7 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
     },
     destroy() {
       alive = false;
+      lint.destroy();
       offAppearance();
       view.destroy();
     },

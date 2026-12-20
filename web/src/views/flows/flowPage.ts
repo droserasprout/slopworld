@@ -11,6 +11,7 @@
 //!   while a save runs, a read of the source is under way, or that read failed.
 //! - A draft belongs to the daemon its text came from (`stale` on another): nothing is sent for
 //!   it until the user discards it, and a clean editor takes the new daemon's source.
+//! - A save's test run checks the texts saved, not whatever the editor holds when it answers.
 //! - Every check, test run and save carries a ticket: connection generation, daemon, draft
 //!   revision, adoption epoch and a sequence of its kind. Its success and its failure publish
 //!   only while the ticket is current and newer than what is shown, so a late reply (from an
@@ -155,6 +156,8 @@ export class FlowPage {
   #epoch = 0;
   readonly #checks = new Sequence();
   readonly #tests = new Sequence();
+  /** Test runs in flight; `testing` shows while any is. */
+  #testRuns = 0;
   #offs: (() => void)[] = [];
   #disposed = false;
 
@@ -278,13 +281,14 @@ export class FlowPage {
     this.#reconcile();
   }
 
-  #ticket(seq: Sequence): Ticket | null {
+  /** A request's ticket, for the draft revision it is about (by default the current one). */
+  #ticket(seq: Sequence, revision = this.state.get().revision): Ticket | null {
     const state = this.state.get();
     if (!this.#editor || state.stale || this.#disposed) return null;
     return {
       generation: this.hub.generation,
       endpoint: this.#editorEndpoint,
-      revision: state.revision,
+      revision,
       epoch: this.#epoch,
       seq: seq.next(),
     };
@@ -315,21 +319,23 @@ export class FlowPage {
     }
   }
 
-  /** Check the draft with its tests; results for an earlier draft still show, marked as such. */
-  async runTests(): Promise<void> {
+  /**
+   * Check texts with their tests: `snapshot` (a save's texts, with the draft revision they had)
+   * or else the draft as it stands. Runs may overlap; the newest started publishes, and results
+   * for an earlier draft still show, marked as such.
+   */
+  async runTests(snapshot?: { readonly texts: FlowTexts; readonly revision: number }): Promise<void> {
     const editor = this.#editor;
-    if (!editor || this.state.get().testing) return;
-    const checked = this.#ticket(this.#checks);
-    const tested = this.#ticket(this.#tests);
+    if (!editor) return;
+    const texts = snapshot?.texts ?? editor.texts();
+    const revision = snapshot?.revision ?? this.state.get().revision;
+    const checked = this.#ticket(this.#checks, revision);
+    const tested = this.#ticket(this.#tests, revision);
     if (!checked || !tested) return;
+    this.#testRuns++;
     this.#patch({ testing: true });
     try {
-      const reply = await this.flows.check({
-        project: this.project,
-        name: this.name,
-        ...editor.texts(),
-        runTests: true,
-      });
+      const reply = await this.flows.check({ project: this.project, name: this.name, ...texts, runTests: true });
       if (this.#accept(checked, this.#checks)) this.#patch({ diagnostics: reply.diagnostics, checkError: null });
       if (this.#accept(tested, this.#tests, true)) {
         this.#patch({ tests: { results: reply.tests, revision: tested.revision }, testError: null });
@@ -337,7 +343,7 @@ export class FlowPage {
     } catch (failure) {
       if (this.#accept(tested, this.#tests, true)) this.#patch({ testError: describeError(failure) });
     } finally {
-      this.#patch({ testing: false });
+      if (--this.#testRuns === 0) this.#patch({ testing: false });
     }
   }
 
@@ -353,6 +359,7 @@ export class FlowPage {
     const draft = editor.texts();
     const ticket = this.#ticket(this.#checks);
     if (!ticket) return;
+    let saved = false;
     this.#patch({ saving: true, error: null });
     try {
       const reply = await this.flows.save({
@@ -371,6 +378,7 @@ export class FlowPage {
           dirty: !sameTexts(editor.texts(), draft),
         });
         if (this.#accept(ticket, this.#checks)) this.#patch({ diagnostics: reply.diagnostics });
+        saved = true;
       }
     } catch (failure) {
       if (failure instanceof FlowConflict || failure instanceof FlowExists) this.#patch({ conflict: true });
@@ -380,8 +388,9 @@ export class FlowPage {
       this.#patch({ saving: false });
       this.#reconcile();
     }
-    // Tests run on save: the list shows what the saved version does.
-    void this.runTests();
+    // Tests run on save, on the texts saved (typing may have gone on): the list shows what the
+    // saved version does, marked as an earlier draft once the editor moved on.
+    if (saved) void this.runTests({ texts: draft, revision: ticket.revision });
   }
 
   /**

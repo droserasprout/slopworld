@@ -13,7 +13,7 @@ import {
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { ClientPayload } from "../src/protocol/wire";
-import { findPane } from "../src/workspace/layout";
+import { findPane, findView } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
 const notices = vi.hoisted(() => [] as { text: string; tone: string; action?: { label: string; run: () => void } }[]);
@@ -27,6 +27,7 @@ function fakeHub(sessions: string[] = ["a", "b"]) {
   const connected = new Set<() => void>();
   const sent: ClientPayload[] = [];
   const hub = {
+    endpointIdentity: new Value<number | undefined>(1),
     sessions: new Value<readonly SessionView[]>(sessions.map((name) => create(SessionViewSchema, { name }))),
     on(kind: string, listener: (value: unknown) => void) {
       if (!listeners.has(kind)) listeners.set(kind, new Set());
@@ -103,7 +104,20 @@ function setup(showAlerts?: boolean) {
   const app = { hub, workspace, services: { notifications, preferences } } as unknown as AppContext;
   const { host, shown, setFocused, setPresent, setCanNotify } = fakeHost();
   bindNotifications(app, host);
-  return { emit, connect, sent, notifications, workspace, shown, setFocused, setPresent, setCanNotify, sessions };
+  const endpoint = (hub as unknown as { endpointIdentity: Value<number | undefined> }).endpointIdentity;
+  return {
+    emit,
+    connect,
+    sent,
+    notifications,
+    workspace,
+    shown,
+    setFocused,
+    setPresent,
+    setCanNotify,
+    sessions,
+    endpoint,
+  };
 }
 
 const dismissals = (sent: ClientPayload[]) => sent.filter((payload) => payload?.case === "dismiss").map((p) => p.value);
@@ -247,6 +261,10 @@ describe("notification presentation", () => {
     expect(shown.map((n) => n.tag)).toEqual(["slopworld-d-2"]);
     shown[0]!.clicked();
     expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-2" } });
+    // Opening the same decision again is a new navigation: the Inbox scrolls to it again.
+    const nav = opened()?.props.nav;
+    shown[0]!.clicked();
+    expect(opened()?.props.nav).not.toBe(nav);
   });
 
   it("sends no dismissal for a latched bell on the focused pane, whatever arrives first on connect", () => {
@@ -263,6 +281,31 @@ describe("notification presentation", () => {
     );
     expect(dismissals(sent)).toEqual([]);
     expect(notifications.pending.get().map((n) => n.id)).toEqual([7n, 8n]);
+  });
+
+  it("checks at the click that the daemon and the session are still there", () => {
+    const { emit, workspace, sessions, endpoint, shown, setFocused } = setup();
+    const views = () => {
+      const layout = workspace.layout.get();
+      return layout ? ["inbox", "terminal"].filter((view) => findView(layout, view)) : [];
+    };
+    emit("notification", delivery({ id: 3n, kind: "decision", session: "", taskId: "d-1", title: "Land SW-1?" }));
+    emit("notification", delivery({ id: 4n, session: "b" }));
+    setFocused(false);
+    emit("notification", delivery({ id: 5n, session: "a" }));
+
+    // The session went away after the delivery: no terminal for it.
+    sessions.set(sessions.get().filter((session) => session.name !== "b"));
+    notices[1]!.action!.run();
+    expect(views()).toEqual([]);
+    expect(notices.at(-1)?.text).toBe("b is no longer running");
+
+    // Another daemon now: neither its decision nor its session is this one's.
+    endpoint.set(2);
+    notices[0]!.action!.run();
+    shown[0]!.clicked();
+    expect(views()).toEqual([]);
+    expect(notices.at(-1)?.text).toBe("a finished: this came from another daemon");
   });
 
   it("offers Open only for a session the client knows", () => {

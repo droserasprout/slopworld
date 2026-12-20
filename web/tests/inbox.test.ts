@@ -21,7 +21,7 @@ import {
   InboxReplySchema,
   NotificationSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { askerLabel, deadlineLabel } from "../src/views/inbox/InboxView";
+import { askerLabel, deadlineLabel, pendingScroll } from "../src/views/inbox/InboxView";
 import { decisionLinks, linkOpens, resolveCardLink, worktreeScope } from "../src/views/inbox/links";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
@@ -234,6 +234,8 @@ describe("inbox service", () => {
     answer.reject(refusal(409, "already answered"));
     await expect(answering).rejects.toBeInstanceOf(AnswerRefused);
     expect(service.refusals.get().size).toBe(0);
+    // The old daemon's decision ID is never sent to the new one.
+    expect(daemon.to("GET /api/decisions/d1")).toHaveLength(0);
 
     daemon.route("POST /api/decisions/d1/answer", () => {
       throw refusal(409, "already answered");
@@ -382,5 +384,19 @@ describe("card links", () => {
     expect(await resolveCardLink(boards, "SW-9")).toBeNull();
     failure = "boards unavailable";
     await expect(resolveCardLink(boards, "SW-9")).rejects.toThrow("boards unavailable");
+  });
+});
+
+describe("opening a decision", () => {
+  it("scrolls once per navigation, once the decision is listed, not on every snapshot", () => {
+    const opened = { decision: "d2", nav: "1" };
+    expect(pendingScroll(opened, new Set(["d1"]), "")).toBeNull();
+    const request = pendingScroll(opened, new Set(["d1", "d2"]), "");
+    expect(request).not.toBeNull();
+    // Later snapshots with the decision still listed leave the scroll alone.
+    expect(pendingScroll(opened, new Set(["d1", "d2", "d3"]), request!)).toBeNull();
+    // Opening it again is a new navigation.
+    expect(pendingScroll({ decision: "d2", nav: "2" }, new Set(["d2"]), request!)).not.toBeNull();
+    expect(pendingScroll({}, new Set(["d2"]), "")).toBeNull();
   });
 });

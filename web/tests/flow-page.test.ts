@@ -1,12 +1,17 @@
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { forEachDiagnostic } from "@codemirror/lint";
+import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { FlowsService } from "../src/app/services/flows";
 import {
   FlowCheckReplySchema,
+  FlowCheckRequestSchema,
   FlowSourceSchema,
   FlowSummarySchema,
   type FlowTestResult,
 } from "../src/protocol/gen/slopworld_pb";
+import { lintDiagnostics } from "../src/views/flows/diagnostics";
+import { FlowLint, type LintTimers } from "../src/views/flows/flowLint";
 import {
   canApprove,
   type DraftEditor,
@@ -41,6 +46,8 @@ const checked = (message: string, tests: Partial<FlowTestResult>[] = []) =>
 class FakeEditor implements DraftEditor {
   current: FlowTexts = { text: "", testText: "" };
   rechecks = 0;
+  /** What a recheck does in the real editor (its lint adapter checks now). */
+  onRecheck: () => void = () => {};
   constructor(readonly page: FlowPage) {}
   texts(): FlowTexts {
     return this.current;
@@ -50,6 +57,7 @@ class FakeEditor implements DraftEditor {
   }
   recheck(): void {
     this.rechecks++;
+    this.onRecheck();
   }
   type(text: string): void {
     this.current = { ...this.current, text };
@@ -275,5 +283,159 @@ describe("flow page replies", () => {
     expect(state().baseHash).toBe("a2");
     expect(state().saved?.text).toBe("A2");
     expect(editor.current.text).toBe("A2");
+  });
+});
+
+/** Timers the test fires by hand. */
+class Timers implements LintTimers {
+  #id = 0;
+  readonly pending = new Map<number, () => void>();
+  setTimeout(run: () => void): unknown {
+    this.pending.set(++this.#id, run);
+    return this.#id;
+  }
+  clearTimeout(timer: unknown): void {
+    this.pending.delete(timer as number);
+  }
+  fire(): void {
+    const runs = [...this.pending.values()];
+    this.pending.clear();
+    for (const run of runs) run();
+  }
+}
+
+/** An editor's state and dispatch, as the lint adapter sees an `EditorView`. */
+function lintTarget(doc: string) {
+  return {
+    state: EditorState.create({ doc }),
+    dispatch(spec: TransactionSpec) {
+      this.state = this.state.update(spec).state;
+    },
+    type(text: string) {
+      this.dispatch({ changes: { from: 0, to: this.state.doc.length, insert: text } });
+    },
+    messages(): string[] {
+      const found: string[] = [];
+      forEachDiagnostic(this.state, (diagnostic) => found.push(diagnostic.message));
+      return found;
+    },
+  };
+}
+
+describe("flow editor linting", () => {
+  it("waits for typing to stop, and shows only the newest check for the document it checked", async () => {
+    const target = lintTarget("a");
+    const timers = new Timers();
+    const answers: ((message: string) => void)[] = [];
+    const lint = new FlowLint(
+      target,
+      () =>
+        new Promise((resolve) =>
+          answers.push((message) => resolve([{ from: 0, to: 1, severity: "warning", message }])),
+        ),
+      600,
+      timers,
+    );
+    lint.changed();
+    lint.changed();
+    expect(timers.pending.size).toBe(1);
+    timers.fire();
+    expect(answers).toHaveLength(1);
+    // The document changed while it was checked: the answer is for another text.
+    target.type("b");
+    answers[0]!("for a");
+    await tick();
+    expect(target.messages()).toEqual([]);
+    lint.now();
+    answers[1]!("for b");
+    await tick();
+    expect(target.messages()).toEqual(["for b"]);
+    lint.destroy();
+    lint.changed();
+    expect(timers.pending.size).toBe(0);
+  });
+
+  it("checks the draft again after a reconnect drops a check already under way", async () => {
+    const { daemon, page, editor } = await openPage();
+    const answers: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("POST /api/flows/check", () => {
+      const answer = deferred<Uint8Array>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const target = lintTarget(editor.current.text);
+    const timers = new Timers();
+    const lint = new FlowLint(
+      target,
+      async (state) => {
+        const found = await page.check({ text: state.doc.toString(), testText: "" });
+        return found && lintDiagnostics(state.doc, found, "deliver", "flow");
+      },
+      600,
+      timers,
+    );
+    editor.onRecheck = () => lint.now();
+    lint.changed();
+    timers.fire();
+    await tick();
+    expect(answers).toHaveLength(1);
+
+    // The connection drops with the check in flight; nothing is edited afterwards.
+    await daemon.reconnect();
+    expect(answers).toHaveLength(2);
+    answers[0]!.resolve(checked("from the old connection"));
+    await tick();
+    expect(target.messages()).toEqual([]);
+    answers[1]!.resolve(checked("fresh"));
+    await tick();
+    expect(target.messages()).toEqual(["fresh"]);
+  });
+});
+
+describe("flow page tests on save", () => {
+  const requests = (daemon: Awaited<ReturnType<typeof openPage>>["daemon"]) =>
+    daemon.to("POST /api/flows/check").map(({ body }) => fromBinary(FlowCheckRequestSchema, body!));
+
+  it("tests the texts saved, not what was typed while the save was under way", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    const save = deferred<Uint8Array>();
+    daemon.route("POST /api/flows", () => save.promise);
+    daemon.route("POST /api/flows/check", () => checked("ok", [{ name: "test_b", passed: true }]));
+    editor.type("B");
+    const saving = page.save();
+    await tick();
+    const savedRevision = state().revision;
+    editor.type("C");
+    save.resolve(source("B", "b"));
+    await saving;
+    await tick();
+    expect(requests(daemon).map(({ text, runTests }) => [text, runTests])).toEqual([["B", true]]);
+    expect(state().tests?.revision).toBe(savedRevision);
+    // The results are for B: with C in the editor they read as an earlier draft's.
+    expect(state().tests?.revision).not.toBe(state().revision);
+  });
+
+  it("runs the save's tests even with a run in flight, and shows the newer run's results", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    daemon.route("POST /api/flows", () => source("B", "b"));
+    const answers: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("POST /api/flows/check", () => {
+      const answer = deferred<Uint8Array>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const manual = page.runTests();
+    await tick();
+    editor.type("B");
+    await page.save();
+    await tick();
+    expect(requests(daemon).map(({ text }) => text)).toEqual(["A", "B"]);
+    expect(state().testing).toBe(true);
+    answers[1]!.resolve(checked("B", [{ name: "test_saved", passed: true }]));
+    await tick();
+    answers[0]!.resolve(checked("A", [{ name: "test_before", passed: false }]));
+    await manual;
+    expect(state().tests?.results.map(({ name }) => name)).toEqual(["test_saved"]);
+    expect(state().testing).toBe(false);
   });
 });

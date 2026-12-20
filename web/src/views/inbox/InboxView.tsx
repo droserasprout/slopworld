@@ -1,6 +1,7 @@
 //! The Inbox: open decisions by project, newest first, answered here, and alerts (pending
 //! notifications) to open or dismiss. Laid out for a phone first: one column, wide buttons.
-//! The pane's `decision` prop names a decision to bring into view (a notification opened it).
+//! The pane's `decision` prop names a decision to bring into view (a notification opened it),
+//! once per navigation (`nav`): later snapshots leave the scroll to the user.
 //! `InboxService` owns the items and refused answers (kept so the user sees who answered).
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
@@ -39,9 +40,26 @@ export function toggleInbox(app: AppContext): void {
   else app.workspace.focus(inbox.id);
 }
 
+/** Navigations to a decision: each scrolls to it once, even to the same decision again. */
+let navigations = 0;
+
 /** Open the Inbox at one decision. */
 export function openDecision(app: AppContext, id: string | undefined): void {
-  app.workspace.open("inbox", id ? { decision: id } : {}, { reuseBy: [] });
+  app.workspace.open("inbox", id ? { decision: id, nav: String(++navigations) } : {}, { reuseBy: [] });
+}
+
+/**
+ * The scroll a pane's props ask for: a key for the navigation to its decision once that is
+ * listed, or null when there is none, it is not listed yet, or `done` is this navigation.
+ */
+export function pendingScroll(
+  props: { readonly decision?: string; readonly nav?: string },
+  listed: ReadonlySet<string>,
+  done: string,
+): string | null {
+  const id = props.decision ?? "";
+  const request = `${id}\n${props.nav ?? ""}`;
+  return id && listed.has(id) && request !== done ? request : null;
 }
 
 /** A run asker (`flow:NAME#RUN`) reads as the flow; agents and the host as themselves. */
@@ -95,11 +113,15 @@ function InboxView(props: ViewProps) {
   /** Refused answers whose decision has left the list: shown until the user dismisses them. */
   const gone = () => [...refused()].filter(([id]) => !listed().has(id));
 
-  // A decision named by the pane (a notification opened it) scrolls into view once listed.
+  // A decision named by the pane (a notification opened it) scrolls into view once listed,
+  // once per navigation: a later snapshot must not pull the user back while they read another.
+  let scrolledFor = "";
   createEffect(
-    () => [props.pane.props.decision ?? "", listed(), props.visible()] as const,
-    ([id, ids, visible]) => {
-      if (!id || !visible || !ids.has(id)) return;
+    () => [props.pane.props.decision ?? "", props.pane.props.nav, listed(), props.visible()] as const,
+    ([id, nav, ids, visible]) => {
+      const request = visible ? pendingScroll({ decision: id, nav }, ids, scrolledFor) : null;
+      if (!request) return;
+      scrolledFor = request;
       requestAnimationFrame(() => {
         root.querySelector(`[data-decision="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "start" });
       });

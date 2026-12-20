@@ -128,11 +128,30 @@ function tone(kind: string) {
 export function bindNotifications(app: AppContext, host: NotificationHost = browserHost): void {
   const { notifications, preferences } = app.services;
   const known = (name: string) => app.hub.sessions.get().some((session) => session.name === name);
-  /** What a delivery's Open does: its decision in the Inbox, else its session's terminal. */
+  /**
+   * What a delivery's Open does: its decision in the Inbox, else its session's terminal. A
+   * toast or system notification outlives its moment, so the click checks again: the same
+   * daemon is connected, and the session still exists.
+   */
   const opener = (delivery: Delivery): (() => void) | undefined => {
-    if (delivery.kind === DECISION_NOTIFICATION) return () => openDecision(app, notifiedDecision(delivery));
+    const endpoint = app.hub.endpointIdentity.get();
+    const sameDaemon = () => {
+      if (app.hub.endpointIdentity.get() === endpoint) return true;
+      showNotice(`${delivery.title}: this came from another daemon`, "danger");
+      return false;
+    };
+    if (delivery.kind === DECISION_NOTIFICATION) {
+      return () => {
+        if (sameDaemon()) openDecision(app, notifiedDecision(delivery));
+      };
+    }
     const name = delivery.session;
-    return known(name) ? () => openTerminal(app, name) : undefined;
+    if (!known(name)) return undefined;
+    return () => {
+      if (!sameDaemon()) return;
+      if (known(name)) openTerminal(app, name);
+      else showNotice(`${name} is no longer running`, "danger");
+    };
   };
 
   // The focused pane of a window the user is attending to counts as watched. It decides what

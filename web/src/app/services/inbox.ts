@@ -161,8 +161,12 @@ export class InboxService {
       return decision;
     } catch (error) {
       if (!(error instanceof DaemonHttpError) || error.status !== 409) throw error;
-      const current = await this.hub.call("decision", "GET", { params: { id }, caller: HOST }).catch(() => undefined);
-      const refused = new AnswerRefused(describeError(error), generation === this.hub.generation ? current : undefined);
+      // The decision ID is the refusing daemon's: never ask another one about it.
+      const sameDaemon = () => endpoint === this.hub.endpointIdentity?.get() && generation === this.hub.generation;
+      const current = sameDaemon()
+        ? await this.hub.call("decision", "GET", { params: { id }, caller: HOST }).catch(() => undefined)
+        : undefined;
+      const refused = new AnswerRefused(describeError(error), sameDaemon() ? current : undefined);
       if (endpoint === this.hub.endpointIdentity?.get()) {
         this.refusals.set(
           new Map(this.refusals.get()).set(id, { message: refused.message, decision: refused.decision }),
