@@ -765,7 +765,7 @@ fn request_sends_headers_and_supports_each_used_method() {
             let (_, body) = received.split_once("\r\n\r\n").unwrap();
             assert_eq!(
                 serde_json::from_str::<Value>(body).unwrap(),
-                json!({ "to": "host", "body": "check" })
+                json!({ "to": "host", "body": "check", "result": [] })
             );
         }
     }
