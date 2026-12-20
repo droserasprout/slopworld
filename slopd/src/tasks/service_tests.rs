@@ -960,6 +960,7 @@ fn checking(f: &mut Fixture, note: &str, runs: &[&str]) -> Task {
             Status::Checking,
             Some("Checks running.".into()),
             Some(gate),
+            None,
         )
         .unwrap();
     let runs = runs.iter().map(|run| (*run).to_owned()).collect();

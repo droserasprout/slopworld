@@ -51,6 +51,7 @@ impl FinishGates {
         id: &str,
         note: Option<String>,
         skip: Option<String>,
+        fields: Option<crate::tasks::result::Fields>,
     ) -> Result<Option<Task>> {
         let store = || self.app.sessions.task_store();
         let Some(task) = store().task_any_async(id).await? else {
@@ -79,7 +80,7 @@ impl FinishGates {
             };
             let task = store()
                 .run(move |tasks| {
-                    tasks.update_gated(&identity, by, &id, Status::Done, note, Some(gate))
+                    tasks.update_gated(&identity, by, &id, Status::Done, note, Some(gate), fields)
                 })
                 .await?;
             self.publish(&task, &verdict).await;
@@ -98,7 +99,15 @@ impl FinishGates {
         );
         let task = store()
             .run(move |tasks| {
-                tasks.update_gated(&identity, by, &id, Status::Checking, running, Some(gate))
+                tasks.update_gated(
+                    &identity,
+                    by,
+                    &id,
+                    Status::Checking,
+                    running,
+                    Some(gate),
+                    fields,
+                )
             })
             .await?;
         self.app.sessions.notify_task(&task).await;
@@ -123,7 +132,8 @@ impl FinishGates {
         }
     }
 
-    /// The recipient's project gate, when it is on.
+    /// The recipient's project gate, when it is on, or when the sender holds the task to
+    /// it (`hold_gate`) and the project has checks to run.
     async fn gated(&self, task: &Task) -> Option<Gated> {
         let session = self
             .app
@@ -132,7 +142,7 @@ impl FinishGates {
             .await?;
         let config = self.app.config_authority.read_config().await;
         let project = config.project(&session.project)?;
-        project.finish_gate.enabled.then(|| Gated {
+        gate_on(project, task).then(|| Gated {
             project: project.name.clone(),
             project_id: project.id.clone(),
             worktree: session.worktree.clone(),
@@ -149,7 +159,7 @@ impl FinishGates {
         }
         let config = self.app.config_authority.read_config().await;
         let project = config.projects.iter().find(|p| p.id == gate.project_id)?;
-        project.finish_gate.enabled.then(|| Gated {
+        gate_on(project, task).then(|| Gated {
             project: project.name.clone(),
             project_id: project.id.clone(),
             worktree: gate.worktree_id.clone(),
@@ -182,10 +192,13 @@ impl FinishGates {
             .unwrap_or_default();
         let (status, verdict) = match started {
             Err(error) => (Status::Failed, format!("Checks did not run: {error:#}.")),
-            Ok(started) if started.runs.is_empty() => (
-                Status::Done,
-                format!("Checks not needed: {}.", started.not_needed.join(", ")),
-            ),
+            Ok(started) if started.runs.is_empty() => {
+                let verdict = format!("Checks not needed: {}.", started.not_needed.join(", "));
+                return self
+                    .settle(&task.id, &stale, GateSettle::Passed(verdict))
+                    .await
+                    .map(|settled| settled.unwrap_or(task));
+            }
             Ok(started) => {
                 let runs: Vec<String> = started.runs.into_iter().map(|run| run.id).collect();
                 let (id, recorded) = (task.id.clone(), runs.clone());
@@ -301,7 +314,7 @@ impl Watcher {
             .collect();
         if failed.is_empty() && runs.len() == self.runs.len() {
             let verdict = format!("Checks passed: {}.", passed_summary(runs));
-            return self.settle(GateSettle::Settle(Status::Done, verdict)).await;
+            return self.settle(GateSettle::Passed(verdict)).await;
         }
         let task = self
             .app
@@ -419,7 +432,9 @@ async fn settle_round(
     settle: GateSettle,
 ) -> Result<Option<Task>> {
     let verdict = match &settle {
-        GateSettle::Retry(note) | GateSettle::Settle(_, note) => note.clone(),
+        GateSettle::Retry(note) | GateSettle::Passed(note) | GateSettle::Settle(_, note) => {
+            note.clone()
+        }
     };
     let (id, runs) = (id.to_owned(), runs.to_vec());
     let settled = app
@@ -457,6 +472,12 @@ async fn cancel_runs(app: &Application, runs: &[String]) {
     for id in runs {
         checks.cancel(id).await;
     }
+}
+
+/// Whether a finish of `task` in `project` runs the checks: the project's gate is on, or
+/// the sender held the task to it and there are checks to run.
+fn gate_on(project: &crate::config::ProjectCfg, task: &Task) -> bool {
+    project.finish_gate.enabled || (task.hold_gate && !project.checks.is_empty())
 }
 
 fn joined(note: Option<&str>, verdict: &str) -> String {

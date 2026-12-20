@@ -181,6 +181,23 @@ pub struct Task {
     /// repeats the attempts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<Gate>,
+    /// Structured result fields the sender declared; a finish must supply each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) result: Vec<result::ResultField>,
+    /// The recipient's finished values, checked against `result`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fields: Option<result::Fields>,
+    /// The sender holds this task to its project's finish gate even when the project's
+    /// gate is off (a flow's `wait=True`), as long as the project has checks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hold_gate: bool,
+}
+
+/// What a sender sets on a new task besides its participants and body.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TaskOptions {
+    pub(crate) result: Vec<result::ResultField>,
+    pub(crate) hold_gate: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +222,10 @@ pub struct Gate {
     /// The worker exited while its checks ran: a failure cannot go back to it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worker_exited: bool,
+    /// The last round settled the task with passing (or no needed) checks. False when the
+    /// checks were skipped or still failed after the retries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passed: bool,
 }
 
 impl Task {
@@ -252,6 +273,9 @@ impl Task {
             updated_ms: self.updated_ms,
             worker: self.worker.clone(),
             gate: self.gate.clone(),
+            result: self.result.clone(),
+            fields: self.fields.clone(),
+            hold_gate: self.hold_gate,
         }
     }
 
@@ -292,6 +316,7 @@ pub struct WorkerTask {
 }
 
 mod records;
+pub(crate) mod result;
 mod service;
 #[cfg(test)]
 #[path = "tasks_tests.rs"]

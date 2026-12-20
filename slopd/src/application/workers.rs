@@ -59,6 +59,34 @@ pub(crate) struct WorkerRequest {
     pub body: String,
     pub durable: bool,
     pub checkout: WorkerCheckout,
+    /// The worker task's declared result and held gate.
+    pub options: crate::tasks::TaskOptions,
+    /// Set when a flow run spawns: `caller` is then the run's label.
+    pub run: Option<RunCaller>,
+}
+
+/// A flow run spawning a worker (SW-693). A run is no session: it acts in its own project
+/// with its owner's permissions and worker policy, captured by the engine, and the worker
+/// records the run's label (`flow:NAME#RUN`) as its parent and parent identity.
+#[derive(Clone, Debug)]
+pub(crate) struct RunCaller {
+    pub label: String,
+    /// The project's name, as sessions name it.
+    pub project: String,
+    pub permissions: crate::config::AgentPermissions,
+    pub policy: crate::config::WorkerPolicy,
+}
+
+impl RunCaller {
+    /// The run as a spawning agent: the same project, template and access checks.
+    fn caller(&self) -> Caller {
+        Caller::Agent {
+            project: self.project.clone(),
+            identity: self.label.clone(),
+            policy: self.policy.clone(),
+            permissions: self.permissions.clone(),
+        }
+    }
 }
 
 /// Runtime facts captured by the session owner under its operation boundary.
@@ -278,6 +306,8 @@ pub(crate) fn prepare(
         body,
         durable,
         checkout,
+        options: _,
+        run: _,
     } = request;
     if body.trim().is_empty() {
         bail!("Worker task text cannot be empty.");
@@ -464,6 +494,8 @@ impl Workers {
             body,
             durable,
             checkout: WorkerCheckout::Existing(String::new()),
+            options: crate::tasks::TaskOptions::default(),
+            run: None,
         })
         .await
     }
@@ -548,10 +580,11 @@ impl Workers {
     /// Validate the request, reserve the worker name and settle what the checkout needs.
     async fn plan(&self, request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
         let config = self.configuration().config().await;
-        let context = self.app.sessions.worker_caller(request.caller.trim()).await;
-        // The spawner as captured with its context: the host, or the agent by identity.
-        let spawner = match &context {
-            Caller::Agent { identity, .. } => crate::flows::events::Actor::Agent {
+        let context = self.caller(&request).await;
+        // The spawner as captured with its context: the host, a run, or the agent by identity.
+        let spawner = match (&context, &request.run) {
+            (_, Some(run)) => crate::application::flow_events::actor(&run.label, None),
+            (Caller::Agent { identity, .. }, None) => crate::flows::events::Actor::Agent {
                 id: identity.clone(),
                 name: request.caller.trim().to_owned(),
             },
@@ -632,10 +665,18 @@ impl Workers {
         Ok((plan, Some(owned)))
     }
 
+    /// The spawning caller's facts: a run's as captured, else the session's now.
+    async fn caller(&self, request: &WorkerRequest) -> Caller {
+        match &request.run {
+            Some(run) => run.caller(),
+            None => self.app.sessions.worker_caller(request.caller.trim()).await,
+        }
+    }
+
     /// The boundary was released: recheck policy, project and checkout against current state.
     async fn revalidate(&self, plan: &mut SpawnPlan) -> Result<()> {
         let config = self.configuration().config().await;
-        let context = self.app.sessions.worker_caller(&plan.caller).await;
+        let context = self.caller(&plan.request).await;
         let templates = self.app.services.templates.list().await;
         let current = prepare(&config, &context, &templates, plan.request.clone())?;
         anyhow::ensure!(
@@ -683,7 +724,7 @@ impl Workers {
             body
         };
         let task = sessions
-            .create_task_owned(
+            .create_task_with(
                 sessions.task_participant(&caller).await?,
                 crate::tasks::Participant {
                     name: session.name.clone(),
@@ -695,6 +736,7 @@ impl Workers {
                     parent: caller.clone(),
                     durable,
                 }),
+                request.options.clone(),
             )
             .await?;
         session.task_id = task.id.clone();
@@ -1110,6 +1152,22 @@ impl Workers {
         session: &SessionCfg,
     ) -> Result<()> {
         let sessions = &self.app.sessions;
+        // A run parent is no session: recheck it against the access captured at spawn.
+        if let Some(run) = &entry.request.run {
+            let templates = self.app.services.templates.list().await;
+            let current = prepare(config, &run.caller(), &templates, entry.request.clone())?;
+            anyhow::ensure!(
+                current.session.project == entry.project,
+                "Worker project changed."
+            );
+            let project = config
+                .project(&entry.project)
+                .context("Worker project disappeared.")?;
+            sessions
+                .resolve_worktree(project, &session.worktree)
+                .await?;
+            return Ok(());
+        }
         // Resolve the parent by identity: a name can now belong to another agent.
         let parent = match entry.root_generation {
             Some(generation) => {

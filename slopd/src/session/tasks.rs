@@ -2,7 +2,7 @@
 use super::*;
 #[cfg(test)]
 use crate::tasks::Status;
-use crate::tasks::{Participant, Task, WorkerTask};
+use crate::tasks::{Participant, Task, TaskOptions, WorkerTask};
 
 impl SessionRuntime {
     pub(crate) async fn create_task_owned(
@@ -11,6 +11,19 @@ impl SessionRuntime {
         to: Participant,
         body: String,
         worker: Option<WorkerTask>,
+    ) -> Result<Task> {
+        self.create_task_with(from, to, body, worker, TaskOptions::default())
+            .await
+    }
+
+    /// `create_task_owned` with a declared result and a held finish gate.
+    pub(crate) async fn create_task_with(
+        &self,
+        from: Participant,
+        to: Participant,
+        body: String,
+        worker: Option<WorkerTask>,
+        options: TaskOptions,
     ) -> Result<Task> {
         let mut reserved: Vec<_> = self
             .config_authority
@@ -28,14 +41,18 @@ impl SessionRuntime {
                 .map(|live| live.cfg.task_id.clone()),
         );
         self.task_store()
-            .create_owned_async(from, to, body, worker, reserved)
+            .create_owned_async(from, to, body, worker, reserved, options)
             .await
     }
 
     /// Call under the session boundary, after transport authorization.
     pub(crate) async fn task_participant(&self, name: &str) -> Result<Participant> {
-        let identity = if name == crate::tasks::HOST {
-            crate::tasks::HOST.to_string()
+        // A flow run is no session: its label is its identity (`flow:NAME#RUN`), which no
+        // session name can take, so an agent cannot pass for a run.
+        let identity = if name == crate::tasks::HOST
+            || crate::flows::events::Actor::run_label(name).is_some()
+        {
+            name.to_string()
         } else {
             let session = self
                 .session_cfg(name)

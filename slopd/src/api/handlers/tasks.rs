@@ -47,9 +47,19 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             runs: gate.runs,
             skipped: gate.skipped,
         }),
-        // Structured results (SW-693) are not stored yet.
-        result: Vec::new(),
-        fields_json: None,
+        result: task
+            .result
+            .iter()
+            .map(|field| wire::TaskResultField {
+                name: field.name.clone(),
+                kind: field.kind.name().to_owned(),
+                choices: field.choices.clone(),
+            })
+            .collect(),
+        fields_json: task
+            .fields
+            .as_ref()
+            .map(|fields| crate::tasks::result::fields_json(fields).to_string()),
     }
 }
 
@@ -120,6 +130,8 @@ pub(crate) async fn create_task(
     Proto(q): Proto<wire::CreateTaskReq>,
 ) -> ApiResult<wire::TaskResult> {
     let q: CreateTaskReq = domain(q)?;
+    let result =
+        TaskResultField::declared(q.result).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let from = task_principal(&cap, &headers)?;
     if !task_endpoint_known(&m, &from).await {
         return Err(err(
@@ -153,9 +165,13 @@ pub(crate) async fn create_task(
         .task_participant(&q.to)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let options = crate::tasks::TaskOptions {
+        result,
+        hold_gate: false,
+    };
     let task = m
         .sessions
-        .create_task_owned(from, to, q.body, None)
+        .create_task_with(from, to, q.body, None, options)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::TaskResult {
@@ -189,6 +205,8 @@ pub(crate) async fn spawn_worker(
     Proto(value): Proto<wire::SpawnWorkerReq>,
 ) -> ApiResult<wire::WorkerResult> {
     let q: SpawnWorkerReq = domain(value)?;
+    let result =
+        TaskResultField::declared(q.result).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let from = task_principal(&cap, &headers)?;
     let generation = generation.map(|g| g.0.0);
     let new_worktree = q.new_worktree;
@@ -233,6 +251,11 @@ pub(crate) async fn spawn_worker(
                 body: q.body,
                 durable: q.durable,
                 checkout,
+                options: crate::tasks::TaskOptions {
+                    result,
+                    hold_gate: false,
+                },
+                run: None,
             },
             None,
             admit,
@@ -397,9 +420,18 @@ pub(crate) async fn update_task(
 ) -> ApiResult<wire::TaskResult> {
     let q: UpdateTaskReq = domain(q)?;
     let who = task_participant(&m, &cap, &headers).await?;
-    let task = worker_tasks::update(&m, &cap, who, &id, q.status, q.note, q.skip_checks)
-        .await
-        .map_err(operation_error)?;
+    let task = worker_tasks::update(
+        &m,
+        &cap,
+        who,
+        &id,
+        q.status,
+        q.note,
+        q.skip_checks,
+        q.fields,
+    )
+    .await
+    .map_err(operation_error)?;
     Ok(Proto(wire::TaskResult {
         task: Some(task_view(task)),
     }))

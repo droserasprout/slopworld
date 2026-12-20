@@ -214,6 +214,7 @@ fn the_finish_gates_daemon_verdict_and_project_are_recorded() {
             Status::Checking,
             None,
             Some(gate),
+            None,
         )
         .unwrap();
     let events = f.events();

@@ -64,6 +64,9 @@ impl SessionRuntime {
         let name = if requested_name.is_empty() {
             let prefix = if caller == crate::tasks::HOST {
                 super::validation::name_slug(project, "project")
+            } else if let Some(run) = crate::flows::events::Actor::run_label(caller) {
+                // A run's label is no session name; its workers are named after the flow.
+                super::validation::name_slug(&run.flow, "flow")
             } else {
                 caller.to_owned()
             };

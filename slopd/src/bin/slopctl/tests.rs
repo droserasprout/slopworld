@@ -88,6 +88,7 @@ fn command_parser_builds_delegation_and_update_commands() {
             card: None,
             to: "agent".to_string(),
             body: "fix the pane".to_string(),
+            result: Vec::new(),
         }))
     );
     assert_eq!(
@@ -97,6 +98,7 @@ fn command_parser_builds_delegation_and_update_commands() {
             id: "task-7".into(),
             note: Some("shipped safely".to_string()),
             skip_checks: None,
+            fields: Vec::new(),
         }))
     );
     assert_eq!(
@@ -117,6 +119,7 @@ fn command_parser_builds_delegation_and_update_commands() {
             template: "codex".to_string(),
             durable: true,
             body: "inspect the build".to_string(),
+            result: Vec::new(),
         })))
     );
     assert_eq!(
@@ -131,6 +134,7 @@ fn command_parser_builds_delegation_and_update_commands() {
             template: "codex".to_string(),
             durable: true,
             body: "run the checks".to_string(),
+            result: Vec::new(),
         })))
     );
     assert_eq!(
@@ -233,6 +237,7 @@ fn task_commands_resolve_the_current_task_when_id_is_omitted() {
             id: TaskRef::Current { launch: None },
             note: None,
             skip_checks: None,
+            fields: Vec::new(),
         }))
     );
     for command in ["task wait", "task cancel"] {
@@ -261,6 +266,7 @@ fn task_commands_resolve_the_current_task_when_id_is_omitted() {
                 id: current(),
                 note: None,
                 skip_checks: None,
+                fields: Vec::new(),
             }))
         );
     }
@@ -318,6 +324,7 @@ fn task_text_preserves_help_words_and_flags() {
                 card: None,
                 to: "agent".into(),
                 body: text.into(),
+                result: Vec::new(),
             }))
         );
         for (command, action) in [
@@ -335,6 +342,7 @@ fn task_text_preserves_help_words_and_flags() {
                     id: "task-7".into(),
                     note: Some(text.into()),
                     skip_checks: None,
+                    fields: Vec::new(),
                 }))
             );
         }
@@ -367,6 +375,7 @@ fn spawn_preserves_task_text_after_template_options() {
                         template: "codex".into(),
                         durable,
                         body: text.into(),
+                        result: Vec::new(),
                     })))
                 );
             }
@@ -401,6 +410,7 @@ fn spawn_delimiter_preserves_options_as_literal_task_text() {
                         template: "review".into(),
                         durable,
                         body: body.into(),
+                        result: Vec::new(),
                     }))
                 );
             }
@@ -469,6 +479,7 @@ fn spawn_posts_template_and_task_body_to_worker_endpoint() {
             template: "codex".into(),
             durable: true,
             body: "inspect the build".into(),
+            result: Vec::new(),
         },
     )
     .unwrap();
@@ -763,6 +774,7 @@ fn request_sends_headers_and_supports_each_used_method() {
         assert!(lower.contains("x-slop-session: caller\r\n"));
         if method == "POST" {
             let (_, body) = received.split_once("\r\n\r\n").unwrap();
+            // The wire form lists the request's repeated fields, empty or not.
             assert_eq!(
                 serde_json::from_str::<Value>(body).unwrap(),
                 json!({ "to": "host", "body": "check", "result": [] })
@@ -828,6 +840,7 @@ fn lifecycle_commands_send_the_intended_status_and_note() {
             id: "t1".into(),
             note: note.map(str::to_owned),
             skip_checks: None,
+            fields: Vec::new(),
         }
         .run(&endpoint, "agent", true);
         let request = server.join().unwrap().unwrap();
@@ -924,6 +937,7 @@ fn command_dispatch_propagates_daemon_rejection() {
         card: None,
         to: "other".into(),
         body: "do work".into(),
+        result: Vec::new(),
     }
     .run(&endpoint, "agent", true);
     let request = server.join().unwrap().unwrap();
@@ -1020,6 +1034,7 @@ fn worktree_options_preserve_selection_and_reject_ambiguous_requests() {
             durable: true,
             body: "task".into(),
             worktree: "feature".into(),
+            result: Vec::new(),
         })))
     );
     parse_command(&words(
@@ -1196,6 +1211,7 @@ fn idless_updates_act_on_the_open_received_task_not_the_finished_launch_task() {
         },
         note: Some("B result".into()),
         skip_checks: None,
+        fields: Vec::new(),
     }
     .run(&endpoint, "agent", true)
     .unwrap();
@@ -1243,6 +1259,7 @@ fn idless_updates_fall_back_to_the_launch_task_or_refuse_to_choose() {
         },
         note: None,
         skip_checks: None,
+        fields: Vec::new(),
     }
     .run(&endpoint, "agent", true)
     .unwrap_err();
@@ -1298,7 +1315,8 @@ fn injected_task_updates_preserve_notes_and_allow_explicit_targeting() {
                     id: actual_id,
                     note: actual_note,
                     skip_checks: None,
-                }) => {
+                    fields,
+                }) if fields.is_empty() => {
                     assert_eq!(actual, action);
                     assert_eq!(actual_id, id);
                     assert_eq!(actual_note.as_deref(), note);
@@ -1483,7 +1501,8 @@ fn injected_notes_preserve_a_literal_leading_delimiter() {
                 launch: Some("injected".into())
             },
             note: Some("-- --help".into()),
-            skip_checks: None
+            skip_checks: None,
+            fields: Vec::new(),
         })
     );
 }
@@ -1688,6 +1707,7 @@ fn task_routes_encode_ids_as_one_segment() {
                 id: "a/b".into(),
                 note: None,
                 skip_checks: None,
+                fields: Vec::new(),
             },
             "POST /api/tasks/a%2Fb",
             r#"{"task":{"id":"a/b","status":"done"}}"#,
@@ -1866,8 +1886,62 @@ fn finish_skips_checks_with_a_reason_before_the_result_text() {
             id: "t1".into(),
             note: Some("Updated the guide --skip-checks x".into()),
             skip_checks: Some("docs".into()),
+            fields: Vec::new(),
         }))
     );
     // Only a finish takes the flag.
     parse_command(&words("task fail --skip-checks docs")).unwrap_err();
+}
+
+#[test]
+fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
+    let verdict = crate::commands::ResultSpec {
+        name: "verdict".into(),
+        kind: "choice".into(),
+        choices: vec!["approve".into(), "changes".into()],
+    };
+    let notes = crate::commands::ResultSpec {
+        name: "notes".into(),
+        kind: "text".into(),
+        choices: Vec::new(),
+    };
+    assert_eq!(
+        parse_command(&words(
+            "task delegate --result verdict=approve|changes --result notes=text bob review it --result x=int"
+        )),
+        Ok(Command::Remote(RemoteCommand::Delegate {
+            card: None,
+            to: "bob".into(),
+            body: "review it --result x=int".into(),
+            result: vec![verdict.clone(), notes.clone()],
+        }))
+    );
+    match parse_command(&words(
+        "worker spawn --project repo --template codex --result notes=text review it",
+    )) {
+        Ok(Command::Remote(RemoteCommand::Spawn(args))) => {
+            assert_eq!(args.result, vec![notes]);
+            assert_eq!(args.body, "review it");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(
+        parse_command(&words(
+            "task finish --id t1 --field verdict=changes --field notes=a=b Done"
+        )),
+        Ok(Command::Remote(RemoteCommand::Update {
+            action: UpdateAction::Finish,
+            id: "t1".into(),
+            note: Some("Done".into()),
+            skip_checks: None,
+            fields: vec![
+                ("verdict".into(), "changes".into()),
+                ("notes".into(), "a=b".into())
+            ],
+        }))
+    );
+    parse_command(&words("task delegate --result verdict bob x")).unwrap_err();
+    parse_command(&words("task finish --field =x")).unwrap_err();
+    // Only a finish takes fields.
+    parse_command(&words("task fail --field a=b")).unwrap_err();
 }

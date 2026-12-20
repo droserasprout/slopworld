@@ -2,7 +2,7 @@
 //! readers take only the accepted index, so a write's disk sync never delays them.
 //! Callers supply an owned lease; this owner has no knowledge of session guards or identities.
 use super::service::{Accepted, Index, read_index};
-use super::{Participant, Status, Task, WorkerTask, Writer};
+use super::{Participant, Status, Task, TaskOptions, WorkerTask, Writer};
 use anyhow::{Context, Result, anyhow};
 use std::sync::Arc;
 
@@ -116,10 +116,11 @@ impl TaskIo {
         body: String,
         worker: Option<WorkerTask>,
         reserved: Vec<String>,
+        options: TaskOptions,
     ) -> Result<Task> {
         self.run(move |tasks| {
             tasks.reserve_references(reserved);
-            tasks.create_owned(from, to, body, worker)
+            tasks.create_with(from, to, body, worker, options)
         })
         .await
     }

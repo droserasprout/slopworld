@@ -8,6 +8,40 @@ fn durable_default() -> bool {
 pub(crate) struct CreateTaskReq {
     pub(crate) to: String,
     pub(crate) body: String,
+    /// Declared structured result fields.
+    #[serde(default)]
+    pub(crate) result: Vec<TaskResultField>,
+}
+
+/// One declared result field as the wire carries it; `kind` is `text`, `int`, `bool` or
+/// `choice` (with `choices`).
+#[derive(Deserialize)]
+pub(crate) struct TaskResultField {
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    #[serde(default)]
+    pub(crate) choices: Vec<String>,
+}
+
+impl TaskResultField {
+    /// The declaration the task store keeps, refused naming the field when malformed.
+    pub(crate) fn declared(
+        fields: Vec<Self>,
+    ) -> anyhow::Result<Vec<crate::tasks::result::ResultField>> {
+        let fields = fields
+            .into_iter()
+            .map(|field| {
+                Ok(crate::tasks::result::ResultField {
+                    kind: crate::tasks::result::FieldKind::parse(&field.kind)
+                        .map_err(|error| anyhow::anyhow!("result field {}: {error}", field.name))?,
+                    name: field.name,
+                    choices: field.choices,
+                })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        crate::tasks::result::validate_declaration(&fields)?;
+        Ok(fields)
+    }
 }
 
 #[derive(Deserialize)]
@@ -31,6 +65,9 @@ pub(crate) struct SpawnWorkerReq {
     pub(crate) base: String,
     #[serde(default)]
     pub(crate) worktree_name: String,
+    /// Declared structured result fields of the worker's task.
+    #[serde(default)]
+    pub(crate) result: Vec<TaskResultField>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -48,6 +85,9 @@ pub(crate) struct UpdateTaskReq {
     /// Why a finish skips the finish gate.
     #[serde(default)]
     pub(crate) skip_checks: Option<String>,
+    /// A finish's structured values as given, parsed against the declared result.
+    #[serde(default)]
+    pub(crate) fields: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]

@@ -66,6 +66,7 @@ pub(crate) fn print_task(t: &Value) {
     } else if let Some(note) = t["note"].as_str() {
         print_task_text(note);
     }
+    print_result(t);
     if let Some(ahead) = t["worker_slot_ahead"].as_u64() {
         outln!("  waiting for a worker slot ({ahead} ahead)");
     }
@@ -85,6 +86,40 @@ pub(crate) fn print_task(t: &Value) {
                 " (one-shot)"
             }
         );
+    }
+}
+
+/// The declared result fields and, once finished, their values.
+fn print_result(t: &Value) {
+    let Some(declared) = t["result"].as_array().filter(|fields| !fields.is_empty()) else {
+        return;
+    };
+    let values: Option<Value> = t["fields_json"]
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok());
+    outln!("  result");
+    for field in declared {
+        let name = field["name"].as_str().unwrap_or("?");
+        let kind = match field["kind"].as_str().unwrap_or("?") {
+            "choice" => field["choices"]
+                .as_array()
+                .map(|choices| {
+                    choices
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join("|")
+                })
+                .unwrap_or_default(),
+            kind => kind.to_owned(),
+        };
+        match values.as_ref().and_then(|values| values.get(name)) {
+            Some(Value::String(value)) => {
+                outln!("    {name} ({kind}) = {}", value.replace('\n', "\n      "))
+            }
+            Some(value) => outln!("    {name} ({kind}) = {value}"),
+            None => outln!("    {name} ({kind})"),
+        }
     }
 }
 

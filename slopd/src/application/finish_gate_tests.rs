@@ -121,6 +121,7 @@ impl Fixture {
                 id,
                 Some("Built it.".into()),
                 skip.map(Into::into),
+                None,
             )
             .await
             .unwrap()
@@ -239,6 +240,7 @@ async fn rearm_checks_the_recorded_worktree_after_the_recipient_disappears() {
                     finish_note: "Built it.".into(),
                     ..Default::default()
                 }),
+                None,
             )
         })
         .await

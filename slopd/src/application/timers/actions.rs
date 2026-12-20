@@ -49,6 +49,8 @@ pub(super) async fn execute(
                         body: prompt.text,
                         durable: false,
                         checkout: WorkerCheckout::Existing(String::new()),
+                        options: crate::tasks::TaskOptions::default(),
+                        run: None,
                     },
                     timer.prompt.clone(),
                 )

@@ -11,6 +11,56 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub(crate) const TASK_ID_ENV: &str = "SLOPWORLD_TASK_ID";
+
+/// One `--result NAME=KIND` declaration: `KIND` is `text`, `int`, `bool`, or `a|b|c` for a
+/// choice. The daemon checks names, kinds and choices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResultSpec {
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) choices: Vec<String>,
+}
+
+impl ResultSpec {
+    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+        let (name, kind) = value
+            .split_once('=')
+            .filter(|(name, kind)| !name.trim().is_empty() && !kind.trim().is_empty())
+            .ok_or_else(|| format!("expected NAME=KIND, got {value:?}"))?;
+        let name = name.trim().to_owned();
+        Ok(if kind.contains('|') {
+            Self {
+                name,
+                kind: "choice".into(),
+                choices: kind.split('|').map(|c| c.trim().to_owned()).collect(),
+            }
+        } else {
+            Self {
+                name,
+                kind: kind.trim().to_owned(),
+                choices: Vec::new(),
+            }
+        })
+    }
+
+    pub(crate) fn json(specs: &[Self]) -> Value {
+        Value::Array(
+            specs
+                .iter()
+                .map(|spec| json!({"name": spec.name, "kind": spec.kind, "choices": spec.choices}))
+                .collect(),
+        )
+    }
+}
+
+/// One `--field NAME=VALUE` of a finish; the value is checked against the declaration.
+pub(crate) fn parse_field(value: &str) -> Result<(String, String), String> {
+    value
+        .split_once('=')
+        .filter(|(name, _)| !name.trim().is_empty())
+        .map(|(name, value)| (name.trim().to_owned(), value.to_owned()))
+        .ok_or_else(|| format!("expected NAME=VALUE, got {value:?}"))
+}
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum UpdateAction {
     Accept,
@@ -108,15 +158,14 @@ pub(super) fn run_delegate(
     to: &str,
     body: &str,
     card: Option<&str>,
+    result: &[ResultSpec],
 ) -> Result<(), String> {
     let target = super::board_resolve::attachment_target(endpoint, session, card)?;
-    let v = request(
-        endpoint,
-        session,
-        "POST",
-        routes::TASKS,
-        Some(json!({ "to": to, "body": body })),
-    )?;
+    let mut message = json!({ "to": to, "body": body });
+    if !result.is_empty() {
+        message["result"] = ResultSpec::json(result);
+    }
+    let v = request(endpoint, session, "POST", routes::TASKS, Some(message))?;
     emit(&v, json);
     print_wait_hint(&v, json);
     super::board_resolve::attach_created(endpoint, session, target, &v)
@@ -378,11 +427,19 @@ pub(super) fn run_update(
     id: &str,
     note: Option<&str>,
     skip_checks: Option<&str>,
+    fields: &[(String, String)],
 ) -> Result<(), String> {
-    let body = match skip_checks {
+    let mut body = match skip_checks {
         Some(reason) => json!({ "status": action.status(), "note": note, "skip_checks": reason }),
         None => json!({ "status": action.status(), "note": note }),
     };
+    if !fields.is_empty() {
+        body["fields"] = fields
+            .iter()
+            .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+    }
     let v = request(endpoint, session, "POST", &task_path(id), Some(body))?;
     emit(&v, json);
     Ok(())

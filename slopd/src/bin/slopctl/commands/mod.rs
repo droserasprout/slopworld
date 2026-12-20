@@ -35,7 +35,9 @@ pub(crate) use agent::run_agent_create;
 pub(crate) use config::ConfigArgs;
 pub(crate) use project::ProjectArgs;
 pub(crate) use task::task_id_from_env;
-pub(crate) use task::{InboxFilter, TaskDirection, TaskRef, UpdateAction, task_list_path};
+pub(crate) use task::{
+    InboxFilter, ResultSpec, TaskDirection, TaskRef, UpdateAction, parse_field, task_list_path,
+};
 #[cfg(test)]
 pub(crate) use task::{task_is_terminal, wait_for_task, wait_state};
 pub(crate) use web::WebCommand;
@@ -70,6 +72,8 @@ pub(crate) enum RemoteCommand {
         card: Option<String>,
         to: String,
         body: String,
+        /// Declared structured result fields.
+        result: Vec<task::ResultSpec>,
     },
     Spawn(SpawnArgs),
     WorkerQueue,
@@ -105,6 +109,8 @@ pub(crate) enum RemoteCommand {
         note: Option<String>,
         /// Why a finish skips the project's finish gate.
         skip_checks: Option<String>,
+        /// A finish's structured result values (`--field NAME=VALUE`).
+        fields: Vec<(String, String)>,
     },
     Followup {
         id: String,
@@ -170,9 +176,20 @@ impl RemoteCommand {
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
             Self::Check(args) => check::run(endpoint, session, json_output, args),
             Self::Web(command) => command.run(endpoint, session, json_output),
-            Self::Delegate { to, body, card } => {
-                task::run_delegate(endpoint, session, json_output, &to, &body, card.as_deref())
-            }
+            Self::Delegate {
+                to,
+                body,
+                card,
+                result,
+            } => task::run_delegate(
+                endpoint,
+                session,
+                json_output,
+                &to,
+                &body,
+                card.as_deref(),
+                &result,
+            ),
             Self::Spawn(args) => worker::run_spawn(endpoint, session, json_output, &args),
             Self::WorkerQueue => worker::run_queue(endpoint, session, json_output),
             Self::Usage => usage::run(endpoint, session, json_output),
@@ -214,6 +231,7 @@ impl RemoteCommand {
                 id,
                 note,
                 skip_checks,
+                fields,
             } => {
                 let id = id.resolve(endpoint, session)?;
                 task::run_update(
@@ -224,6 +242,7 @@ impl RemoteCommand {
                     &id,
                     note.as_deref(),
                     skip_checks.as_deref(),
+                    &fields,
                 )
             }
             Self::Followup { id, body } => {

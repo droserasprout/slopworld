@@ -16,6 +16,8 @@ use std::{
 pub(crate) enum GateSettle {
     /// Back to `working` with one more attempt; the note says what failed.
     Retry(String),
+    /// Done on passing (or no needed) checks; the gate record says it passed.
+    Passed(String),
     /// A final status; the verdict follows the worker's kept result.
     Settle(Status, String),
 }
@@ -301,7 +303,20 @@ impl Tasks {
         body: String,
         worker: Option<WorkerTask>,
     ) -> Result<Task> {
+        self.create_with(from, to, body, worker, TaskOptions::default())
+    }
+
+    /// `create_owned` with a declared result and a held gate.
+    pub(crate) fn create_with(
+        &mut self,
+        from: Participant,
+        to: Participant,
+        body: String,
+        worker: Option<WorkerTask>,
+        options: TaskOptions,
+    ) -> Result<Task> {
         ensure!(!body.trim().is_empty(), "Provide a task body.");
+        super::result::validate_declaration(&options.result)?;
         ensure!(
             !from.identity.is_empty() && !to.identity.is_empty(),
             "Task participants require explicit identities."
@@ -329,6 +344,9 @@ impl Tasks {
                 updated_ms: now,
                 worker,
                 gate: None,
+                result: options.result,
+                fields: None,
+                hold_gate: options.hold_gate,
             },
             self.next_order,
             &by,
@@ -397,12 +415,29 @@ impl Tasks {
         status: Status,
         note: Option<String>,
     ) -> Result<Task> {
-        self.update_gated(who, by, id, status, note, None)
+        self.update_gated(who, by, id, status, note, None, None)
+    }
+
+    /// The recipient's finish (`done`, or `checking` when the gate takes it) with its
+    /// structured values, checked against the task's declared result. Every finish of a
+    /// task that declares a result must carry them; a task without one takes none.
+    pub(crate) fn finish_fields(
+        &self,
+        id: &str,
+        given: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Option<super::result::Fields>> {
+        let entry = self.entry(id).context("Task does not exist")?;
+        let fields = super::result::parse_fields(&entry.task.result, given)?;
+        Ok((!entry.task.result.is_empty()).then_some(fields))
     }
 
     /// `update`, also replacing the finish gate record when `gate` is given. Only the
     /// finish gate moves a task into `checking`; while it is there, the recipient may
     /// only fail it, and the gate settles it with `settle_gate`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one transition: who, author, task, status, note, gate record, result values"
+    )]
     pub(crate) fn update_gated(
         &mut self,
         who: &str,
@@ -411,6 +446,7 @@ impl Tasks {
         status: Status,
         note: Option<String>,
         gate: Option<super::Gate>,
+        fields: Option<super::result::Fields>,
     ) -> Result<Task> {
         let by = by.into();
         let entry = self.entry(id).context("Task does not exist")?;
@@ -444,6 +480,9 @@ impl Tasks {
         if gate.is_some() {
             task.gate = gate;
         }
+        if fields.is_some() {
+            task.fields = fields;
+        }
         self.persist(task, order, &by)
     }
 
@@ -475,19 +514,14 @@ impl Tasks {
         let mut task = entry.task.clone();
         let order = entry.order;
         let mut gate = task.gate.clone().unwrap_or_default();
+        gate.passed = matches!(settle, GateSettle::Passed(_));
         let (status, note) = match settle {
             GateSettle::Retry(note) => {
                 gate.attempts = gate.attempts.saturating_add(1);
                 (Status::Working, note)
             }
-            GateSettle::Settle(status, verdict) => {
-                let note = if gate.finish_note.trim().is_empty() {
-                    verdict
-                } else {
-                    format!("{}\n\n{verdict}", gate.finish_note)
-                };
-                (status, note)
-            }
+            GateSettle::Passed(verdict) => (Status::Done, kept_result(&gate, verdict)),
+            GateSettle::Settle(status, verdict) => (status, kept_result(&gate, verdict)),
         };
         gate.runs.clear();
         task.gate = Some(gate);
@@ -755,6 +789,15 @@ impl Tasks {
             result.committed.push(id.clone());
         }
         Ok(result)
+    }
+}
+
+/// A settled round's note: the worker's kept result, then the verdict.
+fn kept_result(gate: &Gate, verdict: String) -> String {
+    if gate.finish_note.trim().is_empty() {
+        verdict
+    } else {
+        format!("{}\n\n{verdict}", gate.finish_note)
     }
 }
 

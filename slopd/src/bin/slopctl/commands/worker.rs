@@ -15,6 +15,7 @@ pub(crate) struct SpawnArgs {
     pub(crate) durable: bool,
     pub(crate) worktree: String,
     pub(crate) body: String,
+    pub(crate) result: Vec<super::task::ResultSpec>,
 }
 
 pub(crate) fn run_spawn(
@@ -24,20 +25,18 @@ pub(crate) fn run_spawn(
     args: &SpawnArgs,
 ) -> Result<(), String> {
     let target = super::board_resolve::attachment_target(endpoint, session, args.card.as_deref())?;
-    let v = request(
-        endpoint,
-        session,
-        "POST",
-        routes::WORKERS,
-        Some(json!({
-            "name": args.name,
-            "project": args.project,
-            "template": args.template,
-            "body": args.body,
-            "durable": args.durable,
-            "worktree": args.worktree,
-        })),
-    )?;
+    let mut message = json!({
+        "name": args.name,
+        "project": args.project,
+        "template": args.template,
+        "body": args.body,
+        "durable": args.durable,
+        "worktree": args.worktree,
+    });
+    if !args.result.is_empty() {
+        message["result"] = super::task::ResultSpec::json(&args.result);
+    }
+    let v = request(endpoint, session, "POST", routes::WORKERS, Some(message))?;
     emit(&v, json);
     print_wait_hint(&v, json);
     super::board_resolve::attach_created(endpoint, session, target, &v)

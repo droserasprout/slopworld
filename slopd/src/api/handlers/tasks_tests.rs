@@ -1617,3 +1617,156 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
     assert_eq!(task.status, "done");
     assert_eq!(task.note.as_deref(), Some("result"));
 }
+
+fn result_field(name: &str, kind: &str, choices: &[&str]) -> wire::TaskResultField {
+    wire::TaskResultField {
+        name: name.into(),
+        kind: kind.into(),
+        choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+    }
+}
+
+async fn finish_with(
+    m: &App,
+    id: &str,
+    fields: &[(&str, &str)],
+) -> Result<wire::Task, crate::api::protobuf::ApiError> {
+    update_task(
+        State(m.clone()),
+        Extension(scoped("bob")),
+        HeaderMap::new(),
+        Path(id.to_owned()),
+        Proto(wire::UpdateTaskReq {
+            status: Some("done".into()),
+            note: Some("reviewed".into()),
+            skip_checks: None,
+            fields: fields
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        }),
+    )
+    .await
+    .map(|Proto(reply)| reply.task.unwrap())
+}
+
+#[tokio::test]
+async fn declared_results_are_kept_and_a_finish_is_checked_against_them() {
+    let m = mailbox_manager();
+    let create = |result: Vec<wire::TaskResultField>| {
+        create_task(
+            State(m.clone()),
+            Extension(Cap::Root),
+            caller("alice"),
+            Proto(wire::CreateTaskReq {
+                to: Some("bob".into()),
+                body: Some("review it".into()),
+                result,
+            }),
+        )
+    };
+    // A malformed declaration creates nothing.
+    let (status, _) = create(vec![result_field("verdict", "choice", &["only"])])
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        m.sessions
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let Proto(created) = create(vec![
+        result_field("verdict", "choice", &["approve", "changes"]),
+        result_field("notes", "text", &[]),
+    ])
+    .await
+    .unwrap();
+    let task = created.task.unwrap();
+    assert_eq!(task.result.len(), 2);
+    assert_eq!(task.result[0].kind, "choice");
+    assert_eq!(task.fields_json, None);
+
+    for (fields, named) in [
+        (vec![("verdict", "approve")], "notes is missing"),
+        (
+            vec![("verdict", "maybe"), ("notes", "x")],
+            "verdict must be one of",
+        ),
+        (
+            vec![("verdict", "approve"), ("notes", "x"), ("extra", "y")],
+            "extra is not declared",
+        ),
+    ] {
+        let (status, error) = finish_with(&m, &task.id, &fields).await.unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(error.0.error.contains(named), "{}", error.0.error);
+    }
+    // A refused finish leaves the task open.
+    let open = m
+        .sessions
+        .task_store()
+        .task_any_async(&task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(open.status, crate::tasks::Status::Queued);
+
+    let done = finish_with(
+        &m,
+        &task.id,
+        &[("verdict", "changes"), ("notes", "rename it")],
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, "done");
+    let fields: serde_json::Value =
+        serde_json::from_str(done.fields_json.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        fields,
+        serde_json::json!({"verdict": "changes", "notes": "rename it"})
+    );
+    // Persisted: a reread keeps the declaration and the values.
+    let stored = m
+        .sessions
+        .task_store()
+        .task_any_async(&task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.result.len(), 2);
+    assert!(stored.fields.is_some());
+}
+
+#[tokio::test]
+async fn fields_are_refused_on_tasks_without_a_declaration_and_on_other_updates() {
+    let m = mailbox_manager();
+    let task = mailbox_task(&m, "alice", "bob", "plain").await.unwrap();
+    let (status, error) = finish_with(&m, &task.id, &[("x", "1")]).await.unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        error.0.error.contains("declares no result fields"),
+        "{}",
+        error.0.error
+    );
+    let (status, error) = update_task(
+        State(m.clone()),
+        Extension(scoped("bob")),
+        HeaderMap::new(),
+        Path(task.id.clone()),
+        Proto(wire::UpdateTaskReq {
+            status: Some("failed".into()),
+            note: None,
+            skip_checks: None,
+            fields: [("x".to_owned(), "1".to_owned())].into(),
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error.0.error.contains("Only a finish"), "{}", error.0.error);
+    assert!(finish_with(&m, &task.id, &[]).await.is_ok());
+}

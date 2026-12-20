@@ -22,6 +22,8 @@ fn queued(task: &str) -> QueuedStart {
             body: "inspect".into(),
             durable: false,
             checkout: WorkerCheckout::Existing(String::new()),
+            options: Default::default(),
+            run: None,
         },
         granted: QueuedAccess {
             permissions: Default::default(),

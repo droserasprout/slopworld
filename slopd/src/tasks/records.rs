@@ -99,6 +99,9 @@ impl Records {
                 "updated_ms",
                 "worker",
                 "gate",
+                "result",
+                "fields",
+                "hold_gate",
                 "storage_order",
             ],
         )?;

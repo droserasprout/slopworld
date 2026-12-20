@@ -414,6 +414,8 @@ async fn new_checkout_preflight_rejects_invalid_workers_without_allocating() {
                     base: String::new(),
                     name: "unallocated".into(),
                 },
+                options: Default::default(),
+                run: None,
             })
             .await
             .unwrap_err();
@@ -473,6 +475,8 @@ fn worker_request(durable: bool, checkout: WorkerCheckout) -> WorkerRequest {
         body: "inspect the build".into(),
         durable,
         checkout,
+        options: Default::default(),
+        run: None,
     }
 }
 

@@ -3,7 +3,8 @@
 
 use super::commands::{
     AgentAction, BoardArgs, CheckArgs, ConfigArgs, DecisionArgs, FlowArgs, InboxFilter,
-    ProjectArgs, RemoteCommand, SpawnArgs, TaskRef, UpdateAction, WebCommand, WorktreeArgs,
+    ProjectArgs, RemoteCommand, ResultSpec, SpawnArgs, TaskRef, UpdateAction, WebCommand,
+    WorktreeArgs, parse_field,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -194,6 +195,10 @@ struct SpawnOptions {
     /// Attach an existing worktree by ID or name
     #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
     worktree: Option<String>,
+    /// Declare a structured result field the worker finishes with --field; KIND is text,
+    /// int, bool or a|b|c (repeatable)
+    #[arg(long = "result", value_name = "NAME=KIND", value_parser = ResultSpec::parse)]
+    result: Vec<ResultSpec>,
     /// Task text, including all following words and flags
     #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
     task: Vec<String>,
@@ -250,6 +255,10 @@ enum TaskCommand {
     Delegate {
         #[arg(long)]
         card: Option<String>,
+        /// Declare a structured result field the recipient finishes with --field; KIND is
+        /// text, int, bool or a|b|c (repeatable)
+        #[arg(long = "result", value_name = "NAME=KIND", value_parser = ResultSpec::parse)]
+        result: Vec<ResultSpec>,
         agent: String,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
         task: Vec<String>,
@@ -310,6 +319,7 @@ impl TaskUpdate {
             id,
             note,
             skip_checks: None,
+            fields: Vec::new(),
         })
     }
 }
@@ -320,6 +330,10 @@ struct TaskFinish {
     /// before the result text
     #[arg(long, value_name = "REASON", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     skip_checks: Option<String>,
+    /// A structured result value the task declared (repeatable); put it before the result
+    /// text
+    #[arg(long = "field", value_name = "NAME=VALUE", value_parser = parse_field)]
+    field: Vec<(String, String)>,
     #[command(flatten)]
     update: TaskUpdate,
 }
@@ -327,8 +341,14 @@ struct TaskFinish {
 impl TaskFinish {
     fn resolve(self, injected: Option<&str>) -> Result<RemoteCommand, String> {
         let mut command = self.update.resolve(UpdateAction::Finish, injected)?;
-        if let RemoteCommand::Update { skip_checks, .. } = &mut command {
+        if let RemoteCommand::Update {
+            skip_checks,
+            fields,
+            ..
+        } = &mut command
+        {
             *skip_checks = self.skip_checks;
+            *fields = self.field;
         }
         Ok(command)
     }
@@ -450,6 +470,7 @@ impl CliCommand {
                 durable: !args.one_shot,
                 body: args.task.join(" "),
                 worktree: args.worktree.unwrap_or_default(),
+                result: args.result,
             }),
             Self::Worker(WorkerCommand::Queue) => RemoteCommand::WorkerQueue,
             Self::Agent(AgentCommand::Action(action)) => RemoteCommand::AgentAction(action),
@@ -522,10 +543,16 @@ impl TaskCommand {
             })
         };
         Ok(match self {
-            Self::Delegate { agent, task, card } => RemoteCommand::Delegate {
+            Self::Delegate {
+                agent,
+                task,
+                card,
+                result,
+            } => RemoteCommand::Delegate {
                 card,
                 to: agent,
                 body: task.join(" "),
+                result,
             },
             Self::Followup(args) => {
                 if args.note.is_empty() {

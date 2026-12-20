@@ -312,6 +312,12 @@ pub(crate) async fn cancel(
 }
 
 /// The store retains transition policy; application adds relationship authorization.
+/// `fields` are a finish's structured values as given (`--field NAME=VALUE`); only a
+/// finish carries them, checked against the task's declared result.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one update request: caller, task, status, note, gate skip, result values"
+)]
 pub(crate) async fn update(
     m: &Application,
     cap: &Cap,
@@ -320,6 +326,7 @@ pub(crate) async fn update(
     status: crate::tasks::Status,
     note: Option<String>,
     skip_checks: Option<String>,
+    fields: std::collections::BTreeMap<String, String>,
 ) -> Result<crate::tasks::Task, OperationError> {
     use crate::tasks::Status;
     if status == Status::Canceled {
@@ -335,19 +342,41 @@ pub(crate) async fn update(
     if skip_checks.is_some() && status != Status::Done {
         return Err(err(Failure::Invalid, "Only a finish can skip the checks."));
     }
+    if !fields.is_empty() && status != Status::Done {
+        return Err(err(
+            Failure::Invalid,
+            "Only a finish carries result fields.",
+        ));
+    }
+    // Checked before the gate: a finish the declaration refuses never starts checks.
+    let fields = if status == Status::Done {
+        let id = id.to_owned();
+        m.sessions
+            .task_store()
+            .run(move |tasks| tasks.finish_fields(&id, &fields))
+            .await
+            .map_err(|e| err(Failure::Invalid, e))?
+    } else {
+        None
+    };
     // A gated finish runs the project checks first; the gate settles the task.
     if status == Status::Done
         && let Some(task) = super::finish_gate::FinishGates::new(m)
-            .finish(&who, id, note.clone(), skip_checks)
+            .finish(&who, id, note.clone(), skip_checks, fields.clone())
             .await
             .map_err(|e| err(Failure::Invalid, e))?
     {
         return Ok(task);
     }
+    let (identity, by, id) = (
+        who.identity.clone(),
+        crate::tasks::Writer::from(&who),
+        id.to_owned(),
+    );
     let task = m
         .sessions
         .task_store()
-        .update_task_async(&who.identity, &who, id, status, note)
+        .run(move |tasks| tasks.update_gated(&identity, by, &id, status, note, None, fields))
         .await
         .map_err(|e| err(Failure::Invalid, e))?;
     m.sessions.notify_task(&task).await;

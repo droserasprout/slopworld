@@ -385,6 +385,8 @@ fn shell_templates_cannot_spawn_workers() {
         body: "check the build".into(),
         durable: true,
         checkout: WorkerCheckout::Existing(String::new()),
+        options: Default::default(),
+        run: None,
     };
     let mut by_cmd = template("bash-line");
     by_cmd.defaults.cmd = Some("bash".into());
@@ -430,6 +432,8 @@ fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default
                 body: "review".into(),
                 durable: true,
                 checkout: WorkerCheckout::Existing(String::new()),
+                options: Default::default(),
+                run: None,
             },
         )
     };
@@ -508,6 +512,8 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
                         body: "unused".into(),
                         durable: false,
                         checkout: WorkerCheckout::Existing(String::new()),
+                        options: Default::default(),
+                        run: None,
                     },
                     name,
                     session,
@@ -601,6 +607,8 @@ fn worker_takes_the_template_switches_and_profile_whoever_spawns_it() {
         body: "review".into(),
         durable: true,
         checkout: WorkerCheckout::Existing(String::new()),
+        options: Default::default(),
+        run: None,
     };
     let from_agent = prepare(
         &cfg,
