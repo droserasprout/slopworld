@@ -12,6 +12,7 @@ mod decisions;
 pub(crate) use decisions::DecisionActivity;
 mod outbox;
 pub(crate) use outbox::BoardOutbox;
+mod once;
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
@@ -78,9 +79,32 @@ impl Store {
         projects: Vec<(String, String)>,
         edit: Option<(wire::BoardEdit, Editor)>,
     ) -> Result<wire::BoardCatalog> {
+        self.run_edit(projects, edit.map(|(edit, editor)| (edit, editor, None)))
+            .await
+    }
+
+    /// `run` for a flow run's edit, applied at most once per `token` (the run, the call's
+    /// journal index and the edit's place in the call). A retry answers like the first
+    /// attempt: `created` names the card an earlier add-card made.
+    pub(crate) async fn run_once(
+        &self,
+        projects: Vec<(String, String)>,
+        edit: wire::BoardEdit,
+        editor: Editor,
+        token: String,
+    ) -> Result<wire::BoardCatalog> {
+        self.run_edit(projects, Some((edit, editor, Some(token))))
+            .await
+    }
+
+    async fn run_edit(
+        &self,
+        projects: Vec<(String, String)>,
+        edit: Option<(wire::BoardEdit, Editor, Option<String>)>,
+    ) -> Result<wire::BoardCatalog> {
         let live_project = edit
             .as_ref()
-            .is_some_and(|(e, _)| projects.iter().any(|(id, _)| id == &e.board));
+            .is_some_and(|(e, _, _)| projects.iter().any(|(id, _)| id == &e.board));
         let access = if edit.is_some() {
             Access::Write
         } else {
@@ -88,7 +112,7 @@ impl Store {
         };
         let (catalog, wrote_events) = self
             .transaction(projects, access, move |tx, revision| {
-                let Some((edit, editor)) = edit else {
+                let Some((edit, editor, token)) = edit else {
                     let revision = revision.current(tx)?.revision(None);
                     return Ok((
                         wire::BoardCatalog {
@@ -107,7 +131,17 @@ impl Store {
                     }
                     _ => None,
                 };
-                let created = apply_board_edit(tx, edit, editor, live_project)?;
+                let created = match token.as_deref() {
+                    None => apply_board_edit(tx, edit, editor, live_project)?,
+                    Some(token) => match once::applied(tx, token)? {
+                        Some(created) => Some(created).filter(|id| !id.is_empty()),
+                        None => {
+                            let created = apply_board_edit(tx, edit, editor, live_project)?;
+                            once::record(tx, token, created.as_deref())?;
+                            created
+                        }
+                    },
+                };
                 let revision = revision.current(tx)?.revision(None);
                 let touched: Option<Vec<String>> = created.clone().or(card).map(|card| vec![card]);
                 let shown = match &touched {
@@ -689,6 +723,8 @@ mod archive_tests;
 mod event_tests;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod once_tests;
 #[cfg(test)]
 mod read_tests;
 #[cfg(test)]

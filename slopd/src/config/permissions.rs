@@ -86,6 +86,17 @@ impl AgentPermissions {
         self.visible_boards.contains(board) || (self.own_project_board && project == Some(board))
     }
 
+    /// The boards `sees_board` admits, for a store read that filters by them.
+    pub(crate) fn seen_boards(&self, project: Option<&str>) -> Vec<String> {
+        let mut boards: Vec<String> = self.visible_boards.iter().cloned().collect();
+        if self.own_project_board
+            && let Some(project) = project
+        {
+            boards.push(project.to_owned());
+        }
+        boards
+    }
+
     pub(crate) fn intersect(self, ceiling: &Self, project: &str) -> Self {
         // Scoped spawns stay in the parent project. An explicit grant on one side
         // can overlap the dynamic project checkbox on the other side.

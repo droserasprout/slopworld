@@ -1,0 +1,660 @@
+//! `task.*` and `worker.*`: tasks the run sends, follows up on, cancels and waits for, and
+//! workers it spawns. The run is a task participant under its label (`flow:NAME#RUN`, also
+//! its identity) and the parent of its workers. Recipients are bounded like an agent
+//! caller's: the run's owner, the run's own workers, or agents its `followup` scope reaches.
+//!
+//! `wait=True` holds the task to the project's finish gate (`TaskOptions::hold_gate`) and
+//! parks on a gated task wait; `Task.ok` is then true only for a done task whose gate passed
+//! (any done task when the project has no checks). A plain `.wait()` reports `ok` = done.
+use anyhow::{Result, anyhow, bail};
+use serde::Deserialize;
+use serde_json::{Map, Value as Json};
+
+use super::args::decode;
+use super::board::Boards;
+use super::refs::{AgentRef, Subject};
+use super::{deadline, done, dry, nothing, project, require};
+use crate::application::Application;
+use crate::application::workers::{RunCaller, WorkerCheckout, WorkerRequest, Workers};
+use crate::config::{BoardAccess, SessionCfg, WorkerPolicy};
+use crate::flows::api::call::Call;
+use crate::flows::api::values;
+use crate::flows::events::Actor;
+use crate::flows::exec::{Checked, Executed, RunContext};
+use crate::flows::store::{Outcome, WaitSpec};
+use crate::shared::wire;
+use crate::tasks::result::{declaration_from_json, fields_json};
+use crate::tasks::{Participant, Status, Task, TaskOptions, Writer};
+
+pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    match call.name.as_str() {
+        "task.send" => send(app, ctx, call).await,
+        "task.followup" => followup(app, ctx, call).await,
+        "task.cancel" => cancel(app, ctx, call).await,
+        "task.get" => get(app, ctx, call).await,
+        "task.wait" | "worker.result" => wait(app, ctx, call).await,
+        "worker.spawn" => spawn(app, ctx, call).await,
+        _ => Err(anyhow!("unknown call {}", call.name)),
+    }
+}
+
+// ── Values ─────────────────────────────────────────────────────────────
+
+/// A task as a flow reads it. `gated`: `ok` also needs the gate to have passed, unless the
+/// project has no checks. Fields show once the task is done.
+pub(super) fn task_value(task: &Task, gated: bool, has_checks: bool) -> values::Task {
+    let done = task.status == Status::Done;
+    let passed = task.gate.as_ref().is_some_and(|gate| gate.passed);
+    values::Task {
+        id: task.id.clone(),
+        status: task.status.name().to_owned(),
+        sender: task.from.clone(),
+        recipient: task.to.clone(),
+        note: task.note.clone(),
+        fields: task
+            .fields
+            .as_ref()
+            .filter(|_| done)
+            .map_or_else(|| Json::Object(Map::new()), fields_json),
+        ok: done && (!gated || !has_checks || passed),
+    }
+}
+
+/// The run as a task participant: its label is its identity.
+fn participant(ctx: &RunContext) -> Participant {
+    let label = ctx.actor.label();
+    Participant {
+        name: label.clone(),
+        identity: label,
+    }
+}
+
+async fn task(app: &Application, id: &str) -> Result<Task> {
+    app.sessions
+        .task_store()
+        .task_any_async(id)
+        .await?
+        .ok_or_else(|| anyhow!("no task {id}"))
+}
+
+/// Whether the run may read `task`: one it sent or received, or one its owner may read
+/// (the host reads every task).
+fn readable(ctx: &RunContext, task: &Task) -> bool {
+    let label = ctx.actor.label();
+    task.from_id == label
+        || task.to_id == label
+        || match &ctx.owner {
+            Actor::Host => true,
+            Actor::Agent { id, .. } => !id.is_empty() && (task.from_id == *id || task.to_id == *id),
+            Actor::Run { .. } | Actor::Daemon => false,
+        }
+}
+
+async fn has_checks(app: &Application, ctx: &RunContext) -> Result<bool> {
+    Ok(!project(app, ctx).await?.checks.is_empty())
+}
+
+// ── Recipients ─────────────────────────────────────────────────────────
+
+/// Whether the run may direct work at `session`: its owner, its own worker, or an agent its
+/// `followup` scope reaches (the permission an agent caller needs for another's session).
+fn reaches(
+    ctx: &RunContext,
+    session: &SessionCfg,
+    project_name: &str,
+    permission: &str,
+) -> Result<()> {
+    let owner =
+        matches!(&ctx.owner, Actor::Agent { id, .. } if !id.is_empty() && *id == session.state_id);
+    let own = session.worker && session.parent_id == ctx.actor.label();
+    let same_project = !session.project.is_empty() && session.project == project_name;
+    let scope = match permission {
+        "cancel" => ctx.permissions.cancel,
+        "terminal" => ctx.permissions.terminal,
+        "lifecycle" => ctx.permissions.lifecycle,
+        _ => ctx.permissions.followup,
+    };
+    require(owner || scope.allows(own, same_project), permission)
+}
+
+/// `reaches` with the run's project read now.
+pub(super) async fn reaches_session(
+    app: &Application,
+    ctx: &RunContext,
+    session: &SessionCfg,
+    permission: &str,
+) -> Result<()> {
+    reaches(ctx, session, &project(app, ctx).await?.name, permission)
+}
+
+/// An agent's session by stable identity (when known), else by name.
+pub(super) async fn session(app: &Application, agent: &AgentRef) -> Result<Option<SessionCfg>> {
+    Ok(match agent {
+        AgentRef::Host => None,
+        AgentRef::Agent { id: Some(id), name } => {
+            match app.sessions.session_cfg_by_identity(id).await {
+                Some(session) => Some(session),
+                None => bail!("agent {name} no longer exists"),
+            }
+        }
+        AgentRef::Agent { id: None, name } => Some(
+            app.sessions
+                .session_cfg(name)
+                .await
+                .ok_or_else(|| anyhow!("no agent {name}"))?,
+        ),
+    })
+}
+
+/// The recipient `to` names, after `run reassign`'s override: it replaces an agent given by
+/// value (the run's `agent` input is one), never `host` or a name string.
+async fn recipient(app: &Application, ctx: &RunContext, to: &Json) -> Result<Participant> {
+    let agent = match &ctx.agent_override {
+        Some(replacement) if AgentRef::by_value(to) => AgentRef::parse(replacement)?,
+        _ => AgentRef::parse(to)?,
+    };
+    let Some(session) = session(app, &agent).await? else {
+        return Ok(Participant {
+            name: crate::tasks::HOST.to_owned(),
+            identity: crate::tasks::HOST.to_owned(),
+        });
+    };
+    let project = project(app, ctx).await?;
+    reaches(ctx, &session, &project.name, "followup")?;
+    if session.state_id.is_empty() {
+        bail!("agent {} has no stable identity", session.name);
+    }
+    Ok(Participant {
+        name: session.name,
+        identity: session.state_id,
+    })
+}
+
+/// The cards a task is linked to: given cards, and the cards linking a given worktree.
+/// Tasks and runs have no board link to a task; they are refused.
+async fn link_cards(
+    app: &Application,
+    ctx: &RunContext,
+    link: &Json,
+) -> Result<Option<(Boards, Vec<String>)>> {
+    let subjects = Subject::list(link)?;
+    if subjects.is_empty() {
+        return Ok(None);
+    }
+    let boards = Boards::open(app, ctx, BoardAccess::Write).await?;
+    let mut cards = Vec::new();
+    for subject in subjects {
+        match subject {
+            Subject::Card(card) => {
+                cards.extend(
+                    boards
+                        .cards(app, &[card])
+                        .await?
+                        .iter()
+                        .map(|place| place.value().id),
+                );
+            }
+            Subject::Worktree(id) => {
+                let linking = boards.linking(app, ctx, "worktree", &id).await?;
+                cards.extend(linking.iter().map(|place| place.value().id));
+            }
+            Subject::Task(_) | Subject::Run(_) => {
+                bail!("a task links to cards or worktrees, not to tasks or runs")
+            }
+        }
+    }
+    cards.dedup();
+    Ok(Some((boards, cards)))
+}
+
+// ── Calls ──────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct SendArgs {
+    to: Json,
+    text: String,
+    #[serde(default)]
+    link: Json,
+    #[serde(default)]
+    result: Json,
+    #[serde(default)]
+    wait: bool,
+    #[serde(default)]
+    timeout: Option<String>,
+}
+
+async fn send(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: SendArgs = decode(call)?;
+    // Validate everything before the task exists, so a refusal sends nothing.
+    let deadline = deadline(ctx, args.timeout.as_deref())?;
+    let result = match &args.result {
+        Json::Null => Vec::new(),
+        declared => declaration_from_json(declared)?,
+    };
+    let to = recipient(app, ctx, &args.to).await?;
+    let linked = link_cards(app, ctx, &args.link).await?;
+    let options = TaskOptions {
+        result,
+        hold_gate: args.wait,
+    };
+    let task = app
+        .sessions
+        .create_task_with(participant(ctx), to, args.text, None, options)
+        .await?;
+    if let Some((boards, cards)) = linked {
+        boards.link_task(app, ctx, &cards, &task.id).await?;
+    }
+    let value = task_value(&task, args.wait, has_checks(app, ctx).await?);
+    if !args.wait {
+        return done(value);
+    }
+    Ok(Executed::Wait {
+        spec: WaitSpec::Task {
+            task: task.id.clone(),
+            gated: true,
+        },
+        deadline_ms: deadline,
+        effect: serde_json::to_value(value)?,
+    })
+}
+
+#[derive(Deserialize)]
+struct FollowupArgs {
+    task: String,
+    text: String,
+    #[serde(default)]
+    wait: bool,
+    #[serde(default)]
+    timeout: Option<String>,
+}
+
+/// Follows up on a task the run sent, reopening it when finished (before the delivery
+/// returns), so the next wait does not see the previous result.
+async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: FollowupArgs = decode(call)?;
+    let deadline = deadline(ctx, args.timeout.as_deref())?;
+    let label = ctx.actor.label();
+    let task = task(app, &args.task).await?;
+    if task.from_id != label {
+        bail!(
+            "a run follows up only on tasks it sent; task {} is not one",
+            task.id
+        );
+    }
+    let recipient = app
+        .sessions
+        .views()
+        .await
+        .into_iter()
+        .find(|view| view.launch.state_id == task.to_id)
+        .ok_or_else(|| anyhow!("the recipient of task {} no longer exists", task.id))?;
+    let session = app
+        .sessions
+        .session_cfg(&recipient.name)
+        .await
+        .ok_or_else(|| anyhow!("the recipient of task {} no longer exists", task.id))?;
+    reaches(ctx, &session, &project(app, ctx).await?.name, "followup")?;
+    // Root delivery under the run's name: the checks above are the run's authority, and the
+    // run sent the task, as a reopen needs.
+    crate::application::worker_tasks::followup(
+        app,
+        &crate::credentials::Cap::Root,
+        Some(app.config_authority.root_generation()),
+        Some(label),
+        args.task.clone(),
+        args.text,
+    )
+    .await
+    .map_err(|error| anyhow!("{}", error.message))?;
+    let task = if args.wait {
+        let by = Writer::from(&participant(ctx));
+        let id = args.task.clone();
+        app.sessions
+            .task_store()
+            .run(move |tasks| tasks.hold_gate(&id, by))
+            .await?
+    } else {
+        self::task(app, &args.task).await?
+    };
+    let value = task_value(
+        &task,
+        args.wait || task.hold_gate,
+        has_checks(app, ctx).await?,
+    );
+    if !args.wait {
+        return done(value);
+    }
+    Ok(Executed::Wait {
+        spec: WaitSpec::Task {
+            task: task.id.clone(),
+            gated: true,
+        },
+        deadline_ms: deadline,
+        effect: serde_json::to_value(value)?,
+    })
+}
+
+#[derive(Deserialize)]
+struct TaskArgs {
+    task: String,
+    #[serde(default)]
+    timeout: Option<String>,
+}
+
+/// Cancels a task whose recipient the run's `cancel` scope reaches (as an agent caller
+/// supervises its workers), or a task the run sent to the host.
+async fn cancel(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: TaskArgs = decode(call)?;
+    let task = task(app, &args.task).await?;
+    let label = ctx.actor.label();
+    if !(task.from_id == label && task.to_id == crate::tasks::HOST) {
+        let session = app
+            .sessions
+            .session_cfg_by_identity(&task.to_id)
+            .await
+            .ok_or_else(|| anyhow!("the run may not cancel task {}", task.id))?;
+        reaches(ctx, &session, &project(app, ctx).await?.name, "cancel")?;
+    }
+    let by = Writer::from(&participant(ctx));
+    let ids = vec![task.id.clone()];
+    let result = app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.cancel_supervised(&label, by, &ids, false, &ids))
+        .await?;
+    if let Some(failure) = result.failed.first() {
+        bail!("{}", failure.error);
+    }
+    nothing()
+}
+
+async fn get(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: TaskArgs = decode(call)?;
+    let task = task(app, &args.task).await?;
+    if !readable(ctx, &task) {
+        bail!("no task {}", args.task);
+    }
+    done(task_value(
+        &task,
+        task.hold_gate,
+        has_checks(app, ctx).await?,
+    ))
+}
+
+/// `task.wait` (a task's or a worker's `.wait()`) and `worker.result`: at once when the task
+/// already ended, else a plain task wait.
+async fn wait(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: TaskArgs = decode(call)?;
+    if dry::is_placeholder(&args.task) {
+        return Ok(Executed::Done(ended(Some(call), &args.task)?));
+    }
+    let deadline = deadline(ctx, args.timeout.as_deref())?;
+    let task = task(app, &args.task).await?;
+    if !readable(ctx, &task) {
+        bail!("no task {}", args.task);
+    }
+    if task.status.is_terminal() {
+        return Ok(Executed::Done(
+            shape(app, ctx, Some(call), &task, false).await?,
+        ));
+    }
+    Ok(Executed::Wait {
+        spec: WaitSpec::Task {
+            task: task.id.clone(),
+            gated: false,
+        },
+        deadline_ms: deadline,
+        effect: Json::Null,
+    })
+}
+
+#[derive(Deserialize)]
+struct SpawnArgs {
+    template: String,
+    task: String,
+    #[serde(default)]
+    worktree: Option<String>,
+    #[serde(default)]
+    one_shot: bool,
+    #[serde(default)]
+    result: Json,
+    #[serde(default)]
+    wait: bool,
+    #[serde(default)]
+    timeout: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// The owner's worker policy now: an agent's from its session, the host's all templates.
+/// `RunContext` carries permissions but no policy (reported as a contract gap).
+async fn owner_policy(app: &Application, ctx: &RunContext) -> Result<WorkerPolicy> {
+    match &ctx.owner {
+        Actor::Host => Ok(WorkerPolicy {
+            enabled: true,
+            all_templates: true,
+            recursive: true,
+            ..WorkerPolicy::default()
+        }),
+        Actor::Agent { id, name } => app
+            .sessions
+            .session_cfg_by_identity(id)
+            .await
+            .map(|session| session.workers)
+            .ok_or_else(|| anyhow!("the flow's owner {name} no longer exists")),
+        Actor::Run { .. } | Actor::Daemon => bail!("a flow is owned by the host or an agent"),
+    }
+}
+
+async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: SpawnArgs = decode(call)?;
+    let deadline = deadline(ctx, args.timeout.as_deref())?;
+    let result = match &args.result {
+        Json::Null => Vec::new(),
+        declared => declaration_from_json(declared)?,
+    };
+    let project = project(app, ctx).await?;
+    let worktree = args.worktree.unwrap_or_default();
+    dry::worktree(&worktree)?;
+    let run = RunCaller {
+        label: ctx.actor.label(),
+        project: project.name.clone(),
+        permissions: ctx.permissions.clone(),
+        policy: owner_policy(app, ctx).await?,
+    };
+    let request = WorkerRequest {
+        name: args.name.unwrap_or_default(),
+        caller: run.label.clone(),
+        project: project.name.clone(),
+        template: args.template.clone(),
+        body: args.task,
+        durable: !args.one_shot,
+        checkout: WorkerCheckout::Existing(worktree),
+        options: TaskOptions {
+            result,
+            hold_gate: args.wait,
+        },
+        run: Some(run),
+    };
+    let spawned = Workers::new(app)
+        .spawn(request, None, || async { Ok(()) })
+        .await?;
+    let agent = app
+        .sessions
+        .session_cfg(&spawned.session)
+        .await
+        .map(|session| session.state_id)
+        .unwrap_or_default();
+    let worker = values::Worker {
+        agent: values::Agent {
+            id: agent,
+            name: spawned.session.clone(),
+            template: Some(args.template),
+        },
+        task: task_value(&spawned.task, args.wait, !project.checks.is_empty()),
+    };
+    if !args.wait {
+        return done(worker);
+    }
+    Ok(Executed::Wait {
+        spec: WaitSpec::Task {
+            task: spawned.task.id.clone(),
+            gated: true,
+        },
+        deadline_ms: deadline,
+        effect: serde_json::to_value(worker)?,
+    })
+}
+
+// ── Waits ──────────────────────────────────────────────────────────────
+
+/// The waiting call's result for an ended task: a `Worker` for `worker.spawn`, the fields
+/// for `worker.result` (an error unless done), else the `Task`.
+async fn shape(
+    app: &Application,
+    ctx: &RunContext,
+    call: Option<&Call>,
+    task: &Task,
+    gated: bool,
+) -> Result<Outcome> {
+    let has_checks = has_checks(app, ctx).await?;
+    let value = task_value(task, gated, has_checks);
+    Ok(match call.map(|call| call.name.as_str()) {
+        Some("worker.result") if task.status == Status::Done => Outcome::Value(value.fields),
+        Some("worker.result") => Outcome::Error(format!(
+            "worker task {} ended {}{}",
+            task.id,
+            task.status.name(),
+            task.note
+                .as_deref()
+                .map(|note| format!(": {note}"))
+                .unwrap_or_default()
+        )),
+        Some("worker.spawn") => {
+            let agent = app.sessions.session_cfg_by_identity(&task.to_id).await;
+            let template = call
+                .and_then(|call| call.args.get("template"))
+                .and_then(Json::as_str)
+                .map(str::to_owned);
+            let worker = values::Worker {
+                agent: values::Agent {
+                    id: task.to_id.clone(),
+                    name: agent.map_or_else(|| task.to.clone(), |agent| agent.name),
+                    template,
+                },
+                task: value,
+            };
+            Outcome::Value(serde_json::to_value(worker)?)
+        }
+        _ => Outcome::Value(serde_json::to_value(value)?),
+    })
+}
+
+/// A placeholder task as its satisfied wait answers.
+fn ended(call: Option<&Call>, id: &str) -> Result<Outcome> {
+    let task = dry::finished(id).ok_or_else(|| anyhow!("no task {id}"))?;
+    Ok(match call.map(|call| call.name.as_str()) {
+        Some("worker.result") => Outcome::Value(task.fields),
+        Some("worker.spawn") => Outcome::Value(serde_json::to_value(values::Worker {
+            agent: values::Agent {
+                id: id.to_owned(),
+                ..values::Agent::default()
+            },
+            task,
+        })?),
+        _ => Outcome::Value(serde_json::to_value(task)?),
+    })
+}
+
+/// Re-checks a task wait: pending until the task ends (a held task ends after its gate).
+pub(super) async fn check(
+    app: &Application,
+    ctx: &RunContext,
+    call: Option<&Call>,
+    id: &str,
+    gated: bool,
+) -> Result<Checked> {
+    if dry::is_placeholder(id) {
+        return Ok(Checked::Ready(ended(call, id)?));
+    }
+    let Some(task) = app.sessions.task_store().task_any_async(id).await? else {
+        return Ok(Checked::Ready(Outcome::Error(format!(
+            "task {id} no longer exists"
+        ))));
+    };
+    if !task.status.is_terminal() {
+        return Ok(Checked::Pending);
+    }
+    Ok(Checked::Ready(shape(app, ctx, call, &task, gated).await?))
+}
+
+/// A task's final value in a group wait (`Task` for tasks and workers), None while open.
+pub(super) async fn group_member(
+    app: &Application,
+    ctx: &RunContext,
+    id: &str,
+) -> Result<Option<Json>> {
+    if let Some(task) = dry::finished(id) {
+        return Ok(Some(serde_json::to_value(task)?));
+    }
+    let Some(task) = app.sessions.task_store().task_any_async(id).await? else {
+        bail!("task {id} no longer exists");
+    };
+    if !task.status.is_terminal() {
+        return Ok(None);
+    }
+    let value = task_value(&task, false, has_checks(app, ctx).await?);
+    Ok(Some(serde_json::to_value(value)?))
+}
+
+/// The open tasks the run sent, cancelled (`Executor::cancel`). Agents and worktrees it
+/// created stay.
+pub(super) async fn cancel_sent(app: &Application, ctx: &RunContext) -> Result<()> {
+    let label = ctx.actor.label();
+    let open: Vec<String> = app
+        .sessions
+        .task_store()
+        .all_tasks_async()
+        .await?
+        .into_iter()
+        .filter(|task| task.from_id == label && !task.status.is_terminal())
+        .map(|task| task.id)
+        .collect();
+    if open.is_empty() {
+        return Ok(());
+    }
+    // The run's cancellation is its owner's: the run supervises every task it sent.
+    let by = Writer::from(&participant(ctx));
+    let result = app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.cancel_supervised(&label, by, &open, false, &open))
+        .await?;
+    match result.failed.first() {
+        Some(failure) => bail!("task {}: {}", failure.id, failure.error),
+        None => Ok(()),
+    }
+}
+
+impl Boards {
+    /// Links each card to a task the run sent.
+    async fn link_task(
+        &self,
+        app: &Application,
+        ctx: &RunContext,
+        cards: &[String],
+        task: &str,
+    ) -> Result<()> {
+        let places = self.cards(app, cards).await?;
+        let edits = places
+            .iter()
+            .map(|place| wire::BoardEdit {
+                action: "link".to_owned(),
+                kind: "task".to_owned(),
+                text: task.to_owned(),
+                ..place.card_edit()
+            })
+            .collect::<Vec<_>>();
+        self.apply_all(app, ctx, edits, &mut 0).await
+    }
+}

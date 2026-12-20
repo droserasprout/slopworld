@@ -552,6 +552,12 @@ impl Tasks {
         let (order, incarnation) = (entry.order, entry.incarnation);
         let mut task = previous.clone();
         task.record_update(by.label().into(), Status::Queued, Some(REOPEN_NOTE.into()));
+        // The previous finish's values and verdict belong to that finish: a wait on the
+        // reopened task must not read them as the next result.
+        task.fields = None;
+        if let Some(gate) = &mut task.gate {
+            gate.passed = false;
+        }
         let history = task.history.len();
         self.persist(task, order, &by)?;
         Ok(Some(Reopened {
@@ -560,6 +566,28 @@ impl Tasks {
             incarnation,
             history,
         }))
+    }
+
+    /// Holds an unfinished task to its project's finish gate from now on (a flow's
+    /// `task.followup(wait=True)` on a task sent without it). Only the sender holds it.
+    pub(crate) fn hold_gate(&mut self, id: &str, by: impl Into<Writer>) -> Result<Task> {
+        let by = by.into();
+        let entry = self.entry(id).context("Task is unavailable.")?;
+        ensure!(
+            entry.task.sent_by(by.identity()),
+            "Only the sender can hold a task to the finish gate."
+        );
+        ensure!(
+            !entry.task.status.is_terminal(),
+            "Task is finished; reopen it first."
+        );
+        if entry.task.hold_gate {
+            return Ok(entry.task.clone());
+        }
+        let mut task = entry.task.clone();
+        let order = entry.order;
+        task.hold_gate = true;
+        self.persist(task, order, &by)
     }
 
     /// Undo a reopen whose delivery failed, unless the task changed since.

@@ -44,6 +44,11 @@ impl WorkspaceLog {
         }
     }
 
+    /// The last sequence appended: a flow's `wait_event` waits for events after it.
+    pub(crate) fn last_seq(&self) -> Result<i64> {
+        self.with(|db| outbox::last_seq(db, WORKSPACE_TABLE))
+    }
+
     /// Retention (see [`outbox::cap`]); the maintenance loop calls it.
     pub(crate) fn cap(&self, keep: i64, before_ms: u64) -> Result<usize> {
         self.with(|db| outbox::cap(db, WORKSPACE_TABLE, keep, before_ms))

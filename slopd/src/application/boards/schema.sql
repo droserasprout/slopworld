@@ -168,3 +168,14 @@ CREATE TRIGGER IF NOT EXISTS card_touched_check_edited AFTER UPDATE ON checklist
 BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.card; END;
 CREATE TRIGGER IF NOT EXISTS card_touched_check_removed AFTER DELETE ON checklist_items
 BEGIN UPDATE cards SET updated_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=OLD.card; END;
+
+-- Flow runs' board writes (SW-693): one row per applied edit, keyed by the run, the call's
+-- journal index and the edit's place in the call, so a retried call skips what already
+-- applied. `created` is the card an add-card made, empty otherwise. Old rows are pruned on
+-- insert (`once::RETAIN_MS`); a run retries within minutes, never weeks.
+CREATE TABLE IF NOT EXISTS flow_writes (
+    token TEXT PRIMARY KEY NOT NULL,
+    created TEXT NOT NULL DEFAULT '',
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS flow_writes_age ON flow_writes(at_ms);

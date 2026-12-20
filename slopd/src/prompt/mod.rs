@@ -29,6 +29,12 @@ pub(crate) fn render_prompt(text: &str, vars: &PromptVars) -> String {
     template::render(text, |key| vars.resolve(key))
 }
 
+/// A flow's `prompt(name, **vars)` (SW-693): its variables by name; unknown placeholders
+/// are left in place, as in every prompt.
+pub(crate) fn render_vars(text: &str, vars: &std::collections::BTreeMap<String, String>) -> String {
+    template::render(text, |key| vars.get(key).map(String::as_str))
+}
+
 /// Compose a selected prompt from the caller's resolved session/project snapshot.
 pub(crate) fn prepare_prompt(
     cfg: &Config,

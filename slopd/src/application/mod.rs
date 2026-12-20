@@ -38,6 +38,7 @@ pub(crate) mod notifications;
 pub(crate) mod projects;
 pub(crate) mod stored_state;
 pub(crate) use library::{LibraryMutation, LibraryRuntime};
+pub(crate) mod board_edits;
 pub(crate) mod boards;
 pub(crate) mod flow_events;
 mod maintenance;

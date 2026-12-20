@@ -46,7 +46,10 @@ pub(crate) async fn rebase(log: &mut GitLog, worktree: &Path, onto: &str) -> Res
         .read(worktree, &["rev-parse", "--verify", "HEAD^{commit}"])
         .await?;
     if onto.is_empty() || onto.starts_with('-') {
-        return Ok(Rebased::refused(head, format!("invalid rebase target {onto:?}")));
+        return Ok(Rebased::refused(
+            head,
+            format!("invalid rebase target {onto:?}"),
+        ));
     }
     if super::land::symbolic_head(log, worktree).await?.is_none() {
         return Ok(Rebased::refused(head, "the worktree is not on a branch"));
@@ -72,7 +75,10 @@ pub(crate) async fn rebase(log: &mut GitLog, worktree: &Path, onto: &str) -> Res
         )
         .await?;
     if resolved.exit != 0 {
-        return Ok(Rebased::refused(head, format!("no commit {onto} to rebase onto")));
+        return Ok(Rebased::refused(
+            head,
+            format!("no commit {onto} to rebase onto"),
+        ));
     }
     let target = resolved.stdout.trim().to_owned();
 

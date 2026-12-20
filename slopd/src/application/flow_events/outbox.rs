@@ -47,6 +47,13 @@ pub(crate) fn insert(db: &Connection, table: &str, event: &NewEvent) -> Result<i
 }
 
 /// Events with `seq > after`, oldest first, at most `limit`.
+/// The last sequence `table` assigned (0 before the first event); events after it are new.
+pub(crate) fn last_seq(db: &Connection, table: &str) -> Result<i64> {
+    Ok(db
+        .prepare_cached("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name=?),0)")?
+        .query_row([table], |r| r.get(0))?)
+}
+
 pub(crate) fn read_after(
     db: &Connection,
     table: &str,

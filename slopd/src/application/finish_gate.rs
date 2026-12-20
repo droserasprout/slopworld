@@ -505,7 +505,7 @@ fn passed_summary(runs: &[CheckRun]) -> String {
 }
 
 /// `client exit 101, daemon timed out`.
-fn failed_summary(failed: &[&CheckRun], missing: bool) -> String {
+pub(crate) fn failed_summary(failed: &[&CheckRun], missing: bool) -> String {
     let mut named: Vec<String> = failed
         .iter()
         .map(|run| match (run.status, run.exit) {
@@ -524,7 +524,7 @@ fn failed_summary(failed: &[&CheckRun], missing: bool) -> String {
 }
 
 /// The end of each failed run's output: `FAILURE_LINES` lines, `FAILURE_BYTES` in all.
-fn failure_output(failed: &[&CheckRun]) -> String {
+pub(crate) fn failure_output(failed: &[&CheckRun]) -> String {
     let budget = FAILURE_BYTES / failed.len().max(1);
     let mut text = String::new();
     for run in failed {

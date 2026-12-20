@@ -1,8 +1,10 @@
 //! Async task-store access. Blocking workers serialize policy, persistence and publication;
 //! readers take only the accepted index, so a write's disk sync never delays them.
 //! Callers supply an owned lease; this owner has no knowledge of session guards or identities.
+#[cfg(test)]
+use super::Status;
 use super::service::{Accepted, Index, read_index};
-use super::{Participant, Status, Task, TaskOptions, WorkerTask, Writer};
+use super::{Participant, Task, TaskOptions, WorkerTask, Writer};
 use anyhow::{Context, Result, anyhow};
 use std::sync::Arc;
 

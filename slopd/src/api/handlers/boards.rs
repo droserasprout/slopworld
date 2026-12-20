@@ -1,7 +1,7 @@
 //! Shared, authenticated board operations. The session read lease stabilizes the
 //! project catalog through commit even when the caller disconnects.
 use super::{ApiResult, App, Cap, Proto, err, wire};
-use crate::application::boards::{Action, Editor, Read, ReviewHead, ReviewHeads, WorktreeTarget};
+use crate::application::boards::{Action, Editor, Read};
 use crate::config::{AgentPermissions, BoardAccess};
 use axum::{
     Extension,
@@ -84,38 +84,18 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                             .map(str::to_owned)
                             .collect(),
                         visible: scope.as_ref().map(|(permissions, project)| {
-                            visible_boards(permissions, project.as_deref())
+                            permissions.seen_boards(project.as_deref())
                         }),
                     };
                     boards.read(projects, read).await
                 }
                 Request::Edit(edit) => {
-                    let review = edit.action == "move-card"
-                        || (edit.action == "link" && edit.kind == "worktree");
-                    let config = app.config_authority.read_config().await;
-                    let worktrees = link_worktrees(&app, &config, &edit.board, review);
-                    drop(config);
                     // Resolved under this operation's lease, while the name is the caller's.
                     let actor =
                         crate::application::flow_events::admitted(&app.sessions, &cap, "").await;
-                    let mut editor = Editor::new(actor, worktrees);
-                    if review {
-                        loop {
-                            let result = boards
-                                .run(projects.clone(), Some(((*edit).clone(), editor.clone())))
-                                .await;
-                            let Some(needed) = result
-                                .as_ref()
-                                .err()
-                                .and_then(|error| error.downcast_ref::<ReviewHeads>())
-                            else {
-                                break result;
-                            };
-                            read_heads(&mut editor.worktrees, &needed.0).await;
-                        }
-                    } else {
-                        boards.run(projects, Some((*edit, editor))).await
-                    }
+                    let editor = Editor::new(actor, Vec::new());
+                    crate::application::board_edits::apply(&app, projects, *edit, editor, None)
+                        .await
                 }
             }
             .map_err(|e| err(StatusCode::CONFLICT, e))?;
@@ -136,89 +116,6 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
         })
         .await
 }
-/// The checkouts of a board's project, which a worktree link on it may name: the main
-/// checkout as `main`, as sessions and clients name it, then each worktree record.
-fn link_worktrees(
-    app: &App,
-    config: &crate::config::Config,
-    board: &str,
-    review: bool,
-) -> Vec<WorktreeTarget> {
-    let Some(project) = config
-        .projects
-        .iter()
-        .find(|project| !board.is_empty() && project.id == board)
-    else {
-        return Vec::new();
-    };
-    let main = WorktreeTarget {
-        id: "main".into(),
-        name: "main".into(),
-        path: crate::config::expand(&project.dir),
-        head: ReviewHead::Unavailable,
-    };
-    let records = app.workspace.configuration.records.worktrees().worktrees;
-    let trees = records
-        .into_iter()
-        .filter(|tree| tree.project_id == board)
-        .map(|tree| WorktreeTarget {
-            id: tree.id,
-            name: tree.name,
-            path: tree.path,
-            head: if review && tree.phase == crate::worktrees::WorktreePhase::Ready {
-                ReviewHead::Pending
-            } else {
-                ReviewHead::Unavailable
-            },
-        });
-    std::iter::once(main).chain(trees).collect()
-}
-
-/// Read the ready worktrees the board transaction asked to pin, without holding its
-/// writer lock. Git failures leave those heads unavailable, just as a non-ready record.
-async fn read_heads(worktrees: &mut [WorktreeTarget], needed: &[String]) {
-    use futures::StreamExt;
-    let paths: Vec<_> = worktrees
-        .iter()
-        .enumerate()
-        .filter(|(_, tree)| tree.head == ReviewHead::Pending && needed.contains(&tree.id))
-        .map(|(index, tree)| (index, tree.path.clone()))
-        .collect();
-    let heads: Vec<_> = futures::stream::iter(paths)
-        .map(|(index, path)| async move {
-            let head = crate::worktrees::git(
-                std::path::Path::new(&path),
-                &["rev-parse", "--verify", "HEAD^{commit}"],
-            )
-            .await
-            .unwrap_or_default();
-            (index, head)
-        })
-        .buffered(8)
-        .collect()
-        .await;
-    for (index, head) in heads {
-        if let Some(tree) = worktrees.get_mut(index) {
-            tree.head = if head.is_empty() {
-                ReviewHead::Unavailable
-            } else {
-                ReviewHead::Known(head)
-            };
-        }
-    }
-}
-
-/// The boards an agent's permissions show it, which `sees_board` decides.
-fn visible_boards(permissions: &AgentPermissions, project: Option<&str>) -> Vec<String> {
-    let mut boards: Vec<String> = permissions.visible_boards.iter().cloned().collect();
-    if permissions.own_project_board
-        && let Some(project) = project
-    {
-        boards.push(project.to_owned());
-    }
-    boards
-}
-
 /// Check an agent caller against the access an edit (or a read) needs and the edit's board.
 async fn agent_scope(
     app: &App,

@@ -131,7 +131,11 @@ async fn a_dirty_worktree_detached_head_or_unknown_target_is_refused() {
     std::fs::write(fixture.worktree.join("feature.txt"), "edited\n").unwrap();
     let dirty = fixture.rebase().await;
     assert!(!dirty.ok);
-    assert!(dirty.error.contains("uncommitted changes"), "{}", dirty.error);
+    assert!(
+        dirty.error.contains("uncommitted changes"),
+        "{}",
+        dirty.error
+    );
     assert!(dirty.error.contains("feature.txt"), "{}", dirty.error);
     assert_eq!(fixture.head(), before);
     run_git(&fixture.worktree, &["checkout", "--", "feature.txt"]);
@@ -147,5 +151,9 @@ async fn a_dirty_worktree_detached_head_or_unknown_target_is_refused() {
     run_git(&fixture.worktree, &["checkout", "-q", "--detach"]);
     let detached = fixture.rebase().await;
     assert!(!detached.ok);
-    assert!(detached.error.contains("not on a branch"), "{}", detached.error);
+    assert!(
+        detached.error.contains("not on a branch"),
+        "{}",
+        detached.error
+    );
 }
