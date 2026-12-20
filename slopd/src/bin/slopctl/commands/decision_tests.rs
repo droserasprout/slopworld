@@ -645,3 +645,19 @@ fn an_expired_decision_answered_by_its_default_ends_the_wait_with_success() {
     assert_eq!(report_wait(false, "d1", waited, timeout), Ok(()));
     server.join().unwrap().unwrap();
 }
+
+#[test]
+fn wait_prints_choice_keys_that_look_like_the_label_unchanged() {
+    for key in ["answer    land", "land"] {
+        let decision: Decision = serde_json::from_value(json!({
+            "id": "d1", "state": "answered",
+            "answer": {"choice": key, "by": "host", "at_ms": 1}
+        }))
+        .unwrap();
+        let text = answer_text(&decision);
+        assert!(
+            text.starts_with(&format!("{key} by host ")),
+            "{key:?}: {text}"
+        );
+    }
+}

@@ -320,16 +320,18 @@ fn render_decision(decision: &Decision) -> String {
 
 /// `answer    land by host 2m ago` or `by the deadline's default`.
 fn answer_line(answer: &crate::shared::wire::DecisionAnswer) -> String {
+    format!("answer    {}", answer_summary(answer))
+}
+
+/// `land by host 2m ago`: the answer without a label, as `wait` prints it. Choice keys may
+/// hold spaces and even look like the label, so the label is never stripped back off.
+fn answer_summary(answer: &crate::shared::wire::DecisionAnswer) -> String {
     let by = match answer.by.as_str() {
         "deadline" => "by the deadline's default".to_owned(),
         "" => String::new(),
         by => format!("by {by}"),
     };
-    format!(
-        "answer    {} {by} {}",
-        answer_choice(answer),
-        age(answer.at_ms)
-    )
+    format!("{} {by} {}", answer_choice(answer), age(answer.at_ms))
 }
 
 /// Refuse locally what the decision already says the daemon would refuse: an unknown
@@ -684,7 +686,7 @@ fn answer_text(decision: &Decision) -> String {
     let mut out = Lines::default();
     match &decision.answer {
         Some(answer) => {
-            out.line(answer_line(answer).trim_start_matches("answer    "));
+            out.line(answer_summary(answer));
             for line in answer.comment.trim().lines() {
                 out.line(format!("  {line}"));
             }
