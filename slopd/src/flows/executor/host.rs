@@ -162,20 +162,18 @@ fn var_text(value: &Json) -> String {
     }
 }
 
-/// The project's Library prompt `name`: one scoped to the project first, else a shared one.
+/// The Library prompt `name` (names are unique), when it is shared or the run's project's.
 async fn prompt(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: PromptArgs = decode(call)?;
     let project = project(app, ctx).await?;
     let config = app.config_authority.read_config().await;
-    let prompts = || {
-        config
-            .library
-            .iter()
-            .filter(|item| item.kind == LibraryItemKind::Prompt && item.name == args.name)
-    };
-    let item = prompts()
-        .find(|item| item.project == project.name || item.project == project.id)
-        .or_else(|| prompts().find(|item| item.project.is_empty()))
+    let item = config
+        .library
+        .iter()
+        .find(|item| item.kind == LibraryItemKind::Prompt && item.name == args.name)
+        .filter(|item| {
+            item.project.is_empty() || item.project == project.name || item.project == project.id
+        })
         .ok_or_else(|| {
             anyhow!(
                 "no Library prompt {} in project {}",
@@ -193,3 +191,7 @@ async fn prompt(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
     vars.entry("project".to_owned()).or_insert(project.name);
     done(crate::prompt::render_vars(&text, &vars))
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

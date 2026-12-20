@@ -417,3 +417,7 @@ impl GroupArgs {
         Waitable::list(&args.of)
     }
 }
+
+#[cfg(test)]
+#[path = "waits_tests.rs"]
+mod tests;

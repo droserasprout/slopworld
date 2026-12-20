@@ -658,3 +658,7 @@ impl Boards {
         self.apply_all(app, ctx, edits, &mut 0).await
     }
 }
+
+#[cfg(test)]
+#[path = "tasks_tests.rs"]
+mod tests;

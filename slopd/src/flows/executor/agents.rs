@@ -70,18 +70,42 @@ async fn attached(app: &Application, ctx: &RunContext, call: &Call) -> Result<Ex
         return done(Vec::<values::Agent>::new());
     }
     let project = project(app, ctx).await?;
-    let agents: Vec<values::Agent> = app
+    // Configured agents and running ones (one-shot workers are only running).
+    let configured: Vec<(String, String, String, String)> = app
+        .config_authority
+        .read_config()
+        .await
+        .sessions
+        .iter()
+        .map(|s| {
+            (
+                s.state_id.clone(),
+                s.name.clone(),
+                s.project.clone(),
+                s.worktree.clone(),
+            )
+        })
+        .collect();
+    let running = app
         .sessions
         .views()
         .await
         .into_iter()
-        .filter(|view| !view.host && view.project == project.name && view.worktree == args.worktree)
-        .map(|view| values::Agent {
-            id: view.id,
-            name: view.name,
-            template: None,
-        })
-        .collect();
+        .filter(|view| !view.host)
+        .map(|view| (view.id, view.name, view.project, view.worktree));
+    let mut agents: Vec<values::Agent> = Vec::new();
+    for (id, name, in_project, worktree) in configured.into_iter().chain(running) {
+        if in_project == project.name
+            && worktree == args.worktree
+            && !agents.iter().any(|agent| agent.id == id)
+        {
+            agents.push(values::Agent {
+                id,
+                name,
+                template: None,
+            });
+        }
+    }
     done(agents)
 }
 
@@ -121,3 +145,7 @@ async fn stop(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     app.sessions.stop(&session.name).await?;
     nothing()
 }
+
+#[cfg(test)]
+#[path = "agents_tests.rs"]
+mod tests;

@@ -333,3 +333,7 @@ pub(super) async fn check_runs(app: &Application, ids: &[String]) -> Result<Chec
         result,
     )?)))
 }
+
+#[cfg(test)]
+#[path = "worktrees_tests.rs"]
+mod tests;

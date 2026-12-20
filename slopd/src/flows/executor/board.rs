@@ -544,3 +544,7 @@ pub(super) async fn check_column(
         None => Checked::Pending,
     })
 }
+
+#[cfg(test)]
+#[path = "board_tests.rs"]
+mod tests;

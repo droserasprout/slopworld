@@ -212,3 +212,7 @@ pub(super) async fn check<I: Inbox>(inbox: &I, decision: &str) -> Result<Checked
         Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
     })
 }
+
+#[cfg(test)]
+#[path = "inbox_tests.rs"]
+mod tests;

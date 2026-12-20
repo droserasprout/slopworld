@@ -102,3 +102,7 @@ pub(super) async fn check<R: ChildRuns>(runs: &R, call: Option<&Call>, run: &str
         None => Checked::Pending,
     }
 }
+
+#[cfg(test)]
+#[path = "runs_tests.rs"]
+mod tests;

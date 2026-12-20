@@ -1,0 +1,450 @@
+//! `task.*` and `worker.*` as a run: the run as sender, bounded recipients, `run reassign`,
+//! gated and plain waits and what `ok` means for each, result fields, cancellation.
+use serde_json::{Value as Json, json};
+
+use crate::config::PermissionScope;
+use crate::flows::events::Actor;
+use crate::flows::exec::{Checked, Executed};
+use crate::flows::executor::tests::{AGENT, Fixture, OTHER, agent_ref, ready};
+use crate::flows::store::{Outcome, WaitSpec};
+use crate::tasks::{Gate, Status, Writer, result::FieldValue};
+
+/// Ends task `id` as its recipient would, with a gate record and fields.
+async fn end(
+    fixture: &Fixture,
+    id: &str,
+    status: Status,
+    gate: Option<Gate>,
+    fields: &[(&str, FieldValue)],
+) {
+    let task = fixture.task(id).await;
+    let fields = (!fields.is_empty()).then(|| {
+        fields
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()))
+            .collect()
+    });
+    let id = id.to_owned();
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            tasks.update_gated(
+                &task.to_id,
+                Writer::Daemon,
+                &id,
+                status,
+                Some("result".into()),
+                gate,
+                fields,
+            )
+        })
+        .await
+        .unwrap();
+}
+
+fn id(value: &Json) -> String {
+    value["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_sent_task_records_the_run_as_sender_its_declared_result_and_its_cards() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Linked", "ready").await;
+    let ctx = fixture.ctx();
+    let sent = fixture
+        .value(
+            &ctx,
+            "task.send",
+            json!({"to": agent_ref("agent", AGENT), "text": "Review it",
+                   "result": {"verdict": ["approve", "changes"], "notes": "text"},
+                   "link": {"$ref": "card", "id": card.id, "key": card.key}}),
+        )
+        .await;
+    assert_eq!(sent["$type"], "Task");
+    assert_eq!(sent["sender"], "flow:deliver#r1");
+    assert_eq!(sent["recipient"], "agent");
+    assert_eq!(sent["status"], "queued");
+    assert_eq!(sent["fields"], json!({}));
+    let task = fixture.task(&id(&sent)).await;
+    assert_eq!(task.from_id, "flow:deliver#r1");
+    assert_eq!(task.to_id, AGENT);
+    assert_eq!(task.result.len(), 2);
+    assert!(!task.hold_gate);
+
+    let catalog = fixture
+        .app
+        .services
+        .boards
+        .run(
+            vec![(super::super::tests::PROJECT.into(), "repo".into())],
+            None,
+        )
+        .await
+        .unwrap();
+    let links: Vec<_> = catalog.boards[0]
+        .columns
+        .iter()
+        .flat_map(|column| &column.cards)
+        .flat_map(|card| &card.links)
+        .map(|link| (link.kind.as_str(), link.target.as_str()))
+        .collect();
+    assert_eq!(links, [("task", task.id.as_str())]);
+}
+
+#[tokio::test]
+async fn recipients_are_bounded_like_an_agent_callers() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.permissions.followup = PermissionScope::Deny;
+    let refused = fixture
+        .error(&ctx, "task.send", json!({"to": "other", "text": "x"}))
+        .await;
+    assert!(refused.contains("`followup`"), "{refused}");
+    // The host, and the flow's owner, are always reachable.
+    fixture
+        .value(&ctx, "task.send", json!({"to": "host", "text": "x"}))
+        .await;
+    ctx.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "x"}))
+        .await;
+    // Project scope stops at the project.
+    ctx.permissions.followup = PermissionScope::ProjectAgents;
+    fixture
+        .value(&ctx, "task.send", json!({"to": "other", "text": "x"}))
+        .await;
+    let outside = fixture
+        .error(&ctx, "task.send", json!({"to": "stranger", "text": "x"}))
+        .await;
+    assert!(outside.contains("`followup`"), "{outside}");
+    let missing = fixture
+        .error(&ctx, "task.send", json!({"to": "nobody", "text": "x"}))
+        .await;
+    assert!(missing.contains("no agent nobody"), "{missing}");
+    // Three sends got through; refusals sent nothing.
+    let sent = fixture
+        .app
+        .sessions
+        .task_store()
+        .all_tasks_async()
+        .await
+        .unwrap();
+    assert_eq!(sent.len(), 3);
+}
+
+#[tokio::test]
+async fn run_reassign_redirects_tasks_to_the_agent_given_by_value_only() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.agent_override = Some(json!({"$type": "Agent", "id": OTHER, "name": "other"}));
+    let by_value = fixture
+        .value(
+            &ctx,
+            "task.send",
+            json!({"to": agent_ref("agent", AGENT), "text": "x"}),
+        )
+        .await;
+    assert_eq!(by_value["recipient"], "other");
+    let by_name = fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "x"}))
+        .await;
+    assert_eq!(by_name["recipient"], "agent");
+    let host = fixture
+        .value(&ctx, "task.send", json!({"to": "host", "text": "x"}))
+        .await;
+    assert_eq!(host["recipient"], "host");
+}
+
+#[tokio::test]
+async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let args = json!({"to": "agent", "text": "Fix", "wait": true, "timeout": "8h"});
+    let Executed::Wait {
+        spec,
+        deadline_ms,
+        effect,
+    } = fixture.execute(&ctx, "task.send", args.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    let task = id(&effect);
+    assert_eq!(
+        spec,
+        WaitSpec::Task {
+            task: task.clone(),
+            gated: true
+        }
+    );
+    assert_eq!(deadline_ms, Some(ctx.now_ms + 8 * 3_600_000));
+    assert!(fixture.task(&task).await.hold_gate);
+    assert_eq!(
+        fixture.check(&ctx, "task.send", args.clone(), &spec).await,
+        Checked::Pending
+    );
+
+    // Done with the gate skipped: ended, but not ok.
+    let skipped = Gate {
+        skipped: "no time".into(),
+        ..Gate::default()
+    };
+    end(&fixture, &task, Status::Done, Some(skipped), &[]).await;
+    let value = ready(fixture.check(&ctx, "task.send", args.clone(), &spec).await);
+    assert_eq!(
+        (value["status"].as_str(), value["ok"].as_bool()),
+        (Some("done"), Some(false))
+    );
+
+    // Done on a passed gate: ok.
+    let second = fixture.execute(&ctx, "task.send", args.clone()).await;
+    let Executed::Wait { spec, effect, .. } = second else {
+        panic!("expected a wait");
+    };
+    let passed = Gate {
+        passed: true,
+        ..Gate::default()
+    };
+    end(&fixture, &id(&effect), Status::Done, Some(passed), &[]).await;
+    let value = ready(fixture.check(&ctx, "task.send", args, &spec).await);
+    assert_eq!(value["ok"], true);
+
+    // A plain wait on the skipped one reports ok = done.
+    let plain = fixture
+        .value(&ctx, "task.wait", json!({"task": task}))
+        .await;
+    assert_eq!(plain["ok"], true);
+}
+
+#[tokio::test]
+async fn without_project_checks_a_gated_task_is_ok_when_done() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = json!({"to": "agent", "text": "Fix", "wait": true});
+    let Executed::Wait { spec, effect, .. } =
+        fixture.execute(&ctx, "task.send", args.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    end(&fixture, &id(&effect), Status::Done, None, &[]).await;
+    assert_eq!(
+        ready(fixture.check(&ctx, "task.send", args, &spec).await)["ok"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn worker_result_answers_the_fields_and_fails_unless_done() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let declare =
+        json!({"to": "agent", "text": "Review", "result": {"verdict": ["approve", "changes"]}});
+    let done = id(&fixture.value(&ctx, "task.send", declare.clone()).await);
+    let failed = id(&fixture.value(&ctx, "task.send", declare.clone()).await);
+    let open = id(&fixture.value(&ctx, "task.send", declare).await);
+    end(
+        &fixture,
+        &done,
+        Status::Done,
+        None,
+        &[("verdict", FieldValue::Text("changes".into()))],
+    )
+    .await;
+    end(&fixture, &failed, Status::Failed, None, &[]).await;
+
+    let fields = fixture
+        .value(&ctx, "worker.result", json!({"task": done}))
+        .await;
+    assert_eq!(fields, json!({"verdict": "changes"}));
+    let error = fixture
+        .error(&ctx, "worker.result", json!({"task": failed}))
+        .await;
+    assert!(error.contains("ended failed"), "{error}");
+
+    let args = json!({"task": open, "timeout": "1h"});
+    let Executed::Wait { spec, .. } = fixture.execute(&ctx, "worker.result", args.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    assert_eq!(
+        spec,
+        WaitSpec::Task {
+            task: open.clone(),
+            gated: false
+        }
+    );
+    end(
+        &fixture,
+        &open,
+        Status::Done,
+        None,
+        &[("verdict", FieldValue::Text("approve".into()))],
+    )
+    .await;
+    assert_eq!(
+        ready(fixture.check(&ctx, "worker.result", args, &spec).await),
+        json!({"verdict": "approve"})
+    );
+    // The same wait through the contract's check, which has no call, answers the Task.
+    let task =
+        ready(crate::flows::exec::Executor::check(&fixture.executor, &ctx, &spec, None).await);
+    assert_eq!(task["$type"], "Task");
+    assert_eq!(task["fields"], json!({"verdict": "approve"}));
+}
+
+#[tokio::test]
+async fn a_wait_on_a_task_that_disappeared_ends_with_an_error() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let spec = WaitSpec::Task {
+        task: "gone".into(),
+        gated: false,
+    };
+    let checked = fixture
+        .check(&ctx, "task.wait", json!({"task": "gone"}), &spec)
+        .await;
+    assert!(matches!(checked, Checked::Ready(Outcome::Error(e)) if e.contains("no longer exists")));
+}
+
+#[tokio::test]
+async fn a_run_reads_tasks_it_or_its_owner_takes_part_in() {
+    let fixture = Fixture::new(&[]).await;
+    let theirs = fixture
+        .app
+        .sessions
+        .create_task_with(
+            crate::tasks::Participant::named("host".into()),
+            crate::tasks::Participant {
+                name: "other".into(),
+                identity: OTHER.into(),
+            },
+            "Theirs".into(),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let mut ctx = fixture.ctx();
+    assert_eq!(
+        fixture
+            .value(&ctx, "task.get", json!({"task": theirs.id}))
+            .await["recipient"],
+        "other"
+    );
+    ctx.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    let hidden = fixture
+        .error(&ctx, "task.get", json!({"task": theirs.id}))
+        .await;
+    assert!(hidden.contains("no task"), "{hidden}");
+}
+
+#[tokio::test]
+async fn cancelling_a_task_needs_the_cancel_scope_and_repeats_harmlessly() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    let sent = id(&fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "x"}))
+        .await);
+    ctx.permissions.cancel = PermissionScope::Deny;
+    let refused = fixture
+        .error(&ctx, "task.cancel", json!({"task": sent}))
+        .await;
+    assert!(refused.contains("`cancel`"), "{refused}");
+    assert_eq!(fixture.task(&sent).await.status, Status::Queued);
+
+    ctx.permissions.cancel = PermissionScope::ProjectAgents;
+    for _ in 0..2 {
+        fixture
+            .value(&ctx, "task.cancel", json!({"task": sent}))
+            .await;
+    }
+    assert_eq!(fixture.task(&sent).await.status, Status::Canceled);
+
+    // Its own question to the host needs no scope.
+    ctx.permissions.cancel = PermissionScope::Deny;
+    let asked = id(&fixture
+        .value(&ctx, "task.send", json!({"to": "host", "text": "?"}))
+        .await);
+    fixture
+        .value(&ctx, "task.cancel", json!({"task": asked}))
+        .await;
+    assert_eq!(fixture.task(&asked).await.status, Status::Canceled);
+}
+
+#[tokio::test]
+async fn a_run_follows_up_only_on_tasks_it_sent() {
+    let fixture = Fixture::new(&[]).await;
+    let theirs = fixture
+        .app
+        .sessions
+        .create_task_with(
+            crate::tasks::Participant::named("host".into()),
+            crate::tasks::Participant {
+                name: "agent".into(),
+                identity: AGENT.into(),
+            },
+            "Theirs".into(),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let ctx = fixture.ctx();
+    let refused = fixture
+        .error(
+            &ctx,
+            "task.followup",
+            json!({"task": theirs.id, "text": "more"}),
+        )
+        .await;
+    assert!(refused.contains("only on tasks it sent"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_spawn_the_owners_worker_policy_refuses_starts_nothing() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    // `agent`'s policy is the default: workers off.
+    ctx.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    let refused = fixture
+        .error(
+            &ctx,
+            "worker.spawn",
+            json!({"template": "reviewer", "task": "Review"}),
+        )
+        .await;
+    assert!(!refused.is_empty());
+    assert!(
+        fixture
+            .app
+            .sessions
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let gone = Actor::Agent {
+        id: "0000000000000000".into(),
+        name: "gone".into(),
+    };
+    ctx.owner = gone;
+    let orphan = fixture
+        .error(
+            &ctx,
+            "worker.spawn",
+            json!({"template": "reviewer", "task": "Review"}),
+        )
+        .await;
+    assert!(orphan.contains("owner gone no longer exists"), "{orphan}");
+}

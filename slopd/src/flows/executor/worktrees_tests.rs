@@ -1,0 +1,258 @@
+//! `worktree.*` and `checks.run` as a run on a real repository: reads, the run as the actor
+//! of worktree events, permissions, refusals as values, and check verdicts.
+use std::time::Duration;
+
+use serde_json::{Value as Json, json};
+
+use crate::flows::events::{Actor, EventKind, EventSource};
+use crate::flows::exec::{Checked, Executed};
+use crate::flows::executor::tests::{Fixture, TREE, ready};
+use crate::flows::store::WaitSpec;
+use crate::test_support::run_git;
+
+fn worktree_ref() -> Json {
+    json!({"$ref": "worktree", "id": TREE})
+}
+
+#[tokio::test]
+async fn a_worktree_reads_its_branch_head_and_linked_cards() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Linked", "in_progress").await;
+    let ctx = fixture.ctx();
+    fixture
+        .value(
+            &ctx,
+            "card.link",
+            json!({"cards": card.key, "target": worktree_ref()}),
+        )
+        .await;
+    let worktree = fixture
+        .value(&ctx, "worktree.get", json!({"worktree": "feature"}))
+        .await;
+    assert_eq!(worktree["$type"], "Worktree");
+    assert_eq!(worktree["id"], TREE);
+    assert_eq!(worktree["branch"], "feature");
+    assert_eq!(
+        worktree["head"],
+        run_git(&fixture.tree, &["rev-parse", "HEAD"]).trim()
+    );
+    assert_eq!(worktree["cards"][0]["key"], card.key.as_str());
+    let main = fixture
+        .error(&ctx, "worktree.get", json!({"worktree": "main"}))
+        .await;
+    assert!(main.contains("main checkout"), "{main}");
+}
+
+#[tokio::test]
+async fn a_rebase_moves_the_branch_once_and_records_the_run_as_its_actor() {
+    let fixture = Fixture::new(&[]).await;
+    std::fs::write(fixture.root.join("main.txt"), "main").unwrap();
+    run_git(&fixture.root, &["add", "main.txt"]);
+    run_git(&fixture.root, &["commit", "-qm", "Main moves"]);
+    let main = run_git(&fixture.root, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    let branch = run_git(&fixture.root, &["symbolic-ref", "--short", "HEAD"])
+        .trim()
+        .to_owned();
+    let ctx = fixture.ctx();
+    let args = json!({"worktree": TREE, "onto": branch});
+    let rebased = fixture.value(&ctx, "worktree.rebase", args.clone()).await;
+    assert_eq!(
+        (rebased["ok"].as_bool(), rebased["moved"].as_bool()),
+        (Some(true), Some(true))
+    );
+    assert_eq!(run_git(&fixture.tree, &["rev-parse", "HEAD^"]).trim(), main);
+    let again = fixture.value(&ctx, "worktree.rebase", args).await;
+    assert_eq!(
+        (again["ok"].as_bool(), again["moved"].as_bool()),
+        (Some(true), Some(false))
+    );
+
+    let events = fixture
+        .app
+        .services
+        .flow_events
+        .workspace
+        .read_after(0, 100)
+        .unwrap();
+    let rebases: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event.kind, EventKind::WorktreeRebased { .. }))
+        .collect();
+    assert_eq!(rebases.len(), 1);
+    assert_eq!(rebases[0].actor, ctx.actor);
+    assert_eq!(
+        rebases[0].cause.as_ref().map(|c| c.run.as_str()),
+        Some("r1")
+    );
+}
+
+#[tokio::test]
+async fn a_conflicting_or_dirty_rebase_is_a_value() {
+    let fixture = Fixture::new(&[]).await;
+    std::fs::write(fixture.tree.join("loose.txt"), "uncommitted").unwrap();
+    let ctx = fixture.ctx();
+    let dirty = fixture
+        .value(&ctx, "worktree.rebase", json!({"worktree": "feature"}))
+        .await;
+    assert_eq!(dirty["ok"], false);
+    assert!(!dirty["error"].as_str().unwrap().is_empty());
+    let unknown = fixture
+        .error(&ctx, "worktree.rebase", json!({"worktree": "nowhere"}))
+        .await;
+    assert!(unknown.contains("nowhere"), "{unknown}");
+}
+
+#[tokio::test]
+async fn worktree_changes_need_the_worktrees_permission_and_a_land_also_land() {
+    let fixture = Fixture::new(&["true"]).await;
+    let mut ctx = fixture.ctx();
+    ctx.permissions.land = false;
+    let land = fixture
+        .error(&ctx, "worktree.land", json!({"worktree": TREE}))
+        .await;
+    assert!(land.contains("`land`"), "{land}");
+    ctx.permissions.worktrees = false;
+    for (name, args) in [
+        ("worktree.rebase", json!({"worktree": TREE})),
+        ("worktree.remove", json!({"worktree": TREE})),
+        ("worktree.create", json!({"name": "second"})),
+        ("checks.run", json!({"worktree": TREE})),
+    ] {
+        let refused = fixture.error(&ctx, name, args).await;
+        assert!(refused.contains("`worktrees`"), "{name}: {refused}");
+    }
+    // Nothing moved or went away.
+    assert!(fixture.tree.exists());
+}
+
+#[tokio::test]
+async fn a_created_worktree_links_its_cards_and_a_refused_removal_is_a_value() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Second", "ready").await;
+    let ctx = fixture.ctx();
+    let created = fixture
+        .value(
+            &ctx,
+            "worktree.create",
+            json!({"name": "second", "cards": [card.key]}),
+        )
+        .await;
+    assert_eq!(created["name"], "second");
+    assert_eq!(created["cards"][0]["key"], card.key.as_str());
+    let events = fixture
+        .app
+        .services
+        .flow_events
+        .workspace
+        .read_after(0, 100)
+        .unwrap();
+    assert!(events.iter().any(|event| {
+        matches!(event.kind, EventKind::WorktreeCreated { .. })
+            && matches!(&event.actor, Actor::Run { run, .. } if run == "r1")
+    }));
+
+    let removed = fixture
+        .value(&ctx, "worktree.remove", json!({"worktree": created["id"]}))
+        .await;
+    assert_eq!(
+        removed,
+        json!({"$type": "OpResult", "ok": true, "error": ""})
+    );
+    let again = fixture
+        .value(&ctx, "worktree.remove", json!({"worktree": created["id"]}))
+        .await;
+    assert_eq!(again["ok"], false);
+}
+
+/// Re-checks a check wait until it settles.
+async fn verdict(fixture: &Fixture, spec: &WaitSpec) -> Json {
+    let ctx = fixture.ctx();
+    for _ in 0..600 {
+        if let Checked::Ready(outcome) = fixture.check(&ctx, "checks.run", Json::Null, spec).await {
+            return ready(Checked::Ready(outcome));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("checks did not settle");
+}
+
+#[tokio::test]
+async fn checks_run_waits_for_the_verdict_of_every_run() {
+    let fixture = Fixture::new(&["true", "echo broken; exit 3"]).await;
+    let ctx = fixture.ctx();
+    let Executed::Wait { spec, effect, .. } = fixture
+        .execute(
+            &ctx,
+            "checks.run",
+            json!({"worktree": TREE, "timeout": "30m"}),
+        )
+        .await
+    else {
+        panic!("expected a wait");
+    };
+    let WaitSpec::Check { runs } = &spec else {
+        panic!("expected a check wait, got {spec:?}");
+    };
+    assert_eq!(runs.len(), 2);
+    assert_eq!(effect, json!(runs));
+    let result = verdict(&fixture, &spec).await;
+    assert_eq!(result["passed"], false);
+    let summary = result["summary"].as_str().unwrap();
+    assert!(summary.contains("check1 exit 3"), "{summary}");
+    assert!(summary.contains("broken"), "{summary}");
+
+    // A run record that is gone counts as failed rather than waiting forever.
+    let gone = WaitSpec::Check {
+        runs: vec!["gone".into()],
+    };
+    assert_eq!(verdict(&fixture, &gone).await["passed"], false);
+}
+
+#[tokio::test]
+async fn checks_that_all_pass_pass_and_a_project_without_checks_is_an_error() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let Executed::Wait { spec, .. } = fixture
+        .execute(&ctx, "checks.run", json!({"worktree": "feature"}))
+        .await
+    else {
+        panic!("expected a wait");
+    };
+    assert_eq!(verdict(&fixture, &spec).await["passed"], true);
+
+    let bare = Fixture::new(&[]).await;
+    let error = bare
+        .error(&bare.ctx(), "checks.run", json!({"worktree": TREE}))
+        .await;
+    assert!(error.contains("no checks"), "{error}");
+}
+
+#[tokio::test]
+async fn a_land_as_the_run_lands_or_reports_why_not() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let head = run_git(&fixture.tree, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    // A blocker is a refusal, reported as a value; nothing moved.
+    std::fs::write(fixture.tree.join("feature.txt"), "edited, not committed").unwrap();
+    let refused = fixture
+        .value(&ctx, "worktree.land", json!({"worktree": TREE}))
+        .await;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(!refused["error"].as_str().unwrap().is_empty());
+    assert_ne!(run_git(&fixture.root, &["rev-parse", "HEAD"]).trim(), head);
+    run_git(&fixture.tree, &["checkout", "--", "feature.txt"]);
+    let landed = fixture
+        .value(&ctx, "worktree.land", json!({"worktree": TREE}))
+        .await;
+    assert_eq!(landed["ok"], true, "{landed}");
+    assert_eq!(landed["head"], head.as_str());
+    assert_eq!(run_git(&fixture.root, &["rev-parse", "HEAD"]).trim(), head);
+    let unknown = fixture
+        .value(&ctx, "worktree.land", json!({"worktree": "nowhere"}))
+        .await;
+    assert_eq!(unknown["ok"], false);
+}

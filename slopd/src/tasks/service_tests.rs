@@ -1075,3 +1075,79 @@ fn worker_exit_while_checking_leaves_the_round_to_settle() {
         .unwrap();
     assert_eq!(canceled.committed, std::slice::from_ref(&task.id));
 }
+
+#[test]
+fn a_reopened_task_drops_the_previous_finishs_fields_and_verdict() {
+    let mut f = Fixture::new();
+    let worker = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "work".into(),
+            "host".into(),
+            true,
+        )
+        .unwrap();
+    let fields =
+        result::Fields::from([("verdict".to_owned(), result::FieldValue::Text("ok".into()))]);
+    let gate = Gate {
+        passed: true,
+        attempts: 1,
+        ..Gate::default()
+    };
+    f.tasks
+        .update_gated(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Done,
+            None,
+            Some(gate),
+            Some(fields),
+        )
+        .unwrap();
+    let handle = f
+        .tasks
+        .reopen_for_followup(&worker.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    let reopened = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &worker.id)
+        .unwrap();
+    assert_eq!(reopened.fields, None);
+    let gate = reopened.gate.unwrap();
+    assert!(!gate.passed);
+    // The rest of the gate record (attempts so far) stays.
+    assert_eq!(gate.attempts, 1);
+    // A failed delivery restores the finish as it was.
+    assert!(f.tasks.restore_reopened(handle).unwrap());
+    let restored = f.tasks.get("host", &worker.id).unwrap();
+    assert_eq!(restored.status, Status::Done);
+    assert!(restored.fields.is_some());
+    assert!(restored.gate.unwrap().passed);
+}
+
+#[test]
+fn only_the_sender_holds_an_unfinished_task_to_the_gate() {
+    let mut f = Fixture::new();
+    let task = f.create("work");
+    let error = f.tasks.hold_gate(&task.id, "agent").unwrap_err();
+    assert!(error.to_string().contains("Only the sender"), "{error}");
+    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
+    // Holding again changes nothing; a finished task is reopened first.
+    assert!(f.tasks.hold_gate(&task.id, "host").unwrap().hold_gate);
+    f.tasks
+        .update("agent", "agent", &task.id, Status::Done, None)
+        .unwrap();
+    let error = f.tasks.hold_gate(&task.id, "host").unwrap_err();
+    assert!(error.to_string().contains("reopen it first"), "{error}");
+    assert!(
+        Tasks::load_records(&f.root)
+            .unwrap()
+            .get("host", &task.id)
+            .unwrap()
+            .hold_gate
+    );
+}
