@@ -183,9 +183,11 @@ function NewFlowForm(props: { close: () => void; project?: string }) {
       .filter((entry) => entry.project.id)
       .map((entry) => ({ value: entry.project.id ?? "", label: entry.project.name || (entry.project.id ?? "") }));
   const taken = () =>
-    (flows.list.value.get()?.flows ?? []).filter((flow) => flow.project === project()).map((flow) => flow.name);
+    (flows.list.value.get()?.flows ?? []).filter((flow) => flow.project === chosenProject()).map((flow) => flow.name);
+  /** The picked project; with only one, that one. */
+  const chosenProject = () => project() || (options().length === 1 ? options()[0]!.value : "");
   const accept = () => {
-    const chosen = project();
+    const chosen = chosenProject();
     const text = name().trim();
     const error = chosen ? flowNameError(text, taken()) : "Pick a project.";
     setProblem(error);
@@ -208,7 +210,7 @@ function NewFlowForm(props: { close: () => void; project?: string }) {
     >
       <Field label="Project">
         <Selector
-          value={project}
+          value={chosenProject}
           options={options()}
           placeholder="Pick a project"
           onChange={(value) => setProject(value)}

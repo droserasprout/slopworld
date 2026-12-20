@@ -12,6 +12,7 @@ import type { Decision, Notification } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, EmptyState, Status, TextArea } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
+import { showNotice } from "../../ui/kit/notice";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import { openTerminal } from "../agents/sessionUi";
@@ -238,6 +239,8 @@ function DecisionCard(props: {
     setError(null);
     try {
       await app.services.inbox.answer(props.decision.id, choice, text);
+      const label = choice ? choiceLabel(props.decision, choice) : "your answer";
+      showNotice(`${props.decision.title}: ${label}`, "success");
     } catch (failure) {
       if (failure instanceof AnswerRefused) props.onRefused({ message: failure.message, decision: failure.decision });
       else setError(describeError(failure));
