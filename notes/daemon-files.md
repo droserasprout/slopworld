@@ -17,6 +17,7 @@ Paths are relative to `slopd/src/`. Module declarations own the file inventory.
 | `sandbox/`, `presets.rs`, `presets/` | Sandbox construction, private state, and preset catalogs. See [sandbox isolation](sandbox-isolation.md) and [presets](daemon-presets.md). |
 | `agent_templates/`, `prompt/` | Portable templates and prompt substitution. Application owns catalog and launch coordination; see [templates](daemon-agent-templates.md) and [library](daemon-library.md). |
 | `application/boards/` | [Project boards](project-boards.md), card operations and SQLite persistence. |
+| `application/flow_events/` | The flow event journal: the workspace outbox (`events.sqlite3`), task, check and worktree events, actor naming, retention and the wake-up the engine waits on. Card events are written by `application/boards/outbox.rs`. |
 | `tasks.rs`, `tasks/`, `credentials.rs` | Task policy/persistence and agent identity credentials. See [tasks](agent-tasks.md) and [grants](agent-grants.md). |
 | `emu/`, `tmux/` | Terminal mirror and tmux transport. See [capture](daemon-terminal-capture.md). |
 | `doctor.rs` | Read-only host readiness checks behind `GET /api/doctor`; `slopctl doctor` adds client checks and renders them. See [diagnostics](ops-diagnostics.md). |

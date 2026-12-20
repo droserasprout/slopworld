@@ -4,7 +4,7 @@ use super::*;
 use wire::BoardEdit;
 
 fn board_with_cards<'a>(db: &'a mut Connection, titles: &[&str]) -> Transaction<'a> {
-    create_tables(&db).unwrap();
+    create_tables(db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "SW").unwrap();
     let board = snapshot::read(&tx).unwrap().boards.remove(0);

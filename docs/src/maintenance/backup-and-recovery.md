@@ -12,9 +12,9 @@ covers overrides and sidecar locations.
   records, libraries, presets, `agent_templates/`, `client-preferences.json`, jukebox
   stations.
 - `~/.local/share/slopworld/`: agent and shell definitions, worktree and task records,
-  `boards.sqlite3` with its `-wal` and `-shm` files, private state in `sessions/` with
-  its trash, app `profiles/` (which hold CLI logins), Spotify sign-in, any
-  `workspace.save-journal`.
+  `boards.sqlite3` and `events.sqlite3` with their `-wal` and `-shm` files, private
+  state in `sessions/` with its trash, app `profiles/` (which hold CLI logins), Spotify
+  sign-in, any `workspace.save-journal`.
 
 Also copy projects, worktrees, cache mounts and credential sources, which live
 outside these roots, and on each client machine its saved connections in

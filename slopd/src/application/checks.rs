@@ -8,11 +8,11 @@
 //! (agent tool timeouts would kill a long wait), and land never runs one.
 
 use super::{Application, flow_events};
-use crate::flows::events::{Actor, EventKind};
 use crate::checks::runner::{self, Ended, Job};
 use crate::checks::store::Store;
 use crate::checks::{CheckRun, RunStatus, TAIL_BYTES, Trigger, tree};
 use crate::config::{CheckCfg, ProjectCfg, expand};
+use crate::flows::events::{Actor, EventKind};
 use crate::worktrees::{Worktree, WorktreePhase};
 use anyhow::{Result, anyhow, bail};
 use std::collections::HashMap;

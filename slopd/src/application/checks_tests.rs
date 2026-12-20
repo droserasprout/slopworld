@@ -229,3 +229,65 @@ async fn refusals_name_what_is_missing() {
         .to_string();
     assert!(main.contains("checks run on worktrees"), "{main}");
 }
+
+/// The workspace events once `count` have been appended: a run's record is saved before
+/// its event.
+async fn flow_events(app: &Application, count: usize) -> Vec<crate::flows::events::WorkspaceEvent> {
+    use crate::flows::events::EventSource;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let events = app
+            .services
+            .flow_events
+            .workspace
+            .read_after(0, 100)
+            .unwrap();
+        if events.len() >= count {
+            return events;
+        }
+        assert!(Instant::now() < deadline, "only {events:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_finished_run_appends_check_finished_with_its_verdict() {
+    use crate::flows::events::{Actor, EventKind};
+    let fixture = Fixture::new(
+        vec![check("pass", "true", &[]), check("fail", "false", &[])],
+        Vec::new(),
+    )
+    .await;
+    let passed = fixture.start("pass").await.unwrap().runs.remove(0);
+    fixture.settled(&passed.id).await;
+    let failed = fixture.start("fail").await.unwrap().runs.remove(0);
+    fixture.settled(&failed.id).await;
+    let events = flow_events(&fixture.app, 2).await;
+    let finished: Vec<_> = events
+        .iter()
+        .map(|event| {
+            assert_eq!(event.project, PROJECT);
+            assert_eq!(event.actor, Actor::Daemon);
+            event.kind.clone()
+        })
+        .collect();
+    assert_eq!(
+        finished,
+        [
+            EventKind::CheckFinished {
+                run: passed.id,
+                worktree: TREE.into(),
+                check: "pass".into(),
+                status: "passed".into(),
+                passed: true,
+            },
+            EventKind::CheckFinished {
+                run: failed.id,
+                worktree: TREE.into(),
+                check: "fail".into(),
+                status: "failed".into(),
+                passed: false,
+            },
+        ]
+    );
+}

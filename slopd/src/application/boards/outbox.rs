@@ -15,15 +15,38 @@ use rusqlite::{Connection, OptionalExtension, Transaction};
 /// A card change an edit made, before its references are resolved.
 #[derive(Debug)]
 pub(super) enum Change {
-    Created { column: String },
-    Moved { from: String, to: String },
-    Assigned { to: String },
-    Labeled { added: Vec<String>, removed: Vec<String> },
-    Commented { comment: i64 },
-    Checked { item: i64, done: bool },
-    Linked { kind: String, target: String, added: bool },
-    Updated { field: &'static str },
-    Archived { restored: bool },
+    Created {
+        column: String,
+    },
+    Moved {
+        from: String,
+        to: String,
+    },
+    Assigned {
+        to: String,
+    },
+    Labeled {
+        added: Vec<String>,
+        removed: Vec<String>,
+    },
+    Commented {
+        comment: i64,
+    },
+    Checked {
+        item: i64,
+        done: bool,
+    },
+    Linked {
+        kind: String,
+        target: String,
+        added: bool,
+    },
+    Updated {
+        field: &'static str,
+    },
+    Archived {
+        restored: bool,
+    },
     /// Resolved before the card row goes: see [`removed`].
     Removed(CardRef),
 }

@@ -178,21 +178,37 @@ fn perform(
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
-        Action::AddCard => {
-            let card = add_card(tx, e, editor)?;
-            changes.push(
-                &card,
-                Change::Created {
-                    column: e.column.clone(),
-                },
-            );
-            return Ok(Some(card));
-        }
+        Action::AddCard => return add_card(tx, e, editor, changes).map(Some),
         Action::RenameColumn
         | Action::MoveColumn
         | Action::RemoveColumn
         | Action::ArchiveColumn
         | Action::SetColumnRole => edit_column(tx, action, e, author, changes)?,
+        Action::MoveCard | Action::ArchiveCard | Action::RestoreCard => {
+            place_card(tx, action, e, editor, changes)?;
+        }
+        Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
+            bail!("unknown board action")
+        }
+        _ => {
+            if let Some(change) = edit_card(tx, action, e, editor)? {
+                changes.push(&e.card, change);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Move, archive or restore a card: the edits that change where it is.
+fn place_card(
+    tx: &Transaction<'_>,
+    action: Action,
+    e: &BoardEdit,
+    editor: &Editor,
+    changes: &mut Changes,
+) -> Result<()> {
+    let author = editor.author.as_str();
+    match action {
         Action::MoveCard => {
             let from: String =
                 tx.query_row("SELECT col FROM cards WHERE id=?", [&e.card], |r| r.get(0))?;
@@ -218,16 +234,9 @@ fn perform(
             restore(tx, e, author)?;
             changes.push(&e.card, Change::Archived { restored: true });
         }
-        Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
-            bail!("unknown board action")
-        }
-        _ => {
-            if let Some(change) = edit_card(tx, action, e, editor)? {
-                changes.push(&e.card, change);
-            }
-        }
+        _ => bail!("unknown board action"),
     }
-    Ok(None)
+    Ok(())
 }
 
 /// Checked in the edit's transaction: a key that names another card than the writer
@@ -255,7 +264,13 @@ fn has_details(e: &BoardEdit) -> bool {
 
 /// Create the card, then set each detail through the edit that would set it later, so
 /// one call validates and records them the same way. Any refusal rolls the card back.
-fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<String> {
+/// Its `card.created` event covers those first details.
+fn add_card(
+    tx: &Transaction<'_>,
+    e: &BoardEdit,
+    editor: &Editor,
+    changes: &mut Changes,
+) -> Result<String> {
     let author = editor.author.as_str();
     ensure_column(tx, e)?;
     required(&e.text, "card title")?;
@@ -278,7 +293,6 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<Stri
             text: text.into(),
             ..BoardEdit::default()
         };
-        // The created event covers the card's first details.
         edit_card(tx, action, &edit, editor).map(drop)
     };
     if !e.description.is_empty() {
@@ -296,6 +310,12 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<Stri
     for link in &e.links {
         detail(Action::Link, &link.kind, &link.target)?;
     }
+    changes.push(
+        &id,
+        Change::Created {
+            column: e.column.clone(),
+        },
+    );
     Ok(id)
 }
 

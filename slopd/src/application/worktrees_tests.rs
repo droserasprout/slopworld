@@ -353,3 +353,60 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
     assert_eq!(remaining.len(), 1, "{remaining:?}");
     assert_eq!(remaining[0].id, SIBLING);
 }
+
+#[tokio::test]
+async fn creating_and_removing_a_worktree_append_their_events_once_saved() {
+    use crate::flows::events::{Actor, EventKind, EventSource};
+    let root = crate::worktrees::tests::repo();
+    let project = ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id(PROJECT);
+    let manager = crate::session::test_manager(Config {
+        projects: vec![project],
+        ..Default::default()
+    });
+    let application = crate::application::Application::from_runtime(&manager);
+    let created = Box::pin(
+        Worktrees::new(&application).create_worktree(WorktreeRequest {
+            project: "repo".into(),
+            name: "feature".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    Worktrees::new(&application)
+        .remove_worktree("repo".into(), created.id.clone())
+        .await
+        .unwrap();
+    let events = application
+        .services
+        .flow_events
+        .workspace
+        .read_after(0, 10)
+        .unwrap();
+    let recorded: Vec<_> = events
+        .into_iter()
+        .map(|event| (event.project, event.actor, event.kind))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            (
+                PROJECT.to_owned(),
+                Actor::Daemon,
+                EventKind::WorktreeCreated {
+                    worktree: created.id.clone(),
+                    name: "feature".into()
+                }
+            ),
+            (
+                PROJECT.to_owned(),
+                Actor::Daemon,
+                EventKind::WorktreeRemoved {
+                    worktree: created.id,
+                    name: "feature".into()
+                }
+            ),
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

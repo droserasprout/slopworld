@@ -26,7 +26,11 @@ pub(crate) fn create(db: &Connection, table: &str) -> Result<()> {
 /// holds one, so the event commits or rolls back with the change it describes.
 pub(crate) fn insert(db: &Connection, table: &str, event: &NewEvent) -> Result<i64> {
     let actor = serde_json::to_string(&event.actor)?;
-    let cause = event.cause.as_ref().map(serde_json::to_string).transpose()?;
+    let cause = event
+        .cause
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     let payload = serde_json::to_string(&event.kind)?;
     db.prepare_cached(&format!(
         "INSERT INTO {table}(kind,project,actor,cause,at_ms,payload) VALUES(?,?,?,?,?,?)"

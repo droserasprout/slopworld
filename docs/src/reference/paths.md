@@ -37,6 +37,7 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `worktrees/<id>.toml` | Registered checkouts and phases. |
 | `tasks/<id>.toml` | Task records. |
 | `boards.sqlite3` | Project boards and archives. |
+| `events.sqlite3` | Recent workspace events for flows: tasks, checks, worktrees. `0600`. |
 | `credentials.toml` | Agent identity credentials. `0600`. |
 | `browser-sessions.json` | Paired browsers' token hashes. `0600`. Delete to sign all browsers out. |
 | `workspace.save-journal` | Pending transaction recovery; do not delete. |

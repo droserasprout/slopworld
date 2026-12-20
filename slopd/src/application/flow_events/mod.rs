@@ -57,7 +57,10 @@ impl FlowEvents {
         }
     }
 
-    #[expect(dead_code, reason = "the flows service (M2, M4) appends runs and decisions")]
+    #[expect(
+        dead_code,
+        reason = "the flows service (M2, M4) appends runs and decisions"
+    )]
     pub(crate) fn sink(&self) -> Arc<dyn EventSink> {
         Arc::clone(&self.workspace) as Arc<dyn EventSink>
     }
@@ -87,7 +90,10 @@ impl FlowEvents {
 fn cap(workspace: &WorkspaceLog, board: &BoardOutbox) {
     let before = outbox::retention_cutoff();
     for (outbox, result) in [
-        (Outbox::Workspace, workspace.cap(outbox::KEEP_EVENTS, before)),
+        (
+            Outbox::Workspace,
+            workspace.cap(outbox::KEEP_EVENTS, before),
+        ),
         (Outbox::Board, board.cap(outbox::KEEP_EVENTS, before)),
     ] {
         match result {

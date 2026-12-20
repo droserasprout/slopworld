@@ -81,41 +81,49 @@ impl Store {
         };
         let (catalog, wrote_events) = self
             .transaction(projects, access, move |tx, revision| {
-            let Some((edit, editor)) = edit else {
+                let Some((edit, editor)) = edit else {
+                    let revision = revision.current(tx)?.revision(None);
+                    return Ok((
+                        wire::BoardCatalog {
+                            revision,
+                            ..snapshot::read(tx)?
+                        },
+                        false,
+                    ));
+                };
+                let issued = outbox::last_seq(tx)?;
+                let board = edit.board.clone();
+                // Resolved before the edit: a removed card no longer resolves after it.
+                let card = match Action::parse(&edit.action) {
+                    Ok(action) if action.targets_card() => {
+                        edits::find_card(tx, &board, &edit.card)?
+                    }
+                    _ => None,
+                };
+                let created = apply_board_edit(tx, edit, editor, live_project)?;
                 let revision = revision.current(tx)?.revision(None);
-                return Ok((wire::BoardCatalog {
-                    revision,
-                    ..snapshot::read(tx)?
-                }, false));
-            };
-            let issued = outbox::last_seq(tx)?;
-            let board = edit.board.clone();
-            // Resolved before the edit: a removed card no longer resolves after it.
-            let card = match Action::parse(&edit.action) {
-                Ok(action) if action.targets_card() => edits::find_card(tx, &board, &edit.card)?,
-                _ => None,
-            };
-            let created = apply_board_edit(tx, edit, editor, live_project)?;
-            let revision = revision.current(tx)?.revision(None);
-            let touched: Option<Vec<String>> = created.clone().or(card).map(|card| vec![card]);
-            let shown = match &touched {
-                Some(card) => Filter {
-                    cards: Some(card),
-                    ..Filter::default()
-                },
-                None => Filter {
-                    board: Some(&board),
-                    ..Filter::default()
-                },
-            };
-            let wrote_events = outbox::last_seq(tx)? != issued;
-            Ok((wire::BoardCatalog {
-                revision,
-                created: created.unwrap_or_default(),
-                ..snapshot::read_filtered(tx, shown)?
-            }, wrote_events))
-        })
-        .await?;
+                let touched: Option<Vec<String>> = created.clone().or(card).map(|card| vec![card]);
+                let shown = match &touched {
+                    Some(card) => Filter {
+                        cards: Some(card),
+                        ..Filter::default()
+                    },
+                    None => Filter {
+                        board: Some(&board),
+                        ..Filter::default()
+                    },
+                };
+                let wrote_events = outbox::last_seq(tx)? != issued;
+                Ok((
+                    wire::BoardCatalog {
+                        revision,
+                        created: created.unwrap_or_default(),
+                        ..snapshot::read_filtered(tx, shown)?
+                    },
+                    wrote_events,
+                ))
+            })
+            .await?;
         if wrote_events {
             // One consumer (the engine): a stored permit covers a commit between its reads.
             self.appended.notify_one();

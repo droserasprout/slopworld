@@ -319,6 +319,52 @@ async fn a_ready_worktree_lands_records_the_card_and_is_removed_with_its_branch(
         "{:?}",
         card.comments
     );
+    assert_landing_events(&fixture, &tip);
+}
+
+/// Flow events of a land by the host: the lander lands, comments and moves the card;
+/// the daemon removes the worktree.
+fn assert_landing_events(fixture: &Fixture, tip: &str) {
+    use crate::flows::events::{Actor, EventKind, EventSource};
+    let journal = &fixture.app.services.flow_events;
+    let workspace: Vec<_> = journal
+        .workspace
+        .read_after(0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|event| (event.actor, event.kind))
+        .collect();
+    assert_eq!(
+        workspace,
+        [
+            (
+                Actor::Host,
+                EventKind::WorktreeLanded {
+                    worktree: TREE.into(),
+                    target: "refs/heads/master".into(),
+                    tip: tip.into()
+                }
+            ),
+            (
+                Actor::Daemon,
+                EventKind::WorktreeRemoved {
+                    worktree: TREE.into(),
+                    name: "feature".into()
+                }
+            ),
+        ]
+    );
+    let board: Vec<_> = journal
+        .board
+        .read_after(0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|event| (event.actor, event.kind.name()))
+        .collect();
+    assert_eq!(
+        board.get(board.len() - 2..),
+        Some(&[(Actor::Host, "card.commented"), (Actor::Host, "card.moved")][..])
+    );
 }
 
 #[tokio::test]
@@ -634,7 +680,7 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
         ["nothing_to_land"]
     );
     landing
-        .record_fast_forward(&selected, &readiness.git)
+        .record_fast_forward(&selected, &readiness.git, &host())
         .await
         .unwrap();
     let report = fixture.land(host(), LandOptions::default()).await;
