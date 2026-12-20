@@ -360,9 +360,10 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
     let mut shown = 0;
     for flow in flows.iter().take(FLOW_LIMIT) {
         let entry = flow_entry(flow);
-        // Agent-written text must not crowd out the briefing: stop at the section budget
-        // and count the rest, rather than cut an entry (and its command) in the middle.
-        if section + entry.len() > FLOW_SECTION_LIMIT && shown > 0 {
+        // Agent-written text must not crowd out the briefing: stop at the section budget,
+        // the first entry included (escapes can make even one entry too long), and count
+        // the rest rather than cut an entry (and its command) in the middle.
+        if section + entry.len() > FLOW_SECTION_LIMIT {
             break;
         }
         section += entry.len();
@@ -423,7 +424,8 @@ fn flow_entry(flow: &FlowSummary) -> String {
     if let Some(command) = start_command(flow).filter(|command| command.len() <= FIELD_LIMIT) {
         push_line(&mut out, &format!("  Start: `{command}`"));
     }
-    if cut && valid_name(&flow.name) {
+    // The name is repeated whole only when it is short and safe to paste.
+    if cut && valid_name(&flow.name) && flow.name.len() <= NAME_LIMIT {
         push_line(
             &mut out,
             &format!("  Details: `slopctl flow show {}`", flow.name),

@@ -533,3 +533,28 @@ fn long_flow_text_is_cut_and_the_section_bounded_with_whole_commands() {
     );
     assert!(text.contains("- `flow-0`"), "{text}");
 }
+
+#[test]
+fn an_escape_heavy_first_flow_is_counted_instead_of_breaking_the_budget() {
+    let mut flow = deliver_flow();
+    flow.description = "\u{202e}".repeat(FIELD_LIMIT);
+    flow.triggers[0].summary = "\u{202e}".repeat(FIELD_LIMIT);
+    let entry = flow_entry(&flow);
+    assert!(entry.len() > FLOW_SECTION_LIMIT, "{} bytes", entry.len());
+    let mut text = String::new();
+    render_flows(&mut text, &[flow, deliver_flow()]);
+    assert!(!text.contains("- `deliver`"), "{text}");
+    assert!(
+        text.contains("\n- 2 more; `slopctl flow list` lists them\n"),
+        "{text}"
+    );
+    assert!(text.len() < 600, "{} bytes", text.len());
+
+    // A long but valid name is not repeated whole in a Details line.
+    let mut long = deliver_flow();
+    long.name = "a".repeat(FIELD_LIMIT);
+    long.description = "d".repeat(FIELD_LIMIT + 1);
+    let entry = flow_entry(&long);
+    assert!(!entry.contains("Details:"), "{entry}");
+    assert!(!entry.contains(&long.name), "{entry}");
+}
