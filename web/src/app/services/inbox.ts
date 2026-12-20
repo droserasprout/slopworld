@@ -85,6 +85,13 @@ export class AnswerRefused extends Error {
   }
 }
 
+/** A refused answer, kept so the user sees who answered first. */
+export interface Refusal {
+  readonly message: string;
+  /** The decision as it stands after the refusal, when it could be read. */
+  readonly decision: Decision | undefined;
+}
+
 export class InboxService {
   readonly inbox: Resource<InboxReply>;
   /** Open decisions, from the last read or the newer count a push announced. */
@@ -93,6 +100,8 @@ export class InboxService {
   readonly alerts: Value<readonly Notification[]>;
   /** Open decisions and alerts: the top bar's badge. */
   readonly count = new Value(0);
+  /** Refused answers by decision ID, until dismissed or the daemon changes. */
+  readonly refusals = new Value<ReadonlyMap<string, Refusal>>(new Map());
 
   constructor(
     readonly hub: Hub,
@@ -116,8 +125,12 @@ export class InboxService {
     this.openDecisions.subscribe(count);
     this.alerts.subscribe(count);
     count();
-    // Another daemon's decisions are not this one's.
-    hub.endpointIdentity?.subscribe(() => this.openDecisions.set(0));
+    // Another daemon's decisions and refusals are not this one's; its alerts clear with the
+    // pending list (`NotificationsService`).
+    hub.endpointIdentity?.subscribe(() => {
+      this.openDecisions.set(0);
+      this.refusals.set(new Map());
+    });
   }
 
   /** Follow the Inbox until the returned release. */
@@ -132,10 +145,12 @@ export class InboxService {
   /**
    * Answer a decision with a choice (empty for an open question) and a comment, sent only
    * where the choice takes one. A refusal (someone answered first, or it expired) throws
-   * `AnswerRefused` with the decision read again.
+   * `AnswerRefused` with the decision read again, and is kept in `refusals` while the daemon
+   * that refused is still the one connected.
    */
   async answer(asked: Decision, choice: string, comment: string): Promise<Decision> {
     const { id } = asked;
+    const endpoint = this.hub.endpointIdentity?.get();
     const generation = requireConnection(this.hub);
     try {
       const decision = await this.hub.call("decisionAnswer", "POST", {
@@ -147,14 +162,32 @@ export class InboxService {
     } catch (error) {
       if (!(error instanceof DaemonHttpError) || error.status !== 409) throw error;
       const current = await this.hub.call("decision", "GET", { params: { id }, caller: HOST }).catch(() => undefined);
-      throw new AnswerRefused(describeError(error), generation === this.hub.generation ? current : undefined);
+      const refused = new AnswerRefused(describeError(error), generation === this.hub.generation ? current : undefined);
+      if (endpoint === this.hub.endpointIdentity?.get()) {
+        this.refusals.set(
+          new Map(this.refusals.get()).set(id, { message: refused.message, decision: refused.decision }),
+        );
+      }
+      throw refused;
     } finally {
       if (this.hub.generation === generation) void this.inbox.refresh();
     }
   }
 
-  /** Dismiss alerts by ID; the daemon publishes the pending list without them. */
+  /** Stop showing a refused answer. */
+  forgetRefusal(id: string): void {
+    if (!this.refusals.get().has(id)) return;
+    const next = new Map(this.refusals.get());
+    next.delete(id);
+    this.refusals.set(next);
+  }
+
+  /**
+   * Dismiss alerts by ID; the daemon publishes the pending list without them. Only IDs still
+   * listed go out: an ID from another daemon's list would name an unrelated alert here.
+   */
   dismissAlerts(ids: readonly bigint[]): void {
-    this.notifications.dismiss(ids);
+    const listed = new Set(this.alerts.get().map(({ id }) => id));
+    this.notifications.dismiss(ids.filter((id) => listed.has(id)));
   }
 }

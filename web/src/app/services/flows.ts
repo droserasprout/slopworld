@@ -4,10 +4,12 @@
 //! conditional read (`since=REVISION`, `unchanged` keeps the held value) refreshed by the
 //! `flows` and `runs` pushes, which only invalidate: run counts live in each flow's summary.
 //! A flow's source is held per (project, name) while a view shows it and is read again when a
-//! `flows` push names its project. Saves and settings publish their reply and refresh the
-//! list; a save with a stale `base_hash` fails as `FlowConflict`. Checks of unsaved text are
-//! pure and hold no state: their caller drops stale replies (the editor's linter compares
-//! documents).
+//! `flows` push names its project. Saves, settings and reloads of a held source are ordered
+//! here, the one place that publishes into it: each takes the next place in the source's
+//! operation order on its connection, and a reply publishes only while nothing newer (another
+//! operation, a push, a reconnect) started since; an overtaken reply reads the source again
+//! instead. A save with a stale `base_hash` fails as `FlowConflict`. Checks of unsaved text
+//! are pure and hold no state: the page (`views/flows/flowPage.ts`) orders their replies.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
@@ -42,6 +44,17 @@ export function modeBlocked(summary: FlowSummary, mode: FlowMode): string | null
   if (!summary.valid) return "Fix the errors and failing tests first: an invalid flow cannot run.";
   if (mode === "on" && summary.approval === "pending") return "Approve this flow first: an agent wrote it.";
   return null;
+}
+
+const APPROVAL_LABELS: Record<string, string> = {
+  pending: "needs approval",
+  approved: "approved",
+  not_required: "no approval needed",
+};
+
+/** How a flow's approval state reads; an unknown wire value shows as itself. */
+export function approvalLabel(approval: string): string {
+  return APPROVAL_LABELS[approval] ?? approval;
 }
 
 /** The validation message for a new flow's name, or null when it is acceptable. */
@@ -88,6 +101,15 @@ interface SourceEntry {
   readonly resource: Resource<FlowSource>;
   readonly release: () => void;
   users: number;
+  /** Bumped by every operation on the source and every push naming it. */
+  order: number;
+}
+
+/** An operation's place in a held source's order, on the connection it started on. */
+interface Ticket {
+  readonly entry: SourceEntry | undefined;
+  readonly order: number;
+  readonly generation: number;
 }
 
 const flowKey = (project: string, name: string) => `${project}\n${name}`;
@@ -123,7 +145,7 @@ export class FlowsService {
     // A push names the projects whose flows changed; none named means any may have.
     hub.on("flows", ({ projects }) => {
       for (const entry of this.#sources.values()) {
-        if (!projects.length || projects.includes(entry.project)) void entry.resource.refresh();
+        if (!projects.length || projects.includes(entry.project)) void this.#refresh(entry);
       }
     });
   }
@@ -146,7 +168,7 @@ export class FlowsService {
       const resource = new Resource<FlowSource>(this.hub, {
         load: (hub) => hub.call("flow", "GET", { params: { project, name }, caller: HOST }),
       });
-      entry = { project, resource, release: resource.retain(), users: 0 };
+      entry = { project, resource, release: resource.retain(), users: 0, order: 0 };
       this.#sources.set(key, entry);
     }
     entry.users++;
@@ -156,7 +178,7 @@ export class FlowsService {
       value: held.resource.value,
       error: held.resource.error,
       loading: held.resource.loading,
-      refresh: () => held.resource.refresh(),
+      refresh: () => this.#refresh(held),
       release: () => {
         if (released) return;
         released = true;
@@ -173,7 +195,8 @@ export class FlowsService {
    * was saved since then (`FlowConflict`).
    */
   async save(body: FlowSave): Promise<FlowSource> {
-    const generation = requireConnection(this.hub);
+    const ticket = this.#begin(body.project ?? "", body.name ?? "");
+    const { generation } = ticket;
     let reply: FlowSource;
     try {
       reply = await this.hub.call("flows", "POST", { body, caller: HOST });
@@ -186,43 +209,78 @@ export class FlowsService {
     } finally {
       if (this.hub.generation === generation) void this.list.refresh();
     }
-    requireConnection(this.hub, generation);
-    this.#sources.get(flowKey(body.project ?? "", body.name ?? ""))?.resource.publish(reply);
+    this.#land(ticket, (resource) => resource.publish(reply));
     return reply;
   }
 
   /**
-   * Read a held flow's source now, publishing it; throws when the read fails, unlike a
-   * refresh, which keeps the last value. The page reloads a draft away only on this answer.
+   * Read a held flow's source afresh and return it as the source now stands; throws when that
+   * read fails, unlike a refresh, which keeps the last value. The read is the held source's
+   * own, so an operation that lands later still wins, and what this returns is what it holds.
+   * The page reloads a draft away only on this answer.
    */
   async reload(project: string, name: string): Promise<FlowSource> {
     const generation = requireConnection(this.hub);
-    const source = await this.hub.call("flow", "GET", { params: { project, name }, caller: HOST });
+    const entry = this.#sources.get(flowKey(project, name));
+    if (!entry) return this.hub.call("flow", "GET", { params: { project, name }, caller: HOST });
+    await this.#refresh(entry);
     requireConnection(this.hub, generation);
-    this.#sources.get(flowKey(project, name))?.resource.publish(source);
+    const failure = entry.resource.error.get();
+    const source = entry.resource.value.get();
+    if (failure) throw new Error(failure);
+    if (!source) throw new Error("The flow could not be read.");
     return source;
   }
 
   /**
    * Change a flow's mode or approval; the daemon refuses what the flow may not do yet. The
-   * reply's summary joins a held source only when it describes the same saved version and no
-   * read is under way; otherwise the source is read again, so a summary never pairs with
-   * another version's text (whose hash a later save would send as its base).
+   * reply's summary joins a held source only when nothing started on it since (the order, not
+   * the hash, decides between two changes of the same text), it describes the same saved
+   * version, and no read is under way; otherwise the source is read again, so a summary never
+   * pairs with another version's text (whose hash a later save would send as its base).
    */
   async settings(project: string, name: string, body: FlowSettingsChange): Promise<FlowSummary> {
-    const generation = requireConnection(this.hub);
+    const ticket = this.#begin(project, name);
+    const { generation } = ticket;
     try {
       const summary = await this.hub.call("flowSettings", "PUT", { params: { project, name }, body, caller: HOST });
-      requireConnection(this.hub, generation);
-      const held = this.#sources.get(flowKey(project, name))?.resource;
-      const source = held?.value.get();
-      if (held && source && source.summary?.hash === summary.hash && !held.loading.get()) {
-        held.publish({ ...source, summary });
-      } else if (held) void held.refresh();
+      this.#land(ticket, (held, entry) => {
+        const source = held.value.get();
+        if (source && source.summary?.hash === summary.hash && !held.loading.get())
+          held.publish({ ...source, summary });
+        else void this.#refresh(entry);
+      });
       return summary;
     } finally {
       if (this.hub.generation === generation) void this.list.refresh();
     }
+  }
+
+  /** Read a held source again; it takes a place in the order, so replies started before it re-read. */
+  #refresh(entry: SourceEntry): Promise<void> {
+    entry.order++;
+    return entry.resource.refresh();
+  }
+
+  /** Start an operation on a flow: its place in the held source's order, on this connection. */
+  #begin(project: string, name: string): Ticket {
+    const generation = requireConnection(this.hub);
+    const entry = this.#sources.get(flowKey(project, name));
+    return { entry, order: entry ? ++entry.order : 0, generation };
+  }
+
+  /**
+   * Publish an operation's reply into the held source if nothing newer started on it since;
+   * otherwise read the source again, which serves whatever the overlap left. A reply from a
+   * replaced connection throws: its outcome is unknown there.
+   */
+  #land(ticket: Ticket, publish: (resource: Resource<FlowSource>, entry: SourceEntry) => void): void {
+    requireConnection(this.hub, ticket.generation);
+    const { entry } = ticket;
+    // Released (and maybe held again as a new entry): the next holder reads afresh.
+    if (!entry?.users) return;
+    if (entry.order === ticket.order) publish(entry.resource, entry);
+    else void this.#refresh(entry);
   }
 
   /** Diagnostics (and with `runTests` test results) for unsaved text; writes nothing. */

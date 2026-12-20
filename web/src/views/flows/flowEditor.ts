@@ -3,8 +3,8 @@
 //! One view shows either of a flow's two files, `NAME.star` or `NAME_test.star`; each keeps its
 //! own state (text, selection, undo history) while the other is shown. `@codemirror/lint` asks
 //! `check` for diagnostics shortly after typing stops, sending both drafts, and keeps the reply
-//! only while the document is the one it checked. The page (`FlowView`) owns saving, the
-//! source's lifetime and what a failed check shows.
+//! only while the document is the one it checked. The page model (`flowPage.ts`) owns saving,
+//! the source's lifetime and which replies show.
 
 import { python } from "@codemirror/lang-python";
 import { syntaxHighlighting } from "@codemirror/language";
@@ -17,14 +17,10 @@ import { appearance } from "../../ui/themes/themes";
 import { codeHighlighter } from "../readers/codeHighlight";
 import { codeTheme } from "../readers/codeTheme";
 import { type FlowFile, lintDiagnostics } from "./diagnostics";
+import type { FlowTexts } from "./flowPage";
 
 /** Typing pauses this long before the daemon checks the draft. */
 const CHECK_DELAY_MS = 600;
-
-export interface FlowTexts {
-  readonly text: string;
-  readonly testText: string;
-}
 
 export interface FlowEditorOptions extends FlowTexts {
   /** The flow's name: diagnostics name their file by it. */

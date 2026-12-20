@@ -57,6 +57,8 @@ export async function routedHub() {
   const handlers = new Map<string, Handler>();
   const requests: Request[] = [];
   let socket: SocketHandlers | null = null;
+  /** The daemon the next socket reaches. */
+  let identity: number | undefined;
   const transport: Transport = {
     kind: "browser",
     async http(method, url, body, _keepalive, caller) {
@@ -69,7 +71,7 @@ export async function routedHub() {
     },
     async connect(next: SocketHandlers): Promise<DaemonSocket> {
       socket = next;
-      return { send() {}, close() {} };
+      return { send() {}, close() {}, endpointIdentity: identity };
     },
   };
   const hub = new Hub(transport, clock);
@@ -91,6 +93,11 @@ export async function routedHub() {
       socket?.closed("gone");
       clock.fire();
       await tick();
+    },
+    /** Connect to another daemon: a reconnect with a new endpoint identity. */
+    async switchDaemon(next: number) {
+      identity = next;
+      await this.reconnect();
     },
   };
 }

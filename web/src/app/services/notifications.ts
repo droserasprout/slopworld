@@ -22,6 +22,8 @@ export class NotificationsService {
 
   constructor(private readonly hub: Hub) {
     hub.on("attention", (attention) => this.pending.set(attention.pending));
+    // Notification IDs are one daemon's: another's list arrives in its first messages.
+    hub.endpointIdentity?.subscribe(() => this.pending.set([]));
     hub.on("notification", (notification) => {
       for (const listener of this.#listeners) listener(notification);
     });

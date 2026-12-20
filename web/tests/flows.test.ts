@@ -20,7 +20,6 @@ import {
   FlowsReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { diagnosticCounts, lintDiagnostics, toLintDiagnostic } from "../src/views/flows/diagnostics";
-import { ReplyOrder } from "../src/views/flows/replyOrder";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 const summary = (name: string, fields: Record<string, unknown> = {}) =>
@@ -374,29 +373,98 @@ describe("flow diagnostics in the editor", () => {
   });
 });
 
-describe("check and test replies", () => {
-  it("publishes only the newest reply for the current draft, whatever order they complete in", () => {
-    const order = new ReplyOrder();
-    const older = order.begin(1);
-    const newer = order.begin(1);
-    // The newer check lands first; the older one, landing later, must not overwrite it.
-    expect(order.accept(newer, 1)).toBe(true);
-    expect(order.accept(older, 1)).toBe(false);
+describe("flow source operation order", () => {
+  /** A held source whose reads answer in the order the test resolves them. */
+  async function heldSource() {
+    const daemon = await routedHub();
+    const reads: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("GET /api/flows/p1/deliver", () => {
+      const read = deferred<Uint8Array>();
+      reads.push(read);
+      return read.promise;
+    });
+    const flows = new FlowsService(daemon.hub);
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    reads[0]!.resolve(source("A", "a"));
+    await tick();
+    return { daemon, flows, held, reads };
+  }
+  const source = (text: string, hash: string, fields: Record<string, unknown> = {}) =>
+    reply(FlowSourceSchema, { summary: summary("deliver", { hash, ...fields }), text });
+
+  it("never lets a delayed reload publish over a later save, nor return the older text", async () => {
+    const { daemon, flows, held, reads } = await heldSource();
+    const save = deferred<Uint8Array>();
+    daemon.route("POST /api/flows", () => save.promise);
+    const reloading = flows.reload("p1", "deliver");
+    await tick();
+    const saving = flows.save({ project: "p1", name: "deliver", text: "B", baseHash: "a" });
+    await tick();
+    save.resolve(source("B", "b"));
+    await saving;
+    expect(held.value.get()?.text).toBe("B");
+    // The reload's read was served before the save: it lands last and loses.
+    reads[1]!.resolve(source("A", "a"));
+    expect((await reloading).text).toBe("B");
+    expect(held.value.get()?.text).toBe("B");
   });
 
-  it("drops a reply computed for an earlier draft unless the caller keeps those", () => {
-    const order = new ReplyOrder();
-    const before = order.begin(1);
-    expect(order.accept(before, 2)).toBe(false);
-    const tests = order.begin(2);
-    expect(order.accept(tests, 3, true)).toBe(true);
+  it("reads again instead of publishing a save that a push overtook", async () => {
+    const { daemon, flows, held, reads } = await heldSource();
+    const save = deferred<Uint8Array>();
+    daemon.route("POST /api/flows", () => save.promise);
+    const saving = flows.save({ project: "p1", name: "deliver", text: "B", baseHash: "a" });
+    await tick();
+    // Someone saved C after B; its push arrives before the save's reply.
+    daemon.push({ case: "flows", value: { projects: ["p1"] } });
+    await tick();
+    reads[1]!.resolve(source("C", "c"));
+    await tick();
+    save.resolve(source("B", "b"));
+    expect((await saving).summary?.hash).toBe("b");
+    expect(held.value.get()?.text).toBe("C");
+    await tick();
+    expect(reads).toHaveLength(3);
+    reads[2]!.resolve(source("C", "c"));
+    await tick();
+    expect(held.value.get()?.text).toBe("C");
   });
 
-  it("drops everything in flight when the draft is replaced", () => {
-    const order = new ReplyOrder();
-    const pending = order.begin(4);
-    order.reset();
-    expect(order.accept(pending, 4)).toBe(false);
-    expect(order.accept(order.begin(5), 5)).toBe(true);
+  it("orders settings changes of the same text by when they started, not by hash", async () => {
+    const { daemon, flows, held, reads } = await heldSource();
+    const answers: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("PUT /api/flows/p1/deliver/settings", () => {
+      const answer = deferred<Uint8Array>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const first = flows.settings("p1", "deliver", { mode: "on" });
+    await tick();
+    const second = flows.settings("p1", "deliver", { mode: "dry_run" });
+    await tick();
+    // The later change answers first and publishes; the earlier one, landing last, reads again.
+    answers[1]!.resolve(reply(FlowSummarySchema, summary("deliver", { hash: "a", mode: "dry_run" })));
+    await second;
+    expect(held.value.get()?.summary?.mode).toBe("dry_run");
+    answers[0]!.resolve(reply(FlowSummarySchema, summary("deliver", { hash: "a", mode: "on" })));
+    await first;
+    expect(held.value.get()?.summary?.mode).toBe("dry_run");
+    expect(reads).toHaveLength(2);
+    reads[1]!.resolve(source("A", "a", { mode: "dry_run" }));
+    await tick();
+    expect(held.value.get()?.summary?.mode).toBe("dry_run");
+  });
+
+  it("keeps a reply from a replaced connection out, even with nothing else started", async () => {
+    const { daemon, flows, held } = await heldSource();
+    const answer = deferred<Uint8Array>();
+    daemon.route("PUT /api/flows/p1/deliver/settings", () => answer.promise);
+    const changing = flows.settings("p1", "deliver", { mode: "on" });
+    await tick();
+    await daemon.reconnect();
+    answer.resolve(reply(FlowSummarySchema, summary("deliver", { hash: "a", mode: "on" })));
+    await expect(changing).rejects.toThrow();
+    expect(held.value.get()?.summary?.mode).toBe("off");
   });
 });

@@ -30,6 +30,9 @@ Traps:
   therefore clears the bell of every session whose needs-input entry it removed, and of
   the named session. Clients never dismiss on their own, so a latch the user only looked
   at clears through a root `sub` (opening the pane) or the daemon resolving the alert.
+- Notification ids are one daemon's. The client empties its pending list when the endpoint
+  changes, before the new daemon's `attention` snapshot arrives, and the Inbox sends a
+  dismissal only for ids still listed: an old id would name an unrelated alert on the new one.
 - The pending list and id counter persist in `notifications.json` in the data
   directory. A writer thread saves the newest snapshot (`notifications/store.rs`), so
   callers holding the session boundary never wait for the disk; shutdown waits for it

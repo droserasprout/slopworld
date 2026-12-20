@@ -4,6 +4,7 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import {
+  approvalLabel,
   type FlowMode,
   flowMode,
   flowNameError,
@@ -129,9 +130,18 @@ function FlowRow(props: { flow: FlowSummary }) {
               invalid
             </span>
           </Show>
-          <Show when={props.flow.approval === "pending"}>
+          <Show
+            when={props.flow.approval === "pending"}
+            fallback={
+              <Show when={props.flow.approval}>
+                <span class="flows-dim" title="Approval">
+                  {approvalLabel(props.flow.approval)}
+                </span>
+              </Show>
+            }
+          >
             <span class="flows-chip pending" title="An agent wrote it: approve it before turning it on">
-              needs approval
+              {approvalLabel(props.flow.approval)}
             </span>
           </Show>
           <span class="flows-dim" title="Owner">

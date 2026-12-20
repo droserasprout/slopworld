@@ -1,11 +1,11 @@
 //! The Inbox: open decisions by project, newest first, answered here, and alerts (pending
 //! notifications) to open or dismiss. Laid out for a phone first: one column, wide buttons.
 //! The pane's `decision` prop names a decision to bring into view (a notification opened it).
-//! `InboxService` owns the items; a refused answer is kept here so the user sees who answered.
+//! `InboxService` owns the items and refused answers (kept so the user sees who answered).
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
-import { AnswerRefused, answerProblem, commentRule, decisionsByProject } from "../../app/services/inbox";
+import { AnswerRefused, answerProblem, commentRule, decisionsByProject, type Refusal } from "../../app/services/inbox";
 import { isFailure } from "../../app/services/notifications";
 import { compactAge } from "../../app/services/tasks";
 import type { Decision, Notification } from "../../protocol/gen/slopworld_pb";
@@ -64,11 +64,6 @@ export function deadlineLabel(decision: Decision, nowMs = Date.now()): string | 
   return `Unanswered in ${compactAge(nowMs - left, nowMs)}, ${fallback} applies.`;
 }
 
-interface Refusal {
-  readonly message: string;
-  readonly decision: Decision | undefined;
-}
-
 function InboxView(props: ViewProps) {
   const app = useApp();
   const { inbox, projects } = app.services;
@@ -77,7 +72,7 @@ function InboxView(props: ViewProps) {
   const error = useValue(inbox.inbox.error);
   const alerts = useValue(inbox.alerts);
   const catalog = useValue(projects.catalog.value);
-  const [refused, setRefused] = createSignal<ReadonlyMap<string, Refusal>>(new Map());
+  const refused = useValue(inbox.refusals);
   let root!: HTMLElement;
 
   createEffect(
@@ -99,13 +94,6 @@ function InboxView(props: ViewProps) {
   const listed = createMemo(() => new Set(groups().flatMap((group) => group.decisions.map(({ id }) => id))));
   /** Refused answers whose decision has left the list: shown until the user dismisses them. */
   const gone = () => [...refused()].filter(([id]) => !listed().has(id));
-
-  const refuse = (id: string, refusal: Refusal | null) => {
-    const next = new Map(refused());
-    if (refusal) next.set(id, refusal);
-    else next.delete(id);
-    setRefused(next);
-  };
 
   // A decision named by the pane (a notification opened it) scrolls into view once listed.
   createEffect(
@@ -136,7 +124,7 @@ function InboxView(props: ViewProps) {
         {(entry) => (
           <article class="inbox-card refused" data-decision={entry()[0]}>
             <RefusalNote refusal={entry()[1]} />
-            <Button onClick={() => refuse(entry()[0], null)}>Dismiss</Button>
+            <Button onClick={() => inbox.forgetRefusal(entry()[0])}>Dismiss</Button>
           </article>
         )}
       </For>
@@ -150,7 +138,6 @@ function InboxView(props: ViewProps) {
                   decision={decision()}
                   highlighted={props.pane.props.decision === decision().id}
                   refusal={refused().get(decision().id)}
-                  onRefused={(refusal) => refuse(decision().id, refusal)}
                 />
               )}
             </For>
@@ -203,12 +190,7 @@ function RefusalNote(props: { refusal: Refusal }) {
   );
 }
 
-function DecisionCard(props: {
-  decision: Decision;
-  highlighted: boolean;
-  refusal: Refusal | undefined;
-  onRefused: (refusal: Refusal) => void;
-}) {
+function DecisionCard(props: { decision: Decision; highlighted: boolean; refusal: Refusal | undefined }) {
   const app = useApp();
   const [comment, setComment] = createSignal("");
   const [problem, setProblem] = createSignal<string | null>(null);
@@ -243,8 +225,8 @@ function DecisionCard(props: {
       const label = choice ? choiceLabel(props.decision, choice) : "your answer";
       showNotice(`${props.decision.title}: ${label}`, "success");
     } catch (failure) {
-      if (failure instanceof AnswerRefused) props.onRefused({ message: failure.message, decision: failure.decision });
-      else setError(describeError(failure));
+      // A refusal shows from the service's list (`refusals`).
+      if (!(failure instanceof AnswerRefused)) setError(describeError(failure));
     } finally {
       setBusy(false);
     }

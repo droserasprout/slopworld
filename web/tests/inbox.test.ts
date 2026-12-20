@@ -11,7 +11,10 @@ import {
   notifiedDecision,
 } from "../src/app/services/inbox";
 import { NotificationsService } from "../src/app/services/notifications";
+import { Resource } from "../src/hub/resource";
 import {
+  type BoardCatalog,
+  BoardCatalogSchema,
   type Decision,
   DecisionReplySchema,
   DecisionSchema,
@@ -19,7 +22,7 @@ import {
   NotificationSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { askerLabel, deadlineLabel } from "../src/views/inbox/InboxView";
-import { decisionLinks, linkOpens, worktreeScope } from "../src/views/inbox/links";
+import { decisionLinks, linkOpens, resolveCardLink, worktreeScope } from "../src/views/inbox/links";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 const decision = (id: string, fields: Record<string, unknown> = {}): Decision =>
@@ -191,6 +194,56 @@ describe("inbox service", () => {
     await expect(service.answer(decision("d1"), "land", "")).rejects.not.toBeInstanceOf(AnswerRefused);
   });
 
+  it("forgets another daemon's alerts and refusals on a switch, before the new one's alerts arrive", async () => {
+    const { daemon, service } = await inbox();
+    const sent: unknown[] = [];
+    daemon.hub.send = ((payload: unknown) => {
+      sent.push(payload);
+      return true;
+    }) as typeof daemon.hub.send;
+    daemon.route("POST /api/decisions/d1/answer", () => {
+      throw refusal(409, "already answered");
+    });
+    daemon.route("GET /api/decisions/d1", () => reply(DecisionSchema, decision("d1", { state: "answered" })));
+    daemon.push({ case: "attention", value: { pending: [notice(1n), notice(2n)] } });
+    await service.answer(decision("d1"), "land", "").catch(() => {});
+    expect(service.alerts.get()).toHaveLength(2);
+    expect([...service.refusals.get().keys()]).toEqual(["d1"]);
+
+    await daemon.switchDaemon(2);
+    expect(service.alerts.get()).toEqual([]);
+    expect(service.count.get()).toBe(0);
+    expect(service.refusals.get().size).toBe(0);
+    // A Dismiss all rendered before the switch names the old daemon's IDs: none go out.
+    service.dismissAlerts([1n, 2n]);
+    expect(sent).toEqual([]);
+
+    daemon.push({ case: "attention", value: { pending: [notice(5n)] } });
+    service.dismissAlerts([1n, 5n]);
+    expect(sent).toEqual([{ case: "dismiss", value: { ids: [5n], session: undefined } }]);
+  });
+
+  it("keeps a refusal only from the daemon that is still connected", async () => {
+    const { daemon, service } = await inbox();
+    const answer = deferred<Uint8Array>();
+    daemon.route("POST /api/decisions/d1/answer", () => answer.promise);
+    daemon.route("GET /api/decisions/d1", () => reply(DecisionSchema, decision("d1", { state: "answered" })));
+    const answering = service.answer(decision("d1"), "land", "");
+    await tick();
+    await daemon.switchDaemon(2);
+    answer.reject(refusal(409, "already answered"));
+    await expect(answering).rejects.toBeInstanceOf(AnswerRefused);
+    expect(service.refusals.get().size).toBe(0);
+
+    daemon.route("POST /api/decisions/d1/answer", () => {
+      throw refusal(409, "already answered");
+    });
+    await service.answer(decision("d1"), "land", "").catch(() => {});
+    expect(service.refusals.get().get("d1")?.decision?.state).toBe("answered");
+    service.forgetRefusal("d1");
+    expect(service.refusals.get().size).toBe(0);
+  });
+
   it("dismisses alerts only when asked", async () => {
     const { daemon, service } = await inbox();
     const sent: unknown[] = [];
@@ -289,5 +342,45 @@ describe("decision links", () => {
     expect(decisionLinks(decision("d"))).toEqual([]);
     expect(linkOpens({ kind: "worktree" })).toBe(true);
     expect(linkOpens({ kind: "run" })).toBe(false);
+  });
+});
+
+describe("card links", () => {
+  const catalog = (cards: { id: string; key: string }[]) =>
+    create(BoardCatalogSchema, { boards: [{ id: "b1", columns: [{ id: "c1", cards }] }] });
+
+  it("waits for a catalog not read yet and resolves a key to the card's ID", async () => {
+    const daemon = await routedHub();
+    const read = deferred<BoardCatalog>();
+    const boards = new Resource<BoardCatalog>(daemon.hub, { load: () => read.promise });
+    let resolved: unknown = "pending";
+    void resolveCardLink(boards, "SW-44").then((found) => {
+      resolved = found;
+    });
+    await tick();
+    expect(resolved).toBe("pending");
+    read.resolve(catalog([{ id: "c-0042", key: "SW-44" }]));
+    await tick();
+    expect(resolved).toEqual({ board: "b1", card: "c-0042" });
+  });
+
+  it("reads again for a card the held catalog lacks, and reports one that is nowhere", async () => {
+    const daemon = await routedHub();
+    let cards = [{ id: "c-1", key: "SW-1" }];
+    let failure: string | null = null;
+    const boards = new Resource<BoardCatalog>(daemon.hub, {
+      load: async () => {
+        if (failure) throw new Error(failure);
+        return catalog(cards);
+      },
+    });
+    boards.retain();
+    await tick();
+    cards = [...cards, { id: "c-2", key: "SW-2" }];
+    expect(await resolveCardLink(boards, "SW-2")).toEqual({ board: "b1", card: "c-2" });
+    expect(await resolveCardLink(boards, "c-1")).toEqual({ board: "b1", card: "c-1" });
+    expect(await resolveCardLink(boards, "SW-9")).toBeNull();
+    failure = "boards unavailable";
+    await expect(resolveCardLink(boards, "SW-9")).rejects.toThrow("boards unavailable");
   });
 });

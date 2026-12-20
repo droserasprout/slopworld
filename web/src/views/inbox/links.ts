@@ -1,10 +1,14 @@
 //! Context links of decisions (`FlowLink`): which ones open a pane here, and how.
-//! A worktree opens in Git with its branch diff; tasks and cards open their own views. Run
-//! pages come with the run views; until then a run, agent or check link is a label.
+//! A worktree opens in Git with its branch diff; tasks and cards open their own views. A card
+//! link may name a card by key, which only the board catalog resolves: the link waits for the
+//! catalog instead of handing the board a key for an ID. Run pages come with the run views;
+//! until then a run, agent or check link is a label.
 
 import type { AppContext } from "../../app/context";
 import type { BrowseScope } from "../../app/services/projects";
-import type { Decision, FlowLink } from "../../protocol/gen/slopworld_pb";
+import type { Resource } from "../../hub/resource";
+import type { BoardCatalog, Decision, FlowLink } from "../../protocol/gen/slopworld_pb";
+import { describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { diffCommitted } from "../git/gitDiffs";
 import { openTask } from "../tasks/taskActions";
@@ -55,6 +59,54 @@ function openWorktree(app: AppContext, reference: string, label: string, project
   );
 }
 
+/** The board and card a card reference (ID or key) names in a catalog. */
+function findCard(catalog: BoardCatalog | null, reference: string): { board: string; card: string } | null {
+  for (const board of catalog?.boards ?? []) {
+    for (const column of board.columns) {
+      const card = column.cards.find((each) => each.id === reference || each.key === reference);
+      if (card) return { board: board.id, card: card.id };
+    }
+  }
+  return null;
+}
+
+/**
+ * The board and card a card link names, by ID or key. A card the held catalog lacks (or a
+ * catalog not read yet) is looked up again after a fresh read; a failed read throws.
+ */
+export async function resolveCardLink(
+  catalog: Resource<BoardCatalog>,
+  reference: string,
+): Promise<{ board: string; card: string } | null> {
+  const known = findCard(catalog.value.get(), reference);
+  if (known) return known;
+  const release = catalog.retain();
+  try {
+    await catalog.refresh();
+  } finally {
+    release();
+  }
+  const found = findCard(catalog.value.get(), reference);
+  if (found) return found;
+  const failure = catalog.error.get();
+  if (failure) throw new Error(failure);
+  return null;
+}
+
+function openCard(app: AppContext, link: FlowLink): void {
+  const endpoint = app.hub.endpointIdentity.get();
+  const name = link.label || link.id;
+  void resolveCardLink(app.services.boards.catalog, link.id).then(
+    (found) => {
+      // Another daemon's boards answered: the link was about this one's.
+      if (endpoint !== app.hub.endpointIdentity.get()) return;
+      if (found) app.workspace.open("board", found, { reuseBy: [] });
+      else showNotice(`Card ${name} is not on this daemon's boards`, "danger");
+    },
+    (failure: unknown) => showNotice(`Card ${name} could not be found: ${describeError(failure)}`, "danger"),
+  );
+}
+
 /** Open what a link names; a card link may carry the card's key or its ID. */
 export function openFlowLink(app: AppContext, link: FlowLink, projectId?: string): void {
   if (link.kind === "task") {
@@ -65,16 +117,5 @@ export function openFlowLink(app: AppContext, link: FlowLink, projectId?: string
     openWorktree(app, link.id, link.label, projectId);
     return;
   }
-  if (link.kind !== "card") return;
-  const boards = app.services.boards.catalog.value.get()?.boards ?? [];
-  for (const board of boards) {
-    for (const column of board.columns) {
-      const card = column.cards.find((each) => each.id === link.id || each.key === link.id);
-      if (card) {
-        app.workspace.open("board", { board: board.id, card: card.id }, { reuseBy: [] });
-        return;
-      }
-    }
-  }
-  app.workspace.open("board", { card: link.id }, { reuseBy: [] });
+  if (link.kind === "card") openCard(app, link);
 }
