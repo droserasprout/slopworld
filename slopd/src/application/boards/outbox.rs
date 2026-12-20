@@ -178,7 +178,7 @@ pub(crate) struct BoardOutbox {
 impl BoardOutbox {
     /// The last sequence written: a flow's `wait_event` waits for events after it.
     pub(crate) fn last_seq(&self) -> Result<i64> {
-        self.store.blocking(|db| last_seq(db))
+        self.store.blocking(last_seq)
     }
 
     /// Retention (see `flow_events::outbox::cap`); the maintenance loop calls it.

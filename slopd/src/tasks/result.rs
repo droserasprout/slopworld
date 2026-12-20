@@ -237,9 +237,9 @@ pub(crate) fn parse_fields(
                 );
                 FieldValue::Text(raw.clone())
             }
-            FieldKind::Int => FieldValue::Int(raw.trim().parse().map_err(|_| {
+            FieldKind::Int => FieldValue::Int(raw.trim().parse().map_err(|error| {
                 anyhow::anyhow!(
-                    "result field {} must be an integer, got {raw:?}",
+                    "result field {} must be an integer, got {raw:?}: {error}",
                     field.name
                 )
             })?),

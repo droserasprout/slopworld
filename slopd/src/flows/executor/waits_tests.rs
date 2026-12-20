@@ -28,7 +28,7 @@ fn wait(executed: Executed) -> (WaitSpec, Option<u64>) {
         Executed::Wait {
             spec, deadline_ms, ..
         } => (spec, deadline_ms),
-        other => panic!("expected a wait, got {other:?}"),
+        other @ Executed::Done(_) => panic!("expected a wait, got {other:?}"),
     }
 }
 

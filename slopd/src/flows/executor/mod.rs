@@ -55,19 +55,21 @@ impl<R: ChildRuns, I: Inbox> DaemonExecutor<R, I> {
         }
     }
 
+    /// Each namespace's future is boxed: together they would make every call's future as
+    /// large as the largest (a command's output buffers, a landing).
     async fn dispatch(&self, ctx: &RunContext, call: &Call) -> Result<Executed> {
         let app = &self.app;
         let namespace = call.name.split('.').next().unwrap_or_default();
         match namespace {
-            "card" => board::execute(app, ctx, call).await,
-            "task" | "worker" => tasks::execute(app, ctx, call).await,
-            "flows" | "run" => runs::execute(&self.runs, ctx, call).await,
-            "agent" => agents::execute(app, ctx, call).await,
-            "worktree" | "checks" => worktrees::execute(app, ctx, call).await,
-            "host" | "prompt" => host::execute(app, ctx, call).await,
-            "ask" | "notify" => inbox::execute(&self.inbox, ctx, call).await,
+            "card" => Box::pin(board::execute(app, ctx, call)).await,
+            "task" | "worker" => Box::pin(tasks::execute(app, ctx, call)).await,
+            "flows" | "run" => Box::pin(runs::execute(&self.runs, ctx, call)).await,
+            "agent" => Box::pin(agents::execute(app, ctx, call)).await,
+            "worktree" | "checks" => Box::pin(worktrees::execute(app, ctx, call)).await,
+            "host" | "prompt" => Box::pin(host::execute(app, ctx, call)).await,
+            "ask" | "notify" => Box::pin(inbox::execute(&self.inbox, ctx, call)).await,
             "wait_any" | "wait_all" | "wait_event" | "sleep" => {
-                waits::execute(app, &self.runs, ctx, call).await
+                Box::pin(waits::execute(app, &self.runs, ctx, call)).await
             }
             _ => Err(anyhow!("unknown call {}", call.name)),
         }
@@ -84,7 +86,8 @@ impl<R: ChildRuns, I: Inbox> DaemonExecutor<R, I> {
         spec: &WaitSpec,
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
-        match waits::check(&self.app, &self.runs, &self.inbox, ctx, call, spec, event).await {
+        let checking = waits::check(&self.app, &self.runs, &self.inbox, ctx, call, spec, event);
+        match Box::pin(checking).await {
             Ok(checked) => checked,
             Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
         }
@@ -96,7 +99,7 @@ impl<R: ChildRuns, I: Inbox> Executor for DaemonExecutor<R, I> {
         let result = match (ctx.mode, effect(&call.name)) {
             (_, None) => Err(anyhow!("unknown call {}", call.name)),
             (FlowMode::DryRun, Some(Effect::Board | Effect::Write)) => {
-                dry::execute(&self.app, ctx, call).await
+                Box::pin(dry::execute(&self.app, ctx, call)).await
             }
             _ => self.dispatch(ctx, call).await,
         };

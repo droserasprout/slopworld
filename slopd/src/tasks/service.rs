@@ -582,7 +582,7 @@ impl Tasks {
             "Task is finished; reopen it first."
         );
         if entry.task.hold_gate {
-            return Ok(entry.task.clone());
+            return Ok(entry.task);
         }
         let mut task = entry.task.clone();
         let order = entry.order;

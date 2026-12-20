@@ -161,10 +161,13 @@ pub(super) fn run_delegate(
     result: &[ResultSpec],
 ) -> Result<(), String> {
     let target = super::board_resolve::attachment_target(endpoint, session, card)?;
-    let mut message = json!({ "to": to, "body": body });
+    let mut message = serde_json::Map::new();
+    message.insert("to".into(), json!(to));
+    message.insert("body".into(), json!(body));
     if !result.is_empty() {
-        message["result"] = ResultSpec::json(result);
+        message.insert("result".into(), ResultSpec::json(result));
     }
+    let message = Value::Object(message);
     let v = request(endpoint, session, "POST", routes::TASKS, Some(message))?;
     emit(&v, json);
     print_wait_hint(&v, json);
@@ -419,28 +422,43 @@ pub(crate) fn task_is_terminal(v: &Value) -> Result<bool, String> {
     task_status(v).map(is_terminal)
 }
 
+/// What a status update reports beside the status: a note, a reason to skip the checks,
+/// and the declared result fields.
+pub(super) struct UpdateReport<'a> {
+    pub(super) note: Option<&'a str>,
+    pub(super) skip_checks: Option<&'a str>,
+    pub(super) fields: &'a [(String, String)],
+}
+
 pub(super) fn run_update(
     endpoint: &Endpoint,
     session: &str,
     json: bool,
     action: &UpdateAction,
     id: &str,
-    note: Option<&str>,
-    skip_checks: Option<&str>,
-    fields: &[(String, String)],
+    report: &UpdateReport<'_>,
 ) -> Result<(), String> {
-    let mut body = match skip_checks {
-        Some(reason) => json!({ "status": action.status(), "note": note, "skip_checks": reason }),
-        None => json!({ "status": action.status(), "note": note }),
-    };
-    if !fields.is_empty() {
-        body["fields"] = fields
+    let mut body = serde_json::Map::new();
+    body.insert("status".into(), json!(action.status()));
+    body.insert("note".into(), json!(report.note));
+    if let Some(reason) = report.skip_checks {
+        body.insert("skip_checks".into(), json!(reason));
+    }
+    if !report.fields.is_empty() {
+        let fields = report
+            .fields
             .iter()
             .map(|(name, value)| (name.clone(), Value::String(value.clone())))
-            .collect::<serde_json::Map<_, _>>()
-            .into();
+            .collect::<serde_json::Map<_, _>>();
+        body.insert("fields".into(), Value::Object(fields));
     }
-    let v = request(endpoint, session, "POST", &task_path(id), Some(body))?;
+    let v = request(
+        endpoint,
+        session,
+        "POST",
+        &task_path(id),
+        Some(Value::Object(body)),
+    )?;
     emit(&v, json);
     Ok(())
 }

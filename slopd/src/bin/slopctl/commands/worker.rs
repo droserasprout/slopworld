@@ -33,8 +33,10 @@ pub(crate) fn run_spawn(
         "durable": args.durable,
         "worktree": args.worktree,
     });
-    if !args.result.is_empty() {
-        message["result"] = super::task::ResultSpec::json(&args.result);
+    if !args.result.is_empty()
+        && let Some(fields) = message.as_object_mut()
+    {
+        fields.insert("result".into(), super::task::ResultSpec::json(&args.result));
     }
     let v = request(endpoint, session, "POST", routes::WORKERS, Some(message))?;
     emit(&v, json);

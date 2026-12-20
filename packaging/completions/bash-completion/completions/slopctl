@@ -6233,13 +6233,17 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__task__subcmd__delegate)
-            opts="-h --card --json --sidecar --endpoint --help"
+            opts="-h --card --result --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --card)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --result)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -6277,13 +6281,17 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__task__subcmd__finish)
-            opts="-h --skip-checks --id --json --sidecar --endpoint --help"
+            opts="-h --skip-checks --field --id --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --skip-checks)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --field)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -7007,7 +7015,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__worker__subcmd__spawn)
-            opts="-h --card --name --project --template --one-shot --worktree --json --sidecar --endpoint --help"
+            opts="-h --card --name --project --template --one-shot --worktree --result --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -7030,6 +7038,10 @@ _slopctl() {
                     return 0
                     ;;
                 --worktree)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --result)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

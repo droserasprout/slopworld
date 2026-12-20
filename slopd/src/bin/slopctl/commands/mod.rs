@@ -240,9 +240,11 @@ impl RemoteCommand {
                     json_output,
                     &action,
                     &id,
-                    note.as_deref(),
-                    skip_checks.as_deref(),
-                    &fields,
+                    &task::UpdateReport {
+                        note: note.as_deref(),
+                        skip_checks: skip_checks.as_deref(),
+                        fields: &fields,
+                    },
                 )
             }
             Self::Followup { id, body } => {

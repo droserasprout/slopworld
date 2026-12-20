@@ -96,17 +96,15 @@ async fn a_refused_edit_records_no_token_so_its_retry_applies() {
         ..Default::default()
     };
     // No title: refused, and the token stays free.
-    assert!(
-        store
-            .run_once(
-                projects.clone(),
-                add.clone(),
-                "flow:d#1".into(),
-                "1:1:0".into()
-            )
-            .await
-            .is_err()
-    );
+    store
+        .run_once(
+            projects.clone(),
+            add.clone(),
+            "flow:d#1".into(),
+            "1:1:0".into(),
+        )
+        .await
+        .unwrap_err();
     add.text = "Deliver".into();
     let created = store
         .run_once(projects, add, "flow:d#1".into(), "1:1:0".into())

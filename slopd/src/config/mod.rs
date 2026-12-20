@@ -1,6 +1,8 @@
 //! Configuration module, project/session lookups, and configured-path resolution.
 mod permissions;
-pub use permissions::{AgentPermissions, BoardAccess, PermissionScope};
+#[cfg(test)]
+pub use permissions::PermissionScope;
+pub use permissions::{AgentPermissions, BoardAccess};
 
 mod accepted;
 pub(crate) use accepted::DaemonSettings;

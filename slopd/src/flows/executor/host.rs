@@ -63,9 +63,7 @@ fn env_value(value: &Json) -> String {
 async fn run(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: RunArgs = decode(call)?;
     require(
-        ctx.host_commands
-            .iter()
-            .any(|allowed| *allowed == args.command),
+        ctx.host_commands.contains(&args.command),
         &format!("host_commands: {}", args.command),
     )?;
     let timeout =
@@ -103,8 +101,12 @@ pub(super) async fn execute_command(
     };
     let Ok((stdout, stderr, status)) = tokio::time::timeout(timeout, finished).await else {
         // `kill_on_drop` ends the program with the dropped child; reap it here as well.
-        child.start_kill().ok();
-        child.wait().await.ok();
+        if let Err(error) = child.start_kill() {
+            tracing::debug!("killing a timed-out host command: {error}");
+        }
+        if let Err(error) = child.wait().await {
+            tracing::debug!("reaping a timed-out host command: {error}");
+        }
         return Ok(values::CommandResult {
             ok: false,
             code: -1,
@@ -124,7 +126,8 @@ pub(super) async fn execute_command(
 
 async fn capped(mut stream: impl AsyncRead + Unpin) -> Result<String> {
     let mut kept = Vec::new();
-    let mut buffer = [0_u8; 8192];
+    // On the heap: two of these inside the command's future would make it large.
+    let mut buffer = vec![0_u8; 8192];
     loop {
         let read = stream.read(&mut buffer).await?;
         if read == 0 {

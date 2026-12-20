@@ -55,9 +55,9 @@ fn flow_declarations_map_lists_to_choices() {
     assert_eq!(fields.len(), 2);
     let verdict = fields.iter().find(|f| f.name == "verdict").unwrap();
     assert_eq!(verdict.kind, FieldKind::Choice);
-    assert!(declaration_from_json(&serde_json::json!({"x": 3})).is_err());
-    assert!(declaration_from_json(&serde_json::json!({"x": "float"})).is_err());
-    assert!(declaration_from_json(&serde_json::json!(["x"])).is_err());
+    declaration_from_json(&serde_json::json!({"x": 3})).unwrap_err();
+    declaration_from_json(&serde_json::json!({"x": "float"})).unwrap_err();
+    declaration_from_json(&serde_json::json!(["x"])).unwrap_err();
 }
 
 #[test]

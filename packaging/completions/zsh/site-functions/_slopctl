@@ -65,6 +65,7 @@ _arguments "${_arguments_options[@]}" : \
 '--project=[Project that owns the agent]:PROJECT:_default' \
 '--template=[Agent template name]:TEMPLATE:_default' \
 '--worktree=[Attach an existing worktree by ID or name]:WORKTREE:_default' \
+'*--result=[Declare a structured result field the worker finishes with --field; KIND is text, int, bool or a|b|c (repeatable)]:NAME=KIND:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--one-shot[Remove the worker session on exit]' \
 '--json[Print JSON instead of human-readable output]' \
@@ -1219,6 +1220,7 @@ _arguments "${_arguments_options[@]}" : \
             (delegate)
 _arguments "${_arguments_options[@]}" : \
 '--card=[]:CARD:_default' \
+'*--result=[Declare a structured result field the recipient finishes with --field; KIND is text, int, bool or a|b|c (repeatable)]:NAME=KIND:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1286,6 +1288,7 @@ _arguments "${_arguments_options[@]}" : \
 (finish)
 _arguments "${_arguments_options[@]}" : \
 '--skip-checks=[Skip the project'\''s finish gate, saying why; the sender sees the reason. Put it before the result text]:REASON:_default' \
+'*--field=[A structured result value the task declared (repeatable); put it before the result text]:NAME=VALUE:_default' \
 '--id=[Task ID (default\: your one open task, else SLOPWORLD_TASK_ID; follow-ups\: SLOPWORLD_TASK_ID)]:ID:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \

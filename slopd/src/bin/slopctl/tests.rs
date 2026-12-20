@@ -1913,7 +1913,7 @@ fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
             card: None,
             to: "bob".into(),
             body: "review it --result x=int".into(),
-            result: vec![verdict.clone(), notes.clone()],
+            result: vec![verdict, notes.clone()],
         }))
     );
     match parse_command(&words(

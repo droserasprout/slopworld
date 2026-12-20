@@ -247,7 +247,7 @@ pub(crate) async fn event_value(
     if let Some(card) = card_of(&event.kind) {
         let read = match Boards::open(app, ctx, BoardAccess::Read).await {
             Ok(boards) => boards
-                .cards(app, &[card.id.clone()])
+                .cards(app, std::slice::from_ref(&card.id))
                 .await
                 .ok()
                 .map(|mut places| places.remove(0).value()),
@@ -370,7 +370,7 @@ pub(super) async fn check<R: ChildRuns, I: Inbox>(
             tasks,
             runs: children,
         } => {
-            let members = match call.map(|call| GroupArgs::members(call)) {
+            let members = match call.map(GroupArgs::members) {
                 Some(Ok(members)) => members,
                 _ => tasks
                     .iter()

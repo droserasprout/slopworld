@@ -1768,5 +1768,5 @@ async fn fields_are_refused_on_tasks_without_a_declaration_and_on_other_updates(
     .unwrap_err();
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(error.0.error.contains("Only a finish"), "{}", error.0.error);
-    assert!(finish_with(&m, &task.id, &[]).await.is_ok());
+    finish_with(&m, &task.id, &[]).await.unwrap();
 }

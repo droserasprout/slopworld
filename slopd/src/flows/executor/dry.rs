@@ -52,7 +52,7 @@ fn noted(value: impl Serialize, note: String) -> Result<Executed> {
 }
 
 /// A call that returns nothing: only the note.
-fn note(note: String) -> Result<Executed> {
+fn note(note: &str) -> Result<Executed> {
     Ok(Executed::Done(Outcome::Value(json!({ NOTE: note }))))
 }
 
@@ -65,6 +65,20 @@ fn text<'a>(call: &'a Call, key: &str) -> &'a str {
 
 /// The answer to a write in a dry run.
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    match call
+        .name
+        .split_once('.')
+        .map_or("", |(namespace, _)| namespace)
+    {
+        "card" => card_write(app, ctx, call).await,
+        "task" | "worker" | "flows" | "agent" => agent_write(ctx, call),
+        "worktree" | "checks" => worktree_write(app, ctx, call).await,
+        _ => host_write(ctx, call),
+    }
+}
+
+/// Board writes: the cards as they would read after the edit.
+async fn card_write(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args = &call.args;
     match call.name.as_str() {
         "card.create" => {
@@ -103,12 +117,20 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
         }
         "card.comment" | "card.check_add" | "card.link" => {
             let what = call.name.trim_start_matches("card.").replace('_', " ");
-            note(format!(
+            note(&format!(
                 "would {what} on {}",
                 refs::cards(&args["cards"])?.join(", ")
             ))
         }
-        "task.cancel" => note(format!("would cancel task {}", text(call, "task"))),
+        other => Err(anyhow!("{other} has no dry-run placeholder")),
+    }
+}
+
+/// Task, worker, flow and agent writes: placeholders that read as the real ones would.
+fn agent_write(ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args = &call.args;
+    match call.name.as_str() {
+        "task.cancel" => note(&format!("would cancel task {}", text(call, "task"))),
         "task.send" => {
             let declared = declaration(&args["result"])?;
             let to = agent_name(&args["to"]).unwrap_or_default();
@@ -167,8 +189,16 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
             } else {
                 "prompt"
             };
-            note(format!("would {what} {agent}"))
+            note(&format!("would {what} {agent}"))
         }
+        other => Err(anyhow!("{other} has no dry-run placeholder")),
+    }
+}
+
+/// Worktree writes: successful results that changed nothing.
+async fn worktree_write(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args = &call.args;
+    match call.name.as_str() {
         "worktree.create" => {
             let name = text(call, "name").to_owned();
             let worktree = values::Worktree {
@@ -218,6 +248,14 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
                 text(call, "worktree")
             ),
         ),
+        other => Err(anyhow!("{other} has no dry-run placeholder")),
+    }
+}
+
+/// The host's inbox and commands: the default answer and an empty successful run.
+fn host_write(ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args = &call.args;
+    match call.name.as_str() {
         "ask.host" => {
             let choice = Some(text(call, "default"))
                 .filter(|choice| !choice.is_empty())
@@ -231,7 +269,7 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
             };
             noted(answer, format!("would ask: {}", text(call, "text")))
         }
-        "notify.host" => note(format!("would notify: {}", text(call, "text"))),
+        "notify.host" => note(&format!("would notify: {}", text(call, "text"))),
         "host.run" => {
             let command = text(call, "command");
             let words: Vec<&str> = args["args"]
