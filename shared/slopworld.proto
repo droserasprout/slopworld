@@ -1968,6 +1968,8 @@ message FlowCheckReply {
 message FlowSettings {
   optional string mode = 1;
   optional bool approved = 2;
+  // With `approved`: the source hash the user reviewed; 409 when it is not the saved version.
+  optional string approved_hash = 3;
 }
 
 message FlowStart {
