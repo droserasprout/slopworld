@@ -480,3 +480,56 @@ fn start_commands_are_suggested_only_for_enabled_flows_with_safe_names() {
     assert!(!text.contains("  Start:"), "{text}");
     assert!(identifier("_rounds2") && !identifier("2x") && !identifier("a-b"));
 }
+
+#[test]
+fn long_flow_text_is_cut_and_the_section_bounded_with_whole_commands() {
+    let mut flow = deliver_flow();
+    flow.description = "d".repeat(5000);
+    flow.inputs.push(
+        serde_json::from_value(json!({
+            "name": "notes", "kind": "str", "default_json": format!("\"{}\"", "n".repeat(5000))
+        }))
+        .unwrap(),
+    );
+    let mut text = String::new();
+    render_flows(&mut text, &[flow]);
+    assert!(text.len() < 1200, "{} bytes: {text}", text.len());
+    assert!(
+        text.contains(&format!(": {}…\n", "d".repeat(FIELD_LIMIT))),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("default \"{}…", "n".repeat(DEFAULT_LIMIT - 1))),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Start: `slopctl flow start deliver --worktree WORKTREE`\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Details: `slopctl flow show deliver`\n"),
+        "{text}"
+    );
+
+    // Many long entries stop at the section budget and are counted.
+    let many: Vec<FlowSummary> = (0..FLOW_LIMIT)
+        .map(|n| {
+            let mut flow = deliver_flow();
+            flow.name = format!("flow-{n}");
+            flow.description = "d".repeat(5000);
+            flow
+        })
+        .collect();
+    let mut text = String::new();
+    render_flows(&mut text, &many);
+    assert!(
+        text.len() < FLOW_SECTION_LIMIT + 600,
+        "{} bytes",
+        text.len()
+    );
+    assert!(
+        text.contains(" more; `slopctl flow list` lists them\n"),
+        "{text}"
+    );
+    assert!(text.contains("- `flow-0`"), "{text}");
+}

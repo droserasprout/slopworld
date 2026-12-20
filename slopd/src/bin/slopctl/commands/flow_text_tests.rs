@@ -289,3 +289,18 @@ fn hostile_flow_and_run_text_cannot_rewrite_the_terminal_or_add_lines() {
     );
     assert!(text.ends_with("log\n  line\\u{1b}]0;title\\u{7}"), "{text}");
 }
+
+#[test]
+fn a_deadline_shows_even_when_the_wait_has_no_label() {
+    let mut run = run_summary_value();
+    run.status = "waiting".into();
+    run.waiting_on = String::new();
+    run.decision = None;
+    run.deadline_ms = Some(u64::MAX / 2);
+    let shown = run_summary(&run);
+    assert!(shown.contains("\nuntil     deadline in "), "{shown}");
+    assert!(!shown.contains("waiting   "), "{shown}");
+    let listed = run_list(&[run]);
+    assert!(listed.contains("  deadline in "), "{listed}");
+    assert!(!listed.contains("waiting on"), "{listed}");
+}

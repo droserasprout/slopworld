@@ -319,17 +319,20 @@ pub(super) fn link_text(link: &FlowLink) -> String {
 }
 
 /// `waiting on task 3f2a finished, deadline in 2h`.
+/// What the run waits on, without its deadline: a wait may have only a deadline (`sleep`).
 fn wait_text(run: &RunSummary) -> Option<String> {
-    let mut text = match (run.waiting_on.as_str(), &run.decision) {
-        ("", None) => return None,
-        ("", Some(decision)) => format!("decision {decision}"),
-        (on, Some(decision)) => format!("{on} (decision {decision})"),
-        (on, None) => on.to_owned(),
-    };
-    if let Some(deadline) = run.deadline_ms {
-        text.push_str(&format!(", deadline {}", relative(deadline)));
+    match (run.waiting_on.as_str(), &run.decision) {
+        ("", None) => None,
+        ("", Some(decision)) => Some(format!("decision {decision}")),
+        (on, Some(decision)) => Some(format!("{on} (decision {decision})")),
+        (on, None) => Some(on.to_owned()),
     }
-    Some(text)
+}
+
+/// `deadline in 2h`, shown whether or not the wait has a label.
+fn deadline_text(run: &RunSummary) -> Option<String> {
+    run.deadline_ms
+        .map(|deadline| format!("deadline {}", relative(deadline)))
 }
 
 /// One line per run: ID, flow, status, subject, current wait or error, last change.
@@ -346,9 +349,14 @@ pub(super) fn run_list(runs: &[RunSummary]) -> String {
         if let Some(subject) = &run.subject {
             line.push_str(&format!("  {}", link_text(subject)));
         }
-        if let Some(wait) = wait_text(run) {
+        let wait = wait_text(run);
+        if let Some(wait) = &wait {
             line.push_str(&format!("  waiting on {wait}"));
-        } else if !run.error.is_empty() {
+        }
+        if let Some(deadline) = deadline_text(run) {
+            line.push_str(&format!("  {deadline}"));
+        }
+        if wait.is_none() && !run.error.is_empty() {
             line.push_str(&format!("  {}", first_line(&run.error)));
         }
         line.push_str(&format!("  {}", age(run.updated_ms)));
@@ -396,6 +404,9 @@ fn run_head(out: &mut Lines, run: &RunSummary) {
     }
     if let Some(wait) = wait_text(run) {
         out.line(format!("waiting   {wait}"));
+    }
+    if let Some(deadline) = deadline_text(run) {
+        out.line(format!("until     {deadline}"));
     }
     if run.status == "needs_you"
         && let Some(decision) = &run.decision

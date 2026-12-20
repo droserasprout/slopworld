@@ -54,6 +54,12 @@ Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this bri
 
 /// More flows than this end with a count and a pointer to `flow list`.
 const FLOW_LIMIT: usize = 12;
+/// The flows section's budget in bytes; flows past it are counted, not shown.
+const FLOW_SECTION_LIMIT: usize = 3000;
+/// Per-field budgets in characters for flow text in the briefing.
+const FIELD_LIMIT: usize = 200;
+const NAME_LIMIT: usize = 40;
+const DEFAULT_LIMIT: usize = 40;
 
 /// More open tasks than this end with a count and a pointer to `task list --received`.
 const TASK_LIMIT: usize = 8;
@@ -350,38 +356,25 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
         return;
     }
     out.push_str("\n## Flows in this project\n");
+    let mut section = 0;
+    let mut shown = 0;
     for flow in flows.iter().take(FLOW_LIMIT) {
-        let mut head = format!("- `{}`", flow.name);
-        if flow.mode != "on" {
-            head.push_str(&format!(" ({})", flow.mode.replace('_', " ")));
+        let entry = flow_entry(flow);
+        // Agent-written text must not crowd out the briefing: stop at the section budget
+        // and count the rest, rather than cut an entry (and its command) in the middle.
+        if section + entry.len() > FLOW_SECTION_LIMIT && shown > 0 {
+            break;
         }
-        let description = flow.description.trim().lines().next().unwrap_or("");
-        if !description.is_empty() {
-            head.push_str(&format!(": {description}"));
-        }
-        push_line(out, &head);
-        let triggers: Vec<&str> = flow
-            .triggers
-            .iter()
-            .map(|trigger| trigger.summary.as_str())
-            .collect();
-        if !triggers.is_empty() {
-            push_line(out, &format!("  Runs on: {}", triggers.join(", ")));
-        }
-        if !flow.inputs.is_empty() {
-            let inputs: Vec<String> = flow.inputs.iter().map(input_text).collect();
-            push_line(out, &format!("  Inputs: {}", inputs.join("; ")));
-        }
-        if let Some(command) = start_command(flow) {
-            push_line(out, &format!("  Start: `{command}`"));
-        }
+        section += entry.len();
+        shown += 1;
+        out.push_str(&entry);
     }
-    if flows.len() > FLOW_LIMIT {
+    if flows.len() > shown {
         push_line(
             out,
             &format!(
                 "- {} more; `slopctl flow list` lists them",
-                flows.len() - FLOW_LIMIT
+                flows.len() - shown
             ),
         );
     }
@@ -392,19 +385,81 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
     );
 }
 
+/// One flow's lines, each field cut to its budget. A cut field ends with `…` and the
+/// entry then points to `flow show`; the Start command is whole or left out.
+fn flow_entry(flow: &FlowSummary) -> String {
+    let mut out = String::new();
+    let mut cut = false;
+    let mut head = format!("- `{}`", clip(&flow.name, NAME_LIMIT, &mut cut));
+    if flow.mode != "on" {
+        head.push_str(&format!(
+            " ({})",
+            clip(&flow.mode.replace('_', " "), NAME_LIMIT, &mut cut)
+        ));
+    }
+    let description = flow.description.trim().lines().next().unwrap_or("");
+    if !description.is_empty() {
+        head.push_str(&format!(": {}", clip(description, FIELD_LIMIT, &mut cut)));
+    }
+    push_line(&mut out, &head);
+    let triggers: Vec<&str> = flow
+        .triggers
+        .iter()
+        .map(|trigger| trigger.summary.as_str())
+        .collect();
+    if !triggers.is_empty() {
+        let triggers = clip(&triggers.join(", "), FIELD_LIMIT, &mut cut);
+        push_line(&mut out, &format!("  Runs on: {triggers}"));
+    }
+    if !flow.inputs.is_empty() {
+        let inputs: Vec<String> = flow
+            .inputs
+            .iter()
+            .map(|input| input_text(input, &mut cut))
+            .collect();
+        let inputs = clip(&inputs.join("; "), FIELD_LIMIT, &mut cut);
+        push_line(&mut out, &format!("  Inputs: {inputs}"));
+    }
+    if let Some(command) = start_command(flow).filter(|command| command.len() <= FIELD_LIMIT) {
+        push_line(&mut out, &format!("  Start: `{command}`"));
+    }
+    if cut && valid_name(&flow.name) {
+        push_line(
+            &mut out,
+            &format!("  Details: `slopctl flow show {}`", flow.name),
+        );
+    }
+    out
+}
+
+/// `text` cut to `limit` characters with `…`, noting the cut in `cut`.
+fn clip(text: &str, limit: usize, cut: &mut bool) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    *cut = true;
+    let mut clipped: String = text.chars().take(limit).collect();
+    clipped.push('…');
+    clipped
+}
+
 fn push_line(out: &mut String, line: &str) {
     out.push_str(&one_line(line));
     out.push('\n');
 }
 
 /// `worktree` (worktree, required), `agent` (agent, default: you).
-fn input_text(input: &FlowInput) -> String {
+fn input_text(input: &FlowInput, cut: &mut bool) -> String {
     let default = match input.default_json.as_deref() {
         None => "required".to_owned(),
         Some("\"attached\"") if input.kind == "agent" => "default: you".to_owned(),
-        Some(json) => format!("default {json}"),
+        Some(json) => format!("default {}", clip(json, DEFAULT_LIMIT, cut)),
     };
-    format!("`{}` ({}, {default})", input.name, describe_kind(input))
+    format!(
+        "`{}` ({}, {default})",
+        clip(&input.name, NAME_LIMIT, cut),
+        clip(&describe_kind(input), NAME_LIMIT, cut)
+    )
 }
 
 /// `slopctl flow start deliver --worktree WORKTREE`: the required inputs as placeholders.

@@ -613,3 +613,35 @@ fn an_outage_before_any_read_never_reports_the_decision_open() {
     );
     server.join().unwrap().unwrap();
 }
+
+#[test]
+fn an_expired_decision_answered_by_its_default_ends_the_wait_with_success() {
+    let expired = r#"{"id":"d1","project":"p-1","asker":"worker-1","title":"Land?","state":"expired",
+      "default_choice":"land","deadline_ms":1,
+      "answer":{"choice":"land","comment":"","by":"deadline","at_ms":1}}"#;
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", OPEN.to_owned()),
+        ("200 OK", expired.to_owned()),
+    ]);
+    let timeout = Some(Duration::from_secs(60));
+    let waited = wait_for_decision(
+        &endpoint,
+        "worker-1",
+        "d1",
+        Duration::from_millis(1),
+        timeout,
+    )
+    .unwrap();
+    let Waited::Closed(value) = &waited else {
+        panic!("expected the expired decision, got {waited:?}");
+    };
+    let decision: Decision = serde_json::from_value(value.clone()).unwrap();
+    assert!(
+        answer_text(&decision).starts_with("land by the deadline's default "),
+        "{}",
+        answer_text(&decision)
+    );
+    // Exit status 0, even with a --timeout in force.
+    assert_eq!(report_wait(false, "d1", waited, timeout), Ok(()));
+    server.join().unwrap().unwrap();
+}
