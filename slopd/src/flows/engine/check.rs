@@ -214,6 +214,8 @@ pub(crate) struct FlowFacts {
 /// and its literal arguments (`None` where an argument is not a literal).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CallSite {
+    /// The file the call is in: the flow's own or one it loads.
+    pub(crate) path: String,
     pub(crate) callee: String,
     pub(crate) positional: Vec<Option<Json>>,
     pub(crate) keywords: Vec<(String, Option<Json>)>,
@@ -246,7 +248,7 @@ pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> 
     let declaration = syntax(request.path, request.text, &mut diagnostics).and_then(|ast| {
         lint(&ast, request.path, &mut diagnostics);
         types(request.path, request.text, &sources, &mut diagnostics);
-        let calls = call_sites(&ast);
+        let calls = flow_call_sites(&ast, &sources);
         let declared = declare(&sources, request.path, Limits::default());
         workspace_static(request.path, &declared, &calls, &mut diagnostics);
         diagnostics.extend(workspace.check(&FlowFacts {
@@ -431,17 +433,26 @@ fn waits(site: &CallSite) -> bool {
     }
 }
 
-/// Keyword arguments and positions that hold durations, checked with Timers' parser.
+/// Literal arguments of API parameters that are durations, checked with Timers' parser. Other
+/// keywords are not durations even when named alike (`prompt("p", deadline="Friday")` is a
+/// template variable).
 fn durations(site: &CallSite) -> Vec<&Json> {
+    let keyword = match site.callee.as_str() {
+        "wait_any" | "wait_all" | "wait_event" | "card.wait_column" | "task.send"
+        | "task.followup" | "task.wait_finished" | "worker.spawn" | "checks.run" | "host.run" => {
+            "timeout"
+        }
+        "ask.host" => "deadline",
+        "limits" => "wall_time",
+        "schedule" => "every",
+        "sleep" => "duration",
+        callee if callee.contains('.') && matches!(site.method(), "wait" | "result") => "timeout",
+        _ => return Vec::new(),
+    };
     let mut values: Vec<&Json> = site
         .keywords
         .iter()
-        .filter(|(name, _)| {
-            matches!(
-                name.as_str(),
-                "timeout" | "deadline" | "wall_time" | "every"
-            )
-        })
+        .filter(|(name, _)| name == keyword)
         .filter_map(|(_, value)| value.as_ref())
         .collect();
     if site.callee == "sleep"
@@ -469,13 +480,26 @@ fn workspace_static(
         ));
     };
     declaration_rules(declared, calls, &mut push);
+    // Calls in loaded files are checked against the flow's declaration and keep their path.
+    let mut push = |site: &CallSite, severity, code: &str, message: String| {
+        out.push(Diagnostic::new(
+            severity,
+            Stage::Workspace,
+            code,
+            &site.path,
+            site.range,
+            message,
+        ));
+    };
     let allowed = declared
         .declaration
         .as_ref()
         .map(|decl| decl.limits.host_commands.as_slice())
         .unwrap_or_default();
     for site in calls {
-        call_rules(site, allowed, &mut push);
+        call_rules(site, allowed, &mut |severity, code, message| {
+            push(site, severity, code, message);
+        });
     }
 }
 
@@ -524,6 +548,14 @@ fn declaration_rules(
                     .to_owned(),
             );
         }
+        if let Some(kind) = &declared.main_not_function {
+            push(
+                Severity::Error,
+                "main-not-function",
+                flow_range(calls),
+                format!("flow(main=...) must be a function, not {kind}"),
+            );
+        }
         if declared.main_accepts_inputs == Some(false) {
             let mut names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
             if decl
@@ -547,16 +579,12 @@ fn declaration_rules(
 }
 
 /// Rules for one call site.
-fn call_rules(
-    site: &CallSite,
-    allowed: &[String],
-    push: &mut impl FnMut(Severity, &str, Range, String),
-) {
-    if waits(site) && !matches!(site.keyword("timeout"), Some(Some(json)) if !json.is_null()) {
+fn call_rules(site: &CallSite, allowed: &[String], push: &mut impl FnMut(Severity, &str, String)) {
+    // A non-literal timeout (`timeout=limit`) counts as given; only an omitted or None one warns.
+    if waits(site) && matches!(site.keyword("timeout"), None | Some(Some(Json::Null))) {
         push(
             Severity::Warning,
             "wait-without-timeout",
-            site.range,
             format!(
                 "{} waits without timeout=; the run may wait until its wall time",
                 site.callee
@@ -567,7 +595,6 @@ fn call_rules(
         push(
             Severity::Error,
             "ask-without-answer",
-            site.range,
             "ask.host without choices is an open question: give choices= or comment=\"required\""
                 .to_owned(),
         );
@@ -582,7 +609,6 @@ fn call_rules(
             push(
                 Severity::Error,
                 "duration",
-                site.range,
                 format!("{}: `{text}` is not a duration: {error}", site.callee),
             );
         }
@@ -603,27 +629,26 @@ fn open_question_without_comment(site: &CallSite) -> bool {
     no_choices && no_comment
 }
 
-fn host_run(
-    site: &CallSite,
-    allowed: &[String],
-    push: &mut impl FnMut(Severity, &str, Range, String),
-) {
+fn host_run(site: &CallSite, allowed: &[String], push: &mut impl FnMut(Severity, &str, String)) {
     if allowed.is_empty() {
         push(
             Severity::Error,
             "host-command",
-            site.range,
             "host.run needs the command in limits(host_commands=[...]) on flow()".to_owned(),
         );
         return;
     }
-    if let Some(Some(Json::String(command))) = site.positional.first()
+    // The command comes positionally or as `command=`.
+    let command = match site.positional.first() {
+        Some(command) => Some(command),
+        None => site.keyword("command"),
+    };
+    if let Some(Some(Json::String(command))) = command
         && !allowed.iter().any(|allowed| allowed == command)
     {
         push(
             Severity::Error,
             "host-command",
-            site.range,
             format!("host.run(\"{command}\") is not in limits(host_commands=...)"),
         );
     }
@@ -638,6 +663,33 @@ fn flow_range(calls: &[CallSite]) -> Range {
 }
 
 // ── Call sites ─────────────────────────────────────────────────────────
+
+/// Call sites of the flow and of every file it loads, transitively, each file once: a helper
+/// in a loaded file runs with the flow's declaration and permissions.
+fn flow_call_sites(ast: &AstModule, sources: &Sources) -> Vec<CallSite> {
+    let mut sites = call_sites(ast);
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut pending: Vec<String> = ast
+        .loads()
+        .iter()
+        .map(|load| load.module_id.to_owned())
+        .collect();
+    while let Some(path) = pending.pop() {
+        if !seen.insert(path.clone()) || check_load_path(&path).is_err() {
+            continue;
+        }
+        // Missing or broken files are reported by the types stage.
+        let Some(loaded) = sources
+            .get(&path)
+            .and_then(|text| AstModule::parse(&path, text.clone(), &dialect()).ok())
+        else {
+            continue;
+        };
+        pending.extend(loaded.loads().iter().map(|load| load.module_id.to_owned()));
+        sites.extend(call_sites(&loaded));
+    }
+    sites
+}
 
 /// Every call expression of the module, in source order.
 pub(crate) fn call_sites(ast: &AstModule) -> Vec<CallSite> {
@@ -663,6 +715,7 @@ fn collect(ast: &AstModule, expr: &AstExpr, sites: &mut Vec<CallSite>) {
         }
         let span: FileSpan = ast.file_span(expr.span);
         sites.push(CallSite {
+            path: span.filename().to_owned(),
             callee,
             positional,
             keywords,

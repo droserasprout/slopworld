@@ -45,6 +45,8 @@ pub(crate) struct TestResult {
     pub(crate) line: Option<u32>,
     /// Every call the flow made across this test's `run_flow`s, in order.
     pub(crate) calls: Vec<TestCall>,
+    /// `print` output of the test file (top level and the test), never the daemon's stderr.
+    pub(crate) output: Vec<String>,
 }
 
 /// One call the flow under test made, and the scripted answer (`None` for the call it
@@ -124,11 +126,16 @@ fn run_one(
         entry,
         limits,
         calls: RefCell::new(Vec::new()),
+        divergence: RefCell::new(None),
+        output: RefCell::new(Vec::new()),
     };
+    let printer = Captured(&ctx.output);
     let ops = Arc::new(Operations::new(limits.operations));
     let outcome = Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
         eval.extra = Some(&ctx);
+        // Before the module runs: top-level prints are captured too.
+        eval.set_print_handler(&printer);
         ops.instrument(&mut eval, &module);
         if let Err(error) = eval.eval_module(ast, globals) {
             return Err(TestFileError {
@@ -149,9 +156,11 @@ fn run_one(
                 )
             }))
     })?;
-    let (passed, message, line) = match outcome {
-        Ok(()) => (true, String::new(), None),
-        Err((message, line)) => (false, message, line),
+    // A divergence fails the test whatever the test did with the result, and its message wins
+    // over a later assertion that only saw the status.
+    let (passed, message, line) = match (ctx.divergence.take(), outcome) {
+        (None, Ok(())) => (true, String::new(), None),
+        (Some((message, line)), _) | (None, Err((message, line))) => (false, message, line),
     };
     Ok(TestResult {
         name: name.to_owned(),
@@ -159,6 +168,7 @@ fn run_one(
         message,
         line,
         calls: ctx.calls.take(),
+        output: ctx.output.take(),
     })
 }
 
@@ -180,6 +190,9 @@ fn error_line(error: &starlark::Error, test_path: &str) -> Option<u32> {
 /// The per-test context in the test evaluator's `extra`.
 #[derive(ProvidesStaticType)]
 struct TestContext<'a> {
+    /// The first `run_flow` that diverged from its script: message and test-file line.
+    divergence: RefCell<Option<(String, Option<u32>)>>,
+    output: RefCell<Vec<String>>,
     sources: &'a Sources,
     entry: &'a str,
     limits: Limits,
@@ -194,6 +207,16 @@ fn test_context<'e>(eval: &'e Evaluator) -> starlark::Result<&'e TestContext<'e>
 
 fn other(message: impl Into<String>) -> starlark::Error {
     starlark::Error::new_other(anyhow::anyhow!("{}", message.into()))
+}
+
+/// Collects a test file's `print` output.
+struct Captured<'c>(&'c RefCell<Vec<String>>);
+
+impl starlark::PrintHandler for Captured<'_> {
+    fn println(&self, text: &str) -> starlark::Result<()> {
+        self.0.borrow_mut().push(text.to_owned());
+        Ok(())
+    }
 }
 
 // ── Globals ────────────────────────────────────────────────────────────
@@ -307,6 +330,20 @@ fn test_module(builder: &mut GlobalsBuilder) {
             evaluation.log,
             evaluation.line,
         );
+        if evaluation.diverged && ctx.divergence.borrow().is_none() {
+            let flow_line = evaluation
+                .line
+                .map_or_else(String::new, |line| format!(" at {}:{line}", ctx.entry));
+            // The divergence error names the expected and the actual call.
+            let message = format!(
+                "run_flow diverged from its script{flow_line}: {}",
+                run.error
+            );
+            let line = eval
+                .call_stack_top_location()
+                .map(|span| line_of(span.resolve_span().begin.line));
+            *ctx.divergence.borrow_mut() = Some((message, line));
+        }
         ctx.calls.borrow_mut().extend(calls);
         Ok(run)
     }

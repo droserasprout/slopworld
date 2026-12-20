@@ -93,17 +93,11 @@ def test_statuses():
     raised = run_flow(inputs=inputs, script=[expect_error("worktree.rebase", "gone")])
     assert_eq(raised.status, "failed")
     assert_eq(raised.error, "worktree.rebase: gone")
-
-    diverged = run_flow(inputs=inputs, script=[expect("checks.run", passed=True)])
-    assert_eq(diverged.status, "diverged")
-    assert_true("expects checks.run" in diverged.error, msg=diverged.error)
-    assert_true("called worktree.rebase" in diverged.error)
-    assert_eq(diverged.line, 4)
 "#,
     );
     assert!(result.passed, "{} at {:?}", result.message, result.line);
     // Calls of every run_flow in the test, the unanswered ones without outcome.
-    assert_eq!(result.calls.len(), 4);
+    assert_eq!(result.calls.len(), 3);
     assert_eq!(result.calls[0].outcome, None);
 }
 
@@ -164,7 +158,6 @@ def test_both():
 
 def test_answer():
     r = run_flow(inputs={"wt": fake.worktree(), "n": 0}, script=[answer("land", "ship it")])
-    assert_eq(r.status, "diverged")
 "#);
     assert!(!results[0].passed);
     assert!(
@@ -172,7 +165,13 @@ def test_answer():
         "{}",
         results[0].message
     );
-    assert!(results[1].passed, "{}", results[1].message);
+    // answer() scripts an ask.host call, which this flow never makes.
+    assert!(!results[1].passed);
+    assert!(
+        results[1].message.contains("expects ask.host"),
+        "{}",
+        results[1].message
+    );
 }
 
 #[test]
@@ -285,5 +284,59 @@ fn a_broken_deliver_fails_its_tests_at_the_line() {
         .find(|r| r.name == "test_rebase_conflict_sends_a_fix")
         .expect("test");
     assert!(!conflict.passed);
-    assert!(conflict.message.contains("waiting"), "{}", conflict.message);
+    assert!(
+        conflict
+            .message
+            .contains("run_flow diverged from its script at deliver.star:")
+            && conflict.message.contains("expects task.send"),
+        "{}",
+        conflict.message
+    );
+}
+
+#[test]
+fn a_divergence_fails_the_test_even_when_the_result_is_ignored() {
+    let result = only(
+        "def test_ignored():\n    run_flow(inputs={\"wt\": fake.worktree(), \"n\": 0}, script=[expect(\"checks.run\", passed=True)])\n",
+    );
+    assert!(!result.passed);
+    assert_eq!(result.line, Some(2), "the run_flow call");
+    for part in [
+        "at t.star:4",
+        "expects checks.run as call 0",
+        "the flow called worktree.rebase",
+    ] {
+        assert!(result.message.contains(part), "{part}: {}", result.message);
+    }
+}
+
+#[test]
+fn a_divergence_wins_over_later_assertions_and_keeps_the_status() {
+    let result = only(
+        r#"
+def test_asserted():
+    r = run_flow(inputs={"wt": fake.worktree(), "n": 0}, script=[answer("land")])
+    assert_eq(r.status, "diverged")
+    assert_true("expects ask.host" in r.error, msg=r.error)
+    assert_eq(r.line, 4)
+    assert_eq(r.status, "done")
+"#,
+    );
+    assert!(!result.passed);
+    assert_eq!(result.line, Some(3), "the run_flow call, not the assertion");
+    assert!(
+        result.message.contains("run_flow diverged") && result.message.contains("expects ask.host"),
+        "{}",
+        result.message
+    );
+}
+
+#[test]
+fn prints_are_captured_in_the_result() {
+    let result = only("print(\"loading\")\n\ndef test_p():\n    print(\"in test\", 1)\n");
+    assert!(result.passed, "{}", result.message);
+    assert_eq!(
+        result.output,
+        vec!["loading".to_owned(), "in test 1".to_owned()]
+    );
 }

@@ -440,3 +440,180 @@ fn live_checks_see_call_sites_with_literal_arguments() {
 fn test_paths_follow_the_flow() {
     assert_eq!(test_path("deliver.star"), "deliver_test.star");
 }
+
+/// Records the call sites the live checks were given.
+struct Sites(RefCell<Vec<CallSite>>);
+
+impl WorkspaceChecks for Sites {
+    fn check(&self, flow: &FlowFacts) -> Vec<Diagnostic> {
+        self.0.borrow_mut().extend(flow.calls.iter().cloned());
+        Vec::new()
+    }
+}
+
+#[test]
+fn calls_in_loaded_files_are_checked_against_the_flows_declaration() {
+    // f.star loads lib.star, which loads deploy.star; only deploy.star runs host.run.
+    let others = Sources::from([
+        (
+            "lib.star".to_owned(),
+            "load(\"deploy.star\", \"deploy\")\nship = deploy\n".to_owned(),
+        ),
+        (
+            "deploy.star".to_owned(),
+            "def deploy(name):\n    return host.run(\"vm-live\", [name])\n".to_owned(),
+        ),
+    ]);
+    let flow = |decl: &str| {
+        format!(
+            "load(\"lib.star\", \"ship\")\nload(\"deploy.star\", \"deploy\")\ndef main(wt: Worktree):\n    ship(wt.name)\n    return deploy(wt.name)\n\nflow(name=\"m\", on=start(), inputs={{\"wt\": param.worktree()}}, key=\"wt\", {decl}main=main)\n"
+        )
+    };
+    let sites = Sites(RefCell::new(Vec::new()));
+    let text = flow("");
+    let report = check(
+        &CheckRequest {
+            path: "f.star",
+            text: &text,
+            test_text: None,
+            run_tests: false,
+            others: &others,
+        },
+        &sites,
+    );
+    let host: Vec<(&str, u32)> = errors(&report)
+        .iter()
+        .filter(|d| d.code == "host-command")
+        .map(|d| (d.path.as_str(), d.range.line))
+        .collect();
+    // Loaded twice, collected once.
+    assert_eq!(host, vec![("deploy.star", 2)], "{:?}", report.diagnostics);
+    assert!(!report.summary.valid);
+    let live: Vec<(String, String)> = sites
+        .0
+        .borrow()
+        .iter()
+        .filter(|site| site.callee == "host.run")
+        .map(|site| (site.callee.clone(), site.path.clone()))
+        .collect();
+    assert_eq!(
+        live,
+        vec![("host.run".to_owned(), "deploy.star".to_owned())]
+    );
+
+    let report = run(
+        "f.star",
+        &flow("limits=limits(host_commands=[\"vm-live\"]), "),
+        &others,
+    );
+    assert!(errors(&report).is_empty(), "{:?}", report.diagnostics);
+}
+
+#[test]
+fn host_run_checks_a_named_command_too() {
+    let decl = "key=\"wt\", limits=limits(host_commands=[\"approved\"]), ";
+    let report = run(
+        "f.star",
+        &with_main("    host.run(command=\"other\")", decl),
+        &Sources::new(),
+    );
+    let host: Vec<&Diagnostic> = errors(&report)
+        .into_iter()
+        .filter(|d| d.code == "host-command")
+        .collect();
+    assert_eq!(host.len(), 1, "{:?}", report.diagnostics);
+    assert!(host[0].message.contains("other"), "{}", host[0].message);
+    assert!(!report.summary.valid);
+
+    let report = run(
+        "f.star",
+        &with_main("    host.run(command=\"approved\")", decl),
+        &Sources::new(),
+    );
+    assert!(errors(&report).is_empty(), "{:?}", report.diagnostics);
+}
+
+#[test]
+fn main_must_be_a_function() {
+    let report = run(
+        "f.star",
+        "flow(name=\"x\", on=start(), main=42)\n",
+        &Sources::new(),
+    );
+    let found = errors(&report);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.code == "main-not-function" && d.message.contains("not int")),
+        "{found:?}"
+    );
+    assert!(!report.summary.valid);
+}
+
+#[test]
+fn only_api_duration_parameters_are_durations() {
+    let free = with_main(
+        "    prompt(\"review\", deadline=\"Friday\", timeout=\"never\", every=\"day\")",
+        "key=\"wt\", ",
+    );
+    let report = run("f.star", &free, &Sources::new());
+    assert!(
+        !report.diagnostics.iter().any(|d| d.code == "duration"),
+        "{:?}",
+        report.diagnostics
+    );
+    let bad = with_main(
+        "    ask.host(text=\"x\", choices={\"a\": \"A\"}, deadline=\"Friday\", default=\"a\")",
+        "key=\"wt\", ",
+    );
+    let report = run("f.star", &bad, &Sources::new());
+    let found: Vec<&Diagnostic> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "duration")
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", report.diagnostics);
+    assert!(
+        found[0].message.starts_with("ask.host"),
+        "{}",
+        found[0].message
+    );
+}
+
+#[test]
+fn a_variable_timeout_counts_as_given() {
+    let body = "    limit = \"1h\"\n    t = task.send(to=agent, text=\"x\")\n    task.wait_finished(t, timeout=limit)\n    task.wait_finished(t, timeout=None)\n    task.wait_finished(t)";
+    let report = run("f.star", &with_main(body, "key=\"wt\", "), &Sources::new());
+    let warned: Vec<u32> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "wait-without-timeout")
+        .map(|d| d.range.line)
+        .collect();
+    assert_eq!(warned, vec![5, 6], "{:?}", report.diagnostics);
+}
+
+#[test]
+fn an_ignored_divergence_makes_the_flow_invalid() {
+    let text = deliver_with_limits();
+    let test = "def test_ignores():\n    run_flow(inputs={\"worktree\": fake.worktree(), \"agent\": fake.agent()}, script=[expect(\"checks.run\")])\n";
+    let report = check(
+        &CheckRequest {
+            path: "deliver.star",
+            text: &text,
+            test_text: Some(test),
+            run_tests: true,
+            others: &Sources::new(),
+        },
+        &NoWorkspaceChecks,
+    );
+    let failed = errors(&report);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!((failed[0].stage, failed[0].range.line), (Stage::Test, 2));
+    assert!(
+        failed[0].message.contains("run_flow diverged"),
+        "{}",
+        failed[0].message
+    );
+    assert!(!report.summary.valid);
+}

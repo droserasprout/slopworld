@@ -164,6 +164,8 @@ pub(crate) struct Declared {
     /// Whether `main` can be called with the declared inputs by name (plus `event` when the
     /// flow has a non-start trigger); `None` when there is no `main` to ask.
     pub(crate) main_accepts_inputs: Option<bool>,
+    /// The type of `flow(main=...)` when it is not a function (every start would fail).
+    pub(crate) main_not_function: Option<String>,
 }
 
 /// Runs only the entry's top level (loads included) and reports its declaration.
@@ -198,6 +200,12 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
             }
         }
         declared.declaration.clone_from(&ctx.declaration.borrow());
+        if let Some(main) = module.get(MAIN)
+            && main.parameters_spec().is_none()
+            && main.get_type() != "function"
+        {
+            declared.main_not_function = Some(main.get_type().to_owned());
+        }
         if let (Some(decl), Some(main)) = (&declared.declaration, module.get(MAIN))
             && let Some(spec) = main.parameters_spec()
         {
