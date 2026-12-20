@@ -57,10 +57,7 @@ impl FlowEvents {
         }
     }
 
-    #[expect(
-        dead_code,
-        reason = "the flows service (M2, M4) appends runs and decisions"
-    )]
+    /// The workspace outbox as a sink: decisions append here (runs will too).
     pub(crate) fn sink(&self) -> Arc<dyn EventSink> {
         Arc::clone(&self.workspace) as Arc<dyn EventSink>
     }

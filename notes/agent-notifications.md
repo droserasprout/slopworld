@@ -43,6 +43,9 @@ long.
 A new decision raises a persistent `decision` notice carrying `decision` (the ID, not
 `task_id`), one per decision rather than per session and kind. It leaves only when the
 decision leaves the Inbox (`resolve_decision`): `dismiss`, by session or by id, spares it. Every pending-list change bumps the Inbox revision and pushes `inbox`.
+Each committed decision change appends `decision.asked`, `decision.answered` or
+`decision.withdrawn` to the workspace outbox (`flow_events`) after the commit; a failed
+append is logged and never fails the change.
 
 Decision changes run as owned operations under one change lock (`Inbox::owned`): the
 commit and its notice, card activity and push finish together even if the request is

@@ -115,10 +115,10 @@ impl Services {
         let boards = boards::Store::new(data.join("boards.sqlite3")).notifying(appended.clone());
         let flow_events = Arc::new(flow_events::FlowEvents::new(data, &boards, appended));
         tasks.observe(flow_events.workspace.clone());
-        // The workspace event log (SW-690 M1) replaces this sink when it lands.
+        // Decision events go to the workspace outbox, after the decision commits.
         let decisions = crate::flows::decisions::DecisionStore::new(
             data.join(crate::flows::store::FILE_NAME),
-            Arc::new(crate::flows::decisions::DiscardEvents),
+            flow_events.sink(),
         );
         let signal = Arc::new(inbox::InboxSignal::new(
             events.clone(),

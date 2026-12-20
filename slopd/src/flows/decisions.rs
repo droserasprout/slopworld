@@ -245,15 +245,6 @@ fn invalid<T>(message: impl Into<String>) -> Result<T, DecisionError> {
     Err(DecisionError::Invalid(message.into()))
 }
 
-/// Drops events. Wired until the workspace event log (M1) provides the real sink.
-pub(crate) struct DiscardEvents;
-
-impl EventSink for DiscardEvents {
-    fn append(&self, _event: NewEvent) -> anyhow::Result<i64> {
-        Ok(0)
-    }
-}
-
 /// The decisions table behind one lazily opened writer connection, like the board store's.
 /// Every operation runs on the blocking pool; the event sink is called after the commit.
 #[derive(Clone)]

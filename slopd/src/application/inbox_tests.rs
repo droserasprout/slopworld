@@ -343,6 +343,83 @@ async fn an_expired_decision_answers_with_its_default_and_leaves_the_inbox() {
     assert!(inbox.expire_due(now + 120_000).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn decision_changes_are_journaled_in_the_workspace_outbox() {
+    use crate::flows::events::{EventKind, EventSource};
+    let app = app();
+    let inbox = Inbox::new(&app);
+    let answered = inbox.ask(question("Deploy?"), Viewer::Any).await.unwrap();
+    let land = Reply {
+        choice: "land".into(),
+        comment: String::new(),
+    };
+    inbox.answer(&answered.id, land).await.unwrap();
+    let withdrawn = inbox.ask(question("Rebase?"), Viewer::Any).await.unwrap();
+    inbox.withdraw(&withdrawn.id, Actor::Host).await.unwrap();
+    let now = unix_ms();
+    let timed = AskRequest {
+        deadline_ms: Some(now + 60_000),
+        default_choice: Some("wait".into()),
+        ..question("Merge?")
+    };
+    let expired = inbox.ask(timed, Viewer::Any).await.unwrap();
+    inbox.expire_due(now + 61_000).await.unwrap();
+    // A refused second answer journals nothing.
+    let late = Reply {
+        choice: "wait".into(),
+        comment: String::new(),
+    };
+    assert!(matches!(
+        inbox.answer(&answered.id, late).await,
+        Err(DecisionError::Closed(_))
+    ));
+
+    let journal = app
+        .services
+        .flow_events
+        .workspace
+        .read_after(0, 100)
+        .unwrap();
+    let recorded: Vec<_> = journal
+        .into_iter()
+        .map(|event| (event.project, event.actor, event.cause, event.kind))
+        .collect();
+    let entry = |actor, kind| (P1.to_owned(), actor, None, kind);
+    let asked = |decision: &Decision| EventKind::DecisionAsked {
+        decision: decision.id.clone(),
+    };
+    assert_eq!(
+        recorded,
+        [
+            entry(Actor::Host, asked(&answered)),
+            entry(
+                Actor::Host,
+                EventKind::DecisionAnswered {
+                    decision: answered.id.clone(),
+                    choice: "land".into(),
+                    by: "host".into(),
+                }
+            ),
+            entry(Actor::Host, asked(&withdrawn)),
+            entry(
+                Actor::Host,
+                EventKind::DecisionWithdrawn {
+                    decision: withdrawn.id.clone(),
+                }
+            ),
+            entry(Actor::Host, asked(&expired)),
+            entry(
+                Actor::Daemon,
+                EventKind::DecisionAnswered {
+                    decision: expired.id.clone(),
+                    choice: "wait".into(),
+                    by: "deadline".into(),
+                }
+            ),
+        ]
+    );
+}
+
 /// A task of `host` to `worker`, failed by the worker, with its alert raised.
 async fn failed_task(app: &Application, body: &str) -> String {
     let tasks = || app.sessions.task_store();
