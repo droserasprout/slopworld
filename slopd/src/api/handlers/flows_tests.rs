@@ -1,0 +1,300 @@
+use super::*;
+use crate::config::{Config, ProjectCfg, SessionCfg};
+use axum::extract::Query;
+
+const OWN: &str = "0123456789abcdef";
+const OTHER: &str = "fedcba9876543210";
+
+fn app() -> App {
+    let agent = |name: &str, state: &str| SessionCfg {
+        name: name.into(),
+        project: "own".into(),
+        state_id: state.into(),
+        ..Default::default()
+    };
+    crate::application::test_application(Config {
+        projects: vec![
+            ProjectCfg::at("own", "/tmp").with_id(OWN),
+            ProjectCfg::at("other", "/tmp").with_id(OTHER),
+        ],
+        sessions: vec![
+            agent("alice", "aaaaaaaaaaaaaaaa"),
+            agent("bob", "bbbbbbbbbbbbbbbb"),
+        ],
+        ..Default::default()
+    })
+}
+
+fn caller(name: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        crate::shared::protocol::SESSION_HEADER,
+        name.parse().unwrap(),
+    );
+    headers
+}
+
+/// An agent's own scoped token.
+fn scoped(name: &str) -> (Cap, HeaderMap) {
+    let cap = Cap::Scoped(crate::credentials::AgentCredential {
+        grantor: name.into(),
+        sessions: Default::default(),
+        level: crate::credentials::Level::Rw,
+        revoked: Default::default(),
+    });
+    (cap, caller(name))
+}
+
+fn host() -> (Cap, HeaderMap) {
+    (Cap::Root, caller(crate::tasks::HOST))
+}
+
+fn asking(project: &str) -> wire::DecisionAsk {
+    wire::DecisionAsk {
+        project: project.into(),
+        title: "Land it?".into(),
+        body: "The branch is green.".into(),
+        choices: vec![
+            wire::DecisionChoice {
+                key: "land".into(),
+                label: "Land".into(),
+                comment: String::new(),
+            },
+            wire::DecisionChoice {
+                key: "changes".into(),
+                label: "Ask for changes".into(),
+                comment: "required".into(),
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+async fn ask(
+    m: &App,
+    (cap, headers): (Cap, HeaderMap),
+    q: wire::DecisionAsk,
+) -> ApiResult<wire::Decision> {
+    ask_decision(State(m.clone()), Extension(cap), headers, Proto(q)).await
+}
+
+async fn read(m: &App, (cap, headers): (Cap, HeaderMap), id: &str) -> ApiResult<wire::Decision> {
+    one_decision(State(m.clone()), Extension(cap), headers, Path(id.into())).await
+}
+
+async fn list(m: &App, (cap, headers): (Cap, HeaderMap)) -> Vec<String> {
+    let Proto(reply) = list_decisions(State(m.clone()), Extension(cap), headers)
+        .await
+        .unwrap();
+    reply.decisions.into_iter().map(|d| d.id).collect()
+}
+
+async fn withdraw(m: &App, (cap, headers): (Cap, HeaderMap), id: &str) -> ApiResult<wire::Ack> {
+    withdraw_decision(State(m.clone()), Extension(cap), headers, Path(id.into())).await
+}
+
+async fn answer(m: &App, id: &str, choice: &str, comment: &str) -> ApiResult<wire::Decision> {
+    answer_decision(
+        State(m.clone()),
+        Path(id.into()),
+        Proto(wire::DecisionReply {
+            choice: choice.into(),
+            comment: comment.into(),
+        }),
+    )
+    .await
+}
+
+fn status<T: std::fmt::Debug>(result: ApiResult<T>) -> StatusCode {
+    result.unwrap_err().0
+}
+
+#[tokio::test]
+async fn agents_ask_in_their_project_and_see_only_their_own_decisions() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    // An empty project is the caller's own; another project is refused.
+    let Proto(mine) = ask(&m, scoped("alice"), asking("")).await.unwrap();
+    assert_eq!(mine.project, OWN);
+    assert_eq!(mine.asker, "alice");
+    assert_eq!(mine.state, "open");
+    assert_eq!(
+        status(ask(&m, scoped("alice"), asking("other")).await),
+        StatusCode::FORBIDDEN
+    );
+    let Proto(theirs) = ask(&m, scoped("bob"), asking("own")).await.unwrap();
+
+    // Other agents' decisions are invisible: listed nowhere, read and withdrawn as missing.
+    assert_eq!(list(&m, scoped("alice")).await, vec![mine.id.clone()]);
+    assert_eq!(
+        status(read(&m, scoped("alice"), &theirs.id).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        status(withdraw(&m, scoped("alice"), &theirs.id).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        read(&m, scoped("bob"), &theirs.id).await.unwrap().0.id,
+        theirs.id
+    );
+    // The user sees them all.
+    assert_eq!(
+        list(&m, host()).await,
+        vec![theirs.id.clone(), mine.id.clone()]
+    );
+
+    // The asker withdraws its own, once.
+    withdraw(&m, scoped("alice"), &mine.id).await.unwrap();
+    assert_eq!(
+        read(&m, scoped("alice"), &mine.id).await.unwrap().0.state,
+        "withdrawn"
+    );
+    assert_eq!(
+        status(withdraw(&m, scoped("alice"), &mine.id).await),
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
+async fn the_user_answers_once_within_the_comment_rules() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    let Proto(asked) = ask(&m, host(), asking(OWN)).await.unwrap();
+    assert_eq!(asked.asker, "host");
+    assert_eq!(
+        status(answer(&m, &asked.id, "changes", "").await),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(answer(&m, &asked.id, "ship", "").await),
+        StatusCode::BAD_REQUEST
+    );
+    let Proto(answered) = answer(&m, &asked.id, "changes", "Rename it").await.unwrap();
+    assert_eq!(answered.state, "answered");
+    let recorded = answered.answer.unwrap();
+    assert_eq!(
+        (recorded.choice.as_str(), recorded.by.as_str()),
+        ("changes", "host")
+    );
+    assert_eq!(recorded.comment, "Rename it");
+    // First answer wins.
+    assert_eq!(
+        status(answer(&m, &asked.id, "land", "").await),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        status(answer(&m, "0000000000000000", "land", "").await),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn asks_are_checked_at_the_boundary() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    let deadline = |deadline: &str, default: Option<&str>| wire::DecisionAsk {
+        deadline: Some(deadline.into()),
+        default_choice: default.map(Into::into),
+        ..asking(OWN)
+    };
+    assert_eq!(
+        status(ask(&m, host(), deadline("soon", Some("land"))).await),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(ask(&m, host(), deadline("1h", None)).await),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(ask(&m, host(), deadline("1h", Some("nope"))).await),
+        StatusCode::BAD_REQUEST
+    );
+    let Proto(timed) = ask(&m, host(), deadline("1h", Some("land"))).await.unwrap();
+    let left = timed.deadline_ms.unwrap() - timed.created_ms;
+    assert!((3_590_000..=3_600_000).contains(&left), "{left}");
+
+    let about = |about: &str| wire::DecisionAsk {
+        about: vec![about.into()],
+        ..asking(OWN)
+    };
+    assert_eq!(
+        status(ask(&m, host(), about("agent:alice")).await),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(ask(&m, host(), about("card:SW-1")).await),
+        StatusCode::BAD_REQUEST
+    );
+    let rule = wire::DecisionAsk {
+        choices: Vec::new(),
+        comment: "sometimes".into(),
+        ..asking(OWN)
+    };
+    assert_eq!(status(ask(&m, host(), rule).await), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        status(ask(&m, host(), asking("nowhere")).await),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn inbox_reads_are_conditional_on_the_revision() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    let Proto(asked) = ask(&m, scoped("alice"), asking("")).await.unwrap();
+    let Proto(first) = inbox(State(m.clone()), Query(InboxQuery::default()))
+        .await
+        .unwrap();
+    assert!(!first.unchanged);
+    assert_eq!(first.decisions.len(), 1);
+    assert_eq!(first.decisions[0].id, asked.id);
+    let Proto(again) = inbox(
+        State(m.clone()),
+        Query(InboxQuery {
+            since: Some(first.revision.clone()),
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(again.unchanged);
+    assert!(again.decisions.is_empty());
+    assert_eq!(again.revision, first.revision);
+
+    answer(&m, &asked.id, "land", "").await.unwrap();
+    let Proto(after) = inbox(
+        State(m.clone()),
+        Query(InboxQuery {
+            since: Some(first.revision),
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(!after.unchanged);
+    assert!(after.decisions.is_empty());
+}
+
+#[test]
+fn alerts_and_decision_notices_project_onto_the_wire() {
+    let view = crate::application::notifications::NotificationView {
+        id: 3,
+        kind: crate::application::notifications::NotificationKind::Decision,
+        session: String::new(),
+        title: "host asks: Land it?".into(),
+        body: String::new(),
+        persistent: true,
+        in_app: true,
+        os: true,
+        at_ms: 1,
+        task_id: String::new(),
+        decision: Some("0123456789abcdef".into()),
+    };
+    let wire = alert_views(std::slice::from_ref(&view)).unwrap();
+    assert_eq!(wire[0].kind, "decision");
+    assert_eq!(wire[0].decision.as_deref(), Some("0123456789abcdef"));
+    let plain = crate::application::notifications::NotificationView {
+        decision: None,
+        ..view
+    };
+    assert_eq!(alert_views(&[plain]).unwrap()[0].decision, None);
+}

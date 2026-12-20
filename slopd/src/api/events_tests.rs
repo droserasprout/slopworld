@@ -254,5 +254,6 @@ fn notification_view() -> crate::application::notifications::NotificationView {
         os: true,
         at_ms: 1,
         task_id: String::new(),
+        decision: None,
     }
 }

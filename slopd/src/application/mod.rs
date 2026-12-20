@@ -29,6 +29,7 @@ mod config_authority;
 pub(crate) use config_authority::{AuthChange, ConfigAuthority};
 pub(crate) mod errands;
 mod events;
+pub(crate) mod inbox;
 pub(crate) mod launch;
 mod launch_sessions;
 pub(crate) mod library;
@@ -66,6 +67,10 @@ pub(crate) struct Services {
     root_viewers: tokio::sync::watch::Sender<usize>,
     events: EventPublisher,
     pub(crate) notifications: notifications::Notifications,
+    /// Inbox decisions in `flows.sqlite3`; `inbox::Inbox` coordinates their effects.
+    pub(crate) decisions: crate::flows::decisions::DecisionStore,
+    /// The Inbox revision and `InboxChanged` push, shared with `notifications`.
+    pub(crate) inbox: Arc<inbox::InboxSignal>,
     /// Spawns waiting for a slot under `daemon.workers.max_running`.
     pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
     pub(crate) checks: checks::CheckState,
@@ -109,6 +114,15 @@ impl Services {
         let boards = boards::Store::new(data.join("boards.sqlite3")).notifying(appended.clone());
         let flow_events = Arc::new(flow_events::FlowEvents::new(data, &boards, appended));
         tasks.observe(flow_events.workspace.clone());
+        // The workspace event log (SW-690 M1) replaces this sink when it lands.
+        let decisions = crate::flows::decisions::DecisionStore::new(
+            data.join(crate::flows::store::FILE_NAME),
+            Arc::new(crate::flows::decisions::DiscardEvents),
+        );
+        let inbox = Arc::new(inbox::InboxSignal::new(
+            events.clone(),
+            decisions.open_counter(),
+        ));
         Self {
             tasks,
             boards,
@@ -126,7 +140,10 @@ impl Services {
             notifications: notifications::Notifications::persisted(
                 data.join("notifications.json"),
                 events.clone(),
+                inbox.clone(),
             ),
+            decisions,
+            inbox,
             events,
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),

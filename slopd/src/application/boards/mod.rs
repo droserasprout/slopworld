@@ -8,6 +8,7 @@ mod edits;
 pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, ReviewHead, ReviewHeads, WorktreeTarget};
 mod landing;
 pub(crate) use landing::LandingCard;
+mod decisions;
 mod outbox;
 pub(crate) use outbox::BoardOutbox;
 mod snapshot;

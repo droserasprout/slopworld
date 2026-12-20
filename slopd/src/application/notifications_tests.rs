@@ -8,6 +8,7 @@ fn draft(kind: NotificationKind, session: &str) -> NotificationDraft {
         title: format!("{session} title"),
         body: String::new(),
         task_id: String::new(),
+        decision: None,
     }
 }
 
@@ -269,7 +270,7 @@ fn pending_notifications_survive_a_restart() {
     let path = dir.path().join("notifications.json");
     let settings = NotificationSettings::default();
 
-    let first = Notifications::persisted(path.clone(), EventPublisher::new(4));
+    let first = persisted(path.clone());
     let input = first
         .raise(&settings, draft(NotificationKind::NeedsInput, "a"))
         .unwrap();
@@ -279,7 +280,7 @@ fn pending_notifications_survive_a_restart() {
     first.dismiss(&[input], None);
     assert!(first.flush(std::time::Duration::from_secs(10)));
 
-    let restarted = Notifications::persisted(path.clone(), EventPublisher::new(4));
+    let restarted = persisted(path.clone());
     let pending = restarted.pending();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].kind, NotificationKind::TaskFailed);
@@ -292,9 +293,82 @@ fn pending_notifications_survive_a_restart() {
     assert!(restarted.flush(std::time::Duration::from_secs(10)));
 
     std::fs::write(&path, "not json").unwrap();
+    assert!(persisted(path).pending().is_empty());
+}
+
+fn persisted(path: std::path::PathBuf) -> Notifications {
+    let events = EventPublisher::new(4);
+    let inbox = Arc::new(InboxSignal::new(events.clone(), Arc::default()));
+    Notifications::persisted(path, events, inbox)
+}
+
+fn decision_draft(decision: &str, session: &str) -> NotificationDraft {
+    NotificationDraft {
+        decision: Some(decision.into()),
+        ..draft(NotificationKind::Decision, session)
+    }
+}
+
+#[test]
+fn decision_notices_are_one_per_decision_and_leave_only_with_it() {
+    let publisher = EventPublisher::new(32);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    let settings = NotificationSettings::default();
+    // Two decisions of one asker both stay pending.
+    notifications.raise(&settings, decision_draft("d1", "alice"));
+    notifications.raise(&settings, decision_draft("d2", "alice"));
+    notifications.raise(&settings, draft(NotificationKind::NeedsInput, "alice"));
+    assert_eq!(notifications.pending().len(), 3);
     assert!(
-        Notifications::persisted(path, EventPublisher::new(4))
-            .pending()
-            .is_empty()
+        drain(&mut events)
+            .iter()
+            .any(|event| matches!(event, Event::InboxChanged { .. })),
+        "a pending change is an Inbox change"
     );
+
+    // Dismissing the session (what attendance sends today) leaves decision notices.
+    notifications.dismiss(&[], Some("alice"));
+    let kinds: Vec<(NotificationKind, Option<String>)> = notifications
+        .pending()
+        .into_iter()
+        .map(|view| (view.kind, view.decision))
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            (NotificationKind::Decision, Some("d1".to_owned())),
+            (NotificationKind::Decision, Some("d2".to_owned())),
+        ]
+    );
+    notifications.resolve_decision("d1");
+    assert_eq!(notifications.pending().len(), 1);
+    // Its own id still dismisses it explicitly.
+    let id = notifications.pending()[0].id;
+    notifications.dismiss(&[id], None);
+    assert!(notifications.pending().is_empty());
+}
+
+#[test]
+fn failed_task_alerts_resolve_only_for_tasks_no_longer_failed() {
+    let notifications = Notifications::new(EventPublisher::new(16));
+    let settings = NotificationSettings::default();
+    for (session, task) in [("a", "t1"), ("b", "t2"), ("c", "")] {
+        notifications.raise(
+            &settings,
+            NotificationDraft {
+                task_id: task.into(),
+                ..draft(NotificationKind::TaskFailed, session)
+            },
+        );
+    }
+    assert_eq!(notifications.failed_task_alerts(), vec!["t1", "t2"]);
+    notifications.resolve_tasks(|task| task == "t2");
+    let left: Vec<String> = notifications
+        .pending()
+        .into_iter()
+        .map(|view| view.session)
+        .collect();
+    // An alert that names no task is left to dismissal.
+    assert_eq!(left, vec!["b", "c"]);
 }

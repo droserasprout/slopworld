@@ -151,6 +151,7 @@ impl SessionRuntime {
                     title: format!("{label} finished"),
                     body: format!("Worked for {}", duration(worked_ms)),
                     task_id: String::new(),
+                    decision: None,
                 }
             }
             SessionNotice::NeedsInput {
@@ -163,6 +164,7 @@ impl SessionRuntime {
                 title: format!("{label} needs input"),
                 body: detail,
                 task_id: String::new(),
+                decision: None,
             },
         };
         self.notify(draft).await;
@@ -187,6 +189,7 @@ impl SessionRuntime {
             title: format!("{label} exited"),
             body: died_body(reason, screen),
             task_id: String::new(),
+            decision: None,
         })
         .await;
     }
@@ -223,6 +226,7 @@ impl SessionRuntime {
                 note.to_owned()
             },
             task_id: task.id.clone(),
+            decision: None,
         })
         .await;
     }

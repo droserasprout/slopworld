@@ -216,6 +216,7 @@ pub(crate) mod enums {
         pub(crate) const TASK_DONE: &str = "task_done";
         pub(crate) const TASK_FAILED: &str = "task_failed";
         pub(crate) const SESSION_DIED: &str = "session_died";
+        pub(crate) const DECISION: &str = "decision";
     }
     pub(crate) mod doctor_level {
         pub(crate) const OK: &str = "ok";

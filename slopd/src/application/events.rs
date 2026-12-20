@@ -104,10 +104,6 @@ pub enum Event {
         runs: Vec<String>,
     },
     /// Decisions or alerts changed; root connections only.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
-    )]
     InboxChanged {
         open_decisions: u32,
     },

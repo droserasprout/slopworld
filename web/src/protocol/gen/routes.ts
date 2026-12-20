@@ -687,7 +687,7 @@ export const enums = {
   taskStatus: ["queued", "accepted", "working", "checking", "done", "failed", "canceled"] as const,
   usageUnit: ["pct", "usd"] as const,
   presetWarningLevel: ["none", "sensitive", "host_control"] as const,
-  notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died"] as const,
+  notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died", "decision"] as const,
   doctorLevel: ["ok", "warn", "fail"] as const,
   runStatus: ["running", "waiting", "needs_you", "uncertain", "done", "failed", "cancelled"] as const,
   flowMode: ["off", "dry_run", "on"] as const,

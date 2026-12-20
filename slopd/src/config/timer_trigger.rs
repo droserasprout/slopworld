@@ -127,7 +127,8 @@ fn weekday(text: &str) -> Result<i8> {
         .ok_or_else(|| anyhow::anyhow!("Use weekday names Mon through Sun."))
 }
 
-fn duration(text: &str) -> Result<u64> {
+/// Seconds in `1h 30min`; flows and decision deadlines parse durations here too.
+pub(crate) fn duration(text: &str) -> Result<u64> {
     let mut rest = text.trim();
     let mut seconds = 0_u64;
     while !rest.is_empty() {

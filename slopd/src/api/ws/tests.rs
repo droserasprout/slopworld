@@ -2695,6 +2695,7 @@ fn notification(os: bool) -> crate::application::notifications::NotificationView
         os,
         at_ms: 0,
         task_id: String::new(),
+        decision: None,
     }
 }
 
@@ -2788,6 +2789,7 @@ async fn dismissing_clears_pending_notifications() {
                     title: String::new(),
                     body: String::new(),
                     task_id: String::new(),
+                    decision: None,
                 },
             )
             .unwrap()
@@ -2877,6 +2879,7 @@ async fn dismissing_needs_input_clears_the_bell() {
                 title: String::new(),
                 body: String::new(),
                 task_id: String::new(),
+                decision: None,
             },
         )
         .unwrap();

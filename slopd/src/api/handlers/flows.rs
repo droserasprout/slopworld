@@ -1,18 +1,24 @@
 //! Flows, runs and Inbox HTTP routes (SW-690). Wire shapes are the contract in
 //! `shared/slopworld.proto`; these handlers own authorization and projection only. Each stub
-//! below answers 501 until its milestone replaces it: flows and runs (M2/M3), decisions and the
-//! Inbox (M4). Callers resolve their task identity first, so `caller: true` routes keep the same
-//! admission once implemented.
+//! below answers 501 until its milestone replaces it: flows and runs (M2/M3). Decisions and the
+//! Inbox (M4) go through `application::inbox`. Callers resolve their task identity first, so
+//! `caller: true` routes keep the same admission once implemented.
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
-use crate::api::protobuf::Proto;
+use crate::api::protobuf::{ApiError, Proto};
+use crate::application::inbox::{Inbox, Viewer};
+use crate::config::ProjectCfg;
 use crate::credentials::Cap;
+use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
+use crate::flows::events::Actor;
+use crate::flows::store::{CommentRule, DecisionChoice};
 use crate::shared::wire;
 use axum::{
     Extension,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
+use serde::Deserialize;
 
 fn pending<T>(what: &str) -> ApiResult<T> {
     Err(err(
@@ -143,53 +149,347 @@ pub(crate) async fn act_on_run(
 
 // ── Inbox ──
 
-pub(crate) async fn inbox(State(_m): State<App>) -> ApiResult<wire::InboxReply> {
-    pending("The Inbox")
+/// Who calls a decision route: the user (root as `host`), or an agent session with its
+/// stable identity and the project it may ask in.
+enum DecisionCaller {
+    Host,
+    Agent {
+        identity: String,
+        name: String,
+        /// ID and name of the session's project.
+        project: Option<(String, String)>,
+    },
 }
 
+impl DecisionCaller {
+    fn actor(&self) -> Actor {
+        match self {
+            DecisionCaller::Host => Actor::Host,
+            DecisionCaller::Agent { identity, name, .. } => Actor::Agent {
+                id: identity.clone(),
+                name: name.clone(),
+            },
+        }
+    }
+
+    /// The user sees every decision; an agent only its own.
+    fn sees(&self, decision: &Decision) -> bool {
+        match self {
+            DecisionCaller::Host => true,
+            DecisionCaller::Agent { identity, .. } => decision.asked_by_agent(identity),
+        }
+    }
+}
+
+/// The caller `task_principal` resolved, with what decisions need to know about it.
+async fn decision_caller(m: &App, name: String) -> Result<DecisionCaller, ApiError> {
+    if name == crate::tasks::HOST {
+        return Ok(DecisionCaller::Host);
+    }
+    let participant = m
+        .sessions
+        .task_participant(&name)
+        .await
+        .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
+    let own = m
+        .sessions
+        .session_cfg(&name)
+        .await
+        .map(|session| session.project)
+        .unwrap_or_default();
+    let project = find_project(&*m.config_authority.read_config().await, &own)
+        .map(|project| (project.id, project.name));
+    Ok(DecisionCaller::Agent {
+        identity: participant.identity,
+        name,
+        project,
+    })
+}
+
+/// A project by ID or name.
+fn find_project(cfg: &crate::config::Config, project: &str) -> Option<ProjectCfg> {
+    (!project.is_empty())
+        .then(|| {
+            cfg.projects
+                .iter()
+                .find(|p| p.id == project)
+                .or_else(|| cfg.project(project))
+                .cloned()
+        })
+        .flatten()
+}
+
+fn decision_error(error: DecisionError) -> ApiError {
+    let status = match &error {
+        DecisionError::Invalid(_) => StatusCode::BAD_REQUEST,
+        DecisionError::NotFound => StatusCode::NOT_FOUND,
+        DecisionError::Closed(_) => StatusCode::CONFLICT,
+        DecisionError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    err(status, error)
+}
+
+fn comment_rule(text: &str) -> Result<CommentRule, ApiError> {
+    let text = text.trim();
+    CommentRule::parse(if text.is_empty() { "none" } else { text }).ok_or_else(|| {
+        err(
+            StatusCode::BAD_REQUEST,
+            format!("Comment rule `{text}` is not none, optional or required."),
+        )
+    })
+}
+
+fn link_view(reference: Reference) -> wire::FlowLink {
+    wire::FlowLink {
+        kind: reference.kind.as_str().to_owned(),
+        id: reference.id,
+        label: reference.label,
+    }
+}
+
+fn decision_view(decision: Decision) -> wire::Decision {
+    wire::Decision {
+        asker: decision.asker.label(),
+        answer: decision.answer.map(|answer| wire::DecisionAnswer {
+            choice: answer.choice,
+            comment: answer.comment,
+            by: answer.by.as_str().to_owned(),
+            at_ms: answer.at_ms,
+        }),
+        about: decision.about.into_iter().map(link_view).collect(),
+        choices: decision
+            .choices
+            .into_iter()
+            .map(|choice| wire::DecisionChoice {
+                key: choice.key,
+                label: choice.label,
+                comment: choice.comment.as_str().to_owned(),
+            })
+            .collect(),
+        comment: decision.comment.as_str().to_owned(),
+        state: decision.state.as_str().to_owned(),
+        earlier: decision.earlier.into_iter().map(decision_view).collect(),
+        id: decision.id,
+        project: decision.project,
+        run: decision.run,
+        title: decision.title,
+        body: decision.body,
+        deadline_ms: decision.deadline_ms,
+        default_choice: decision.default_choice,
+        created_ms: decision.created_ms,
+    }
+}
+
+/// Alerts as the `notification` push carries them.
+fn alert_views(
+    alerts: &[crate::application::notifications::NotificationView],
+) -> Result<Vec<wire::Notification>, ApiError> {
+    serde_json::to_value(alerts)
+        .and_then(serde_json::from_value)
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct InboxQuery {
+    /// A revision from an earlier read; an equal one answers `unchanged`.
+    #[serde(default)]
+    since: Option<String>,
+}
+
+pub(crate) async fn inbox(
+    State(m): State<App>,
+    Query(q): Query<InboxQuery>,
+) -> ApiResult<wire::InboxReply> {
+    let view = Inbox::new(&m)
+        .read(q.since.as_deref())
+        .await
+        .map_err(decision_error)?;
+    let Some(content) = view.content else {
+        return Ok(Proto(wire::InboxReply {
+            revision: view.revision,
+            unchanged: true,
+            ..Default::default()
+        }));
+    };
+    Ok(Proto(wire::InboxReply {
+        decisions: content.decisions.into_iter().map(decision_view).collect(),
+        alerts: alert_views(&content.alerts)?,
+        revision: view.revision,
+        unchanged: false,
+    }))
+}
+
+/// The user's decisions are all of them; an agent's are those it asked. Newest first.
 pub(crate) async fn list_decisions(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
 ) -> ApiResult<wire::DecisionsReply> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Listing decisions")
+    let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
+    let store = &m.services.decisions;
+    let decisions = match &caller {
+        DecisionCaller::Host => store.recent().await,
+        DecisionCaller::Agent { identity, .. } => store.asked_by_agent(identity).await,
+    }
+    .map_err(decision_error)?;
+    Ok(Proto(wire::DecisionsReply {
+        decisions: decisions.into_iter().map(decision_view).collect(),
+    }))
 }
 
+/// Agents ask in their own project; the user in any.
 pub(crate) async fn ask_decision(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Proto(_q): Proto<wire::DecisionAsk>,
+    Proto(q): Proto<wire::DecisionAsk>,
 ) -> ApiResult<wire::Decision> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Asking decisions")
+    let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
+    let requested = q.project.trim();
+    let project = match &caller {
+        DecisionCaller::Host => {
+            find_project(&*m.config_authority.read_config().await, requested)
+                .ok_or_else(|| {
+                    err(
+                        StatusCode::BAD_REQUEST,
+                        format!("Unknown project `{requested}`."),
+                    )
+                })?
+                .id
+        }
+        DecisionCaller::Agent { project, .. } => {
+            let own = project.clone().ok_or_else(|| {
+                err(
+                    StatusCode::BAD_REQUEST,
+                    "This session belongs to no project to ask in.",
+                )
+            })?;
+            let (id, name) = own;
+            if !requested.is_empty() && requested != id && requested != name {
+                return Err(err(
+                    StatusCode::FORBIDDEN,
+                    "Agents ask only in their own project.",
+                ));
+            }
+            id
+        }
+    };
+    let now = crate::clock::unix_ms();
+    let deadline_ms = match q.deadline.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(text) => {
+            let secs = crate::config::timer_trigger::duration(text)
+                .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
+            Some(now.saturating_add(secs.saturating_mul(1000)))
+        }
+    };
+    let choices = q
+        .choices
+        .into_iter()
+        .map(|choice| {
+            Ok(DecisionChoice {
+                comment: comment_rule(&choice.comment)?,
+                key: choice.key,
+                label: choice.label,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    let about = q
+        .about
+        .iter()
+        .map(|text| Reference::parse(text))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(decision_error)?;
+    let request = AskRequest {
+        project,
+        asker: caller.actor(),
+        run: None,
+        idx: None,
+        thread: None,
+        title: q.title,
+        body: q.body,
+        about,
+        choices,
+        comment: comment_rule(&q.comment)?,
+        deadline_ms,
+        default_choice: q.default_choice,
+    };
+    let viewer = match &caller {
+        DecisionCaller::Host => Viewer::Any,
+        DecisionCaller::Agent { identity, .. } => Viewer::Agent(identity),
+    };
+    let decision = Inbox::new(&m)
+        .ask(request, viewer)
+        .await
+        .map_err(decision_error)?;
+    Ok(Proto(decision_view(decision)))
+}
+
+/// A decision the caller can see; others answer 404, so agents never learn of them.
+async fn visible_decision(
+    m: &App,
+    caller: &DecisionCaller,
+    id: &str,
+) -> Result<Decision, ApiError> {
+    m.services
+        .decisions
+        .get(id)
+        .await
+        .map_err(decision_error)?
+        .filter(|decision| caller.sees(decision))
+        .ok_or_else(|| decision_error(DecisionError::NotFound))
 }
 
 pub(crate) async fn one_decision(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path(_id): Path<String>,
+    Path(id): Path<String>,
 ) -> ApiResult<wire::Decision> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Reading decisions")
+    let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
+    let decision = visible_decision(&m, &caller, &id).await?;
+    Ok(Proto(decision_view(decision)))
 }
 
+/// The asker takes its question back. A run's question goes when the run is cancelled.
 pub(crate) async fn withdraw_decision(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path(_id): Path<String>,
+    Path(id): Path<String>,
 ) -> ApiResult<wire::Ack> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Withdrawing decisions")
+    let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
+    let decision = visible_decision(&m, &caller, &id).await?;
+    if decision.run.is_some() {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "A run asked this; cancel the run to withdraw it.",
+        ));
+    }
+    Inbox::new(&m)
+        .withdraw(&decision.id, caller.actor())
+        .await
+        .map_err(decision_error)?;
+    Ok(Proto(wire::Ack { ok: true }))
 }
 
+/// Root only (`root_routes`): only the user answers.
 pub(crate) async fn answer_decision(
-    State(_m): State<App>,
-    Path(_id): Path<String>,
-    Proto(_q): Proto<wire::DecisionReply>,
+    State(m): State<App>,
+    Path(id): Path<String>,
+    Proto(q): Proto<wire::DecisionReply>,
 ) -> ApiResult<wire::Decision> {
-    pending("Answering decisions")
+    let reply = Reply {
+        choice: q.choice,
+        comment: q.comment,
+    };
+    let decision = Inbox::new(&m)
+        .answer(&id, reply)
+        .await
+        .map_err(decision_error)?;
+    Ok(Proto(decision_view(decision)))
 }
+
+#[cfg(test)]
+#[path = "flows_tests.rs"]
+mod tests;

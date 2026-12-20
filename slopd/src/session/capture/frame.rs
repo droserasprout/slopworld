@@ -17,6 +17,8 @@ pub(super) struct FrameEffects {
     notices: Vec<SessionNotice>,
     /// A new run's first frame: an earlier exit notice no longer applies.
     revived: bool,
+    /// An agent went back to work: whatever input it rang for has been given.
+    resumed: bool,
 }
 
 #[cfg(test)]
@@ -313,6 +315,15 @@ impl SessionRuntime {
             .notices
             .extend(SessionNotice::turn_end(name, l, delta.next_state));
         effects.revived = previous.state == State::Down && delta.next_state != State::Down;
+        // Before this frame's own bell latches below, so a bell that comes with the work
+        // still raises its notice.
+        effects.resumed = matches!(l.role, SessionRole::Agent(_))
+            && previous.state != State::Working
+            && delta.next_state == State::Working;
+        if effects.resumed && l.bell {
+            l.bell = false;
+            effects.announce = true;
+        }
         if l.set_state(delta.next_state) {
             effects.announce = true;
             // Temporary sessions have no durable activity record.
@@ -364,6 +375,12 @@ impl SessionRuntime {
             self.notifications.clear_kinds(
                 name,
                 &[crate::application::notifications::NotificationKind::SessionDied],
+            );
+        }
+        if effects.resumed {
+            self.notifications.clear_kinds(
+                name,
+                &[crate::application::notifications::NotificationKind::NeedsInput],
             );
         }
         // After the session list, so a client can name the session it points at.

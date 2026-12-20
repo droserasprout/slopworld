@@ -139,9 +139,13 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
     assert!(
         matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Sessions { .. }))
     );
-    // A latched bell on an agent asks for input: it stays pending until seen.
+    // A latched bell on an agent asks for input: it stays pending until the agent works
+    // again or the user dismisses it.
     assert!(
         matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::Attention { pending } if pending.len() == 1))
+    );
+    assert!(
+        matches!(events.try_recv(), Ok(event) if matches!(event.event(), Event::InboxChanged { .. }))
     );
     assert!(matches!(
         events.try_recv(),
@@ -171,6 +175,67 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
         .await;
     assert_eq!(manager.live.read().await["agent"].seq, 1);
     assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+    let frame = |line: &str, bell: bool| Frame {
+        lines: vec![line.into()],
+        content_hash: 0,
+        activity_hash: 0,
+        history: 0,
+        scrolled: 0,
+        cx: 0,
+        cy: 0,
+        cursor_shape: 1,
+        cursor_blink: true,
+        app_mouse: false,
+        app_drag: false,
+        alt_screen: false,
+        title: "agent".into(),
+        bell,
+    };
+    let needs_input = || {
+        manager
+            .notifications()
+            .pending()
+            .iter()
+            .filter(|view| {
+                view.kind == crate::application::notifications::NotificationKind::NeedsInput
+            })
+            .count()
+    };
+    manager
+        .apply_frame("agent", frame("Allow edit?", true))
+        .await;
+    assert_eq!(needs_input(), 1);
+    // A frame that keeps it working is not an answer.
+    manager
+        .apply_frame("agent", frame("Allow edit? ", false))
+        .await;
+    assert_eq!(needs_input(), 1);
+
+    // It went idle on the prompt; the user's answer starts it working again.
+    manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
+    manager.apply_frame("agent", frame("Editing…", false)).await;
+    assert_eq!(needs_input(), 0);
+    assert!(
+        !manager.bell_for_test("agent").await,
+        "the next prompt rings anew"
+    );
+
+    // A bell that comes with the work still raises its alert.
+    manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
+    manager
+        .apply_frame("agent", frame("Allow again?", true))
+        .await;
+    assert_eq!(needs_input(), 1);
 }
 
 #[tokio::test]

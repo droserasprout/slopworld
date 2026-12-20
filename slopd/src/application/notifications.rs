@@ -1,10 +1,13 @@
-//! Agent and task notifications: global channel policy, the pending (persistent) list,
-//! and which connection raises system notifications.
-//! Sessions and tasks report events here; the WebSocket layer projects the OS flag per
-//! connection and clients apply their own focus and permission rules.
+//! Agent, task and decision notifications: global channel policy, the pending (persistent)
+//! list, and which connection raises system notifications.
+//! Sessions, tasks and the Inbox (`application::inbox`) report events here; the WebSocket
+//! layer projects the OS flag per connection and clients apply their own focus and
+//! permission rules. Pending entries of the alert kinds are the Inbox's alerts: they leave
+//! when their cause clears or the user dismisses them, never because they were seen.
 
 mod store;
 
+use super::inbox::InboxSignal;
 use super::{Event, EventPublisher};
 use crate::config::{NotificationSettings, NotifyChannels};
 use crate::session::ConnectionId;
@@ -23,6 +26,8 @@ pub(crate) enum NotificationKind {
     TaskDone,
     TaskFailed,
     SessionDied,
+    /// A new decision waits in the Inbox; `decision` carries its ID.
+    Decision,
 }
 
 crate::wire_enum!(NotificationKind, {
@@ -31,6 +36,7 @@ crate::wire_enum!(NotificationKind, {
     NotificationKind::TaskDone => crate::shared::protocol::enums::notification_kind::TASK_DONE,
     NotificationKind::TaskFailed => crate::shared::protocol::enums::notification_kind::TASK_FAILED,
     NotificationKind::SessionDied => crate::shared::protocol::enums::notification_kind::SESSION_DIED,
+    NotificationKind::Decision => crate::shared::protocol::enums::notification_kind::DECISION,
 });
 
 impl NotificationKind {
@@ -41,11 +47,17 @@ impl NotificationKind {
             Self::TaskDone => settings.task_done,
             Self::TaskFailed => settings.task_failed,
             Self::SessionDied => settings.session_died,
+            Self::Decision => settings.decision,
         }
     }
 
-    /// Events that wait on the user stay until seen; completions are only shown.
+    /// Events that wait on the user stay until their cause clears; completions are only shown.
     fn persistent(self) -> bool {
+        self.is_alert() || self == Self::Decision
+    }
+
+    /// The kinds the Inbox lists as alerts. Decision notices point at the Inbox's own items.
+    pub(crate) fn is_alert(self) -> bool {
         matches!(
             self,
             Self::NeedsInput | Self::TaskFailed | Self::SessionDied
@@ -61,6 +73,8 @@ pub(crate) struct NotificationDraft {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) task_id: String,
+    /// The decision a `Decision` notice announces.
+    pub(crate) decision: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +89,20 @@ pub(crate) struct NotificationView {
     pub(crate) os: bool,
     pub(crate) at_ms: u64,
     pub(crate) task_id: String,
+    /// Absent from lists saved before decisions existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) decision: Option<String>,
+}
+
+impl NotificationView {
+    /// Whether this newer pending entry replaces `old`.
+    fn supersedes(&self, old: &NotificationView) -> bool {
+        old.kind == self.kind
+            && match self.kind {
+                NotificationKind::Decision => old.decision == self.decision,
+                _ => old.session == self.session,
+            }
+    }
 }
 
 #[derive(Default)]
@@ -138,6 +166,8 @@ pub(crate) struct Notifications(Arc<Inner>);
 
 struct Inner {
     events: EventPublisher,
+    /// Every change to the pending list is an Inbox change.
+    inbox: Arc<InboxSignal>,
     state: Mutex<State>,
     /// Pending notifications survive daemon restarts here; None keeps them in memory.
     store: Option<Store>,
@@ -147,15 +177,20 @@ impl Notifications {
     /// In memory only, for tests.
     #[cfg(test)]
     pub(crate) fn new(events: EventPublisher) -> Self {
-        Self::build(events, None)
+        let inbox = Arc::new(InboxSignal::new(events.clone(), Arc::default()));
+        Self::build(events, inbox, None)
     }
 
     /// Load the pending list kept at `path`, and keep it there after each change.
-    pub(crate) fn persisted(path: PathBuf, events: EventPublisher) -> Self {
-        Self::build(events, Some(path))
+    pub(crate) fn persisted(
+        path: PathBuf,
+        events: EventPublisher,
+        inbox: Arc<InboxSignal>,
+    ) -> Self {
+        Self::build(events, inbox, Some(path))
     }
 
-    fn build(events: EventPublisher, path: Option<PathBuf>) -> Self {
+    fn build(events: EventPublisher, inbox: Arc<InboxSignal>, path: Option<PathBuf>) -> Self {
         let stored = path.as_deref().map(store::load).unwrap_or_default();
         let state = State {
             next_id: stored.next_id,
@@ -164,6 +199,7 @@ impl Notifications {
         };
         Self(Arc::new(Inner {
             events,
+            inbox,
             state: Mutex::new(state),
             store: path.map(Store::new),
         }))
@@ -202,13 +238,13 @@ impl Notifications {
             os: channels.os,
             at_ms: crate::clock::unix_ms(),
             task_id: draft.task_id,
+            decision: draft.decision,
         };
         let id = view.id;
         if persistent {
-            // One pending entry per session and kind: the newest replaces the older.
-            state
-                .pending
-                .retain(|old| !(old.session == view.session && old.kind == view.kind));
+            // One pending entry per session and kind, per decision for decisions: the newest
+            // replaces the older.
+            state.pending.retain(|old| !view.supersedes(old));
             state.pending.push(view.clone());
             let excess = state.pending.len().saturating_sub(MAX_PENDING);
             state.pending.drain(..excess);
@@ -220,10 +256,43 @@ impl Notifications {
         Some(id)
     }
 
-    /// Remove the given ids, and every notification of `session` when it is given.
-    /// Returns what was removed.
+    /// Remove the given ids, and every alert of `session` when it is given. A decision
+    /// notice leaves with its decision, so only its own id dismisses it. Returns what was
+    /// removed.
     pub(crate) fn dismiss(&self, ids: &[u64], session: Option<&str>) -> Vec<NotificationView> {
-        self.remove(|view| ids.contains(&view.id) || session == Some(view.session.as_str()))
+        self.remove(|view| {
+            ids.contains(&view.id)
+                || (view.kind != NotificationKind::Decision
+                    && session == Some(view.session.as_str()))
+        })
+    }
+
+    /// The decision left the Inbox (answered, withdrawn or expired).
+    pub(crate) fn resolve_decision(&self, decision: &str) {
+        self.remove(|view| {
+            view.kind == NotificationKind::Decision && view.decision.as_deref() == Some(decision)
+        });
+    }
+
+    /// Failed-task alerts whose task was reopened or removed: `still_failed` reports
+    /// whether a task ID still names a failed task.
+    pub(crate) fn resolve_tasks(&self, still_failed: impl Fn(&str) -> bool) {
+        self.remove(|view| {
+            view.kind == NotificationKind::TaskFailed
+                && !view.task_id.is_empty()
+                && !still_failed(&view.task_id)
+        });
+    }
+
+    /// The task IDs of pending failed-task alerts, cheaply, so a caller can skip reading
+    /// tasks when there are none.
+    pub(crate) fn failed_task_alerts(&self) -> Vec<String> {
+        self.state()
+            .pending
+            .iter()
+            .filter(|view| view.kind == NotificationKind::TaskFailed && !view.task_id.is_empty())
+            .map(|view| view.task_id.clone())
+            .collect()
     }
 
     /// Session states that ended: a restarted session is no longer dead, a stopped one
@@ -255,6 +324,7 @@ impl Notifications {
         self.0.events.emit(Event::Attention {
             pending: state.pending.clone(),
         });
+        self.0.inbox.changed();
     }
 
     /// Blocking: wait for the pending list to reach the disk, for at most `limit`.

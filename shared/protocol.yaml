@@ -722,7 +722,7 @@ enums:
   task_status: [queued, accepted, working, checking, done, failed, canceled]
   usage_unit: [pct, usd]
   preset_warning_level: [none, sensitive, host_control]
-  notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died]
+  notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died, decision]
   doctor_level: [ok, warn, fail]
   run_status: [running, waiting, needs_you, uncertain, done, failed, cancelled]
   flow_mode: ["off", dry_run, "on"]

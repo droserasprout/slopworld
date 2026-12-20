@@ -75,6 +75,9 @@ pub struct NotificationSettings {
     /// An agent's process exited without a stop request.
     #[serde(default = "NotifyChannels::all")]
     pub session_died: NotifyChannels,
+    /// A new decision waits in the Inbox.
+    #[serde(default = "NotifyChannels::all")]
+    pub decision: NotifyChannels,
     /// Shorter turns end silently.
     #[serde(default = "default_notify_min_work_secs")]
     pub min_work_secs: u64,
@@ -92,6 +95,7 @@ impl Default for NotificationSettings {
             task_done: NotifyChannels::all(),
             task_failed: NotifyChannels::all(),
             session_died: NotifyChannels::all(),
+            decision: NotifyChannels::all(),
             min_work_secs: DEFAULT_NOTIFY_MIN_WORK_SECS,
         }
     }

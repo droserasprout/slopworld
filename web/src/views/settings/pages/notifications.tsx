@@ -13,6 +13,7 @@ const events: readonly [key: string, label: string][] = [
   ["session_died", "Agent exited unexpectedly"],
   ["task_done", "Task you sent finished"],
   ["task_failed", "Task you sent failed"],
+  ["decision", "Decision waiting in the Inbox"],
 ];
 
 const fields: readonly ConfigField[] = [

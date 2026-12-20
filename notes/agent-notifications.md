@@ -17,6 +17,21 @@ ability (no permission, a phone browser) never takes ownership; reporting the lo
 hands it to the previous capable one. Losing focus keeps ownership, since an unfocused
 window is when system notifications matter; disconnecting releases it.
 
+The pending entries of the alert kinds (needs input, task failed, agent exited) are the
+Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). Each resolves when its cause
+clears, or by explicit `dismiss`:
+
+- Needs input: the agent goes back to Working (`FrameEffects::resumed`), which also
+  clears the bell latch so the next prompt rings anew; stopping the session.
+- Agent exited: the next run's first frame (`revived`); forgetting the session.
+- Task failed: the maintenance tick (`Inbox::resolve_task_alerts`) drops alerts whose task
+  is no longer `failed` (reopened) or gone. Only pending alerts make it read tasks.
+
+A new decision raises a persistent `decision` notice carrying `decision` (the ID, not
+`task_id`), one per decision rather than per session and kind. It leaves only when the
+decision leaves the Inbox (`resolve_decision`) or by its own id: dismissing by session
+spares it. Every pending-list change bumps the Inbox revision and pushes `inbox`.
+
 Traps:
 
 - Seeing never dismisses. Pending notifications are the Inbox's alerts (SW-690): they leave

@@ -28,7 +28,8 @@ by hand: it reads it only at startup.
 | `notifications.min_work_secs` | `30` | Agents > Notifications | Seconds a turn must last to notify when it ends. |
 
 Events: `turn_ended` (turn finished), `needs_input` (terminal bell), `session_died`
-(exit without a stop request), `task_done` and `task_failed` (a task you sent ended).
+(exit without a stop request), `task_done` and `task_failed` (a task you sent ended),
+`decision` (a new decision waits in the Inbox).
 Both channels off silences the event. See [Notifications](../agents/notifications.md).
 
 ## `[defaults]`

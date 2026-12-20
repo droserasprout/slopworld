@@ -38,6 +38,8 @@ message NotificationSettings {
   NotifyChannels task_failed = 4;
   NotifyChannels session_died = 5;
   uint64 min_work_secs = 6;
+  // A new decision in the Inbox; it stays pending until the decision leaves the Inbox.
+  NotifyChannels decision = 7;
 }
 
 message NotifyChannels {
@@ -1454,12 +1456,16 @@ message Notification {
   string session = 3;
   string title = 4;
   string body = 5;
-  // Kept in `Attention` until the session is opened or the notification is dismissed.
+  // Kept in `Attention` until its cause clears (the input request ends, the agent starts
+  // again, the task is reopened or removed, the decision leaves the Inbox) or it is
+  // dismissed. Seeing it never removes it.
   bool persistent = 6;
   bool in_app = 7;
   bool os = 8;
   uint64 at_ms = 9;
   string task_id = 10;
+  // The decision a `decision` notification announces.
+  optional string decision = 11;
 }
 
 // Every pending persistent notification, oldest first, sent whole after each change.
