@@ -45,6 +45,18 @@ instead of failing the task; the round then settles it. A failed round returns t
 to `working` before the failure is delivered, so the worker's next finish is not refused
 as `checking`; if delivery fails, the task fails.
 
+Structured results (`tasks/result.rs`): a sender may declare result fields when it creates
+or spawns (`--result name=text|int|bool|a|b`). The recipient's `finish` must then supply
+every field (`--field name=value`); the store checks them before the gate runs and keeps
+them in `fields`. A follow-up reopen clears `fields` and the gate's verdict, so a stale
+answer never reads as the new one. `hold_gate` (set by the sender only, e.g. a flow's
+`wait=True`) gates the task when the project has checks; the gate record's `passed` says
+whether the round passed, which is what a gated waiter reads as `ok`.
+
+Flow runs act through `flows/executor/` with the same store calls and permission checks as
+an agent, sending as `flow:NAME#RUN`. Their board edits carry a `run:index:seq` token
+recorded in `flow_writes` inside the edit transaction, so a replayed call never edits twice.
+
 `slopctl task wait` polls by ID and is the orchestrator's completion signal. After
 the first answer, connection failures, timeouts, gateway pages, 5xx and unknown
 statuses are transient; it keeps waiting and re-reads the descriptor. On 401 it
