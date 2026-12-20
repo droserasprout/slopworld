@@ -5,6 +5,7 @@ use crate::tasks::Status;
 use crate::tasks::{Participant, Task, TaskOptions, WorkerTask};
 
 impl SessionRuntime {
+    #[cfg(test)]
     pub(crate) async fn create_task_owned(
         &self,
         from: Participant,

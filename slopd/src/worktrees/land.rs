@@ -32,10 +32,10 @@ pub(crate) struct GitLog {
     calls: Vec<GitCall>,
 }
 
-struct Ran {
-    exit: i32,
-    stdout: String,
-    truncated: bool,
+pub(super) struct Ran {
+    pub(super) exit: i32,
+    pub(super) stdout: String,
+    pub(super) truncated: bool,
 }
 
 impl GitLog {
@@ -43,8 +43,16 @@ impl GitLog {
         std::mem::take(&mut self.calls)
     }
 
+    /// The stderr tail of the last command, for an error message.
+    pub(super) fn last_stderr(&self) -> String {
+        self.calls
+            .last()
+            .map(|call| call.stderr_tail.clone())
+            .unwrap_or_default()
+    }
+
     /// Run Git in `cwd` under the inspection restrictions.
-    async fn run(
+    pub(super) async fn run(
         &mut self,
         cwd: &Path,
         args: &[&str],
@@ -113,7 +121,7 @@ impl GitLog {
     }
 
     /// A yes/no question Git answers with exit 0 or 1, such as `merge-base --is-ancestor`.
-    async fn test(&mut self, cwd: &Path, args: &[&str]) -> Result<bool> {
+    pub(super) async fn test(&mut self, cwd: &Path, args: &[&str]) -> Result<bool> {
         let ran = self.run(cwd, args, READ_TIMEOUT, 4096).await?;
         match ran.exit {
             0 => Ok(true),
@@ -131,7 +139,7 @@ impl GitLog {
 
     /// Changed tracked and untracked paths (ignored files excluded), at most `PATH_LIMIT`,
     /// and whether there are more.
-    async fn dirty(&mut self, cwd: &Path) -> Result<(Vec<String>, bool)> {
+    pub(super) async fn dirty(&mut self, cwd: &Path) -> Result<(Vec<String>, bool)> {
         let ran = self
             .run(
                 cwd,
@@ -305,7 +313,7 @@ pub(crate) async fn commits_since(
     ))
 }
 
-async fn symbolic_head(log: &mut GitLog, path: &Path) -> Result<Option<String>> {
+pub(super) async fn symbolic_head(log: &mut GitLog, path: &Path) -> Result<Option<String>> {
     let ran = log
         .run(
             path,

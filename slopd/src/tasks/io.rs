@@ -165,6 +165,7 @@ impl TaskIo {
         self.run(|tasks| Ok(tasks.participant_identities())).await
     }
     /// `who` is the identity the recipient check uses; `by` who writes.
+    #[cfg(test)]
     pub(crate) async fn update_task_async(
         self,
         who: &str,

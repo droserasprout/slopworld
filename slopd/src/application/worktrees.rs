@@ -826,6 +826,66 @@ impl Worktrees {
         .await
     }
 
+    /// Rebases a worktree's branch onto `onto` for `actor` (SW-693, a flow's `wt.rebase`).
+    /// `project` is the project ID, `selector` the worktree's ID or name. Git runs with
+    /// neither guard held, under the landing mutex so it never interleaves with a land;
+    /// owned, so a dropped caller cannot stop it between a conflict and its abort.
+    /// Appends `worktree.rebased` when the branch moved. Refusals are outcomes
+    /// (`ok: false`); errors mean the record or Git could not be reached.
+    pub(crate) async fn rebase_worktree(
+        &self,
+        project: String,
+        selector: String,
+        onto: String,
+        actor: Actor,
+    ) -> Result<crate::worktrees::rebase::Rebased> {
+        let manager = self.clone();
+        Box::pin(self.app.sessions.owned_staged_operation(async move {
+            let _landing = manager.app.workspace.worktrees.landing.lock().await;
+            let worktree = manager.rebase_target(&project, &selector).await?;
+            let mut log = crate::worktrees::land::GitLog::default();
+            let rebased =
+                crate::worktrees::rebase::rebase(&mut log, Path::new(&worktree.path), &onto)
+                    .await?;
+            if rebased.ok && rebased.moved {
+                let event = EventKind::WorktreeRebased {
+                    worktree: worktree.id.clone(),
+                    onto,
+                    head: rebased.head.clone(),
+                };
+                manager.record_event(&worktree, actor, event).await;
+            }
+            Ok(rebased)
+        }))
+        .await
+    }
+
+    /// The ready worktree record a rebase acts on; never the main checkout.
+    async fn rebase_target(&self, project: &str, selector: &str) -> Result<Worktree> {
+        let config = self.configuration().config().await;
+        let project = config
+            .projects
+            .iter()
+            .find(|p| p.id == project && !project.is_empty())
+            .ok_or_else(|| anyhow!("no project {project}"))?
+            .clone();
+        drop(config);
+        let store = self.app.workspace.configuration.records.worktrees();
+        let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
+        if id == "main" || id.is_empty() {
+            bail!("the main checkout is what worktrees rebase onto; name a worktree");
+        }
+        let worktree = store
+            .worktrees
+            .into_iter()
+            .find(|w| w.id == id && w.project_id == project.id)
+            .ok_or_else(|| anyhow!("no worktree {selector} in project {}", project.name))?;
+        if worktree.phase != WorktreePhase::Ready {
+            bail!("worktree {} is not ready", worktree.name);
+        }
+        Ok(worktree)
+    }
+
     pub(crate) async fn recover_worktrees(&self) -> Result<()> {
         let _mutation = self.app.workspace.worktrees.mutation.lock().await;
         Coordinator::new(self).recover_worktrees().await

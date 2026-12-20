@@ -7,6 +7,7 @@ pub(crate) mod checkout;
 pub(crate) mod directories;
 pub(crate) mod inspection;
 pub(crate) mod land;
+pub(crate) mod rebase;
 pub(crate) mod relocation;
 pub(crate) mod resolution;
 

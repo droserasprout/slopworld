@@ -139,7 +139,9 @@ pub(crate) fn validate_declaration(fields: &[ResultField]) -> Result<()> {
     Ok(())
 }
 
-/// Parses one `NAME=KIND` declaration: `text`, `int`, `bool`, or `a|b|c` for a choice.
+/// Parses one `NAME=KIND` declaration: `text`, `int`, `bool`, or `a|b|c` for a choice, as
+/// `slopctl --result` takes it (slopctl sends it parsed; tests build declarations with it).
+#[cfg(test)]
 pub(crate) fn parse_declaration(spec: &str) -> Result<ResultField> {
     let Some((name, kind)) = spec.split_once('=') else {
         bail!("expected NAME=KIND, got {spec:?}");

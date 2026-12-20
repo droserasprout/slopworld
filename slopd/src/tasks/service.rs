@@ -296,6 +296,7 @@ impl Tasks {
             .extend(ids.into_iter().filter(|id| !id.is_empty()));
     }
 
+    #[cfg(test)]
     pub(crate) fn create_owned(
         &mut self,
         from: Participant,
