@@ -511,3 +511,70 @@ fn the_stop_line_is_the_suspending_call() {
     assert!(matches!(result.step, Step::Next(_)));
     assert_eq!(result.line, Some(4));
 }
+
+#[test]
+fn a_reused_range_cannot_hide_quadratic_work() {
+    // One range of 1,000 spends 1,000; iterating it twice nested with a false filter runs a
+    // million iterations and no statement.
+    let limits = Limits {
+        operations: 50_000,
+        journal: MAX_JOURNAL,
+    };
+    let handler = Always(Cell::new(0));
+    let in_main = format!(
+        "def main():\n    r = range(1000)\n    return len([0 for a in r for b in r if False])\n{DECLARE}"
+    );
+    for source in [in_main, top_level_spin()] {
+        let started = Instant::now();
+        let result = evaluate_with(&one(&source), "f.star", &json!({}), None, &handler, limits);
+        let Step::Failed { message, .. } = &result.step else {
+            panic!("{:?}", result.step)
+        };
+        assert!(message.starts_with("operation limit"), "{message}");
+        assert!(started.elapsed().as_secs() < 5);
+    }
+    // The declaration check runs the top level under the same budget.
+    let declared = declare(&one(&top_level_spin()), "f.star", limits);
+    // Starlark's tick-limit error has no position, so this stop has no line.
+    let (message, _) = declared.failure.expect("stopped");
+    assert!(message.starts_with("operation limit"), "{message}");
+    // A small reused range still fits.
+    let small = format!(
+        "def main():\n    r = range(10)\n    return len([0 for a in r for b in r if a < b])\n{DECLARE}"
+    );
+    let result = evaluate_with(&one(&small), "f.star", &json!({}), None, &handler, limits);
+    assert_eq!(result.step, Step::Done(json!(45)));
+}
+
+#[test]
+fn api_calls_at_the_entrys_top_level_never_reach_the_handler() {
+    for source in [
+        "notify.host(\"x\")\n".to_owned(),
+        format!("notify.host(\"x\")\ndef main():\n    return 1\n{DECLARE}"),
+        format!("def main():\n    return 1\n{DECLARE}X = notify.host(\"x\")\n"),
+    ] {
+        let handler = Answers::new(Vec::new());
+        let result = eval(&one(&source), &json!({}), &handler);
+        let Step::Failed { message, .. } = &result.step else {
+            panic!("{source}: {:?}", result.step)
+        };
+        assert!(message.contains("flow's top level"), "{message}");
+        assert!(handler.calls.borrow().is_empty(), "{source}");
+        assert_eq!(result.calls, 0);
+    }
+}
+
+#[test]
+fn a_start_flow_whose_main_takes_event_gets_none() {
+    let source = "def main(event):\n    return event\nflow(name=\"t\", on=start(), main=main)\n";
+    let result = eval(&one(source), &json!({}), &Always(Cell::new(0)));
+    assert_eq!(result.step, Step::Done(Json::Null));
+    let declared = declare(&one(source), "f.star", Limits::default());
+    assert_eq!(declared.main_accepts_inputs, Some(true));
+}
+
+fn top_level_spin() -> String {
+    format!(
+        "R = range(1000)\nX = [0 for a in R for b in R if False]\ndef main():\n    return 1\n{DECLARE}"
+    )
+}

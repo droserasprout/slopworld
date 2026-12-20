@@ -346,3 +346,66 @@ fn run_ids_are_short_hex() {
     assert_eq!(id.len(), 8);
     assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
 }
+
+#[test]
+fn late_writes_after_cancellation_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    record_started(&mut db, "r1", 0, &call("a"), None, 1).unwrap();
+    park_wait(
+        &db,
+        "r1",
+        &Wait {
+            idx: 0,
+            spec: WaitSpec::Sleep,
+            effect: Json::Null,
+            deadline_ms: None,
+            since_ms: 1,
+        },
+    )
+    .unwrap();
+    append_log(&mut db, "r1", &["before".to_owned()], 1).unwrap();
+    count_evaluation(&db, "r1", 1).unwrap();
+    // The user cancels while call 0 executes; the delayed step then tries to go on.
+    finish_run(&mut db, "r1", &Finish::Cancelled("by host".to_owned()), 2).unwrap();
+
+    let late = Wait {
+        idx: 0,
+        spec: WaitSpec::Sleep,
+        effect: Json::Null,
+        deadline_ms: None,
+        since_ms: 3,
+    };
+    let refusals = [
+        record_finished(&db, "r1", 0, &Outcome::Value(json!(1)), 3).unwrap_err(),
+        record_skipped(&db, "r1", 0, 3).unwrap_err(),
+        record_started(&mut db, "r1", 1, &call("b"), None, 3).unwrap_err(),
+        park_wait(&db, "r1", &late).unwrap_err(),
+        append_log(&mut db, "r1", &["after".to_owned()], 3).unwrap_err(),
+        count_evaluation(&db, "r1", 3).unwrap_err(),
+        record_started(&mut db, "missing", 0, &call("a"), None, 3).unwrap_err(),
+    ];
+    for error in refusals {
+        assert!(error.to_string().ends_with("is not live"), "{error:#}");
+    }
+
+    let journal = load_journal(&db, "r1").unwrap();
+    assert_eq!(journal.len(), 1);
+    assert_eq!(
+        (journal[0].state, journal[0].outcome.clone()),
+        (JournalState::Started, None)
+    );
+    assert_eq!(load_wait(&db, "r1").unwrap(), None);
+    let log: Vec<String> = read_log(&db, "r1")
+        .unwrap()
+        .into_iter()
+        .map(|l| l.line)
+        .collect();
+    assert_eq!(log, vec!["before".to_owned()]);
+    let row = load_run(&db, "r1").unwrap().unwrap();
+    assert_eq!(
+        (row.status, row.evaluations, row.updated_ms),
+        (RunStatus::Cancelled, 1, 2)
+    );
+}

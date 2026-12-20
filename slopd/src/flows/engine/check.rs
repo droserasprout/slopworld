@@ -317,28 +317,48 @@ fn lint(ast: &AstModule, path: &str, out: &mut Vec<Diagnostic>) {
 /// Typechecks the flow against the API, and each file it loads first (their errors carry their
 /// own path), so loaded names have types.
 fn types(path: &str, text: &str, sources: &Sources, out: &mut Vec<Diagnostic>) {
-    let mut interfaces = HashMap::new();
-    let mut visiting = Vec::new();
-    typecheck_file(path, text, sources, &mut interfaces, &mut visiting, out);
+    let mut files = Typechecked::default();
+    typecheck_file(path, text, sources, &mut files, out);
+}
+
+/// Files typechecked so far in one check.
+#[derive(Default)]
+struct Typechecked {
+    interfaces: HashMap<String, Interface>,
+    /// Loaded files that do not parse, reported once each.
+    broken: HashSet<String>,
+    /// Files being checked, outermost first, to report load cycles.
+    visiting: Vec<String>,
 }
 
 fn typecheck_file(
     path: &str,
     text: &str,
     sources: &Sources,
-    interfaces: &mut HashMap<String, Interface>,
-    visiting: &mut Vec<String>,
+    files: &mut Typechecked,
     out: &mut Vec<Diagnostic>,
 ) -> Option<Interface> {
-    let ast = AstModule::parse(path, text.to_owned(), &dialect()).ok()?;
-    visiting.push(path.to_owned());
+    let ast = match AstModule::parse(path, text.to_owned(), &dialect()) {
+        Ok(ast) => ast,
+        // The flow's own file passed the syntax stage; this is a loaded file, reported in
+        // its own path so the editor can mark the helper.
+        Err(error) => {
+            if files.broken.insert(path.to_owned()) {
+                out.push(Diagnostic::of_error(Stage::Syntax, "syntax", path, &error));
+            }
+            return None;
+        }
+    };
+    files.visiting.push(path.to_owned());
     let mut loads = HashMap::new();
     for load in ast.loads() {
         let module = load.module_id.to_owned();
         let range = Range::of(load.span.resolve_span());
         let problem = match check_load_path(&module) {
             Err(error) => Some(error.to_string()),
-            Ok(()) if visiting.contains(&module) => Some(format!("load cycle through `{module}`")),
+            Ok(()) if files.visiting.contains(&module) => {
+                Some(format!("load cycle through `{module}`"))
+            }
             Ok(()) => None,
         };
         if let Some(problem) = problem {
@@ -352,7 +372,7 @@ fn typecheck_file(
             ));
             continue;
         }
-        if let Some(interface) = interfaces.get(&module) {
+        if let Some(interface) = files.interfaces.get(&module) {
             loads.insert(module, interface.clone());
             continue;
         }
@@ -367,13 +387,12 @@ fn typecheck_file(
             ));
             continue;
         };
-        if let Some(interface) = typecheck_file(&module, loaded, sources, interfaces, visiting, out)
-        {
-            interfaces.insert(module.clone(), interface.clone());
+        if let Some(interface) = typecheck_file(&module, loaded, sources, files, out) {
+            files.interfaces.insert(module.clone(), interface.clone());
             loads.insert(module, interface);
         }
     }
-    visiting.pop();
+    files.visiting.pop();
     let (errors, _, interface, _) = ast.typecheck(flow_globals(), &loads);
     out.extend(
         errors
@@ -557,20 +576,13 @@ fn declaration_rules(
             );
         }
         if declared.main_accepts_inputs == Some(false) {
-            let mut names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
-            if decl
-                .triggers
-                .iter()
-                .any(|trigger| *trigger != TriggerSpec::Start)
-            {
-                names.push("event");
-            }
+            let names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
             push(
                 Severity::Error,
                 "main-parameters",
                 flow_range(calls),
                 format!(
-                    "main cannot take the declared inputs by name: {}",
+                    "main cannot take the declared inputs by name: {} (and `event`, when main has that parameter)",
                     names.join(", ")
                 ),
             );

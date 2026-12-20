@@ -136,10 +136,15 @@ fn run_one(
         eval.extra = Some(&ctx);
         // Before the module runs: top-level prints are captured too.
         eval.set_print_handler(&printer);
-        ops.instrument(&mut eval, &module);
+        ops.instrument(&mut eval, &module)
+            .map_err(|error| TestFileError {
+                message: error.to_string(),
+                line: None,
+            })?;
         if let Err(error) = eval.eval_module(ast, globals) {
+            ops.note_stop(&eval);
             return Err(TestFileError {
-                message: error.without_diagnostic().to_string(),
+                message: stopped_message(&ops, &error),
                 line: error_line(&error, test_path),
             });
         }
@@ -150,10 +155,8 @@ fn run_one(
             .eval_function(function, &[], &[])
             .map(|_| ())
             .map_err(|error| {
-                (
-                    error.without_diagnostic().to_string(),
-                    error_line(&error, test_path),
-                )
+                ops.note_stop(&eval);
+                (stopped_message(&ops, &error), error_line(&error, test_path))
             }))
     })?;
     // A divergence fails the test whatever the test did with the result, and its message wins
@@ -170,6 +173,15 @@ fn run_one(
         calls: ctx.calls.take(),
         output: ctx.output.take(),
     })
+}
+
+/// The message of a test that stopped: the operation limit when the budget ran out (starlark's
+/// own tick-limit error says nothing useful), else the error.
+fn stopped_message(ops: &Operations, error: &starlark::Error) -> String {
+    if ops.exceeded() {
+        return ops.limit_message();
+    }
+    error.without_diagnostic().to_string()
 }
 
 /// The innermost line in the test file the error passed through.

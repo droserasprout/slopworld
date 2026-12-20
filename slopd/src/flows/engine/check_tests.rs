@@ -341,9 +341,8 @@ fn declaration_problems_are_errors() {
     );
     let found = errors(&mismatch);
     assert!(
-        found
-            .iter()
-            .any(|d| d.code == "main-parameters" && d.message.contains("wt, event")),
+        found.iter().any(|d| d.code == "main-parameters"
+            && d.message.contains("inputs by name: wt (and `event`")),
         "{found:?}"
     );
     assert_eq!(
@@ -615,5 +614,54 @@ fn an_ignored_divergence_makes_the_flow_invalid() {
         "{}",
         failed[0].message
     );
+    assert!(!report.summary.valid);
+}
+
+#[test]
+fn main_parameters_follow_the_evaluators_choice_of_event() {
+    let valid = [
+        // A start() flow may still take event; it gets None.
+        "def main(event):\n    return event\n\nflow(name=\"m\", on=start(), main=main)\n",
+        // A triggered flow need not take event.
+        "def main():\n    return 1\n\nflow(name=\"m\", on=card.moved(to=\"review\"), main=main)\n",
+    ];
+    for text in valid {
+        let report = run("f.star", text, &Sources::new());
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "main-parameters"),
+            "{text}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn a_broken_loaded_file_is_a_syntax_error_in_its_path() {
+    let others = Sources::from([(
+        "lib.star".to_owned(),
+        "x = 1\ndef f(:\n    pass\n".to_owned(),
+    )]);
+    let text = "load(\"lib.star\", \"x\")\ndef main():\n    return x\n\nflow(name=\"m\", on=start(), main=main)\n";
+    let report = run("f.star", text, &others);
+    let syntax: Vec<&Diagnostic> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.stage == Stage::Syntax)
+        .collect();
+    assert_eq!(syntax.len(), 1, "{:?}", report.diagnostics);
+    assert_eq!(
+        (
+            syntax[0].path.as_str(),
+            syntax[0].range.line,
+            syntax[0].range.column
+        ),
+        ("lib.star", 2, 7),
+        "{:?}",
+        syntax[0]
+    );
+    assert_eq!(syntax[0].severity, Severity::Error);
     assert!(!report.summary.valid);
 }

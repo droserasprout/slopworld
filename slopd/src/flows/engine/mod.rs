@@ -23,9 +23,9 @@ pub(crate) mod fixtures;
 /// Journal entries one run may record; the next call fails the run.
 pub(crate) const MAX_JOURNAL: usize = 1000;
 
-/// Operations one evaluation may spend: statements (the evaluator's statement hook) and
-/// `range()` items. Replaying a 500-call Deliver run spends about 2 100; the limit stops a
-/// `for` over a huge `range()` that makes no API calls.
+/// Operations one evaluation may spend: statements (the evaluator's statement hook), loop
+/// iterations and calls (starlark's ticks) and `range()` items. Replaying a 500-call Deliver run
+/// spends about 3 000; the limit stops loops and comprehensions that make no API calls.
 pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
 
 /// Longest chain of runs started by events other runs caused.

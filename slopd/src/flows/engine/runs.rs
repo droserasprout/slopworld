@@ -179,6 +179,24 @@ pub(crate) fn create_run(db: &mut Connection, run: &NewRun) -> Result<Created> {
 /// Live statuses, as SQL (the same set as `RunStatus::is_live` and the schema's indexes).
 const LIVE: &str = "status NOT IN ('done', 'failed', 'cancelled')";
 
+/// Guard for writes to a run's rows, with the run id as `?1`. A step can outlive its run (the
+/// user cancels while a call executes), so every write checks liveness in the same statement or
+/// transaction instead of trusting an earlier read.
+const RUN_IS_LIVE: &str =
+    "EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND status NOT IN ('done', 'failed', 'cancelled'))";
+
+fn is_live(db: &Connection, run: &str) -> Result<bool> {
+    Ok(db.query_row(&format!("SELECT {RUN_IS_LIVE}"), [run], |row| row.get(0))?)
+}
+
+/// Fails unless the run exists and is live.
+fn require_live(db: &Connection, run: &str) -> Result<()> {
+    if !is_live(db, run)? {
+        bail!("run {run} is not live");
+    }
+    Ok(())
+}
+
 const RUN_COLUMNS: &str = "id, project, flow, entry, loads, inputs, trigger, key, subject, owner, mode, \
      status, agent_override, parent, depth, result, error, evaluations, started_ms, updated_ms, finished_ms";
 
@@ -264,11 +282,13 @@ pub(crate) fn finish_run(
 /// Counts one evaluation of a run (`runs.evaluations`).
 pub(crate) fn count_evaluation(db: &Connection, run: &str, now_ms: u64) -> Result<()> {
     let changed = db.execute(
-        "UPDATE runs SET evaluations = evaluations + 1, updated_ms = ?2 WHERE id = ?1",
+        &format!(
+            "UPDATE runs SET evaluations = evaluations + 1, updated_ms = ?2 WHERE id = ?1 AND {LIVE}"
+        ),
         params![run, ms(now_ms)],
     )?;
     if changed == 0 {
-        bail!("run {run} does not exist");
+        bail!("run {run} is not live");
     }
     Ok(())
 }
@@ -427,6 +447,7 @@ pub(crate) fn record_started(
     now_ms: u64,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_live(&tx, run)?;
     let (count, in_flight): (i64, i64) = tx.query_row(
         "SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'started') FROM journal WHERE run = ?1",
         [run],
@@ -488,8 +509,10 @@ fn settle(
     now_ms: u64,
 ) -> Result<()> {
     let changed = db.execute(
-        "UPDATE journal SET state = ?3, outcome = ?4, finished_ms = ?5
-         WHERE run = ?1 AND idx = ?2 AND state = 'started'",
+        &format!(
+            "UPDATE journal SET state = ?3, outcome = ?4, finished_ms = ?5
+             WHERE run = ?1 AND idx = ?2 AND state = 'started' AND {RUN_IS_LIVE}"
+        ),
         params![
             run,
             i64::try_from(idx)?,
@@ -499,6 +522,8 @@ fn settle(
         ],
     )?;
     if changed == 0 {
+        // Only the message depends on this read; the update above already refused.
+        require_live(db, run)?;
         bail!("run {run}: call {idx} is not in flight");
     }
     Ok(())
@@ -517,21 +542,28 @@ pub(crate) struct Wait {
     pub(crate) since_ms: u64,
 }
 
-/// Parks a run on a wait, replacing any earlier one (a run waits on one call at a time).
+/// Parks a live run on a wait, replacing any earlier one (a run waits on one call at a time).
+/// A finished run's wait is gone for good: parking it again fails.
 pub(crate) fn park_wait(db: &Connection, run: &str, wait: &Wait) -> Result<()> {
-    db.execute(
-        "INSERT OR REPLACE INTO waits (run, idx, spec, effect, deadline_ms, since_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            run,
-            i64::try_from(wait.idx)?,
-            serde_json::to_string(&wait.spec)?,
-            serde_json::to_string(&wait.effect)?,
-            wait.deadline_ms.map(ms),
-            ms(wait.since_ms),
-        ],
-    )
-    .context("parking wait")?;
+    let changed = db
+        .execute(
+            &format!(
+                "INSERT OR REPLACE INTO waits (run, idx, spec, effect, deadline_ms, since_ms)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE {RUN_IS_LIVE}"
+            ),
+            params![
+                run,
+                i64::try_from(wait.idx)?,
+                serde_json::to_string(&wait.spec)?,
+                serde_json::to_string(&wait.effect)?,
+                wait.deadline_ms.map(ms),
+                ms(wait.since_ms),
+            ],
+        )
+        .context("parking wait")?;
+    if changed == 0 {
+        bail!("run {run} is not live");
+    }
     Ok(())
 }
 
@@ -608,7 +640,7 @@ pub(crate) struct LogLine {
     pub(crate) line: String,
 }
 
-/// Appends lines after the run's last one, in one transaction.
+/// Appends lines after a live run's last one, in one transaction.
 pub(crate) fn append_log(
     db: &mut Connection,
     run: &str,
@@ -619,6 +651,7 @@ pub(crate) fn append_log(
         return Ok(());
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_live(&tx, run)?;
     let last: i64 = tx.query_row(
         "SELECT COALESCE(MAX(seq), -1) FROM run_log WHERE run = ?1",
         [run],

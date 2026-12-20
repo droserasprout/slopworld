@@ -32,7 +32,7 @@ use starlark::values::{
 
 use super::{MAX_JOURNAL, MAX_OPERATIONS};
 use crate::flows::api::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
-use crate::flows::api::decl::{FlowDecl, MAIN, TriggerSpec};
+use crate::flows::api::decl::{FlowDecl, MAIN};
 use crate::flows::api::values::from_json;
 use crate::flows::api::{dialect, globals};
 
@@ -161,8 +161,8 @@ pub(crate) struct Declared {
     pub(crate) failure: Option<(String, Option<u32>)>,
     /// An API call the top level made, which a flow must make from its functions.
     pub(crate) top_level_call: Option<(Call, Option<u32>)>,
-    /// Whether `main` can be called with the declared inputs by name (plus `event` when the
-    /// flow has a non-start trigger); `None` when there is no `main` to ask.
+    /// Whether `main` can be called with the declared inputs by name, chosen as evaluation
+    /// chooses them ([`main_arguments`]); `None` when there is no `main` to ask.
     pub(crate) main_accepts_inputs: Option<bool>,
     /// The type of `flow(main=...)` when it is not a function (every start would fail).
     pub(crate) main_not_function: Option<String>,
@@ -189,9 +189,13 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
         eval.extra = Some(&ctx);
         eval.set_print_handler(&printer);
         eval.set_loader(&loader);
-        counter.instrument(&mut eval, &module);
         let mut declared = Declared::default();
+        if let Err(error) = counter.instrument(&mut eval, &module) {
+            declared.failure = Some((error.to_string(), None));
+            return declared;
+        }
         if let Err(error) = eval.eval_module(ast, loader.globals) {
+            counter.note_stop(&eval);
             let line = error_line(&error, entry);
             if let Some(Interrupt::Suspended(call)) = ctx.interrupt.borrow().clone() {
                 declared.top_level_call = Some((call, line));
@@ -209,14 +213,8 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
         if let (Some(decl), Some(main)) = (&declared.declaration, module.get(MAIN))
             && let Some(spec) = main.parameters_spec()
         {
-            let mut names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
-            if decl
-                .triggers
-                .iter()
-                .any(|trigger| *trigger != TriggerSpec::Start)
-            {
-                names.push("event");
-            }
+            let inputs: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
+            let names = main_arguments(main, inputs);
             declared.main_accepts_inputs = Some(spec.can_fill_with_args(0, &names));
         }
         if declared.declaration.is_none()
@@ -282,17 +280,27 @@ fn run(
         return with_line(failed("run inputs must be a JSON object".to_owned(), None));
     };
     let printer = LogPrinter { log: &ctx.log };
+    // The top level runs with its own context, whose API calls fail before reaching the
+    // handler: the run has no validated declaration yet, and an effect there would not be
+    // journaled in order. The handler's context takes over for main.
+    let refuse = TopLevelCalls(ENTRY_TOP_LEVEL);
+    let top = FlowContext::new(&refuse);
     Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
-        eval.extra = Some(ctx);
         eval.set_print_handler(&printer);
         eval.set_loader(loader);
-        counter.instrument(&mut eval, &module);
+        if let Err(error) = counter.instrument(&mut eval, &module) {
+            return with_line(failed(error.to_string(), None));
+        }
 
         // Stage: the module's top level, which declares the flow.
+        eval.extra = Some(&top);
         if let Err(error) = eval.eval_module(ast, loader.globals) {
-            return stopped(ctx, counter, entry, &error);
+            counter.note_stop(&eval);
+            return stopped(&top, counter, entry, &error);
         }
+        *ctx.declaration.borrow_mut() = top.declaration.take();
+        eval.extra = Some(ctx);
         if ctx.declaration.borrow().is_none() {
             return with_line(failed(NO_DECLARATION.to_owned(), None));
         }
@@ -305,14 +313,18 @@ fn run(
 
         // Stage: main, with the inputs by name and `event` when main declares it.
         let heap = module.heap();
-        let mut named: Vec<(&str, Value)> = inputs
-            .iter()
-            .map(|(name, value)| (name.as_str(), from_json(heap, value)))
+        let names = main_arguments(main, inputs.keys().map(String::as_str).collect());
+        let named: Vec<(&str, Value)> = names
+            .into_iter()
+            .map(|name| {
+                let value = match inputs.get(name) {
+                    Some(value) => from_json(heap, value),
+                    // Not an input: `event`, which a start() run fills with None.
+                    None => trigger_event.map_or(Value::new_none(), |event| from_json(heap, event)),
+                };
+                (name, value)
+            })
             .collect();
-        if takes_event(main, &named) {
-            let event = trigger_event.map_or(Value::new_none(), |event| from_json(heap, event));
-            named.push(("event", event));
-        }
         match eval.eval_function(main, &[], &named) {
             Ok(value) => with_line(match interrupted(ctx) {
                 Some(step) => step,
@@ -324,19 +336,27 @@ fn run(
                     ),
                 },
             }),
-            Err(error) => stopped(ctx, counter, entry, &error),
+            Err(error) => {
+                counter.note_stop(&eval);
+                stopped(ctx, counter, entry, &error)
+            }
         }
     })
 }
 
-/// Whether `main` accepts an `event` argument beside the inputs.
-fn takes_event(main: Value, named: &[(&str, Value)]) -> bool {
-    let Some(spec) = main.parameters_spec() else {
-        return false;
-    };
-    let mut names: Vec<&str> = named.iter().map(|(name, _)| *name).collect();
-    names.push("event");
-    spec.can_fill_with_args(0, &names)
+/// The names `main` is called with, shared by evaluation and the declaration check: the inputs,
+/// plus `event` when `main` accepts it beside them (whatever the trigger; a start() run passes
+/// None).
+fn main_arguments<'n>(main: Value, mut inputs: Vec<&'n str>) -> Vec<&'n str> {
+    let takes_event = main.parameters_spec().is_some_and(|spec| {
+        let mut names = inputs.clone();
+        names.push("event");
+        spec.can_fill_with_args(0, &names)
+    });
+    if takes_event && !inputs.contains(&"event") {
+        inputs.push("event");
+    }
+    inputs
 }
 
 /// A step and the line it stopped at, taken from the failure.
@@ -373,13 +393,7 @@ fn stopped_step(
         };
     }
     if counter.exceeded() {
-        return failed(
-            format!(
-                "operation limit: the evaluation ran more than {} operations (statements and range() items)",
-                counter.limit
-            ),
-            line,
-        );
+        return failed(counter.limit_message(), line);
     }
     let mut message = error.without_diagnostic().to_string();
     if let Some(span) = error.span().filter(|span| span.filename() != entry) {
@@ -454,11 +468,14 @@ impl CallHandler for Capped<'_> {
 /// The operation budget of one evaluation, shared by the entry's evaluator and the evaluators
 /// of loaded files (their functions are compiled with the same hook).
 ///
-/// Two things spend it: every statement executed (the evaluator's statement hook), and every
-/// `range()` by its length. The second exists because the compiler drops `pass` and other
-/// no-op statements, so `for i in range(10000000): pass` and comprehensions run no statement per
-/// iteration; Starlark has no `while`, so `range` is the only unbounded iterable a flow can make
-/// without first building a huge list. A loop that breaks early still pays its whole range.
+/// Three things spend it: every statement executed (the evaluator's statement hook), every
+/// `range()` by its length, and the evaluator's ticks (loop backedges and calls). Ranges and
+/// ticks exist because the compiler drops `pass` and other no-op statements, so
+/// `for i in range(10000000): pass` and comprehensions run no statement per iteration. Ticks
+/// also bound reusing one range (`[0 for a in r for b in r if False]` is quadratic in one
+/// range). Each evaluator's tick limit is the whole budget; the statement hook moves its ticks
+/// into the shared count, so loops between statements pay there too. A loop that breaks
+/// early still pays its whole range.
 pub(crate) struct Operations {
     count: AtomicU64,
     limit: u64,
@@ -478,10 +495,6 @@ impl Operations {
         self.count.load(Ordering::Relaxed)
     }
 
-    fn exceeded(&self) -> bool {
-        self.exceeded.load(Ordering::Relaxed)
-    }
-
     fn spend(&self, operations: u64) -> starlark::Result<()> {
         let count = self
             .count
@@ -497,18 +510,40 @@ impl Operations {
         Ok(())
     }
 
-    /// Prepares an evaluator: the statement hook (before anything compiles: instrumentation is
-    /// compiled in) and the counting `range` in its module.
+    /// The failure message when the budget ran out.
+    pub(crate) fn limit_message(&self) -> String {
+        format!(
+            "operation limit: the evaluation ran more than {} operations (statements, loop iterations, calls and range() items)",
+            self.limit
+        )
+    }
+
+    /// Notes, after `eval` failed, whether its tick limit stopped it: starlark reports that as
+    /// an opaque error without a position, and the caller reports the operation limit instead.
+    pub(crate) fn note_stop(&self, eval: &Evaluator) {
+        if eval.get_total_tick_count() > self.limit {
+            self.exceeded.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn exceeded(&self) -> bool {
+        self.exceeded.load(Ordering::Relaxed)
+    }
+
+    /// Prepares a fresh evaluator: the statement hook (before anything compiles:
+    /// instrumentation is compiled in), the tick limit, and the counting `range` in its module.
     pub(crate) fn instrument<'v>(
         self: &Arc<Self>,
         eval: &mut Evaluator<'v, '_, '_>,
         module: &Module<'v>,
-    ) {
+    ) -> anyhow::Result<()> {
         // `before_stmt_for_dap` is starlark 0.14.3's only fallible statement hook (the crate
         // pins `=0.14.3`); the infallible `before_stmt` variant cannot stop evaluation.
-        eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(OperationHook(
-            Arc::clone(self),
-        ))));
+        eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(OperationHook {
+            ops: Arc::clone(self),
+            ticks: 0,
+        })));
+        eval.set_max_tick_count(self.limit.max(1))?;
         if let Some((_, real)) = RANGE.iter().find(|(name, _)| *name == "range") {
             // A module-level `range` shadows the builtin for this module's code only.
             module.set(
@@ -519,26 +554,32 @@ impl Operations {
                 }),
             );
         }
+        Ok(())
     }
 }
 
 /// The standard `range`, wrapped by [`CountedRange`].
 static RANGE: LazyLock<Globals> = LazyLock::new(Globals::standard);
 
-struct OperationHook(Arc<Operations>);
+struct OperationHook {
+    ops: Arc<Operations>,
+    /// The evaluator's ticks already spent.
+    ticks: u64,
+}
 
 impl<'e> BeforeStmtFuncDyn<'e> for OperationHook {
     fn call<'v>(
         &mut self,
         _span: FileSpanRef,
         continued: bool,
-        _eval: &mut Evaluator<'v, '_, 'e>,
+        eval: &mut Evaluator<'v, '_, 'e>,
     ) -> starlark::Result<()> {
+        let ticks = eval.get_total_tick_count();
+        let new_ticks = ticks.saturating_sub(self.ticks);
+        self.ticks = ticks;
         // `continued` marks re-entering a statement after a call returned: not a new one.
-        if continued {
-            return Ok(());
-        }
-        self.0.spend(1)
+        self.ops
+            .spend(new_ticks.saturating_add(u64::from(!continued)))
     }
 }
 
@@ -634,7 +675,7 @@ impl<'s> Loader<'s> {
             .get(path)
             .ok_or_else(|| anyhow::anyhow!("load: `{path}` does not exist in this project"))?;
         let ast = AstModule::parse(path, text.clone(), &dialect()).map_err(|e| e.into_anyhow())?;
-        let refuse = TopLevelCalls;
+        let refuse = TopLevelCalls(LOADED_TOP_LEVEL);
         let ctx = FlowContext::new(&refuse);
         let printer = LogPrinter { log: self.log };
         let frozen = Module::with_temp_heap(|module| {
@@ -643,9 +684,11 @@ impl<'s> Loader<'s> {
                 eval.extra = Some(&ctx);
                 eval.set_print_handler(&printer);
                 eval.set_loader(self);
-                self.counter.instrument(&mut eval, &module);
-                eval.eval_module(ast, self.globals)
-                    .map_err(|e| e.into_anyhow())?;
+                self.counter.instrument(&mut eval, &module)?;
+                if let Err(error) = eval.eval_module(ast, self.globals) {
+                    self.counter.note_stop(&eval);
+                    return Err(error.into_anyhow());
+                }
             }
             module
                 .freeze_named(FrozenHeapName::User(Box::new(path.to_owned())))
@@ -708,15 +751,17 @@ pub(crate) fn check_load_path(path: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The handler of a loaded file's top level.
-struct TopLevelCalls;
+const ENTRY_TOP_LEVEL: &str =
+    "API calls cannot run at the flow's top level; call them from main and its functions";
+const LOADED_TOP_LEVEL: &str =
+    "API calls cannot run at a loaded file's top level; call them from a function";
+
+/// The handler of a top level (the entry's or a loaded file's): every call fails there.
+struct TopLevelCalls(&'static str);
 
 impl CallHandler for TopLevelCalls {
     fn answer(&self, _call: &Call) -> Answer {
-        Answer::Error(
-            "API calls cannot run at a loaded file's top level; call them from a function"
-                .to_owned(),
-        )
+        Answer::Error(self.0.to_owned())
     }
 }
 
