@@ -253,6 +253,45 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   await expect(card("Window card")).toHaveCount(0);
 });
 
+test("card descriptions and comments render Markdown", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = (name: string) => view.getByRole("region", { name, exact: true });
+  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  await expect(list("Backlog")).toBeVisible();
+  await expect(list("Done")).toBeVisible();
+
+  // Add a card keeps the field open for the next one; Escape closes it.
+  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  await entry.fill("Markdown card");
+  await entry.press("Enter");
+  await expect(card("Markdown card")).toBeVisible();
+  await entry.press("Escape");
+  await card("Markdown card").click();
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  await window.getByRole("button", { name: "Add a more detailed description…" }).click();
+  const description = "## Steps to reproduce\n\n- [x] Open the board";
+  await window.getByRole("textbox", { name: "Description" }).fill(description);
+  await window.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(window.getByRole("heading", { name: "Steps to reproduce" })).toBeVisible();
+  const task = window.getByRole("region", { name: "Description" }).getByRole("checkbox");
+  await expect(task).toBeChecked();
+  await expect(task).toBeDisabled();
+  await window.getByRole("button", { name: "Edit the description" }).click();
+  await expect(window.getByRole("textbox", { name: "Description" })).toHaveValue(description);
+  await window.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await window.getByRole("textbox", { name: "Comment" }).fill("**Looks good**");
+  await window.getByRole("button", { name: "Post" }).click();
+  await expect(window.locator("strong").filter({ hasText: "Looks good" })).toBeVisible();
+});
+
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(url());
@@ -320,7 +359,7 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await window.getByRole("button", { name: "Add a more detailed description…" }).click();
   await window.getByRole("textbox", { name: "Description" }).fill("Steps to reproduce");
   await window.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(window.getByRole("button", { name: "Steps to reproduce" })).toBeVisible();
+  await expect(window.getByText("Steps to reproduce")).toBeVisible();
 
   await window.getByRole("button", { name: "Add link" }).click();
   const value = window.getByRole("textbox", { name: "Link value" });
