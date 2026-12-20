@@ -87,6 +87,29 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `DELETE` | `/api/state/trash` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/state/trash/:key/restore` | `root-only` | `Empty` | `SessionResult` |
 
+## Flows and Inbox
+
+| Method | Path | Route access group | Request body | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/decisions` | `scoped` | `Empty` | `DecisionsReply` |
+| `POST` | `/api/decisions` | `scoped` | `DecisionAsk` | `Decision` |
+| `DELETE` | `/api/decisions/:id` | `scoped` | `Empty` | `Ack` |
+| `GET` | `/api/decisions/:id` | `scoped` | `Empty` | `Decision` |
+| `POST` | `/api/decisions/:id/answer` | `root-only` | `DecisionReply` | `Decision` |
+| `GET` | `/api/flows` | `scoped` | `Empty` | `FlowsReply` |
+| `POST` | `/api/flows` | `scoped` | `FlowSave` | `FlowSource` |
+| `DELETE` | `/api/flows/:project/:name` | `scoped` | `Empty` | `Ack` |
+| `GET` | `/api/flows/:project/:name` | `scoped` | `Empty` | `FlowSource` |
+| `POST` | `/api/flows/:project/:name/dry-run` | `scoped` | `FlowDryRun` | `FlowDryRunReply` |
+| `PUT` | `/api/flows/:project/:name/settings` | `scoped` | `FlowSettings` | `FlowSummary` |
+| `POST` | `/api/flows/:project/:name/start` | `scoped` | `FlowStart` | `RunSummary` |
+| `POST` | `/api/flows/:project/:name/test` | `scoped` | `Empty` | `FlowCheckReply` |
+| `POST` | `/api/flows/check` | `scoped` | `FlowCheckRequest` | `FlowCheckReply` |
+| `GET` | `/api/inbox` | `root-only` | `Empty` | `InboxReply` |
+| `GET` | `/api/runs` | `scoped` | `Empty` | `RunsReply` |
+| `GET` | `/api/runs/:id` | `scoped` | `Empty` | `RunDetail` |
+| `POST` | `/api/runs/:id` | `scoped` | `RunAction` | `RunSummary` |
+
 ## Library and actions
 
 | Method | Path | Route access group | Request body | Response |

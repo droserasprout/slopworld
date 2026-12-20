@@ -1,0 +1,19 @@
+//! Flows (SW-690): durable Starlark automations over the board, tasks, workers and Git.
+//!
+//! - `api`: the typed Starlark surface every flow, check and test is evaluated against.
+//! - `events`: typed workspace events each store appends to its outbox.
+//! - `store`: `flows.sqlite3` (sources, runs, journals, waits, decisions, positions).
+//! - `exec`: the engine/executor boundary: what one call does and how a wait is re-checked.
+//!
+//! Contracts live here; the engine, the executor, the Inbox and the API handlers build on them.
+
+// Contracts land before their consumers; each wave removes this as it wires them in (M7 at latest).
+#![allow(
+    dead_code,
+    reason = "contracts land before the engine, executor and handlers that use them"
+)]
+
+pub(crate) mod api;
+pub(crate) mod events;
+pub(crate) mod exec;
+pub(crate) mod store;

@@ -136,6 +136,19 @@ async fn every_event_encodes_its_protobuf_payload() {
         ),
         (Event::Heartbeat, "heartbeat"),
         (
+            Event::FlowsChanged {
+                projects: vec!["p".into()],
+            },
+            "flows",
+        ),
+        (
+            Event::RunsChanged {
+                runs: vec!["r".into()],
+            },
+            "runs",
+        ),
+        (Event::InboxChanged { open_decisions: 2 }, "inbox"),
+        (
             Event::CommandFailed {
                 session: "agent".into(),
                 action: "image",
@@ -150,6 +163,18 @@ async fn every_event_encodes_its_protobuf_payload() {
         let bytes = EventMessage::new(event).encoded().unwrap();
         let payload = WireEvent::decode(bytes.as_ref()).unwrap().payload.unwrap();
         let actual = match payload {
+            Payload::Flows(flows) => {
+                assert_eq!(flows.projects, ["p"]);
+                "flows"
+            }
+            Payload::Runs(runs) => {
+                assert_eq!(runs.runs, ["r"]);
+                "runs"
+            }
+            Payload::Inbox(inbox) => {
+                assert_eq!(inbox.open_decisions, 2);
+                "inbox"
+            }
             Payload::Capabilities(caps) => {
                 assert!(caps.shared_audio_transport);
                 "capabilities"

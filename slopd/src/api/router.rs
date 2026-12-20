@@ -23,6 +23,7 @@ pub(crate) fn router(m: App) -> Router {
     scoped_routes(m.clone())
         .merge(shared_routes(m.clone()))
         .merge(board_routes(m.clone()))
+        .merge(flow_routes(m.clone()))
         .merge(snapshot_routes(m.clone()))
         .merge(root_routes(m.clone()))
         .merge(root_preview_routes(m.clone()))
@@ -141,6 +142,27 @@ fn board_routes(m: App) -> Router<App> {
         ))
 }
 
+// Flows, runs and decisions (SW-690): shared like `shared_routes`; handlers check the `flows`
+// permission and run ownership themselves. Answering is root-only (in `root_routes`).
+fn flow_routes(m: App) -> Router<App> {
+    Router::new()
+        .route(routes::FLOWS, get(list_flows).post(save_flow))
+        .route(routes::FLOW, get(one_flow).delete(delete_flow))
+        .route(routes::FLOW_SETTINGS, put(set_flow_settings))
+        .route(routes::FLOW_CHECK, post(check_flow))
+        .route(routes::FLOW_TEST, post(test_flow))
+        .route(routes::FLOW_DRY_RUN, post(dry_run_flow))
+        .route(routes::FLOW_START, post(start_flow))
+        .route(routes::FLOW_RUNS, get(list_runs))
+        .route(routes::FLOW_RUN, get(one_run).post(act_on_run))
+        .route(routes::DECISIONS, get(list_decisions).post(ask_decision))
+        .route(
+            routes::DECISION,
+            get(one_decision).delete(withdraw_decision),
+        )
+        .layer(middleware::from_fn_with_state(m, shared_request))
+}
+
 fn root_routes(m: App) -> Router<App> {
     // Host controls and configuration default to root-only access.
     let fonts = FontStore::system();
@@ -169,6 +191,8 @@ fn root_routes(m: App) -> Router<App> {
         )
         .route(routes::LIBRARY_ITEM_RUN, post(run_library_item))
         .route(routes::TIMER_RUN, post(run_timer))
+        .route(routes::INBOX, get(inbox))
+        .route(routes::DECISION_ANSWER, post(answer_decision))
         .route(routes::RUN, post(run))
         .route(routes::OPEN_APPS, get(open_apps))
         .route(routes::STATE, get(stored_states))

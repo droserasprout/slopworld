@@ -53,6 +53,19 @@ pub(crate) mod routes {
     pub(crate) const WORKTREE_LAND: &str = "/api/worktrees/:id/land";
     pub(crate) const CHECKS: &str = "/api/checks";
     pub(crate) const CHECK_LOG: &str = "/api/checks/:id/log";
+    pub(crate) const FLOWS: &str = "/api/flows";
+    pub(crate) const FLOW: &str = "/api/flows/:project/:name";
+    pub(crate) const FLOW_SETTINGS: &str = "/api/flows/:project/:name/settings";
+    pub(crate) const FLOW_CHECK: &str = "/api/flows/check";
+    pub(crate) const FLOW_TEST: &str = "/api/flows/:project/:name/test";
+    pub(crate) const FLOW_DRY_RUN: &str = "/api/flows/:project/:name/dry-run";
+    pub(crate) const FLOW_START: &str = "/api/flows/:project/:name/start";
+    pub(crate) const FLOW_RUNS: &str = "/api/runs";
+    pub(crate) const FLOW_RUN: &str = "/api/runs/:id";
+    pub(crate) const INBOX: &str = "/api/inbox";
+    pub(crate) const DECISIONS: &str = "/api/decisions";
+    pub(crate) const DECISION: &str = "/api/decisions/:id";
+    pub(crate) const DECISION_ANSWER: &str = "/api/decisions/:id/answer";
     pub(crate) const WORKERS: &str = "/api/workers";
     pub(crate) const WORKER_QUEUE: &str = "/api/workers/queue";
     pub(crate) const FILE_ACTION: &str = "/api/file-action";
@@ -118,6 +131,9 @@ pub(crate) mod events {
     pub(crate) const HEARTBEAT: &str = "heartbeat";
     pub(crate) const COMMAND_FAILED: &str = "command_failed";
     pub(crate) const SESSION_TITLES: &str = "session_titles";
+    pub(crate) const FLOWS: &str = "flows";
+    pub(crate) const RUNS: &str = "runs";
+    pub(crate) const INBOX: &str = "inbox";
 }
 
 pub(crate) mod messages {
@@ -205,6 +221,26 @@ pub(crate) mod enums {
         pub(crate) const OK: &str = "ok";
         pub(crate) const WARN: &str = "warn";
         pub(crate) const FAIL: &str = "fail";
+    }
+    pub(crate) mod run_status {
+        pub(crate) const RUNNING: &str = "running";
+        pub(crate) const WAITING: &str = "waiting";
+        pub(crate) const NEEDS_YOU: &str = "needs_you";
+        pub(crate) const UNCERTAIN: &str = "uncertain";
+        pub(crate) const DONE: &str = "done";
+        pub(crate) const FAILED: &str = "failed";
+        pub(crate) const CANCELLED: &str = "cancelled";
+    }
+    pub(crate) mod flow_mode {
+        pub(crate) const OFF: &str = "off";
+        pub(crate) const DRY_RUN: &str = "dry_run";
+        pub(crate) const ON: &str = "on";
+    }
+    pub(crate) mod decision_state {
+        pub(crate) const OPEN: &str = "open";
+        pub(crate) const ANSWERED: &str = "answered";
+        pub(crate) const WITHDRAWN: &str = "withdrawn";
+        pub(crate) const EXPIRED: &str = "expired";
     }
 }
 

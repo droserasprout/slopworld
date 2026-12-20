@@ -114,6 +114,7 @@ Close on any decoding error. Client messages are never compressed.
 | `heartbeat` | Empty; after 20 s with nothing else sent |
 | `command_failed` | Refused or undelivered `paste`/`paste_prompt`: `session`, `action` (`paste`, `image`, `prompt`), `message`. Sending socket only. |
 | `session_titles` | Sessions whose title alone changed since the last push: `name`, `run_id`, `title`. A later `sessions` carries all titles; entries for a different run are ignored. |
+| `flows`, `runs`, `inbox` | Flows of `projects`, `runs`, or the Inbox changed; reread over HTTP. Root only. |
 
 Catalogs arrive on connect and on change.
 

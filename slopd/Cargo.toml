@@ -17,6 +17,7 @@ anyhow = "1"
 axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 dirs = "5"
+either = "1"
 flate2 = "1"
 futures = "0.3"
 globset = "0.4"
@@ -31,6 +32,9 @@ nix = { version = "0.28", features = ["dir", "fs", "hostname", "inotify", "term"
 percent-encoding = "2"
 rand = "0.8"
 rusqlite = { version = "0.44", features = ["bundled"] }
+# Flows (SW-690): Starlark evaluation, typecheck and lint. Pinned: replay depends on its semantics.
+starlark = "=0.14.3"
+allocative = "0.3"
 rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-ogg", "symphonia-vorbis"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

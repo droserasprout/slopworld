@@ -1,0 +1,82 @@
+//! The boundary between the engine (`flows::engine`, M2) and the daemon effects behind each API
+//! call (`flows::executor`, M3). The engine owns replay, journaling, waits and guards; an
+//! [`Executor`] owns what one call does to the workspace and how a wait is re-checked.
+//!
+//! Contract: `execute` is called at most once per journal entry (the engine records `started`
+//! before and the outcome after). Expected failures are values (`RebaseResult { ok: false }`);
+//! `Outcome::Error` raises in the script and fails the run unless the call says otherwise.
+
+use std::future::Future;
+
+use serde_json::Value as Json;
+
+use super::api::call::Call;
+use super::events::{Actor, WorkspaceEvent};
+use super::store::{FlowMode, Outcome, WaitSpec};
+
+/// Who and where a call runs as. Built by the engine per step from the run row and the owner's
+/// current permissions narrowed by the flow's limits.
+#[derive(Clone, Debug)]
+pub(crate) struct RunContext {
+    pub(crate) run: String,
+    pub(crate) project: String,
+    pub(crate) flow: String,
+    /// The run's own identity: `Actor::Run`, labelled `flow:NAME#RUN` on board activity, task
+    /// senders and worker parents.
+    pub(crate) actor: Actor,
+    /// The flow's owner (Host or Agent), whose permissions bound the run.
+    pub(crate) owner: Actor,
+    /// The owner's permissions intersected with the flow's `limits()`.
+    pub(crate) permissions: crate::config::AgentPermissions,
+    /// Commands `host.run` may execute (owner grant ∩ flow limits).
+    pub(crate) host_commands: Vec<String>,
+    /// `DryRun`: reads execute, writes return a placeholder value and touch nothing.
+    pub(crate) mode: FlowMode,
+    /// After `run reassign`: replaces the run's `agent` input as task recipient.
+    pub(crate) agent_override: Option<Json>,
+    pub(crate) now_ms: u64,
+}
+
+/// What executing a call produced.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Executed {
+    /// Finished now: journal the outcome and evaluate again.
+    Done(Outcome),
+    /// The call's effect happened (a task was sent, a decision asked) and the run now waits.
+    /// `effect` is recorded in the waits row so a restart does not repeat the effect.
+    Wait {
+        spec: WaitSpec,
+        deadline_ms: Option<u64>,
+        effect: Json,
+    },
+}
+
+/// Re-checks of a parked wait.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Checked {
+    /// Still waiting.
+    Pending,
+    /// Satisfied: this outcome becomes the waiting call's journal result.
+    Ready(Outcome),
+}
+
+pub(crate) trait Executor: Send + Sync {
+    /// Executes one call not yet in the journal.
+    fn execute(&self, ctx: &RunContext, call: &Call) -> impl Future<Output = Executed> + Send;
+
+    /// Re-checks a wait: on a matching event (`event` set) or on the maintenance tick (None;
+    /// deadlines are the engine's: past `deadline_ms` it records a timeout itself).
+    fn check(
+        &self,
+        ctx: &RunContext,
+        spec: &WaitSpec,
+        event: Option<&WorkspaceEvent>,
+    ) -> impl Future<Output = Checked> + Send;
+
+    /// Whether a recorded-as-started call may be retried automatically after a crash (reads,
+    /// idempotent board edits). Others make the run `uncertain`.
+    fn repeatable(&self, call: &Call) -> bool;
+
+    /// Withdraws what a cancelled run left open: its decisions and the unfinished tasks it sent.
+    fn cancel(&self, ctx: &RunContext) -> impl Future<Output = anyhow::Result<()>> + Send;
+}

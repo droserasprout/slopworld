@@ -87,6 +87,30 @@ pub enum Event {
         action: &'static str,
         message: String,
     },
+    /// Flows of these projects changed (source, settings, validity); root connections only.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
+    )]
+    FlowsChanged {
+        projects: Vec<String>,
+    },
+    /// These runs changed status, wait or journal; root connections only.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
+    )]
+    RunsChanged {
+        runs: Vec<String>,
+    },
+    /// Decisions or alerts changed; root connections only.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
+    )]
+    InboxChanged {
+        open_decisions: u32,
+    },
 }
 
 /// Shared event with lazy wire encoding. Keep the payload available for per-client filtering.

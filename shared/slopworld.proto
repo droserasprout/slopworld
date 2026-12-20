@@ -1400,6 +1400,10 @@ message Event {
     Heartbeat heartbeat = 14;
     CommandFailed command_failed = 15;
     SessionTitles session_titles = 16;
+    // Flows (SW-690): invalidations; clients re-read over HTTP. Root sockets only.
+    FlowsChanged flows = 17;
+    RunsChanged runs = 18;
+    InboxChanged inbox = 19;
   }
 }
 
@@ -1798,4 +1802,326 @@ message CommandFailed {
   // `paste`, `image` or `prompt`.
   string action = 2;
   string message = 3;
+}
+
+// ── Flows (SW-690) ──────────────────────────────────────────────────────
+// Contract owned by the flows integration branch. Identities: a flow is (project, name);
+// a run has a daemon-unique `id`. JSON-typed fields carry flows::api values as the journal
+// encodes them (`"$type"` records, `"$ref"` references).
+
+// One diagnostic from the check pipeline, for CodeMirror's lint gutter and `slopctl flow check`.
+message FlowDiagnostic {
+  // `error` blocks enabling; `warning` does not.
+  string severity = 1;
+  // `syntax`, `lint`, `types`, `workspace` (SlopWorld checks) or `test`.
+  string stage = 2;
+  string message = 3;
+  // 1-based; 0 when the diagnostic has no position.
+  uint32 line = 4;
+  uint32 column = 5;
+  uint32 end_line = 6;
+  uint32 end_column = 7;
+  // Lint or check name (`unused-variable`, `wait-without-timeout`).
+  string code = 8;
+  // `deliver.star` or `deliver_test.star`.
+  string path = 9;
+}
+
+message FlowInput {
+  string name = 1;
+  // `worktree`, `agent`, `card`, `str`, `int`, `bool`, `choice`.
+  string kind = 2;
+  string description = 3;
+  // JSON; absent means required. `"attached"` on an agent input: prefill attached agents.
+  optional string default_json = 4;
+  repeated string choices = 5;
+}
+
+message FlowTrigger {
+  // `start`, `schedule` or `event`.
+  string type = 1;
+  // Readable form: `card.moved(to="review")`, `schedule(every="1h")`.
+  string summary = 2;
+}
+
+message FlowSummary {
+  string project = 1;
+  string name = 2;
+  // `off`, `dry_run`, `on`.
+  string mode = 3;
+  // `host` or an agent name.
+  string owner = 4;
+  // `not_required`, `pending`, `approved`.
+  string approval = 5;
+  uint32 live_runs = 6;
+  // Live runs parked on a decision.
+  uint32 needs_you = 7;
+  string description = 8;
+  repeated FlowTrigger triggers = 9;
+  repeated FlowInput inputs = 10;
+  optional string key = 11;
+  // The saved source passed every check and test; required to enable.
+  bool valid = 12;
+  // sha256 of the saved source.
+  string hash = 13;
+  // Declared name from `flow(name=...)`, for display.
+  string title = 14;
+}
+
+message FlowsReply {
+  repeated FlowSummary flows = 1;
+  string revision = 2;
+  bool unchanged = 3;
+}
+
+message FlowDiagramNode {
+  string id = 1;
+  // `start`, `call`, `wait`, `ask`, `branch`, `loop`, `return`, `fail`, `function`.
+  string kind = 2;
+  string label = 3;
+  uint32 line = 4;
+  // Enclosing function name.
+  string function = 5;
+}
+
+message FlowDiagramEdge {
+  string from = 1;
+  string to = 2;
+  // `yes`, `no`, `next`, `repeat`, `exit`, or empty.
+  string label = 3;
+}
+
+// Generated from the source by the daemon; live runs are placed by line (RunSummary.line).
+message FlowDiagram {
+  repeated FlowDiagramNode nodes = 1;
+  repeated FlowDiagramEdge edges = 2;
+}
+
+message FlowSource {
+  FlowSummary summary = 1;
+  string text = 2;
+  // `NAME_test.star`, empty when absent.
+  string test_text = 3;
+  repeated FlowDiagnostic diagnostics = 4;
+  FlowDiagram diagram = 5;
+}
+
+// Create or replace a flow's source (and tests). Diagnostics never block saving; they block
+// enabling. A stale `base_hash` is refused with 409.
+message FlowSave {
+  string project = 1;
+  string name = 2;
+  string text = 3;
+  optional string test_text = 4;
+  optional string base_hash = 5;
+}
+
+// Check unsaved text (the editor's diagnostics as you type); writes nothing.
+message FlowCheckRequest {
+  string project = 1;
+  string name = 2;
+  string text = 3;
+  optional string test_text = 4;
+  bool run_tests = 5;
+}
+
+message FlowLink {
+  // `task`, `worktree`, `agent`, `card`, `run`, `decision`, `check`.
+  string kind = 1;
+  string id = 2;
+  string label = 3;
+}
+
+// One journaled call, in a run timeline or a test/dry-run transcript.
+message FlowCallView {
+  uint32 idx = 1;
+  string name = 2;
+  string args_json = 3;
+  // `started`, `finished`, `skipped`, `planned` (dry run).
+  string state = 4;
+  // JSON of the value, or the error text when `error`.
+  string outcome_json = 5;
+  bool error = 6;
+  uint32 line = 7;
+  uint64 started_ms = 8;
+  optional uint64 finished_ms = 9;
+  repeated FlowLink links = 10;
+}
+
+message FlowTestResult {
+  string name = 1;
+  bool passed = 2;
+  string message = 3;
+  uint32 line = 4;
+  repeated FlowCallView calls = 5;
+}
+
+message FlowCheckReply {
+  repeated FlowDiagnostic diagnostics = 1;
+  repeated FlowTestResult tests = 2;
+  FlowSummary summary = 3;
+  FlowDiagram diagram = 4;
+}
+
+// Mode, approval. Turning a flow on needs `valid` and, when required, approval.
+message FlowSettings {
+  optional string mode = 1;
+  optional bool approved = 2;
+}
+
+message FlowStart {
+  // JSON object: input name to a raw value (worktree id or name, agent name, card key, scalar).
+  string inputs_json = 1;
+  // Record what would happen without acting.
+  bool dry_run = 2;
+}
+
+// Run against a recorded event (or inputs) with no side effects.
+message FlowDryRun {
+  // `board` or `workspace`; with `seq`, replay that event as the trigger.
+  string outbox = 1;
+  uint64 seq = 2;
+  string inputs_json = 3;
+}
+
+message FlowDryRunReply {
+  repeated FlowCallView calls = 1;
+  // `done`, `failed`, `waiting` (stopped at the first wait).
+  string outcome = 2;
+  string error = 3;
+  repeated string log = 4;
+}
+
+message RunSummary {
+  string id = 1;
+  string project = 2;
+  string flow = 3;
+  // `running`, `waiting`, `needs_you`, `uncertain`, `done`, `failed`, `cancelled`.
+  string status = 4;
+  string mode = 5;
+  // What the run is about, e.g. the worktree.
+  FlowLink subject = 6;
+  optional string key = 7;
+  string owner = 8;
+  // Readable current wait (`task 3f2a finished`, `your decision`).
+  string waiting_on = 9;
+  optional uint64 deadline_ms = 10;
+  uint64 started_ms = 11;
+  uint64 updated_ms = 12;
+  optional uint64 finished_ms = 13;
+  string error = 14;
+  optional string parent = 15;
+  uint32 calls = 16;
+  // The open decision when `needs_you`.
+  optional string decision = 17;
+  // Source line of the current call, for the diagram.
+  uint32 line = 18;
+}
+
+message RunsReply {
+  repeated RunSummary runs = 1;
+  string revision = 2;
+  bool unchanged = 3;
+}
+
+message RunDetail {
+  RunSummary run = 1;
+  repeated FlowCallView calls = 2;
+  repeated string log = 3;
+  string inputs_json = 4;
+  // Hash of the source version the run is pinned to.
+  string source_hash = 5;
+  // Agents, worktrees and tasks the run created (they outlive a cancel).
+  repeated FlowLink created = 6;
+}
+
+// `cancel`, `retry` (re-execute an uncertain call), `skip` (record it as skipped),
+// `reassign` (fix tasks go to `agent`).
+message RunAction {
+  string action = 1;
+  optional string agent = 2;
+}
+
+message FlowsChanged {
+  repeated string projects = 1;
+}
+
+message RunsChanged {
+  repeated string runs = 1;
+}
+
+message InboxChanged {
+  uint32 open_decisions = 1;
+}
+
+// ── Inbox (SW-690 M4) ──
+
+message DecisionChoice {
+  string key = 1;
+  string label = 2;
+  // `none`, `optional`, `required`.
+  string comment = 3;
+}
+
+message DecisionAnswer {
+  string choice = 1;
+  string comment = 2;
+  // `host`, or `deadline` when the default applied.
+  string by = 3;
+  uint64 at_ms = 4;
+}
+
+message Decision {
+  string id = 1;
+  string project = 2;
+  // `host`, an agent name, or `flow:NAME#RUN`.
+  string asker = 3;
+  optional string run = 4;
+  string title = 5;
+  // Markdown.
+  string body = 6;
+  repeated FlowLink about = 7;
+  repeated DecisionChoice choices = 8;
+  // Comment rule of an open question (no choices).
+  string comment = 9;
+  optional uint64 deadline_ms = 10;
+  optional string default_choice = 11;
+  // `open`, `answered`, `withdrawn`, `expired`.
+  string state = 12;
+  optional DecisionAnswer answer = 13;
+  uint64 created_ms = 14;
+  // Earlier answered asks of the same run step, oldest first (one Inbox item per thread).
+  repeated Decision earlier = 15;
+}
+
+// Decisions and alerts (pending persistent notifications), newest first.
+message InboxReply {
+  repeated Decision decisions = 1;
+  repeated Notification alerts = 2;
+  string revision = 3;
+  bool unchanged = 4;
+}
+
+message DecisionsReply {
+  repeated Decision decisions = 1;
+}
+
+// An agent's question outside flows (`slopctl decision ask`).
+message DecisionAsk {
+  string project = 1;
+  string title = 2;
+  string body = 3;
+  repeated DecisionChoice choices = 4;
+  string comment = 5;
+  // Duration (`24h`); requires `default_choice`.
+  optional string deadline = 6;
+  optional string default_choice = 7;
+  // References: `worktree:ID`, `card:KEY`, `task:ID`.
+  repeated string about = 8;
+}
+
+// The user's answer; first answer wins, later ones are refused with 409.
+message DecisionReply {
+  string choice = 1;
+  string comment = 2;
 }

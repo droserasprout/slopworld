@@ -124,6 +124,7 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'scoped_routes',
                 'shared_routes',
                 'board_routes',
+                'flow_routes',
                 'snapshot_routes',
             }:
                 raise ValueError(f'unknown API route family: {family}')
@@ -189,6 +190,10 @@ def render() -> str:
         'run': 'Library and actions',
         'file-action': 'Library and actions',
         'open-apps': 'Library and actions',
+        'flows': 'Flows and Inbox',
+        'runs': 'Flows and Inbox',
+        'inbox': 'Flows and Inbox',
+        'decisions': 'Flows and Inbox',
     }
     groups: dict[str, list[Route]] = {}
     for route in routes:

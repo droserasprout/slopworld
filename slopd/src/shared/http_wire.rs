@@ -35,9 +35,16 @@ enum RequestKind {
     CreateProfileReq,
     CreateTaskReq,
     CreateWorktreeReq,
+    DecisionAsk,
+    DecisionReply,
     Empty,
     FileActionReq,
     FileReq,
+    FlowCheckRequest,
+    FlowDryRun,
+    FlowSave,
+    FlowSettings,
+    FlowStart,
     GitMutationReq,
     GitPatchReq,
     HostAvatarUpload,
@@ -53,6 +60,7 @@ enum RequestKind {
     RedrawReq,
     RemoveTasksReq,
     ReplaceConfigRequest,
+    RunAction,
     RunReq,
     RunWhere,
     SaveTemplateRequest,
@@ -82,13 +90,21 @@ enum ResponseKind {
     CheckRuns,
     ClientPreferences,
     ConfigResult,
+    Decision,
+    DecisionsReply,
     DoctorReport,
     FileStatResult,
     FindFilesResult,
+    FlowCheckReply,
+    FlowDryRunReply,
+    FlowSource,
+    FlowSummary,
+    FlowsReply,
     GitResult,
     Health,
     HostAvatar,
     ImageResult,
+    InboxReply,
     JukeboxCatalog,
     JukeboxLikes,
     LandReply,
@@ -102,6 +118,9 @@ enum ResponseKind {
     ProjectPreviewResult,
     ProjectsReply,
     RecognizeResult,
+    RunDetail,
+    RunSummary,
+    RunsReply,
     SandboxReport,
     SearchResult,
     SessionResult,
@@ -205,6 +224,17 @@ const ROUTES: &[Route] = &[
         Req::StartChecksReq,
         Resp::StartChecksReply,
     ),
+    ("GET /api/flows", Req::Empty, Resp::FlowsReply),
+    ("POST /api/flows", Req::FlowSave, Resp::FlowSource),
+    (
+        "POST /api/flows/check",
+        Req::FlowCheckRequest,
+        Resp::FlowCheckReply,
+    ),
+    ("GET /api/runs", Req::Empty, Resp::RunsReply),
+    ("GET /api/inbox", Req::Empty, Resp::InboxReply),
+    ("GET /api/decisions", Req::Empty, Resp::DecisionsReply),
+    ("POST /api/decisions", Req::DecisionAsk, Resp::Decision),
     ("POST /api/workers", Req::SpawnWorkerReq, Resp::WorkerResult),
     ("GET /api/workers/queue", Req::Empty, Resp::WorkerQueueReply),
     (
@@ -323,6 +353,15 @@ const ROUTES: &[Route] = &[
         Resp::LandReply,
     ),
     ("GET /api/checks/:id/log", Req::Empty, Resp::CheckLog),
+    ("GET /api/runs/:id", Req::Empty, Resp::RunDetail),
+    ("POST /api/runs/:id", Req::RunAction, Resp::RunSummary),
+    ("GET /api/decisions/:id", Req::Empty, Resp::Decision),
+    ("DELETE /api/decisions/:id", Req::Empty, Resp::Ack),
+    (
+        "POST /api/decisions/:id/answer",
+        Req::DecisionReply,
+        Resp::Decision,
+    ),
     (
         "POST /api/state/trash/:key/restore",
         Req::Empty,
@@ -341,6 +380,32 @@ const ROUTES: &[Route] = &[
         Resp::ClientPreferences,
     ),
     ("DELETE /api/web/sessions/:id", Req::Empty, Resp::Ack),
+    (
+        "GET /api/flows/:project/:name",
+        Req::Empty,
+        Resp::FlowSource,
+    ),
+    ("DELETE /api/flows/:project/:name", Req::Empty, Resp::Ack),
+    (
+        "PUT /api/flows/:project/:name/settings",
+        Req::FlowSettings,
+        Resp::FlowSummary,
+    ),
+    (
+        "POST /api/flows/:project/:name/test",
+        Req::Empty,
+        Resp::FlowCheckReply,
+    ),
+    (
+        "POST /api/flows/:project/:name/dry-run",
+        Req::FlowDryRun,
+        Resp::FlowDryRunReply,
+    ),
+    (
+        "POST /api/flows/:project/:name/start",
+        Req::FlowStart,
+        Resp::RunSummary,
+    ),
     ("DELETE /api/state/:kind/:key", Req::Empty, Resp::Ack),
     (
         "PUT /api/presets/:kind/:name",
@@ -382,9 +447,16 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::CreateProfileReq => encode_wire::<wire::CreateProfileReq>(value),
         RequestKind::CreateTaskReq => encode_wire::<wire::CreateTaskReq>(value),
         RequestKind::CreateWorktreeReq => encode_wire::<wire::CreateWorktreeReq>(value),
+        RequestKind::DecisionAsk => encode_wire::<wire::DecisionAsk>(value),
+        RequestKind::DecisionReply => encode_wire::<wire::DecisionReply>(value),
         RequestKind::Empty => encode_wire::<wire::Empty>(value),
         RequestKind::FileActionReq => encode_wire::<wire::FileActionReq>(value),
         RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
+        RequestKind::FlowCheckRequest => encode_wire::<wire::FlowCheckRequest>(value),
+        RequestKind::FlowDryRun => encode_wire::<wire::FlowDryRun>(value),
+        RequestKind::FlowSave => encode_wire::<wire::FlowSave>(value),
+        RequestKind::FlowSettings => encode_wire::<wire::FlowSettings>(value),
+        RequestKind::FlowStart => encode_wire::<wire::FlowStart>(value),
         RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
         RequestKind::GitPatchReq => encode_wire::<wire::GitPatchReq>(value),
         RequestKind::HostAvatarUpload => encode_wire::<wire::HostAvatarUpload>(value),
@@ -400,6 +472,7 @@ pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::
         RequestKind::RedrawReq => encode_wire::<wire::RedrawReq>(value),
         RequestKind::RemoveTasksReq => encode_wire::<wire::RemoveTasksReq>(value),
         RequestKind::ReplaceConfigRequest => encode_wire::<wire::ReplaceConfigRequest>(value),
+        RequestKind::RunAction => encode_wire::<wire::RunAction>(value),
         RequestKind::RunReq => encode_wire::<wire::RunReq>(value),
         RequestKind::RunWhere => encode_wire::<wire::RunWhere>(value),
         RequestKind::SaveTemplateRequest => encode_wire::<wire::SaveTemplateRequest>(value),
@@ -439,6 +512,10 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             wire::ClientPreferences::decode(value)?,
         )?),
         ResponseKind::ConfigResult => Ok(serde_json::to_value(wire::ConfigResult::decode(value)?)?),
+        ResponseKind::Decision => Ok(serde_json::to_value(wire::Decision::decode(value)?)?),
+        ResponseKind::DecisionsReply => {
+            Ok(serde_json::to_value(wire::DecisionsReply::decode(value)?)?)
+        }
         ResponseKind::DoctorReport => Ok(serde_json::to_value(wire::DoctorReport::decode(value)?)?),
         ResponseKind::FileStatResult => {
             Ok(serde_json::to_value(wire::FileStatResult::decode(value)?)?)
@@ -446,10 +523,20 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::FindFilesResult => {
             Ok(serde_json::to_value(wire::FindFilesResult::decode(value)?)?)
         }
+        ResponseKind::FlowCheckReply => {
+            Ok(serde_json::to_value(wire::FlowCheckReply::decode(value)?)?)
+        }
+        ResponseKind::FlowDryRunReply => {
+            Ok(serde_json::to_value(wire::FlowDryRunReply::decode(value)?)?)
+        }
+        ResponseKind::FlowSource => Ok(serde_json::to_value(wire::FlowSource::decode(value)?)?),
+        ResponseKind::FlowSummary => Ok(serde_json::to_value(wire::FlowSummary::decode(value)?)?),
+        ResponseKind::FlowsReply => Ok(serde_json::to_value(wire::FlowsReply::decode(value)?)?),
         ResponseKind::GitResult => Ok(serde_json::to_value(wire::GitResult::decode(value)?)?),
         ResponseKind::Health => Ok(serde_json::to_value(wire::Health::decode(value)?)?),
         ResponseKind::HostAvatar => Ok(serde_json::to_value(wire::HostAvatar::decode(value)?)?),
         ResponseKind::ImageResult => Ok(serde_json::to_value(wire::ImageResult::decode(value)?)?),
+        ResponseKind::InboxReply => Ok(serde_json::to_value(wire::InboxReply::decode(value)?)?),
         ResponseKind::JukeboxCatalog => {
             Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
         }
@@ -475,6 +562,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
         ResponseKind::RecognizeResult => {
             Ok(serde_json::to_value(wire::RecognizeResult::decode(value)?)?)
         }
+        ResponseKind::RunDetail => Ok(serde_json::to_value(wire::RunDetail::decode(value)?)?),
+        ResponseKind::RunSummary => Ok(serde_json::to_value(wire::RunSummary::decode(value)?)?),
+        ResponseKind::RunsReply => Ok(serde_json::to_value(wire::RunsReply::decode(value)?)?),
         ResponseKind::SandboxReport => {
             Ok(serde_json::to_value(wire::SandboxReport::decode(value)?)?)
         }
@@ -551,11 +641,22 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::CreateWorktreeReq => Ok(serde_json::to_value(
             wire::CreateWorktreeReq::decode(value)?,
         )?),
+        RequestKind::DecisionAsk => Ok(serde_json::to_value(wire::DecisionAsk::decode(value)?)?),
+        RequestKind::DecisionReply => {
+            Ok(serde_json::to_value(wire::DecisionReply::decode(value)?)?)
+        }
         RequestKind::Empty => Ok(serde_json::to_value(wire::Empty::decode(value)?)?),
         RequestKind::FileActionReq => {
             Ok(serde_json::to_value(wire::FileActionReq::decode(value)?)?)
         }
         RequestKind::FileReq => Ok(serde_json::to_value(wire::FileReq::decode(value)?)?),
+        RequestKind::FlowCheckRequest => Ok(serde_json::to_value(wire::FlowCheckRequest::decode(
+            value,
+        )?)?),
+        RequestKind::FlowDryRun => Ok(serde_json::to_value(wire::FlowDryRun::decode(value)?)?),
+        RequestKind::FlowSave => Ok(serde_json::to_value(wire::FlowSave::decode(value)?)?),
+        RequestKind::FlowSettings => Ok(serde_json::to_value(wire::FlowSettings::decode(value)?)?),
+        RequestKind::FlowStart => Ok(serde_json::to_value(wire::FlowStart::decode(value)?)?),
         RequestKind::GitMutationReq => {
             Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
         }
@@ -585,6 +686,7 @@ pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::
         RequestKind::ReplaceConfigRequest => Ok(serde_json::to_value(
             wire::ReplaceConfigRequest::decode(value)?,
         )?),
+        RequestKind::RunAction => Ok(serde_json::to_value(wire::RunAction::decode(value)?)?),
         RequestKind::RunReq => Ok(serde_json::to_value(wire::RunReq::decode(value)?)?),
         RequestKind::RunWhere => Ok(serde_json::to_value(wire::RunWhere::decode(value)?)?),
         RequestKind::SaveTemplateRequest => Ok(serde_json::to_value(
@@ -631,13 +733,21 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::CheckRuns => encode_wire::<wire::CheckRuns>(value),
         ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
         ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
+        ResponseKind::Decision => encode_wire::<wire::Decision>(value),
+        ResponseKind::DecisionsReply => encode_wire::<wire::DecisionsReply>(value),
         ResponseKind::DoctorReport => encode_wire::<wire::DoctorReport>(value),
         ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
         ResponseKind::FindFilesResult => encode_wire::<wire::FindFilesResult>(value),
+        ResponseKind::FlowCheckReply => encode_wire::<wire::FlowCheckReply>(value),
+        ResponseKind::FlowDryRunReply => encode_wire::<wire::FlowDryRunReply>(value),
+        ResponseKind::FlowSource => encode_wire::<wire::FlowSource>(value),
+        ResponseKind::FlowSummary => encode_wire::<wire::FlowSummary>(value),
+        ResponseKind::FlowsReply => encode_wire::<wire::FlowsReply>(value),
         ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),
         ResponseKind::Health => encode_wire::<wire::Health>(value),
         ResponseKind::HostAvatar => encode_wire::<wire::HostAvatar>(value),
         ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
+        ResponseKind::InboxReply => encode_wire::<wire::InboxReply>(value),
         ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
         ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),
         ResponseKind::LandReply => encode_wire::<wire::LandReply>(value),
@@ -651,6 +761,9 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::ProjectPreviewResult => encode_wire::<wire::ProjectPreviewResult>(value),
         ResponseKind::ProjectsReply => encode_wire::<wire::ProjectsReply>(value),
         ResponseKind::RecognizeResult => encode_wire::<wire::RecognizeResult>(value),
+        ResponseKind::RunDetail => encode_wire::<wire::RunDetail>(value),
+        ResponseKind::RunSummary => encode_wire::<wire::RunSummary>(value),
+        ResponseKind::RunsReply => encode_wire::<wire::RunsReply>(value),
         ResponseKind::SandboxReport => encode_wire::<wire::SandboxReport>(value),
         ResponseKind::SearchResult => encode_wire::<wire::SearchResult>(value),
         ResponseKind::SessionResult => encode_wire::<wire::SessionResult>(value),

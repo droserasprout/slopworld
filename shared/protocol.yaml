@@ -303,6 +303,98 @@ http:
       path: "/api/checks/:id/log"
       methods: [GET]
       scope: scoped
+    flows:
+      protobuf:
+        GET: [Empty, FlowsReply]
+        POST: [FlowSave, FlowSource]
+      path: "/api/flows"
+      methods: [GET, POST]
+      scope: scoped
+      caller: true
+    flow:
+      protobuf:
+        GET: [Empty, FlowSource]
+        DELETE: [Empty, Ack]
+      path: "/api/flows/:project/:name"
+      methods: [GET, DELETE]
+      scope: scoped
+      caller: true
+    flow_settings:
+      protobuf:
+        PUT: [FlowSettings, FlowSummary]
+      path: "/api/flows/:project/:name/settings"
+      methods: [PUT]
+      scope: scoped
+      caller: true
+    flow_check:
+      protobuf:
+        POST: [FlowCheckRequest, FlowCheckReply]
+      path: "/api/flows/check"
+      methods: [POST]
+      scope: scoped
+    flow_test:
+      protobuf:
+        POST: [Empty, FlowCheckReply]
+      path: "/api/flows/:project/:name/test"
+      methods: [POST]
+      scope: scoped
+    flow_dry_run:
+      protobuf:
+        POST: [FlowDryRun, FlowDryRunReply]
+      path: "/api/flows/:project/:name/dry-run"
+      methods: [POST]
+      scope: scoped
+      caller: true
+    flow_start:
+      protobuf:
+        POST: [FlowStart, RunSummary]
+      path: "/api/flows/:project/:name/start"
+      methods: [POST]
+      scope: scoped
+      caller: true
+    flow_runs:
+      protobuf:
+        GET: [Empty, RunsReply]
+      path: "/api/runs"
+      methods: [GET]
+      scope: scoped
+      caller: true
+    flow_run:
+      protobuf:
+        GET: [Empty, RunDetail]
+        POST: [RunAction, RunSummary]
+      path: "/api/runs/:id"
+      methods: [GET, POST]
+      scope: scoped
+      caller: true
+    inbox:
+      protobuf:
+        GET: [Empty, InboxReply]
+      path: "/api/inbox"
+      methods: [GET]
+      scope: root
+    decisions:
+      protobuf:
+        GET: [Empty, DecisionsReply]
+        POST: [DecisionAsk, Decision]
+      path: "/api/decisions"
+      methods: [GET, POST]
+      scope: scoped
+      caller: true
+    decision:
+      protobuf:
+        GET: [Empty, Decision]
+        DELETE: [Empty, Ack]
+      path: "/api/decisions/:id"
+      methods: [GET, DELETE]
+      scope: scoped
+      caller: true
+    decision_answer:
+      protobuf:
+        POST: [DecisionReply, Decision]
+      path: "/api/decisions/:id/answer"
+      methods: [POST]
+      scope: root
     workers:
       protobuf:
         POST: [SpawnWorkerReq, WorkerResult]
@@ -599,6 +691,9 @@ websocket:
     - heartbeat
     - command_failed
     - session_titles
+    - flows
+    - runs
+    - inbox
   messages:
     - redraw
     - sub
@@ -629,6 +724,9 @@ enums:
   preset_warning_level: [none, sensitive, host_control]
   notification_kind: [turn_ended, needs_input, task_done, task_failed, session_died]
   doctor_level: [ok, warn, fail]
+  run_status: [running, waiting, needs_you, uncertain, done, failed, cancelled]
+  flow_mode: ["off", dry_run, "on"]
+  decision_state: [open, answered, withdrawn, expired]
 
 constants:
   host_identity: host

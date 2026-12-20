@@ -69,7 +69,10 @@ impl Event {
             | Self::Attention { .. }
             | Self::FilesChanged { .. }
             | Self::Heartbeat
-            | Self::CommandFailed { .. } => "websocket-event-bytes-other",
+            | Self::CommandFailed { .. }
+            | Self::FlowsChanged { .. }
+            | Self::RunsChanged { .. }
+            | Self::InboxChanged { .. } => "websocket-event-bytes-other",
         }
     }
 
@@ -142,6 +145,15 @@ impl Event {
                     session: session.clone(),
                     action: (*action).to_string(),
                     message: message.clone(),
+                }),
+                Self::FlowsChanged { projects } => Payload::Flows(wire::FlowsChanged {
+                    projects: projects.clone(),
+                }),
+                Self::RunsChanged { runs } => {
+                    Payload::Runs(wire::RunsChanged { runs: runs.clone() })
+                }
+                Self::InboxChanged { open_decisions } => Payload::Inbox(wire::InboxChanged {
+                    open_decisions: *open_decisions,
                 }),
             }),
         })

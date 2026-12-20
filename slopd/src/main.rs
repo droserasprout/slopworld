@@ -19,6 +19,7 @@ mod emu;
 mod endpoint;
 mod fatal;
 mod files;
+mod flows;
 mod fonts;
 mod git;
 mod host_avatar;

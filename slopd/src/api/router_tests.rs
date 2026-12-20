@@ -54,6 +54,23 @@ const AGENT_ROUTES: &[(&str, &str)] = &[
     ("GET", "SPAWNABLE_TEMPLATES"),
     ("GET", "WORKER_QUEUE"),
     ("GET", "USAGE"),
+    // flow_routes: handlers check the `flows` permission and run or decision ownership.
+    ("GET", "FLOWS"),
+    ("POST", "FLOWS"),
+    ("GET", "FLOW"),
+    ("DELETE", "FLOW"),
+    ("PUT", "FLOW_SETTINGS"),
+    ("POST", "FLOW_CHECK"),
+    ("POST", "FLOW_TEST"),
+    ("POST", "FLOW_DRY_RUN"),
+    ("POST", "FLOW_START"),
+    ("GET", "FLOW_RUNS"),
+    ("GET", "FLOW_RUN"),
+    ("POST", "FLOW_RUN"),
+    ("GET", "DECISIONS"),
+    ("POST", "DECISIONS"),
+    ("GET", "DECISION"),
+    ("DELETE", "DECISION"),
     // board_routes
     ("GET", "BOARDS"),
     ("POST", "BOARDS"),
@@ -155,6 +172,8 @@ fn route_path(constant: &str) -> &'static str {
     }
     lookup! {
         BOARDS, BOARD_ATTACHMENT, HOST_AVATAR, HEALTH, SESSIONS, SESSION_CREATE, SESSION,
+        FLOWS, FLOW, FLOW_SETTINGS, FLOW_CHECK, FLOW_TEST, FLOW_DRY_RUN, FLOW_START, FLOW_RUNS,
+        FLOW_RUN, INBOX, DECISIONS, DECISION, DECISION_ANSWER,
         SESSION_UPDATE, SESSION_CWD, SESSION_SANDBOX, SESSION_START, SESSION_RESUME,
         SESSION_STOP, SESSION_RESTART, SESSION_LABEL, SESSION_STATE_RESET, SETTINGS_PREVIEW,
         TEMPLATES, SPAWNABLE_TEMPLATES, TEMPLATE, TEMPLATE_CREATE, TASKS, AGENT_PERMISSIONS,
