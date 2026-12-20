@@ -2,7 +2,7 @@
 //! readers take only the accepted index, so a write's disk sync never delays them.
 //! Callers supply an owned lease; this owner has no knowledge of session guards or identities.
 use super::service::{Accepted, Index, read_index};
-use super::{Participant, Status, Task, WorkerTask};
+use super::{Participant, Status, Task, WorkerTask, Writer};
 use anyhow::{Context, Result, anyhow};
 use std::sync::Arc;
 
@@ -163,50 +163,57 @@ impl TaskIo {
     ) -> Result<std::collections::HashSet<String>> {
         self.run(|tasks| Ok(tasks.participant_identities())).await
     }
+    /// `who` is the identity the recipient check uses; `by` who writes.
     pub(crate) async fn update_task_async(
         self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         id: &str,
         status: Status,
         note: Option<String>,
     ) -> Result<Task> {
-        let (who, sender, id) = (who.to_owned(), sender.to_owned(), id.to_owned());
-        self.run(move |tasks| tasks.update(&who, &sender, &id, status, note))
+        let (who, by, id) = (who.to_owned(), by.into(), id.to_owned());
+        self.run(move |tasks| tasks.update(&who, by, &id, status, note))
             .await
     }
-    pub(crate) async fn remove_task_async(self, who: &str, id: &str, force: bool) -> Result<Task> {
-        let (who, id) = (who.to_owned(), id.to_owned());
-        self.run(move |tasks| tasks.remove(&who, &id, force)).await
+    /// `by`'s identity is the removal's authority.
+    pub(crate) async fn remove_task_async(
+        self,
+        by: impl Into<Writer>,
+        id: &str,
+        force: bool,
+    ) -> Result<Task> {
+        let (by, id) = (by.into(), id.to_owned());
+        self.run(move |tasks| tasks.remove(by, &id, force)).await
     }
     pub(crate) async fn cancel_tasks_async(
         self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         ids: &[String],
         force: bool,
     ) -> Result<crate::tasks::BatchResult> {
-        let (who, sender, ids) = (who.to_owned(), sender.to_owned(), ids.to_vec());
-        self.run(move |tasks| tasks.cancel_many(&who, &sender, &ids, force))
+        let (who, by, ids) = (who.to_owned(), by.into(), ids.to_vec());
+        self.run(move |tasks| tasks.cancel_many(&who, by, &ids, force))
             .await
     }
     pub(crate) async fn remove_tasks_async(
         self,
-        who: &str,
+        by: impl Into<Writer>,
         ids: &[String],
         force: bool,
     ) -> Result<crate::tasks::BatchResult> {
-        let (who, ids) = (who.to_owned(), ids.to_vec());
-        self.run(move |tasks| tasks.remove_many(&who, &ids, force))
+        let (by, ids) = (by.into(), ids.to_vec());
+        self.run(move |tasks| tasks.remove_many(by, &ids, force))
             .await
     }
     pub(crate) async fn prune_tasks_async(
         self,
-        who: &str,
+        by: impl Into<Writer>,
         all: bool,
     ) -> Result<crate::tasks::BatchResult> {
-        let who = who.to_owned();
-        self.run(move |tasks| tasks.prune(&who, all)).await
+        let by = by.into();
+        self.run(move |tasks| tasks.prune(by, all)).await
     }
     /// The task this call failed; None when it was absent, not this worker's, or already finished.
     pub(crate) async fn fail_worker_async(

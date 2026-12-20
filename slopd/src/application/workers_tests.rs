@@ -246,6 +246,7 @@ async fn cancelled_worker_request_cleans_up_its_unattached_new_worktree() {
         worktrees: Worktrees::new(&crate::application::Application::from_runtime(&manager)),
         project: "repo".into(),
         id: Some("1111111111111111".into()),
+        actor: crate::flows::events::Actor::Host,
     });
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {

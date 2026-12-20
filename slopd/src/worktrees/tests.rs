@@ -1,6 +1,7 @@
 use super::*;
 use crate::application::projects::Projects;
 use crate::application::worktrees::Worktrees;
+use crate::flows::events::Actor;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
@@ -575,7 +576,7 @@ async fn removal_blocks_optional_filters_targeting_siblings_including_attached_s
             .unwrap();
         assert!(
             worktrees
-                .remove_worktree("repo".into(), worktree.id.clone())
+                .remove_worktree("repo".into(), worktree.id.clone(), Actor::Host)
                 .await
                 .is_err()
         );
@@ -588,7 +589,7 @@ async fn removal_blocks_optional_filters_targeting_siblings_including_attached_s
             .await
             .unwrap();
         worktrees
-            .remove_worktree("repo".into(), worktree.id)
+            .remove_worktree("repo".into(), worktree.id, Actor::Host)
             .await
             .unwrap();
         assert!(!checkout.exists());
@@ -741,7 +742,7 @@ async fn lifecycle_is_independent_and_removal_preserves_branches() {
         .unwrap_err();
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&manager))
-            .remove_worktree("repo".into(), w.id.clone())
+            .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
             .await
             .is_err()
     );
@@ -754,7 +755,7 @@ async fn lifecycle_is_independent_and_removal_preserves_branches() {
     std::fs::write(Path::new(&w.path).join("untracked"), "keep me").unwrap();
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&manager))
-            .remove_worktree("repo".into(), w.id.clone())
+            .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
             .await
             .is_err()
     );
@@ -784,7 +785,7 @@ async fn lifecycle_is_independent_and_removal_preserves_branches() {
     assert_eq!(rows[1].branch, "switched");
     assert_eq!(rows[1].worktree.id, w.id);
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), w.id)
+        .remove_worktree("repo".into(), w.id, Actor::Host)
         .await
         .unwrap();
     assert!(!Path::new(&w.path).exists());
@@ -829,7 +830,7 @@ async fn ignored_data_detached_head_and_crash_records_are_preserved() {
     std::fs::write(path.join("precious"), "not committed").unwrap();
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&manager))
-            .remove_worktree("repo".into(), w.id.clone())
+            .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
             .await
             .unwrap_err()
             .to_string()
@@ -853,7 +854,7 @@ async fn ignored_data_detached_head_and_crash_records_are_preserved() {
     );
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&manager))
-            .remove_worktree("repo".into(), w.id.clone())
+            .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
             .await
             .unwrap_err()
             .to_string()
@@ -899,7 +900,7 @@ async fn managed_worktree_branches_match_names_and_validate_before_allocation() 
     let renamed = rename_project_worktree(&manager, &root, &named).await;
 
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("renamed".into(), renamed.id.clone())
+        .remove_worktree("renamed".into(), renamed.id.clone(), Actor::Host)
         .await
         .unwrap();
     assert!(!Path::new(&renamed.path).exists());
@@ -1120,7 +1121,7 @@ async fn external_checkouts_and_interrupted_teardown_have_independent_records() 
             .success()
     );
     worktrees
-        .remove_worktree("renamed".into(), w.id)
+        .remove_worktree("renamed".into(), w.id, Actor::Host)
         .await
         .unwrap();
     assert_eq!(worktrees.worktree_list("renamed").await.unwrap().len(), 1);
@@ -1144,13 +1145,13 @@ async fn external_checkouts_and_interrupted_teardown_have_independent_records() 
         "external"
     );
     worktrees
-        .remove_worktree("renamed".into(), w.id)
+        .remove_worktree("renamed".into(), w.id, Actor::Host)
         .await
         .unwrap();
     assert!(external.join("file").exists());
     assert!(
         worktrees
-            .remove_worktree("renamed".into(), "main".into())
+            .remove_worktree("renamed".into(), "main".into(), Actor::Host)
             .await
             .is_err()
     );
@@ -1244,7 +1245,7 @@ async fn worktree_resolution_mounts_metadata_and_keeps_project_scope() {
     assert!(cache.exists());
     std::fs::write(cache.join("artifact"), "kept").unwrap();
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), w.id)
+        .remove_worktree("repo".into(), w.id, Actor::Host)
         .await
         .unwrap();
     assert!(!Path::new(&w.path).exists());
@@ -1338,7 +1339,7 @@ async fn hidden_paths_follow_the_selected_worktree_and_refuse_absolute_original_
 
     std::fs::remove_file(&hidden).unwrap();
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), w.id)
+        .remove_worktree("repo".into(), w.id, Actor::Host)
         .await
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
@@ -1624,7 +1625,7 @@ async fn recovery_never_marks_an_interrupted_allocations_empty_directory_ready()
 
     // A plain removal forgets the empty directory and its record; the main checkout stays.
     worktrees
-        .remove_worktree("repo".into(), w.id.clone())
+        .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
         .await
         .unwrap();
     assert!(!Path::new(&w.path).exists());
@@ -1672,7 +1673,9 @@ async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_ca
         ..Default::default()
     };
     let error = worktrees
-        .remove_selected_worktree("repo".into(), w.id.clone(), force, || async { Ok(()) })
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, || async {
+            Ok(())
+        })
         .await
         .unwrap_err();
     assert!(
@@ -1698,7 +1701,7 @@ async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_ca
     )
     .unwrap();
     worktrees
-        .remove_worktree("repo".into(), w.id.clone())
+        .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
         .await
         .unwrap();
     assert!(!tombstone.exists());
@@ -1778,7 +1781,7 @@ async fn recovery_settles_relocations_with_one_tree_and_forced_removal_forgets_t
         crate::worktrees::WorktreePhase::Relocating
     );
     let refused = worktrees
-        .remove_worktree("repo".into(), w.id.clone())
+        .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
         .await
         .unwrap_err();
     assert!(format!("{refused:#}").contains("force"), "{refused:#}");
@@ -1787,7 +1790,9 @@ async fn recovery_settles_relocations_with_one_tree_and_forced_removal_forgets_t
         ..Default::default()
     };
     worktrees
-        .remove_selected_worktree("repo".into(), w.id.clone(), force, || async { Ok(()) })
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, || async {
+            Ok(())
+        })
         .await
         .unwrap();
     assert!(manager.worktree_records().worktrees.is_empty());

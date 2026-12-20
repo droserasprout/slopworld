@@ -56,11 +56,84 @@ impl Status {
 /// the flow event journal (`application::flow_events`) turns these into task events. An
 /// observer cannot fail or undo the change; it handles its own errors.
 pub(crate) trait TaskObserver: Send + Sync {
-    /// `task` was written; `before` is its previously accepted status and history length,
-    /// `None` for a new task.
-    fn persisted(&self, before: Option<(Status, usize)>, task: &Task);
-    /// `task` was removed by `by`: a participant identity, or `host` for a forced removal.
-    fn retired(&self, task: &Task, by: &str);
+    /// `task` was written by `by`; `before` is its previously accepted status and history
+    /// length, `None` for a new task.
+    fn persisted(&self, before: Option<(Status, usize)>, task: &Task, by: &Writer);
+    /// `task` was removed by `by`.
+    fn retired(&self, task: &Task, by: &Writer);
+}
+
+/// Who writes a task change. Callers resolve it when they authenticate the request, so a
+/// later rename or a reused name cannot change who a change is attributed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Writer {
+    /// An authenticated participant: its stable identity (`host` for the host, the run's
+    /// label for a flow run) and its name at the time.
+    Participant { identity: String, name: String },
+    /// The daemon on its own: finish gate verdicts, worker exits, undoing a reopen.
+    Daemon,
+}
+
+impl Writer {
+    /// The daemon's sender label in task history.
+    pub(crate) const DAEMON: &str = "slopd";
+
+    pub(crate) fn host() -> Self {
+        Self::Participant {
+            identity: HOST.into(),
+            name: HOST.into(),
+        }
+    }
+
+    /// The sender label history records.
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::Participant { name, .. } => name,
+            Self::Daemon => Self::DAEMON,
+        }
+    }
+
+    /// The identity task authority checks; the daemon has none.
+    pub(crate) fn identity(&self) -> &str {
+        match self {
+            Self::Participant { identity, .. } => identity,
+            Self::Daemon => "",
+        }
+    }
+}
+
+impl From<&Participant> for Writer {
+    fn from(participant: &Participant) -> Self {
+        Self::Participant {
+            identity: participant.identity.clone(),
+            name: participant.name.clone(),
+        }
+    }
+}
+
+// Test mailboxes name participants whose identity is their name.
+#[cfg(test)]
+impl From<&str> for Writer {
+    fn from(name: &str) -> Self {
+        Self::Participant {
+            identity: name.into(),
+            name: name.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&String> for Writer {
+    fn from(name: &String) -> Self {
+        Self::from(name.as_str())
+    }
+}
+
+#[cfg(test)]
+impl From<String> for Writer {
+    fn from(name: String) -> Self {
+        Self::from(name.as_str())
+    }
 }
 
 /// Resolved by the manager while the session boundary holds identity stable.

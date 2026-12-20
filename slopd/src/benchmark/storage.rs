@@ -61,7 +61,10 @@ fn benchmark_tasks(scratch: &Scratch) -> Result<()> {
             tasks
                 .update(
                     "worker",
-                    "worker",
+                    &crate::tasks::Participant {
+                        name: "worker".into(),
+                        identity: "worker".into(),
+                    },
                     "0000000000000000",
                     Status::Working,
                     Some(format!("progress {sample}")),

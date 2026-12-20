@@ -76,6 +76,11 @@ impl Fixture {
     }
 
     async fn start(&self, check: &str) -> Result<Started> {
+        self.start_as(check, crate::flows::events::Actor::Host)
+            .await
+    }
+
+    async fn start_as(&self, check: &str, actor: crate::flows::events::Actor) -> Result<Started> {
         Checks::new(&self.app)
             .start(StartRequest {
                 project: "repo".into(),
@@ -83,6 +88,7 @@ impl Fixture {
                 check: check.into(),
                 trigger: Trigger::Manual,
                 only_worktree: None,
+                actor,
             })
             .await
     }
@@ -208,6 +214,7 @@ async fn refusals_name_what_is_missing() {
             check: String::new(),
             trigger: Trigger::Manual,
             only_worktree: Some("elsewhere".into()),
+            actor: crate::flows::events::Actor::Host,
         })
         .await
         .unwrap_err()
@@ -223,6 +230,7 @@ async fn refusals_name_what_is_missing() {
             check: String::new(),
             trigger: Trigger::Manual,
             only_worktree: None,
+            actor: crate::flows::events::Actor::Host,
         })
         .await
         .unwrap_err()
@@ -250,27 +258,58 @@ async fn flow_events(app: &Application, count: usize) -> Vec<crate::flows::event
     }
 }
 
+/// Each run's event names who queued it: here a scoped agent and a flow run, whose run is
+/// also the event's cause.
 #[tokio::test]
 async fn a_finished_run_appends_check_finished_with_its_verdict() {
-    use crate::flows::events::{Actor, EventKind};
+    use crate::flows::events::{Actor, Cause, EventKind};
     let fixture = Fixture::new(
         vec![check("pass", "true", &[]), check("fail", "false", &[])],
         Vec::new(),
     )
     .await;
-    let passed = fixture.start("pass").await.unwrap().runs.remove(0);
+    let agent = Actor::Agent {
+        id: "3333333333333333".into(),
+        name: "lead".into(),
+    };
+    let run = Actor::Run {
+        flow: "deliver".into(),
+        run: "r1".into(),
+    };
+    let passed = fixture
+        .start_as("pass", agent.clone())
+        .await
+        .unwrap()
+        .runs
+        .remove(0);
     fixture.settled(&passed.id).await;
-    let failed = fixture.start("fail").await.unwrap().runs.remove(0);
+    let failed = fixture
+        .start_as("fail", run.clone())
+        .await
+        .unwrap()
+        .runs
+        .remove(0);
     fixture.settled(&failed.id).await;
     let events = flow_events(&fixture.app, 2).await;
-    let finished: Vec<_> = events
+    assert!(events.iter().all(|event| event.project == PROJECT));
+    let actors: Vec<_> = events
         .iter()
-        .map(|event| {
-            assert_eq!(event.project, PROJECT);
-            assert_eq!(event.actor, Actor::Daemon);
-            event.kind.clone()
-        })
+        .map(|event| (event.actor.clone(), event.cause.clone()))
         .collect();
+    assert_eq!(
+        actors,
+        [
+            (agent, None),
+            (
+                run,
+                Some(Cause {
+                    flow: "deliver".into(),
+                    run: "r1".into()
+                })
+            )
+        ]
+    );
+    let finished: Vec<_> = events.into_iter().map(|event| event.kind).collect();
     assert_eq!(
         finished,
         [

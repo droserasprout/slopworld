@@ -28,6 +28,8 @@ pub(crate) struct Lander {
     pub name: String,
     pub root: bool,
     pub cap: crate::credentials::Cap,
+    /// Who lands, resolved at admission; flow events and board edits record it.
+    pub actor: crate::flows::events::Actor,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -546,14 +548,22 @@ impl Landing {
             report.step("remove", StepState::Skipped, why);
             return Ok(report);
         }
-        self.clean_up(&mut report, &mut log, &readiness, selected, admit)
-            .await;
+        self.clean_up(
+            &mut report,
+            &mut log,
+            &readiness,
+            selected,
+            request.lander.actor.clone(),
+            admit,
+        )
+        .await;
         Ok(report)
     }
 
     /// Persist the receipt under the usual catalog guards, updating the current
     /// record so another worktree's changes cannot be overwritten.
-    /// Then appends `worktree.landed`, attributed to the lander.
+    /// Then appends `worktree.landed`, attributed to the lander, still under the mutation
+    /// guard: a removal waiting on it cannot append `worktree.removed` first.
     async fn record_fast_forward(
         &self,
         selected: &Selected,
@@ -584,29 +594,27 @@ impl Landing {
                     target: target.reference.clone(),
                     tip: git.tip.clone(),
                 });
-                configuration.save_worktrees(&store).await
+                configuration.save_worktrees(&store).await?;
+                #[cfg(test)]
+                super::worktrees::test_pause(&self.app.sessions.landing_record_pause).await;
+                let landed = crate::flows::events::EventKind::WorktreeLanded {
+                    worktree: selected.worktree.id.clone(),
+                    target: target.reference.clone(),
+                    tip: git.tip.clone(),
+                };
+                self.app
+                    .services
+                    .flow_events
+                    .workspace
+                    .record_async(crate::application::flow_events::event(
+                        selected.project.id.clone(),
+                        lander.actor.clone(),
+                        landed,
+                    ))
+                    .await;
+                Ok(())
             })
-            .await?;
-        let actor = crate::application::flow_events::caller(
-            &*self.app.config_authority.read_config().await,
-            &lander.cap,
-        );
-        let landed = crate::flows::events::EventKind::WorktreeLanded {
-            worktree: selected.worktree.id.clone(),
-            target: target.reference.clone(),
-            tip: git.tip.clone(),
-        };
-        self.app
-            .services
-            .flow_events
-            .workspace
-            .record_async(crate::application::flow_events::event(
-                selected.project.id.clone(),
-                actor,
-                landed,
-            ))
-            .await;
-        Ok(())
+            .await
     }
 
     /// Observes the worktree and reports the check step; `None` when landing stops here.
@@ -725,6 +733,7 @@ impl Landing {
         log: &mut GitLog,
         readiness: &Readiness,
         selected: Selected,
+        lander: crate::flows::events::Actor,
         admit: A,
     ) where
         A: Fn() -> F + Send + Sync + 'static,
@@ -765,6 +774,7 @@ impl Landing {
                     delete_branch: true,
                     ..RemovalOptions::default()
                 },
+                lander,
                 admit,
             )
             .await;
@@ -1075,13 +1085,9 @@ impl Landing {
             comment = format!("Landed {} on {}.", short(&git.tip), report.target);
         }
         let options = request.options;
-        let (projects, lander) = {
-            let config = self.app.config_authority.read_config().await;
-            (
-                crate::application::boards::identities(&config),
-                crate::application::flow_events::caller(&config, &request.lander.cap),
-            )
-        };
+        let projects =
+            crate::application::boards::identities(&*self.app.config_authority.read_config().await);
+        let lander = &request.lander.actor;
         let mut lines = Vec::new();
         let mut failed = false;
         for card in &readiness.cards {
@@ -1098,7 +1104,7 @@ impl Landing {
                 .app
                 .services
                 .boards
-                .record_landing(projects.clone(), card, &lander, comment)
+                .record_landing(projects.clone(), card, lander, comment)
                 .await;
             lines.push(match result {
                 Err(error) => {

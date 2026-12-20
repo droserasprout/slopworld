@@ -214,6 +214,7 @@ fn host() -> Lander {
         name: crate::tasks::HOST.into(),
         root: true,
         cap: crate::credentials::Cap::Root,
+        actor: crate::flows::events::Actor::Host,
     }
 }
 
@@ -227,6 +228,10 @@ fn agent(name: &str) -> Lander {
             level: crate::credentials::Level::Rw,
             revoked: Default::default(),
         }),
+        actor: crate::flows::events::Actor::Agent {
+            id: format!("{name}-id"),
+            name: name.into(),
+        },
     }
 }
 
@@ -322,8 +327,8 @@ async fn a_ready_worktree_lands_records_the_card_and_is_removed_with_its_branch(
     assert_landing_events(&fixture, &tip);
 }
 
-/// Flow events of a land by the host: the lander lands, comments and moves the card;
-/// the daemon removes the worktree.
+/// Flow events of a land by the host: the lander lands, comments, moves the card and
+/// removes the worktree.
 fn assert_landing_events(fixture: &Fixture, tip: &str) {
     use crate::flows::events::{Actor, EventKind, EventSource};
     let journal = &fixture.app.services.flow_events;
@@ -346,7 +351,7 @@ fn assert_landing_events(fixture: &Fixture, tip: &str) {
                 }
             ),
             (
-                Actor::Daemon,
+                Actor::Host,
                 EventKind::WorktreeRemoved {
                     worktree: TREE.into(),
                     name: "feature".into()
@@ -365,6 +370,106 @@ fn assert_landing_events(fixture: &Fixture, tip: &str) {
         board.get(board.len() - 2..),
         Some(&[(Actor::Host, "card.commented"), (Actor::Host, "card.moved")][..])
     );
+}
+
+/// The lander's actor is the one admitted with the request: a session that takes over the
+/// lander's name while the land runs never inherits its events or board edits.
+#[tokio::test]
+async fn a_name_reused_during_the_land_keeps_the_admitted_lander() {
+    use crate::flows::events::{Actor, EventSource};
+    let mut first = lead("deny");
+    first.state_id = "3333333333333333".into();
+    let fixture = Fixture::new(vec![first]).await;
+    fixture.card(2).await;
+    let (reached, release) = pause(&fixture.manager.landing_record_pause);
+    let reuse = async {
+        reached.notified().await;
+        fixture.manager.config_authority.write().await.sessions[0].state_id =
+            "4444444444444444".into();
+        release.notify_one();
+    };
+    let lander = Actor::Agent {
+        id: "3333333333333333".into(),
+        name: "lead".into(),
+    };
+    let land = fixture.land(
+        Lander {
+            actor: lander.clone(),
+            ..agent("lead")
+        },
+        LandOptions::default(),
+    );
+    let (report, ()) = within_seconds(async { tokio::join!(land, reuse) }).await;
+    assert!(report.landed, "{report:?}");
+    let journal = &fixture.app.services.flow_events;
+    let workspace = journal.workspace.read_after(0, 10).unwrap();
+    assert_eq!(workspace.len(), 2, "{workspace:?}");
+    assert!(workspace.iter().all(|event| event.actor == lander));
+    let board = journal.board.read_after(0, 20).unwrap();
+    let recorded: Vec<_> = board[board.len() - 2..]
+        .iter()
+        .map(|event| (&event.actor, event.kind.name()))
+        .collect();
+    assert_eq!(
+        recorded,
+        [(&lander, "card.commented"), (&lander, "card.moved")]
+    );
+}
+
+/// `worktree.landed` is appended with the receipt, under the worktree mutation guard: a
+/// removal that arrives while the land is paused between them appends after it.
+#[tokio::test]
+async fn a_removal_during_the_landed_record_appends_after_it() {
+    use crate::flows::events::{Actor, EventSource};
+    let fixture = Fixture::new(Vec::new()).await;
+    let (reached, release) = pause(&fixture.manager.landing_record_pause);
+    let kept = LandOptions {
+        keep_worktree: true,
+        ..Default::default()
+    };
+    let remove = async {
+        reached.notified().await;
+        let worktrees = crate::application::worktrees::Worktrees::new(&fixture.app);
+        let removal = worktrees.remove_worktree("repo".into(), TREE.into(), Actor::Host);
+        let resume = async {
+            // The removal is waiting on the guard the paused land holds.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert!(fixture.path.exists());
+            release.notify_one();
+        };
+        tokio::join!(removal, resume).0
+    };
+    let (report, removed) = within_seconds(Box::pin(async {
+        tokio::join!(fixture.land(host(), kept), remove)
+    }))
+    .await;
+    assert!(report.landed, "{report:?}");
+    removed.unwrap();
+    let names: Vec<_> = fixture
+        .app
+        .services
+        .flow_events
+        .workspace
+        .read_after(0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|event| event.kind.name())
+        .collect();
+    assert_eq!(names, ["worktree.landed", "worktree.removed"]);
+}
+
+type PauseSlot = std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
+
+fn pause(slot: &PauseSlot) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+    let (reached, release) = (Arc::default(), Arc::<tokio::sync::Notify>::default());
+    *slot.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
+    (reached, release)
+}
+
+async fn within_seconds<T>(work: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(20), work)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

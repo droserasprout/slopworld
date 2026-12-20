@@ -33,6 +33,7 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
             managed: true,
             ..Default::default()
         },
+        actor: Actor::Host,
     };
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     Coordinator::new(&worktrees)
@@ -73,6 +74,7 @@ async fn failed_removal_commit_retains_intent_for_recovery_and_retry() {
             worktrees: vec![sibling, worktree],
         },
         index: 1,
+        actor: Actor::Host,
     };
     removal
         .record_intent(&Worktrees::new(
@@ -122,6 +124,7 @@ async fn failed_removal_commit_retains_intent_for_recovery_and_retry() {
         worktree: recovered.worktrees[1].clone(),
         store: recovered,
         index: 1,
+        actor: Actor::Host,
     };
     retry
         .record_intent(&Worktrees::new(
@@ -167,7 +170,7 @@ async fn removing_a_worktree_publishes_the_projects_catalog() {
     let application = crate::application::Application::from_runtime(&manager);
     let mut events = application.services.subscribe();
     Worktrees::new(&application)
-        .remove_worktree("repo".into(), TREE.into())
+        .remove_worktree("repo".into(), TREE.into(), Actor::Host)
         .await
         .unwrap();
     // Pushes coalesce, but the last one follows the removal and no longer lists it.
@@ -297,7 +300,11 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     let removal = tokio::spawn({
         let worktrees = worktrees.clone();
-        async move { worktrees.remove_worktree("repo".into(), TREE.into()).await }
+        async move {
+            worktrees
+                .remove_worktree("repo".into(), TREE.into(), Actor::Host)
+                .await
+        }
     });
     reached.notified().await;
 
@@ -316,7 +323,7 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
         crate::worktrees::WorktreePhase::Removing
     );
     let second = worktrees
-        .remove_worktree("repo".into(), TREE.into())
+        .remove_worktree("repo".into(), TREE.into(), Actor::Host)
         .await
         .unwrap_err();
     assert!(
@@ -354,9 +361,11 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
     assert_eq!(remaining[0].id, SIBLING);
 }
 
+/// Each event names who started the operation: here a flow run creates the worktree,
+/// so the run is its cause, and a scoped agent removes it.
 #[tokio::test]
 async fn creating_and_removing_a_worktree_append_their_events_once_saved() {
-    use crate::flows::events::{Actor, EventKind, EventSource};
+    use crate::flows::events::{Actor, Cause, EventKind, EventSource};
     let root = crate::worktrees::tests::repo();
     let project = ProjectCfg::at("repo", root.to_string_lossy().into_owned()).with_id(PROJECT);
     let manager = crate::session::test_manager(Config {
@@ -364,17 +373,26 @@ async fn creating_and_removing_a_worktree_append_their_events_once_saved() {
         ..Default::default()
     });
     let application = crate::application::Application::from_runtime(&manager);
+    let run = Actor::Run {
+        flow: "deliver".into(),
+        run: "r1".into(),
+    };
+    let agent = Actor::Agent {
+        id: "3333333333333333".into(),
+        name: "lead".into(),
+    };
     let created = Box::pin(
         Worktrees::new(&application).create_worktree(WorktreeRequest {
             project: "repo".into(),
             name: "feature".into(),
+            actor: run.clone(),
             ..Default::default()
         }),
     )
     .await
     .unwrap();
     Worktrees::new(&application)
-        .remove_worktree("repo".into(), created.id.clone())
+        .remove_worktree("repo".into(), created.id.clone(), agent.clone())
         .await
         .unwrap();
     let events = application
@@ -385,14 +403,18 @@ async fn creating_and_removing_a_worktree_append_their_events_once_saved() {
         .unwrap();
     let recorded: Vec<_> = events
         .into_iter()
-        .map(|event| (event.project, event.actor, event.kind))
+        .map(|event| (event.project, event.actor, event.cause, event.kind))
         .collect();
     assert_eq!(
         recorded,
         [
             (
                 PROJECT.to_owned(),
-                Actor::Daemon,
+                run,
+                Some(Cause {
+                    flow: "deliver".into(),
+                    run: "r1".into()
+                }),
                 EventKind::WorktreeCreated {
                     worktree: created.id.clone(),
                     name: "feature".into()
@@ -400,7 +422,8 @@ async fn creating_and_removing_a_worktree_append_their_events_once_saved() {
             ),
             (
                 PROJECT.to_owned(),
-                Actor::Daemon,
+                agent,
+                None,
                 EventKind::WorktreeRemoved {
                     worktree: created.id,
                     name: "feature".into()

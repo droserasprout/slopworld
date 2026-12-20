@@ -3,6 +3,7 @@
 use super::{Application, Configuration};
 use crate::credentials::Cap;
 use crate::shared::protocol::SESSION_HEADER;
+use crate::tasks::Writer;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Failure {
@@ -215,6 +216,13 @@ pub(crate) async fn followup(
             validate_credentials()?;
             let sender = principal(cap, requested_caller.as_deref())?;
             let destination = followup_destination(m, cap, &sender, &id).await?;
+            // The sender's identity now, under this admission, for the reopen's record.
+            let by = Writer::from(
+                &m.sessions
+                    .task_participant(&sender)
+                    .await
+                    .map_err(|e| err(Failure::Invalid, e))?,
+            );
             let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
             // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
@@ -223,9 +231,7 @@ pub(crate) async fn followup(
                         let (task_id, recipient) = (id.clone(), destination.recipient);
                         sessions
                             .task_store()
-                            .run(move |tasks| {
-                                tasks.reopen_for_followup(&task_id, &recipient, &sender)
-                            })
+                            .run(move |tasks| tasks.reopen_for_followup(&task_id, &recipient, by))
                             .await?
                     } else {
                         None
@@ -288,16 +294,17 @@ pub(crate) async fn cancel(
             supervised.push(id.clone());
         }
     }
-    let (identity, sender, ids, force) = (who.identity, who.name, ids, cap.may_create());
+    let (by, force) = (Writer::from(&who), cap.may_create());
     let tasks = if supervised.is_empty() {
         m.sessions
             .task_store()
-            .cancel_tasks_async(&identity, &sender, &ids, force)
+            .cancel_tasks_async(&who.identity, by, &ids, force)
             .await
     } else {
+        let identity = who.identity;
         m.sessions
             .task_store()
-            .run(move |tasks| tasks.cancel_supervised(&identity, &sender, &ids, force, &supervised))
+            .run(move |tasks| tasks.cancel_supervised(&identity, by, &ids, force, &supervised))
             .await
     }
     .map_err(|e| err(Failure::Invalid, e))?;
@@ -340,7 +347,7 @@ pub(crate) async fn update(
     let task = m
         .sessions
         .task_store()
-        .update_task_async(&who.identity, &who.name, id, status, note)
+        .update_task_async(&who.identity, &who, id, status, note)
         .await
         .map_err(|e| err(Failure::Invalid, e))?;
     m.sessions.notify_task(&task).await;

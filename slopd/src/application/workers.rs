@@ -368,6 +368,8 @@ pub(super) struct NewWorktree {
     worktrees: Worktrees,
     project: String,
     id: Option<String>,
+    /// The spawner the checkout was created for; a rollback removes it in its name.
+    actor: crate::flows::events::Actor,
 }
 
 impl NewWorktree {
@@ -380,7 +382,7 @@ impl NewWorktree {
         manager
             .clone()
             .owned_staged_operation(Box::pin(async move {
-                let project = request.project.clone();
+                let (project, actor) = (request.project.clone(), request.actor.clone());
                 let created = Box::pin(worktrees.create_worktree(request)).await?;
                 Ok((
                     created.id.clone(),
@@ -388,6 +390,7 @@ impl NewWorktree {
                         worktrees,
                         project,
                         id: Some(created.id),
+                        actor,
                     },
                 ))
             }))
@@ -398,7 +401,7 @@ impl NewWorktree {
         let Some(id) = self.id.take() else { return };
         if let Err(error) = self
             .worktrees
-            .remove_worktree(self.project.clone(), id)
+            .remove_worktree(self.project.clone(), id, self.actor.clone())
             .await
         {
             tracing::warn!("new worker worktree retained after failed startup: {error:#}");
@@ -414,9 +417,9 @@ impl Drop for NewWorktree {
     fn drop(&mut self) {
         let Some(id) = self.id.take() else { return };
         let worktrees = self.worktrees.clone();
-        let project = self.project.clone();
+        let (project, actor) = (self.project.clone(), self.actor.clone());
         tokio::spawn(async move {
-            if let Err(error) = worktrees.remove_worktree(project, id).await {
+            if let Err(error) = worktrees.remove_worktree(project, id, actor).await {
                 tracing::warn!("new worker worktree retained after cancellation: {error:#}");
             }
         });
@@ -542,6 +545,14 @@ impl Workers {
     async fn plan(&self, request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
         let config = self.configuration().config().await;
         let context = self.app.sessions.worker_caller(request.caller.trim()).await;
+        // The spawner as captured with its context: the host, or the agent by identity.
+        let spawner = match &context {
+            Caller::Agent { identity, .. } => crate::flows::events::Actor::Agent {
+                id: identity.clone(),
+                name: request.caller.trim().to_owned(),
+            },
+            _ => crate::flows::events::Actor::Host,
+        };
         let templates = self.app.services.templates.list().await;
         let PreparedWorker {
             name,
@@ -578,6 +589,7 @@ impl Workers {
                         name,
                         base: String::new(),
                         path: String::new(),
+                        actor: spawner,
                     },
                 })
             }

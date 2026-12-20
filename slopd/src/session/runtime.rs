@@ -77,6 +77,10 @@ pub struct SessionRuntime {
     #[cfg(test)]
     pub(crate) worktree_removal_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    /// Holds a land after it saved its receipt, under the worktree mutation guard.
+    #[cfg(test)]
+    pub(crate) landing_record_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(test)]
     pub(super) input_sink: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Input>>>,
     #[cfg(test)]

@@ -53,7 +53,7 @@ pub(crate) async fn start_checks(
 ) -> ApiResult<wire::StartChecksReply> {
     let generation = generation.map(|g| g.0.0);
     let caller = principal(&cap, &headers)?;
-    let (project, own) = crate::application::Configuration::new(&m)
+    let (project, own, actor) = crate::application::Configuration::new(&m)
         .session_read_request(async {
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
@@ -72,7 +72,8 @@ pub(crate) async fn start_checks(
                 Some(name) => m.sessions.session_cfg(name).await,
                 None => None,
             };
-            Ok((project, own))
+            let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
+            Ok((project, own, actor))
         })
         .await?;
     // An agent's own worktree is the default; a worker gets no other.
@@ -91,6 +92,7 @@ pub(crate) async fn start_checks(
             check: q.check,
             trigger: Trigger::Manual,
             only_worktree,
+            actor,
         })
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;

@@ -12,7 +12,7 @@ use super::checks::{Checks, StartRequest};
 use super::{Application, Configuration};
 use crate::checks::{CheckRun, RunStatus, Trigger};
 use crate::flows::events::Actor;
-use crate::tasks::{Gate, GateSettle, Status, Task};
+use crate::tasks::{Gate, GateSettle, Status, Task, Writer};
 use anyhow::{Context, Result};
 use std::time::Duration;
 
@@ -22,9 +22,6 @@ const FAILURE_BYTES: usize = 8 * 1024;
 
 /// How often a watcher rereads its task, so a cancel or a fail stops its runs.
 const TASK_POLL: Duration = Duration::from_secs(2);
-
-/// The board author of gate verdicts.
-const AUTHOR: &str = "slopd";
 
 /// Where a gated finish runs its checks.
 #[derive(Clone, Debug)]
@@ -71,7 +68,7 @@ impl FinishGates {
             (None, true) => Some("no worktree".to_owned()),
             (None, false) => None,
         };
-        let (identity, sender, id) = (who.identity.clone(), who.name.clone(), id.to_owned());
+        let (identity, by, id) = (who.identity.clone(), Writer::from(who), id.to_owned());
         if let Some(reason) = skipped {
             let verdict = format!("Checks skipped: {reason}.");
             let note = Some(joined(note.as_deref(), &verdict));
@@ -82,7 +79,7 @@ impl FinishGates {
             };
             let task = store()
                 .run(move |tasks| {
-                    tasks.update_gated(&identity, &sender, &id, Status::Done, note, Some(gate))
+                    tasks.update_gated(&identity, by, &id, Status::Done, note, Some(gate))
                 })
                 .await?;
             self.publish(&task, &verdict).await;
@@ -101,14 +98,7 @@ impl FinishGates {
         );
         let task = store()
             .run(move |tasks| {
-                tasks.update_gated(
-                    &identity,
-                    &sender,
-                    &id,
-                    Status::Checking,
-                    running,
-                    Some(gate),
-                )
+                tasks.update_gated(&identity, by, &id, Status::Checking, running, Some(gate))
             })
             .await?;
         self.app.sessions.notify_task(&task).await;
@@ -177,6 +167,7 @@ impl FinishGates {
                     check: String::new(),
                     trigger: Trigger::Finish,
                     only_worktree: None,
+                    actor: Actor::Daemon,
                 })
                 .await
         } else {
@@ -409,7 +400,7 @@ impl Watcher {
                     return Ok(None);
                 }
                 tasks
-                    .update(&identity, AUTHOR, &id, Status::Failed, Some(note))
+                    .update(&identity, Writer::Daemon, &id, Status::Failed, Some(note))
                     .map(Some)
             })
             .await?;

@@ -1101,7 +1101,7 @@ async fn remove_and_rename_refuse_a_checkout_that_a_spawn_is_allocating() {
     let id = manager.worktree_records().worktrees[0].id.clone();
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     let removal = worktrees
-        .remove_worktree("repo".into(), id.clone())
+        .remove_worktree("repo".into(), id.clone(), crate::flows::events::Actor::Host)
         .await
         .unwrap_err();
     assert!(

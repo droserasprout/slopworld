@@ -1,9 +1,10 @@
 //! Task events from the real task store: sending, status changes, finishing, reopening
-//! and removal, each attributed to whoever made it; and a log that cannot append never
-//! fails the task change.
+//! and removal, each attributed to the authenticated writer the store was handed (never
+//! to a name matched afterwards); and a log that cannot append never fails the task
+//! change.
 use super::*;
 use crate::flows::events::{Cause, EventSource, WorkspaceEvent};
-use crate::tasks::{Participant, Tasks};
+use crate::tasks::{Participant, Tasks, Writer};
 use std::sync::Arc;
 
 struct Fixture {
@@ -30,6 +31,14 @@ fn participant(name: &str, identity: &str) -> Participant {
         name: name.into(),
         identity: identity.into(),
     }
+}
+
+fn worker() -> Participant {
+    participant("worker", "w-id")
+}
+
+fn lead() -> Participant {
+    participant("lead", "l-id")
 }
 
 fn agent(name: &str, id: &str) -> Actor {
@@ -65,7 +74,7 @@ fn a_tasks_life_writes_sent_status_finished_and_removed() {
     let id = f.send(participant("lead", "l-id"));
     let update = |f: &mut Fixture, status: Status, note: Option<&str>| {
         f.tasks
-            .update("w-id", "worker", &id, status, note.map(str::to_owned))
+            .update("w-id", &worker(), &id, status, note.map(str::to_owned))
             .unwrap();
     };
     update(&mut f, Status::Accepted, None);
@@ -75,7 +84,7 @@ fn a_tasks_life_writes_sent_status_finished_and_removed() {
     update(&mut f, Status::Done, Some("result"));
     // A revised result keeps the status too.
     update(&mut f, Status::Done, Some("revised"));
-    f.tasks.remove("l-id", &id, false).unwrap();
+    f.tasks.remove(&lead(), &id, false).unwrap();
     let worker = agent("worker", "w-id");
     assert_eq!(
         f.kinds(),
@@ -126,16 +135,16 @@ fn reopening_cancelling_and_forced_removal_name_their_actors() {
     let mut f = fixture(None);
     let id = f.send(participant("host", "host"));
     f.tasks
-        .update("w-id", "worker", &id, Status::Failed, Some("no".into()))
+        .update("w-id", &worker(), &id, Status::Failed, Some("no".into()))
         .unwrap();
     f.tasks
-        .reopen_for_followup(&id, "w-id", "host")
+        .reopen_for_followup(&id, "w-id", Writer::host())
         .unwrap()
         .unwrap();
     f.tasks
-        .update("w-id", "worker", &id, Status::Canceled, None)
+        .update("w-id", &worker(), &id, Status::Canceled, None)
         .unwrap();
-    f.tasks.remove("host", &id, true).unwrap();
+    f.tasks.remove(Writer::host(), &id, true).unwrap();
     let kinds = f.kinds();
     let tail: Vec<_> = kinds.iter().skip(1).cloned().collect();
     assert_eq!(kinds[0].0, Actor::Host);
@@ -198,7 +207,14 @@ fn the_finish_gates_daemon_verdict_and_project_are_recorded() {
         ..Default::default()
     };
     f.tasks
-        .update_gated("w-id", "slopd", &id, Status::Checking, None, Some(gate))
+        .update_gated(
+            "w-id",
+            Writer::Daemon,
+            &id,
+            Status::Checking,
+            None,
+            Some(gate),
+        )
         .unwrap();
     let events = f.events();
     let last = events.last().unwrap();
@@ -215,9 +231,98 @@ fn a_log_that_cannot_append_does_not_fail_the_task_change() {
     let mut f = fixture(Some(blocked.join("events.sqlite3")));
     let id = f.send(participant("lead", "l-id"));
     f.tasks
-        .update("w-id", "worker", &id, Status::Done, None)
+        .update("w-id", &worker(), &id, Status::Done, None)
         .unwrap();
     assert_eq!(f.tasks.get_any(&id).unwrap().status, Status::Done);
-    f.tasks.remove("l-id", &id, false).unwrap();
+    f.tasks.remove(&lead(), &id, false).unwrap();
     assert!(f.tasks.get_any(&id).is_none());
+}
+
+#[test]
+fn a_renamed_participant_keeps_its_identity() {
+    let mut f = fixture(None);
+    let id = f.send(lead());
+    // Both sides were renamed after the task was sent; the identity still names them.
+    let renamed = participant("builder", "w-id");
+    f.tasks
+        .update("w-id", &renamed, &id, Status::Done, None)
+        .unwrap();
+    f.tasks
+        .remove(&participant("chief", "l-id"), &id, false)
+        .unwrap();
+    let kinds = f.kinds();
+    assert_eq!(kinds[1].0, agent("builder", "w-id"));
+    assert_eq!(
+        kinds[2],
+        (agent("chief", "l-id"), EventKind::TaskRemoved { task: id })
+    );
+}
+
+#[test]
+fn a_supervisors_cancellation_is_the_supervisors() {
+    let mut f = fixture(None);
+    let id = f.send(lead());
+    f.tasks
+        .update("w-id", &worker(), &id, Status::Working, None)
+        .unwrap();
+    let supervisor = participant("boss", "b-id");
+    f.tasks
+        .cancel_supervised(
+            "b-id",
+            &supervisor,
+            std::slice::from_ref(&id),
+            false,
+            std::slice::from_ref(&id),
+        )
+        .unwrap();
+    assert_eq!(
+        f.kinds().last().unwrap(),
+        &(
+            agent("boss", "b-id"),
+            EventKind::TaskFinished {
+                task: id,
+                status: "canceled".into()
+            }
+        )
+    );
+}
+
+#[test]
+fn an_agent_named_slopd_is_an_agent_and_only_store_writes_are_the_daemons() {
+    let mut f = fixture(None);
+    let impostor = participant("slopd", "s-id");
+    let id = f.send(participant("slopd", "s-id"));
+    f.tasks
+        .update("w-id", &worker(), &id, Status::Done, None)
+        .unwrap();
+    f.tasks.remove(&impostor, &id, false).unwrap();
+    let kinds = f.kinds();
+    assert_eq!(kinds[0].0, agent("slopd", "s-id"));
+    assert_eq!(kinds[2].0, agent("slopd", "s-id"));
+    // A worker task its session left unfinished is failed by the store itself.
+    let job = f
+        .tasks
+        .create_worker(
+            "lead".into(),
+            "worker".into(),
+            "Do it".into(),
+            "lead".into(),
+            false,
+        )
+        .unwrap()
+        .id;
+    f.tasks
+        .fail_worker(&job, "worker", "exited".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        f.kinds().last().unwrap(),
+        &(
+            Actor::Daemon,
+            EventKind::TaskFinished {
+                task: job,
+                status: "failed".into()
+            }
+        )
+    );
 }

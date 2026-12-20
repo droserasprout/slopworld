@@ -85,6 +85,9 @@ pub(crate) struct StartRequest {
     pub check: String,
     pub trigger: Trigger,
     pub only_worktree: Option<String>,
+    /// Who asked, resolved at admission; the daemon for its own rounds (the finish gate).
+    /// `check.finished` records it, so a run's checks carry the run as their cause.
+    pub actor: Actor,
 }
 
 #[derive(Debug, Default)]
@@ -150,7 +153,13 @@ impl Checks {
                 continue;
             }
             let run = match self
-                .queue(&target, check, request.trigger, inputs_changed)
+                .queue(
+                    &target,
+                    check,
+                    request.trigger,
+                    inputs_changed,
+                    &request.actor,
+                )
                 .await
             {
                 Ok(run) => run,
@@ -264,6 +273,7 @@ impl Checks {
         check: &CheckCfg,
         trigger: Trigger,
         inputs_changed: bool,
+        actor: &Actor,
     ) -> Result<CheckRun> {
         let (sender, receiver) = watch::channel(false);
         let run = {
@@ -295,6 +305,7 @@ impl Checks {
             target: target.clone(),
             check: check.clone(),
             cancel: receiver,
+            actor: actor.clone(),
         };
         tokio::spawn(task.run());
         Ok(run)
@@ -308,6 +319,8 @@ struct RunTask {
     target: Target,
     check: CheckCfg,
     cancel: watch::Receiver<bool>,
+    /// Who started the run, for `check.finished`.
+    actor: Actor,
 }
 
 impl RunTask {
@@ -348,8 +361,8 @@ impl RunTask {
             .send_modify(|ended| *ended = ended.wrapping_add(1));
     }
 
-    /// Appends `check.finished` once the final status is saved. The daemon ran the check,
-    /// whoever asked for it.
+    /// Appends `check.finished` once the final status is saved, attributed to whoever
+    /// started the run.
     async fn finished(&self, status: RunStatus) {
         let finished = EventKind::CheckFinished {
             run: self.id.clone(),
@@ -364,7 +377,7 @@ impl RunTask {
             .workspace
             .record_async(flow_events::event(
                 self.target.project.id.clone(),
-                Actor::Daemon,
+                self.actor.clone(),
                 finished,
             ))
             .await;

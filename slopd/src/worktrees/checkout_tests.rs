@@ -91,9 +91,13 @@ mod teardown {
 
         async fn remove(&self, selector: &str, options: RemovalOptions) -> Result<()> {
             self.worktrees()
-                .remove_selected_worktree("repo".into(), selector.into(), options, || async {
-                    Ok(())
-                })
+                .remove_selected_worktree(
+                    "repo".into(),
+                    selector.into(),
+                    options,
+                    crate::flows::events::Actor::Host,
+                    || async { Ok(()) },
+                )
                 .await
         }
 

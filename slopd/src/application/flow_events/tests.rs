@@ -47,15 +47,24 @@ fn events_take_their_cause_from_a_run_actor() {
     assert_eq!(event("p", Actor::Host, kind).cause, None);
 }
 
-#[test]
-fn callers_are_the_host_or_the_agent_their_credential_names() {
-    let mut config = crate::config::Config::default();
-    config.sessions.push(crate::config::SessionCfg {
-        name: "slopd".into(),
-        state_id: "0123456789abcdef".into(),
+#[tokio::test]
+async fn admitted_callers_keep_their_authenticated_identity() {
+    let config = crate::config::Config {
+        sessions: vec![
+            crate::config::SessionCfg {
+                name: "slopd".into(),
+                state_id: "0123456789abcdef".into(),
+                ..Default::default()
+            },
+            crate::config::SessionCfg {
+                name: "worker".into(),
+                state_id: "fedcba9876543210".into(),
+                ..Default::default()
+            },
+        ],
         ..Default::default()
-    });
-    assert_eq!(caller(&config, &Cap::Root), Actor::Host);
+    };
+    let sessions = crate::session::test_manager(config);
     let agent = |name: &str| {
         Cap::Scoped(AgentCredential {
             grantor: name.into(),
@@ -64,19 +73,37 @@ fn callers_are_the_host_or_the_agent_their_credential_names() {
             revoked: Default::default(),
         })
     };
+    assert_eq!(admitted(&sessions, &Cap::Root, "").await, Actor::Host);
+    assert_eq!(admitted(&sessions, &Cap::Root, "host").await, Actor::Host);
     // An agent named like the daemon stays an agent, with its stable identity.
     assert_eq!(
-        caller(&config, &agent("slopd")),
+        admitted(&sessions, &agent("slopd"), "").await,
         Actor::Agent {
             id: "0123456789abcdef".into(),
             name: "slopd".into()
         }
     );
+    // A scoped credential's principal wins over whatever caller label it sends.
     assert_eq!(
-        caller(&config, &agent("flow:x#1")),
+        admitted(&sessions, &agent("flow:x#1"), "flow:x#1").await,
         Actor::Agent {
             id: String::new(),
             name: "flow:x#1".into()
+        }
+    );
+    // Root callers label themselves: a flow run, or a session the root token speaks for.
+    assert_eq!(
+        admitted(&sessions, &Cap::Root, "flow:deliver#r1").await,
+        Actor::Run {
+            flow: "deliver".into(),
+            run: "r1".into()
+        }
+    );
+    assert_eq!(
+        admitted(&sessions, &Cap::Root, "worker").await,
+        Actor::Agent {
+            id: "fedcba9876543210".into(),
+            name: "worker".into()
         }
     );
 }

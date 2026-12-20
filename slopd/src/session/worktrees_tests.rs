@@ -286,14 +286,22 @@ async fn failed_removal_intent_preserves_external_checkout_and_catalog() {
     let before = std::fs::read(&catalog).unwrap();
     let fault = crate::paths::fail_writes(&catalog);
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), TREE.into())
+        .remove_worktree(
+            "repo".into(),
+            TREE.into(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap_err();
     assert_eq!(std::fs::read(&catalog).unwrap(), before);
     drop(fault);
 
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), TREE.into())
+        .remove_worktree(
+            "repo".into(),
+            TREE.into(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap();
     assert!(manager.worktree_records().worktrees.is_empty());
@@ -302,7 +310,11 @@ async fn failed_removal_intent_preserves_external_checkout_and_catalog() {
         "external data"
     );
     Worktrees::new(&crate::application::Application::from_runtime(&manager))
-        .remove_worktree("repo".into(), TREE.into())
+        .remove_worktree(
+            "repo".into(),
+            TREE.into(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap_err();
     assert!(checkout.join("keep").exists());

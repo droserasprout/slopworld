@@ -1,56 +1,41 @@
-//! Task events: the task store reports each commit after its disk sync
-//! ([`TaskObserver`]); this owner names the event and its actor and appends it to the
-//! workspace log. A new task is `task.sent`, a status change `task.status`, reaching
-//! `done`, `failed` or `canceled` `task.finished`, a removal `task.removed`. An update
-//! that keeps the status (a progress note, gate bookkeeping) is no event.
-use super::{WorkspaceLog, actor, event};
-use crate::flows::events::{Actor, EventKind};
-use crate::tasks::{HOST, Status, Task, TaskObserver};
+//! Task events: the task store reports each commit after its disk sync, with the
+//! [`Writer`] its caller authenticated ([`TaskObserver`]); this owner names the event and
+//! appends it to the workspace log. A new task is `task.sent`, a status change
+//! `task.status`, reaching `done`, `failed` or `canceled` `task.finished`, a removal
+//! `task.removed`. An update that keeps the status (a progress note, gate bookkeeping) is
+//! no event.
+use super::{WorkspaceLog, event};
+use crate::flows::events::{Actor, Cause, EventKind, NewEvent};
+use crate::tasks::{HOST, Status, Task, TaskObserver, Writer};
 
 impl TaskObserver for WorkspaceLog {
-    fn persisted(&self, before: Option<(Status, usize)>, task: &Task) {
-        let Some(event) = persisted(before, task) else {
-            return;
-        };
-        self.record(event);
+    fn persisted(&self, before: Option<(Status, usize)>, task: &Task, by: &Writer) {
+        if let Some(event) = persisted(before, task, by) {
+            self.record(event);
+        }
     }
 
-    fn retired(&self, task: &Task, by: &str) {
+    fn retired(&self, task: &Task, by: &Writer) {
         let removed = EventKind::TaskRemoved {
             task: task.id.clone(),
         };
-        self.record(event(project(task), identity_actor(task, by), removed));
+        self.record(event(project(task), writer_actor(by), removed));
     }
 }
 
-fn persisted(
-    before: Option<(Status, usize)>,
-    task: &Task,
-) -> Option<crate::flows::events::NewEvent> {
-    let Some((status, history)) = before else {
+fn persisted(before: Option<(Status, usize)>, task: &Task, by: &Writer) -> Option<NewEvent> {
+    let actor = writer_actor(by);
+    let Some((status, _)) = before else {
         let sent = EventKind::TaskSent {
             task: task.id.clone(),
             from: task.from.clone(),
             to: task.to.clone(),
         };
-        return Some(event(
-            project(task),
-            actor(&task.from, Some(&task.from_id)),
-            sent,
-        ));
+        return Some(event(project(task), actor, sent));
     };
     if status == task.status {
         return None;
     }
-    // The update that changed the status names its sender; a change without a new
-    // history entry (restoring a reopened result) is the daemon's.
-    let by = if task.history.len() > history {
-        task.history
-            .last()
-            .map_or(Actor::Daemon, |update| sender_actor(task, &update.sender))
-    } else {
-        Actor::Daemon
-    };
     let (id, name) = (task.id.clone(), task.status.name().to_owned());
     let kind = if task.status.is_terminal() {
         EventKind::TaskFinished {
@@ -63,35 +48,28 @@ fn persisted(
             status: name,
         }
     };
-    Some(event(project(task), by, kind))
+    Some(event(project(task), actor, kind))
 }
 
-/// A history sender is a participant's name, `host`, `slopd` or a run label.
-fn sender_actor(task: &Task, sender: &str) -> Actor {
-    let identity = if sender == task.to {
-        Some(task.to_id.as_str())
-    } else if sender == task.from {
-        Some(task.from_id.as_str())
-    } else {
-        None
-    };
-    actor(sender, identity)
-}
-
-/// A remover is a participant identity, or `host`.
-fn identity_actor(task: &Task, identity: &str) -> Actor {
-    if identity == HOST {
-        Actor::Host
-    } else if identity == task.from_id {
-        actor(&task.from, Some(&task.from_id))
-    } else if identity == task.to_id {
-        actor(&task.to, Some(&task.to_id))
-    } else {
-        actor(identity, Some(identity))
+/// The writer as an actor. Its identity decides, never its name: an agent named `slopd`
+/// stays an agent, and only the store's own writes are the daemon's. A run participant's
+/// identity is its `flow:NAME#RUN` label.
+fn writer_actor(by: &Writer) -> Actor {
+    match by {
+        Writer::Daemon => Actor::Daemon,
+        Writer::Participant { identity, .. } if identity == HOST => Actor::Host,
+        Writer::Participant { identity, name } => match Actor::run_label(identity) {
+            Some(Cause { flow, run }) => Actor::Run { flow, run },
+            None => Actor::Agent {
+                id: identity.clone(),
+                name: name.clone(),
+            },
+        },
     }
 }
 
-/// Tasks belong to no project; the finish gate's checkout names one when it ran.
+/// Tasks belong to no project; the finish gate's checkout names one when it ran. The
+/// engine resolves the others.
 fn project(task: &Task) -> String {
     task.gate
         .as_ref()

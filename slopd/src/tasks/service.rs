@@ -66,10 +66,7 @@ struct Entry {
 enum BatchChange {
     Absent,
     Unchanged(Task),
-    Cancel {
-        plan: CancellationPlan,
-        sender: String,
-    },
+    Cancel { plan: CancellationPlan, by: Writer },
     Remove,
 }
 
@@ -253,7 +250,8 @@ impl Tasks {
     }
     /// Commit to disk first, with no index lock held, so readers keep reading the
     /// previous accepted state through the sync; publish only after it succeeds.
-    fn persist(&mut self, task: Task, order: u64) -> Result<Task> {
+    /// `by` is who made the change, for the observer.
+    fn persist(&mut self, task: Task, order: u64, by: &Writer) -> Result<Task> {
         // Reserve infallible publication before the disk commit.
         ensure!(
             order < i64::MAX as u64 && self.incarnation < u64::MAX,
@@ -267,12 +265,12 @@ impl Tasks {
         self.disk.put(&task, order, before.is_some())?;
         self.publish(task.clone(), order)?;
         if let Some(observer) = &self.observer {
-            observer.persisted(before, &task);
+            observer.persisted(before, &task, by);
         }
         Ok(task)
     }
     /// Removes the record; `by` is who removed it, for the observer.
-    fn retire(&mut self, id: &str, by: &str) -> Result<()> {
+    fn retire(&mut self, id: &str, by: &Writer) -> Result<()> {
         self.disk.retire(id)?;
         let old = {
             let mut index = self
@@ -315,6 +313,7 @@ impl Tasks {
             self.disk.occupied(id)
         })?;
         let now = unix_ms();
+        let by = Writer::from(&from);
         self.persist(
             Task {
                 id,
@@ -332,6 +331,7 @@ impl Tasks {
                 gate: None,
             },
             self.next_order,
+            &by,
         )
     }
     #[cfg(test)]
@@ -387,15 +387,17 @@ impl Tasks {
     pub(crate) fn participant_identities(&self) -> HashSet<String> {
         self.view().participant_identities()
     }
+    /// `who` is the identity the recipient check uses; `by` who writes, usually the
+    /// same participant, or the daemon acting for the recipient.
     pub(crate) fn update(
         &mut self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         id: &str,
         status: Status,
         note: Option<String>,
     ) -> Result<Task> {
-        self.update_gated(who, sender, id, status, note, None)
+        self.update_gated(who, by, id, status, note, None)
     }
 
     /// `update`, also replacing the finish gate record when `gate` is given. Only the
@@ -404,12 +406,13 @@ impl Tasks {
     pub(crate) fn update_gated(
         &mut self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         id: &str,
         status: Status,
         note: Option<String>,
         gate: Option<super::Gate>,
     ) -> Result<Task> {
+        let by = by.into();
         let entry = self.entry(id).context("Task does not exist")?;
         // The recipient owns the work, so only it may revise a final result; root acts as it.
         ensure!(
@@ -433,15 +436,15 @@ impl Tasks {
         );
         if status == Status::Canceled {
             let plan = CancellationPlan::prepare(&entry, who, false, false)?;
-            return self.cancel(plan, sender.into(), note);
+            return self.cancel(plan, &by, note);
         }
         let mut task = entry.task.clone();
         let order = entry.order;
-        task.record_update(sender.into(), status, note);
+        task.record_update(by.label().into(), status, note);
         if gate.is_some() {
             task.gate = gate;
         }
-        self.persist(task, order)
+        self.persist(task, order, &by)
     }
 
     /// Records the runs a gate round started; `None` when the task left `checking`.
@@ -452,7 +455,7 @@ impl Tasks {
         let mut task = entry.task.clone();
         let order = entry.order;
         task.gate.get_or_insert_default().runs = runs;
-        self.persist(task, order).map(Some)
+        self.persist(task, order, &Writer::Daemon).map(Some)
     }
 
     /// Ends a gate round. Applies only while the task is `checking` on exactly `runs`, so
@@ -488,8 +491,8 @@ impl Tasks {
         };
         gate.runs.clear();
         task.gate = Some(gate);
-        task.record_update("slopd".into(), status, Some(note));
-        self.persist(task, order).map(Some)
+        task.record_update(Writer::DAEMON.into(), status, Some(note));
+        self.persist(task, order, &Writer::Daemon).map(Some)
     }
 
     /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
@@ -498,8 +501,9 @@ impl Tasks {
         &mut self,
         id: &str,
         expected_recipient: &str,
-        sender: &str,
+        by: impl Into<Writer>,
     ) -> Result<Option<Reopened>> {
+        let by = by.into();
         let entry = self.entry(id).context("Task is unavailable.")?;
         ensure!(
             entry.task.to_id == expected_recipient,
@@ -512,9 +516,9 @@ impl Tasks {
         let previous = entry.task.clone();
         let (order, incarnation) = (entry.order, entry.incarnation);
         let mut task = previous.clone();
-        task.record_update(sender.into(), Status::Queued, Some(REOPEN_NOTE.into()));
+        task.record_update(by.label().into(), Status::Queued, Some(REOPEN_NOTE.into()));
         let history = task.history.len();
-        self.persist(task, order)?;
+        self.persist(task, order, &by)?;
         Ok(Some(Reopened {
             previous,
             order,
@@ -537,18 +541,19 @@ impl Tasks {
         // history is still a new change to the task.
         reopened.previous.updated_ms =
             crate::clock::unix_ms().max(entry.task.updated_ms.saturating_add(1));
-        self.persist(reopened.previous, reopened.order)?;
+        self.persist(reopened.previous, reopened.order, &Writer::Daemon)?;
         Ok(true)
     }
 
     fn cancel(
         &mut self,
         plan: CancellationPlan,
-        sender: String,
+        by: &Writer,
         note: Option<String>,
     ) -> Result<Task> {
         let order = plan.order;
-        self.persist(plan.apply(sender, note), order)
+        let task = plan.apply(by.label().into(), note);
+        self.persist(task, order, by)
     }
 
     pub(crate) fn fail_worker(
@@ -572,7 +577,7 @@ impl Tasks {
         // as failed when the checks failed, since the worker cannot fix them any more.
         if task.status == Status::Checking {
             task.gate.get_or_insert_default().worker_exited = true;
-            self.persist(task, order)?;
+            self.persist(task, order, &Writer::Daemon)?;
             return Ok(None);
         }
         // The worker never took the reopened task: keep its earlier result.
@@ -590,13 +595,16 @@ impl Tasks {
                 }
                 None => format!("Follow-up not answered ({note}). Kept the earlier result."),
             };
-            task.record_update("slopd".into(), result.status, Some(kept));
-            return self.persist(task, order).map(Some);
+            task.record_update(Writer::DAEMON.into(), result.status, Some(kept));
+            return self.persist(task, order, &Writer::Daemon).map(Some);
         }
-        task.record_update("slopd".into(), Status::Failed, Some(note));
-        self.persist(task, order).map(Some)
+        task.record_update(Writer::DAEMON.into(), Status::Failed, Some(note));
+        self.persist(task, order, &Writer::Daemon).map(Some)
     }
-    pub(crate) fn remove(&mut self, who: &str, id: &str, force: bool) -> Result<Task> {
+    /// `by`'s identity is the authority: only the sender, or a forced removal.
+    pub(crate) fn remove(&mut self, by: impl Into<Writer>, id: &str, force: bool) -> Result<Task> {
+        let by = by.into();
+        let who = by.identity();
         let task = self
             .entry(id)
             .map(|e| e.task)
@@ -610,37 +618,43 @@ impl Tasks {
             force || task.status.is_terminal(),
             "Task is unfinished. Finish, fail, or cancel it before you remove it."
         );
-        self.retire(id, who)?;
+        self.retire(id, &by)?;
         Ok(task)
     }
     pub(crate) fn cancel_many(
         &mut self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         ids: &[String],
         force: bool,
     ) -> Result<BatchResult> {
-        self.batch(who, ids, force, Some(sender), &[])
+        let by = by.into();
+        self.batch(who, &by, ids, force, Some(&[]))
     }
     pub(crate) fn cancel_supervised(
         &mut self,
         who: &str,
-        sender: &str,
+        by: impl Into<Writer>,
         ids: &[String],
         force: bool,
         supervised: &[String],
     ) -> Result<BatchResult> {
-        self.batch(who, ids, force, Some(sender), supervised)
+        let by = by.into();
+        self.batch(who, &by, ids, force, Some(supervised))
     }
+    /// `by`'s identity is the authority, as for `remove`.
     pub(crate) fn remove_many(
         &mut self,
-        who: &str,
+        by: impl Into<Writer>,
         ids: &[String],
         force: bool,
     ) -> Result<BatchResult> {
-        self.batch(who, ids, force, None, &[])
+        let by = by.into();
+        self.batch(by.identity(), &by, ids, force, None)
     }
-    pub(crate) fn prune(&mut self, who: &str, all: bool) -> Result<BatchResult> {
+    pub(crate) fn prune(&mut self, by: impl Into<Writer>, all: bool) -> Result<BatchResult> {
+        let by = by.into();
+        let who = by.identity();
         let index = self.view();
         let ids = index
             .order
@@ -652,15 +666,17 @@ impl Tasks {
             .cloned()
             .collect::<Vec<_>>();
         drop(index);
-        self.batch(who, &ids, all, None, &[])
+        self.batch(who, &by, &ids, all, None)
     }
+    /// Cancels the tasks when `cancel` holds the supervised IDs, else removes them. `who`
+    /// is the authority's identity, `by` who the changes are attributed to.
     fn batch(
         &mut self,
         who: &str,
+        by: &Writer,
         ids: &[String],
         force: bool,
-        cancel_sender: Option<&str>,
-        supervised: &[String],
+        cancel: Option<&[String]>,
     ) -> Result<BatchResult> {
         let mut selected = ids
             .iter()
@@ -680,7 +696,7 @@ impl Tasks {
                 continue;
             };
             let task = &entry.task;
-            let plan = if let Some(sender) = cancel_sender {
+            let plan = if let Some(supervised) = cancel {
                 let supervising = supervised.contains(id);
                 let plan = CancellationPlan::prepare(entry, who, force, supervising)?;
                 if task.status == Status::Canceled {
@@ -688,7 +704,7 @@ impl Tasks {
                 } else {
                     BatchChange::Cancel {
                         plan,
-                        sender: if force { HOST.into() } else { sender.into() },
+                        by: if force { Writer::host() } else { by.clone() },
                     }
                 }
             } else {
@@ -721,12 +737,10 @@ impl Tasks {
                     result.tasks.push(task);
                     continue;
                 }
-                BatchChange::Cancel { plan, sender } => {
-                    self.cancel(plan, sender, None).map(|task| {
-                        result.tasks.push(task);
-                    })
-                }
-                BatchChange::Remove => self.retire(id, who),
+                BatchChange::Cancel { plan, by } => self.cancel(plan, &by, None).map(|task| {
+                    result.tasks.push(task);
+                }),
+                BatchChange::Remove => self.retire(id, by),
             };
             if let Err(error) = change {
                 result.failed.push(BatchFailure {

@@ -118,6 +118,7 @@ async fn register_external_checkout_uses_its_head_with_unborn_main() {
             name: "external".into(),
             path: external.to_string_lossy().into_owned(),
             base: "nonexistent-creation-base".into(),
+            ..Default::default()
         })
         .await;
     let worktree = result.expect("valid existing checkout rejected");
@@ -427,7 +428,7 @@ async fn failed_git_rollback_retains_relocation_intent_instead_of_ready_stale_pa
     );
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&f.manager))
-            .remove_worktree("repo".into(), tree.id)
+            .remove_worktree("repo".into(), tree.id, crate::flows::events::Actor::Host)
             .await
             .is_err()
     );
@@ -480,7 +481,11 @@ async fn removing_external_record_leaves_checkout_and_siblings_untouched() {
         })
         .await;
     Worktrees::new(&crate::application::Application::from_runtime(&f.manager))
-        .remove_worktree("repo".into(), tree.id.clone())
+        .remove_worktree(
+            "repo".into(),
+            tree.id.clone(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap();
     assert!(Path::new(&tree.path).exists());
@@ -528,7 +533,11 @@ async fn record_removal_refuses_dirty_or_attached_checkouts_and_retains_files() 
     let tree = f.tree("dirty").await;
     std::fs::write(Path::new(&tree.path).join("untracked"), "keep").unwrap();
     let error = Worktrees::new(&crate::application::Application::from_runtime(&f.manager))
-        .remove_worktree("repo".into(), tree.id.clone())
+        .remove_worktree(
+            "repo".into(),
+            tree.id.clone(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("untracked"));
@@ -554,7 +563,11 @@ async fn record_removal_refuses_dirty_or_attached_checkouts_and_retains_files() 
         .unwrap();
     let before = std::fs::read(f.tree_path(&tree.id)).unwrap();
     let error = Worktrees::new(&crate::application::Application::from_runtime(&f.manager))
-        .remove_worktree("repo".into(), tree.id.clone())
+        .remove_worktree(
+            "repo".into(),
+            tree.id.clone(),
+            crate::flows::events::Actor::Host,
+        )
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("attached"));

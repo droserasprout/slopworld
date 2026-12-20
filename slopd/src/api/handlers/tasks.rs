@@ -408,7 +408,7 @@ pub(crate) async fn prune_tasks(
     headers: HeaderMap,
     Query(q): Query<PruneTasksQuery>,
 ) -> ApiResult<wire::TaskBatchResult> {
-    let who = task_identity(&m, &cap, &headers).await?;
+    let who = task_participant(&m, &cap, &headers).await?;
     if q.all && !cap.may_create() {
         return Err(err(
             StatusCode::FORBIDDEN,
@@ -497,7 +497,7 @@ pub(crate) async fn remove_task(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<wire::TaskResult> {
-    let who = task_identity(&m, &cap, &headers).await?;
+    let who = task_participant(&m, &cap, &headers).await?;
     let task = m
         .sessions
         .task_store()
@@ -516,7 +516,7 @@ pub(crate) async fn remove_tasks(
     Proto(q): Proto<wire::RemoveTasksReq>,
 ) -> ApiResult<wire::TaskBatchResult> {
     let q: RemoveTasksReq = domain(q)?;
-    let who = task_identity(&m, &cap, &headers).await?;
+    let who = task_participant(&m, &cap, &headers).await?;
     let removed = m
         .sessions
         .task_store()

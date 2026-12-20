@@ -129,19 +129,34 @@ pub(crate) fn actor(label: &str, identity: Option<&str>) -> Actor {
     }
 }
 
-/// The actor an authenticated caller stands for: the host for root and browser callers,
-/// otherwise the agent its credential names, with the session's stable identity. The name
-/// is never parsed as a label, so an agent cannot pass for the daemon or a run.
-pub(crate) fn caller(config: &crate::config::Config, cap: &crate::credentials::Cap) -> Actor {
+/// The actor an admitted request acts as. Call it under the request's admission lease, so
+/// the name still belongs to the session whose stable identity it records; carry the
+/// result through the operation instead of resolving the name again later.
+///
+/// An agent credential is always that agent: its name is never read as a label, so an
+/// agent cannot pass for the host, the daemon or a run. A root or browser caller is the
+/// host unless it names another caller (`caller`, as task principals do): a run's
+/// `flow:NAME#RUN` label, or a session it acts as.
+pub(crate) async fn admitted(
+    sessions: &crate::session::SessionRuntime,
+    cap: &crate::credentials::Cap,
+    caller: &str,
+) -> Actor {
+    let identity = async |name: &str| {
+        sessions
+            .session_cfg(name)
+            .await
+            .map(|session| session.state_id)
+            .filter(|id| !id.is_empty())
+    };
     match cap.principal() {
-        None => Actor::Host,
         Some(name) => Actor::Agent {
-            id: config
-                .session(name)
-                .map(|session| session.state_id.clone())
-                .unwrap_or_default(),
+            id: identity(name).await.unwrap_or_default(),
             name: name.to_owned(),
         },
+        None if caller.is_empty() || caller == crate::tasks::HOST => Actor::Host,
+        None if Actor::run_label(caller).is_some() => actor(caller, None),
+        None => actor(caller, identity(caller).await.as_deref()),
     }
 }
 

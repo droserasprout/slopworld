@@ -21,7 +21,7 @@ leave accepted state unchanged. Worker-exit completions check task and session
 identity and cannot recreate deleted records; exit updates preserve terminal results.
 See [I/O tests](../slopd/src/tasks/io_tests.rs).
 
-After each disk sync the writer tells its `TaskObserver`, the flow event journal, which appends `task.sent`, `task.status`, `task.finished` or `task.removed` to `events.sqlite3`. A failed append is logged and never fails or undoes the task change; consumers re-read the task.
+After each disk sync the writer tells its `TaskObserver`, the flow event journal, which appends `task.sent`, `task.status`, `task.finished` or `task.removed` to `events.sqlite3`. Every write carries a `tasks::Writer`: the authenticated participant (identity and current name) or `Writer::Daemon` for the store's own writes (finish-gate verdicts, failing a gone worker). The event's actor comes from that identity, never from matching names in the history, so renames, supervised cancellations and an agent named `slopd` stay attributed correctly. A failed append is logged and never fails or undoes the task change; consumers re-read the task.
 
 Bulk changes validate the whole selection before writing, then stop at the first I/O
 failure. Partial completion returns per-item outcomes; clients apply confirmed changes

@@ -14,7 +14,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use futures::StreamExt;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct WorktreeRequest {
     pub project: String,
     #[serde(default)]
@@ -24,6 +24,26 @@ pub(crate) struct WorktreeRequest {
     /// An existing external checkout path. An empty path allocates a managed worktree.
     #[serde(default)]
     pub path: String,
+    /// Who asks, resolved when the request is admitted; `worktree.created` records it.
+    /// Never read from the wire: the daemon until a caller sets it.
+    #[serde(skip, default = "daemon")]
+    pub actor: Actor,
+}
+
+fn daemon() -> Actor {
+    Actor::Daemon
+}
+
+impl Default for WorktreeRequest {
+    fn default() -> Self {
+        Self {
+            project: String::new(),
+            name: String::new(),
+            base: String::new(),
+            path: String::new(),
+            actor: Actor::Daemon,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +67,7 @@ struct PreparedWorktree {
     branch: String,
     base: String,
     worktree: Worktree,
+    actor: Actor,
 }
 
 pub(crate) trait Catalog: Sync {
@@ -155,9 +176,10 @@ impl<'a> Coordinator<'a> {
         project: &str,
         selector: &str,
         options: RemovalOptions,
+        actor: Actor,
     ) -> Result<Option<WorktreeRemoval>> {
         let mut removal = self
-            .prepare_worktree_removal(project, selector, options)
+            .prepare_worktree_removal(project, selector, options, actor)
             .await?;
         if removal.worktree.phase == WorktreePhase::Relocating {
             removal.forget(self.runtime).await?;
@@ -302,6 +324,7 @@ impl<'a> Coordinator<'a> {
                 relocation: None,
                 landed: None,
             },
+            actor: q.actor.clone(),
         })
     }
 
@@ -348,6 +371,7 @@ impl<'a> Coordinator<'a> {
         &self,
         mut worktree: Worktree,
         result: Result<()>,
+        actor: Actor,
     ) -> Result<Worktree> {
         worktree.phase = if result.is_ok() {
             WorktreePhase::Ready
@@ -372,7 +396,7 @@ impl<'a> Coordinator<'a> {
                 worktree: worktree.id.clone(),
                 name: worktree.name.clone(),
             };
-            self.runtime.record_event(&worktree, created).await;
+            self.runtime.record_event(&worktree, actor, created).await;
         }
         if !worktree.error.is_empty() {
             bail!(
@@ -389,6 +413,7 @@ impl<'a> Coordinator<'a> {
         project: &str,
         selector: &str,
         options: RemovalOptions,
+        actor: Actor,
     ) -> Result<WorktreeRemoval> {
         let cfg = self.runtime.config().await;
         let project = cfg
@@ -441,6 +466,7 @@ impl<'a> Coordinator<'a> {
             worktree,
             store,
             index,
+            actor,
         })
     }
 
@@ -493,6 +519,8 @@ struct WorktreeRemoval {
     worktree: Worktree,
     store: Store,
     index: usize,
+    /// Who asked; `worktree.removed` records it.
+    actor: Actor,
 }
 
 impl WorktreeRemoval {
@@ -506,7 +534,7 @@ impl WorktreeRemoval {
     async fn forget(mut self, manager: &Worktrees) -> Result<()> {
         self.store.worktrees.remove(self.index);
         manager.save_worktree_records(&self.store).await?;
-        manager.record_removed(&self.worktree).await;
+        manager.record_removed(&self.worktree, self.actor).await;
         Ok(())
     }
 
@@ -533,7 +561,7 @@ impl WorktreeRemoval {
             Ok(()) => {
                 self.store.worktrees.remove(self.index);
                 manager.save_worktree_records(&self.store).await?;
-                manager.record_removed(&self.worktree).await;
+                manager.record_removed(&self.worktree, self.actor).await;
                 Ok(())
             }
             Err(error) => {
@@ -566,27 +594,28 @@ impl Worktrees {
         super::Configuration::new(&self.app)
     }
 
-    /// Appends a worktree event once its record is saved. Creation and removal do not
-    /// carry their caller here, so the daemon is the actor; landing names its lander.
-    async fn record_event(&self, worktree: &Worktree, kind: EventKind) {
+    /// Appends a worktree event once its record is saved, attributed to the actor the
+    /// request carried from its admission (the daemon for its own work), under the same
+    /// catalog guard as the save.
+    async fn record_event(&self, worktree: &Worktree, actor: Actor, kind: EventKind) {
         self.app
             .services
             .flow_events
             .workspace
             .record_async(super::flow_events::event(
                 worktree.project_id.clone(),
-                Actor::Daemon,
+                actor,
                 kind,
             ))
             .await;
     }
 
-    async fn record_removed(&self, worktree: &Worktree) {
+    async fn record_removed(&self, worktree: &Worktree, actor: Actor) {
         let removed = EventKind::WorktreeRemoved {
             worktree: worktree.id.clone(),
             name: worktree.name.clone(),
         };
-        self.record_event(worktree, removed).await;
+        self.record_event(worktree, actor, removed).await;
     }
 
     pub(crate) fn new(application: &super::Application) -> Self {
@@ -704,6 +733,7 @@ impl Worktrees {
                 branch,
                 base,
                 worktree,
+                actor,
             } = prepared;
             let path = Path::new(&worktree.path);
             let result = if worktree.managed {
@@ -717,17 +747,26 @@ impl Worktrees {
                 .sessions
                 .session_read_operation(async {
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator.publish_allocation(worktree, result).await
+                    coordinator
+                        .publish_allocation(worktree, result, actor)
+                        .await
                 })
                 .await
         }))
         .await
     }
 
-    /// Remove by ID, keeping branches and external checkout files.
-    pub(crate) async fn remove_worktree(&self, project: String, id: String) -> Result<()> {
-        self.remove_selected_worktree(project, id, RemovalOptions::default(), || async { Ok(()) })
-            .await
+    /// Remove by ID for `actor`, keeping branches and external checkout files.
+    pub(crate) async fn remove_worktree(
+        &self,
+        project: String,
+        id: String,
+        actor: Actor,
+    ) -> Result<()> {
+        self.remove_selected_worktree(project, id, RemovalOptions::default(), actor, || async {
+            Ok(())
+        })
+        .await
     }
 
     /// `selector` is an ID or a name unique in the project; `options` widen what is deleted.
@@ -740,6 +779,7 @@ impl Worktrees {
         project: String,
         selector: String,
         options: RemovalOptions,
+        actor: Actor,
         admit: A,
     ) -> Result<()>
     where
@@ -758,7 +798,7 @@ impl Worktrees {
                     admit().await?;
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
                     coordinator
-                        .claim_removal(&project, &selector, options)
+                        .claim_removal(&project, &selector, options, actor)
                         .await
                 })
                 .await?;
@@ -812,7 +852,7 @@ impl crate::application::worktrees::Catalog for Worktrees {
 }
 
 #[cfg(test)]
-async fn test_pause(
+pub(crate) async fn test_pause(
     slot: &std::sync::Mutex<
         Option<(
             std::sync::Arc<tokio::sync::Notify>,

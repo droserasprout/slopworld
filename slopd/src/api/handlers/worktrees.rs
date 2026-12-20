@@ -66,7 +66,7 @@ pub(crate) async fn create_worktree(
     let generation = generation.map(|g| g.0.0);
     let mut q: crate::application::worktrees::WorktreeRequest = domain(q)?;
     let caller = worktree_principal(&cap, &headers)?;
-    q.project = crate::application::Configuration::new(&m)
+    (q.project, q.actor) = crate::application::Configuration::new(&m)
         .session_read_request(async {
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
@@ -78,10 +78,12 @@ pub(crate) async fn create_worktree(
                     "Only the root token can register an external checkout.",
                 ));
             }
-            Workers::new(&m)
+            let project = Workers::new(&m)
                 .worker_project(&caller, &q.project)
                 .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
+            Ok((project, actor))
         })
         .await?;
     let admit = manage_admission(&m, &cap, generation);
@@ -108,7 +110,7 @@ pub(crate) async fn remove_worktree(
         force: q.force,
     };
     let caller = worktree_principal(&cap, &headers)?;
-    let project = crate::application::Configuration::new(&m)
+    let (project, actor) = crate::application::Configuration::new(&m)
         .session_read_request(async {
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
@@ -122,16 +124,20 @@ pub(crate) async fn remove_worktree(
                     "Only the root token can delete external checkout files or force a removal.",
                 ));
             }
-            Workers::new(&m)
+            let project = Workers::new(&m)
                 .worker_project(&caller, &q.project)
                 .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
+            Ok((project, actor))
         })
         .await?;
     let admit = manage_admission(&m, &cap, generation);
     super::ack_result(
-        Box::pin(Worktrees::new(&m).remove_selected_worktree(project, selector, options, admit))
-            .await,
+        Box::pin(
+            Worktrees::new(&m).remove_selected_worktree(project, selector, options, actor, admit),
+        )
+        .await,
     )
 }
 
@@ -149,7 +155,7 @@ pub(crate) async fn land_worktree(
     use crate::application::landing::{LandOptions, LandRequest, Lander, Landing};
     let generation = generation.map(|g| g.0.0);
     let caller = worktree_principal(&cap, &headers)?;
-    let project = crate::application::Configuration::new(&m)
+    let (project, actor) = crate::application::Configuration::new(&m)
         .session_read_request(async {
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
@@ -169,10 +175,13 @@ pub(crate) async fn land_worktree(
                     "Only the root token can land past an open checklist, a moved review or missing checks.",
                 ));
             }
-            Workers::new(&m)
+            let project = Workers::new(&m)
                 .worker_project(&caller, &q.project)
                 .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))
+                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            // The lander's identity as admitted: board edits and the receipt record it.
+            let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
+            Ok((project, actor))
         })
         .await?;
     let request = LandRequest {
@@ -182,6 +191,7 @@ pub(crate) async fn land_worktree(
             name: cap.principal().unwrap_or(crate::tasks::HOST).to_owned(),
             root: cap.may_create(),
             cap: cap.clone(),
+            actor,
         },
         options: LandOptions {
             dry_run: q.dry_run,
