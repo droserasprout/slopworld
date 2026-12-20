@@ -95,6 +95,8 @@ pub(crate) struct Tasks {
     next_order: u64,
     incarnation: u64,
     reserved: HashSet<String>,
+    /// Told about every commit after its disk sync (see [`TaskObserver`]).
+    observer: Option<Arc<dyn TaskObserver>>,
 }
 
 impl Index {
@@ -182,6 +184,7 @@ impl Tasks {
             next_order: 0,
             incarnation: 0,
             reserved: HashSet::new(),
+            observer: None,
         };
         for (order, task) in values {
             {
@@ -198,6 +201,11 @@ impl Tasks {
             store.publish(task, order)?;
         }
         Ok(store)
+    }
+
+    /// Reports every later commit to `observer`, after its disk sync and publication.
+    pub(crate) fn observe(&mut self, observer: Arc<dyn TaskObserver>) {
+        self.observer = Some(observer);
     }
 
     /// The index readers share; the store hands it to them once at construction.
@@ -251,20 +259,35 @@ impl Tasks {
             order < i64::MAX as u64 && self.incarnation < u64::MAX,
             "task metadata exhausted"
         );
-        let exists = self.view().by_id.contains_key(&task.id);
-        self.disk.put(&task, order, exists)?;
+        let before = self
+            .view()
+            .by_id
+            .get(&task.id)
+            .map(|e| (e.task.status, e.task.history.len()));
+        self.disk.put(&task, order, before.is_some())?;
         self.publish(task.clone(), order)?;
+        if let Some(observer) = &self.observer {
+            observer.persisted(before, &task);
+        }
         Ok(task)
     }
-    fn retire(&mut self, id: &str) -> Result<()> {
+    /// Removes the record; `by` is who removed it, for the observer.
+    fn retire(&mut self, id: &str, by: &str) -> Result<()> {
         self.disk.retire(id)?;
-        let mut index = self
-            .accepted
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(old) = index.by_id.remove(id) {
-            index.order.remove(&old.order);
-            index.changes += 1;
+        let old = {
+            let mut index = self
+                .accepted
+                .write()
+                .unwrap_or_else(PoisonError::into_inner);
+            let old = index.by_id.remove(id);
+            if let Some(old) = &old {
+                index.order.remove(&old.order);
+                index.changes += 1;
+            }
+            old
+        };
+        if let (Some(observer), Some(old)) = (&self.observer, old) {
+            observer.retired(&old.task, by);
         }
         Ok(())
     }
@@ -587,7 +610,7 @@ impl Tasks {
             force || task.status.is_terminal(),
             "Task is unfinished. Finish, fail, or cancel it before you remove it."
         );
-        self.retire(id)?;
+        self.retire(id, who)?;
         Ok(task)
     }
     pub(crate) fn cancel_many(
@@ -703,7 +726,7 @@ impl Tasks {
                         result.tasks.push(task);
                     })
                 }
-                BatchChange::Remove => self.retire(id),
+                BatchChange::Remove => self.retire(id, who),
             };
             if let Err(error) = change {
                 result.failed.push(BatchFailure {

@@ -11,6 +11,7 @@
 use super::checks::{Checks, StartRequest};
 use super::{Application, Configuration};
 use crate::checks::{CheckRun, RunStatus, Trigger};
+use crate::flows::events::Actor;
 use crate::tasks::{Gate, GateSettle, Status, Task};
 use anyhow::{Context, Result};
 use std::time::Duration;
@@ -453,7 +454,7 @@ async fn publish(app: &Application, task: &Task, verdict: &str) {
     if let Err(error) = app
         .services
         .boards
-        .comment_task_cards(projects, task.id.clone(), AUTHOR, &text)
+        .comment_task_cards(projects, task.id.clone(), &Actor::Daemon, &text)
         .await
     {
         tracing::warn!(task = %task.id, "could not comment the gate verdict: {error:#}");

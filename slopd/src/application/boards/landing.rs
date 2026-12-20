@@ -2,6 +2,7 @@
 //! readiness checks (open checklist items, linked tasks, the reviewed head), and the
 //! record land leaves on them. `application/landing.rs` decides what blocks.
 use super::{Editor, Store};
+use crate::flows::events::Actor;
 use crate::shared::wire::BoardEdit;
 use anyhow::Result;
 use rusqlite::{Transaction, params};
@@ -95,7 +96,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
         card: &LandingCard,
-        author: &str,
+        lander: &Actor,
         comment: Option<String>,
     ) -> Result<()> {
         let edit = |action: &str| BoardEdit {
@@ -104,10 +105,7 @@ impl Store {
             card: card.id.clone(),
             ..BoardEdit::default()
         };
-        let editor = || Editor {
-            author: author.to_owned(),
-            worktrees: Vec::new(),
-        };
+        let editor = || Editor::new(lander.clone(), Vec::new());
         if let Some(text) = comment {
             let comment = BoardEdit {
                 text,
@@ -132,7 +130,7 @@ impl Store {
         &self,
         projects: Vec<(String, String)>,
         task: String,
-        author: &str,
+        author: &Actor,
         text: &str,
     ) -> Result<usize> {
         let cards: Vec<(String, String)> = self
@@ -158,10 +156,7 @@ impl Store {
                 text: text.to_owned(),
                 ..BoardEdit::default()
             };
-            let editor = Editor {
-                author: author.to_owned(),
-                worktrees: Vec::new(),
-            };
+            let editor = Editor::new(author.clone(), Vec::new());
             self.run(projects.clone(), Some((comment, editor))).await?;
         }
         Ok(cards.len())

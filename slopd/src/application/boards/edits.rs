@@ -1,8 +1,11 @@
 //! Validate destination identities under the SQLite write lock. Shifting a suffix
 //! leaves gaps at the source but preserves its order on retries and moves between columns.
 //! An archived card keeps its column and position but takes no edit until it is restored;
-//! only restoring and deleting it act on it.
+//! only restoring and deleting it act on it. Each card change is named as an
+//! [`outbox::Change`] and written to the board outbox before the edit's transaction ends.
 use super::action::Action;
+use super::outbox::{self, Change, Changes};
+use crate::flows::events::Actor;
 use crate::shared::wire::BoardEdit;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -14,30 +17,40 @@ fn required(value: &str, what: &str) -> Result<()> {
 
 /// Who makes an edit, and the worktrees of the edited board's project that a worktree
 /// link may name. Boards never read worktree records; the caller hands them in.
-#[derive(Clone, Debug, Default)]
+/// `author` is what card activity and comments show, `actor` what flow events record;
+/// the caller resolves the actor's identity when it authenticates the edit.
+#[derive(Clone, Debug)]
 pub(crate) struct Editor {
     pub(crate) author: String,
+    pub(crate) actor: Actor,
     pub(crate) worktrees: Vec<WorktreeTarget>,
+}
+
+impl Editor {
+    pub(crate) fn new(actor: Actor, worktrees: Vec<WorktreeTarget>) -> Self {
+        Self {
+            author: actor.label(),
+            actor,
+            worktrees,
+        }
+    }
 }
 
 // Tests name an editor by its author alone.
 #[cfg(test)]
 impl From<&str> for Editor {
     fn from(author: &str) -> Self {
-        Self {
-            author: author.into(),
-            worktrees: Vec::new(),
-        }
+        Self::new(
+            crate::application::flow_events::actor(author, None),
+            Vec::new(),
+        )
     }
 }
 
 #[cfg(test)]
 impl From<String> for Editor {
     fn from(author: String) -> Self {
-        Self {
-            author,
-            worktrees: Vec::new(),
-        }
+        Self::from(author.as_str())
     }
 }
 
@@ -71,13 +84,26 @@ impl std::fmt::Display for ReviewHeads {
 
 impl std::error::Error for ReviewHeads {}
 
-/// Apply one edit; answers the ID of the card an add-card created.
+/// Apply one edit and write its card events; answers the ID of the card an add-card
+/// created. Both happen in the caller's transaction, so a refused edit writes no event.
 pub(super) fn apply(
     tx: &Transaction<'_>,
     e: &BoardEdit,
     editor: impl Into<Editor>,
 ) -> Result<Option<String>> {
     let editor = editor.into();
+    let mut changes = Changes::default();
+    let created = perform(tx, e, &editor, &mut changes)?;
+    changes.record(tx, &e.board, &editor.actor)?;
+    Ok(created)
+}
+
+fn perform(
+    tx: &Transaction<'_>,
+    e: &BoardEdit,
+    editor: &Editor,
+    changes: &mut Changes,
+) -> Result<Option<String>> {
     let author = editor.author.as_str();
     let action = Action::parse(&e.action)?;
     ensure!(
@@ -152,30 +178,54 @@ pub(super) fn apply(
                 params![uuid::Uuid::new_v4().to_string(), e.board, position, e.text],
             )?;
         }
-        Action::AddCard => return add_card(tx, e, &editor).map(Some),
+        Action::AddCard => {
+            let card = add_card(tx, e, editor)?;
+            changes.push(
+                &card,
+                Change::Created {
+                    column: e.column.clone(),
+                },
+            );
+            return Ok(Some(card));
+        }
         Action::RenameColumn
         | Action::MoveColumn
         | Action::RemoveColumn
         | Action::ArchiveColumn
-        | Action::SetColumnRole => edit_column(tx, action, e, author)?,
+        | Action::SetColumnRole => edit_column(tx, action, e, author, changes)?,
         Action::MoveCard => {
-            let entered: bool = tx.query_row(
-                "SELECT col!=?2 FROM cards WHERE id=?1",
-                params![e.card, e.column],
-                |r| r.get(0),
-            )?;
-            edit_column(tx, action, e, author)?;
+            let from: String =
+                tx.query_row("SELECT col FROM cards WHERE id=?", [&e.card], |r| r.get(0))?;
+            edit_column(tx, action, e, author, changes)?;
             // Entering review pins what was reviewed; a reorder inside it does not.
-            if entered {
+            if from != e.column {
                 pin_reviewed(tx, &e.card, &editor.worktrees, None)?;
+                changes.push(
+                    &e.card,
+                    Change::Moved {
+                        from,
+                        to: e.column.clone(),
+                    },
+                );
             }
         }
-        Action::ArchiveCard => archive(tx, "cards.id=?1", &e.card, author)?,
-        Action::RestoreCard => restore(tx, e, author)?,
+        Action::ArchiveCard => {
+            for card in archive(tx, "cards.id=?1", &e.card, author)? {
+                changes.push(&card, Change::Archived { restored: false });
+            }
+        }
+        Action::RestoreCard => {
+            restore(tx, e, author)?;
+            changes.push(&e.card, Change::Archived { restored: true });
+        }
         Action::EnableBoard | Action::DisableBoard | Action::DeleteArchive => {
             bail!("unknown board action")
         }
-        _ => edit_card(tx, action, e, &editor)?,
+        _ => {
+            if let Some(change) = edit_card(tx, action, e, editor)? {
+                changes.push(&e.card, change);
+            }
+        }
     }
     Ok(None)
 }
@@ -228,7 +278,8 @@ fn add_card(tx: &Transaction<'_>, e: &BoardEdit, editor: &Editor) -> Result<Stri
             text: text.into(),
             ..BoardEdit::default()
         };
-        edit_card(tx, action, &edit, editor)
+        // The created event covers the card's first details.
+        edit_card(tx, action, &edit, editor).map(drop)
     };
     if !e.description.is_empty() {
         detail(Action::Describe, "", &e.description)?;
@@ -271,8 +322,18 @@ fn card_archived(tx: &Transaction<'_>, card: &str) -> Result<bool> {
 
 /// Archive the board's cards that `selection` picks (`?1` binds `value`), recording
 /// the column each left. Archived cards are skipped, so a repeat changes nothing.
-fn archive(tx: &Transaction<'_>, selection: &str, value: &str, author: &str) -> Result<()> {
+/// Answers the cards it archived.
+fn archive(
+    tx: &Transaction<'_>,
+    selection: &str,
+    value: &str,
+    author: &str,
+) -> Result<Vec<String>> {
     let picked = format!("SELECT id FROM cards WHERE archived_ms=0 AND {selection}");
+    let cards: Vec<String> = tx
+        .prepare(&format!("{picked} ORDER BY position,id"))?
+        .query_map([value], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     tx.execute(
         &format!(
             "INSERT INTO card_activity(card,author,text,timestamp_ms)
@@ -288,7 +349,7 @@ fn archive(tx: &Transaction<'_>, selection: &str, value: &str, author: &str) -> 
         ),
         [value],
     )?;
-    Ok(())
+    Ok(cards)
 }
 
 /// Put an archived card back at the end of its column, or of the column the edit names.
@@ -328,7 +389,13 @@ fn ensure_column(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
     Ok(())
 }
 
-fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str) -> Result<()> {
+fn edit_column(
+    tx: &Transaction<'_>,
+    action: Action,
+    e: &BoardEdit,
+    author: &str,
+    changes: &mut Changes,
+) -> Result<()> {
     ensure_column(tx, e)?;
     match action {
         Action::RenameColumn => {
@@ -366,7 +433,11 @@ fn edit_column(tx: &Transaction<'_>, action: Action, e: &BoardEdit, author: &str
             }
             tx.execute("DELETE FROM columns WHERE id=?", [&e.column])?;
         }
-        Action::ArchiveColumn => archive(tx, "col=?1", &e.column, author)?,
+        Action::ArchiveColumn => {
+            for card in archive(tx, "col=?1", &e.column, author)? {
+                changes.push(&card, Change::Archived { restored: false });
+            }
+        }
         Action::SetColumnRole => set_role(tx, e)?,
         Action::MoveColumn => {
             if e.before != e.column {
@@ -458,7 +529,13 @@ fn column_activity(
     Ok(())
 }
 
-fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Editor) -> Result<()> {
+/// Answers the change the edit made, for the actions that produce card events.
+fn edit_card(
+    tx: &Transaction<'_>,
+    action: Action,
+    e: &BoardEdit,
+    editor: &Editor,
+) -> Result<Option<Change>> {
     let author = editor.author.as_str();
     match action {
         Action::Title => {
@@ -514,7 +591,10 @@ fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Edito
         }
         Action::Link | Action::Unlink => return edit_link(tx, action, e, editor),
         Action::RemoveCard => {
+            // Named while the card still resolves.
+            let removed = outbox::removed(tx, &e.card)?;
             tx.execute("DELETE FROM cards WHERE id=?", [&e.card])?;
+            return Ok(Some(removed));
         }
         Action::Priority
         | Action::Label
@@ -528,22 +608,60 @@ fn edit_card(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Edito
         Action::Detach => detach(tx, e)?,
         _ => bail!("unknown board action"),
     }
-    let Some(activity) = action.activity(&e.text) else {
-        return Ok(());
-    };
-    if tx.changes() > 0 {
+    // Read before the activity insert below resets it: whether the edit's own statement
+    // changed a row. Triggers' writes do not count, and a repeated edit changes none.
+    let changed = tx.changes() > 0;
+    let change = card_change(tx, action, e).filter(|_| changed);
+    if changed && let Some(activity) = action.activity(&e.text) {
         tx.execute(
             "INSERT INTO card_activity(card,author,text,timestamp_ms) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
             params![e.card, author, activity],
         )?;
     }
-    Ok(())
+    Ok(change)
+}
+
+/// The event-worthy change a card edit's statement made, if it changed a row. Checklist
+/// text, comment edits, activity removal and pictures produce no event.
+fn card_change(tx: &Transaction<'_>, action: Action, e: &BoardEdit) -> Option<Change> {
+    Some(match action {
+        Action::Title => Change::Updated { field: "title" },
+        Action::Describe => Change::Updated {
+            field: "description",
+        },
+        Action::Priority => Change::Updated { field: "priority" },
+        Action::Assign => Change::Assigned {
+            to: e.text.trim().to_owned(),
+        },
+        Action::Label => Change::Labeled {
+            added: vec![e.text.trim().to_owned()],
+            removed: Vec::new(),
+        },
+        Action::Unlabel => Change::Labeled {
+            added: Vec::new(),
+            removed: vec![e.text.trim().to_owned()],
+        },
+        // The comment's insert is the last statement, so its row ID is the new comment.
+        Action::Comment => Change::Commented {
+            comment: tx.last_insert_rowid(),
+        },
+        Action::Check | Action::Uncheck => Change::Checked {
+            item: e.entry_id,
+            done: action == Action::Check,
+        },
+        _ => return None,
+    })
 }
 
 /// Attach or detach a link. Card and worktree targets resolve to one stored form, the
 /// card or worktree ID, so every writer stores and matches the same text. An unlink
 /// removes every form an older link may have stored; a link rewrites those to the ID.
-fn edit_link(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Editor) -> Result<()> {
+fn edit_link(
+    tx: &Transaction<'_>,
+    action: Action,
+    e: &BoardEdit,
+    editor: &Editor,
+) -> Result<Option<Change>> {
     required(&e.kind, "resource kind")?;
     required(&e.text, "resource target")?;
     let target = link_target(tx, e, &editor.worktrees, action == Action::Link)?;
@@ -579,7 +697,11 @@ fn edit_link(tx: &Transaction<'_>, action: Action, e: &BoardEdit, editor: &Edito
             params![e.card, editor.author, activity],
         )?;
     }
-    Ok(())
+    Ok(changed.then(|| Change::Linked {
+        kind: e.kind.clone(),
+        target: target.stored,
+        added: action == Action::Link,
+    }))
 }
 
 /// While the card sits in the board's review-role column, record each linked worktree's

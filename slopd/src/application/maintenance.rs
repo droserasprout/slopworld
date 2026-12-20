@@ -103,6 +103,7 @@ impl Services {
             let workers = super::workers::Workers::new(app);
             tokio::spawn(async move { workers.dispatch_queued().await });
         }
+        self.flow_events.maintain();
         match self.timers.tick(sessions, app).await {
             Ok(true) => self.announce_library(&*configuration.config().await).await,
             Ok(false) => {}

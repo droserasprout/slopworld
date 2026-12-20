@@ -5,7 +5,7 @@ use snapshot::Filter;
 use wire::BoardEdit;
 
 fn board_with_cards<'a>(db: &'a mut Connection, titles: &[&str]) -> Transaction<'a> {
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "SW").unwrap();
     let column = snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone();
@@ -65,6 +65,7 @@ fn link_activity(card: &wire::BoardCard) -> usize {
 fn editor(worktrees: &[(&str, &str, &str)]) -> Editor {
     Editor {
         author: "agent".into(),
+        actor: crate::application::flow_events::actor("agent", None),
         worktrees: worktrees
             .iter()
             .map(|(id, name, path)| WorktreeTarget {
@@ -219,6 +220,7 @@ fn entering_review_pins_each_linked_worktree_head_and_reentering_repins() {
         };
         let editor = Editor {
             author: "agent".into(),
+            actor: crate::application::flow_events::actor("agent", None),
             worktrees: vec![WorktreeTarget {
                 id: "wt-1".into(),
                 name: "feature".into(),

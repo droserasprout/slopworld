@@ -94,11 +94,10 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                         || (edit.action == "link" && edit.kind == "worktree");
                     let config = app.config_authority.read_config().await;
                     let worktrees = link_worktrees(&app, &config, &edit.board, review);
+                    // The agent's stable identity, resolved while its name is authenticated.
+                    let actor = crate::application::flow_events::caller(&config, &cap);
                     drop(config);
-                    let mut editor = Editor {
-                        author: cap.principal().unwrap_or("host").to_owned(),
-                        worktrees,
-                    };
+                    let mut editor = Editor::new(actor, worktrees);
                     if review {
                         loop {
                             let result = boards

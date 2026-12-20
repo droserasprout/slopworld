@@ -31,7 +31,7 @@ fn roles(board: &wire::ProjectBoard) -> Vec<(&str, &str)> {
 #[test]
 fn a_new_board_types_every_default_column() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     assert_eq!(
@@ -50,7 +50,7 @@ fn a_new_board_types_every_default_column() {
 #[test]
 fn a_held_role_is_refused_never_moved_and_clearing_frees_it() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let columns = board(&tx).columns;
@@ -76,7 +76,7 @@ fn a_held_role_is_refused_never_moved_and_clearing_frees_it() {
 #[test]
 fn removing_a_column_frees_its_role() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let columns = board(&tx).columns;

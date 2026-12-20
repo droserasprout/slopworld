@@ -2,6 +2,7 @@
 //! Application operations retain runtime leases through cancellation; session adapters
 //! supply guards, configuration transactions and live attachment identity.
 use crate::config::{Config, ProjectCfg, expand};
+use crate::flows::events::{Actor, EventKind};
 use crate::worktrees::checkout::{
     RemovalOptions, checked_worktree_destination, create_managed_worktree_path,
     remove_worktree_checkout, validate_external_worktree,
@@ -366,6 +367,13 @@ impl<'a> Coordinator<'a> {
         *record = worktree.clone();
         self.runtime.save_worktree_records(&store).await?;
         self.runtime.publish_projects().await;
+        if worktree.phase == WorktreePhase::Ready {
+            let created = EventKind::WorktreeCreated {
+                worktree: worktree.id.clone(),
+                name: worktree.name.clone(),
+            };
+            self.runtime.record_event(&worktree, created).await;
+        }
         if !worktree.error.is_empty() {
             bail!(
                 "worktree {} retained after allocation failure: {}",
@@ -497,7 +505,9 @@ impl WorktreeRemoval {
 
     async fn forget(mut self, manager: &Worktrees) -> Result<()> {
         self.store.worktrees.remove(self.index);
-        manager.save_worktree_records(&self.store).await
+        manager.save_worktree_records(&self.store).await?;
+        manager.record_removed(&self.worktree).await;
+        Ok(())
     }
 
     async fn record_intent(&mut self, manager: &Worktrees) -> Result<()> {
@@ -522,7 +532,9 @@ impl WorktreeRemoval {
         match result {
             Ok(()) => {
                 self.store.worktrees.remove(self.index);
-                manager.save_worktree_records(&self.store).await
+                manager.save_worktree_records(&self.store).await?;
+                manager.record_removed(&self.worktree).await;
+                Ok(())
             }
             Err(error) => {
                 // A failed deletion remains inspectable and retryable. Deletion moves the
@@ -552,6 +564,29 @@ pub(crate) struct Worktrees {
 impl Worktrees {
     fn configuration(&self) -> super::Configuration {
         super::Configuration::new(&self.app)
+    }
+
+    /// Appends a worktree event once its record is saved. Creation and removal do not
+    /// carry their caller here, so the daemon is the actor; landing names its lander.
+    async fn record_event(&self, worktree: &Worktree, kind: EventKind) {
+        self.app
+            .services
+            .flow_events
+            .workspace
+            .record_async(super::flow_events::event(
+                worktree.project_id.clone(),
+                Actor::Daemon,
+                kind,
+            ))
+            .await;
+    }
+
+    async fn record_removed(&self, worktree: &Worktree) {
+        let removed = EventKind::WorktreeRemoved {
+            worktree: worktree.id.clone(),
+            name: worktree.name.clone(),
+        };
+        self.record_event(worktree, removed).await;
     }
 
     pub(crate) fn new(application: &super::Application) -> Self {

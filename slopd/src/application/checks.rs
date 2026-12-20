@@ -7,7 +7,8 @@
 //! the plan. A request returns once its runs are queued: no caller ever waits on a check
 //! (agent tool timeouts would kill a long wait), and land never runs one.
 
-use super::Application;
+use super::{Application, flow_events};
+use crate::flows::events::{Actor, EventKind};
 use crate::checks::runner::{self, Ended, Job};
 use crate::checks::store::Store;
 use crate::checks::{CheckRun, RunStatus, TAIL_BYTES, Trigger, tree};
@@ -333,13 +334,40 @@ impl RunTask {
                 run.ended_ms = crate::clock::unix_ms();
             })
             .await;
-        if let Err(error) = saved {
-            tracing::warn!(run = %self.id, "saving the check run failed: {error:#}");
+        match saved {
+            Ok(true) => self.finished(status).await,
+            // The record was pruned meanwhile: nothing final to announce.
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(run = %self.id, "saving the check run failed: {error:#}");
+            }
         }
         state.cancels.lock().await.remove(&self.id);
         state
             .ended
             .send_modify(|ended| *ended = ended.wrapping_add(1));
+    }
+
+    /// Appends `check.finished` once the final status is saved. The daemon ran the check,
+    /// whoever asked for it.
+    async fn finished(&self, status: RunStatus) {
+        let finished = EventKind::CheckFinished {
+            run: self.id.clone(),
+            worktree: self.target.worktree.id.clone(),
+            check: self.check.name.clone(),
+            status: status.as_str().to_owned(),
+            passed: status == RunStatus::Passed,
+        };
+        self.app
+            .services
+            .flow_events
+            .workspace
+            .record_async(flow_events::event(
+                self.target.project.id.clone(),
+                Actor::Daemon,
+                finished,
+            ))
+            .await;
     }
 
     /// Waits for the slot, then runs the check: `(status, exit, detail)`.

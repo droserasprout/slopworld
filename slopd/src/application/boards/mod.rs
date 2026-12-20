@@ -1,11 +1,15 @@
 //! SQLite owns board membership, ordering and card metadata. Accepted project IDs
 //! supply board liveness. No board operation controls a session or a worktree.
+//! Card edits also write their flow events into the board outbox (`outbox`), in the
+//! edit's own transaction; the flow engine reads them through [`BoardOutbox`].
 mod action;
 pub(crate) use action::Action;
 mod edits;
 pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, ReviewHead, ReviewHeads, WorktreeTarget};
 mod landing;
 pub(crate) use landing::LandingCard;
+mod outbox;
+pub(crate) use outbox::BoardOutbox;
 mod snapshot;
 use crate::shared::wire;
 use anyhow::{Context, Result};
@@ -17,6 +21,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
+use tokio::sync::Notify;
 
 /// A writer connection and a reader connection, each opened lazily so `prepare_cached`
 /// statements carry across calls. Reads that change nothing use the reader, so in WAL
@@ -29,6 +34,8 @@ pub(crate) struct Store {
     /// Set once the writer has prepared the schema: whether the file keeps a write-ahead
     /// log. Without one a reader would block on the writer's lock, so reads use the writer.
     wal: Arc<OnceLock<bool>>,
+    /// Signalled after an edit commits that wrote flow events.
+    appended: Arc<Notify>,
 }
 
 impl Store {
@@ -38,6 +45,20 @@ impl Store {
             db: Arc::default(),
             reader: Arc::default(),
             wal: Arc::default(),
+            appended: Arc::default(),
+        }
+    }
+
+    /// The store, signalling `appended` (shared with the workspace log) after each
+    /// commit that wrote flow events.
+    pub(crate) fn notifying(self, appended: Arc<Notify>) -> Self {
+        Self { appended, ..self }
+    }
+
+    /// The board outbox, for the flow engine and retention.
+    pub(crate) fn outbox(&self) -> BoardOutbox {
+        BoardOutbox {
+            store: self.clone(),
         }
     }
 
@@ -58,14 +79,16 @@ impl Store {
         } else {
             Access::Read
         };
-        self.transaction(projects, access, move |tx, revision| {
+        let (catalog, wrote_events) = self
+            .transaction(projects, access, move |tx, revision| {
             let Some((edit, editor)) = edit else {
                 let revision = revision.current(tx)?.revision(None);
-                return Ok(wire::BoardCatalog {
+                return Ok((wire::BoardCatalog {
                     revision,
                     ..snapshot::read(tx)?
-                });
+                }, false));
             };
+            let issued = outbox::last_seq(tx)?;
             let board = edit.board.clone();
             // Resolved before the edit: a removed card no longer resolves after it.
             let card = match Action::parse(&edit.action) {
@@ -85,13 +108,19 @@ impl Store {
                     ..Filter::default()
                 },
             };
-            Ok(wire::BoardCatalog {
+            let wrote_events = outbox::last_seq(tx)? != issued;
+            Ok((wire::BoardCatalog {
                 revision,
                 created: created.unwrap_or_default(),
                 ..snapshot::read_filtered(tx, shown)?
-            })
+            }, wrote_events))
         })
-        .await
+        .await?;
+        if wrote_events {
+            // One consumer (the engine): a stored permit covers a commit between its reads.
+            self.appended.notify_one();
+        }
+        Ok(catalog)
     }
 
     /// A read as `request` asks. A `known` revision that is still current answers
@@ -167,6 +196,21 @@ impl Store {
                 .collect::<rusqlite::Result<_>>()?)
         })
         .await
+    }
+
+    /// Runs `operation` on the writer connection from a blocking caller (the outbox
+    /// reader and retention), opening it, and so preparing the schema, if needed.
+    fn blocking<T>(&self, operation: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut slot = connection(&self.db);
+        let db = match slot.as_mut() {
+            Some(db) => db,
+            None => {
+                let (db, wal) = open(&self.path)?;
+                self.wal.get_or_init(|| wal);
+                slot.insert(db)
+            }
+        };
+        operation(db)
     }
 
     async fn transaction<T: Send + 'static>(
@@ -431,7 +475,7 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
              ALTER TABLE cards ADD COLUMN updated_ms INTEGER NOT NULL DEFAULT 0;",
         )?;
     }
-    tx.execute_batch(include_str!("schema.sql"))?;
+    create_tables(&tx)?;
     if untimed {
         backfill_card_times(&tx)?;
     }
@@ -443,6 +487,15 @@ fn prepare_schema(db: &mut Connection) -> Result<()> {
     }
     tx.commit()?;
     Ok(())
+}
+
+/// The board tables (`schema.sql`) and the flow event outbox; idempotent.
+fn create_tables(db: &Connection) -> Result<()> {
+    db.execute_batch(include_str!("schema.sql"))?;
+    crate::application::flow_events::outbox::create(
+        db,
+        crate::application::flow_events::outbox::BOARD_TABLE,
+    )
 }
 
 /// Cards from before `created_ms` and `updated_ms` take them from their recorded history:
@@ -617,6 +670,8 @@ pub(crate) fn identities(cfg: &crate::config::Config) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod event_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]

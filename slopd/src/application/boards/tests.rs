@@ -5,7 +5,7 @@ use wire::BoardEdit;
 #[test]
 fn column_transition_is_recorded_once_across_retries() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let board = snapshot::read(&tx).unwrap().boards.remove(0);
@@ -78,6 +78,7 @@ async fn review_edits_request_only_linked_heads_and_retry_the_pin_transaction() 
         .remove(0);
     let mut editor = Editor {
         author: "agent".into(),
+        actor: crate::application::flow_events::actor("agent", None),
         worktrees: ["one", "two", "three"]
             .into_iter()
             .map(|id| WorktreeTarget {
@@ -200,6 +201,7 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
         edit.kind = "worktree".into();
         let editor = Editor {
             author: "agent".into(),
+            actor: crate::application::flow_events::actor("agent", None),
             worktrees: vec![WorktreeTarget {
                 id: "wt-1".into(),
                 name: "checkout".into(),
@@ -265,7 +267,7 @@ async fn move_from_archive_is_rejected_and_preserves_discussion() {
 #[test]
 fn an_expected_title_refuses_a_write_aimed_at_another_card() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let mut edit = BoardEdit {
@@ -313,7 +315,7 @@ fn an_expected_title_refuses_a_write_aimed_at_another_card() {
 #[test]
 fn exact_insertion_and_repeated_link_removal_preserve_neighbors() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let mut edit = wire::BoardEdit {
@@ -471,7 +473,7 @@ async fn concurrent_creation_and_retirement_survive_restart_and_prefix_change() 
 #[test]
 fn default_prefix_avoids_root_and_other_reserved_project_names() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     ensure_board(&tx, "one", "Root", "").unwrap();
@@ -490,7 +492,7 @@ fn default_prefix_avoids_root_and_other_reserved_project_names() {
 #[test]
 fn rekeying_recycles_the_previous_key_and_preserves_relations() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     ensure_board(&tx, "p", "P", "").unwrap();
@@ -540,7 +542,7 @@ fn rekeying_recycles_the_previous_key_and_preserves_relations() {
 #[test]
 fn priority_labels_and_checklist_round_trip_with_activity() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let mut edit = BoardEdit {
@@ -625,7 +627,7 @@ fn priority_labels_and_checklist_round_trip_with_activity() {
 #[test]
 fn pictures_need_a_supported_type_and_leave_with_their_card() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let mut edit = BoardEdit {
@@ -681,7 +683,7 @@ fn pictures_need_a_supported_type_and_leave_with_their_card() {
 #[test]
 fn unchanged_text_saves_record_no_activity() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     let mut edit = BoardEdit {
@@ -849,7 +851,7 @@ async fn a_read_that_must_archive_waits_for_a_concurrent_writer() {
 #[test]
 fn a_board_read_costs_the_same_queries_for_any_number_of_cards() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "root").unwrap();
     ensure_board(&tx, "other", "Other", "other").unwrap();

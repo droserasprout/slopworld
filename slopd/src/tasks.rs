@@ -31,11 +31,36 @@ crate::wire_enum!(Status, {
 });
 
 impl Status {
+    /// The wire name, as serde writes it.
+    pub(crate) fn name(self) -> &'static str {
+        use crate::shared::protocol::enums::task_status;
+        match self {
+            Status::Queued => task_status::QUEUED,
+            Status::Accepted => task_status::ACCEPTED,
+            Status::Working => task_status::WORKING,
+            Status::Checking => task_status::CHECKING,
+            Status::Done => task_status::DONE,
+            Status::Failed => task_status::FAILED,
+            Status::Canceled => task_status::CANCELED,
+        }
+    }
+
     /// Whether the task reached a final state.
     /// `prune` may remove these tasks. An inbox excludes them unless requested.
     pub fn is_terminal(self) -> bool {
         matches!(self, Status::Done | Status::Failed | Status::Canceled)
     }
+}
+
+/// Told about each task change once it is on disk, by the blocking writer that made it:
+/// the flow event journal (`application::flow_events`) turns these into task events. An
+/// observer cannot fail or undo the change; it handles its own errors.
+pub(crate) trait TaskObserver: Send + Sync {
+    /// `task` was written; `before` is its previously accepted status and history length,
+    /// `None` for a new task.
+    fn persisted(&self, before: Option<(Status, usize)>, task: &Task);
+    /// `task` was removed by `by`: a participant identity, or `host` for a forced removal.
+    fn retired(&self, task: &Task, by: &str);
 }
 
 /// Resolved by the manager while the session boundary holds identity stable.

@@ -100,6 +100,7 @@ impl Fixture {
     async fn edit(&self, edit: BoardEdit, head: &str) -> crate::shared::wire::BoardCatalog {
         let editor = Editor {
             author: "host".into(),
+            actor: crate::application::flow_events::actor("host", None),
             worktrees: vec![WorktreeTarget {
                 id: TREE.into(),
                 name: "feature".into(),

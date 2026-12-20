@@ -30,6 +30,15 @@ impl TaskStore {
             .map(Self::new)
     }
 
+    /// Reports every later task commit to `observer` (the flow event journal).
+    pub(crate) fn observe(&self, observer: Arc<dyn crate::tasks::TaskObserver>) {
+        // Called once at startup, before any operation could have poisoned the lock.
+        self.writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .observe(observer);
+    }
+
     pub(crate) fn new(tasks: crate::tasks::Tasks) -> Self {
         Self {
             accepted: tasks.accepted(),

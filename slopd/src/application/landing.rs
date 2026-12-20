@@ -512,7 +512,11 @@ impl Landing {
 
         // Record the successful merge before the board and cleanup. Without that
         // evidence a contained tip cannot safely resume land.
-        if merged && let Err(error) = self.record_fast_forward(&selected, &readiness.git).await {
+        if merged
+            && let Err(error) = self
+                .record_fast_forward(&selected, &readiness.git, &request.lander)
+                .await
+        {
             report.step(
                 "record",
                 StepState::Failed,
@@ -549,7 +553,13 @@ impl Landing {
 
     /// Persist the receipt under the usual catalog guards, updating the current
     /// record so another worktree's changes cannot be overwritten.
-    async fn record_fast_forward(&self, selected: &Selected, git: &Observation) -> Result<()> {
+    /// Then appends `worktree.landed`, attributed to the lander.
+    async fn record_fast_forward(
+        &self,
+        selected: &Selected,
+        git: &Observation,
+        lander: &Lander,
+    ) -> Result<()> {
         let target = git.target.as_ref().context("no target branch")?;
         self.app
             .sessions
@@ -576,7 +586,27 @@ impl Landing {
                 });
                 configuration.save_worktrees(&store).await
             })
-            .await
+            .await?;
+        let actor = crate::application::flow_events::caller(
+            &*self.app.config_authority.read_config().await,
+            &lander.cap,
+        );
+        let landed = crate::flows::events::EventKind::WorktreeLanded {
+            worktree: selected.worktree.id.clone(),
+            target: target.reference.clone(),
+            tip: git.tip.clone(),
+        };
+        self.app
+            .services
+            .flow_events
+            .workspace
+            .record_async(crate::application::flow_events::event(
+                selected.project.id.clone(),
+                actor,
+                landed,
+            ))
+            .await;
+        Ok(())
     }
 
     /// Observes the worktree and reports the check step; `None` when landing stops here.
@@ -1045,8 +1075,13 @@ impl Landing {
             comment = format!("Landed {} on {}.", short(&git.tip), report.target);
         }
         let options = request.options;
-        let projects =
-            crate::application::boards::identities(&*self.app.config_authority.read_config().await);
+        let (projects, lander) = {
+            let config = self.app.config_authority.read_config().await;
+            (
+                crate::application::boards::identities(&config),
+                crate::application::flow_events::caller(&config, &request.lander.cap),
+            )
+        };
         let mut lines = Vec::new();
         let mut failed = false;
         for card in &readiness.cards {
@@ -1063,7 +1098,7 @@ impl Landing {
                 .app
                 .services
                 .boards
-                .record_landing(projects.clone(), card, &request.lander.name, comment)
+                .record_landing(projects.clone(), card, &lander, comment)
                 .await;
             lines.push(match result {
                 Err(error) => {

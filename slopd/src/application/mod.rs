@@ -38,6 +38,7 @@ pub(crate) mod projects;
 pub(crate) mod stored_state;
 pub(crate) use library::{LibraryMutation, LibraryRuntime};
 pub(crate) mod boards;
+pub(crate) mod flow_events;
 mod maintenance;
 pub(crate) mod startup;
 pub(crate) mod timers;
@@ -52,6 +53,8 @@ use tokio::sync::{RwLock, broadcast};
 pub(crate) struct Services {
     tasks: TaskStore,
     pub(crate) boards: boards::Store,
+    /// The flow event journal: the board and workspace outboxes and their wake-up.
+    pub(crate) flow_events: Arc<flow_events::FlowEvents>,
     pub(crate) timers: timers::Timers,
     pub(crate) catalogs: Arc<catalogs::CatalogState>,
     pub(crate) templates: AgentTemplates,
@@ -102,9 +105,14 @@ impl Services {
         templates: AgentTemplates,
     ) -> Self {
         let events = EventPublisher::new(event_capacity);
+        let appended = Arc::new(tokio::sync::Notify::new());
+        let boards = boards::Store::new(data.join("boards.sqlite3")).notifying(appended.clone());
+        let flow_events = Arc::new(flow_events::FlowEvents::new(data, &boards, appended));
+        tasks.observe(flow_events.workspace.clone());
         Self {
             tasks,
-            boards: boards::Store::new(data.join("boards.sqlite3")),
+            boards,
+            flow_events,
             timers: timers::Timers::new(data.join("timer-state.json")),
             catalogs: Arc::new(catalogs::CatalogState::new(None, None)),
             templates,

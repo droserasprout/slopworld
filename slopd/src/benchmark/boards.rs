@@ -39,6 +39,7 @@ fn wait<T>(future: impl std::future::Future<Output = T>) -> T {
 fn host() -> Editor {
     Editor {
         author: "host".into(),
+        actor: crate::application::flow_events::actor("host", None),
         worktrees: Vec::new(),
     }
 }

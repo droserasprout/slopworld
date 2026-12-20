@@ -5,7 +5,7 @@ use snapshot::Filter;
 use wire::BoardEdit;
 
 fn board_with_cards<'a>(db: &'a mut Connection, titles: &[&str]) -> Transaction<'a> {
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    create_tables(&db).unwrap();
     let tx = db.transaction().unwrap();
     ensure_board(&tx, "root", "Root", "SW").unwrap();
     let column = snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone();
