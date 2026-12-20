@@ -2,6 +2,7 @@ import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import {
   AnswerRefused,
+  answerComment,
   answerProblem,
   commentRule,
   decisionsByProject,
@@ -18,6 +19,7 @@ import {
   NotificationSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { askerLabel, deadlineLabel } from "../src/views/inbox/InboxView";
+import { decisionLinks, linkOpens, worktreeScope } from "../src/views/inbox/links";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 const decision = (id: string, fields: Record<string, unknown> = {}): Decision =>
@@ -126,9 +128,31 @@ describe("inbox service", () => {
         decision("d1", { state: "answered", answer: { choice: answer.choice, comment: answer.comment, by: "host" } }),
       );
     });
-    const answered = await service.answer("d1", "changes", "rename it");
+    const answered = await service.answer(decision("d1"), "changes", "rename it");
     expect(answered.answer).toMatchObject({ choice: "changes", comment: "rename it" });
     expect(daemon.to("GET /api/inbox")).toHaveLength(1);
+  });
+
+  it("sends a comment only with a choice that takes one, after switching choices", async () => {
+    const { daemon, service } = await inbox();
+    const sent: { choice: string; comment: string }[] = [];
+    daemon.route("POST /api/decisions/d1/answer", ({ body }) => {
+      const { choice, comment } = fromBinary(DecisionReplySchema, body!);
+      sent.push({ choice, comment });
+      return reply(DecisionSchema, decision("d1", { state: "answered" }));
+    });
+    // Typed for "Request changes", then the reviewer lands instead.
+    const typed = "  rename the flag  ";
+    expect(answerProblem(decision("d1"), "land", typed)).toBeNull();
+    await service.answer(decision("d1"), "land", typed);
+    await service.answer(decision("d1"), "deploy", typed);
+    await service.answer(decision("d1"), "changes", typed);
+    expect(sent).toEqual([
+      { choice: "land", comment: "" },
+      { choice: "deploy", comment: "rename the flag" },
+      { choice: "changes", comment: "rename the flag" },
+    ]);
+    expect(answerComment(decision("q", { choices: [], comment: "optional" }), "", " yes ")).toBe("yes");
   });
 
   it("reports a refused answer with the decision as it stands: the first answer wins", async () => {
@@ -139,7 +163,7 @@ describe("inbox service", () => {
     daemon.route("GET /api/decisions/d1", () =>
       reply(DecisionSchema, decision("d1", { state: "answered", answer: { choice: "land", by: "host" } })),
     );
-    const refused = await service.answer("d1", "changes", "no").catch((error: unknown) => error);
+    const refused = await service.answer(decision("d1"), "changes", "no").catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(AnswerRefused);
     expect((refused as AnswerRefused).message).toBe("decision d1 was already answered");
     expect((refused as AnswerRefused).decision?.answer?.choice).toBe("land");
@@ -154,7 +178,7 @@ describe("inbox service", () => {
     daemon.route("GET /api/decisions/d1", () => {
       throw refusal(404, "gone");
     });
-    const refused = await service.answer("d1", "land", "").catch((error: unknown) => error);
+    const refused = await service.answer(decision("d1"), "land", "").catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(AnswerRefused);
     expect((refused as AnswerRefused).decision).toBeUndefined();
   });
@@ -164,7 +188,7 @@ describe("inbox service", () => {
     daemon.route("POST /api/decisions/d1/answer", () => {
       throw refusal(501, "Answering decisions is not implemented yet");
     });
-    await expect(service.answer("d1", "land", "")).rejects.not.toBeInstanceOf(AnswerRefused);
+    await expect(service.answer(decision("d1"), "land", "")).rejects.not.toBeInstanceOf(AnswerRefused);
   });
 
   it("dismisses alerts only when asked", async () => {
@@ -234,5 +258,36 @@ describe("answering rules", () => {
       "Deadline passed: Land applies.",
     );
     expect(deadlineLabel(decision("d"), now)).toBeNull();
+  });
+});
+
+describe("decision links", () => {
+  const scope = (worktree: string, name: string, projectId: string) =>
+    ({
+      key: worktree,
+      project: projectId,
+      projectId,
+      worktree,
+      name,
+      label: name,
+      root: `/${name}`,
+      branch: name,
+    }) as const;
+
+  it("resolves a worktree by ID, else by name within the decision's project", () => {
+    const scopes = [scope("w1", "fix", "p1"), scope("w2", "fix", "p2"), scope("w3", "other", "p1")];
+    expect(worktreeScope(scopes, "w3")?.worktree).toBe("w3");
+    expect(worktreeScope(scopes, "fix", "p2")?.worktree).toBe("w2");
+    expect(worktreeScope(scopes, "gone", "p1")).toBeUndefined();
+  });
+
+  it("adds the decision's run when its context does not name it", () => {
+    const withRun = decision("d", { run: "r-12", about: [{ kind: "worktree", id: "w1", label: "fix" }] });
+    expect(decisionLinks(withRun).map(({ kind, id }) => `${kind}:${id}`)).toEqual(["worktree:w1", "run:r-12"]);
+    const named = decision("d", { run: "r-12", about: [{ kind: "run", id: "r-12", label: "deliver #12" }] });
+    expect(decisionLinks(named).map(({ label }) => label)).toEqual(["deliver #12"]);
+    expect(decisionLinks(decision("d"))).toEqual([]);
+    expect(linkOpens({ kind: "worktree" })).toBe(true);
+    expect(linkOpens({ kind: "run" })).toBe(false);
   });
 });

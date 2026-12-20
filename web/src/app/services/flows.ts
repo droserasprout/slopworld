@@ -71,6 +71,9 @@ flow(
 /** The daemon refused a save: the flow changed since `base_hash` was read. */
 export class FlowConflict extends Error {}
 
+/** The daemon refused to create a flow: one with that name exists. A create never replaces. */
+export class FlowExists extends Error {}
+
 /** A flow's saved source, read while a view holds it. */
 export interface HeldFlow {
   readonly value: Value<FlowSource | null>;
@@ -165,8 +168,9 @@ export class FlowsService {
   }
 
   /**
-   * Create or replace a flow's source. Diagnostics never block saving. With `baseHash` the
-   * daemon refuses a flow saved since then (`FlowConflict`).
+   * Create or replace a flow's source. Diagnostics never block saving. Without `baseHash` it
+   * only creates, refused when the flow exists (`FlowExists`); with it, refused when the flow
+   * was saved since then (`FlowConflict`).
    */
   async save(body: FlowSave): Promise<FlowSource> {
     const generation = requireConnection(this.hub);
@@ -174,7 +178,10 @@ export class FlowsService {
     try {
       reply = await this.hub.call("flows", "POST", { body, caller: HOST });
     } catch (error) {
-      if (error instanceof DaemonHttpError && error.status === 409) throw new FlowConflict(describeError(error));
+      if (error instanceof DaemonHttpError && error.status === 409) {
+        if (!body.baseHash) throw new FlowExists(`A flow named ${body.name ?? ""} already exists in this project.`);
+        throw new FlowConflict(describeError(error));
+      }
       throw error;
     } finally {
       if (this.hub.generation === generation) void this.list.refresh();
@@ -184,7 +191,24 @@ export class FlowsService {
     return reply;
   }
 
-  /** Change a flow's mode or approval; the daemon refuses what the flow may not do yet. */
+  /**
+   * Read a held flow's source now, publishing it; throws when the read fails, unlike a
+   * refresh, which keeps the last value. The page reloads a draft away only on this answer.
+   */
+  async reload(project: string, name: string): Promise<FlowSource> {
+    const generation = requireConnection(this.hub);
+    const source = await this.hub.call("flow", "GET", { params: { project, name }, caller: HOST });
+    requireConnection(this.hub, generation);
+    this.#sources.get(flowKey(project, name))?.resource.publish(source);
+    return source;
+  }
+
+  /**
+   * Change a flow's mode or approval; the daemon refuses what the flow may not do yet. The
+   * reply's summary joins a held source only when it describes the same saved version and no
+   * read is under way; otherwise the source is read again, so a summary never pairs with
+   * another version's text (whose hash a later save would send as its base).
+   */
   async settings(project: string, name: string, body: FlowSettingsChange): Promise<FlowSummary> {
     const generation = requireConnection(this.hub);
     try {
@@ -192,7 +216,9 @@ export class FlowsService {
       requireConnection(this.hub, generation);
       const held = this.#sources.get(flowKey(project, name))?.resource;
       const source = held?.value.get();
-      if (held && source) held.publish({ ...source, summary });
+      if (held && source && source.summary?.hash === summary.hash && !held.loading.get()) {
+        held.publish({ ...source, summary });
+      } else if (held) void held.refresh();
       return summary;
     } finally {
       if (this.hub.generation === generation) void this.list.refresh();

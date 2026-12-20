@@ -20,7 +20,7 @@ import { projectLabel } from "../flows/FlowsView";
 import { MarkdownText } from "../markdown/MarkdownText";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openTask } from "../tasks/taskActions";
-import { linkOpens, openFlowLink } from "./links";
+import { decisionLinks, linkOpens, openFlowLink } from "./links";
 import "./inbox.css";
 
 export const inboxView: ViewDefinition = {
@@ -224,6 +224,7 @@ function DecisionCard(props: {
   });
 
   const open = () => !props.decision.choices.length;
+  const links = createMemo(() => decisionLinks(props.decision));
   const commenting = () => open() || props.decision.choices.some((each) => each.comment !== "none" && each.comment);
 
   async function answer(choice: string): Promise<void> {
@@ -238,7 +239,7 @@ function DecisionCard(props: {
     setBusy(true);
     setError(null);
     try {
-      await app.services.inbox.answer(props.decision.id, choice, text);
+      await app.services.inbox.answer(props.decision, choice, text);
       const label = choice ? choiceLabel(props.decision, choice) : "your answer";
       showNotice(`${props.decision.title}: ${label}`, "success");
     } catch (failure) {
@@ -261,9 +262,9 @@ function DecisionCard(props: {
       <Show when={props.decision.body}>
         <MarkdownText class="inbox-body" text={props.decision.body} />
       </Show>
-      <Show when={props.decision.about.length}>
+      <Show when={links().length}>
         <ul class="inbox-links" aria-label="About">
-          <For each={props.decision.about} keyed={(link) => `${link.kind}:${link.id}`}>
+          <For each={links()} keyed={(link) => `${link.kind}:${link.id}`}>
             {(link) => (
               <li>
                 <Show
@@ -274,7 +275,11 @@ function DecisionCard(props: {
                     </span>
                   }
                 >
-                  <button type="button" class="inbox-link" onClick={() => openFlowLink(app, link())}>
+                  <button
+                    type="button"
+                    class="inbox-link"
+                    onClick={() => openFlowLink(app, link(), props.decision.project)}
+                  >
                     {link().kind}: {link().label || link().id}
                   </button>
                 </Show>

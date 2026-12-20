@@ -135,27 +135,12 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
     return known(name) ? () => openTerminal(app, name) : undefined;
   };
 
-  // The focused pane of a window the user is attending to counts as watched: it decides
-  // what shows, not what stays pending. A bell the daemon latched while notifications for it
-  // are off leaves no pending entry, only the latch, which gates the next bell's notice; a
-  // watched pane clears that latch alone (a dismissal naming the session, sent only while
-  // nothing of the session is pending, so it removes nothing).
+  // The focused pane of a window the user is attending to counts as watched. It decides what
+  // shows, never what stays pending: this client sends no dismissal of its own. Pending items
+  // leave when the daemon resolves their cause or the user dismisses them in the Inbox.
   const attending = () => host.focused() && host.present();
-  const rung = (name: string) =>
-    app.hub.sessions.get().some((session) => session.name === name && session.runtime?.bell);
-  const seen = () => {
-    const name = attending() ? focusedSession(app) : null;
-    if (name && rung(name) && !notifications.forSession(name).length) notifications.dismiss([], name);
-  };
-  const report = () => {
-    notifications.focus(host.focused(), host.canNotify());
-    seen();
-  };
+  const report = () => notifications.focus(host.focused(), host.canNotify());
   host.watch(report);
-  app.workspace.focused.subscribe(seen);
-  app.workspace.layout.subscribe(seen);
-  notifications.pending.subscribe(seen);
-  app.hub.sessions.subscribe(seen);
   report();
 
   notifications.onDelivery((delivery: Delivery) => {

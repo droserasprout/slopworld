@@ -13,9 +13,9 @@ import { useApp } from "../../app/context";
 import {
   FLOW_MODES,
   FlowConflict,
+  FlowExists,
   type FlowMode,
   flowMode,
-  type HeldFlow,
   MODE_LABELS,
   modeBlocked,
 } from "../../app/services/flows";
@@ -30,6 +30,7 @@ import { diagnosticCounts, type FlowFile } from "./diagnostics";
 import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor, FlowTexts } from "./flowEditor";
 import "./flows.css";
+import { ReplyOrder } from "./replyOrder";
 
 export const flowView: ViewDefinition = {
   id: "flow",
@@ -53,27 +54,35 @@ function FlowView(props: ViewProps) {
   const app = useApp();
   const { flows, projects } = app.services;
   const catalog = useValue(projects.catalog.value);
+  const endpoint = useValue(app.hub.endpointIdentity);
   const project = () => props.pane.props.project ?? "";
   const name = () => props.pane.props.name ?? "";
 
-  const [held, setHeld] = createSignal<HeldFlow>();
   const [source, setSource] = createSignal<FlowSource | null>(null);
   const [loadError, setLoadError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [widget, setWidget] = createSignal<FlowEditor>();
+  /** The daemon the editor's text came from; its draft is never sent to another. */
+  const [editorEndpoint, setEditorEndpoint] = createSignal<number | undefined>();
   const [file, setFile] = createSignal<FlowFile>("flow");
   const [dirty, setDirty] = createSignal(false);
+  /** Bumped by every change of either file and by every reset: replies name the one they answer. */
+  const [draftRevision, setDraftRevision] = createSignal(0);
   const [saving, setSaving] = createSignal(false);
+  const [reloading, setReloading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [conflict, setConflict] = createSignal(false);
   const [checkError, setCheckError] = createSignal<string | null>(null);
   const [diagnostics, setDiagnostics] = createSignal<readonly FlowDiagnostic[]>([]);
-  const [tests, setTests] = createSignal<readonly FlowTestResult[] | null>(null);
+  const [tests, setTests] = createSignal<{ results: readonly FlowTestResult[]; revision: number } | null>(null);
   const [testing, setTesting] = createSignal(false);
   const [settingsBusy, setSettingsBusy] = createSignal(false);
-  /** The saved texts and hash the draft started from. */
+  /** The saved texts the draft started from. */
   let baseline: FlowTexts = { text: "", testText: "" };
   const [baseHash, setBaseHash] = createSignal("");
+  /** Diagnostics from checks, saves and test runs; test results from test runs. */
+  const diagnosticsOrder = new ReplyOrder();
+  const testsOrder = new ReplyOrder();
   let host!: HTMLDivElement;
 
   // The saved source of the flow this pane names, held while the pane lives.
@@ -82,7 +91,6 @@ function FlowView(props: ViewProps) {
     ([projectId, flowName]) => {
       if (!projectId || !flowName) return;
       const flow = flows.watchSource(projectId, flowName);
-      setHeld(flow);
       const offs = [
         flow.value.subscribe((value) => setSource(value)),
         flow.error.subscribe((value) => setLoadError(value)),
@@ -132,51 +140,72 @@ function FlowView(props: ViewProps) {
 
   const texts = (value: FlowSource): FlowTexts => ({ text: value.text, testText: value.testText });
 
-  /** The flow the editor was mounted for; a pane reused for another flow mounts afresh. */
-  let mountedFor = "";
+  /** Take a saved version as the new starting point; replies for older drafts no longer publish. */
+  function adopt(value: FlowSource, editor?: FlowEditor): void {
+    baseline = texts(value);
+    setBaseHash(value.summary?.hash ?? "");
+    diagnosticsOrder.reset();
+    testsOrder.reset();
+    setDiagnostics(value.diagnostics);
+    setTests(null);
+    setCheckError(null);
+    setConflict(false);
+    setDirty(false);
+    setDraftRevision(untrack(draftRevision) + 1);
+    editor?.reset(baseline);
+  }
 
-  /** Show a saved version: the editor takes it unless it holds a draft. */
+  function dropEditor(): void {
+    untrack(widget)?.destroy();
+    setWidget(undefined);
+    setEditorEndpoint(undefined);
+    mountedFor = "";
+    setDirty(false);
+    setConflict(false);
+    setCheckError(null);
+    setTests(null);
+  }
+
+  /** The daemon and flow the editor was mounted for. */
+  let mountedFor = "";
+  /** Bumped when a discarded draft makes way for the current daemon's source. */
+  const [remounts, setRemounts] = createSignal(0);
+
+  function discardDraft(): void {
+    dropEditor();
+    setRemounts(untrack(remounts) + 1);
+  }
+
+  /**
+   * Show a saved version: the editor takes it unless it holds a draft. Another flow in the
+   * pane, or another daemon without a draft, mounts afresh; a draft written against another
+   * daemon stays on screen, inert, until the user discards it (`stale`).
+   */
   createEffect(
-    () => [source(), project(), name()] as const,
-    ([value, projectId, flowName]) => {
-      const key = `${projectId}\n${flowName}`;
-      let editor = untrack(widget);
-      if (editor && mountedFor !== key) {
-        editor.destroy();
-        editor = undefined;
-        setWidget(undefined);
-        setDirty(false);
-        setConflict(false);
-        setCheckError(null);
-        setTests(null);
+    () => [source(), endpoint(), project(), name(), remounts()] as const,
+    ([value, daemon, projectId, flowName]) => {
+      const key = `${daemon ?? ""}\n${projectId}\n${flowName}`;
+      if (untrack(widget) && mountedFor !== key) {
+        const sameFlow = mountedFor.endsWith(`\n${projectId}\n${flowName}`);
+        if (!sameFlow || !untrack(dirty)) dropEditor();
+        else return;
       }
       if (!value) return;
+      const editor = untrack(widget);
       if (editor) {
-        if (untrack(dirty)) return;
-        if (value.summary?.hash === untrack(baseHash)) return;
-        baseline = texts(value);
-        setBaseHash(value.summary?.hash ?? "");
-        setDiagnostics(value.diagnostics);
-        setTests(null);
-        editor.reset(baseline);
+        if (untrack(dirty) || value.summary?.hash === untrack(baseHash)) return;
+        adopt(value, editor);
         return;
       }
       if (mountedFor === key) return;
       mountedFor = key;
-      baseline = texts(value);
-      setBaseHash(value.summary?.hash ?? "");
-      setDiagnostics(value.diagnostics);
       void import("./flowEditor")
         .then(({ mountFlowEditor }) => {
-          // Another flow took the pane while the editor loaded.
+          // Another flow or daemon took the pane while the editor loaded.
           if (mountedFor !== key) return;
           // A newer saved version may have arrived meanwhile.
-          const latest = untrack(source);
-          if (latest) {
-            baseline = texts(latest);
-            setBaseHash(latest.summary?.hash ?? "");
-            setDiagnostics(latest.diagnostics);
-          }
+          adopt(untrack(source) ?? value);
+          setEditorEndpoint(daemon);
           setWidget(
             mountFlowEditor(host, {
               ...baseline,
@@ -184,6 +213,7 @@ function FlowView(props: ViewProps) {
               file: untrack(file),
               editable: true,
               changed: () => {
+                setDraftRevision(untrack(draftRevision) + 1);
                 const now = untrack(widget)?.texts();
                 setDirty(!!now && (now.text !== baseline.text || now.testText !== baseline.testText));
               },
@@ -201,38 +231,54 @@ function FlowView(props: ViewProps) {
   );
 
   const summary = () => source()?.summary;
+  /** The editor's text belongs to a daemon the client no longer talks to. */
+  const stale = () => !!widget() && editorEndpoint() !== endpoint();
   const newerSaved = () => {
     const saved = summary()?.hash;
-    return dirty() && !!saved && saved !== baseHash();
+    return !stale() && dirty() && !!saved && saved !== baseHash();
   };
+  /** Requests go out only for the editor's own daemon and flow. */
+  const current = (daemon: number | undefined, projectId: string, flowName: string) =>
+    daemon === untrack(editorEndpoint) &&
+    daemon === app.hub.endpointIdentity.get() &&
+    projectId === untrack(project) &&
+    flowName === untrack(name);
 
   async function check(draft: FlowTexts): Promise<readonly FlowDiagnostic[] | null> {
-    const [projectId, flowName] = [project(), name()];
+    const [daemon, projectId, flowName] = [app.hub.endpointIdentity.get(), project(), name()];
+    if (!current(daemon, projectId, flowName)) return null;
+    const ticket = diagnosticsOrder.begin(untrack(draftRevision));
     try {
       const reply = await flows.check({ project: projectId, name: flowName, ...draft, runTests: false });
-      if (projectId !== project() || flowName !== name()) return null;
+      if (!current(daemon, projectId, flowName)) return null;
+      // A newer reply for this draft already published: the linter keeps showing that one.
+      if (!diagnosticsOrder.accept(ticket, untrack(draftRevision))) return untrack(diagnostics);
       setCheckError(null);
       setDiagnostics(reply.diagnostics);
       return reply.diagnostics;
     } catch (failure) {
-      if (projectId === project() && flowName === name()) setCheckError(describeError(failure));
+      if (current(daemon, projectId, flowName)) setCheckError(describeError(failure));
       return null;
     }
   }
 
   async function runTests(): Promise<void> {
     const editor = widget();
-    if (!editor || testing()) return;
-    const [projectId, flowName] = [project(), name()];
+    if (!editor || testing() || stale()) return;
+    const [daemon, projectId, flowName] = [app.hub.endpointIdentity.get(), project(), name()];
+    const revision = draftRevision();
+    const checked = diagnosticsOrder.begin(revision);
+    const tested = testsOrder.begin(revision);
     setTesting(true);
     try {
       const reply = await flows.check({ project: projectId, name: flowName, ...editor.texts(), runTests: true });
-      if (projectId !== project() || flowName !== name()) return;
+      if (!current(daemon, projectId, flowName) || editor !== widget()) return;
       setCheckError(null);
-      setDiagnostics(reply.diagnostics);
-      setTests(reply.tests);
+      if (diagnosticsOrder.accept(checked, untrack(draftRevision))) setDiagnostics(reply.diagnostics);
+      // Results for an earlier draft still show, marked as such, until a newer run lands.
+      if (testsOrder.accept(tested, untrack(draftRevision), true)) setTests({ results: reply.tests, revision });
     } catch (failure) {
-      if (projectId === project() && flowName === name()) setCheckError(describeError(failure));
+      if (current(daemon, projectId, flowName)) setCheckError(describeError(failure));
     } finally {
       setTesting(false);
     }
@@ -241,7 +287,12 @@ function FlowView(props: ViewProps) {
   async function save(): Promise<void> {
     const editor = widget();
     if (!editor || saving() || !dirty()) return;
+    if (stale()) {
+      setError("This draft was written against another daemon; it cannot be saved here.");
+      return;
+    }
     const draft = editor.texts();
+    const ticket = diagnosticsOrder.begin(draftRevision());
     setSaving(true);
     setError(null);
     try {
@@ -250,43 +301,53 @@ function FlowView(props: ViewProps) {
         name: name(),
         text: draft.text,
         testText: draft.testText,
-        baseHash: baseHash() || undefined,
+        // Always the version the draft started from: without one the daemon only creates.
+        baseHash: baseHash(),
       });
       if (editor !== widget()) return;
       baseline = draft;
       setBaseHash(reply.summary?.hash ?? "");
       setConflict(false);
-      setDiagnostics(reply.diagnostics);
+      if (diagnosticsOrder.accept(ticket, untrack(draftRevision), true)) setDiagnostics(reply.diagnostics);
       const now = editor.texts();
       setDirty(now.text !== draft.text || now.testText !== draft.testText);
       // Tests run on save: the list shows what the saved version does.
       void runTests();
     } catch (failure) {
-      if (failure instanceof FlowConflict) setConflict(true);
+      if (failure instanceof FlowConflict || failure instanceof FlowExists) setConflict(true);
       else setError(describeError(failure));
     } finally {
       setSaving(false);
     }
   }
 
-  /** Take the saved version, read again, dropping the draft. */
+  /**
+   * Load the saved version, read afresh. A draft is replaced only after a successful read,
+   * and only if it did not change while the read was under way.
+   */
   function reload(): void {
-    const editor = widget();
-    const flow = held();
-    const take = async () => {
-      await flow?.refresh();
-      const value = flow?.value.get();
-      if (!editor || !value || editor !== widget()) return;
-      baseline = texts(value);
-      setBaseHash(value.summary?.hash ?? "");
-      setDiagnostics(value.diagnostics);
-      setTests(null);
-      setConflict(false);
-      setDirty(false);
-      editor.reset(baseline);
+    const run = async () => {
+      const editor = widget();
+      const revision = draftRevision();
+      const daemon = endpoint();
+      setReloading(true);
+      setError(null);
+      try {
+        const value = await flows.reload(project(), name());
+        if (editor !== widget() || daemon !== app.hub.endpointIdentity.get()) return;
+        if (draftRevision() !== revision) {
+          setError("Your draft changed while the saved version loaded, so it was kept. Load it again to discard it.");
+          return;
+        }
+        adopt(value, editor);
+      } catch (failure) {
+        setError(`Could not load the saved version: ${describeError(failure)}`);
+      } finally {
+        setReloading(false);
+      }
     };
-    if (dirty()) confirmDialog("Discard your changes and load the saved flow?", () => void take(), true);
-    else void flow?.refresh();
+    if (dirty()) confirmDialog("Discard your changes and load the saved flow?", () => void run(), true);
+    else void run();
   }
 
   function show(next: FlowFile): void {
@@ -299,7 +360,7 @@ function FlowView(props: ViewProps) {
   }
 
   async function settings(body: { mode?: string; approved?: boolean }): Promise<void> {
-    if (settingsBusy()) return;
+    if (settingsBusy() || stale()) return;
     setSettingsBusy(true);
     setError(null);
     try {
@@ -313,7 +374,7 @@ function FlowView(props: ViewProps) {
 
   const counts = createMemo(() => diagnosticCounts(diagnostics(), name()));
   const mode = () => flowMode(summary()?.mode);
-  const failedTests = () => tests()?.filter((test) => !test.passed).length ?? 0;
+  const failedTests = () => tests()?.results.filter((test) => !test.passed).length ?? 0;
 
   return (
     <section class="flow-view">
@@ -332,7 +393,9 @@ function FlowView(props: ViewProps) {
                 type="button"
                 class={["flow-mode", `mode-${each}`, { active: mode() === each }]}
                 aria-pressed={mode() === each ? "true" : "false"}
-                disabled={!summary() || settingsBusy() || (mode() !== each && !!modeBlocked(summary()!, each))}
+                disabled={
+                  !summary() || settingsBusy() || stale() || (mode() !== each && !!modeBlocked(summary()!, each))
+                }
                 title={(summary() && mode() !== each && modeBlocked(summary()!, each)) || MODE_LABELS[each]}
                 onClick={() => mode() !== each && void setMode(each)}
               >
@@ -341,14 +404,14 @@ function FlowView(props: ViewProps) {
             )}
           </For>
         </div>
-        <Button kind="primary" disabled={!widget() || !dirty() || saving()} onClick={() => void save()}>
+        <Button kind="primary" disabled={!widget() || !dirty() || saving() || stale()} onClick={() => void save()}>
           <Icon slot="save" /> Save
         </Button>
       </header>
       <Show when={summary()?.approval === "pending"}>
         <div class="flow-banner pending">
           <span>{ownerLabel(summary()?.owner ?? "")} wrote this flow. It stays off until you approve it.</span>
-          <Button disabled={settingsBusy() || dirty()} onClick={() => void settings({ approved: true })}>
+          <Button disabled={settingsBusy() || dirty() || stale()} onClick={() => void settings({ approved: true })}>
             Approve
           </Button>
         </div>
@@ -358,6 +421,15 @@ function FlowView(props: ViewProps) {
           The saved version has errors or failing tests: it cannot run until they are fixed.
         </div>
       </Show>
+      <Show when={stale()}>
+        <div class="flow-banner conflict" role="alert">
+          <span>
+            The client now talks to another daemon. This draft came from the previous one: copy what you need, then
+            discard it to load this daemon's flow.
+          </span>
+          <Button onClick={() => confirmDialog("Discard this draft?", discardDraft, true)}>Discard draft</Button>
+        </div>
+      </Show>
       <Show when={conflict() || newerSaved()}>
         <div class="flow-banner conflict" role="alert">
           <span>
@@ -365,11 +437,16 @@ function FlowView(props: ViewProps) {
               ? "Not saved: this flow was changed elsewhere since you opened it."
               : "This flow was saved elsewhere while you edit it; saving your draft will be refused."}
           </span>
-          <Button onClick={reload}>Load the saved version</Button>
+          <Button disabled={reloading()} onClick={reload}>
+            Load the saved version
+          </Button>
         </div>
       </Show>
-      <Status busy={saving() || (loading() && !source())} error={error() ?? (source() ? null : loadError())}>
-        {saving() ? "Saving…" : undefined}
+      <Status
+        busy={saving() || reloading() || (loading() && !source())}
+        error={error() ?? (source() ? null : loadError())}
+      >
+        {saving() ? "Saving…" : reloading() ? "Loading the saved version…" : undefined}
       </Status>
       <nav class="flow-tabs" aria-label="Files">
         <button
@@ -389,11 +466,13 @@ function FlowView(props: ViewProps) {
           <Icon slot="beaker" /> {name()}_test.star <span class="flows-dim">{countsLabel(counts().test)}</span>
         </button>
         <span class="flow-tabs-gap" />
-        <Button disabled={!widget() || testing()} onClick={() => void runTests()}>
+        <Button disabled={!widget() || testing() || stale()} onClick={() => void runTests()}>
           {testing() ? "Testing…" : "Run tests"}
         </Button>
-        <Show when={source() && !dirty()}>
-          <Button onClick={reload}>Reload</Button>
+        <Show when={source() && !dirty() && !stale()}>
+          <Button disabled={reloading()} onClick={reload}>
+            Reload
+          </Button>
         </Show>
       </nav>
       <Show when={checkError()}>
@@ -401,18 +480,21 @@ function FlowView(props: ViewProps) {
       </Show>
       <div class="flow-editor" ref={host} />
       <Show when={tests()}>
-        {(results) => (
+        {(run) => (
           <section class="flow-tests" aria-label="Test results">
             <h2>
               Tests:{" "}
-              {results().length
+              {run().results.length
                 ? failedTests()
-                  ? `${plural(failedTests(), "failure", "failures")} of ${results().length}`
-                  : `all ${results().length} passed`
+                  ? `${plural(failedTests(), "failure", "failures")} of ${run().results.length}`
+                  : `all ${run().results.length} passed`
                 : "none found (write test_* functions in the test file)"}
+              <Show when={run().revision !== draftRevision()}>
+                <span class="flows-dim"> (for an earlier draft)</span>
+              </Show>
             </h2>
             <ul>
-              <For each={results()} keyed={(test) => test.name}>
+              <For each={run().results} keyed={(test) => test.name}>
                 {(test) => (
                   <li class={["flow-test", { failed: !test().passed }]}>
                     <button

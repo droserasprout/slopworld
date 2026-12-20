@@ -249,13 +249,20 @@ describe("notification presentation", () => {
     expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-2" } });
   });
 
-  it("clears a latched bell with no notice behind it when its pane is focused", () => {
-    const { sent, workspace, sessions } = setup();
+  it("sends no dismissal for a latched bell on the focused pane, whatever arrives first on connect", () => {
+    const { emit, sent, workspace, sessions, notifications } = setup();
     workspace.open("terminal", { session: "a" });
-    expect(dismissals(sent)).toEqual([]);
-    // Needs-input notifications are off, so only the bell latch marks the session.
+    // A connect sends the sessions (bell latched) before the pending list.
     sessions.set([create(SessionViewSchema, { name: "a", runtime: { bell: true } }), sessions.get()[1]!]);
-    expect(dismissals(sent)).toEqual([{ ids: [], session: "a" }]);
+    expect(dismissals(sent)).toEqual([]);
+    emit(
+      "attention",
+      create(AttentionSchema, {
+        pending: [delivery({ id: 7n, session: "a", persistent: true }), delivery({ id: 8n, session: "b" })],
+      }),
+    );
+    expect(dismissals(sent)).toEqual([]);
+    expect(notifications.pending.get().map((n) => n.id)).toEqual([7n, 8n]);
   });
 
   it("offers Open only for a session the client knows", () => {

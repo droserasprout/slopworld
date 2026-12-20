@@ -28,9 +28,8 @@ Traps:
   visible panes resubscribe on reconnect and tab re-show without the user looking at them.
 - The bell latch gates needs-input: only a newly latched bell raises one. `dismiss`
   therefore clears the bell of every session whose needs-input entry it removed, and of
-  the named session. A watched pane whose session has a latched bell and nothing pending
-  sends a dismissal naming it, which clears the latch only; otherwise it would notify once
-  and never again.
+  the named session. Clients never dismiss on their own, so a latch the user only looked
+  at clears through a root `sub` (opening the pane) or the daemon resolving the alert.
 - The pending list and id counter persist in `notifications.json` in the data
   directory. A writer thread saves the newest snapshot (`notifications/store.rs`), so
   callers holding the session boundary never wait for the disk; shutdown waits for it

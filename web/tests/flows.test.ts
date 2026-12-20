@@ -3,6 +3,7 @@ import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import {
   FlowConflict,
+  FlowExists,
   FlowsService,
   flowMode,
   flowNameError,
@@ -19,6 +20,7 @@ import {
   FlowsReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { diagnosticCounts, lintDiagnostics, toLintDiagnostic } from "../src/views/flows/diagnostics";
+import { ReplyOrder } from "../src/views/flows/replyOrder";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 const summary = (name: string, fields: Record<string, unknown> = {}) =>
@@ -173,6 +175,92 @@ describe("flows service", () => {
     expect(held.value.get()?.text).toBe("held");
   });
 
+  it("never pairs a settings reply with another version's text: an external save reads the source again", async () => {
+    const daemon = await routedHub();
+    let saved = { text: "A", hash: "a", mode: "off" };
+    daemon.route("GET /api/flows/p1/deliver", () =>
+      reply(FlowSourceSchema, {
+        summary: summary("deliver", { hash: saved.hash, mode: saved.mode }),
+        text: saved.text,
+      }),
+    );
+    daemon.route("PUT /api/flows/p1/deliver/settings", () => {
+      saved.mode = "on";
+      return reply(FlowSummarySchema, summary("deliver", { mode: "on", hash: saved.hash }));
+    });
+    const flows = new FlowsService(daemon.hub);
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    expect(held.value.get()?.summary?.hash).toBe("a");
+
+    // Another writer saves B; the settings reply describes B before any push arrives.
+    saved = { text: "B", hash: "b", mode: "off" };
+    await flows.settings("p1", "deliver", { mode: "on" });
+    expect(held.value.get()?.summary?.hash).toBe("a");
+    expect(held.value.get()?.text).toBe("A");
+    await tick();
+    expect(held.value.get()?.text).toBe("B");
+    expect(held.value.get()?.summary?.hash).toBe("b");
+    expect(held.value.get()?.summary?.mode).toBe("on");
+  });
+
+  it("leaves a source read in flight alone when settings answer", async () => {
+    const daemon = await routedHub();
+    const reads: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("GET /api/flows/p1/deliver", () => {
+      const read = deferred<Uint8Array>();
+      reads.push(read);
+      return read.promise;
+    });
+    daemon.route("PUT /api/flows/p1/deliver/settings", () =>
+      reply(FlowSummarySchema, summary("deliver", { mode: "on", hash: "a" })),
+    );
+    const flows = new FlowsService(daemon.hub);
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    reads[0]!.resolve(reply(FlowSourceSchema, { summary: summary("deliver", { hash: "a" }), text: "A" }));
+    await tick();
+    // A push starts a read that will bring C.
+    daemon.push({ case: "flows", value: { projects: ["p1"] } });
+    await tick();
+    await flows.settings("p1", "deliver", { mode: "on" });
+    reads[1]!.resolve(reply(FlowSourceSchema, { summary: summary("deliver", { hash: "c" }), text: "C" }));
+    await tick();
+    expect(held.value.get()?.text).toBe("C");
+  });
+
+  it("creates only: a save without a base hash for an existing flow is refused, never a replace", async () => {
+    const daemon = await routedHub();
+    daemon.route("POST /api/flows", ({ body }) => {
+      if (!fromBinary(FlowSaveSchema, body!).baseHash) throw refusal(409, "flow deliver exists");
+      return reply(FlowSourceSchema);
+    });
+    const flows = new FlowsService(daemon.hub);
+    const refused = await flows.save({ project: "p1", name: "deliver", text: "x" }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(FlowExists);
+    expect((refused as Error).message).toBe("A flow named deliver already exists in this project.");
+    expect(daemon.to("POST /api/flows")).toHaveLength(1);
+  });
+
+  it("reloads a source: publishes a fresh read, and throws when the read fails", async () => {
+    const daemon = await routedHub();
+    let text = "one";
+    let failing = false;
+    daemon.route("GET /api/flows/p1/deliver", () => {
+      if (failing) throw refusal(500, "disk gone");
+      return reply(FlowSourceSchema, { summary: summary("deliver"), text });
+    });
+    const flows = new FlowsService(daemon.hub);
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    text = "two";
+    expect((await flows.reload("p1", "deliver")).text).toBe("two");
+    expect(held.value.get()?.text).toBe("two");
+    failing = true;
+    await expect(flows.reload("p1", "deliver")).rejects.toThrow("disk gone");
+    expect(held.value.get()?.text).toBe("two");
+  });
+
   it("publishes changed settings into a held source", async () => {
     const daemon = await routedHub();
     daemon.route("GET /api/flows/p1/deliver", () =>
@@ -283,5 +371,32 @@ describe("flow diagnostics in the editor", () => {
       flow: { errors: 0, warnings: 1 },
       test: { errors: 1, warnings: 0 },
     });
+  });
+});
+
+describe("check and test replies", () => {
+  it("publishes only the newest reply for the current draft, whatever order they complete in", () => {
+    const order = new ReplyOrder();
+    const older = order.begin(1);
+    const newer = order.begin(1);
+    // The newer check lands first; the older one, landing later, must not overwrite it.
+    expect(order.accept(newer, 1)).toBe(true);
+    expect(order.accept(older, 1)).toBe(false);
+  });
+
+  it("drops a reply computed for an earlier draft unless the caller keeps those", () => {
+    const order = new ReplyOrder();
+    const before = order.begin(1);
+    expect(order.accept(before, 2)).toBe(false);
+    const tests = order.begin(2);
+    expect(order.accept(tests, 3, true)).toBe(true);
+  });
+
+  it("drops everything in flight when the draft is replaced", () => {
+    const order = new ReplyOrder();
+    const pending = order.begin(4);
+    order.reset();
+    expect(order.accept(pending, 4)).toBe(false);
+    expect(order.accept(order.begin(5), 5)).toBe(true);
   });
 });

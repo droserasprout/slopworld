@@ -58,6 +58,11 @@ export function commentRule(decision: Decision, choice: string): "none" | "optio
   return rule === "required" || rule === "optional" ? rule : "none";
 }
 
+/** The comment sent with `choice`: none for a choice that takes none, whatever was typed for another. */
+export function answerComment(decision: Decision, choice: string, comment: string): string {
+  return commentRule(decision, choice) === "none" ? "" : comment.trim();
+}
+
 /** Why an answer cannot be sent as it stands, or null when it can. */
 export function answerProblem(decision: Decision, choice: string, comment: string): string | null {
   if (decision.state !== "open") return "This decision is no longer open.";
@@ -125,13 +130,18 @@ export class InboxService {
   }
 
   /**
-   * Answer a decision with a choice (empty for an open question) and a comment. A refusal
-   * (someone answered first, or it expired) throws `AnswerRefused` with the decision read again.
+   * Answer a decision with a choice (empty for an open question) and a comment, sent only
+   * where the choice takes one. A refusal (someone answered first, or it expired) throws
+   * `AnswerRefused` with the decision read again.
    */
-  async answer(id: string, choice: string, comment: string): Promise<Decision> {
+  async answer(asked: Decision, choice: string, comment: string): Promise<Decision> {
+    const { id } = asked;
     const generation = requireConnection(this.hub);
     try {
-      const decision = await this.hub.call("decisionAnswer", "POST", { params: { id }, body: { choice, comment } });
+      const decision = await this.hub.call("decisionAnswer", "POST", {
+        params: { id },
+        body: { choice, comment: answerComment(asked, choice, comment) },
+      });
       requireConnection(this.hub, generation);
       return decision;
     } catch (error) {
