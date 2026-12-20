@@ -149,18 +149,26 @@ fn dismissal_and_session_clearing_publish_only_real_changes() {
 }
 
 #[test]
-fn pending_list_is_bounded_oldest_first() {
+fn open_inbox_entries_are_never_evicted() {
     let notifications = Notifications::new(EventPublisher::new(4));
     let settings = NotificationSettings::default();
-    for index in 0..MAX_PENDING + 3 {
+    for index in 0..70 {
         notifications.raise(
             &settings,
             draft(NotificationKind::NeedsInput, &format!("s{index}")),
         );
+        notifications.raise(
+            &settings,
+            NotificationDraft {
+                decision: Some(format!("d{index}")),
+                ..draft(NotificationKind::Decision, "")
+            },
+        );
     }
     let pending = notifications.pending();
-    assert_eq!(pending.len(), MAX_PENDING);
-    assert_eq!(pending[0].session, "s3");
+    assert_eq!(pending.len(), 140);
+    assert_eq!(pending[0].session, "s0");
+    assert_eq!(pending[1].decision.as_deref(), Some("d0"));
 }
 
 #[test]
@@ -350,25 +358,48 @@ fn decision_notices_are_one_per_decision_and_leave_only_with_it() {
 }
 
 #[test]
-fn failed_task_alerts_resolve_only_for_tasks_no_longer_failed() {
+fn failed_task_alerts_are_one_per_task_and_resolve_by_entry() {
     let notifications = Notifications::new(EventPublisher::new(16));
     let settings = NotificationSettings::default();
-    for (session, task) in [("a", "t1"), ("b", "t2"), ("c", "")] {
-        notifications.raise(
-            &settings,
-            NotificationDraft {
-                task_id: task.into(),
-                ..draft(NotificationKind::TaskFailed, session)
-            },
-        );
-    }
-    assert_eq!(notifications.failed_task_alerts(), vec!["t1", "t2"]);
-    notifications.resolve_tasks(|task| task == "t2");
-    let left: Vec<String> = notifications
+    let fail = |session: &str, task: &str| {
+        notifications
+            .raise(
+                &settings,
+                NotificationDraft {
+                    task_id: task.into(),
+                    ..draft(NotificationKind::TaskFailed, session)
+                },
+            )
+            .unwrap()
+    };
+    // Two failures of one worker session stay two alerts.
+    let first = fail("a", "t1");
+    let second = fail("a", "t2");
+    fail("c", "");
+    assert_eq!(
+        notifications.failed_task_alerts(),
+        vec![(first, "t1".to_owned()), (second, "t2".to_owned())]
+    );
+    // The same task failing again replaces its own alert under a new id.
+    let again = fail("a", "t2");
+    notifications.resolve_ids(&[second]);
+    let left: Vec<(String, u64)> = notifications
         .pending()
         .into_iter()
-        .map(|view| view.session)
+        .map(|view| (view.task_id, view.id))
         .collect();
-    // An alert that names no task is left to dismissal.
-    assert_eq!(left, vec!["b", "c"]);
+    assert_eq!(
+        left,
+        vec![
+            ("t1".into(), first),
+            (String::new(), left[1].1),
+            ("t2".into(), again)
+        ],
+        "an entry raised after the check survives its resolution"
+    );
+    notifications.resolve_ids(&[first]);
+    assert_eq!(
+        notifications.failed_task_alerts(),
+        vec![(again, "t2".to_owned())]
+    );
 }

@@ -25,6 +25,11 @@ pub(crate) const MAX_COMMENT_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_CHOICES: usize = 20;
 pub(crate) const MAX_ABOUT: usize = 20;
 
+/// Most closed decisions a list returns besides every open one.
+const CLOSED_LIMIT: usize = 200;
+/// Decisions asked by the agent identity bound to `?1`.
+const AGENT: &str = "json_extract(asker, '$.type')='agent' AND json_extract(asker, '$.id')=?1";
+
 /// `next_deadline` before the connection has read the table.
 const DEADLINE_UNKNOWN: u64 = 0;
 /// `next_deadline` when no open decision has a deadline.
@@ -280,14 +285,18 @@ impl DecisionStore {
     }
 
     // ── Changes ──
+    //
+    // Every change first expires the open decisions whose deadline has passed, in the same
+    // transaction: an overdue default answers before a late reply or withdrawal can compete.
+    // Those expiries commit even when the change itself is refused, and come back in
+    // `Committed::expired` for the caller to publish.
 
-    pub(crate) async fn ask(
-        &self,
-        request: AskRequest,
-        now: u64,
-    ) -> Result<Decision, DecisionError> {
-        let ask = validate(request, now)?;
-        self.write(move |tx| {
+    pub(crate) async fn ask(&self, request: AskRequest, now: u64) -> Committed<Decision> {
+        let ask = match validate(request, now) {
+            Ok(ask) => ask,
+            Err(error) => return Committed::refused(error),
+        };
+        self.write(now, move |tx| {
             let id = crate::storage_id::allocate(|id| {
                 Ok(tx
                     .prepare_cached("SELECT EXISTS(SELECT 1 FROM decisions WHERE id=?)")?
@@ -328,35 +337,26 @@ impl DecisionStore {
         .await
     }
 
-    /// The user's answer. The first answer wins: a decision that has left the Inbox
-    /// refuses with [`DecisionError::Closed`].
-    pub(crate) async fn answer(
-        &self,
-        id: &str,
-        reply: Reply,
-        now: u64,
-    ) -> Result<Decision, DecisionError> {
+    /// The user's answer. The first answer wins: a decision that has left the Inbox,
+    /// its deadline included, refuses with [`DecisionError::Closed`].
+    pub(crate) async fn answer(&self, id: &str, reply: Reply, now: u64) -> Committed<Decision> {
         let id = id.to_owned();
-        self.write(move |tx| {
+        self.write(now, move |tx| {
             let decision = open_decision(tx, &id)?;
             let reply = check_reply(&decision, reply)?;
-            let changed = tx
-                .prepare_cached(
-                    "UPDATE decisions SET state=?2, choice=?3, answer_comment=?4,
-                         answered_by=?5, answered_ms=?6
-                     WHERE id=?1 AND state='open'",
-                )?
-                .execute(params![
-                    id,
-                    DecisionState::Answered.as_str(),
-                    (!reply.choice.is_empty()).then_some(&reply.choice),
-                    reply.comment,
-                    AnsweredBy::Host.as_str(),
-                    sql_ms(now),
-                ])?;
-            if changed != 1 {
-                return Err(DecisionError::Closed(DecisionState::Answered));
-            }
+            tx.prepare_cached(
+                "UPDATE decisions SET state=?2, choice=?3, answer_comment=?4,
+                     answered_by=?5, answered_ms=?6
+                 WHERE id=?1 AND state='open'",
+            )?
+            .execute(params![
+                id,
+                DecisionState::Answered.as_str(),
+                (!reply.choice.is_empty()).then_some(&reply.choice),
+                reply.comment,
+                AnsweredBy::Host.as_str(),
+                sql_ms(now),
+            ])?;
             let decision = folded(tx, &id)?.context("the answered decision is missing")?;
             let event = event(
                 &decision,
@@ -373,16 +373,11 @@ impl DecisionStore {
         .await
     }
 
-    /// Withdraw an open decision: its asker took it back, or its run was cancelled. `by`
-    /// is recorded on the event; the caller has checked that it may.
-    pub(crate) async fn withdraw(
-        &self,
-        id: &str,
-        by: Actor,
-        now: u64,
-    ) -> Result<Decision, DecisionError> {
+    /// Withdraw an open decision: its asker took it back, its asker is gone, or its run
+    /// was cancelled. `by` is recorded on the event; the caller has checked that it may.
+    pub(crate) async fn withdraw(&self, id: &str, by: Actor, now: u64) -> Committed<Decision> {
         let id = id.to_owned();
-        self.write(move |tx| {
+        self.write(now, move |tx| {
             open_decision(tx, &id)?;
             let decision = withdraw_row(tx, &id)?;
             let event = withdrawn_event(&decision, by, now);
@@ -397,9 +392,9 @@ impl DecisionStore {
         run: &str,
         by: Actor,
         now: u64,
-    ) -> Result<Vec<Decision>, DecisionError> {
+    ) -> Committed<Vec<Decision>> {
         let run = run.to_owned();
-        self.write(move |tx| {
+        self.write(now, move |tx| {
             let ids = select_ids(
                 tx,
                 "SELECT id FROM decisions WHERE run=? AND state='open' ORDER BY created_ms, rowid",
@@ -420,53 +415,15 @@ impl DecisionStore {
     /// Expire open decisions whose deadline has passed: the default choice is the answer,
     /// recorded as answered by the deadline at the deadline. Without a due deadline this
     /// reads only an atomic, so every maintenance tick may call it.
-    pub(crate) async fn expire_due(&self, now: u64) -> Result<Vec<Decision>, DecisionError> {
+    pub(crate) async fn expire_due(&self, now: u64) -> Committed<()> {
         let next = self.next_deadline.load(Ordering::Acquire);
         if next != DEADLINE_UNKNOWN && next > now {
-            return Ok(Vec::new());
+            return Committed {
+                value: Ok(()),
+                expired: Vec::new(),
+            };
         }
-        self.write(move |tx| {
-            let mut due: Vec<(String, u64, Option<String>)> = tx
-                .prepare_cached(
-                    "SELECT id, deadline_ms, default_choice FROM decisions
-                     WHERE state='open' AND deadline_ms IS NOT NULL AND deadline_ms<=?
-                     ORDER BY deadline_ms, rowid",
-                )?
-                .query_map([sql_ms(now)], |r| {
-                    Ok((r.get(0)?, r.get::<_, i64>(1).map(ms_from_sql)?, r.get(2)?))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut expired = Vec::with_capacity(due.len());
-            let mut events = Vec::with_capacity(due.len());
-            for (id, deadline, default) in due.drain(..) {
-                tx.prepare_cached(
-                    "UPDATE decisions SET state=?2, choice=?3, answer_comment='',
-                         answered_by=?4, answered_ms=?5
-                     WHERE id=?1 AND state='open'",
-                )?
-                .execute(params![
-                    id,
-                    DecisionState::Expired.as_str(),
-                    default,
-                    AnsweredBy::Deadline.as_str(),
-                    sql_ms(deadline),
-                ])?;
-                let decision = folded(tx, &id)?.context("the expired decision is missing")?;
-                events.push(event(
-                    &decision,
-                    Actor::Daemon,
-                    now,
-                    EventKind::DecisionAnswered {
-                        decision: id,
-                        choice: default.unwrap_or_default(),
-                        by: AnsweredBy::Deadline.as_str().to_owned(),
-                    },
-                ));
-                expired.push(decision);
-            }
-            Ok((expired, events))
-        })
-        .await
+        self.write(now, |_| Ok(((), Vec::new()))).await
     }
 
     // ── Reads ──
@@ -476,7 +433,7 @@ impl DecisionStore {
         self.read(|tx| {
             list(
                 tx,
-                "SELECT id FROM decisions WHERE state='open' ORDER BY created_ms DESC, rowid DESC LIMIT 200",
+                "SELECT id FROM decisions WHERE state='open' ORDER BY created_ms DESC, rowid DESC",
                 None,
             )
         })
@@ -489,7 +446,8 @@ impl DecisionStore {
         self.read(move |tx| folded(tx, &id)).await
     }
 
-    /// An agent's own decisions (by stable identity), newest first.
+    /// An agent's own decisions (by stable identity), newest first: every open one and the
+    /// newest closed ones.
     pub(crate) async fn asked_by_agent(
         &self,
         identity: &str,
@@ -498,21 +456,29 @@ impl DecisionStore {
         self.read(move |tx| {
             list(
                 tx,
-                "SELECT id FROM decisions
-                 WHERE json_extract(asker, '$.type')='agent' AND json_extract(asker, '$.id')=?1
-                 ORDER BY created_ms DESC, rowid DESC LIMIT 200",
+                &format!(
+                    "SELECT id FROM decisions WHERE {AGENT} AND (state='open' OR id IN
+                         (SELECT id FROM decisions WHERE {AGENT} AND state!='open'
+                          ORDER BY created_ms DESC, rowid DESC LIMIT {CLOSED_LIMIT}))
+                     ORDER BY created_ms DESC, rowid DESC"
+                ),
                 Some(&identity),
             )
         })
         .await
     }
 
-    /// Every decision, newest first, for the user.
+    /// The user's list, newest first: every open decision and the newest closed ones.
     pub(crate) async fn recent(&self) -> Result<Vec<Decision>, DecisionError> {
         self.read(|tx| {
             list(
                 tx,
-                "SELECT id FROM decisions ORDER BY created_ms DESC, rowid DESC LIMIT 200",
+                &format!(
+                    "SELECT id FROM decisions WHERE state='open' OR id IN
+                         (SELECT id FROM decisions WHERE state!='open'
+                          ORDER BY created_ms DESC, rowid DESC LIMIT {CLOSED_LIMIT})
+                     ORDER BY created_ms DESC, rowid DESC"
+                ),
                 None,
             )
         })
@@ -540,70 +506,165 @@ impl DecisionStore {
         &self,
         operation: impl FnOnce(&Transaction<'_>) -> Result<T, DecisionError> + Send + 'static,
     ) -> Result<T, DecisionError> {
-        self.transaction(TransactionBehavior::Deferred, move |tx| {
-            operation(tx).map(|value| (value, Vec::new()))
-        })
-        .await
-    }
-
-    /// A write transaction. After it commits, the caches are refreshed and its events are
-    /// appended; a sink failure is logged, since events are facts readers recover from by
-    /// re-reading state.
-    async fn write<T: Send + 'static>(
-        &self,
-        operation: impl FnOnce(&Transaction<'_>) -> Result<(T, Vec<NewEvent>), DecisionError>
-        + Send
-        + 'static,
-    ) -> Result<T, DecisionError> {
-        self.transaction(TransactionBehavior::Immediate, operation)
-            .await
-    }
-
-    async fn transaction<T: Send + 'static>(
-        &self,
-        behavior: TransactionBehavior,
-        operation: impl FnOnce(&Transaction<'_>) -> Result<(T, Vec<NewEvent>), DecisionError>
-        + Send
-        + 'static,
-    ) -> Result<T, DecisionError> {
         let store = self.clone();
         tokio::task::spawn_blocking(move || {
             let mut slot = connection(&store.db);
-            let db = match slot.as_mut() {
-                Some(db) => db,
-                None => {
-                    let db = super::store::open(&store.path)?;
-                    store.refresh(&db)?;
-                    slot.insert(db)
-                }
-            };
-            let tx = db.transaction_with_behavior(behavior)?;
-            let (value, events) = operation(&tx)?;
+            let db = store.connected(&mut slot)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+            let value = operation(&tx)?;
             tx.commit()?;
-            if matches!(behavior, TransactionBehavior::Immediate) {
-                // Under the connection lock, so the caches follow the commit order.
-                store.refresh(db)?;
-            }
-            for event in events {
-                if let Err(error) = store.sink.append(event) {
-                    tracing::warn!("appending a decision event: {error:#}");
-                }
-            }
             Ok(value)
         })
         .await
         .map_err(|error| DecisionError::Internal(error.into()))?
     }
 
-    fn refresh(&self, db: &Connection) -> rusqlite::Result<()> {
-        let (open, deadline): (u32, Option<i64>) = db
-            .prepare_cached("SELECT count(*), min(deadline_ms) FROM decisions WHERE state='open'")?
-            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        self.open.store(open, Ordering::Release);
-        self.next_deadline
-            .store(deadline.map_or(NO_DEADLINE, ms_from_sql), Ordering::Release);
-        Ok(())
+    /// A write transaction: due expiries, then `operation`. A refusal (anything but
+    /// `Internal`) keeps the expiries, which commit with it; an internal failure rolls
+    /// everything back. The caches are computed inside the transaction and stored after
+    /// the commit, so nothing after the commit can fail: event sink failures are logged,
+    /// since events are facts readers recover from by re-reading state.
+    async fn write<T: Send + 'static>(
+        &self,
+        now: u64,
+        operation: impl FnOnce(&Transaction<'_>) -> Result<(T, Vec<NewEvent>), DecisionError>
+        + Send
+        + 'static,
+    ) -> Committed<T> {
+        let store = self.clone();
+        let written = tokio::task::spawn_blocking(move || {
+            let mut slot = connection(&store.db);
+            let db = store.connected(&mut slot)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (expired, mut events) = expire_rows(&tx, now)?;
+            let value = match operation(&tx) {
+                Ok((value, more)) => {
+                    events.extend(more);
+                    Ok(value)
+                }
+                Err(DecisionError::Internal(error)) => return Err(DecisionError::Internal(error)),
+                Err(refused) => Err(refused),
+            };
+            let caches = Caches::read(&tx)?;
+            tx.commit()?;
+            caches.store(&store);
+            for event in events {
+                if let Err(error) = store.sink.append(event) {
+                    tracing::warn!("appending a decision event: {error:#}");
+                }
+            }
+            Ok(Committed { value, expired })
+        })
+        .await;
+        match written {
+            Ok(Ok(committed)) => committed,
+            Ok(Err(error)) => Committed::refused(error),
+            Err(error) => Committed::refused(DecisionError::Internal(error.into())),
+        }
     }
+
+    /// The open connection, opening it (and reading the caches) on first use.
+    fn connected<'c>(
+        &self,
+        slot: &'c mut Option<Connection>,
+    ) -> Result<&'c mut Connection, DecisionError> {
+        if let Some(db) = slot {
+            return Ok(db);
+        }
+        let mut db = super::store::open(&self.path)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let caches = Caches::read(&tx)?;
+        tx.commit()?;
+        caches.store(self);
+        Ok(slot.insert(db))
+    }
+}
+
+/// The open count and earliest open deadline as a transaction sees them.
+struct Caches {
+    open: u32,
+    deadline: Option<i64>,
+}
+
+impl Caches {
+    fn read(tx: &Transaction<'_>) -> rusqlite::Result<Self> {
+        tx.prepare_cached("SELECT count(*), min(deadline_ms) FROM decisions WHERE state='open'")?
+            .query_row([], |r| {
+                Ok(Self {
+                    open: r.get(0)?,
+                    deadline: r.get(1)?,
+                })
+            })
+    }
+
+    fn store(&self, store: &DecisionStore) {
+        store.open.store(self.open, Ordering::Release);
+        store.next_deadline.store(
+            self.deadline.map_or(NO_DEADLINE, ms_from_sql),
+            Ordering::Release,
+        );
+    }
+}
+
+/// What a write committed: its own result, and the decisions it expired first.
+#[derive(Debug)]
+pub(crate) struct Committed<T> {
+    pub(crate) value: Result<T, DecisionError>,
+    /// Open decisions found past their deadline and expired in the same transaction.
+    pub(crate) expired: Vec<Decision>,
+}
+
+impl<T> Committed<T> {
+    fn refused(error: DecisionError) -> Self {
+        Self {
+            value: Err(error),
+            expired: Vec::new(),
+        }
+    }
+}
+
+/// Expire the open decisions due at `now`, with their events.
+fn expire_rows(
+    tx: &Transaction<'_>,
+    now: u64,
+) -> Result<(Vec<Decision>, Vec<NewEvent>), DecisionError> {
+    let due: Vec<(String, i64, Option<String>)> = tx
+        .prepare_cached(
+            "SELECT id, deadline_ms, default_choice FROM decisions
+             WHERE state='open' AND deadline_ms IS NOT NULL AND deadline_ms<=?
+             ORDER BY deadline_ms, rowid",
+        )?
+        .query_map([sql_ms(now)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut expired = Vec::with_capacity(due.len());
+    let mut events = Vec::with_capacity(due.len());
+    for (id, deadline, default) in due {
+        tx.prepare_cached(
+            "UPDATE decisions SET state=?2, choice=?3, answer_comment='',
+                 answered_by=?4, answered_ms=?5
+             WHERE id=?1 AND state='open'",
+        )?
+        .execute(params![
+            id,
+            DecisionState::Expired.as_str(),
+            default,
+            AnsweredBy::Deadline.as_str(),
+            deadline,
+        ])?;
+        let decision = folded(tx, &id)?.context("the expired decision is missing")?;
+        events.push(event(
+            &decision,
+            Actor::Daemon,
+            now,
+            EventKind::DecisionAnswered {
+                decision: id,
+                choice: default.unwrap_or_default(),
+                by: AnsweredBy::Deadline.as_str().to_owned(),
+            },
+        ));
+        expired.push(decision);
+    }
+    Ok((expired, events))
 }
 
 /// A connection slot. A panic mid-transaction drops the connection; the next call reopens it.

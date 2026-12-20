@@ -3,21 +3,25 @@
 //!
 //! `flows::decisions` owns the decisions themselves; `notifications` owns alerts and the
 //! decision notice; boards record answers on cards. A change runs in stages: commit in the
-//! decision store, raise or resolve the notice, record the answer on linked cards (a failure
-//! there leaves the answer standing), then publish `InboxChanged` through [`InboxSignal`].
-//! Reads are conditional on the signal's revision. The API handlers, the maintenance tick
-//! and the flow engine (`ask.host`, run cancellation) all come through [`Inbox`].
+//! decision store, raise or resolve the notices (for the change and for any decision the
+//! same transaction expired), record answers on linked cards (a failure there leaves the
+//! answer standing), then publish `InboxChanged` through [`InboxSignal`]. Each change runs
+//! as an owned task under [`InboxRuntime`]'s change lock, so a dropped request cannot skip
+//! its effects and two changes cannot interleave theirs. Reads are conditional on the
+//! signal's revision. The API handlers, the maintenance tick and the flow engine
+//! (`ask.host`, run cancellation) all come through [`Inbox`].
 
 use super::notifications::{NotificationDraft, NotificationKind, NotificationView};
 use super::{Application, Event, EventPublisher};
 use crate::clock::unix_ms;
 use crate::flows::decisions::{
-    AnsweredBy, AskRequest, Decision, DecisionError, RefKind, Reference, Reply,
+    AnsweredBy, AskRequest, Committed, Decision, DecisionError, MAX_ABOUT, RefKind, Reference,
+    Reply,
 };
 use crate::flows::events::Actor;
 use crate::flows::store::DecisionState;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Longest answer comment quoted in a card's activity.
 const ACTIVITY_COMMENT_CHARS: usize = 500;
@@ -59,6 +63,50 @@ impl InboxSignal {
     }
 }
 
+/// Agent identities that went away for good. Sessions count a departure when they forget a
+/// session; the maintenance tick then withdraws questions whose asker no longer exists.
+#[derive(Default)]
+pub(crate) struct Departures(AtomicU64);
+
+impl Departures {
+    pub(crate) fn mark(&self) {
+        self.0.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn count(&self) -> u64 {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+/// Daemon-lifetime Inbox state beside the decision store.
+pub(crate) struct InboxRuntime {
+    pub(crate) signal: Arc<InboxSignal>,
+    pub(crate) departures: Arc<Departures>,
+    /// Held from a change's commit through its effects.
+    changes: Arc<tokio::sync::Mutex<()>>,
+    /// Persisted notices are reconciled with the store once, on the first tick.
+    reconciled: AtomicBool,
+    /// The departures and configuration the last asker check saw; None before the first.
+    askers_seen: Mutex<Option<(u64, Arc<crate::config::Config>)>>,
+    /// Test hook: a committed ask waits here before its effects.
+    #[cfg(test)]
+    pub(crate) ask_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+}
+
+impl InboxRuntime {
+    pub(crate) fn new(signal: Arc<InboxSignal>) -> Self {
+        Self {
+            signal,
+            departures: Arc::default(),
+            changes: Arc::default(),
+            reconciled: AtomicBool::new(false),
+            askers_seen: Mutex::new(None),
+            #[cfg(test)]
+            ask_pause: Mutex::new(None),
+        }
+    }
+}
+
 /// An Inbox read: `content` is None when the reader's revision is current.
 pub(crate) struct InboxView {
     pub(crate) revision: String,
@@ -96,10 +144,14 @@ impl<'a> Inbox<'a> {
         &self.app.services.decisions
     }
 
+    fn runtime(&self) -> &InboxRuntime {
+        &self.app.services.inbox
+    }
+
     // ── Reads ──
 
     pub(crate) async fn read(&self, since: Option<&str>) -> Result<InboxView, DecisionError> {
-        let revision = self.app.services.inbox.revision();
+        let revision = self.runtime().signal.revision();
         if since == Some(revision.as_str()) {
             return Ok(InboxView {
                 revision,
@@ -124,35 +176,78 @@ impl<'a> Inbox<'a> {
 
     // ── Changes ──
 
-    /// Ask the user. References are checked and labelled first; the notice follows the
-    /// commit.
+    /// Run `change` as an owned task under the change lock, so its effects complete even
+    /// when the caller is dropped, and never interleave with another change's.
+    async fn owned<T, F, Fut>(&self, change: F) -> Result<T, DecisionError>
+    where
+        T: Send + 'static,
+        F: FnOnce(Application) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<T, DecisionError>> + Send + 'static,
+    {
+        let app = self.app.clone();
+        let lock = self.runtime().changes.clone();
+        tokio::spawn(async move {
+            let _serial = lock.lock_owned().await;
+            change(app).await
+        })
+        .await
+        .map_err(|error| DecisionError::Internal(error.into()))?
+    }
+
+    /// Ask the user. The request is checked and its references labelled first; the notice
+    /// and push follow the commit in the same owned change.
     pub(crate) async fn ask(
         &self,
         mut request: AskRequest,
         viewer: Viewer<'_>,
     ) -> Result<Decision, DecisionError> {
+        // Before any lookup, so an oversized request costs nothing.
+        if request.about.len() > MAX_ABOUT {
+            return Err(DecisionError::Invalid(format!(
+                "A decision is about at most {MAX_ABOUT} things."
+            )));
+        }
         self.check_project(&request.project).await?;
         request.about = self
             .label_references(&request.project, request.about, viewer)
             .await?;
-        let decision = self.store().ask(request, unix_ms()).await?;
-        self.raise_notice(&decision).await;
-        self.app.services.inbox.changed();
-        Ok(decision)
+        self.owned(move |app| async move {
+            let inbox = Inbox::new(&app);
+            let committed = inbox.store().ask(request, unix_ms()).await;
+            #[cfg(test)]
+            inbox.pause_ask().await;
+            let decision = inbox.publish(committed).await?;
+            inbox.raise_notice(&decision).await;
+            inbox.runtime().signal.changed();
+            Ok(decision)
+        })
+        .await
     }
 
-    /// The user's answer; the first one wins.
+    /// The user's answer; the first one wins, and a passed deadline counts as the first.
     pub(crate) async fn answer(&self, id: &str, reply: Reply) -> Result<Decision, DecisionError> {
-        let decision = self.store().answer(id, reply, unix_ms()).await?;
-        self.left_inbox(&decision).await;
-        Ok(decision)
+        let id = id.to_owned();
+        self.owned(move |app| async move {
+            let inbox = Inbox::new(&app);
+            let committed = inbox.store().answer(&id, reply, unix_ms()).await;
+            let decision = inbox.publish(committed).await?;
+            inbox.left_inbox(&decision).await;
+            Ok(decision)
+        })
+        .await
     }
 
     /// Withdraw an open decision. The caller has checked that `by` may.
     pub(crate) async fn withdraw(&self, id: &str, by: Actor) -> Result<Decision, DecisionError> {
-        let decision = self.store().withdraw(id, by, unix_ms()).await?;
-        self.left_inbox(&decision).await;
-        Ok(decision)
+        let id = id.to_owned();
+        self.owned(move |app| async move {
+            let inbox = Inbox::new(&app);
+            let committed = inbox.store().withdraw(&id, by, unix_ms()).await;
+            let decision = inbox.publish(committed).await?;
+            inbox.left_inbox(&decision).await;
+            Ok(decision)
+        })
+        .await
     }
 
     /// Withdraw a cancelled run's open decisions.
@@ -168,45 +263,176 @@ impl<'a> Inbox<'a> {
         run: &str,
         by: Actor,
     ) -> Result<Vec<Decision>, DecisionError> {
-        let withdrawn = self.store().withdraw_for_run(run, by, unix_ms()).await?;
-        for decision in &withdrawn {
+        let run = run.to_owned();
+        self.owned(move |app| async move {
+            let inbox = Inbox::new(&app);
+            let committed = inbox.store().withdraw_for_run(&run, by, unix_ms()).await;
+            let withdrawn = inbox.publish(committed).await?;
+            for decision in &withdrawn {
+                inbox.left_inbox(decision).await;
+            }
+            Ok(withdrawn)
+        })
+        .await
+    }
+
+    /// Expire decisions past their deadline; cheap when none is due. Returns those expired.
+    pub(crate) async fn expire_due(&self, now: u64) -> Result<Vec<Decision>, DecisionError> {
+        let committed = self.store().expire_due(now).await;
+        if committed.expired.is_empty() {
+            // Nothing committed: an idle tick needs no change lock.
+            return committed.value.map(|()| Vec::new());
+        }
+        self.owned(move |app| async move {
+            let inbox = Inbox::new(&app);
+            let expired = committed.expired.clone();
+            inbox.publish(committed).await?;
+            Ok(expired)
+        })
+        .await
+    }
+
+    /// Publish the expiries a write committed, then hand back its own result.
+    async fn publish<T>(&self, committed: Committed<T>) -> Result<T, DecisionError> {
+        for decision in &committed.expired {
             self.left_inbox(decision).await;
+        }
+        committed.value
+    }
+
+    /// The maintenance tick: reconcile persisted notices once, expire due decisions,
+    /// withdraw the questions of agents that are gone, resolve failed-task alerts.
+    pub(crate) async fn maintain(&self, now: u64) {
+        if !self.runtime().reconciled.swap(true, Ordering::AcqRel)
+            && let Err(error) = self.reconcile_notices().await
+        {
+            tracing::warn!("reconciling decision notices: {error}");
+        }
+        if let Err(error) = self.expire_due(now).await {
+            tracing::warn!("decision deadlines: {error}");
+        }
+        if self.askers_changed().await
+            && let Err(error) = self.withdraw_orphans().await
+        {
+            tracing::warn!("withdrawing questions of departed agents: {error}");
+        }
+        self.resolve_task_alerts().await;
+    }
+
+    /// Notices persisted in `notifications.json` against the store: a notice whose
+    /// decision is no longer open goes, an open decision without one gets one (a crash can
+    /// fall between the commit and the notice).
+    pub(crate) async fn reconcile_notices(&self) -> Result<(), DecisionError> {
+        self.owned(|app| async move {
+            let inbox = Inbox::new(&app);
+            let open = inbox.store().open().await?;
+            let notifications = &app.services.notifications;
+            let notices = notifications.decision_notices();
+            let stale: Vec<u64> = notices
+                .iter()
+                .filter(|(_, decision)| !open.iter().any(|open| &open.id == decision))
+                .map(|(id, _)| *id)
+                .collect();
+            notifications.resolve_ids(&stale);
+            for decision in &open {
+                if !notices.iter().any(|(_, id)| id == &decision.id) {
+                    inbox.raise_notice(decision).await;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Whether a session was forgotten or the configuration changed since the last asker
+    /// check; true on the first tick, so a restart reconciles too.
+    async fn askers_changed(&self) -> bool {
+        let config = self.app.config_authority.snapshot().await;
+        let departures = self.runtime().departures.count();
+        let mut seen = self
+            .runtime()
+            .askers_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = seen
+            .as_ref()
+            .is_none_or(|(count, old)| *count != departures || !Arc::ptr_eq(old, &config));
+        *seen = Some((departures, config));
+        changed
+    }
+
+    /// Withdraw open questions whose agent no longer exists under any name. Stopped and
+    /// renamed agents keep their stable identity, so their questions stay.
+    pub(crate) async fn withdraw_orphans(&self) -> Result<Vec<Decision>, DecisionError> {
+        if self.store().open_counter().load(Ordering::Acquire) == 0
+            && self.runtime().reconciled.load(Ordering::Acquire)
+        {
+            return Ok(Vec::new());
+        }
+        let mut orphans = Vec::new();
+        for decision in self.store().open().await? {
+            if let Actor::Agent { id, .. } = &decision.asker
+                && self
+                    .app
+                    .sessions
+                    .session_cfg_by_identity(id)
+                    .await
+                    .is_none()
+            {
+                orphans.push(decision.id);
+            }
+        }
+        let mut withdrawn = Vec::with_capacity(orphans.len());
+        for id in orphans {
+            match self.withdraw(&id, Actor::Daemon).await {
+                Ok(decision) => withdrawn.push(decision),
+                // Answered or expired meanwhile: nothing left to withdraw.
+                Err(DecisionError::Closed(_)) => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(withdrawn)
     }
 
-    /// Expire decisions past their deadline; cheap when none is due.
-    pub(crate) async fn expire_due(&self, now: u64) -> Result<Vec<Decision>, DecisionError> {
-        let expired = self.store().expire_due(now).await?;
-        for decision in &expired {
-            self.left_inbox(decision).await;
-        }
-        Ok(expired)
-    }
-
     /// Failed-task alerts whose task was reopened or removed. Reads only in-memory task
-    /// state, and nothing when no such alert is pending.
+    /// state, and nothing when no such alert is pending. Resolves exactly the entries it
+    /// checked: an alert raised during the reads has a new id and stays.
     pub(crate) async fn resolve_task_alerts(&self) {
         let notifications = &self.app.services.notifications;
-        let ids = notifications.failed_task_alerts();
-        if ids.is_empty() {
+        let snapshot = notifications.failed_task_alerts();
+        if snapshot.is_empty() {
             return;
         }
-        let mut failed = std::collections::HashSet::new();
-        for id in ids {
-            match self.app.sessions.task_store().task_any_async(&id).await {
-                Ok(Some(task)) if task.status == crate::tasks::Status::Failed => {
-                    failed.insert(id);
-                }
-                Ok(_) => {}
+        let cleared = self.cleared_task_alerts(snapshot).await;
+        notifications.resolve_ids(&cleared);
+    }
+
+    /// The entries of `snapshot` whose task is known to be no longer failed.
+    pub(crate) async fn cleared_task_alerts(&self, snapshot: Vec<(u64, String)>) -> Vec<u64> {
+        let mut cleared = Vec::new();
+        for (entry, task) in snapshot {
+            match self.app.sessions.task_store().task_any_async(&task).await {
+                Ok(Some(task)) if task.status == crate::tasks::Status::Failed => {}
+                Ok(_) => cleared.push(entry),
                 // Unknown is not cleared: only a known change resolves an alert.
-                Err(error) => {
-                    tracing::warn!("reading task {id} for its alert: {error:#}");
-                    failed.insert(id);
-                }
+                Err(error) => tracing::warn!("reading task {task} for its alert: {error:#}"),
             }
         }
-        notifications.resolve_tasks(|id| failed.contains(id));
+        cleared
+    }
+
+    #[cfg(test)]
+    async fn pause_ask(&self) {
+        let pause = self
+            .runtime()
+            .ask_pause
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some((reached, release)) = pause {
+            reached.notify_one();
+            release.notified().await;
+        }
     }
 
     // ── Effects ──
@@ -247,7 +473,7 @@ impl<'a> Inbox<'a> {
         if let Some((author, text)) = activity(decision) {
             self.record_on_cards(decision, author, text).await;
         }
-        self.app.services.inbox.changed();
+        self.runtime().signal.changed();
     }
 
     async fn record_on_cards(&self, decision: &Decision, author: String, text: String) {

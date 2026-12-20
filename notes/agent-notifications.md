@@ -21,16 +21,33 @@ The pending entries of the alert kinds (needs input, task failed, agent exited) 
 Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). Each resolves when its cause
 clears, or by explicit `dismiss`:
 
-- Needs input: the agent goes back to Working (`FrameEffects::resumed`), which also
-  clears the bell latch so the next prompt rings anew; stopping the session.
+- Needs input: keys, a paste or a prompt from a client reach the session
+  (`SessionRuntime::input_reached`), or the idle agent goes back to Working with new
+  output (`FrameEffects::resumed`); a title-only change is no answer. Both clear the bell
+  latch so the next prompt rings anew. Stopping the session also resolves it.
 - Agent exited: the next run's first frame (`revived`); forgetting the session.
-- Task failed: the maintenance tick (`Inbox::resolve_task_alerts`) drops alerts whose task
-  is no longer `failed` (reopened) or gone. Only pending alerts make it read tasks.
+- Task failed: one alert per task (superseded by task ID, not session). The maintenance
+  tick (`Inbox::resolve_task_alerts`) snapshots the pending alerts, reads their tasks and
+  removes exactly the snapshotted entries whose task is no longer `failed` or is gone, so
+  an alert raised during the read survives. Only pending alerts make it read tasks.
+
+Unresolved entries are never evicted: the pending list holds what is still open, however
+long.
 
 A new decision raises a persistent `decision` notice carrying `decision` (the ID, not
 `task_id`), one per decision rather than per session and kind. It leaves only when the
 decision leaves the Inbox (`resolve_decision`) or by its own id: dismissing by session
 spares it. Every pending-list change bumps the Inbox revision and pushes `inbox`.
+
+Decision changes run as owned operations under one change lock (`Inbox::owned`): the
+commit and its notice, card activity and push finish together even if the request is
+dropped, and a close cannot overtake the ask's notice. The first maintenance tick
+reconciles `notifications.json` against `flows.sqlite3` (drops notices of closed
+decisions, raises missing ones). An agent's open questions are withdrawn once its
+identity is gone from both config and the live map; stopped or renamed agents keep
+them. The check runs on the first tick and after a session is forgotten or the config
+changes. A deadline is enforced inside every write transaction, so an answer after it
+loses to the default even before the tick.
 
 Traps:
 

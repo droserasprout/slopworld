@@ -10,6 +10,8 @@ pub(crate) struct RuntimeServices {
     pub(crate) tasks: crate::tasks::io::TaskStore,
     pub(crate) events: crate::application::EventPublisher,
     pub(crate) notifications: crate::application::notifications::Notifications,
+    /// Counts sessions forgotten for good, so the Inbox can withdraw their questions.
+    pub(crate) departures: Arc<crate::application::inbox::Departures>,
     #[cfg(test)]
     pub(crate) application: Arc<crate::application::Services>,
 }
@@ -69,6 +71,7 @@ impl SessionRuntime {
             worker_failures: worker_failures::PendingWorkerFailures::default(),
             events: services.events,
             notifications: services.notifications,
+            departures: services.departures,
             #[cfg(test)]
             application: services.application,
             session_boundary: Arc::new(tokio::sync::RwLock::new(())),

@@ -170,6 +170,18 @@ impl SessionRuntime {
         self.notify(draft).await;
     }
 
+    /// Keys or a paste from a client reached the session: whatever it rang for is being
+    /// answered, so its needs-input alert resolves and the next bell rings anew.
+    pub(crate) async fn input_reached(self: &std::sync::Arc<Self>, name: &str) {
+        self.notifications
+            .clear_kinds(name, &[NotificationKind::NeedsInput]);
+        // Read first: this runs on every keystroke, and the bell is rarely latched.
+        let rung = self.live.read().await.get(name).is_some_and(|l| l.bell);
+        if rung {
+            self.clear_bell(name).await;
+        }
+    }
+
     /// An agent's process ended without a stop request. `screen` is the dead pane's last
     /// capture: its final lines usually say why.
     pub(super) async fn notify_session_died(

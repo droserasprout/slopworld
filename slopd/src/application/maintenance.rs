@@ -104,12 +104,8 @@ impl Services {
             tokio::spawn(async move { workers.dispatch_queued().await });
         }
         self.flow_events.maintain();
-        let inbox = super::inbox::Inbox::new(app);
-        // Idle ticks read one atomic: the store keeps its earliest deadline.
-        if let Err(error) = inbox.expire_due(unix_ms()).await {
-            tracing::warn!("decision deadlines: {error}");
-        }
-        inbox.resolve_task_alerts().await;
+        // Idle ticks read atomics: the store keeps its earliest deadline.
+        super::inbox::Inbox::new(app).maintain(unix_ms()).await;
         match self.timers.tick(sessions, app).await {
             Ok(true) => self.announce_library(&*configuration.config().await).await,
             Ok(false) => {}

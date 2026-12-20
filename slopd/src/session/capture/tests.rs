@@ -177,18 +177,13 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
     assert!(events.try_recv().is_err());
 }
 
-#[tokio::test]
-async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
-    let manager = crate::session::test_manager(Config::default());
-    manager
-        .live
-        .write()
-        .await
-        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
-    let frame = |line: &str, bell: bool| Frame {
+/// One-line agent frame; its activity hash follows the printed line, never the title.
+fn agent_frame(line: &str, title: &str, bell: bool) -> Frame {
+    let printed = line.bytes().map(u64::from).sum();
+    Frame {
         lines: vec![line.into()],
-        content_hash: 0,
-        activity_hash: 0,
+        content_hash: printed,
+        activity_hash: printed,
         history: 0,
         scrolled: 0,
         cx: 0,
@@ -198,9 +193,20 @@ async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
         app_mouse: false,
         app_drag: false,
         alt_screen: false,
-        title: "agent".into(),
+        title: title.into(),
         bell,
-    };
+    }
+}
+
+#[tokio::test]
+async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+    let frame = agent_frame;
     let needs_input = || {
         manager
             .notifications()
@@ -211,19 +217,31 @@ async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
             })
             .count()
     };
+    let idle = || async {
+        manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
+    };
     manager
-        .apply_frame("agent", frame("Allow edit?", true))
+        .apply_frame("agent", frame("Allow edit?", "agent", true))
         .await;
     assert_eq!(needs_input(), 1);
     // A frame that keeps it working is not an answer.
     manager
-        .apply_frame("agent", frame("Allow edit? ", false))
+        .apply_frame("agent", frame("Allow edit? ", "agent", false))
+        .await;
+    assert_eq!(needs_input(), 1);
+
+    // Idle on the prompt, only the title changes: still waiting for the user.
+    idle().await;
+    manager
+        .apply_frame("agent", frame("Allow edit? ", "⠋ agent", false))
         .await;
     assert_eq!(needs_input(), 1);
 
     // It went idle on the prompt; the user's answer starts it working again.
-    manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
-    manager.apply_frame("agent", frame("Editing…", false)).await;
+    idle().await;
+    manager
+        .apply_frame("agent", frame("Editing…", "agent", false))
+        .await;
     assert_eq!(needs_input(), 0);
     assert!(
         !manager.bell_for_test("agent").await,
@@ -231,11 +249,44 @@ async fn an_agent_back_at_work_resolves_its_needs_input_alert_and_bell() {
     );
 
     // A bell that comes with the work still raises its alert.
-    manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
+    idle().await;
     manager
-        .apply_frame("agent", frame("Allow again?", true))
+        .apply_frame("agent", frame("Allow again?", "agent", true))
         .await;
     assert_eq!(needs_input(), 1);
+}
+
+#[tokio::test]
+async fn input_reaching_a_session_resolves_its_needs_input_alert_and_bell() {
+    let manager = crate::session::test_manager(Config::default());
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+    manager
+        .apply_frame("agent", agent_frame("Allow edit?", "agent", true))
+        .await;
+    let needs_input = || {
+        manager
+            .notifications()
+            .pending()
+            .iter()
+            .filter(|view| {
+                view.kind == crate::application::notifications::NotificationKind::NeedsInput
+            })
+            .count()
+    };
+    assert_eq!(needs_input(), 1);
+    assert!(manager.bell_for_test("agent").await);
+
+    manager.input_reached("agent").await;
+    assert_eq!(needs_input(), 0);
+    assert!(!manager.bell_for_test("agent").await);
+    // Again, and for a session that is gone: nothing to do.
+    manager.input_reached("agent").await;
+    manager.input_reached("missing").await;
+    assert_eq!(needs_input(), 0);
 }
 
 #[tokio::test]

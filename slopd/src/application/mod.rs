@@ -69,8 +69,9 @@ pub(crate) struct Services {
     pub(crate) notifications: notifications::Notifications,
     /// Inbox decisions in `flows.sqlite3`; `inbox::Inbox` coordinates their effects.
     pub(crate) decisions: crate::flows::decisions::DecisionStore,
-    /// The Inbox revision and `InboxChanged` push, shared with `notifications`.
-    pub(crate) inbox: Arc<inbox::InboxSignal>,
+    /// The Inbox revision and push (shared with `notifications`), change lock and
+    /// departed-asker tracking.
+    pub(crate) inbox: inbox::InboxRuntime,
     /// Spawns waiting for a slot under `daemon.workers.max_running`.
     pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
     pub(crate) checks: checks::CheckState,
@@ -119,7 +120,7 @@ impl Services {
             data.join(crate::flows::store::FILE_NAME),
             Arc::new(crate::flows::decisions::DiscardEvents),
         );
-        let inbox = Arc::new(inbox::InboxSignal::new(
+        let signal = Arc::new(inbox::InboxSignal::new(
             events.clone(),
             decisions.open_counter(),
         ));
@@ -140,10 +141,10 @@ impl Services {
             notifications: notifications::Notifications::persisted(
                 data.join("notifications.json"),
                 events.clone(),
-                inbox.clone(),
+                signal.clone(),
             ),
             decisions,
-            inbox,
+            inbox: inbox::InboxRuntime::new(signal),
             events,
             radio_listeners: Arc::default(),
             music: crate::music::Music::new(tmux),
@@ -164,6 +165,7 @@ impl Services {
             tasks: self.tasks.clone(),
             events: self.events.clone(),
             notifications: self.notifications.clone(),
+            departures: self.inbox.departures.clone(),
             #[cfg(test)]
             application: self.clone(),
         }

@@ -123,6 +123,9 @@ struct FrameDelta {
     content_hash: u64,
     activity_hash: u64,
     activity_changed: bool,
+    /// The screen's activity content changed since a previous frame: real output, not
+    /// a title or mode change.
+    output_changed: bool,
     screen_changed: bool,
     next_state: State,
     title_moved: bool,

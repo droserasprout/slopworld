@@ -39,6 +39,8 @@ pub struct SessionRuntime {
     pub(super) worker_failures: worker_failures::PendingWorkerFailures,
     pub(super) events: crate::application::EventPublisher,
     pub(super) notifications: crate::application::notifications::Notifications,
+    /// Sessions forgotten for good; the Inbox withdraws questions their agents left.
+    pub(super) departures: Arc<crate::application::inbox::Departures>,
     // Fixture composition only; production runtime cannot access the service container.
     #[cfg(test)]
     pub(crate) application: Arc<crate::application::Services>,

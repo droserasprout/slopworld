@@ -196,6 +196,10 @@ impl SessionRuntime {
                 &[NotificationKind::NeedsInput]
             };
             self.notifications.clear_kinds(&plan.name, ended);
+            if plan.forget_live {
+                // The agent's identity may be gone for good: the Inbox checks its questions.
+                self.departures.mark();
+            }
         }
 
         if plan.announce_sessions {

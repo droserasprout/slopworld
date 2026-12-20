@@ -337,62 +337,96 @@ async fn an_expired_decision_answers_with_its_default_and_leaves_the_inbox() {
     assert!(inbox.expire_due(now + 120_000).await.unwrap().is_empty());
 }
 
+/// A task of `host` to `worker`, failed by the worker, with its alert raised.
+async fn failed_task(app: &Application, body: &str) -> String {
+    let tasks = || app.sessions.task_store();
+    let task = tasks()
+        .create_task("host".into(), "worker".into(), body.into())
+        .await
+        .unwrap();
+    fail_task(app, &task.id).await;
+    task.id
+}
+
+async fn fail_task(app: &Application, id: &str) {
+    let tasks = || app.sessions.task_store();
+    tasks()
+        .update_task_async("worker", "worker", id, crate::tasks::Status::Failed, None)
+        .await
+        .unwrap();
+    let task = tasks().task_any_async(id).await.unwrap().unwrap();
+    app.sessions.notify_task(&task).await;
+}
+
+async fn reopen_task(app: &Application, id: &str) {
+    let id = id.to_owned();
+    app.sessions
+        .task_store()
+        .run(move |tasks| tasks.reopen_for_followup(&id, "worker", "host"))
+        .await
+        .unwrap();
+}
+
+fn failed_alert_tasks(app: &Application) -> Vec<String> {
+    let mut tasks: Vec<String> = app
+        .services
+        .notifications
+        .failed_task_alerts()
+        .into_iter()
+        .map(|(_, task)| task)
+        .collect();
+    tasks.sort();
+    tasks
+}
+
 #[tokio::test]
 async fn failed_task_alerts_resolve_when_the_task_is_reopened_or_removed() {
     let app = app();
-    let tasks = || app.sessions.task_store();
-    let mut failed = Vec::new();
-    for body in ["one", "two"] {
-        let task = tasks()
-            .create_task("host".into(), "worker".into(), body.into())
-            .await
-            .unwrap();
-        tasks()
-            .update_task_async(
-                "worker",
-                "worker",
-                &task.id,
-                crate::tasks::Status::Failed,
-                None,
-            )
-            .await
-            .unwrap();
-        app.sessions
-            .notify_task(&tasks().task_any_async(&task.id).await.unwrap().unwrap())
-            .await;
-        failed.push(task.id);
-    }
-    let alerts = || app.services.notifications.failed_task_alerts();
-    assert_eq!(alerts().len(), 1, "one pending entry per session and kind");
-    let pending = alerts().remove(0);
+    let first = failed_task(&app, "one").await;
+    let second = failed_task(&app, "two").await;
+    let mut both = vec![first.clone(), second.clone()];
+    both.sort();
+    assert_eq!(failed_alert_tasks(&app), both, "one alert per failed task");
     let inbox = Inbox::new(&app);
 
-    // Still failed: the alert stays, tick after tick.
+    // Still failed: the alerts stay, tick after tick.
     inbox.resolve_task_alerts().await;
     inbox.resolve_task_alerts().await;
-    assert_eq!(alerts(), vec![pending.clone()]);
+    assert_eq!(failed_alert_tasks(&app), both);
 
-    // Reopened by a follow-up.
-    let reopened = pending.clone();
-    tasks()
-        .run(move |tasks| tasks.reopen_for_followup(&reopened, "worker", "host"))
-        .await
-        .unwrap();
+    // Reopening the newer failure leaves the older one's alert.
+    reopen_task(&app, &second).await;
     inbox.resolve_task_alerts().await;
-    assert!(alerts().is_empty());
+    assert_eq!(failed_alert_tasks(&app), vec![first.clone()]);
 
     // Removed by its sender.
-    let other = failed.iter().find(|id| **id != pending).unwrap().clone();
     app.sessions
-        .notify_task(&tasks().task_any_async(&other).await.unwrap().unwrap())
-        .await;
-    assert_eq!(alerts(), vec![other.clone()]);
-    tasks()
-        .remove_task_async("host", &other, false)
+        .task_store()
+        .remove_task_async("host", &first, false)
         .await
         .unwrap();
     inbox.resolve_task_alerts().await;
-    assert!(alerts().is_empty());
+    assert!(failed_alert_tasks(&app).is_empty());
+}
+
+#[tokio::test]
+async fn alerts_raised_while_tasks_are_read_survive_the_resolution() {
+    let app = app();
+    let flaky = failed_task(&app, "flaky").await;
+    let notifications = &app.services.notifications;
+    let snapshot = notifications.failed_task_alerts();
+    reopen_task(&app, &flaky).await;
+    let inbox = Inbox::new(&app);
+    let cleared = inbox.cleared_task_alerts(snapshot).await;
+    assert_eq!(cleared.len(), 1);
+
+    // Between the reads and the resolution: the task fails again, and another fails anew.
+    fail_task(&app, &flaky).await;
+    let fresh = failed_task(&app, "fresh").await;
+    notifications.resolve_ids(&cleared);
+    let mut expected = vec![flaky, fresh];
+    expected.sort();
+    assert_eq!(failed_alert_tasks(&app), expected);
 }
 
 #[tokio::test]
@@ -435,5 +469,210 @@ async fn cancelling_a_run_withdraws_its_questions_and_their_notices() {
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+/// Wait for a condition the owned change brings about in its own task.
+async fn eventually(mut done: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    panic!("the condition never held");
+}
+
+#[tokio::test]
+async fn an_answer_racing_a_delayed_ask_publication_leaves_no_stale_notice() {
+    let app = app();
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.inbox.ask_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let asking = tokio::spawn({
+        let app = app.clone();
+        async move { Inbox::new(&app).ask(question("Deploy?"), Viewer::Any).await }
+    });
+    // Committed, its effects not yet published.
+    reached.notified().await;
+    let id = app.services.decisions.open().await.unwrap()[0].id.clone();
+    let answering = tokio::spawn({
+        let app = app.clone();
+        async move {
+            Inbox::new(&app)
+                .answer(
+                    &id,
+                    Reply {
+                        choice: "wait".into(),
+                        comment: String::new(),
+                    },
+                )
+                .await
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert!(
+        !answering.is_finished(),
+        "the answer waits for the ask's effects"
+    );
+    release.notify_one();
+    asking.await.unwrap().unwrap();
+    answering.await.unwrap().unwrap();
+    assert!(decision_notices(&app).is_empty());
+}
+
+#[tokio::test]
+async fn a_dropped_ask_request_still_publishes_its_effects() {
+    let app = app();
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.inbox.ask_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let revision = app.services.inbox.signal.revision();
+    let asking = tokio::spawn({
+        let app = app.clone();
+        async move { Inbox::new(&app).ask(question("Deploy?"), Viewer::Any).await }
+    });
+    reached.notified().await;
+    // The request goes away after the commit, before the notice and push.
+    asking.abort();
+    assert!(asking.await.unwrap_err().is_cancelled());
+    release.notify_one();
+    eventually(|| decision_notices(&app).len() == 1).await;
+    eventually(|| app.services.inbox.signal.revision() != revision).await;
+}
+
+#[tokio::test]
+async fn startup_reconciles_persisted_notices_with_the_store() {
+    let app = app();
+    let notifications = &app.services.notifications;
+    // A notice left in notifications.json for a decision that closed while it was saved.
+    notifications.raise(
+        &NotificationSettings::default(),
+        NotificationDraft {
+            kind: NotificationKind::Decision,
+            session: String::new(),
+            title: "stale".into(),
+            body: String::new(),
+            task_id: String::new(),
+            decision: Some("0000000000000000".into()),
+        },
+    );
+    // An open decision whose notice was never raised (a crash after the commit).
+    let open = app
+        .services
+        .decisions
+        .ask(question("Deploy?"), unix_ms())
+        .await
+        .value
+        .unwrap();
+    Inbox::new(&app).reconcile_notices().await.unwrap();
+    assert_eq!(decision_notices(&app), vec![open.id.clone()]);
+    // Repeating it changes nothing.
+    Inbox::new(&app).reconcile_notices().await.unwrap();
+    assert_eq!(decision_notices(&app), vec![open.id]);
+}
+
+#[tokio::test]
+async fn questions_of_departed_agents_are_withdrawn_and_others_stay() {
+    let identity = "aaaaaaaaaaaaaaaa";
+    let app = crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("one", "/tmp").with_id(P1)],
+        // Stopped, under a new name: the identity is what counts.
+        sessions: vec![crate::config::SessionCfg {
+            name: "renamed".into(),
+            project: "one".into(),
+            state_id: identity.into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let asked_by = |id: &str| AskRequest {
+        asker: Actor::Agent {
+            id: id.into(),
+            name: "old-name".into(),
+        },
+        ..question("Deploy?")
+    };
+    let inbox = Inbox::new(&app);
+    let kept = inbox.ask(asked_by(identity), Viewer::Any).await.unwrap();
+    let gone = inbox
+        .ask(asked_by("bbbbbbbbbbbbbbbb"), Viewer::Any)
+        .await
+        .unwrap();
+    let host = inbox.ask(question("Host's"), Viewer::Any).await.unwrap();
+
+    // The first tick checks; later ticks check only after a departure or a config change.
+    assert!(inbox.askers_changed().await);
+    assert!(!inbox.askers_changed().await);
+    app.services.inbox.departures.mark();
+    assert!(inbox.askers_changed().await);
+
+    let withdrawn = inbox.withdraw_orphans().await.unwrap();
+    let ids: Vec<&str> = withdrawn.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, vec![gone.id.as_str()]);
+    let mut open: Vec<String> = app
+        .services
+        .decisions
+        .open()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    open.sort();
+    let mut expected = vec![kept.id, host.id];
+    expected.sort();
+    assert_eq!(open, expected);
+    assert!(!decision_notices(&app).contains(&gone.id));
+    // Repeated checks find nothing more.
+    assert!(inbox.withdraw_orphans().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn too_many_references_are_refused_before_any_lookup() {
+    let app = app();
+    let request = AskRequest {
+        about: (0..=MAX_ABOUT)
+            .map(|index| Reference::new(RefKind::Card, format!("XX-{index}")))
+            .collect(),
+        ..question("Deploy?")
+    };
+    let refused = Inbox::new(&app).ask(request, Viewer::Any).await;
+    assert!(
+        matches!(&refused, Err(DecisionError::Invalid(message)) if message.contains("at most")),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_late_answer_publishes_the_expiry_it_lost_to() {
+    let app = app();
+    let key = card(&app, "Ship").await;
+    let inbox = Inbox::new(&app);
+    let request = AskRequest {
+        about: vec![Reference::parse(&format!("card:{key}")).unwrap()],
+        deadline_ms: Some(unix_ms() + 50),
+        default_choice: Some("wait".into()),
+        ..question("Deploy?")
+    };
+    let asked = inbox.ask(request, Viewer::Any).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let late = inbox
+        .answer(
+            &asked.id,
+            Reply {
+                choice: "land".into(),
+                comment: String::new(),
+            },
+        )
+        .await;
+    assert!(matches!(
+        late,
+        Err(DecisionError::Closed(DecisionState::Expired))
+    ));
+    assert!(decision_notices(&app).is_empty());
+    assert_eq!(
+        card_activity(&app, &key).await.last().unwrap().1,
+        "Decision “Deploy?” expired; the default answered: Wait"
     );
 }

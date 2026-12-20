@@ -16,9 +16,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use store::{Store, Stored};
 
-/// Most pending notifications kept; the oldest give way.
-const MAX_PENDING: usize = 64;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotificationKind {
     TurnEnded,
@@ -100,6 +97,10 @@ impl NotificationView {
         old.kind == self.kind
             && match self.kind {
                 NotificationKind::Decision => old.decision == self.decision,
+                // Each failed task is its own alert, resolved by its own task.
+                NotificationKind::TaskFailed if !self.task_id.is_empty() => {
+                    old.task_id == self.task_id
+                }
                 _ => old.session == self.session,
             }
     }
@@ -246,8 +247,9 @@ impl Notifications {
             // replaces the older.
             state.pending.retain(|old| !view.supersedes(old));
             state.pending.push(view.clone());
-            let excess = state.pending.len().saturating_sub(MAX_PENDING);
-            state.pending.drain(..excess);
+            // Unbounded: every pending entry is an open Inbox item that leaves when its
+            // cause clears (one per session and kind, per failed task or per open
+            // decision), so evicting one would silently drop something still unresolved.
             self.publish_pending(&state);
         }
         self.0
@@ -274,24 +276,32 @@ impl Notifications {
         });
     }
 
-    /// Failed-task alerts whose task was reopened or removed: `still_failed` reports
-    /// whether a task ID still names a failed task.
-    pub(crate) fn resolve_tasks(&self, still_failed: impl Fn(&str) -> bool) {
-        self.remove(|view| {
-            view.kind == NotificationKind::TaskFailed
-                && !view.task_id.is_empty()
-                && !still_failed(&view.task_id)
-        });
+    /// Remove exactly these entries, found resolved by a caller that read them earlier.
+    /// An entry raised since has a new id, so it stays.
+    pub(crate) fn resolve_ids(&self, ids: &[u64]) {
+        if !ids.is_empty() {
+            self.remove(|view| ids.contains(&view.id));
+        }
     }
 
-    /// The task IDs of pending failed-task alerts, cheaply, so a caller can skip reading
-    /// tasks when there are none.
-    pub(crate) fn failed_task_alerts(&self) -> Vec<String> {
+    /// Pending failed-task alerts as (entry id, task ID), so a caller can skip reading
+    /// tasks when there are none and resolve exactly what it checked.
+    pub(crate) fn failed_task_alerts(&self) -> Vec<(u64, String)> {
         self.state()
             .pending
             .iter()
             .filter(|view| view.kind == NotificationKind::TaskFailed && !view.task_id.is_empty())
-            .map(|view| view.task_id.clone())
+            .map(|view| (view.id, view.task_id.clone()))
+            .collect()
+    }
+
+    /// Pending decision notices as (entry id, decision ID).
+    pub(crate) fn decision_notices(&self) -> Vec<(u64, String)> {
+        self.state()
+            .pending
+            .iter()
+            .filter(|view| view.kind == NotificationKind::Decision)
+            .filter_map(|view| Some((view.id, view.decision.clone()?)))
             .collect()
     }
 
