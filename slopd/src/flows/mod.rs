@@ -6,6 +6,7 @@
 //! - `exec`: the engine/executor boundary: what one call does and how a wait is re-checked.
 //! - `decisions`: the Inbox's decisions (ask, answer, withdraw, expire, thread folding).
 //! - `diagram`: the generated diagram of a flow source (nodes and edges from its AST).
+//! - `filter`: whether a workspace event matches an event trigger.
 //!
 //! Contracts live here; the engine, the executor, the Inbox and the API handlers build on them.
 
@@ -20,4 +21,5 @@ pub(crate) mod decisions;
 pub(crate) mod diagram;
 pub(crate) mod events;
 pub(crate) mod exec;
+pub(crate) mod filter;
 pub(crate) mod store;
