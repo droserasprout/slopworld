@@ -1,0 +1,238 @@
+import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { describe, expect, it } from "vitest";
+import {
+  AnswerRefused,
+  answerProblem,
+  commentRule,
+  decisionsByProject,
+  InboxService,
+  inboxAlerts,
+  notifiedDecision,
+} from "../src/app/services/inbox";
+import { NotificationsService } from "../src/app/services/notifications";
+import {
+  type Decision,
+  DecisionReplySchema,
+  DecisionSchema,
+  InboxReplySchema,
+  NotificationSchema,
+} from "../src/protocol/gen/slopworld_pb";
+import { askerLabel, deadlineLabel } from "../src/views/inbox/InboxView";
+import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
+
+const decision = (id: string, fields: Record<string, unknown> = {}): Decision =>
+  create(DecisionSchema, {
+    id,
+    project: "p1",
+    title: id,
+    state: "open",
+    choices: [
+      { key: "land", label: "Land", comment: "none" },
+      { key: "changes", label: "Request changes", comment: "required" },
+      { key: "deploy", label: "Deploy", comment: "optional" },
+    ],
+    ...fields,
+  } as MessageInitShape<typeof DecisionSchema>);
+
+const notice = (id: bigint, kind = "needs_input", fields = {}) =>
+  create(NotificationSchema, { id, kind, session: "a", title: `n${id}`, persistent: true, ...fields });
+
+async function inbox() {
+  const daemon = await routedHub();
+  const notifications = new NotificationsService(daemon.hub);
+  const service = new InboxService(daemon.hub, notifications);
+  return { daemon, notifications, service };
+}
+
+describe("inbox service", () => {
+  it("reads decisions conditionally, refreshed by the inbox push, and counts them with alerts", async () => {
+    const { daemon, service } = await inbox();
+    let revision = "1";
+    let decisions = [decision("d1"), decision("d2", { state: "answered" })];
+    daemon.route("GET /api/inbox", ({ query }) =>
+      query.get("since") === revision
+        ? reply(InboxReplySchema, { unchanged: true, revision })
+        : reply(InboxReplySchema, { decisions, revision }),
+    );
+    service.retain();
+    await tick();
+    expect(service.openDecisions.get()).toBe(1);
+    expect(service.count.get()).toBe(1);
+    const held = service.inbox.value.get();
+
+    // Alerts come whole from the attention push; a decision's own notification is not one.
+    daemon.push({
+      case: "attention",
+      value: { pending: [notice(1n), notice(2n, "decision", { taskId: "d1" }), notice(3n, "session_died")] },
+    });
+    await tick();
+    expect(service.alerts.get().map(({ id }) => id)).toEqual([3n, 1n]);
+    expect(service.count.get()).toBe(3);
+    expect(daemon.to("GET /api/inbox")).toHaveLength(1);
+
+    // The inbox push announces the count at once, then the read confirms it.
+    daemon.push({ case: "inbox", value: { openDecisions: 0 } });
+    expect(service.openDecisions.get()).toBe(0);
+    await tick();
+    expect(daemon.to("GET /api/inbox")[1]!.query.get("since")).toBe("1");
+    expect(service.inbox.value.get()).toBe(held);
+
+    revision = "2";
+    decisions = [];
+    daemon.push({ case: "inbox", value: { openDecisions: 0 } });
+    await tick();
+    expect(service.inbox.value.get()?.decisions).toEqual([]);
+    expect(service.count.get()).toBe(2);
+  });
+
+  it("keeps alerts and the badge while the decisions read fails", async () => {
+    const { daemon, service } = await inbox();
+    daemon.route("GET /api/inbox", () => {
+      throw refusal(501, "The Inbox is not implemented yet");
+    });
+    service.retain();
+    daemon.push({ case: "attention", value: { pending: [notice(1n)] } });
+    await tick();
+    expect(service.inbox.error.get()).toBe("The Inbox is not implemented yet");
+    expect(service.count.get()).toBe(1);
+  });
+
+  it("drops a decisions read from a replaced connection", async () => {
+    const { daemon, service } = await inbox();
+    const reads: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("GET /api/inbox", () => {
+      const read = deferred<Uint8Array>();
+      reads.push(read);
+      return read.promise;
+    });
+    service.retain();
+    await tick();
+    await daemon.reconnect();
+    reads[0]!.resolve(reply(InboxReplySchema, { decisions: [decision("old")], revision: "1" }));
+    await tick();
+    expect(service.inbox.value.get()).toBeNull();
+    reads[1]!.resolve(reply(InboxReplySchema, { decisions: [decision("new")], revision: "1" }));
+    await tick();
+    expect(service.inbox.value.get()?.decisions.map(({ id }) => id)).toEqual(["new"]);
+  });
+
+  it("answers, then reads the Inbox again", async () => {
+    const { daemon, service } = await inbox();
+    daemon.route("GET /api/inbox", () => reply(InboxReplySchema, { revision: "1" }));
+    daemon.route("POST /api/decisions/d1/answer", ({ body }) => {
+      const answer = fromBinary(DecisionReplySchema, body!);
+      return reply(
+        DecisionSchema,
+        decision("d1", { state: "answered", answer: { choice: answer.choice, comment: answer.comment, by: "host" } }),
+      );
+    });
+    const answered = await service.answer("d1", "changes", "rename it");
+    expect(answered.answer).toMatchObject({ choice: "changes", comment: "rename it" });
+    expect(daemon.to("GET /api/inbox")).toHaveLength(1);
+  });
+
+  it("reports a refused answer with the decision as it stands: the first answer wins", async () => {
+    const { daemon, service } = await inbox();
+    daemon.route("POST /api/decisions/d1/answer", () => {
+      throw refusal(409, "decision d1 was already answered");
+    });
+    daemon.route("GET /api/decisions/d1", () =>
+      reply(DecisionSchema, decision("d1", { state: "answered", answer: { choice: "land", by: "host" } })),
+    );
+    const refused = await service.answer("d1", "changes", "no").catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(AnswerRefused);
+    expect((refused as AnswerRefused).message).toBe("decision d1 was already answered");
+    expect((refused as AnswerRefused).decision?.answer?.choice).toBe("land");
+    expect(daemon.to("GET /api/decisions/d1")[0]!.caller).toBe("host");
+  });
+
+  it("still reports a refusal when the decision cannot be read again", async () => {
+    const { daemon, service } = await inbox();
+    daemon.route("POST /api/decisions/d1/answer", () => {
+      throw refusal(409, "already answered");
+    });
+    daemon.route("GET /api/decisions/d1", () => {
+      throw refusal(404, "gone");
+    });
+    const refused = await service.answer("d1", "land", "").catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(AnswerRefused);
+    expect((refused as AnswerRefused).decision).toBeUndefined();
+  });
+
+  it("passes other failures through unchanged", async () => {
+    const { daemon, service } = await inbox();
+    daemon.route("POST /api/decisions/d1/answer", () => {
+      throw refusal(501, "Answering decisions is not implemented yet");
+    });
+    await expect(service.answer("d1", "land", "")).rejects.not.toBeInstanceOf(AnswerRefused);
+  });
+
+  it("dismisses alerts only when asked", async () => {
+    const { daemon, service } = await inbox();
+    const sent: unknown[] = [];
+    daemon.hub.send = ((payload: unknown) => {
+      sent.push(payload);
+      return true;
+    }) as typeof daemon.hub.send;
+    daemon.push({ case: "attention", value: { pending: [notice(1n), notice(2n)] } });
+    await tick();
+    expect(sent).toEqual([]);
+    service.dismissAlerts([2n]);
+    expect(sent).toEqual([{ case: "dismiss", value: { ids: [2n], session: undefined } }]);
+  });
+});
+
+describe("answering rules", () => {
+  it("needs a comment only where the choice asks for one", () => {
+    const open = decision("d1");
+    expect(commentRule(open, "changes")).toBe("required");
+    expect(commentRule(open, "deploy")).toBe("optional");
+    expect(commentRule(open, "land")).toBe("none");
+    expect(answerProblem(open, "changes", "  ")).toMatch(/needs a comment/);
+    expect(answerProblem(open, "changes", "fix the test")).toBeNull();
+    expect(answerProblem(open, "deploy", "")).toBeNull();
+    expect(answerProblem(open, "land", "")).toBeNull();
+    expect(answerProblem(open, "bogus", "")).toMatch(/Pick/);
+    expect(answerProblem(decision("d2", { state: "expired" }), "land", "")).toMatch(/no longer open/);
+  });
+
+  it("answers an open question with its comment rule", () => {
+    const question = decision("q", { choices: [], comment: "required" });
+    expect(answerProblem(question, "", "")).toMatch(/Write an answer/);
+    expect(answerProblem(question, "", "the host's")).toBeNull();
+    expect(answerProblem(decision("q2", { choices: [], comment: "optional" }), "", "")).toBeNull();
+  });
+
+  it("groups open decisions by project, newest first", () => {
+    const groups = decisionsByProject([
+      decision("a", { createdMs: 1n }),
+      decision("b", { createdMs: 5n, project: "p2" }),
+      decision("c", { createdMs: 3n }),
+      decision("gone", { createdMs: 9n, state: "withdrawn" }),
+    ]);
+    expect(groups.map(({ project, decisions }) => [project, decisions.map(({ id }) => id)])).toEqual([
+      ["p2", ["b"]],
+      ["p1", ["c", "a"]],
+    ]);
+  });
+
+  it("lists alerts newest first without decision notices, and finds a notice's decision", () => {
+    const pending = [notice(1n), notice(2n, "decision", { taskId: "d9" }), notice(3n, "task_failed")];
+    expect(inboxAlerts(pending).map(({ id }) => id)).toEqual([3n, 1n]);
+    expect(notifiedDecision(pending[1]!)).toBe("d9");
+    expect(notifiedDecision(pending[0]!)).toBeUndefined();
+  });
+
+  it("names askers and what a deadline does", () => {
+    expect(askerLabel("flow:deliver#r12")).toBe("flow deliver");
+    expect(askerLabel("host")).toBe("you");
+    expect(askerLabel("claude")).toBe("claude");
+    const now = 1_000_000_000;
+    const timed = decision("d", { deadlineMs: BigInt(now + 3 * 3_600_000), defaultChoice: "changes" });
+    expect(deadlineLabel(timed, now)).toBe("Unanswered in 3h, Request changes applies.");
+    expect(deadlineLabel(decision("d", { deadlineMs: BigInt(now - 1), defaultChoice: "land" }), now)).toBe(
+      "Deadline passed: Land applies.",
+    );
+    expect(deadlineLabel(decision("d"), now)).toBeNull();
+  });
+});

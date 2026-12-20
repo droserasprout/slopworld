@@ -37,6 +37,7 @@ import {
   working,
   writeFile,
 } from "./files";
+import { DemoFlows } from "./flows";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 export type TaskInit = MessageInitShape<typeof TaskSchema>;
@@ -1019,6 +1020,7 @@ export class World {
     this.#files(daemon);
     this.#sessions(daemon);
     this.#workers(daemon);
+    new DemoFlows(daemon);
     daemon.change("run", ({ request }) => {
       // An agent's shell runs in its sandbox, in its checkout; a host shell in the checkout asked for.
       const like = String(request.like ?? "");

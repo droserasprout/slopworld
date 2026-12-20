@@ -39,7 +39,7 @@ export function toggleFlows(app: AppContext): void {
 }
 
 /** One flow's page; opening it again brings the open page forward. */
-export function openFlow(app: AppContext, project: string, name: string): void {
+function openFlow(app: AppContext, project: string, name: string): void {
   app.workspace.open("flow", { project, name }, { reuseBy: ["project", "name"] });
 }
 
@@ -90,8 +90,7 @@ function FlowsView(props: ViewProps) {
       <Status busy={loading() && !list()} error={error()} />
       <Show when={list() && !groups().length}>
         <EmptyState>
-          No flows yet. A flow is a Starlark program that reacts to what happens in a project: create one
-          with New flow.
+          No flows yet. A flow is a Starlark program that reacts to what happens in a project: create one with New flow.
         </EmptyState>
       </Show>
       <For each={groups()} keyed={(group) => group.project}>
@@ -139,7 +138,9 @@ function FlowRow(props: { flow: FlowSummary }) {
             {ownerLabel(props.flow.owner)}
           </span>
           <Show when={props.flow.liveRuns}>
-            <span class="flows-dim">{props.flow.liveRuns === 1 ? "1 live run" : `${props.flow.liveRuns} live runs`}</span>
+            <span class="flows-dim">
+              {props.flow.liveRuns === 1 ? "1 live run" : `${props.flow.liveRuns} live runs`}
+            </span>
           </Show>
           <Show when={props.flow.needsYou}>
             <span class="flows-chip needs-you">

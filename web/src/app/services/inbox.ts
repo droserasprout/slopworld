@@ -136,9 +136,7 @@ export class InboxService {
       return decision;
     } catch (error) {
       if (!(error instanceof DaemonHttpError) || error.status !== 409) throw error;
-      const current = await this.hub
-        .call("decision", "GET", { params: { id }, caller: HOST })
-        .catch(() => undefined);
+      const current = await this.hub.call("decision", "GET", { params: { id }, caller: HOST }).catch(() => undefined);
       throw new AnswerRefused(describeError(error), generation === this.hub.generation ? current : undefined);
     } finally {
       if (this.hub.generation === generation) void this.inbox.refresh();

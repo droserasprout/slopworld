@@ -12,7 +12,10 @@ export function linkOpens(link: Pick<FlowLink, "kind">): boolean {
 
 /** Open what a link names; a card link may carry the card's key or its ID. */
 export function openFlowLink(app: AppContext, link: FlowLink): void {
-  if (link.kind === "task") return openTask(app, link.id);
+  if (link.kind === "task") {
+    openTask(app, link.id);
+    return;
+  }
   if (link.kind !== "card") return;
   const boards = app.services.boards.catalog.value.get()?.boards ?? [];
   for (const board of boards) {

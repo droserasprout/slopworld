@@ -12,7 +12,7 @@ import type { FlowDiagnostic } from "../../protocol/gen/slopworld_pb";
 /** Which of a flow's two files a diagnostic belongs to. */
 export type FlowFile = "flow" | "test";
 
-export function fileOf(diagnostic: Pick<FlowDiagnostic, "path">, name: string): FlowFile {
+function fileOf(diagnostic: Pick<FlowDiagnostic, "path">, name: string): FlowFile {
   return diagnostic.path === `${name}_test.star` ? "test" : "flow";
 }
 
@@ -30,7 +30,7 @@ export function toLintDiagnostic(doc: Text, diagnostic: FlowDiagnostic): Diagnos
     from = offset(doc, diagnostic.line, diagnostic.column, "start");
     if (diagnostic.column < 1) to = doc.line(Math.min(diagnostic.line, doc.lines)).to;
     else if (diagnostic.endLine > 0) to = Math.max(from, offset(doc, diagnostic.endLine, diagnostic.endColumn, "end"));
-    else to = Math.min(from + 1, doc.length);
+    else to = Math.min(from + 1, doc.lineAt(from).to);
   }
   const severity = diagnostic.severity === "error" ? "error" : diagnostic.severity === "warning" ? "warning" : "info";
   return {

@@ -11,6 +11,8 @@ palette or take a binding there.
 | --- | --- |
 | Ctrl+backquote | Command palette |
 | ? | Open or leave the keyboard shortcuts view |
+| F7 | Open or raise Flows; close it when focused |
+| F8 | Open or raise the Inbox; close it when focused |
 | F9 | Fold/unfold the Agents tree's **Open** section |
 | F10 | Open or raise Board; close it when focused |
 | F11 | Toggle window-manager fullscreen |

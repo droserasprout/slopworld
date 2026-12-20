@@ -19,14 +19,18 @@ window is when system notifications matter; disconnecting releases it.
 
 Traps:
 
-- Seen means the focused pane of a focused window with user input in the last minute,
-  decided by the client, which sends `dismiss`. The desktop app runs fullscreen with the
-  screensaver inhibited, so focus alone says nothing about presence; the first input
-  after idle re-runs the check. A root `sub` clears only the bell latch, not pending entries: visible
-  panes resubscribe on reconnect and tab re-show without the user looking at them.
+- Seeing never dismisses. Pending notifications are the Inbox's alerts (SW-690): they leave
+  when the daemon resolves their cause or the user dismisses them (`dismiss`). Attending (the
+  focused pane of a focused window with user input in the last minute, decided by the client)
+  only decides whether a toast or system notification shows. The desktop app runs fullscreen
+  with the screensaver inhibited, so focus alone says nothing about presence; the first input
+  after idle re-runs the check. A root `sub` clears only the bell latch, not pending entries:
+  visible panes resubscribe on reconnect and tab re-show without the user looking at them.
 - The bell latch gates needs-input: only a newly latched bell raises one. `dismiss`
   therefore clears the bell of every session whose needs-input entry it removed, and of
-  the named session; otherwise an open pane would notify once and never again.
+  the named session. A watched pane whose session has a latched bell and nothing pending
+  sends a dismissal naming it, which clears the latch only; otherwise it would notify once
+  and never again.
 - The pending list and id counter persist in `notifications.json` in the data
   directory. A writer thread saves the newest snapshot (`notifications/store.rs`), so
   callers holding the session boundary never wait for the disk; shutdown waits for it

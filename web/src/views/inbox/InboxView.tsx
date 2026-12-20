@@ -283,7 +283,9 @@ function DecisionCard(props: {
       <Show when={props.decision.earlier.length}>
         <details class="inbox-earlier">
           <summary>
-            {props.decision.earlier.length === 1 ? "1 earlier answer" : `${props.decision.earlier.length} earlier answers`}
+            {props.decision.earlier.length === 1
+              ? "1 earlier answer"
+              : `${props.decision.earlier.length} earlier answers`}
           </summary>
           <ol>
             <For each={props.decision.earlier} keyed={(earlier) => earlier.id}>
@@ -355,9 +357,7 @@ function DecisionCard(props: {
           </For>
         </Show>
       </div>
-      <Show when={deadlineLabel(props.decision, now())}>
-        {(label) => <div class="inbox-deadline">{label()}</div>}
-      </Show>
+      <Show when={deadlineLabel(props.decision, now())}>{(label) => <div class="inbox-deadline">{label()}</div>}</Show>
       <Status busy={busy()} error={problem() ?? error()} />
     </article>
   );

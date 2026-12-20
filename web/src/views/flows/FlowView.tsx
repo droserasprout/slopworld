@@ -27,8 +27,8 @@ import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { diagnosticCounts, type FlowFile } from "./diagnostics";
-import type { FlowEditor, FlowTexts } from "./flowEditor";
 import { ownerLabel, projectLabel } from "./FlowsView";
+import type { FlowEditor, FlowTexts } from "./flowEditor";
 import "./flows.css";
 
 export const flowView: ViewDefinition = {
@@ -338,9 +338,7 @@ function FlowView(props: ViewProps) {
       </header>
       <Show when={summary()?.approval === "pending"}>
         <div class="flow-banner pending">
-          <span>
-            {ownerLabel(summary()?.owner ?? "")} wrote this flow. It stays off until you approve it.
-          </span>
+          <span>{ownerLabel(summary()?.owner ?? "")} wrote this flow. It stays off until you approve it.</span>
           <Button disabled={settingsBusy() || dirty()} onClick={() => void settings({ approved: true })}>
             Approve
           </Button>

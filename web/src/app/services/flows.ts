@@ -20,7 +20,7 @@ import { requireConnection } from "./connection";
 import { HOST } from "./tasks";
 
 /** A flow's name: its file stem in the project's flow directory. */
-export const FLOW_NAME = /^[a-z0-9][a-z0-9_-]*$/;
+const FLOW_NAME = /^[a-z0-9][a-z0-9_-]*$/;
 
 export const FLOW_MODES = ["off", "dry_run", "on"] as const;
 export type FlowMode = (typeof FLOW_MODES)[number];

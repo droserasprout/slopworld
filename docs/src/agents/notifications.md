@@ -2,7 +2,7 @@
 
 ## Events
 
-| Event | When | Stays until seen |
+| Event | When | Stays in the Inbox |
 | --- | --- | --- |
 | Agent finished a turn | An agent or worker you started went idle after at least the minimum turn length (30 seconds by default). | No |
 | Agent needs input | An agent rang the terminal bell, usually to ask something. | Yes |
@@ -13,11 +13,12 @@
 Workers that agents spawn, tasks between agents and host terminals do not notify you,
 except a worker that needs input.
 
-A pending event marks the session's sidebar row, across daemon restarts, until you
-focus its pane while using the window. After a minute without input the window counts
-as unattended and marks stay. Stopping an agent clears its input request; starting it
-clears its exit notice. The session you are attending to raises no progress alerts;
-a crash or failed task still alerts but is not left pending.
+A pending event is an alert in the **Inbox** (F8) and marks the session's sidebar row,
+across daemon restarts, until its cause clears or you dismiss it there. Looking at the
+session does not clear it. Stopping an agent clears its input request; starting it
+clears its exit notice. The session you are attending to (its pane focused while you use
+the window; after a minute without input the window counts as unattended) raises no
+progress alerts; a crash or failed task still alerts.
 
 ## Where notifications appear
 

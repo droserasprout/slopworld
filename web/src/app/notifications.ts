@@ -16,8 +16,8 @@
 
 import type { Notification as Delivery } from "../protocol/gen/slopworld_pb";
 import { showNotice } from "../ui/kit/notice";
-import { openDecision } from "../views/inbox/InboxView";
 import { openTerminal } from "../views/agents/sessionUi";
+import { openDecision } from "../views/inbox/InboxView";
 import { findPane } from "../workspace/layout";
 import type { AppContext } from "./context";
 import { DECISION_NOTIFICATION, notifiedDecision } from "./services/inbox";
