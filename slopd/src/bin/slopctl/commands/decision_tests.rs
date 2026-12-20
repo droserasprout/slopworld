@@ -311,10 +311,9 @@ fn wait_exits_one_when_withdrawn_and_two_on_timeout() {
     assert!(matches!(waited, Waited::TimedOut(Some(_))), "{waited:?}");
     let exit = report_wait(true, "d1", waited, Some(Duration::from_secs(60))).unwrap_err();
     assert_eq!(exit.status, 2);
-    assert!(
-        exit.message.contains("still open after 60 s"),
-        "{}",
-        exit.message
+    assert_eq!(
+        exit.message,
+        "waiting for decision d1 timed out after 60s; its last observed state was open and may have changed since. Wait again with `slopctl decision wait d1`."
     );
     server.join().unwrap().unwrap();
 }
@@ -486,7 +485,13 @@ fn an_answer_arriving_after_the_timeout_is_the_timeout() {
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(report_wait(true, "d1", waited, None).unwrap_err().status, 2);
+    let exit = report_wait(true, "d1", waited, Some(Duration::from_millis(150))).unwrap_err();
+    assert_eq!(exit.status, 2);
+    // The late reply answered the decision; the wait must not call it open.
+    assert_eq!(
+        exit.message,
+        "waiting for decision d1 timed out after 150ms; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
+    );
     server.join().unwrap();
 }
 
@@ -516,6 +521,12 @@ fn credential_rereads_stop_at_the_timeout() {
         started.elapsed() < Duration::from_secs(2),
         "{:?}",
         started.elapsed()
+    );
+    let exit = report_wait(false, "d1", waited, Some(Duration::from_millis(300))).unwrap_err();
+    assert_eq!(exit.status, 2);
+    assert_eq!(
+        exit.message,
+        "waiting for decision d1 timed out after 300ms; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
     );
     server.join().unwrap().unwrap();
 }

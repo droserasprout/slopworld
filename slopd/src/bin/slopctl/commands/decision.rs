@@ -607,13 +607,9 @@ fn report_wait(
             if json_output && let Some(last) = &last {
                 print_json(last);
             }
-            let after = timeout.map(|timeout| format!(" after {} s", timeout.as_secs()));
             return Err(Exit {
                 status: 2,
-                message: format!(
-                    "decision {id} is still open{}; wait again with `slopctl decision wait {id}`",
-                    after.unwrap_or_default()
-                ),
+                message: timed_out(id, last.as_ref(), timeout),
             });
         }
     };
@@ -630,6 +626,27 @@ fn report_wait(
         });
     }
     Ok(())
+}
+
+/// The timeout's message. The wait ended without a fresh reading, so the state is never
+/// claimed as current: only the last one observed, if any reply came at all.
+fn timed_out(id: &str, last: Option<&Value>, timeout: Option<Duration>) -> String {
+    let after = timeout
+        .map(|timeout| format!(" after {timeout:?}"))
+        .unwrap_or_default();
+    let state = match last
+        .and_then(|value| value.get("state"))
+        .and_then(Value::as_str)
+    {
+        Some(state) => format!(
+            "its last observed state was {} and may have changed since",
+            one_line(state)
+        ),
+        None => "its state was not read before the timeout".to_owned(),
+    };
+    format!(
+        "waiting for decision {id} timed out{after}; {state}. Wait again with `slopctl decision wait {id}`."
+    )
 }
 
 /// What `wait` prints: the answer and its comment, or the state it ended in.

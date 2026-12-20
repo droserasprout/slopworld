@@ -238,9 +238,10 @@ impl LocalFlow {
                 "{shown}: a flow name is lowercase letters, digits, `_` and `-`, starting with a letter or digit."
             ));
         }
-        let text =
-            std::fs::read_to_string(file).map_err(|error| format!("reading {shown}: {error}"))?;
-        let test_text = read_tests(&file.with_file_name(format!("{stem}_test.star")))?;
+        // The named file gets the same reader as its tests: a link or FIFO in a checkout must
+        // not upload another file's contents or hang the command.
+        let text = read_regular(file)?.ok_or_else(|| format!("reading {shown}: no such file"))?;
+        let test_text = read_regular(&file.with_file_name(format!("{stem}_test.star")))?;
         Ok(Self {
             name: stem.to_owned(),
             path: format!("{stem}.star"),
@@ -269,14 +270,14 @@ fn split_name(project: Option<String>, words: &[String]) -> Result<(FlowName, &[
     }
 }
 
-/// The tests beside a flow file, if any. The file is found by name, not given, so a
-/// checkout could plant a link there to any file the user can read and have `check` or
-/// `apply` upload it: only a regular file is read, opened without following links.
-fn read_tests(path: &Path) -> Result<Option<String>, String> {
+/// A flow or test file, `None` when absent. Both may come from a checkout, which could put
+/// a link there to any file the user can read and have `check` or `apply` upload it, or a
+/// FIFO that blocks: only a regular file is read, opened without following links.
+fn read_regular(path: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
     let shown = path.display();
     let refused = || {
-        format!("{shown} is not a regular file; flow tests must be a plain file beside the flow.")
+        format!("{shown} is not a regular file; flow files and their tests must be plain files.")
     };
     let mut options = std::fs::OpenOptions::new();
     options.read(true);

@@ -625,7 +625,44 @@ fn check_and_apply_refuse_linked_or_special_test_files_before_any_request() {
     }
     assert_eq!(server.join().unwrap().unwrap(), "");
 
-    // A directory (or FIFO) in its place is refused too, without blocking.
+    // The flow file itself: a link to a secret and a FIFO are refused before any request.
+    let dir = flow_dir(&[]);
+    std::os::unix::fs::symlink(
+        secret.path().join("secret.txt"),
+        dir.path().join("deliver.star"),
+    )
+    .unwrap();
+    let fifo_dir = flow_dir(&[]);
+    nix::unistd::mkfifo(
+        &fifo_dir.path().join("deliver.star"),
+        nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+    )
+    .unwrap();
+    let (endpoint, server) = serve_responses(Vec::new());
+    for file in [
+        dir.path().join("deliver.star"),
+        fifo_dir.path().join("deliver.star"),
+    ] {
+        for args in [
+            FlowArgs::Check {
+                project: Some("p-1".into()),
+                file: file.clone(),
+            },
+            FlowArgs::Apply {
+                project: Some("p-1".into()),
+                file,
+            },
+        ] {
+            let error = run(&endpoint, HOST, false, args).unwrap_err();
+            assert!(error.contains("is not a regular file"), "{error}");
+            assert!(!error.contains("hunter2"), "{error}");
+        }
+    }
+    assert_eq!(server.join().unwrap().unwrap(), "");
+    let missing = LocalFlow::read(&fifo_dir.path().join("gone.star")).unwrap_err();
+    assert!(missing.ends_with("no such file"), "{missing}");
+
+    // A directory (or FIFO) in place of the tests is refused too, without blocking.
     let dir = flow_dir(&[("deliver.star", "flow()")]);
     std::fs::create_dir(dir.path().join("deliver_test.star")).unwrap();
     let error = LocalFlow::read(&dir.path().join("deliver.star")).unwrap_err();
