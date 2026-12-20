@@ -90,6 +90,7 @@ fn ask(title: &str) -> AskRequest {
             kind: RefKind::Card,
             id: "SW-1".into(),
             label: "Ship it".into(),
+            card: String::new(),
         }],
         choices: vec![
             choice("land", CommentRule::None),
@@ -704,4 +705,38 @@ async fn every_open_decision_is_listed_however_many() {
     assert_eq!(f.store.open_counter().load(Ordering::Acquire), 201);
     assert_eq!(f.store.recent().await.unwrap().len(), 201);
     assert_eq!(f.store.asked_by_agent("state-a").await.unwrap().len(), 201);
+}
+
+#[tokio::test]
+async fn replay_pages_through_a_long_thread_without_folding_it() {
+    let f = fixture();
+    seed_run(&f.path, "r1");
+    // One call site asked again and again: every answer is in the same thread.
+    for step in 0..250_u64 {
+        let asked = f
+            .store
+            .ask(run_ask("Deploy?", "r1"), NOW + step * 10)
+            .await
+            .value
+            .unwrap();
+        f.store
+            .answer(&asked.id, reply("land", ""), NOW + step * 10 + 1)
+            .await
+            .value
+            .unwrap();
+    }
+    let mut after = Some(0);
+    let mut pages = Vec::new();
+    let mut replayed = Vec::new();
+    while let Some(cursor) = after {
+        let (page, next) = f.store.answered_about_cards(cursor, 100).await.unwrap();
+        pages.push(page.len());
+        // Flat rows: replay never reads the thread behind each answer.
+        assert!(page.iter().all(|decision| decision.earlier.is_empty()));
+        replayed.extend(page.into_iter().map(|decision| decision.id));
+        after = next;
+    }
+    assert_eq!(pages, vec![100, 100, 50]);
+    replayed.dedup();
+    assert_eq!(replayed.len(), 250);
 }

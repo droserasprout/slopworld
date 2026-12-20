@@ -28,6 +28,8 @@ use std::sync::{Arc, Mutex};
 const ACTIVITY_COMMENT_CHARS: usize = 500;
 /// Longest task line used as a reference label.
 const LABEL_CHARS: usize = 80;
+/// Answers replayed onto cards per store read and board transaction.
+const REPLAY_PAGE: u32 = 100;
 
 /// The Inbox revision and its push. Every committed decision change and every change to the
 /// pending notifications bumps the generation, then emits `InboxChanged` with the open count
@@ -111,7 +113,26 @@ pub(crate) struct InboxRuntime {
     askers_seen: Mutex<Option<AskerCheckpoint>>,
     /// Test hook: a committed ask waits here before its effects.
     #[cfg(test)]
-    pub(crate) ask_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) ask_pause: Pause,
+    /// Test hook: reconciliation waits here after reading a page of answers to replay.
+    #[cfg(test)]
+    pub(crate) replay_pause: Pause,
+}
+
+/// A test hook: the first task to reach it signals `.0`, then waits for `.1`.
+#[cfg(test)]
+pub(crate) type Pause = Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
+
+#[cfg(test)]
+async fn pause_at(pause: &Pause) {
+    let pause = pause
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some((reached, release)) = pause {
+        reached.notify_one();
+        release.notified().await;
+    }
 }
 
 impl InboxRuntime {
@@ -125,6 +146,8 @@ impl InboxRuntime {
             askers_seen: Mutex::new(None),
             #[cfg(test)]
             ask_pause: Mutex::new(None),
+            #[cfg(test)]
+            replay_pause: Mutex::new(None),
         }
     }
 }
@@ -261,7 +284,7 @@ impl<'a> Inbox<'a> {
             let inbox = Inbox::new(&app);
             let committed = inbox.store().ask(request, unix_ms()).await;
             #[cfg(test)]
-            inbox.pause_ask().await;
+            pause_at(&inbox.runtime().ask_pause).await;
             let decision = inbox.publish(committed).await?;
             if matches!(decision.asker, Actor::Agent { .. }) {
                 // After the commit: a check that ran before the insert missed this one.
@@ -354,11 +377,13 @@ impl<'a> Inbox<'a> {
     /// due decisions, withdraw the questions of agents that are gone, resolve failed-task
     /// alerts. A failed reconciliation or asker check is retried on the next tick.
     pub(crate) async fn maintain(&self, now: u64) {
-        if !self.runtime().reconciled.load(Ordering::Acquire) {
-            match self.reconcile().await {
-                Ok(()) => self.runtime().reconciled.store(true, Ordering::Release),
-                Err(error) => tracing::warn!("reconciling decision notices: {error}"),
-            }
+        // Claimed before the replay reads anything: a card write that fails meanwhile
+        // re-arms it, and that survives this pass's success.
+        if !self.runtime().reconciled.swap(true, Ordering::AcqRel)
+            && let Err(error) = self.reconcile().await
+        {
+            tracing::warn!("reconciling decisions: {error}");
+            self.runtime().reconciled.store(false, Ordering::Release);
         }
         if let Err(error) = self.expire_due(now).await {
             tracing::warn!("decision deadlines: {error}");
@@ -382,16 +407,21 @@ impl<'a> Inbox<'a> {
     /// commit and its activity loses nothing; the board writes each pair once).
     async fn reconcile(&self) -> Result<(), DecisionError> {
         self.reconcile_notices().await?;
-        let answers: Vec<DecisionActivity> = self
-            .store()
-            .answered_about_cards()
-            .await?
-            .iter()
-            .filter_map(card_activity)
-            .collect();
-        self.record_on_cards(answers)
-            .await
-            .map_err(DecisionError::Internal)
+        let mut after = Some(0);
+        while let Some(cursor) = after {
+            let (page, next) = self
+                .store()
+                .answered_about_cards(cursor, REPLAY_PAGE)
+                .await?;
+            #[cfg(test)]
+            pause_at(&self.runtime().replay_pause).await;
+            let answers = page.iter().filter_map(card_activity).collect();
+            self.record_on_cards(answers)
+                .await
+                .map_err(DecisionError::Internal)?;
+            after = next;
+        }
+        Ok(())
     }
 
     pub(crate) async fn reconcile_notices(&self) -> Result<(), DecisionError> {
@@ -500,20 +530,6 @@ impl<'a> Inbox<'a> {
             }
         }
         cleared
-    }
-
-    #[cfg(test)]
-    async fn pause_ask(&self) {
-        let pause = self
-            .runtime()
-            .ask_pause
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some((reached, release)) = pause {
-            reached.notify_one();
-            release.notified().await;
-        }
     }
 
     // ── Effects ──
@@ -633,6 +649,7 @@ impl<'a> Inbox<'a> {
             match reference.kind {
                 RefKind::Card => {
                     let card = found_cards.next().flatten().ok_or_else(missing)?;
+                    reference.card = card.id;
                     reference.id = card.key;
                     reference.label = card.title;
                 }
@@ -686,7 +703,14 @@ fn card_activity(decision: &Decision) -> Option<DecisionActivity> {
         .about
         .iter()
         .filter(|reference| reference.kind == RefKind::Card)
-        .map(|reference| reference.id.clone())
+        // The stable ID survives key changes; decisions asked without one have the key.
+        .map(|reference| {
+            if reference.card.is_empty() {
+                reference.id.clone()
+            } else {
+                reference.card.clone()
+            }
+        })
         .collect();
     if cards.is_empty() {
         return None;

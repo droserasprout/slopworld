@@ -4,9 +4,10 @@ use super::{Access, Store, edits::find_card};
 use anyhow::Result;
 use rusqlite::params;
 
-/// A live card a decision names: its current key and title.
+/// A live card a decision names: its stable ID, current key and title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecisionCard {
+    pub(crate) id: String,
     pub(crate) key: String,
     pub(crate) title: String,
 }
@@ -25,12 +26,13 @@ impl Store {
             for reference in &references {
                 let card = match find_card(tx, &board, reference)? {
                     Some(id) => Some(tx.query_row(
-                        "SELECT public_key, title FROM cards WHERE id=?",
+                        "SELECT id, public_key, title FROM cards WHERE id=?",
                         [&id],
                         |r| {
                             Ok(DecisionCard {
-                                key: r.get(0)?,
-                                title: r.get(1)?,
+                                id: r.get(0)?,
+                                key: r.get(1)?,
+                                title: r.get(2)?,
                             })
                         },
                     )?),
@@ -52,6 +54,17 @@ impl Store {
         projects: Vec<(String, String)>,
         answers: Vec<DecisionActivity>,
     ) -> Result<usize> {
+        #[cfg(test)]
+        anyhow::ensure!(
+            self.failing_decision_writes
+                .try_update(
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                    |left| left.checked_sub(1),
+                )
+                .is_err(),
+            "injected board write failure"
+        );
         self.transaction(projects, Access::Write, move |tx, _| {
             let mut written = 0;
             for answer in &answers {

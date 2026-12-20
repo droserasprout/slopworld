@@ -38,6 +38,9 @@ pub(crate) struct Store {
     wal: Arc<OnceLock<bool>>,
     /// Signalled after an edit commits that wrote flow events.
     appended: Arc<Notify>,
+    /// Test hook: this many coming decision activity writes fail.
+    #[cfg(test)]
+    pub(crate) failing_decision_writes: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl Store {
@@ -48,6 +51,8 @@ impl Store {
             reader: Arc::default(),
             wal: Arc::default(),
             appended: Arc::default(),
+            #[cfg(test)]
+            failing_decision_writes: Arc::default(),
         }
     }
 

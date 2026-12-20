@@ -74,6 +74,10 @@ pub(crate) struct Reference {
     pub(crate) id: String,
     #[serde(default)]
     pub(crate) label: String,
+    /// A card's stable ID, resolved at ask time: its key (`id`) changes with the board's
+    /// prefix, and the board keeps only the one before.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) card: String,
 }
 
 impl Reference {
@@ -82,6 +86,7 @@ impl Reference {
             kind,
             id: id.into(),
             label: String::new(),
+            card: String::new(),
         }
     }
 
@@ -490,19 +495,35 @@ impl DecisionStore {
         .await
     }
 
-    /// Answered and expired decisions about cards, oldest first: the answers a restart
-    /// replays onto their cards, whose writes are idempotent.
-    pub(crate) async fn answered_about_cards(&self) -> Result<Vec<Decision>, DecisionError> {
-        self.read(|tx| {
-            list(
-                tx,
-                "SELECT id FROM decisions
-                 WHERE state IN ('answered','expired')
-                   AND EXISTS (SELECT 1 FROM json_each(about)
-                               WHERE json_extract(value, '$.kind')='card')
-                 ORDER BY created_ms, rowid",
-                None,
-            )
+    /// One page of answered and expired decisions about cards, oldest first, after the
+    /// `after` cursor (0 for the first page): what a restart replays onto their cards.
+    /// Unfolded, since replay needs no thread, and at most `limit`, so a long history
+    /// costs one page of rows at a time. The cursor for the next page is None at the end.
+    pub(crate) async fn answered_about_cards(
+        &self,
+        after: i64,
+        limit: u32,
+    ) -> Result<(Vec<Decision>, Option<i64>), DecisionError> {
+        self.read(move |tx| {
+            let page: Vec<(i64, String)> = tx
+                .prepare_cached(
+                    "SELECT rowid, id FROM decisions
+                     WHERE rowid>?1 AND state IN ('answered','expired')
+                       AND EXISTS (SELECT 1 FROM json_each(about)
+                                   WHERE json_extract(value, '$.kind')='card')
+                     ORDER BY rowid LIMIT ?2",
+                )?
+                .query_map(params![after, limit], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            let next = page
+                .last()
+                .map(|(rowid, _)| *rowid)
+                .filter(|_| page.len() >= usize::try_from(limit).unwrap_or(usize::MAX));
+            let decisions = page
+                .iter()
+                .filter_map(|(_, id)| one(tx, id).transpose())
+                .collect::<Result<_, _>>()?;
+            Ok((decisions, next))
         })
         .await
     }

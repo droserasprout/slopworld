@@ -1067,3 +1067,72 @@ async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
         "a title tmux holds drops the mark"
     );
 }
+
+fn needs_input_entry(manager: &SessionRuntime) -> Option<u64> {
+    manager.notifications().needs_input("agent")
+}
+
+async fn prompting_agent() -> Arc<SessionRuntime> {
+    let manager = crate::session::test_manager(Config::default());
+    manager
+        .live
+        .write()
+        .await
+        .insert("agent".into(), Live::new(SessionCfg::named("agent")));
+    manager
+        .apply_frame("agent", agent_frame("Allow edit?", "agent", true))
+        .await;
+    manager.live.write().await.get_mut("agent").unwrap().state = State::Idle;
+    manager
+}
+
+#[tokio::test]
+async fn a_quiet_resize_is_no_answer_to_a_prompt() {
+    let manager = prompting_agent().await;
+    let prompt = needs_input_entry(&manager).unwrap();
+    // The resize renders the mirror at new dimensions: its hash moves, nothing was printed.
+    manager.live.write().await.get_mut("agent").unwrap().cols += 20;
+    manager
+        .apply_frame(
+            "agent",
+            Frame {
+                content_hash: 999,
+                activity_hash: 999,
+                ..agent_frame("Allow edit?", "agent", false)
+            },
+        )
+        .await;
+    assert_eq!(needs_input_entry(&manager), Some(prompt));
+    assert!(manager.bell_for_test("agent").await);
+    // Real output after it still answers, with no idle state in between.
+    manager
+        .apply_frame("agent", agent_frame("Editing…", "agent", false))
+        .await;
+    assert_eq!(needs_input_entry(&manager), None);
+    assert!(!manager.bell_for_test("agent").await);
+}
+
+#[tokio::test]
+async fn a_delayed_resume_resolves_only_the_prompt_pending_at_its_commit() {
+    let manager = prompting_agent().await;
+    let first = needs_input_entry(&manager).unwrap();
+    let previous = manager.frame_snapshot("agent").await.unwrap();
+    let resumed = manager
+        .apply_captured_frame(
+            "agent",
+            agent_frame("Editing…", "agent", false),
+            None,
+            previous,
+        )
+        .await
+        .unwrap();
+    // Before that frame publishes, the agent rings again.
+    manager
+        .apply_frame("agent", agent_frame("Allow write?", "agent", true))
+        .await;
+    let second = needs_input_entry(&manager).unwrap();
+    assert_ne!(second, first);
+    manager.publish_frame_effects("agent", resumed).await;
+    assert_eq!(needs_input_entry(&manager), Some(second));
+    assert!(manager.bell_for_test("agent").await);
+}

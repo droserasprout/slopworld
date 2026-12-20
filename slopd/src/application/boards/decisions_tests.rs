@@ -51,6 +51,7 @@ async fn references_resolve_on_the_decisions_board_and_answers_record_activity()
         found,
         vec![
             Some(DecisionCard {
+                id: card.id.clone(),
                 key: card.key.clone(),
                 title: "Ship it".into(),
             }),

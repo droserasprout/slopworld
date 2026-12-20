@@ -17,8 +17,10 @@ pub(super) struct FrameEffects {
     notices: Vec<SessionNotice>,
     /// A new run's first frame: an earlier exit notice no longer applies.
     revived: bool,
-    /// An agent went back to work: whatever input it rang for has been given.
-    resumed: bool,
+    /// An agent went back to work: whatever input it rang for has been given. The
+    /// needs-input entry pending at commit, which publication resolves; a later bell has
+    /// its own entry and keeps it.
+    resumed: Option<u64>,
 }
 
 #[cfg(test)]
@@ -204,7 +206,10 @@ impl SessionRuntime {
             content_hash,
             activity_hash: frame.activity_hash,
             activity_changed,
-            output_changed: !previous.initial && frame.activity_hash != previous.activity_hash,
+            // A render at new dimensions hashes a different row count without any output.
+            output_changed: !previous.initial
+                && !previous.dimensions_changed
+                && frame.activity_hash != previous.activity_hash,
             screen_changed,
             next_state,
             title_moved: meta.title != previous.meta.title,
@@ -222,7 +227,7 @@ impl SessionRuntime {
         }
     }
 
-    async fn apply_captured_frame(
+    pub(super) async fn apply_captured_frame(
         &self,
         name: &str,
         mut frame: Frame,
@@ -323,14 +328,17 @@ impl SessionRuntime {
         if previous.state == State::Idle {
             l.went_idle = true;
         }
-        effects.resumed = matches!(l.role, SessionRole::Agent(_))
+        let resumed = matches!(l.role, SessionRole::Agent(_))
             && l.went_idle
             && delta.next_state == State::Working
             && delta.output_changed;
         if delta.output_changed {
             l.went_idle = false;
         }
-        if effects.resumed && l.bell {
+        if resumed {
+            effects.resumed = self.notifications.needs_input(name);
+        }
+        if resumed && l.bell {
             l.bell = false;
             effects.announce = true;
         }
@@ -352,7 +360,7 @@ impl SessionRuntime {
         FrameCommit::Applied(effects)
     }
 
-    async fn publish_frame_effects(&self, name: &str, effects: FrameEffects) {
+    pub(super) async fn publish_frame_effects(&self, name: &str, effects: FrameEffects) {
         // Only subscribed panes stream frames: the shared event ring must not fill with
         // frames every socket discards. The retained screen is already committed, and a
         // subscriber registers its watch before reading it, so a frame skipped here is
@@ -387,11 +395,8 @@ impl SessionRuntime {
                 &[crate::application::notifications::NotificationKind::SessionDied],
             );
         }
-        if effects.resumed {
-            self.notifications.clear_kinds(
-                name,
-                &[crate::application::notifications::NotificationKind::NeedsInput],
-            );
+        if let Some(entry) = effects.resumed {
+            self.notifications.resolve_ids(&[entry]);
         }
         // After the session list, so a client can name the session it points at.
         for notice in effects.notices {

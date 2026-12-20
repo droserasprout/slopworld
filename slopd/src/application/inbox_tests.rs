@@ -874,3 +874,99 @@ async fn answers_whose_card_activity_was_lost_are_replayed_once_after_a_restart(
     inbox.reconcile().await.unwrap();
     assert_eq!(answers(card_activity(&app, &key).await), 2);
 }
+
+#[tokio::test]
+async fn an_answer_reaches_its_card_after_two_prefix_changes() {
+    let app = app();
+    let key = card(&app, "Ship").await;
+    let inbox = Inbox::new(&app);
+    let request = AskRequest {
+        about: vec![Reference::new(RefKind::Card, key)],
+        ..question("Deploy?")
+    };
+    let asked = inbox.ask(request, Viewer::Any).await.unwrap();
+    let projects = vec![(P1.to_owned(), "one".to_owned())];
+    for prefix in ["AA", "BB"] {
+        let rename = BoardEdit {
+            board: P1.into(),
+            action: "set-prefix".into(),
+            text: prefix.into(),
+            ..Default::default()
+        };
+        app.services
+            .boards
+            .run(projects.clone(), Some((rename, "host".into())))
+            .await
+            .unwrap();
+    }
+    // The board now knows the card as BB-n, and only AA-n besides: not the asked key.
+    let catalog = app.services.boards.run(projects, None).await.unwrap();
+    let current = catalog.boards[0].columns[0].cards[0].key.clone();
+    assert!(current.starts_with("BB-"), "{current}");
+    inbox
+        .answer(
+            &asked.id,
+            Reply {
+                choice: "land".into(),
+                comment: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        card_activity(&app, &current).await.last().unwrap().1,
+        "Answered “Deploy?”: Land it"
+    );
+}
+
+#[tokio::test]
+async fn a_card_write_failing_during_a_replay_is_retried_on_the_next_tick() {
+    let app = app();
+    let key = card(&app, "Ship").await;
+    let request = AskRequest {
+        about: vec![Reference::new(RefKind::Card, key.clone())],
+        ..question("Deploy?")
+    };
+    let asked = Inbox::new(&app).ask(request, Viewer::Any).await.unwrap();
+    let answered = |activity: Vec<(String, String)>| {
+        activity
+            .iter()
+            .filter(|(_, text)| text == "Answered “Deploy?”: Land it")
+            .count()
+    };
+
+    // The startup replay reads its page (nothing answered yet) and waits.
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.inbox.replay_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let tick = tokio::spawn({
+        let app = app.clone();
+        async move { Inbox::new(&app).maintain(unix_ms()).await }
+    });
+    reached.notified().await;
+    // Meanwhile the answer commits and its card write fails.
+    app.services
+        .boards
+        .failing_decision_writes
+        .store(1, std::sync::atomic::Ordering::Release);
+    Inbox::new(&app)
+        .answer(
+            &asked.id,
+            Reply {
+                choice: "land".into(),
+                comment: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    release.notify_one();
+    tick.await.unwrap();
+    assert_eq!(answered(card_activity(&app, &key).await), 0);
+
+    // The replay succeeded, but on a snapshot from before the answer: the next tick
+    // replays again and writes it once.
+    Inbox::new(&app).maintain(unix_ms()).await;
+    assert_eq!(answered(card_activity(&app, &key).await), 1);
+    Inbox::new(&app).maintain(unix_ms()).await;
+    assert_eq!(answered(card_activity(&app, &key).await), 1);
+}

@@ -23,7 +23,10 @@ clears, or by explicit `dismiss`:
 
 - Needs input: keys, a paste or a prompt from a client are delivered to the session, or
   the agent prints new output after going idle (`FrameEffects::resumed`, `Live::went_idle`);
-  a title-only change is no answer, even though it makes the agent Working again. User input carries the entry pending when it was typed
+  a title-only change is no answer, even though it makes the agent Working again, and
+  neither is a render at new dimensions (a resize changes the row count, not the output).
+  The frame captures the pending entry at commit and resolves only that one, so a bell
+  published before its delayed effects keeps its own. User input carries the entry pending when it was typed
   (`QueuedInput::answers`) and resolves exactly that one only after tmux took it for the
   same run: a refused or discarded send, or a newer prompt's entry, stays. Both clear the
   bell latch so the next prompt rings anew. Stopping the session also resolves it.
@@ -46,9 +49,11 @@ commit and its notice, card activity and push finish together even if the reques
 dropped, and a close cannot overtake the ask's notice. The first maintenance tick
 reconciles `notifications.json` against `flows.sqlite3` (drops notices of closed
 decisions, raises missing ones) and replays answers onto their cards, and later ticks
-retry until that succeeds; a failed card write re-arms it. Card activity is keyed by
-decision and card in the board's `decision_activity`, so replays and repeated references
-write one row. An agent's
+retry until that succeeds; a failed card write re-arms it (the tick claims the flag
+before replaying, so a failure during the replay is not overwritten). The replay reads
+unfolded answers in pages. Card activity is keyed by decision and card in the board's
+`decision_activity`, so replays and repeated references write one row; references keep
+the card's stable ID (`Reference::card`), since the board remembers only one former key. An agent's
 open questions are withdrawn once its identity is gone from both config and the live
 map; stopped or renamed agents keep them. The check runs on the first tick and after a
 session is forgotten, the config changes or an agent's ask commits (it may have waited
