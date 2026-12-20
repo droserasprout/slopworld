@@ -17,6 +17,9 @@ use serde_json::{Value, json};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// The longest duration the daemon's `duration()` accepts: 366 days.
+const MAX_DURATION_SECS: u64 = 366 * 86_400;
+
 /// Titles taken from the question's first line are cut here.
 const TITLE_LIMIT: usize = 80;
 
@@ -697,8 +700,12 @@ pub(crate) fn parse_duration(text: &str) -> Result<Duration, String> {
             .ok_or_else(usage)?;
         rest = tail.trim_start();
     }
-    if seconds == 0 {
-        return Err(usage());
+    // The daemon's own limit (`timer_trigger::duration`); it also keeps the deadline
+    // representable, so a timeout never silently becomes an endless wait.
+    if !(1..=MAX_DURATION_SECS).contains(&seconds) {
+        return Err(format!(
+            "`{text}` is outside 1s to 366d; use a duration in that range."
+        ));
     }
     Ok(Duration::from_secs(seconds))
 }

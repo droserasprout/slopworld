@@ -530,3 +530,25 @@ fn credential_rereads_stop_at_the_timeout() {
     );
     server.join().unwrap().unwrap();
 }
+
+#[test]
+fn timeouts_stay_within_one_second_and_366_days() {
+    assert_eq!(
+        parse_duration("366d"),
+        Ok(Duration::from_secs(MAX_DURATION_SECS))
+    );
+    for bad in [
+        "367d",
+        "31622401s",
+        "18446744073709551615s",
+        "99999999999999999999s",
+    ] {
+        let error = parse_duration(bad).unwrap_err();
+        assert!(error.contains(bad), "{bad}: {error}");
+    }
+    assert!(
+        parse_duration("366d 1s")
+            .unwrap_err()
+            .contains("1s to 366d")
+    );
+}

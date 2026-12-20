@@ -456,3 +456,31 @@ fn hostile_flow_text_cannot_add_briefing_sections_or_terminal_controls() {
         "{text}"
     );
 }
+
+#[test]
+fn start_commands_are_suggested_only_for_enabled_flows_with_safe_names() {
+    let safe = deliver_flow();
+    assert_eq!(
+        start_command(&safe).as_deref(),
+        Some("slopctl flow start deliver --worktree WORKTREE")
+    );
+    let mut hostile_key = deliver_flow();
+    hostile_key.inputs[0].name = "x$(id)".into();
+    let mut hostile_name = deliver_flow();
+    hostile_name.name = "deliver;rm".into();
+    let mut off = deliver_flow();
+    off.mode = "off".into();
+    let mut dry_run = deliver_flow();
+    dry_run.mode = "dry_run".into();
+    for flow in [&hostile_key, &hostile_name, &off, &dry_run] {
+        assert_eq!(start_command(flow), None, "{}", flow.name);
+    }
+    let mut text = String::new();
+    render_flows(&mut text, &[hostile_key]);
+    assert!(
+        !text.contains("$(id)") || !text.contains("Start:"),
+        "{text}"
+    );
+    assert!(!text.contains("  Start:"), "{text}");
+    assert!(identifier("_rounds2") && !identifier("2x") && !identifier("a-b"));
+}

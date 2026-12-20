@@ -8,7 +8,7 @@ use super::super::format::{one_line, print_json, terminal_safe};
 use super::super::http::{Endpoint, request};
 use super::board::fetch;
 use super::common::encode_component;
-use super::flow::list_flows;
+use super::flow::{list_flows, valid_name};
 use super::flow_inputs::describe_kind;
 use super::task::open_received;
 use crate::shared::protocol::routes;
@@ -372,12 +372,8 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
             let inputs: Vec<String> = flow.inputs.iter().map(input_text).collect();
             push_line(out, &format!("  Inputs: {}", inputs.join("; ")));
         }
-        if flow
-            .triggers
-            .iter()
-            .any(|trigger| trigger.r#type == "start")
-        {
-            push_line(out, &format!("  Start: `{}`", start_command(flow)));
+        if let Some(command) = start_command(flow) {
+            push_line(out, &format!("  Start: `{command}`"));
         }
     }
     if flows.len() > FLOW_LIMIT {
@@ -412,16 +408,40 @@ fn input_text(input: &FlowInput) -> String {
 }
 
 /// `slopctl flow start deliver --worktree WORKTREE`: the required inputs as placeholders.
-fn start_command(flow: &FlowSummary) -> String {
+///
+/// Agents copy this into a shell, and flow authors choose the names in it: the command is
+/// suggested only for a flow that is on, started explicitly, with a valid flow name and
+/// identifier input names, so nothing in it is shell syntax. Otherwise it is left out.
+fn start_command(flow: &FlowSummary) -> Option<String> {
+    let startable = flow.mode == "on"
+        && flow
+            .triggers
+            .iter()
+            .any(|trigger| trigger.r#type == "start");
+    if !startable || !valid_name(&flow.name) {
+        return None;
+    }
     let mut command = format!("slopctl flow start {}", flow.name);
     for input in flow
         .inputs
         .iter()
         .filter(|input| input.default_json.is_none())
     {
+        if !identifier(&input.name) {
+            return None;
+        }
         command.push_str(&format!(" --{} {}", input.name, input.name.to_uppercase()));
     }
-    command
+    Some(command)
+}
+
+/// `[A-Za-z_][A-Za-z0-9_]*`, a Starlark identifier.
+fn identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]

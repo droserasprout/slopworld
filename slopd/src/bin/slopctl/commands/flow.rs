@@ -312,7 +312,7 @@ fn read_regular(path: &Path) -> Result<Option<String>, String> {
 }
 
 /// `[a-z0-9][a-z0-9_-]*`, the daemon's flow name rule.
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()

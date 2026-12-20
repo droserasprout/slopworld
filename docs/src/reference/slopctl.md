@@ -248,6 +248,10 @@ the question, choices, links, deadline and answer. `decision answer ID CHOICE
 required comment or an unknown choice is refused before sending. `decision withdraw
 ID` takes a question back.
 
+The human output of `flow`, `decision` and `prime` escapes control characters in text
+from agents and flows (titles, bodies, logs, choices), so it cannot rewrite the
+terminal; `--json` prints it unchanged.
+
 ## Projects
 
 With the root token, `slopctl project list` prints one name per line (`--json`: a
@@ -388,9 +392,6 @@ prints `{"checks": [{"id", "level", "summary", "fix"}]}`.
 `slopctl logs` prints the last 200 lines of the `slopd.service` user journal
 (`--lines N`, `--follow`; `SLOPWORLD_DAEMON_UNIT` picks another unit). With
 `--sidecar` it reads `docker logs` of `SLOPD_CONTAINER` (default `slopd`).
-
-Human output escapes control characters in text from agents and flows (titles,
-bodies, logs), so it cannot rewrite the terminal; `--json` prints it unchanged.
 
 ## Machine-readable output
 
