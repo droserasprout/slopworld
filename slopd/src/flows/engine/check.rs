@@ -17,11 +17,11 @@ use starlark::syntax::AstModule;
 use starlark::syntax::ast::{ArgumentP, AstExpr, AstLiteral, ExprP};
 use starlark::typing::{AstModuleTypecheck, Interface};
 
-use super::evaluate::{Limits, Sources, check_load_path, declare, sha256_hex};
+use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
 use super::testing::{TestResult, run_tests};
 use crate::config::timer_trigger::duration;
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
-use crate::flows::api::{dialect, globals};
+use crate::flows::api::dialect;
 
 // ── Diagnostics ────────────────────────────────────────────────────────
 
@@ -289,7 +289,7 @@ fn syntax(path: &str, text: &str, out: &mut Vec<Diagnostic>) -> Option<AstModule
 }
 
 fn lint(ast: &AstModule, path: &str, out: &mut Vec<Diagnostic>) {
-    let names: HashSet<String> = globals()
+    let names: HashSet<String> = flow_globals()
         .names()
         .map(|name| name.as_str().to_owned())
         .collect();
@@ -372,7 +372,7 @@ fn typecheck_file(
         }
     }
     visiting.pop();
-    let (errors, _, interface, _) = ast.typecheck(&globals(), &loads);
+    let (errors, _, interface, _) = ast.typecheck(flow_globals(), &loads);
     out.extend(
         errors
             .iter()

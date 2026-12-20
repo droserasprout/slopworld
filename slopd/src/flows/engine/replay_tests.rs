@@ -266,7 +266,7 @@ fn drive(
     source: &str,
     mut daemon: FakeDaemon,
     max_calls: usize,
-) -> (usize, usize, std::time::Duration, std::time::Duration) {
+) -> (usize, usize, std::time::Duration, std::time::Duration, u64) {
     use crate::flows::engine::runs::{self, NewRun};
     use crate::flows::events::Actor;
     use crate::flows::store::{FlowMode, RunTrigger};
@@ -294,6 +294,7 @@ fn drive(
     let started = std::time::Instant::now();
     let mut evaluating = std::time::Duration::ZERO;
     let mut evaluations = 0;
+    let mut operations = 0;
     loop {
         let (entry, sources) = runs::run_sources(&db, &row).unwrap();
         let journal = runs::load_journal(&db, "r1").unwrap();
@@ -302,8 +303,17 @@ fn drive(
         }
         let replay = Replay::new(&journal);
         let t = std::time::Instant::now();
-        let step = evaluate(&sources, &entry, &row.inputs, None, &replay);
+        let evaluation = crate::flows::engine::evaluate::evaluate_with(
+            &sources,
+            &entry,
+            &row.inputs,
+            None,
+            &replay,
+            crate::flows::engine::evaluate::Limits::default(),
+        );
         evaluating += t.elapsed();
+        operations = operations.max(evaluation.operations);
+        let step = evaluation.step;
         evaluations += 1;
         match step {
             Step::Next(call) => {
@@ -317,13 +327,19 @@ fn drive(
         }
     }
     let calls = runs::load_journal(&db, "r1").unwrap().len();
-    (calls, evaluations, evaluating, started.elapsed())
+    (
+        calls,
+        evaluations,
+        evaluating,
+        started.elapsed(),
+        operations,
+    )
 }
 
 #[test]
 fn deliver_replays_to_its_end_through_the_store() {
     let source = crate::flows::engine::fixtures::DELIVER.clone();
-    let (calls, evaluations, _, _) = drive(
+    let (calls, evaluations, _, _, _) = drive(
         &source,
         FakeDaemon {
             rebases: 0,
@@ -363,11 +379,11 @@ fn replay_cost() {
         },
         500,
     );
-    for (label, (calls, evaluations, evaluating, total)) in
+    for (label, (calls, evaluations, evaluating, total, operations)) in
         [("realistic", realistic), ("long", long)]
     {
         println!(
-            "replay {label}: calls={calls} evaluations={evaluations} evaluate={evaluating:?} ({:?}/step) with store={total:?}",
+            "replay {label}: calls={calls} evaluations={evaluations} evaluate={evaluating:?} ({:?}/step) with store={total:?} max operations={operations}",
             evaluating / u32::try_from(evaluations).unwrap()
         );
     }

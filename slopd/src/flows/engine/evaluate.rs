@@ -127,8 +127,7 @@ pub(crate) fn evaluate_with(
     };
     let ctx = FlowContext::new(&capped);
     let counter = Arc::new(Operations::new(limits.operations));
-    let globals = globals();
-    let loader = Loader::new(sources, &globals, &counter, &ctx.log);
+    let loader = Loader::new(sources, flow_globals(), &counter, &ctx.log);
     let (step, line) = run(
         sources,
         entry,
@@ -151,6 +150,9 @@ pub(crate) fn evaluate_with(
     }
 }
 
+const NO_DECLARATION: &str =
+    "the flow does not declare itself: call flow(name=..., on=..., main=...) once at the top level";
+
 /// What the module's top level declares, for the check pipeline: no `main` runs.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Declared {
@@ -169,8 +171,7 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
     let refuse = Suspending;
     let ctx = FlowContext::new(&refuse);
     let counter = Arc::new(Operations::new(limits.operations));
-    let globals = globals();
-    let loader = Loader::new(sources, &globals, &counter, &ctx.log);
+    let loader = Loader::new(sources, flow_globals(), &counter, &ctx.log);
     let ast = match parse(sources, entry) {
         Ok(ast) => ast,
         Err(step) => {
@@ -214,11 +215,7 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
             && declared.failure.is_none()
             && declared.top_level_call.is_none()
         {
-            declared.failure = Some((
-                "the flow does not declare itself: call flow(name=..., on=..., main=...) once at the top level"
-                    .to_owned(),
-                None,
-            ));
+            declared.failure = Some((NO_DECLARATION.to_owned(), None));
         }
         declared
     })
@@ -238,6 +235,12 @@ impl CallHandler for Suspending {
     fn answer(&self, _call: &Call) -> Answer {
         Answer::Pending
     }
+}
+
+/// The flow globals, built once per daemon rather than once per evaluation.
+pub(crate) fn flow_globals() -> &'static Globals {
+    static GLOBALS: LazyLock<Globals> = LazyLock::new(globals);
+    &GLOBALS
 }
 
 /// Parses `path` from `sources` with the flows dialect.
@@ -283,11 +286,7 @@ fn run(
             return stopped(ctx, counter, entry, &error);
         }
         if ctx.declaration.borrow().is_none() {
-            return with_line(failed(
-                "the flow does not declare itself: call flow(name=..., on=..., main=...) once at the top level"
-                    .to_owned(),
-                None,
-            ));
+            return with_line(failed(NO_DECLARATION.to_owned(), None));
         }
         let Some(main) = module.get(MAIN) else {
             return with_line(failed(
