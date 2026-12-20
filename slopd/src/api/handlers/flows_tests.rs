@@ -1,4 +1,5 @@
 use super::*;
+use crate::flows::engine::fixtures::{DELIVER, DELIVER_TEST};
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use axum::extract::Query;
 
@@ -405,4 +406,92 @@ async fn card_references_follow_the_agents_board_permissions() {
     }
     let Proto(seen) = ask(&m, scoped("reader"), about()).await.unwrap();
     assert_eq!(seen.about[0].label, "Secret plan");
+
+
+fn request(name: &str, text: &str, test_text: Option<&str>) -> wire::FlowCheckRequest {
+    wire::FlowCheckRequest {
+        project: "p".to_owned(),
+        name: name.to_owned(),
+        text: text.to_owned(),
+        test_text: test_text.map(str::to_owned),
+        run_tests: test_text.is_some(),
+    }
+}
+
+#[tokio::test]
+async fn check_reports_diagnostics_summary_and_an_empty_diagram() {
+    let Proto(reply) = check_flow(Proto(request("deliver", &DELIVER, None)))
+        .await
+        .expect("checked");
+    let summary = reply.summary.expect("summary");
+    assert_eq!(
+        (summary.project.as_str(), summary.name.as_str()),
+        ("p", "deliver")
+    );
+    assert_eq!(summary.title, "Deliver");
+    assert_eq!(summary.key.as_deref(), Some("worktree"));
+    assert_eq!(summary.triggers[0].r#type, "start");
+    assert_eq!(summary.triggers[0].summary, "start()");
+    assert_eq!(summary.inputs[0].kind, "worktree");
+    assert_eq!(
+        summary.inputs[1].default_json.as_deref(),
+        Some("\"attached\"")
+    );
+    assert_eq!(summary.inputs[0].default_json, None);
+    // Deliver runs host.run without declaring limits(host_commands=...).
+    assert!(!summary.valid);
+    let host = reply
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "host-command")
+        .expect("host-command");
+    assert_eq!(
+        (host.severity.as_str(), host.stage.as_str()),
+        ("error", "workspace")
+    );
+    assert_eq!(host.path, "deliver.star");
+    assert!(host.line > 0 && host.column > 0 && host.end_line >= host.line);
+    assert_eq!(reply.diagram, Some(wire::FlowDiagram::default()));
+    assert!(reply.tests.is_empty());
+}
+
+#[tokio::test]
+async fn check_runs_tests_when_asked() {
+    let Proto(reply) = check_flow(Proto(request("deliver", &DELIVER, Some(DELIVER_TEST))))
+        .await
+        .expect("checked");
+    assert_eq!(reply.tests.len(), 5);
+    assert!(reply.tests.iter().all(|t| t.passed), "{:?}", reply.tests);
+    let waiting = reply
+        .tests
+        .iter()
+        .find(|t| t.name == "test_rebase_conflict_sends_a_fix")
+        .expect("test");
+    let states: Vec<&str> = waiting.calls.iter().map(|c| c.state.as_str()).collect();
+    assert_eq!(states, vec!["finished", "finished", "planned"]);
+    assert_eq!(waiting.calls[0].name, "worktree.rebase");
+    assert!(
+        waiting.calls[0]
+            .outcome_json
+            .contains("conflict in web/src/a.ts")
+    );
+    assert_eq!(waiting.calls[2].idx, 2);
+}
+
+#[tokio::test]
+async fn check_reports_syntax_errors_and_refuses_bad_names() {
+    let Proto(reply) = check_flow(Proto(request("broken", "def main(:\n", None)))
+        .await
+        .expect("checked");
+    assert_eq!(reply.diagnostics.len(), 1);
+    assert_eq!(reply.diagnostics[0].stage, "syntax");
+    assert_eq!(reply.diagnostics[0].path, "broken.star");
+    assert!(!reply.summary.expect("summary").valid);
+
+    for name in ["", "Deliver", "../x", "-x", "a.b"] {
+        let (status, _) = check_flow(Proto(request(name, "x = 1\n", None)))
+            .await
+            .expect_err(name);
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+    }
 }

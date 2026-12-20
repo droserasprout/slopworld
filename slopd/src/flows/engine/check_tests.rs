@@ -137,10 +137,13 @@ fn deliver_tests_run_in_the_test_stage() {
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert_eq!(failed[0].stage, Stage::Test);
     assert_eq!(failed[0].path, "deliver_test.star");
-    let line = failing
-        .lines()
-        .position(|line| line.contains("\"gave up\""))
-        .unwrap() as u32
+    let line = u32::try_from(
+        failing
+            .lines()
+            .position(|line| line.contains("\"gave up\""))
+            .unwrap(),
+    )
+    .unwrap()
         + 1;
     assert_eq!(failed[0].range.line, line);
     assert!(

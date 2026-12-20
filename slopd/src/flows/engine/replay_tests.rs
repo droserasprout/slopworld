@@ -210,3 +210,165 @@ flow(name="count", on=start(), main=main)
     assert_eq!(journal.len(), 3);
     assert_eq!(journal[2].call.args, json!({"name": "p", "vars": {"i": 2}}));
 }
+
+// ── Replay cost (`cargo test --release -- --ignored --nocapture replay_cost`) ──
+
+/// Deliver's results from a fake daemon: a rebase conflict in round 1, failing checks in
+/// round 2, then the user asks for changes until `land_after` asks.
+struct FakeDaemon {
+    rebases: usize,
+    checks: usize,
+    asks: usize,
+    land_after: usize,
+}
+
+impl FakeDaemon {
+    fn execute(&mut self, call: &Call) -> Outcome {
+        Outcome::Value(match call.name.as_str() {
+            "worktree.rebase" => {
+                self.rebases += 1;
+                if self.rebases == 1 {
+                    json!({"ok": false, "moved": false, "error": "conflict in web/src/a.ts"})
+                } else {
+                    json!({"ok": true, "moved": true})
+                }
+            }
+            "checks.run" => {
+                self.checks += 1;
+                json!({"passed": self.checks != 1, "summary": "client-test: 2 failed"})
+            }
+            "prompt" => json!("Review SW-1"),
+            "worker.spawn" => {
+                json!({"agent": {"id": "r1", "name": "reviewer"}, "task": {"id": "t9"}})
+            }
+            "worker.result" => json!({"verdict": "approve", "notes": "looks fine"}),
+            "card.update" => json!([]),
+            "task.send" => json!({"id": "t1", "status": "done", "ok": true}),
+            "ask.host" => {
+                self.asks += 1;
+                let choice = if self.asks >= self.land_after {
+                    "land"
+                } else {
+                    "changes"
+                };
+                json!({"choice": choice, "comment": "rename the button"})
+            }
+            "host.run" => json!({"ok": true, "stdout": ""}),
+            "worktree.land" => json!({"ok": true, "head": "def"}),
+            other => panic!("unexpected call {other}"),
+        })
+    }
+}
+
+/// Runs a flow to its end (or `max_calls`), storing every step in a real `flows.sqlite3` and
+/// reloading the journal before each evaluation, as the engine loop will.
+fn drive(
+    source: &str,
+    mut daemon: FakeDaemon,
+    max_calls: usize,
+) -> (usize, usize, std::time::Duration, std::time::Duration) {
+    use crate::flows::engine::runs::{self, NewRun};
+    use crate::flows::events::Actor;
+    use crate::flows::store::{FlowMode, RunTrigger};
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = crate::flows::store::open(&dir.path().join("flows.sqlite3")).unwrap();
+    let entry = runs::put_source(&db, "p", "deliver.star", source, 0).unwrap();
+    let run = NewRun {
+        id: "r1".into(),
+        project: "p".into(),
+        flow: "deliver".into(),
+        entry,
+        loads: Default::default(),
+        inputs: crate::flows::engine::fixtures::deliver_inputs(),
+        trigger: RunTrigger::Start { by: Actor::Host },
+        key: Some("w1".into()),
+        subject: None,
+        owner: Actor::Host,
+        mode: FlowMode::On,
+        parent: None,
+        depth: 1,
+        now_ms: 0,
+    };
+    runs::create_run(&mut db, &run).unwrap();
+    let row = runs::load_run(&db, "r1").unwrap().unwrap();
+    let started = std::time::Instant::now();
+    let mut evaluating = std::time::Duration::ZERO;
+    let mut evaluations = 0;
+    loop {
+        let (entry, sources) = runs::run_sources(&db, &row).unwrap();
+        let journal = runs::load_journal(&db, "r1").unwrap();
+        if journal.len() >= max_calls {
+            break;
+        }
+        let replay = Replay::new(&journal);
+        let t = std::time::Instant::now();
+        let step = evaluate(&sources, &entry, &row.inputs, None, &replay);
+        evaluating += t.elapsed();
+        evaluations += 1;
+        match step {
+            Step::Next(call) => {
+                let idx = journal.len();
+                runs::record_started(&mut db, "r1", idx, &call, None, 0).unwrap();
+                let outcome = daemon.execute(&call);
+                runs::record_finished(&db, "r1", idx, &outcome, 0).unwrap();
+            }
+            Step::Done(_) => break,
+            Step::Failed { message, .. } => panic!("{message}"),
+        }
+    }
+    let calls = runs::load_journal(&db, "r1").unwrap().len();
+    (calls, evaluations, evaluating, started.elapsed())
+}
+
+#[test]
+fn deliver_replays_to_its_end_through_the_store() {
+    let source = crate::flows::engine::fixtures::DELIVER.clone();
+    let (calls, evaluations, _, _) = drive(
+        &source,
+        FakeDaemon {
+            rebases: 0,
+            checks: 0,
+            asks: 0,
+            land_after: 2,
+        },
+        usize::MAX,
+    );
+    assert_eq!(calls, 23);
+    assert_eq!(evaluations, 24);
+}
+
+#[test]
+#[ignore = "measurement; run in release"]
+fn replay_cost() {
+    let deliver = crate::flows::engine::fixtures::DELIVER.clone();
+    let realistic = drive(
+        &deliver,
+        FakeDaemon {
+            rebases: 0,
+            checks: 0,
+            asks: 0,
+            land_after: 2,
+        },
+        usize::MAX,
+    );
+    // Never landing: many rounds of requested changes, stopped at 500 calls.
+    let long = deliver.replace("for round in range(6):", "for round in range(100):");
+    let long = drive(
+        &long,
+        FakeDaemon {
+            rebases: 0,
+            checks: 0,
+            asks: 0,
+            land_after: usize::MAX,
+        },
+        500,
+    );
+    for (label, (calls, evaluations, evaluating, total)) in
+        [("realistic", realistic), ("long", long)]
+    {
+        println!(
+            "replay {label}: calls={calls} evaluations={evaluations} evaluate={evaluating:?} ({:?}/step) with store={total:?}",
+            evaluating / u32::try_from(evaluations).unwrap()
+        );
+    }
+}

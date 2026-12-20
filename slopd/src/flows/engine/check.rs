@@ -241,19 +241,17 @@ pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> 
     sources.insert(request.path.to_owned(), request.text.to_owned());
     let mut diagnostics = Vec::new();
     let mut tests = Vec::new();
-    let mut declaration = None;
 
     // Stage: syntax. Nothing else can run on a file that does not parse.
-    if let Some(ast) = syntax(request.path, request.text, &mut diagnostics) {
+    let declaration = syntax(request.path, request.text, &mut diagnostics).and_then(|ast| {
         lint(&ast, request.path, &mut diagnostics);
         types(request.path, request.text, &sources, &mut diagnostics);
         let calls = call_sites(&ast);
         let declared = declare(&sources, request.path, Limits::default());
-        declaration = declared.declaration.clone();
         workspace_static(request.path, &declared, &calls, &mut diagnostics);
         diagnostics.extend(workspace.check(&FlowFacts {
             path: request.path.to_owned(),
-            declaration: declaration.clone(),
+            declaration: declared.declaration.clone(),
             calls,
         }));
         if request.run_tests
@@ -261,7 +259,8 @@ pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> 
         {
             tests = test_stage(request.path, test_text, &sources, &mut diagnostics);
         }
-    }
+        declared.declaration
+    });
 
     let valid = !diagnostics
         .iter()
@@ -469,8 +468,23 @@ fn workspace_static(
             message,
         ));
     };
+    declaration_rules(declared, calls, &mut push);
+    let allowed = declared
+        .declaration
+        .as_ref()
+        .map(|decl| decl.limits.host_commands.as_slice())
+        .unwrap_or_default();
+    for site in calls {
+        call_rules(site, allowed, &mut push);
+    }
+}
 
-    // The declaration itself.
+/// The declaration itself: it ran, its key is an input, `main` takes the inputs.
+fn declaration_rules(
+    declared: &super::evaluate::Declared,
+    calls: &[CallSite],
+    push: &mut impl FnMut(Severity, &str, Range, String),
+) {
     if let Some((call, line)) = &declared.top_level_call {
         push(
             Severity::Error,
@@ -530,45 +544,47 @@ fn workspace_static(
             );
         }
     }
+}
 
-    // Calls.
-    let allowed = decl
-        .map(|decl| decl.limits.host_commands.as_slice())
-        .unwrap_or_default();
-    for site in calls {
-        if waits(site) && !matches!(site.keyword("timeout"), Some(Some(json)) if !json.is_null()) {
-            push(
-                Severity::Warning,
-                "wait-without-timeout",
-                site.range,
-                format!(
-                    "{} waits without timeout=; the run may wait until its wall time",
-                    site.callee
-                ),
-            );
-        }
-        if site.callee == "ask.host" && open_question_without_comment(site) {
+/// Rules for one call site.
+fn call_rules(
+    site: &CallSite,
+    allowed: &[String],
+    push: &mut impl FnMut(Severity, &str, Range, String),
+) {
+    if waits(site) && !matches!(site.keyword("timeout"), Some(Some(json)) if !json.is_null()) {
+        push(
+            Severity::Warning,
+            "wait-without-timeout",
+            site.range,
+            format!(
+                "{} waits without timeout=; the run may wait until its wall time",
+                site.callee
+            ),
+        );
+    }
+    if site.callee == "ask.host" && open_question_without_comment(site) {
+        push(
+            Severity::Error,
+            "ask-without-answer",
+            site.range,
+            "ask.host without choices is an open question: give choices= or comment=\"required\""
+                .to_owned(),
+        );
+    }
+    if site.callee == "host.run" {
+        host_run(site, allowed, push);
+    }
+    for value in durations(site) {
+        if let Some(text) = value.as_str()
+            && let Err(error) = duration(text)
+        {
             push(
                 Severity::Error,
-                "ask-without-answer",
+                "duration",
                 site.range,
-                "ask.host without choices is an open question: give choices= or comment=\"required\"".to_owned(),
+                format!("{}: `{text}` is not a duration: {error}", site.callee),
             );
-        }
-        if site.callee == "host.run" {
-            host_run(site, allowed, &mut push);
-        }
-        for value in durations(site) {
-            if let Some(text) = value.as_str()
-                && let Err(error) = duration(text)
-            {
-                push(
-                    Severity::Error,
-                    "duration",
-                    site.range,
-                    format!("{}: `{text}` is not a duration: {error}", site.callee),
-                );
-            }
         }
     }
 }

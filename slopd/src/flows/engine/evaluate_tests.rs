@@ -86,7 +86,11 @@ fn first_unanswered_call_is_the_next_step() {
 fn deliver_suspends_at_its_first_rebase() {
     let sources = one(&super::super::fixtures::DELIVER);
     let handler = Answers::new(Vec::new());
-    let result = eval(&sources, &deliver_inputs(), &handler);
+    let result = eval(
+        &sources,
+        &super::super::fixtures::deliver_inputs(),
+        &handler,
+    );
     let Step::Next(call) = result.step else {
         panic!("{:?}", result.step)
     };
@@ -95,16 +99,6 @@ fn deliver_suspends_at_its_first_rebase() {
         result.declaration.map(|d| d.name),
         Some("Deliver".to_owned())
     );
-}
-
-pub(crate) fn deliver_inputs() -> Json {
-    json!({
-        "worktree": {"$type": "Worktree", "id": "w1", "name": "flows", "project": "p",
-                     "branch": "flows", "base": "main", "head": "abc",
-                     "cards": [{"$type": "Card", "id": "c1", "key": "SW-1", "title": "t",
-                                "column": "in_progress", "labels": [], "project": "p"}]},
-        "agent": {"$type": "Agent", "id": "a1", "name": "slop-1"},
-    })
 }
 
 #[test]

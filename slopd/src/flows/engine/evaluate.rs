@@ -196,20 +196,19 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
                 declared.failure = failure_of(stopped_step(&ctx, &counter, entry, &error, line));
             }
         }
-        declared.declaration = ctx.declaration.borrow().clone();
-        if let (Some(decl), Some(main)) = (&declared.declaration, module.get(MAIN)) {
-            if let Some(spec) = main.parameters_spec() {
-                let mut names: Vec<&str> =
-                    decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
-                if decl
-                    .triggers
-                    .iter()
-                    .any(|trigger| *trigger != TriggerSpec::Start)
-                {
-                    names.push("event");
-                }
-                declared.main_accepts_inputs = Some(spec.can_fill_with_args(0, &names));
+        declared.declaration.clone_from(&ctx.declaration.borrow());
+        if let (Some(decl), Some(main)) = (&declared.declaration, module.get(MAIN))
+            && let Some(spec) = main.parameters_spec()
+        {
+            let mut names: Vec<&str> = decl.inputs.iter().map(|(name, _)| name.as_str()).collect();
+            if decl
+                .triggers
+                .iter()
+                .any(|trigger| *trigger != TriggerSpec::Start)
+            {
+                names.push("event");
             }
+            declared.main_accepts_inputs = Some(spec.can_fill_with_args(0, &names));
         }
         if declared.declaration.is_none()
             && declared.failure.is_none()

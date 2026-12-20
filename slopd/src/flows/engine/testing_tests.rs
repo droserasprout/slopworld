@@ -193,7 +193,7 @@ fn a_broken_test_file_is_one_error() {
         "X = 1\nY = undefined_name\ndef test_x():\n    pass\n",
         Limits::default(),
     );
-    assert!(top.is_err());
+    top.unwrap_err();
 }
 
 #[test]

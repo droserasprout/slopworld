@@ -5,6 +5,8 @@
 
 use std::sync::LazyLock;
 
+use serde_json::{Value as Json, json};
+
 /// The Deliver flow, verbatim from the API contract's tests.
 pub(crate) static DELIVER: LazyLock<String> = LazyLock::new(|| {
     let file = include_str!("../api/api_tests.rs");
@@ -99,3 +101,14 @@ def test_gives_up_after_6_rounds():
     assert_eq(r.args[-1]["comment"], "Deliver gave up after 6 rounds.")
     assert_eq(len(r.calls), 13)
 "#;
+
+/// Deliver's inputs as a run stores them: resolved typed values.
+pub(crate) fn deliver_inputs() -> Json {
+    json!({
+        "worktree": {"$type": "Worktree", "id": "w1", "name": "flows", "project": "p",
+                     "branch": "flows", "base": "main", "head": "abc",
+                     "cards": [{"$type": "Card", "id": "c1", "key": "SW-1", "title": "t",
+                                "column": "in_progress", "labels": [], "project": "p"}]},
+        "agent": {"$type": "Agent", "id": "a1", "name": "slop-1"},
+    })
+}

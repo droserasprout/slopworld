@@ -234,7 +234,7 @@ fn test_module(builder: &mut GlobalsBuilder) {
         #[starlark(kwargs)] fields: DictRef<'v>,
     ) -> starlark::Result<Expect> {
         let value = match result.into_option() {
-            Some(_) if fields.len() > 0 => {
+            Some(_) if !fields.is_empty() => {
                 return Err(other(format!(
                     "expect(\"{name}\"): give a whole result or fields, not both"
                 )));

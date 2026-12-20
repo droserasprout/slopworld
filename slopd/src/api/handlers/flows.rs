@@ -1,8 +1,9 @@
 //! Flows, runs and Inbox HTTP routes (SW-690). Wire shapes are the contract in
-//! `shared/slopworld.proto`; these handlers own authorization and projection only. Each stub
-//! below answers 501 until its milestone replaces it: flows and runs (M2/M3). Decisions and the
-//! Inbox (M4) go through `application::inbox`. Callers resolve their task identity first, so
-//! `caller: true` routes keep the same admission once implemented.
+//! `shared/slopworld.proto`; these handlers own authorization and projection only. Checking
+//! (`check_flow`) runs the engine's check pipeline. Each stub below answers 501 until its
+//! milestone replaces it: flows and runs (M2/M3). Decisions and the Inbox (M4) go through
+//! `application::inbox`. Callers resolve their task identity first, so `caller: true` routes
+//! keep the same admission once implemented.
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
@@ -12,6 +13,10 @@ use crate::credentials::Cap;
 use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
 use crate::flows::events::Actor;
 use crate::flows::store::{CommentRule, DecisionChoice};
+use crate::flows::engine::check;
+use crate::flows::engine::evaluate::Sources;
+use crate::flows::engine::testing::TestResult;
+use crate::flows::store::Outcome;
 use crate::shared::wire;
 use axum::{
     Extension,
@@ -79,11 +84,134 @@ pub(crate) async fn set_flow_settings(
     pending("Flow settings")
 }
 
+/// Checks unsaved flow text (the editor's diagnostics as you type, `slopctl flow check`), with
+/// its tests when asked. Pure: it reads and writes no store, so any caller with a valid token may
+/// use it and no caller identity is resolved. The pipeline runs off the async workers.
 pub(crate) async fn check_flow(
-    State(_m): State<App>,
-    Proto(_q): Proto<wire::FlowCheckRequest>,
+    Proto(q): Proto<wire::FlowCheckRequest>,
 ) -> ApiResult<wire::FlowCheckReply> {
-    pending("Checking flows")
+    if !valid_flow_name(&q.name) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit.",
+        ));
+    }
+    let reply = tokio::task::spawn_blocking(move || check_reply(&q))
+        .await
+        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    Ok(Proto(reply))
+}
+
+/// `[a-z0-9][a-z0-9_-]*`, the file stem of `<name>.star`.
+fn valid_flow_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn check_reply(q: &wire::FlowCheckRequest) -> wire::FlowCheckReply {
+    let path = format!("{}.star", q.name);
+    let report = check::check(
+        &check::CheckRequest {
+            path: &path,
+            text: &q.text,
+            test_text: q.test_text.as_deref(),
+            run_tests: q.run_tests,
+            others: &Sources::new(),
+        },
+        &check::NoWorkspaceChecks,
+    );
+    wire::FlowCheckReply {
+        diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
+        tests: report.tests.iter().map(test_result).collect(),
+        summary: Some(summary(q, &report.summary)),
+        // Generated from the AST in M6.
+        diagram: Some(wire::FlowDiagram::default()),
+    }
+}
+
+fn diagnostic(d: &check::Diagnostic) -> wire::FlowDiagnostic {
+    wire::FlowDiagnostic {
+        severity: d.severity.as_str().to_owned(),
+        stage: d.stage.as_str().to_owned(),
+        message: d.message.clone(),
+        line: d.range.line,
+        column: d.range.column,
+        end_line: d.range.end_line,
+        end_column: d.range.end_column,
+        code: d.code.clone(),
+        path: d.path.clone(),
+    }
+}
+
+fn test_result(t: &TestResult) -> wire::FlowTestResult {
+    wire::FlowTestResult {
+        name: t.name.clone(),
+        passed: t.passed,
+        message: t.message.clone(),
+        line: t.line.unwrap_or(0),
+        calls: t
+            .calls
+            .iter()
+            .enumerate()
+            .map(|(idx, call)| {
+                let (state, outcome_json, error) = match &call.outcome {
+                    Some(Outcome::Value(value)) => ("finished", value.to_string(), false),
+                    Some(Outcome::Error(message)) => ("finished", message.clone(), true),
+                    // The call the flow stopped at when the script ran out or diverged.
+                    None => ("planned", String::new(), false),
+                };
+                wire::FlowCallView {
+                    idx: u32::try_from(idx).unwrap_or(u32::MAX),
+                    name: call.call.name.clone(),
+                    args_json: call.call.args.to_string(),
+                    state: state.to_owned(),
+                    outcome_json,
+                    error,
+                    ..Default::default()
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The checked text's summary. Mode, owner and approval belong to a saved flow's settings:
+/// a check leaves them empty.
+fn summary(q: &wire::FlowCheckRequest, s: &check::Summary) -> wire::FlowSummary {
+    wire::FlowSummary {
+        project: q.project.clone(),
+        name: q.name.clone(),
+        description: s.description.clone(),
+        triggers: s
+            .triggers
+            .iter()
+            .map(|t| wire::FlowTrigger {
+                r#type: t.kind.clone(),
+                summary: t.summary.clone(),
+            })
+            .collect(),
+        inputs: s
+            .inputs
+            .iter()
+            .map(|(name, param)| wire::FlowInput {
+                name: name.clone(),
+                kind: serde_json::to_value(&param.kind)
+                    .ok()
+                    .and_then(|kind| kind.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                description: param.description.clone(),
+                default_json: param.default.as_ref().map(ToString::to_string),
+                choices: param.choices.clone(),
+            })
+            .collect(),
+        key: s.key.clone(),
+        valid: s.valid,
+        hash: s.hash.clone(),
+        title: s.title.clone(),
+        ..Default::default()
+    }
 }
 
 pub(crate) async fn test_flow(

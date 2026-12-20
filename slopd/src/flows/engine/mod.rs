@@ -18,7 +18,7 @@ pub(crate) mod runs;
 pub(crate) mod testing;
 
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 
 /// Journal entries one run may record; the next call fails the run.
 pub(crate) const MAX_JOURNAL: usize = 1000;
