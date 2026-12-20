@@ -336,6 +336,16 @@ describe("decision links", () => {
     expect(worktreeScope(scopes, "gone", "p1")).toBeUndefined();
   });
 
+  it("keeps an ID lookup inside the decision's project: every project has a main checkout", () => {
+    const scopes = [
+      { ...scope("main", "main", "pa"), key: "pa/main" },
+      { ...scope("main", "main", "pb"), key: "pb/main" },
+    ];
+    expect(worktreeScope(scopes, "main", "pb")?.key).toBe("pb/main");
+    expect(worktreeScope(scopes, "main", "pa")?.key).toBe("pa/main");
+    expect(worktreeScope(scopes, "main", "pc")).toBeUndefined();
+  });
+
   it("adds the decision's run when its context does not name it", () => {
     const withRun = decision("d", { run: "r-12", about: [{ kind: "worktree", id: "w1", label: "fix" }] });
     expect(decisionLinks(withRun).map(({ kind, id }) => `${kind}:${id}`)).toEqual(["worktree:w1", "run:r-12"]);

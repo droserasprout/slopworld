@@ -10,7 +10,7 @@ import {
   FlowSummarySchema,
   type FlowTestResult,
 } from "../src/protocol/gen/slopworld_pb";
-import { lintDiagnostics } from "../src/views/flows/diagnostics";
+import { diagnosticCounts, lintDiagnostics } from "../src/views/flows/diagnostics";
 import { FlowLint, type LintTimers } from "../src/views/flows/flowLint";
 import {
   canApprove,
@@ -18,6 +18,7 @@ import {
   FlowPage,
   type FlowTexts,
   newerSaved,
+  shownDiagnostics,
   showsSaved,
 } from "../src/views/flows/flowPage";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
@@ -46,6 +47,8 @@ const checked = (message: string, tests: Partial<FlowTestResult>[] = []) =>
 class FakeEditor implements DraftEditor {
   current: FlowTexts = { text: "", testText: "" };
   rechecks = 0;
+  /** Messages put on screen without a check, newest last. */
+  shown: string[][] = [];
   /** What a recheck does in the real editor (its lint adapter checks now). */
   onRecheck: () => void = () => {};
   constructor(readonly page: FlowPage) {}
@@ -58,6 +61,9 @@ class FakeEditor implements DraftEditor {
   recheck(): void {
     this.rechecks++;
     this.onRecheck();
+  }
+  showDiagnostics(diagnostics: readonly { message: string }[]): void {
+    this.shown.push(diagnostics.map(({ message }) => message));
   }
   type(text: string): void {
     this.current = { ...this.current, text };
@@ -437,5 +443,50 @@ describe("flow page tests on save", () => {
     await manual;
     expect(state().tests?.results.map(({ name }) => name)).toEqual(["test_saved"]);
     expect(state().testing).toBe(false);
+  });
+});
+
+describe("test diagnostics", () => {
+  it("keeps a failing test's diagnostic through the lint-only check a tab switch makes, until an edit", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    const lint = { severity: "warning", stage: "lint", message: "todo left", line: 1, path: "deliver.star" };
+    const failed = {
+      severity: "error",
+      stage: "test",
+      message: "test_lands failed",
+      line: 1,
+      path: "deliver_test.star",
+    };
+    daemon.route("POST /api/flows/check", ({ body }) =>
+      fromBinary(FlowCheckRequestSchema, body!).runTests
+        ? reply(FlowCheckReplySchema, { diagnostics: [lint, failed], tests: [{ name: "test_lands", passed: false }] })
+        : reply(FlowCheckReplySchema, { diagnostics: [lint] }),
+    );
+    editor.current = { text: "A", testText: "def test_lands(): fail()" };
+    await page.runTests();
+    // The run's diagnostics reach the editor at once, not at the next edit.
+    expect(editor.shown.at(-1)).toEqual(["todo left", "test_lands failed"]);
+    expect(diagnosticCounts(shownDiagnostics(state()), "deliver").test.errors).toBe(1);
+
+    // Switching to the test file checks without tests; the failure stays beside the tests.
+    const target = lintTarget(editor.current.testText);
+    const timers = new Timers();
+    const linting = new FlowLint(
+      target,
+      async (doc) => {
+        const found = await page.check(editor.texts());
+        return found && lintDiagnostics(doc.doc, found, "deliver", "test");
+      },
+      600,
+      timers,
+    );
+    linting.now();
+    await tick();
+    expect(target.messages()).toEqual(["test_lands failed"]);
+    expect(diagnosticCounts(shownDiagnostics(state()), "deliver").test.errors).toBe(1);
+
+    // An edit retires it: it described other text.
+    editor.type("A2");
+    expect(shownDiagnostics(state()).map(({ message }) => message)).toEqual(["todo left"]);
   });
 });

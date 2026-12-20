@@ -19,7 +19,7 @@ import type { ViewDefinition, ViewProps } from "../registry";
 import { diagnosticCounts, type FlowFile } from "./diagnostics";
 import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
-import { canApprove, FlowPage, type FlowPageState, newerSaved, operable } from "./flowPage";
+import { canApprove, FlowPage, type FlowPageState, newerSaved, operable, shownDiagnostics } from "./flowPage";
 import "./flows.css";
 
 export const flowView: ViewDefinition = {
@@ -118,6 +118,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
             editable: true,
             changed: () => page.edited(),
             save: () => void page.save(),
+            diagnostics: () => shownDiagnostics(page.state.get()),
             check: (draft) => page.check(draft),
           });
           page.attach(editor);
@@ -172,7 +173,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   const summary = () => state().saved?.summary;
   const name = () => page.name;
   const project = () => page.project;
-  const counts = createMemo(() => diagnosticCounts(state().diagnostics, page.name));
+  const counts = createMemo(() => diagnosticCounts(shownDiagnostics(state()), page.name));
   const mode = () => flowMode(summary()?.mode);
   const tests = () => state().tests;
   const failedTests = () => tests()?.results.filter((test) => !test.passed).length ?? 0;
@@ -226,7 +227,10 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
       </header>
       <Show when={summary()?.approval === "pending"}>
         <div class="flow-banner pending">
-          <span>{ownerLabel(summary()?.owner ?? "")} wrote this flow. It stays off until you approve it.</span>
+          <span>
+            {ownerLabel(summary()?.owner ?? "")} wrote this flow. Approve it to switch it On; a dry run needs no
+            approval.
+          </span>
           <Button
             disabled={!canApprove(state())}
             title={approveBlocked(state()) ?? "Approve the saved version shown here"}

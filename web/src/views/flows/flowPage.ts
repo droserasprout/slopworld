@@ -38,6 +38,8 @@ export interface DraftEditor {
   reset(texts: FlowTexts): void;
   /** Check the draft again now. */
   recheck(): void;
+  /** Show these diagnostics in the file on screen now, without checking. */
+  showDiagnostics(diagnostics: readonly FlowDiagnostic[]): void;
 }
 
 interface TestRun {
@@ -65,7 +67,10 @@ export interface FlowPageState {
   readonly error: string | null;
   readonly checkError: string | null;
   readonly testError: string | null;
+  /** The latest check's diagnostics: every stage but `test`. */
   readonly diagnostics: readonly FlowDiagnostic[];
+  /** Failing tests' diagnostics (stage `test`), for the draft revision their run tested. */
+  readonly testDiagnostics: { readonly list: readonly FlowDiagnostic[]; readonly revision: number } | null;
   readonly tests: TestRun | null;
   readonly testing: boolean;
   readonly saving: boolean;
@@ -87,12 +92,27 @@ const INITIAL: FlowPageState = {
   checkError: null,
   testError: null,
   diagnostics: [],
+  testDiagnostics: null,
   tests: null,
   testing: false,
   saving: false,
   reloading: false,
   settingsBusy: false,
 };
+
+const isTestStage = (diagnostic: FlowDiagnostic) => diagnostic.stage === "test";
+const checkStages = (diagnostics: readonly FlowDiagnostic[]) => diagnostics.filter((each) => !isTestStage(each));
+const testStage = (diagnostics: readonly FlowDiagnostic[]) => diagnostics.filter(isTestStage);
+
+/**
+ * What the editor and the file tabs show: the latest check's diagnostics with the test run's,
+ * while that run tested the draft as it stands. A lint-only check (`run_tests` false) reports
+ * no test stage, so it never clears a failing test; an edit does.
+ */
+export function shownDiagnostics(state: FlowPageState): readonly FlowDiagnostic[] {
+  const tests = state.testDiagnostics?.revision === state.revision ? state.testDiagnostics.list : [];
+  return tests.length ? [...state.diagnostics, ...tests] : state.diagnostics;
+}
 
 /** The editor may send requests: it is mounted and its text belongs to this daemon. */
 export const operable = (state: FlowPageState) => state.attached && !state.stale;
@@ -247,11 +267,13 @@ export class FlowPage {
       revision: state.revision + 1,
       baseHash: value.summary?.hash ?? "",
       conflict: false,
-      diagnostics: value.diagnostics,
+      diagnostics: checkStages(value.diagnostics),
+      testDiagnostics: { list: testStage(value.diagnostics), revision: state.revision + 1 },
       tests: null,
       testError: null,
       checkError: null,
     });
+    this.#editor?.showDiagnostics(shownDiagnostics(this.state.get()));
   }
 
   /** The editor is mounted: it shows the saved version, which must have loaded. */
@@ -270,7 +292,8 @@ export class FlowPage {
     if (!editor) return;
     const state = this.state.get();
     const dirty = !sameTexts(editor.texts(), this.#baseline);
-    this.#patch({ dirty, revision: state.revision + 1 });
+    // Test failures describe the text as it was: an edit retires them until the next run.
+    this.#patch({ dirty, revision: state.revision + 1, testDiagnostics: null });
     // Back to the baseline (an undo): a saved version that arrived meanwhile takes over.
     if (!dirty) this.#reconcile();
   }
@@ -310,12 +333,12 @@ export class FlowPage {
     try {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...draft, runTests: false });
       // An overtaken reply: the linter keeps what is shown.
-      if (!this.#accept(ticket, this.#checks)) return this.state.get().diagnostics;
-      this.#patch({ diagnostics: reply.diagnostics, checkError: null });
-      return reply.diagnostics;
+      if (!this.#accept(ticket, this.#checks)) return shownDiagnostics(this.state.get());
+      this.#patch({ diagnostics: checkStages(reply.diagnostics), checkError: null });
+      return shownDiagnostics(this.state.get());
     } catch (failure) {
       if (this.#accept(ticket, this.#checks)) this.#patch({ checkError: describeError(failure) });
-      return this.state.get().diagnostics;
+      return shownDiagnostics(this.state.get());
     }
   }
 
@@ -336,10 +359,18 @@ export class FlowPage {
     this.#patch({ testing: true });
     try {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...texts, runTests: true });
-      if (this.#accept(checked, this.#checks)) this.#patch({ diagnostics: reply.diagnostics, checkError: null });
-      if (this.#accept(tested, this.#tests, true)) {
-        this.#patch({ tests: { results: reply.tests, revision: tested.revision }, testError: null });
+      if (this.#accept(checked, this.#checks)) {
+        this.#patch({ diagnostics: checkStages(reply.diagnostics), checkError: null });
       }
+      if (this.#accept(tested, this.#tests, true)) {
+        this.#patch({
+          tests: { results: reply.tests, revision: tested.revision },
+          testDiagnostics: { list: testStage(reply.diagnostics), revision: tested.revision },
+          testError: null,
+        });
+      }
+      // The editor's linter only runs on edits: put the run's diagnostics on screen now.
+      this.#editor?.showDiagnostics(shownDiagnostics(this.state.get()));
     } catch (failure) {
       if (this.#accept(tested, this.#tests, true)) this.#patch({ testError: describeError(failure) });
     } finally {
@@ -377,7 +408,7 @@ export class FlowPage {
           conflict: false,
           dirty: !sameTexts(editor.texts(), draft),
         });
-        if (this.#accept(ticket, this.#checks)) this.#patch({ diagnostics: reply.diagnostics });
+        if (this.#accept(ticket, this.#checks)) this.#patch({ diagnostics: checkStages(reply.diagnostics) });
         saved = true;
       }
     } catch (failure) {

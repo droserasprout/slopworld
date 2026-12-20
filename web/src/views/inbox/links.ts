@@ -28,15 +28,19 @@ export function decisionLinks(decision: Pick<Decision, "about" | "run">): FlowLi
   return links;
 }
 
-/** The checkout a worktree reference names: its ID, else its name within the project. */
+/**
+ * The checkout a worktree reference names within the decision's project: its ID, else its
+ * name. IDs repeat across projects (each has a `main`), so with a project both lookups stay
+ * inside it; without one, the first match anywhere.
+ */
 export function worktreeScope(
   scopes: readonly BrowseScope[],
   reference: string,
   projectId?: string,
 ): BrowseScope | undefined {
+  const candidates = projectId ? scopes.filter((scope) => scope.projectId === projectId) : scopes;
   return (
-    scopes.find((scope) => scope.worktree === reference) ??
-    scopes.find((scope) => scope.name === reference && (!projectId || scope.projectId === projectId))
+    candidates.find((scope) => scope.worktree === reference) ?? candidates.find((scope) => scope.name === reference)
   );
 }
 

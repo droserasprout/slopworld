@@ -8,7 +8,7 @@
 
 import { python } from "@codemirror/lang-python";
 import { syntaxHighlighting } from "@codemirror/language";
-import { lintGutter } from "@codemirror/lint";
+import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { basicSetup } from "codemirror";
@@ -31,6 +31,8 @@ export interface FlowEditorOptions extends FlowTexts {
   /** Either file's text changed. */
   changed(): void;
   save(): void;
+  /** What the page shows for both drafts now: a file brought on screen starts from these. */
+  diagnostics(): readonly FlowDiagnostic[];
   /** Diagnostics for both drafts; null when the check failed (the page says why). */
   check(texts: FlowTexts): Promise<readonly FlowDiagnostic[] | null>;
 }
@@ -86,6 +88,12 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
   lint.changed();
   const offAppearance = appearance.subscribe((slot) => view.dispatch({ effects: theme.reconfigure(codeTheme(slot)) }));
 
+  /** Put the page's diagnostics into the file on screen. */
+  function showDiagnostics(diagnostics: readonly FlowDiagnostic[]): void {
+    if (!alive) return;
+    view.dispatch(setDiagnostics(view.state, lintDiagnostics(view.state.doc, diagnostics, options.name, file)));
+  }
+
   /** Both drafts: the shown file from the view, the other from its kept state. */
   function texts(): FlowTexts {
     states[file] = view.state;
@@ -101,6 +109,8 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
       states[file] = view.state;
       file = next;
       view.setState(states[next]);
+      // Its kept state holds diagnostics from when it was last shown.
+      showDiagnostics(options.diagnostics());
       lint.now();
       // The kept state may predate a color-mode change.
       view.dispatch({ effects: theme.reconfigure(codeTheme(appearance.get())) });
@@ -114,6 +124,7 @@ export function mountFlowEditor(parent: HTMLElement, options: FlowEditorOptions)
       view.setState(states[file]);
       lint.changed();
     },
+    showDiagnostics,
     /** Check again now, as after a save or a failed check. */
     recheck() {
       if (alive) lint.now();
