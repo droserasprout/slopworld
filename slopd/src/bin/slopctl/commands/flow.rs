@@ -240,12 +240,7 @@ impl LocalFlow {
         }
         let text =
             std::fs::read_to_string(file).map_err(|error| format!("reading {shown}: {error}"))?;
-        let tests = file.with_file_name(format!("{stem}_test.star"));
-        let test_text = match std::fs::read_to_string(&tests) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("reading {}: {error}", tests.display())),
-        };
+        let test_text = read_tests(&file.with_file_name(format!("{stem}_test.star")))?;
         Ok(Self {
             name: stem.to_owned(),
             path: format!("{stem}.star"),
@@ -272,6 +267,47 @@ fn split_name(project: Option<String>, words: &[String]) -> Result<(FlowName, &[
                 .into(),
         ),
     }
+}
+
+/// The tests beside a flow file, if any. The file is found by name, not given, so a
+/// checkout could plant a link there to any file the user can read and have `check` or
+/// `apply` upload it: only a regular file is read, opened without following links.
+fn read_tests(path: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let shown = path.display();
+    let refused = || {
+        format!("{shown} is not a regular file; flow tests must be a plain file beside the flow.")
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK keeps a planted FIFO from blocking the open; the type check refuses it.
+        options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => return Err(refused()),
+        _ => {}
+    }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        #[cfg(unix)]
+        Err(error) if error.raw_os_error() == Some(nix::libc::ELOOP) => return Err(refused()),
+        Err(error) => return Err(format!("reading {shown}: {error}")),
+    };
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("reading {shown}: {error}"))?;
+    if !metadata.is_file() {
+        return Err(refused());
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|error| format!("reading {shown}: {error}"))?;
+    Ok(Some(text))
 }
 
 /// `[a-z0-9][a-z0-9_-]*`, the daemon's flow name rule.

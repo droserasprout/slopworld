@@ -142,7 +142,9 @@ impl RemoteCommand {
     ) -> Result<(), Exit> {
         let result = match self {
             Self::Decision(args) => decision::run(endpoint, session, json_output, args),
-            command => Ok(command.run(endpoint, session, json_output)?),
+            command => command
+                .run(endpoint, session, json_output)
+                .map_err(Exit::from),
         };
         // Refusals quote daemon text, which can carry agents' words: keep its controls
         // from reaching the terminal.

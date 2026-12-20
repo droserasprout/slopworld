@@ -596,3 +596,46 @@ fn the_flow_name_must_come_before_its_inputs() {
     assert!(error.starts_with("Give the flow name first"), "{error}");
     assert_eq!(server.join().unwrap().unwrap(), "");
 }
+
+#[cfg(unix)]
+#[test]
+fn check_and_apply_refuse_linked_or_special_test_files_before_any_request() {
+    let secret = flow_dir(&[("secret.txt", "TOKEN=hunter2")]);
+    let dir = flow_dir(&[("deliver.star", "flow()")]);
+    std::os::unix::fs::symlink(
+        secret.path().join("secret.txt"),
+        dir.path().join("deliver_test.star"),
+    )
+    .unwrap();
+    let file = dir.path().join("deliver.star");
+    let (endpoint, server) = serve_responses(Vec::new());
+    for args in [
+        FlowArgs::Check {
+            project: Some("p-1".into()),
+            file: file.clone(),
+        },
+        FlowArgs::Apply {
+            project: Some("p-1".into()),
+            file,
+        },
+    ] {
+        let error = run(&endpoint, HOST, false, args).unwrap_err();
+        assert!(error.contains("is not a regular file"), "{error}");
+        assert!(!error.contains("hunter2"), "{error}");
+    }
+    assert_eq!(server.join().unwrap().unwrap(), "");
+
+    // A directory (or FIFO) in its place is refused too, without blocking.
+    let dir = flow_dir(&[("deliver.star", "flow()")]);
+    std::fs::create_dir(dir.path().join("deliver_test.star")).unwrap();
+    let error = LocalFlow::read(&dir.path().join("deliver.star")).unwrap_err();
+    assert!(error.contains("is not a regular file"), "{error}");
+    let dir = flow_dir(&[("deliver.star", "flow()")]);
+    nix::unistd::mkfifo(
+        &dir.path().join("deliver_test.star"),
+        nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+    )
+    .unwrap();
+    let error = LocalFlow::read(&dir.path().join("deliver.star")).unwrap_err();
+    assert!(error.contains("is not a regular file"), "{error}");
+}

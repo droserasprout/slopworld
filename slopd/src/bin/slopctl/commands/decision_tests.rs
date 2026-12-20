@@ -417,6 +417,22 @@ fn command_refusals_quoting_hostile_text_are_escaped() {
         .unwrap_err();
     assert_eq!(exit.message, "denied \\u{1b}[2Jcleared");
     server.join().unwrap().unwrap();
+
+    // Flow refusals take the same path out of `execute`.
+    let words: Vec<String> = ["flow", "show", "--project", "p-1", "deliver"]
+        .map(str::to_owned)
+        .to_vec();
+    let Command::Remote(command) = parse_command(&words).unwrap() else {
+        panic!("expected a flow command");
+    };
+    let (endpoint, server) = serve(
+        "403 Forbidden",
+        "{\"error\":\"no input --x\\u001b]0;owned\\u0007\"}",
+    );
+    let exit = command.execute(&endpoint, "worker-1", false).unwrap_err();
+    assert_eq!(exit.status, 1);
+    assert_eq!(exit.message, "no input --x\\u{1b}]0;owned\\u{7}");
+    server.join().unwrap().unwrap();
 }
 
 /// One request answered only after `delay`, the reply encoded as the daemon would.
