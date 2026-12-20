@@ -109,8 +109,8 @@ fn a_live_key_is_refused_naming_its_holder_until_the_run_ends() {
     assert_eq!(create(&mut db, "r5", None).unwrap(), Created::Run);
     finish_run(&mut db, "r1", &Finish::Done(json!(1)), 200).unwrap();
     assert_eq!(create(&mut db, "r2", Some("w1")).unwrap(), Created::Run);
-    // A duplicate id is an error, not a key conflict.
-    create(&mut db, "r2", Some("w9")).unwrap_err();
+    // A duplicate id is its own outcome, not a key conflict.
+    assert_eq!(create(&mut db, "r2", Some("w9")).unwrap(), Created::IdTaken);
 }
 
 #[test]
@@ -190,6 +190,7 @@ fn a_restart_sees_live_runs_waits_and_an_uncertain_call() {
     let db = database(dir.path());
     let live: Vec<String> = list_live_runs(&db)
         .unwrap()
+        .runs
         .into_iter()
         .map(|r| r.id)
         .collect();
@@ -408,4 +409,87 @@ fn late_writes_after_cancellation_are_refused() {
         (row.status, row.evaluations, row.updated_ms),
         (RunStatus::Cancelled, 1, 2)
     );
+}
+
+#[test]
+fn float_arguments_and_outcomes_read_back_exactly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    let ratios: Vec<f64> = (1..300)
+        .flat_map(|a| (1..60).map(move |b| f64::from(a) / f64::from(b)))
+        .collect();
+    let value = json!({"ratio": 1.0 / 11.0, "ratios": ratios});
+    let call = Call {
+        name: "prompt".to_owned(),
+        args: value.clone(),
+    };
+    record_started(&mut db, "r1", 0, &call, None, 1).unwrap();
+    record_finished(&db, "r1", 0, &Outcome::Value(value.clone()), 2).unwrap();
+    let journal = load_journal(&db, "r1").unwrap();
+    assert_eq!(journal[0].call.args, value);
+    assert_eq!(journal[0].outcome, Some(Outcome::Value(value)));
+    let read: Vec<f64> = journal[0].call.args["ratios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_f64().unwrap())
+        .collect();
+    assert_eq!(read, ratios, "bit-exact f64s");
+}
+
+#[test]
+fn a_taken_run_id_is_a_distinct_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    assert_eq!(create(&mut db, "r1", Some("w1")).unwrap(), Created::Run);
+    // Same id, other key: the primary key refuses it, not the live-key index.
+    assert_eq!(create(&mut db, "r1", Some("w2")).unwrap(), Created::IdTaken);
+    finish_run(&mut db, "r1", &Finish::Done(json!(1)), 5).unwrap();
+    assert_eq!(
+        create(&mut db, "r1", None).unwrap(),
+        Created::IdTaken,
+        "finished too"
+    );
+    // The caller retries with a fresh id.
+    assert_eq!(
+        create(&mut db, &new_run_id(), Some("w2")).unwrap(),
+        Created::Run
+    );
+    assert_eq!(
+        load_run(&db, "r1").unwrap().unwrap().key.as_deref(),
+        Some("w1")
+    );
+}
+
+#[test]
+fn a_malformed_live_run_does_not_hide_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    for id in ["r1", "r2", "r3"] {
+        create(&mut db, id, None).unwrap();
+    }
+    db.execute("UPDATE runs SET inputs = '{not json' WHERE id = 'r2'", [])
+        .unwrap();
+    db.execute("UPDATE runs SET depth = 'deep' WHERE id = 'r3'", [])
+        .unwrap();
+    let live = list_live_runs(&db).unwrap();
+    let ids: Vec<&str> = live.runs.iter().map(|run| run.id.as_str()).collect();
+    assert_eq!(ids, vec!["r1"]);
+    let broken: Vec<&str> = live.broken.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(broken, vec!["r2", "r3"]);
+    assert!(
+        live.broken[0].1.contains("malformed inputs"),
+        "{}",
+        live.broken[0].1
+    );
+    // The engine can still fail the broken run.
+    finish_run(
+        &mut db,
+        "r2",
+        &Finish::Failed("unreadable run".to_owned()),
+        9,
+    )
+    .unwrap();
+    assert_eq!(list_live_runs(&db).unwrap().broken.len(), 1);
 }

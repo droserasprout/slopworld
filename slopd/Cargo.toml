@@ -37,7 +37,10 @@ starlark = "=0.14.3"
 allocative = "0.3"
 rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-ogg", "symphonia-vorbis"] }
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+# float_roundtrip: flow journals store call arguments and outcomes as JSON text, and replay
+# compares them with the new call's; a float must read back as the same f64. starlark's
+# arbitrary_precision already keeps numbers exact; this does not depend on it.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 shlex = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "sync", "time", "signal", "fs", "io-util", "net"] }

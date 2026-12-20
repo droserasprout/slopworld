@@ -116,6 +116,9 @@ pub(crate) enum Created {
     KeyHeld {
         run: String,
     },
+    /// Another run (live or finished) already has this id: create again with a new
+    /// [`new_run_id`]. Ids are 32 random bits, so among ~100k stored runs a collision happens.
+    IdTaken,
 }
 
 /// A short random run id (`runs.id`): 8 hex digits.
@@ -157,7 +160,13 @@ pub(crate) fn create_run(db: &mut Connection, run: &NewRun) -> Result<Created> {
             tx.commit()?;
             Ok(Created::Run)
         }
-        Err(error) if is_unique_violation(&error) && run.key.is_some() => {
+        Err(error) if is_constraint(&error, rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY) => {
+            Ok(Created::IdTaken)
+        }
+        Err(error)
+            if is_constraint(&error, rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
+                && run.key.is_some() =>
+        {
             let holder = tx
                 .query_row(
                     &format!(
@@ -212,16 +221,34 @@ pub(crate) fn load_run(db: &Connection, id: &str) -> Result<Option<RunRow>> {
     row.map(RawRun::decode).transpose()
 }
 
-/// Every live run, oldest first: what the engine resumes after a restart.
-pub(crate) fn list_live_runs(db: &Connection) -> Result<Vec<RunRow>> {
+/// The live runs, as [`list_live_runs`] read them.
+#[derive(Debug, Default)]
+pub(crate) struct LiveRuns {
+    /// Oldest first.
+    pub(crate) runs: Vec<RunRow>,
+    /// Runs whose row does not decode, by id with the reason: the engine fails each of them
+    /// rather than resuming none.
+    pub(crate) broken: Vec<(String, String)>,
+}
+
+/// Every live run, oldest first: what the engine resumes after a restart. A malformed row is
+/// reported in `broken` and does not hide the others.
+pub(crate) fn list_live_runs(db: &Connection) -> Result<LiveRuns> {
     let mut statement = db.prepare(&format!(
         "SELECT {RUN_COLUMNS} FROM runs WHERE {LIVE} ORDER BY started_ms, id"
     ))?;
     let rows = statement
-        .query_map([], RawRun::read)?
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, RawRun::read(row))))?
         .collect::<rusqlite::Result<Vec<_>>>()
         .context("listing live runs")?;
-    rows.into_iter().map(RawRun::decode).collect()
+    let mut live = LiveRuns::default();
+    for (id, raw) in rows {
+        match raw.map_err(anyhow::Error::from).and_then(RawRun::decode) {
+            Ok(run) => live.runs.push(run),
+            Err(error) => live.broken.push((id, format!("{error:#}"))),
+        }
+    }
+    Ok(live)
 }
 
 /// Moves a live run to another live status (`running`, `waiting`, `needs_you`, `uncertain`).
@@ -763,12 +790,13 @@ pub(crate) fn prune_counters(db: &Connection, before_ms: u64) -> Result<usize> {
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
-fn is_unique_violation(error: &rusqlite::Error) -> bool {
+/// Whether `error` is the constraint violation with this extended code.
+fn is_constraint(error: &rusqlite::Error, extended: i32) -> bool {
     matches!(
         error,
         rusqlite::Error::SqliteFailure(failure, _)
             if failure.code == ErrorCode::ConstraintViolation
-                && i32::from(failure.extended_code) == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+                && i32::from(failure.extended_code) == extended
     )
 }
 

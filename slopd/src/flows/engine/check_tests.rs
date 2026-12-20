@@ -665,3 +665,32 @@ fn a_broken_loaded_file_is_a_syntax_error_in_its_path() {
     assert_eq!(syntax[0].severity, Severity::Error);
     assert!(!report.summary.valid);
 }
+
+#[test]
+fn a_test_stage_past_its_deadline_is_a_test_diagnostic() {
+    let text = deliver_with_limits();
+    let sources = Sources::from([("deliver.star".to_owned(), text)]);
+    let mut out = Vec::new();
+    let limits = Limits {
+        deadline: Some(Instant::now()),
+        ..Limits::default()
+    };
+    let results = test_stage("deliver.star", DELIVER_TEST, &sources, limits, &mut out);
+    assert_eq!(results.len(), 5);
+    assert_eq!(out.len(), 5, "{out:?}");
+    for diagnostic in &out {
+        assert_eq!(
+            (
+                diagnostic.stage,
+                diagnostic.severity,
+                diagnostic.path.as_str()
+            ),
+            (Stage::Test, Severity::Error, "deliver_test.star")
+        );
+        assert!(
+            diagnostic.message.contains(": deadline"),
+            "{}",
+            diagnostic.message
+        );
+    }
+}

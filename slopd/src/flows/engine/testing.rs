@@ -28,7 +28,8 @@ use starlark::values::list::{AllocList, ListRef};
 use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 
-use super::evaluate::{Limits, Operations, Sources, Step, evaluate_with, line_of};
+use super::MAX_TESTS;
+use super::evaluate::{Limits, Operations, Sources, Step, evaluate_metered, line_of};
 use crate::flows::api::call::{Answer, Call, CallHandler};
 use crate::flows::api::values::{Agent, Card, Event, Field, Task, Worktree};
 use crate::flows::api::{dialect, modules};
@@ -65,7 +66,9 @@ pub(crate) struct TestFileError {
 }
 
 /// Runs every `test_*` function of `test_text` (in file order) against the flow `entry` in
-/// `sources`. Each test gets a fresh module and its own operation budget.
+/// `sources`. Each test gets a fresh module. One operation budget (and `limits.deadline`)
+/// covers the whole file, every `run_flow` inside it included, so a file's total work is
+/// bounded whatever its tests do; once it runs out, the remaining tests fail with the reason.
 pub(crate) fn run_tests(
     sources: &Sources,
     entry: &str,
@@ -75,16 +78,60 @@ pub(crate) fn run_tests(
 ) -> Result<Vec<TestResult>, TestFileError> {
     let ast = parse(test_path, test_text)?;
     let names = test_names(&ast);
+    if names.len() > MAX_TESTS {
+        return Err(TestFileError {
+            message: format!(
+                "the test file has {} tests; a file may have at most {MAX_TESTS}",
+                names.len()
+            ),
+            line: None,
+        });
+    }
     let globals = test_globals();
+    let ops = Arc::new(Operations::new(&limits));
     let mut results = Vec::with_capacity(names.len());
     for name in names {
+        if ops.exceeded() {
+            results.push(TestResult::stopped(&name, ops.stop_message()));
+            continue;
+        }
         // Each test evaluates the file again, so module state never leaks between tests.
         let ast = parse(test_path, test_text)?;
-        results.push(run_one(
-            sources, entry, test_path, ast, &name, &globals, limits,
-        )?);
+        let file = TestFile {
+            sources,
+            entry,
+            test_path,
+            globals: &globals,
+            journal: limits.journal,
+            ops: &ops,
+        };
+        results.push(run_one(&file, ast, &name)?);
     }
     Ok(results)
+}
+
+/// What every test of one file shares.
+struct TestFile<'a> {
+    sources: &'a Sources,
+    entry: &'a str,
+    test_path: &'a str,
+    globals: &'a Globals,
+    journal: usize,
+    ops: &'a Arc<Operations>,
+}
+
+impl TestResult {
+    /// A test the file's budget or deadline stopped before it ran.
+    fn stopped(name: &str, message: String) -> Self {
+        Self {
+            name: name.to_owned(),
+            passed: false,
+            message,
+            line: None,
+            calls: Vec::new(),
+            output: Vec::new(),
+        }
+    }
 }
 
 fn parse(test_path: &str, test_text: &str) -> Result<AstModule, TestFileError> {
@@ -112,52 +159,51 @@ fn test_names(ast: &AstModule) -> Vec<String> {
         .collect()
 }
 
-fn run_one(
-    sources: &Sources,
-    entry: &str,
-    test_path: &str,
-    ast: AstModule,
-    name: &str,
-    globals: &Globals,
-    limits: Limits,
-) -> Result<TestResult, TestFileError> {
+fn run_one(file: &TestFile, ast: AstModule, name: &str) -> Result<TestResult, TestFileError> {
+    let (test_path, ops) = (file.test_path, file.ops);
     let ctx = TestContext {
-        sources,
-        entry,
-        limits,
+        sources: file.sources,
+        entry: file.entry,
+        journal: file.journal,
+        ops,
         calls: RefCell::new(Vec::new()),
         divergence: RefCell::new(None),
         output: RefCell::new(Vec::new()),
     };
     let printer = Captured(&ctx.output);
-    let ops = Arc::new(Operations::new(limits.operations));
     let outcome = Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
         eval.extra = Some(&ctx);
         // Before the module runs: top-level prints are captured too.
         eval.set_print_handler(&printer);
-        ops.instrument(&mut eval, &module)
+        let meter = ops
+            .instrument(&mut eval, &module)
             .map_err(|error| TestFileError {
                 message: error.to_string(),
                 line: None,
             })?;
-        if let Err(error) = eval.eval_module(ast, globals) {
-            ops.note_stop(&eval);
+        let evaluated = eval.eval_module(ast, file.globals);
+        meter.settle(&eval);
+        if let Err(error) = evaluated {
+            let line = error_line(&error, test_path);
+            // The file's budget ran out in this test's copy of the top level: the test fails,
+            // the file is fine.
+            if ops.exceeded() {
+                return Ok(Err((ops.stop_message(), line)));
+            }
             return Err(TestFileError {
-                message: stopped_message(&ops, &error),
-                line: error_line(&error, test_path),
+                message: error.without_diagnostic().to_string(),
+                line,
             });
         }
         let Some(function) = module.get(name) else {
             return Ok(Err((format!("{name} is not defined"), None)));
         };
-        Ok(eval
-            .eval_function(function, &[], &[])
+        let returned = eval.eval_function(function, &[], &[]);
+        meter.settle(&eval);
+        Ok(returned
             .map(|_| ())
-            .map_err(|error| {
-                ops.note_stop(&eval);
-                (stopped_message(&ops, &error), error_line(&error, test_path))
-            }))
+            .map_err(|error| (stopped_message(ops, &error), error_line(&error, test_path))))
     })?;
     // A divergence fails the test whatever the test did with the result, and its message wins
     // over a later assertion that only saw the status.
@@ -179,7 +225,7 @@ fn run_one(
 /// own tick-limit error says nothing useful), else the error.
 fn stopped_message(ops: &Operations, error: &starlark::Error) -> String {
     if ops.exceeded() {
-        return ops.limit_message();
+        return ops.stop_message();
     }
     error.without_diagnostic().to_string()
 }
@@ -207,7 +253,9 @@ struct TestContext<'a> {
     output: RefCell<Vec<String>>,
     sources: &'a Sources,
     entry: &'a str,
-    limits: Limits,
+    journal: usize,
+    /// The test file's budget, shared with every `run_flow`.
+    ops: &'a Arc<Operations>,
     calls: RefCell<Vec<TestCall>>,
 }
 
@@ -326,13 +374,14 @@ fn test_module(builder: &mut GlobalsBuilder) {
             .transpose()?;
         let ctx = test_context(eval)?;
         let handler = Scripted::new(script);
-        let evaluation = evaluate_with(
+        let evaluation = evaluate_metered(
             ctx.sources,
             ctx.entry,
             &inputs,
             event.as_ref(),
             &handler,
-            ctx.limits,
+            ctx.journal,
+            ctx.ops,
         );
         let calls = handler.calls.take();
         let run = FlowRun::from_evaluation(

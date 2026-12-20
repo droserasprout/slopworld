@@ -9,6 +9,7 @@
 //! the texts it is given.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::Instant;
 
 use serde_json::Value as Json;
 use starlark::analysis::{AstModuleLint, EvalSeverity};
@@ -17,6 +18,7 @@ use starlark::syntax::AstModule;
 use starlark::syntax::ast::{ArgumentP, AstExpr, AstLiteral, ExprP};
 use starlark::typing::{AstModuleTypecheck, Interface};
 
+use super::CHECK_TEST_DEADLINE;
 use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
 use super::testing::{TestResult, run_tests};
 use crate::config::timer_trigger::duration;
@@ -259,7 +261,13 @@ pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> 
         if request.run_tests
             && let Some(test_text) = request.test_text
         {
-            tests = test_stage(request.path, test_text, &sources, &mut diagnostics);
+            // Any caller may check, so the tests' total work is bounded twice: one operation
+            // budget for the file and a wall-clock deadline.
+            let limits = Limits {
+                deadline: Some(Instant::now() + CHECK_TEST_DEADLINE),
+                ..Limits::default()
+            };
+            tests = test_stage(request.path, test_text, &sources, limits, &mut diagnostics);
         }
         declared.declaration
     });
@@ -406,10 +414,11 @@ fn test_stage(
     path: &str,
     test_text: &str,
     sources: &Sources,
+    limits: Limits,
     out: &mut Vec<Diagnostic>,
 ) -> Vec<TestResult> {
     let test_path = test_path(path);
-    match run_tests(sources, path, &test_path, test_text, Limits::default()) {
+    match run_tests(sources, path, &test_path, test_text, limits) {
         Ok(results) => {
             for result in results.iter().filter(|result| !result.passed) {
                 out.push(Diagnostic::new(

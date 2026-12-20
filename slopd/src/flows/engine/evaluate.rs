@@ -14,6 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
+use std::time::Instant;
 
 use allocative::Allocative;
 
@@ -59,6 +60,9 @@ pub(crate) struct Limits {
     pub(crate) operations: u64,
     /// Calls answered or suspended at; the call after the last allowed one fails the run.
     pub(crate) journal: usize,
+    /// Wall-clock end of the work (the check route's tests); none for runs, whose evaluations
+    /// the operation budget bounds.
+    pub(crate) deadline: Option<Instant>,
 }
 
 impl Default for Limits {
@@ -66,6 +70,7 @@ impl Default for Limits {
         Self {
             operations: MAX_OPERATIONS,
             journal: MAX_JOURNAL,
+            deadline: None,
         }
     }
 }
@@ -120,14 +125,36 @@ pub(crate) fn evaluate_with(
     handler: &dyn CallHandler,
     limits: Limits,
 ) -> Evaluation {
+    let counter = Arc::new(Operations::new(&limits));
+    evaluate_metered(
+        sources,
+        entry,
+        inputs,
+        trigger_event,
+        handler,
+        limits.journal,
+        &counter,
+    )
+}
+
+/// [`evaluate_with`] spending from a budget the caller shares (a test file's `run_flow`s).
+pub(crate) fn evaluate_metered(
+    sources: &Sources,
+    entry: &str,
+    inputs: &Json,
+    trigger_event: Option<&Json>,
+    handler: &dyn CallHandler,
+    journal: usize,
+    counter: &Arc<Operations>,
+) -> Evaluation {
     let capped = Capped {
         inner: handler,
         calls: Cell::new(0),
-        cap: limits.journal,
+        cap: journal,
     };
     let ctx = FlowContext::new(&capped);
-    let counter = Arc::new(Operations::new(limits.operations));
-    let loader = Loader::new(sources, flow_globals(), &counter, &ctx.log);
+    let loader = Loader::new(sources, flow_globals(), counter, &ctx.log);
+    let spent_before = counter.count();
     let (step, line) = run(
         sources,
         entry,
@@ -135,7 +162,7 @@ pub(crate) fn evaluate_with(
         trigger_event,
         &ctx,
         &loader,
-        &counter,
+        counter,
     );
     let diverged = matches!(*ctx.interrupt.borrow(), Some(Interrupt::Diverged(_)));
     Evaluation {
@@ -145,7 +172,7 @@ pub(crate) fn evaluate_with(
         declaration: ctx.declaration.take(),
         loads: loader.loads.take(),
         calls: capped.calls.get(),
-        operations: counter.count(),
+        operations: counter.count().saturating_sub(spent_before),
         line,
     }
 }
@@ -172,7 +199,7 @@ pub(crate) struct Declared {
 pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declared {
     let refuse = Suspending;
     let ctx = FlowContext::new(&refuse);
-    let counter = Arc::new(Operations::new(limits.operations));
+    let counter = Arc::new(Operations::new(&limits));
     let loader = Loader::new(sources, flow_globals(), &counter, &ctx.log);
     let ast = match parse(sources, entry) {
         Ok(ast) => ast,
@@ -190,12 +217,16 @@ pub(crate) fn declare(sources: &Sources, entry: &str, limits: Limits) -> Declare
         eval.set_print_handler(&printer);
         eval.set_loader(&loader);
         let mut declared = Declared::default();
-        if let Err(error) = counter.instrument(&mut eval, &module) {
-            declared.failure = Some((error.to_string(), None));
-            return declared;
-        }
-        if let Err(error) = eval.eval_module(ast, loader.globals) {
-            counter.note_stop(&eval);
+        let meter = match counter.instrument(&mut eval, &module) {
+            Ok(meter) => meter,
+            Err(error) => {
+                declared.failure = Some((error.to_string(), None));
+                return declared;
+            }
+        };
+        let evaluated = eval.eval_module(ast, loader.globals);
+        meter.settle(&eval);
+        if let Err(error) = evaluated {
             let line = error_line(&error, entry);
             if let Some(Interrupt::Suspended(call)) = ctx.interrupt.borrow().clone() {
                 declared.top_level_call = Some((call, line));
@@ -289,14 +320,16 @@ fn run(
         let mut eval = Evaluator::new(&module);
         eval.set_print_handler(&printer);
         eval.set_loader(loader);
-        if let Err(error) = counter.instrument(&mut eval, &module) {
-            return with_line(failed(error.to_string(), None));
-        }
+        let meter = match counter.instrument(&mut eval, &module) {
+            Ok(meter) => meter,
+            Err(error) => return with_line(failed(error.to_string(), None)),
+        };
 
         // Stage: the module's top level, which declares the flow.
         eval.extra = Some(&top);
-        if let Err(error) = eval.eval_module(ast, loader.globals) {
-            counter.note_stop(&eval);
+        let evaluated = eval.eval_module(ast, loader.globals);
+        meter.settle(&eval);
+        if let Err(error) = evaluated {
             return stopped(&top, counter, entry, &error);
         }
         *ctx.declaration.borrow_mut() = top.declaration.take();
@@ -325,7 +358,9 @@ fn run(
                 (name, value)
             })
             .collect();
-        match eval.eval_function(main, &[], &named) {
+        let returned = eval.eval_function(main, &[], &named);
+        meter.settle(&eval);
+        match returned {
             Ok(value) => with_line(match interrupted(ctx) {
                 Some(step) => step,
                 None => match value.to_json_value() {
@@ -336,10 +371,7 @@ fn run(
                     ),
                 },
             }),
-            Err(error) => {
-                counter.note_stop(&eval);
-                stopped(ctx, counter, entry, &error)
-            }
+            Err(error) => stopped(ctx, counter, entry, &error),
         }
     })
 }
@@ -393,7 +425,7 @@ fn stopped_step(
         };
     }
     if counter.exceeded() {
-        return failed(counter.limit_message(), line);
+        return failed(counter.stop_message(), line);
     }
     let mut message = error.without_diagnostic().to_string();
     if let Some(span) = error.span().filter(|span| span.filename() != entry) {
@@ -480,14 +512,19 @@ pub(crate) struct Operations {
     count: AtomicU64,
     limit: u64,
     exceeded: AtomicBool,
+    /// Checked on every spend when set; passing it stops the work like the budget does.
+    deadline: Option<Instant>,
+    timed_out: AtomicBool,
 }
 
 impl Operations {
-    pub(crate) fn new(limit: u64) -> Self {
+    pub(crate) fn new(limits: &Limits) -> Self {
         Self {
             count: AtomicU64::new(0),
-            limit,
+            limit: limits.operations,
             exceeded: AtomicBool::new(false),
+            deadline: limits.deadline,
+            timed_out: AtomicBool::new(false),
         }
     }
 
@@ -495,55 +532,72 @@ impl Operations {
         self.count.load(Ordering::Relaxed)
     }
 
-    fn spend(&self, operations: u64) -> starlark::Result<()> {
+    /// Adds `operations` and reports whether the work must stop (budget or deadline).
+    fn charge(&self, operations: u64) -> bool {
         let count = self
             .count
             .fetch_add(operations, Ordering::Relaxed)
             .saturating_add(operations);
         if count > self.limit {
             self.exceeded.store(true, Ordering::Relaxed);
+        }
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.timed_out.store(true, Ordering::Relaxed);
+            self.exceeded.store(true, Ordering::Relaxed);
+        }
+        self.exceeded()
+    }
+
+    fn spend(&self, operations: u64) -> starlark::Result<()> {
+        if self.charge(operations) {
             return Err(starlark::Error::new_other(anyhow::anyhow!(
-                "operation limit: more than {} operations",
-                self.limit
+                "{}",
+                self.stop_message()
             )));
         }
         Ok(())
     }
 
-    /// The failure message when the budget ran out.
-    pub(crate) fn limit_message(&self) -> String {
+    /// The failure message once the work stopped: the deadline or the budget.
+    pub(crate) fn stop_message(&self) -> String {
+        if self.timed_out.load(Ordering::Relaxed) {
+            return "deadline: the work ran out of time before it finished".to_owned();
+        }
         format!(
             "operation limit: the evaluation ran more than {} operations (statements, loop iterations, calls and range() items)",
             self.limit
         )
     }
 
-    /// Notes, after `eval` failed, whether its tick limit stopped it: starlark reports that as
-    /// an opaque error without a position, and the caller reports the operation limit instead.
-    pub(crate) fn note_stop(&self, eval: &Evaluator) {
-        if eval.get_total_tick_count() > self.limit {
-            self.exceeded.store(true, Ordering::Relaxed);
-        }
-    }
-
+    /// Whether the budget or the deadline stopped the work.
     pub(crate) fn exceeded(&self) -> bool {
         self.exceeded.load(Ordering::Relaxed)
     }
 
     /// Prepares a fresh evaluator: the statement hook (before anything compiles:
     /// instrumentation is compiled in), the tick limit, and the counting `range` in its module.
+    /// Call [`Meter::settle`] once the evaluator stops, whether it failed or not.
     pub(crate) fn instrument<'v>(
         self: &Arc<Self>,
         eval: &mut Evaluator<'v, '_, '_>,
         module: &Module<'v>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Meter> {
+        let meter = Meter {
+            ops: Arc::clone(self),
+            settled_ticks: Arc::new(AtomicU64::new(0)),
+            // What is left of the shared budget: an evaluator that starts late gets less.
+            tick_limit: self.limit.saturating_sub(self.count()).max(1),
+        };
         // `before_stmt_for_dap` is starlark 0.14.3's only fallible statement hook (the crate
         // pins `=0.14.3`); the infallible `before_stmt` variant cannot stop evaluation.
         eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(OperationHook {
             ops: Arc::clone(self),
-            ticks: 0,
+            settled_ticks: Arc::clone(&meter.settled_ticks),
         })));
-        eval.set_max_tick_count(self.limit.max(1))?;
+        eval.set_max_tick_count(meter.tick_limit)?;
         if let Some((_, real)) = RANGE.iter().find(|(name, _)| *name == "range") {
             // A module-level `range` shadows the builtin for this module's code only.
             module.set(
@@ -554,7 +608,30 @@ impl Operations {
                 }),
             );
         }
-        Ok(())
+        Ok(meter)
+    }
+}
+
+/// One evaluator's share of an [`Operations`] budget. Its ticks (loop iterations and calls)
+/// reach the shared count at each statement and finally at [`Meter::settle`]; without the
+/// last step, a statement-free loop in a nested evaluation (a test's `run_flow`) would cost
+/// the shared budget nothing.
+pub(crate) struct Meter {
+    ops: Arc<Operations>,
+    settled_ticks: Arc<AtomicU64>,
+    tick_limit: u64,
+}
+
+impl Meter {
+    /// Charges the evaluator's remaining ticks, and notes whether its tick limit stopped it
+    /// (starlark reports that as an opaque error without a position).
+    pub(crate) fn settle(&self, eval: &Evaluator) {
+        let ticks = eval.get_total_tick_count();
+        let settled = self.settled_ticks.swap(ticks, Ordering::Relaxed);
+        self.ops.charge(ticks.saturating_sub(settled));
+        if ticks > self.tick_limit {
+            self.ops.exceeded.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -563,8 +640,8 @@ static RANGE: LazyLock<Globals> = LazyLock::new(Globals::standard);
 
 struct OperationHook {
     ops: Arc<Operations>,
-    /// The evaluator's ticks already spent.
-    ticks: u64,
+    /// The evaluator's ticks already charged, shared with its [`Meter`].
+    settled_ticks: Arc<AtomicU64>,
 }
 
 impl<'e> BeforeStmtFuncDyn<'e> for OperationHook {
@@ -575,8 +652,7 @@ impl<'e> BeforeStmtFuncDyn<'e> for OperationHook {
         eval: &mut Evaluator<'v, '_, 'e>,
     ) -> starlark::Result<()> {
         let ticks = eval.get_total_tick_count();
-        let new_ticks = ticks.saturating_sub(self.ticks);
-        self.ticks = ticks;
+        let new_ticks = ticks.saturating_sub(self.settled_ticks.swap(ticks, Ordering::Relaxed));
         // `continued` marks re-entering a statement after a call returned: not a new one.
         self.ops
             .spend(new_ticks.saturating_add(u64::from(!continued)))
@@ -684,11 +760,10 @@ impl<'s> Loader<'s> {
                 eval.extra = Some(&ctx);
                 eval.set_print_handler(&printer);
                 eval.set_loader(self);
-                self.counter.instrument(&mut eval, &module)?;
-                if let Err(error) = eval.eval_module(ast, self.globals) {
-                    self.counter.note_stop(&eval);
-                    return Err(error.into_anyhow());
-                }
+                let meter = self.counter.instrument(&mut eval, &module)?;
+                let evaluated = eval.eval_module(ast, self.globals);
+                meter.settle(&eval);
+                evaluated.map_err(|e| e.into_anyhow())?;
             }
             module
                 .freeze_named(FrozenHeapName::User(Box::new(path.to_owned())))

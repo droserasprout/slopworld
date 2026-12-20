@@ -388,3 +388,48 @@ fn replay_cost() {
         );
     }
 }
+
+#[test]
+fn float_arguments_and_outcomes_replay_through_the_store() {
+    use crate::flows::engine::runs;
+    use crate::flows::events::Actor;
+    use crate::flows::store::{FlowMode, RunTrigger};
+
+    // Ratios like 1/11 do not survive a JSON text round trip without exact float parsing.
+    let source = "def main():\n    ratios = [a / b for a in range(1, 300) for b in range(1, 60)]\n    first = prompt(\"p\", ratio=1 / 11, ratios=ratios)\n    second = prompt(\"q\", seen=first)\n    return [first, second]\n\nflow(name=\"f\", on=start(), main=main)\n";
+    let sources = Sources::from([("f.star".to_owned(), source.to_owned())]);
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = crate::flows::store::open(&dir.path().join("flows.sqlite3")).unwrap();
+    let entry = runs::put_source(&db, "p", "f.star", source, 0).unwrap();
+    let run = runs::NewRun {
+        id: "r1".into(),
+        project: "p".into(),
+        flow: "f".into(),
+        entry,
+        loads: Default::default(),
+        inputs: json!({}),
+        trigger: RunTrigger::Start { by: Actor::Host },
+        key: None,
+        subject: None,
+        owner: Actor::Host,
+        mode: FlowMode::On,
+        parent: None,
+        depth: 1,
+        now_ms: 0,
+    };
+    runs::create_run(&mut db, &run).unwrap();
+    let outcome = json!("text");
+    for idx in 0..2 {
+        let journal = runs::load_journal(&db, "r1").unwrap();
+        let step = evaluate(&sources, "f.star", &json!({}), None, &Replay::new(&journal));
+        let Step::Next(call) = step else {
+            panic!("call {idx}: {step:?}")
+        };
+        runs::record_started(&mut db, "r1", idx, &call, None, 1).unwrap();
+        runs::record_finished(&db, "r1", idx, &Outcome::Value(outcome.clone()), 2).unwrap();
+    }
+    let journal = runs::load_journal(&db, "r1").unwrap();
+    assert_eq!(journal[0].call.args["vars"]["ratio"], json!(1.0 / 11.0));
+    let step = evaluate(&sources, "f.star", &json!({}), None, &Replay::new(&journal));
+    assert_eq!(step, Step::Done(json!(["text", "text"])));
+}

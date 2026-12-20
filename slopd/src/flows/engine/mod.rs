@@ -28,6 +28,13 @@ pub(crate) const MAX_JOURNAL: usize = 1000;
 /// spends about 3 000; the limit stops loops and comprehensions that make no API calls.
 pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
 
+/// `test_*` functions one flow test file may have.
+pub(crate) const MAX_TESTS: usize = 100;
+
+/// Wall-clock bound of a check's test stage (`POST /api/flows/check`); with the file's one
+/// operation budget it bounds what any caller can make the daemon run.
+pub(crate) const CHECK_TEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Longest chain of runs started by events other runs caused.
 pub(crate) const MAX_CHAIN_DEPTH: u32 = 5;
 

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::flows::api::globals;
+use crate::flows::engine::MAX_TESTS;
 use crate::flows::engine::fixtures::{DELIVER, DELIVER_TEST};
 use serde_json::json;
 
@@ -339,4 +340,84 @@ fn prints_are_captured_in_the_result() {
         result.output,
         vec!["loading".to_owned(), "in test 1".to_owned()]
     );
+}
+
+/// A flow that does quadratic, statement-free work: 10,000 loop iterations per run.
+const SPIN: &str = "def main():\n    r = range(100)\n    return len([0 for a in r for b in r if False])\n\nflow(name=\"s\", on=start(), main=main)\n";
+
+fn run_spin(test: &str, limits: Limits) -> Result<Vec<TestResult>, TestFileError> {
+    let sources = Sources::from([("s.star".to_owned(), SPIN.to_owned())]);
+    run_tests(&sources, "s.star", "s_test.star", test, limits)
+}
+
+#[test]
+fn run_flow_in_a_loop_spends_the_files_one_budget() {
+    let limits = Limits {
+        operations: 50_000,
+        ..Limits::default()
+    };
+    let test = "def test_loop():\n    for i in range(1000):\n        print(i)\n        run_flow()\n\ndef test_after():\n    pass\n";
+    let results = run_spin(test, limits).expect("runs");
+    assert_eq!(results.len(), 2);
+    let (looping, after) = (&results[0], &results[1]);
+    assert!(!looping.passed);
+    assert!(
+        looping.message.starts_with("operation limit"),
+        "{}",
+        looping.message
+    );
+    // About five runs of 10,000 iterations fit, not 1,000.
+    assert!(looping.output.len() < 10, "{} runs", looping.output.len());
+    // The next test finds the budget spent and does not run.
+    assert!(!after.passed);
+    assert!(
+        after.message.starts_with("operation limit"),
+        "{}",
+        after.message
+    );
+}
+
+#[test]
+fn many_tests_share_the_budget_too() {
+    let limits = Limits {
+        operations: 50_000,
+        ..Limits::default()
+    };
+    let test: String = (0..20)
+        .map(|i| format!("def test_{i}():\n    assert_eq(run_flow().value, 0)\n\n"))
+        .collect();
+    let results = run_spin(&test, limits).expect("runs");
+    let passed = results.iter().filter(|r| r.passed).count();
+    assert!((1..10).contains(&passed), "{passed} of 20 passed");
+    assert!(!results[19].passed);
+}
+
+#[test]
+fn a_test_file_has_at_most_max_tests() {
+    let test: String = (0..=MAX_TESTS)
+        .map(|i| format!("def test_{i}():\n    pass\n"))
+        .collect();
+    let error = run_spin(&test, Limits::default()).unwrap_err();
+    assert!(error.message.contains("at most 100"), "{}", error.message);
+    let test: String = (0..MAX_TESTS)
+        .map(|i| format!("def test_{i}():\n    pass\n"))
+        .collect();
+    assert_eq!(run_spin(&test, Limits::default()).unwrap().len(), MAX_TESTS);
+}
+
+#[test]
+fn a_passed_deadline_stops_the_tests() {
+    let limits = Limits {
+        deadline: Some(std::time::Instant::now()),
+        ..Limits::default()
+    };
+    let results = run_spin(
+        "def test_a():\n    run_flow()\n\ndef test_b():\n    pass\n",
+        limits,
+    )
+    .expect("runs");
+    for result in &results {
+        assert!(!result.passed);
+        assert!(result.message.starts_with("deadline"), "{}", result.message);
+    }
 }

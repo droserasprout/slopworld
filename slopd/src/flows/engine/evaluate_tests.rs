@@ -390,6 +390,7 @@ fn operation_limit_counts_statements_in_loaded_files_and_the_top_level() {
     let limits = |operations| Limits {
         operations,
         journal: MAX_JOURNAL,
+        deadline: None,
     };
     let handler = Always(Cell::new(0));
     let enough = evaluate_with(&sources, "f.star", &json!({}), None, &handler, limits(5000));
@@ -477,6 +478,7 @@ fn statements_alone_spend_the_budget() {
     let limits = |operations| Limits {
         operations,
         journal: MAX_JOURNAL,
+        deadline: None,
     };
     let handler = Always(Cell::new(0));
     let enough = evaluate_with(
@@ -519,6 +521,7 @@ fn a_reused_range_cannot_hide_quadratic_work() {
     let limits = Limits {
         operations: 50_000,
         journal: MAX_JOURNAL,
+        deadline: None,
     };
     let handler = Always(Cell::new(0));
     let in_main = format!(
