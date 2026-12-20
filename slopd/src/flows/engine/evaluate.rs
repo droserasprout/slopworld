@@ -85,8 +85,11 @@ pub(crate) struct Evaluation {
     pub(crate) loads: BTreeMap<String, String>,
     /// API calls the handler saw, the suspending one included.
     pub(crate) calls: usize,
-    /// Statements executed.
+    /// Operations spent (statements and `range()` items).
     pub(crate) operations: u64,
+    /// 1-based line in the entry file where evaluation stopped early: the suspending call of a
+    /// `Step::Next` (the journal's `line`), or the failure's line.
+    pub(crate) line: Option<u32>,
 }
 
 /// The step function of the contract: `evaluate(sources, entry, inputs, trigger_event, handler)`.
@@ -126,7 +129,7 @@ pub(crate) fn evaluate_with(
     let counter = Arc::new(Operations::new(limits.operations));
     let globals = globals();
     let loader = Loader::new(sources, &globals, &counter, &ctx.log);
-    let step = run(
+    let (step, line) = run(
         sources,
         entry,
         inputs,
@@ -144,6 +147,7 @@ pub(crate) fn evaluate_with(
         loads: loader.loads.take(),
         calls: capped.calls.get(),
         operations: counter.count(),
+        line,
     }
 }
 
@@ -169,13 +173,13 @@ fn run(
     ctx: &FlowContext,
     loader: &Loader,
     counter: &Arc<Operations>,
-) -> Step {
+) -> (Step, Option<u32>) {
     let ast = match parse(sources, entry) {
         Ok(ast) => ast,
-        Err(step) => return step,
+        Err(step) => return with_line(step),
     };
     let Some(inputs) = inputs.as_object() else {
-        return failed("run inputs must be a JSON object".to_owned(), None);
+        return with_line(failed("run inputs must be a JSON object".to_owned(), None));
     };
     let printer = LogPrinter { log: &ctx.log };
     Module::with_temp_heap(|module| {
@@ -190,14 +194,17 @@ fn run(
             return stopped(ctx, counter, entry, &error);
         }
         if ctx.declaration.borrow().is_none() {
-            return failed(
+            return with_line(failed(
                 "the flow does not declare itself: call flow(name=..., on=..., main=...) once at the top level"
                     .to_owned(),
                 None,
-            );
+            ));
         }
         let Some(main) = module.get(MAIN) else {
-            return failed("flow() did not store its main function".to_owned(), None);
+            return with_line(failed(
+                "flow() did not store its main function".to_owned(),
+                None,
+            ));
         };
 
         // Stage: main, with the inputs by name and `event` when main declares it.
@@ -211,7 +218,7 @@ fn run(
             named.push(("event", event));
         }
         match eval.eval_function(main, &[], &named) {
-            Ok(value) => match interrupted(ctx) {
+            Ok(value) => with_line(match interrupted(ctx) {
                 Some(step) => step,
                 None => match value.to_json_value() {
                     Ok(json) => Step::Done(json),
@@ -220,7 +227,7 @@ fn run(
                         None,
                     ),
                 },
-            },
+            }),
             Err(error) => stopped(ctx, counter, entry, &error),
         }
     })
@@ -236,11 +243,36 @@ fn takes_event(main: Value, named: &[(&str, Value)]) -> bool {
     spec.can_fill_with_args(0, &names)
 }
 
+/// A step and the line it stopped at, taken from the failure.
+fn with_line(step: Step) -> (Step, Option<u32>) {
+    let line = match &step {
+        Step::Failed { line, .. } => *line,
+        Step::Next(_) | Step::Done(_) => None,
+    };
+    (step, line)
+}
+
 /// The step after evaluation stopped with an error: the context says why, never the text.
-fn stopped(ctx: &FlowContext, counter: &Operations, entry: &str, error: &starlark::Error) -> Step {
+fn stopped(
+    ctx: &FlowContext,
+    counter: &Operations,
+    entry: &str,
+    error: &starlark::Error,
+) -> (Step, Option<u32>) {
+    let line = error_line(error, entry);
+    (stopped_step(ctx, counter, entry, error, line), line)
+}
+
+fn stopped_step(
+    ctx: &FlowContext,
+    counter: &Operations,
+    entry: &str,
+    error: &starlark::Error,
+    line: Option<u32>,
+) -> Step {
     if let Some(step) = interrupted(ctx) {
         return match step {
-            Step::Failed { message, .. } => failed(message, error_line(error, entry)),
+            Step::Failed { message, .. } => failed(message, line),
             step => step,
         };
     }
@@ -250,7 +282,7 @@ fn stopped(ctx: &FlowContext, counter: &Operations, entry: &str, error: &starlar
                 "operation limit: the evaluation ran more than {} operations (statements and range() items)",
                 counter.limit
             ),
-            error_line(error, entry),
+            line,
         );
     }
     let mut message = error.without_diagnostic().to_string();
@@ -258,7 +290,7 @@ fn stopped(ctx: &FlowContext, counter: &Operations, entry: &str, error: &starlar
         let line = line_of(span.resolve_span().begin.line);
         message = format!("{}:{line}: {message}", span.filename());
     }
-    failed(message, error_line(error, entry))
+    failed(message, line)
 }
 
 fn interrupted(ctx: &FlowContext) -> Option<Step> {
@@ -338,7 +370,7 @@ pub(crate) struct Operations {
 }
 
 impl Operations {
-    fn new(limit: u64) -> Self {
+    pub(crate) fn new(limit: u64) -> Self {
         Self {
             count: AtomicU64::new(0),
             limit,
@@ -371,7 +403,11 @@ impl Operations {
 
     /// Prepares an evaluator: the statement hook (before anything compiles: instrumentation is
     /// compiled in) and the counting `range` in its module.
-    fn instrument<'v>(self: &Arc<Self>, eval: &mut Evaluator<'v, '_, '_>, module: &Module<'v>) {
+    pub(crate) fn instrument<'v>(
+        self: &Arc<Self>,
+        eval: &mut Evaluator<'v, '_, '_>,
+        module: &Module<'v>,
+    ) {
         // `before_stmt_for_dap` is starlark 0.14.3's only fallible statement hook (the crate
         // pins `=0.14.3`); the infallible `before_stmt` variant cannot stop evaluation.
         eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(Box::new(OperationHook(

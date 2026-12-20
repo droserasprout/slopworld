@@ -1,1 +1,656 @@
-//! placeholder
+//! Flow tests (`NAME_test.star`): each `test_*` function runs the flow under test against a
+//! script of call results, through the same step function as a real run, and asserts on what
+//! happened. Tests touch no daemon state: the scripted [`CallHandler`] is the only "daemon".
+//!
+//! The test file sees the flow globals plus `fake.*` (typed values with defaults), `expect`,
+//! `expect_error`, `answer`, `run_flow`, `assert_eq` and `assert_true`
+//! (`priv/notes/flows-contracts.md`, "Flow tests"). The check pipeline (`super::check`) turns a
+//! failing test into a `test` stage diagnostic.
+
+use std::cell::{Cell, RefCell};
+use std::fmt;
+use std::sync::Arc;
+
+use allocative::Allocative;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value as Json, json};
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::starlark_simple_value;
+use starlark::syntax::AstModule;
+use starlark::syntax::ast::StmtP;
+use starlark::typing::Ty;
+use starlark::values::dict::DictRef;
+use starlark::values::list::{AllocList, ListRef};
+use starlark::values::none::{NoneOr, NoneType};
+use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
+
+use super::evaluate::{Limits, Operations, Sources, Step, evaluate_with, line_of};
+use crate::flows::api::call::{Answer, Call, CallHandler};
+use crate::flows::api::values::{Agent, Card, Event, Field, Task, Worktree};
+use crate::flows::api::{dialect, modules};
+use crate::flows::store::Outcome;
+
+/// The outcome of one `test_*` function.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TestResult {
+    pub(crate) name: String,
+    pub(crate) passed: bool,
+    /// Why it failed; empty when it passed.
+    pub(crate) message: String,
+    /// 1-based line in the test file of the failure.
+    pub(crate) line: Option<u32>,
+    /// Every call the flow made across this test's `run_flow`s, in order.
+    pub(crate) calls: Vec<TestCall>,
+}
+
+/// One call the flow under test made, and the scripted answer (`None` for the call it
+/// suspended at when the script ran out).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TestCall {
+    pub(crate) call: Call,
+    pub(crate) outcome: Option<Outcome>,
+}
+
+/// A test file that cannot run at all (syntax or top-level error): one diagnostic, no results.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TestFileError {
+    pub(crate) message: String,
+    pub(crate) line: Option<u32>,
+}
+
+/// Runs every `test_*` function of `test_text` (in file order) against the flow `entry` in
+/// `sources`. Each test gets a fresh module and its own operation budget.
+pub(crate) fn run_tests(
+    sources: &Sources,
+    entry: &str,
+    test_path: &str,
+    test_text: &str,
+    limits: Limits,
+) -> Result<Vec<TestResult>, TestFileError> {
+    let ast = parse(test_path, test_text)?;
+    let names = test_names(&ast);
+    let globals = test_globals();
+    let mut results = Vec::with_capacity(names.len());
+    for name in names {
+        // Each test evaluates the file again, so module state never leaks between tests.
+        let ast = parse(test_path, test_text)?;
+        results.push(run_one(
+            sources, entry, test_path, ast, &name, &globals, limits,
+        )?);
+    }
+    Ok(results)
+}
+
+fn parse(test_path: &str, test_text: &str) -> Result<AstModule, TestFileError> {
+    AstModule::parse(test_path, test_text.to_owned(), &dialect()).map_err(|error| TestFileError {
+        message: error.without_diagnostic().to_string(),
+        line: error
+            .span()
+            .map(|span| line_of(span.resolve_span().begin.line)),
+    })
+}
+
+/// Top-level `def test_*` names in file order.
+fn test_names(ast: &AstModule) -> Vec<String> {
+    let statement = ast.statement();
+    let statements = match &statement.node {
+        StmtP::Statements(statements) => statements.iter().collect(),
+        _ => vec![statement],
+    };
+    statements
+        .into_iter()
+        .filter_map(|statement| match &statement.node {
+            StmtP::Def(def) if def.name.ident.starts_with("test_") => Some(def.name.ident.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn run_one(
+    sources: &Sources,
+    entry: &str,
+    test_path: &str,
+    ast: AstModule,
+    name: &str,
+    globals: &Globals,
+    limits: Limits,
+) -> Result<TestResult, TestFileError> {
+    let ctx = TestContext {
+        sources,
+        entry,
+        limits,
+        calls: RefCell::new(Vec::new()),
+    };
+    let ops = Arc::new(Operations::new(limits.operations));
+    let outcome = Module::with_temp_heap(|module| {
+        let mut eval = Evaluator::new(&module);
+        eval.extra = Some(&ctx);
+        ops.instrument(&mut eval, &module);
+        if let Err(error) = eval.eval_module(ast, globals) {
+            return Err(TestFileError {
+                message: error.without_diagnostic().to_string(),
+                line: error_line(&error, test_path),
+            });
+        }
+        let Some(function) = module.get(name) else {
+            return Ok(Err((format!("{name} is not defined"), None)));
+        };
+        Ok(eval
+            .eval_function(function, &[], &[])
+            .map(|_| ())
+            .map_err(|error| {
+                (
+                    error.without_diagnostic().to_string(),
+                    error_line(&error, test_path),
+                )
+            }))
+    })?;
+    let (passed, message, line) = match outcome {
+        Ok(()) => (true, String::new(), None),
+        Err((message, line)) => (false, message, line),
+    };
+    Ok(TestResult {
+        name: name.to_owned(),
+        passed,
+        message,
+        line,
+        calls: ctx.calls.take(),
+    })
+}
+
+/// The innermost line in the test file the error passed through.
+fn error_line(error: &starlark::Error, test_path: &str) -> Option<u32> {
+    if let Some(span) = error.span().filter(|span| span.filename() == test_path) {
+        return Some(line_of(span.resolve_span().begin.line));
+    }
+    error
+        .call_stack()
+        .frames
+        .iter()
+        .rev()
+        .filter_map(|frame| frame.location.as_ref())
+        .find(|span| span.filename() == test_path)
+        .map(|span| line_of(span.resolve_span().begin.line))
+}
+
+/// The per-test context in the test evaluator's `extra`.
+#[derive(ProvidesStaticType)]
+struct TestContext<'a> {
+    sources: &'a Sources,
+    entry: &'a str,
+    limits: Limits,
+    calls: RefCell<Vec<TestCall>>,
+}
+
+fn test_context<'e>(eval: &'e Evaluator) -> starlark::Result<&'e TestContext<'e>> {
+    eval.extra
+        .and_then(|extra| extra.downcast_ref::<TestContext>())
+        .ok_or_else(|| other("run_flow() works only in flow tests"))
+}
+
+fn other(message: impl Into<String>) -> starlark::Error {
+    starlark::Error::new_other(anyhow::anyhow!("{}", message.into()))
+}
+
+// ── Globals ────────────────────────────────────────────────────────────
+
+/// The flow globals (as `api::globals()` composes them) plus the test API.
+pub(crate) fn test_globals() -> Globals {
+    GlobalsBuilder::extended_by(&[
+        LibraryExtension::StructType,
+        LibraryExtension::Json,
+        LibraryExtension::Typing,
+        LibraryExtension::Print,
+    ])
+    .with(modules::core)
+    .with_namespace("param", modules::param_module)
+    .with_namespace("card", modules::card_module)
+    .with_namespace("task", modules::task_module)
+    .with_namespace("worker", modules::worker_module)
+    .with_namespace("flows", modules::flow_module)
+    .with_namespace("agent", modules::agent_module)
+    .with_namespace("worktree", modules::worktree_module)
+    .with_namespace("checks", modules::checks_module)
+    .with_namespace("ask", modules::ask_module)
+    .with_namespace("notify", modules::notify_module)
+    .with_namespace("host", modules::host_module)
+    .with(test_module)
+    .with_namespace("fake", fake_module)
+    .build()
+}
+
+#[starlark_module]
+#[starlark_types(Expect as Expect, FlowRun as FlowRun)]
+fn test_module(builder: &mut GlobalsBuilder) {
+    /// The next call's name and its result: fields as keywords (`expect("worktree.rebase",
+    /// ok=True)`) or a whole value as the second argument (`expect("agent.attached", [a])`).
+    fn expect<'v>(
+        #[starlark(require = pos)] name: &str,
+        #[starlark(require = pos, default = NoneOr::None)] result: NoneOr<Value<'v>>,
+        #[starlark(kwargs)] fields: DictRef<'v>,
+    ) -> starlark::Result<Expect> {
+        let value = match result.into_option() {
+            Some(_) if fields.len() > 0 => {
+                return Err(other(format!(
+                    "expect(\"{name}\"): give a whole result or fields, not both"
+                )));
+            }
+            Some(result) => result.to_json_value().map_err(starlark::Error::new_other)?,
+            None => fields_json(&fields)?,
+        };
+        Ok(Expect {
+            name: name.to_owned(),
+            outcome: Outcome::Value(value),
+        })
+    }
+
+    /// The next call's name; it raises `message` in the flow.
+    fn expect_error(
+        #[starlark(require = pos)] name: &str,
+        #[starlark(require = pos)] message: &str,
+    ) -> starlark::Result<Expect> {
+        Ok(Expect {
+            name: name.to_owned(),
+            outcome: Outcome::Error(message.to_owned()),
+        })
+    }
+
+    /// The user's answer to the next `ask.host`.
+    fn answer(
+        #[starlark(require = pos)] choice: &str,
+        #[starlark(default = "")] comment: &str,
+    ) -> starlark::Result<Expect> {
+        Ok(Expect {
+            name: "ask.host".to_owned(),
+            outcome: Outcome::Value(json!({
+                "$type": "Answer", "decision": "d1", "choice": choice, "comment": comment,
+                "by": "host", "expired": false,
+            })),
+        })
+    }
+
+    /// Runs the flow under test with `inputs` against `script`; returns what happened.
+    fn run_flow<'v>(
+        #[starlark(require = named, default = NoneOr::None)] inputs: NoneOr<DictRef<'v>>,
+        #[starlark(require = named, default = NoneOr::None)] script: NoneOr<Value<'v>>,
+        #[starlark(require = named, default = NoneOr::None)] event: NoneOr<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<FlowRun> {
+        let inputs = match inputs.into_option() {
+            Some(inputs) => fields_json(&inputs)?,
+            None => json!({}),
+        };
+        let script = script_of(script.into_option())?;
+        let event = event
+            .into_option()
+            .map(|event| event.to_json_value().map_err(starlark::Error::new_other))
+            .transpose()?;
+        let ctx = test_context(eval)?;
+        let handler = Scripted::new(script);
+        let evaluation = evaluate_with(
+            ctx.sources,
+            ctx.entry,
+            &inputs,
+            event.as_ref(),
+            &handler,
+            ctx.limits,
+        );
+        let calls = handler.calls.take();
+        let run = FlowRun::from_evaluation(
+            &evaluation.step,
+            evaluation.diverged,
+            &calls,
+            evaluation.log,
+            evaluation.line,
+        );
+        ctx.calls.borrow_mut().extend(calls);
+        Ok(run)
+    }
+
+    fn assert_eq<'v>(
+        a: Value<'v>,
+        b: Value<'v>,
+        #[starlark(require = named, default = "")] msg: &str,
+    ) -> starlark::Result<NoneType> {
+        if a.equals(b)? {
+            return Ok(NoneType);
+        }
+        let detail = if msg.is_empty() {
+            String::new()
+        } else {
+            format!(": {msg}")
+        };
+        Err(other(format!(
+            "assert_eq failed: {} != {}{detail}",
+            a.to_repr(),
+            b.to_repr()
+        )))
+    }
+
+    fn assert_true<'v>(
+        x: Value<'v>,
+        #[starlark(default = "")] msg: &str,
+    ) -> starlark::Result<NoneType> {
+        if x.to_bool() {
+            return Ok(NoneType);
+        }
+        let detail = if msg.is_empty() {
+            String::new()
+        } else {
+            format!(": {msg}")
+        };
+        Err(other(format!(
+            "assert_true failed: {}{detail}",
+            x.to_repr()
+        )))
+    }
+}
+
+/// Keyword arguments as a JSON object; typed values keep all their fields (not references).
+fn fields_json(fields: &DictRef) -> starlark::Result<Json> {
+    let mut map = Map::new();
+    for (key, value) in fields.iter() {
+        let key = key
+            .unpack_str()
+            .ok_or_else(|| other("keyword names must be strings"))?;
+        map.insert(
+            key.to_owned(),
+            value.to_json_value().map_err(starlark::Error::new_other)?,
+        );
+    }
+    Ok(Json::Object(map))
+}
+
+fn script_of(script: Option<Value>) -> starlark::Result<Vec<Expect>> {
+    let Some(script) = script else {
+        return Ok(Vec::new());
+    };
+    let list = ListRef::from_value(script)
+        .ok_or_else(|| other("run_flow(script=) takes a list of expect(...) entries"))?;
+    list.iter()
+        .map(|item| {
+            item.downcast_ref::<Expect>().cloned().ok_or_else(|| {
+                other(format!(
+                    "run_flow(script=): {} is not an expect(...) entry",
+                    item.to_repr()
+                ))
+            })
+        })
+        .collect()
+}
+
+// ── fake.* ─────────────────────────────────────────────────────────────
+
+#[starlark_module]
+fn fake_module(builder: &mut GlobalsBuilder) {
+    /// A worktree; `id` and `branch` default to `name`.
+    fn worktree<'v>(#[starlark(kwargs)] fields: DictRef<'v>) -> starlark::Result<Worktree> {
+        let fields = fields_json(&fields)?;
+        let name = text(&fields, "name", "w");
+        fake(
+            "worktree",
+            json!({"id": name, "name": name, "project": "p", "branch": name, "base": "main",
+                   "head": "0000000", "cards": []}),
+            fields,
+        )
+    }
+
+    /// A card; `id` and `title` default to `key`.
+    fn card<'v>(#[starlark(kwargs)] fields: DictRef<'v>) -> starlark::Result<Card> {
+        let fields = fields_json(&fields)?;
+        let key = text(&fields, "key", "SW-1");
+        fake(
+            "card",
+            json!({"id": key, "key": key, "title": key, "column": "in_progress",
+                   "column_name": "In progress", "labels": [], "project": "p"}),
+            fields,
+        )
+    }
+
+    /// An agent; `id` defaults to `name`.
+    fn agent<'v>(#[starlark(kwargs)] fields: DictRef<'v>) -> starlark::Result<Agent> {
+        let fields = fields_json(&fields)?;
+        let name = text(&fields, "name", "agent");
+        fake("agent", json!({"id": name, "name": name}), fields)
+    }
+
+    /// A finished, successful task.
+    fn task<'v>(#[starlark(kwargs)] fields: DictRef<'v>) -> starlark::Result<Task> {
+        fake(
+            "task",
+            json!({"id": "t1", "status": "done", "sender": "host", "recipient": "agent",
+                   "fields": {}, "ok": true}),
+            fields_json(&fields)?,
+        )
+    }
+
+    /// A workspace event (a trigger or a `wait_event` result).
+    fn event<'v>(#[starlark(kwargs)] fields: DictRef<'v>) -> starlark::Result<Event> {
+        fake(
+            "event",
+            json!({"seq": 1, "source": "board", "kind": "card.moved", "project": "p",
+                   "actor": "host", "details": {}}),
+            fields_json(&fields)?,
+        )
+    }
+}
+
+fn text(fields: &Json, key: &str, default: &str) -> String {
+    fields
+        .get(key)
+        .and_then(Json::as_str)
+        .unwrap_or(default)
+        .to_owned()
+}
+
+/// Builds a typed value from defaults and given fields; an unknown field is an error.
+fn fake<T: DeserializeOwned + Serialize + Default>(
+    kind: &str,
+    defaults: Json,
+    fields: Json,
+) -> starlark::Result<T> {
+    let known = serde_json::to_value(T::default()).map_err(starlark::Error::new_other)?;
+    let mut value = match defaults {
+        Json::Object(map) => map,
+        _ => Map::new(),
+    };
+    if let Json::Object(fields) = fields {
+        for (key, field) in fields {
+            if known.get(&key).is_none() || key == "$type" {
+                return Err(other(format!("fake.{kind}() has no field `{key}`")));
+            }
+            value.insert(key, field);
+        }
+    }
+    serde_json::from_value(Json::Object(value))
+        .map_err(|error| other(format!("fake.{kind}(): {error}")))
+}
+
+// ── Script ─────────────────────────────────────────────────────────────
+
+/// One scripted call result, built by `expect`, `expect_error` or `answer`.
+#[derive(Clone, Debug, ProvidesStaticType, Allocative, NoSerialize)]
+pub(crate) struct Expect {
+    name: String,
+    #[allocative(skip)]
+    outcome: Outcome,
+}
+
+impl fmt::Display for Expect {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "<expect {}>", self.name)
+    }
+}
+
+starlark_simple_value!(Expect);
+
+#[starlark_value(type = "Expect")]
+impl<'v> StarlarkValue<'v> for Expect {
+    fn attr_ty(_attribute: &str) -> Option<Ty> {
+        None
+    }
+}
+
+/// Answers calls from the script in order. A call whose name differs from the script's next
+/// entry diverges; past the script's end the flow waits (suspends).
+struct Scripted {
+    script: Vec<Expect>,
+    position: Cell<usize>,
+    calls: RefCell<Vec<TestCall>>,
+}
+
+impl Scripted {
+    fn new(script: Vec<Expect>) -> Self {
+        Self {
+            script,
+            position: Cell::new(0),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl CallHandler for Scripted {
+    fn answer(&self, call: &Call) -> Answer {
+        let position = self.position.get();
+        let Some(expected) = self.script.get(position) else {
+            self.calls.borrow_mut().push(TestCall {
+                call: call.clone(),
+                outcome: None,
+            });
+            return Answer::Pending;
+        };
+        if expected.name != call.name {
+            self.calls.borrow_mut().push(TestCall {
+                call: call.clone(),
+                outcome: None,
+            });
+            return Answer::Diverged(format!(
+                "the script expects {} as call {position}, the flow called {}",
+                expected.name, call.name
+            ));
+        }
+        self.position.set(position.saturating_add(1));
+        self.calls.borrow_mut().push(TestCall {
+            call: call.clone(),
+            outcome: Some(expected.outcome.clone()),
+        });
+        match &expected.outcome {
+            Outcome::Value(value) => Answer::Value(value.clone()),
+            Outcome::Error(message) => Answer::Error(message.clone()),
+        }
+    }
+}
+
+// ── run_flow() result ──────────────────────────────────────────────────
+
+/// What `run_flow` returns: strict attributes, so a typo in a test fails its check.
+#[derive(Clone, Debug, Default, ProvidesStaticType, Allocative, NoSerialize)]
+pub(crate) struct FlowRun {
+    /// `done`, `failed`, `waiting` (the script ran out) or `diverged`.
+    #[allocative(skip)]
+    status: String,
+    /// `main`'s return value when done.
+    #[allocative(skip)]
+    value: Json,
+    /// The failure or divergence message; empty otherwise.
+    #[allocative(skip)]
+    error: String,
+    /// Names of the calls the flow made, the one it waits at included.
+    #[allocative(skip)]
+    calls: Vec<String>,
+    /// Arguments of those calls, typed values as references (`{"$ref": "worktree", ...}`).
+    #[allocative(skip)]
+    args: Vec<Json>,
+    #[allocative(skip)]
+    log: Vec<String>,
+    /// Line in the flow where it stopped (waiting, failed or diverged); 0 when done.
+    #[allocative(skip)]
+    line: i64,
+}
+
+impl FlowRun {
+    fn from_evaluation(
+        step: &Step,
+        diverged: bool,
+        calls: &[TestCall],
+        log: Vec<String>,
+        line: Option<u32>,
+    ) -> Self {
+        let (status, value, error) = match step {
+            Step::Next(_) => ("waiting", Json::Null, String::new()),
+            Step::Done(value) => ("done", value.clone(), String::new()),
+            Step::Failed { message, .. } if diverged => ("diverged", Json::Null, message.clone()),
+            Step::Failed { message, .. } => ("failed", Json::Null, message.clone()),
+        };
+        Self {
+            status: status.to_owned(),
+            value,
+            error,
+            calls: calls.iter().map(|c| c.call.name.clone()).collect(),
+            args: calls.iter().map(|c| c.call.args.clone()).collect(),
+            log,
+            line: line.map_or(0, i64::from),
+        }
+    }
+}
+
+impl fmt::Display for FlowRun {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "<FlowRun {}>", self.status)
+    }
+}
+
+starlark_simple_value!(FlowRun);
+
+#[starlark_value(type = "FlowRun")]
+impl<'v> StarlarkValue<'v> for FlowRun {
+    fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(match attribute {
+            "status" => self.status.alloc(heap),
+            // A typed record keeps its type (`r.value.ok`); plain data stays dicts and lists.
+            "value" if self.value.get("$type").is_some() => self.value.alloc(heap),
+            "value" => heap.alloc(self.value.clone()),
+            "error" => self.error.alloc(heap),
+            "calls" => self.calls.alloc(heap),
+            // Dicts, not structs: tests index arguments by name (`r.args[0]["onto"]`).
+            "args" => heap.alloc(AllocList(
+                self.args.iter().map(|args| heap.alloc(args.clone())),
+            )),
+            "log" => self.log.alloc(heap),
+            "line" => self.line.alloc(heap),
+            _ => return None,
+        })
+    }
+
+    fn has_attr(&self, attribute: &str, _heap: Heap<'v>) -> bool {
+        Self::attr_ty(attribute).is_some()
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        FLOW_RUN_ATTRS
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
+    fn attr_ty(attribute: &str) -> Option<Ty> {
+        Some(match attribute {
+            "status" | "error" => String::ty(),
+            "value" => Json::ty(),
+            "calls" | "log" => <Vec<String>>::ty(),
+            "args" => Ty::list(Ty::dict(Ty::string(), Ty::any())),
+            "line" => i64::ty(),
+            _ => return None,
+        })
+    }
+}
+
+const FLOW_RUN_ATTRS: [&str; 7] = ["status", "value", "error", "calls", "args", "log", "line"];
+
+#[cfg(test)]
+#[path = "testing_tests.rs"]
+mod tests;

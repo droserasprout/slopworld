@@ -1,0 +1,289 @@
+use std::collections::HashSet;
+
+use super::*;
+use crate::flows::api::globals;
+use crate::flows::engine::fixtures::{DELIVER, DELIVER_TEST};
+use serde_json::json;
+
+const FLOW: &str = r#"
+def main(wt: Worktree, n: int):
+    print("start", wt.name)
+    r = wt.rebase(onto="main")
+    if not r.ok:
+        fail("rebase: " + r.error)
+    for i in range(n):
+        notify.host("tick %d" % i, about=wt)
+    return {"head": r.head, "n": n}
+
+flow(name="t", on=start(), main=main)
+"#;
+
+fn run(test: &str) -> Vec<TestResult> {
+    let sources = Sources::from([("t.star".to_owned(), FLOW.to_owned())]);
+    run_tests(&sources, "t.star", "t_test.star", test, Limits::default()).expect("test file runs")
+}
+
+fn only(test: &str) -> TestResult {
+    let mut results = run(test);
+    assert_eq!(results.len(), 1, "{results:?}");
+    results.remove(0)
+}
+
+#[test]
+fn a_passing_test_records_the_flows_calls() {
+    let result = only(
+        r#"
+def test_ok():
+    r = run_flow(inputs={"wt": fake.worktree(), "n": 2}, script=[
+        expect("worktree.rebase", ok=True, head="abc"),
+        expect("notify.host"),
+        expect("notify.host"),
+    ])
+    assert_eq(r.status, "done", msg=r.error)
+    assert_eq(r.value, {"head": "abc", "n": 2})
+    assert_eq(r.calls, ["worktree.rebase", "notify.host", "notify.host"])
+    assert_eq(r.args[1]["about"], {"$ref": "worktree", "id": "w"})
+    assert_eq(r.log, ["start w"])
+    assert_eq(r.line, 0)
+"#,
+    );
+    assert!(result.passed, "{}", result.message);
+    assert_eq(&result, "test_ok", 3);
+    assert_eq!(
+        result.calls[0].outcome,
+        Some(Outcome::Value(json!({"ok": true, "head": "abc"})))
+    );
+}
+
+fn assert_eq(result: &TestResult, name: &str, calls: usize) {
+    assert_eq!(result.name, name);
+    assert_eq!(result.calls.len(), calls);
+}
+
+#[test]
+fn a_failing_assertion_reports_its_line() {
+    let result = only(
+        "def test_wrong():\n    r = run_flow(inputs={\"wt\": fake.worktree(), \"n\": 0}, script=[])\n    assert_eq(r.status, \"done\")\n",
+    );
+    assert!(!result.passed);
+    assert_eq!(result.line, Some(3));
+    assert!(
+        result.message.contains("\"waiting\" != \"done\""),
+        "{}",
+        result.message
+    );
+}
+
+#[test]
+fn statuses_cover_waiting_failed_and_diverged() {
+    let result = only(
+        r#"
+def test_statuses():
+    inputs = {"wt": fake.worktree(name="x"), "n": 1}
+    waiting = run_flow(inputs=inputs)
+    assert_eq(waiting.status, "waiting")
+    assert_eq(waiting.calls, ["worktree.rebase"])
+    assert_eq(waiting.line, 4)
+
+    failed = run_flow(inputs=inputs, script=[expect("worktree.rebase", ok=False, error="conflict")])
+    assert_eq(failed.status, "failed")
+    assert_eq(failed.error, "rebase: conflict")
+    assert_eq(failed.line, 6)
+
+    raised = run_flow(inputs=inputs, script=[expect_error("worktree.rebase", "gone")])
+    assert_eq(raised.status, "failed")
+    assert_eq(raised.error, "worktree.rebase: gone")
+
+    diverged = run_flow(inputs=inputs, script=[expect("checks.run", passed=True)])
+    assert_eq(diverged.status, "diverged")
+    assert_true("expects checks.run" in diverged.error, msg=diverged.error)
+    assert_true("called worktree.rebase" in diverged.error)
+    assert_eq(diverged.line, 4)
+"#,
+    );
+    assert!(result.passed, "{} at {:?}", result.message, result.line);
+    // Calls of every run_flow in the test, the unanswered ones without outcome.
+    assert_eq!(result.calls.len(), 4);
+    assert_eq!(result.calls[0].outcome, None);
+}
+
+#[test]
+fn every_test_runs_in_file_order_with_fresh_state() {
+    let results = run(r#"
+SEEN = []
+
+def helper():
+    pass
+
+def test_b():
+    SEEN.append(1)
+    assert_eq(len(SEEN), 1)
+
+def test_a():
+    SEEN.append(1)
+    assert_eq(len(SEEN), 1)
+"#);
+    let names: Vec<(&str, bool)> = results
+        .iter()
+        .map(|r| (r.name.as_str(), r.passed))
+        .collect();
+    assert_eq!(names, vec![("test_b", true), ("test_a", true)]);
+}
+
+#[test]
+fn fakes_have_defaults_and_refuse_unknown_fields() {
+    let results = run(r#"
+def test_defaults():
+    wt = fake.worktree(name="flows", cards=[fake.card(key="SW-9")])
+    assert_eq(wt.id, "flows")
+    assert_eq(wt.branch, "flows")
+    assert_eq(wt.cards[0].key, "SW-9")
+    assert_eq(wt.cards[0].title, "SW-9")
+    assert_eq(fake.agent().name, "agent")
+    assert_true(fake.task().ok)
+    assert_eq(fake.event(kind="task.finished").kind, "task.finished")
+
+def test_typo():
+    fake.worktree(nmae="x")
+"#);
+    assert!(results[0].passed, "{}", results[0].message);
+    assert!(!results[1].passed);
+    assert!(
+        results[1].message.contains("has no field `nmae`"),
+        "{}",
+        results[1].message
+    );
+    assert_eq!(results[1].line, Some(13));
+}
+
+#[test]
+fn expect_takes_a_whole_value_or_fields_not_both() {
+    let results = run(r#"
+def test_both():
+    expect("agent.attached", [], name="x")
+
+def test_answer():
+    r = run_flow(inputs={"wt": fake.worktree(), "n": 0}, script=[answer("land", "ship it")])
+    assert_eq(r.status, "diverged")
+"#);
+    assert!(!results[0].passed);
+    assert!(
+        results[0].message.contains("not both"),
+        "{}",
+        results[0].message
+    );
+    assert!(results[1].passed, "{}", results[1].message);
+}
+
+#[test]
+fn a_broken_test_file_is_one_error() {
+    let sources = Sources::from([("t.star".to_owned(), FLOW.to_owned())]);
+    let syntax = run_tests(
+        &sources,
+        "t.star",
+        "t_test.star",
+        "def test_x(:\n",
+        Limits::default(),
+    );
+    assert_eq!(syntax.unwrap_err().line, Some(1));
+    let top = run_tests(
+        &sources,
+        "t.star",
+        "t_test.star",
+        "X = 1\nY = undefined_name\ndef test_x():\n    pass\n",
+        Limits::default(),
+    );
+    assert!(top.is_err());
+}
+
+#[test]
+fn a_spinning_test_hits_the_operation_limit() {
+    let result = only("def test_spin():\n    for i in range(100000000):\n        pass\n");
+    assert!(!result.passed);
+    assert!(
+        result.message.contains("operation limit"),
+        "{}",
+        result.message
+    );
+}
+
+#[test]
+fn test_globals_extend_the_flow_globals() {
+    let flow: HashSet<String> = globals().names().map(|n| n.as_str().to_owned()).collect();
+    let test: HashSet<String> = test_globals()
+        .names()
+        .map(|n| n.as_str().to_owned())
+        .collect();
+    let missing: Vec<&String> = flow.difference(&test).collect();
+    assert!(
+        missing.is_empty(),
+        "test files miss flow globals: {missing:?}"
+    );
+    for name in [
+        "fake",
+        "expect",
+        "expect_error",
+        "answer",
+        "run_flow",
+        "assert_eq",
+        "assert_true",
+    ] {
+        assert!(test.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn deliver_tests_pass() {
+    let sources = Sources::from([("deliver.star".to_owned(), DELIVER.clone())]);
+    let results = run_tests(
+        &sources,
+        "deliver.star",
+        "deliver_test.star",
+        DELIVER_TEST,
+        Limits::default(),
+    )
+    .expect("runs");
+    let names: Vec<&str> = results.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "test_land_after_approval",
+            "test_rebase_conflict_sends_a_fix",
+            "test_ai_review_asks_for_changes",
+            "test_deploy_loop_then_land",
+            "test_gives_up_after_6_rounds",
+        ]
+    );
+    for result in &results {
+        assert!(
+            result.passed,
+            "{}: {} at line {:?}",
+            result.name, result.message, result.line
+        );
+    }
+}
+
+#[test]
+fn a_broken_deliver_fails_its_tests_at_the_line() {
+    // The flow forgets to send the fix after a conflict: the script diverges.
+    let broken = DELIVER.replace(
+        "            fix(agent, wt, \"%s: rebase on main conflicts\\n%s\" % (wt.name, rebase.error))\n",
+        "",
+    );
+    assert_ne!(broken, *DELIVER);
+    let sources = Sources::from([("deliver.star".to_owned(), broken)]);
+    let results = run_tests(
+        &sources,
+        "deliver.star",
+        "deliver_test.star",
+        DELIVER_TEST,
+        Limits::default(),
+    )
+    .expect("runs");
+    let conflict = results
+        .iter()
+        .find(|r| r.name == "test_rebase_conflict_sends_a_fix")
+        .expect("test");
+    assert!(!conflict.passed);
+    assert!(conflict.message.contains("waiting"), "{}", conflict.message);
+}

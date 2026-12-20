@@ -507,3 +507,13 @@ fn statements_alone_spend_the_budget() {
     };
     assert_eq!(line, Some(6));
 }
+
+#[test]
+fn the_stop_line_is_the_suspending_call() {
+    let source =
+        format!("def main():\n    notify.host(\"one\")\n\n    notify.host(\"two\")\n{DECLARE}");
+    let handler = Answers::new(vec![Answer::Value(Json::Null)]);
+    let result = eval(&one(&source), &json!({}), &handler);
+    assert!(matches!(result.step, Step::Next(_)));
+    assert_eq!(result.line, Some(4));
+}
