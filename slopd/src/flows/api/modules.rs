@@ -288,7 +288,7 @@ pub(crate) fn core(builder: &mut GlobalsBuilder) {
         invoke_unit(eval, "sleep", json!({"duration": duration}))
     }
 
-    /// Render a Library prompt with `{name}` variables.
+    /// Render a Library prompt with `{{name}}` variables.
     fn prompt<'v>(
         name: &str,
         #[starlark(kwargs)] vars: DictRef<'v>,

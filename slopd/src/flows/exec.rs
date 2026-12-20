@@ -69,9 +69,12 @@ pub(crate) trait Executor: Send + Sync {
 
     /// Re-checks a wait: on a matching event (`event` set) or on the maintenance tick (None;
     /// deadlines are the engine's: past `deadline_ms` it records a timeout itself).
+    /// `call` is the waiting call (its name and arguments shape the result: `task.wait` vs
+    /// `worker.result`, `run.wait` vs `run.result`, group order).
     fn check(
         &self,
         ctx: &RunContext,
+        call: &Call,
         spec: &WaitSpec,
         event: Option<&WorkspaceEvent>,
     ) -> impl Future<Output = Checked> + Send;
