@@ -10,8 +10,14 @@ mod check;
 pub(crate) use check::CheckArgs;
 mod common;
 mod config;
+mod decision;
+pub(crate) use decision::DecisionArgs;
 mod diagnostics;
 mod doctor;
+mod flow;
+pub(crate) use flow::FlowArgs;
+mod flow_inputs;
+mod flow_text;
 mod prime;
 mod project;
 mod task;
@@ -38,9 +44,25 @@ pub(crate) use worker::SpawnArgs;
 pub(crate) use worker::run_spawn;
 pub(crate) use worktree::WorktreeArgs;
 
+/// A failed command and the exit status it ends with: 1, unless a command documents another
+/// (`decision wait`: 1 withdrawn, 2 timed out).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Exit {
+    pub(crate) status: u8,
+    pub(crate) message: String,
+}
+
+impl From<String> for Exit {
+    fn from(message: String) -> Self {
+        Self { status: 1, message }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RemoteCommand {
     Config(config::ConfigArgs),
+    Flow(flow::FlowArgs),
+    Decision(decision::DecisionArgs),
     Worktree(worktree::WorktreeArgs),
     Check(check::CheckArgs),
     Web(WebCommand),
@@ -111,6 +133,20 @@ pub(crate) enum RemoteCommand {
 }
 
 impl RemoteCommand {
+    /// Run the command; the error carries its exit status.
+    pub(crate) fn execute(
+        self,
+        endpoint: &Endpoint,
+        session: &str,
+        json_output: bool,
+    ) -> Result<(), Exit> {
+        match self {
+            Self::Decision(args) => decision::run(endpoint, session, json_output, args),
+            command => Ok(command.run(endpoint, session, json_output)?),
+        }
+    }
+
+    /// Run the command; any failure exits 1.
     pub(crate) fn run(
         self,
         endpoint: &Endpoint,
@@ -118,6 +154,10 @@ impl RemoteCommand {
         json_output: bool,
     ) -> Result<(), String> {
         match self {
+            Self::Decision(args) => {
+                decision::run(endpoint, session, json_output, args).map_err(|exit| exit.message)
+            }
+            Self::Flow(args) => flow::run(endpoint, session, json_output, args),
             Self::Config(args) => config::run(endpoint, session, json_output, args),
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
             Self::Check(args) => check::run(endpoint, session, json_output, args),

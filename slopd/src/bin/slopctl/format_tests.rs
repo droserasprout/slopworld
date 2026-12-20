@@ -18,6 +18,16 @@ fn ages_saturate_and_switch_units_at_the_boundary() {
 }
 
 #[test]
+fn relative_times_read_as_ages_in_the_past_and_countdowns_ahead() {
+    let now = 200_000_000;
+    assert_eq!(relative_at(now - 120_000, now), "2m ago");
+    assert_eq!(relative_at(now, now), "0s ago");
+    assert_eq!(relative_at(now + 59_999, now), "in 59s");
+    assert_eq!(relative_at(now + 3_600_000, now), "in 1h");
+    assert_eq!(relative_at(now + 2 * 86_400_000, now), "in 2d");
+}
+
+#[test]
 fn human_and_json_output_preserve_task_and_status_details() {
     const CHILD: &str = "SLOPCTL_TEST_FORMAT_OUTPUT";
     if std::env::var_os(CHILD).is_none() {

@@ -2,8 +2,8 @@
 //! Command and log modules own reusable argument schemas and execution.
 
 use super::commands::{
-    AgentAction, BoardArgs, CheckArgs, ConfigArgs, InboxFilter, ProjectArgs, RemoteCommand,
-    SpawnArgs, TaskRef, UpdateAction, WebCommand, WorktreeArgs,
+    AgentAction, BoardArgs, CheckArgs, ConfigArgs, DecisionArgs, FlowArgs, InboxFilter,
+    ProjectArgs, RemoteCommand, SpawnArgs, TaskRef, UpdateAction, WebCommand, WorktreeArgs,
 };
 use super::logs::{LogsArgs, LogsOptions};
 use super::shared::application_paths::{self, Mode};
@@ -74,6 +74,18 @@ enum CliCommand {
     /// Manage delegated tasks; without an ID, show and updates act on your one open task
     #[command(subcommand)]
     Task(TaskCommand),
+    /// Write, check, turn on and start flows, and follow their runs
+    #[command(
+        subcommand,
+        after_help = "A flow is a project's NAME.star program that reacts to workspace events or is started with inputs.\nAgents need the flows permission to write, start or cancel flows; reading follows project access."
+    )]
+    Flow(FlowArgs),
+    /// Ask the user questions in the Inbox and wait for answers; the user answers them
+    #[command(
+        subcommand,
+        after_help = "Agents ask, read their own decisions and withdraw them; only the root token answers."
+    )]
+    Decision(DecisionArgs),
     /// Show account quota: each provider's usage windows, reset times and the reading's age
     #[command(
         after_help = "Readable by every agent. Serves the daemon's last reading and never polls a provider itself; the daemon polls only while a SlopWorld client is connected, so check the age.\nOnly windows enabled under Settings > Integrations > Usage are shown. --json prints the daemon's snapshot, with resets_at_ms (Unix millis) added to each row's window."
@@ -464,6 +476,8 @@ impl CliCommand {
             }
             Self::Worktree(args) => RemoteCommand::Worktree(args),
             Self::Check(args) => RemoteCommand::Check(args),
+            Self::Flow(args) => RemoteCommand::Flow(args),
+            Self::Decision(args) => RemoteCommand::Decision(args),
             Self::Config(args) => RemoteCommand::Config(args),
             Self::Web(command) => RemoteCommand::Web(command),
             Self::Usage => RemoteCommand::Usage,

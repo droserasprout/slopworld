@@ -8,9 +8,11 @@ use super::super::format::print_json;
 use super::super::http::{Endpoint, request};
 use super::board::fetch;
 use super::common::encode_component;
+use super::flow::list_flows;
+use super::flow_inputs::describe_kind;
 use super::task::open_received;
 use crate::shared::protocol::routes;
-use crate::shared::wire::BoardCatalog;
+use crate::shared::wire::{BoardCatalog, FlowInput, FlowSummary};
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -43,11 +45,15 @@ decisions, findings that change the plan, what was left out; no narration, no re
 diff. A finding outside the card's scope is a new card: file it in one call, \
 `slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL \
 --link card:KEY`, and take its key from the first line printed; never guess the next key. \
-Blocked or needing a decision: comment the question and move the card to the board's \
-blocked column; do not guess.
+Blocked or needing a decision: ask the user with `slopctl decision ask TEXT --choice A \
+--choice B`, move the card to the board's blocked column while you wait, and wait for the \
+answer with `slopctl decision wait ID`; do not guess.
 
 Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
 ";
+
+/// More flows than this end with a count and a pointer to `flow list`.
+const FLOW_LIMIT: usize = 12;
 
 /// More open tasks than this end with a count and a pointer to `task list --received`.
 const TASK_LIMIT: usize = 8;
@@ -63,6 +69,9 @@ struct Briefing<'a> {
     cards: Result<Vec<CardLine>, String>,
     /// The caller's board's columns by role, when the board could be read.
     roles: Option<BoardRoles>,
+    /// Flows of the caller's project; empty when there are none or they could not be read,
+    /// since the section only informs and agents without the flows permission see none.
+    flows: Vec<FlowSummary>,
 }
 
 /// The names of the caller's board columns that the flow refers to by role. An untyped
@@ -175,12 +184,14 @@ pub(super) fn run_prime(
         .ok()
         .and_then(|catalog| BoardRoles::of(catalog, project.as_deref()));
     let cards = catalog.map(|catalog| open_cards(&catalog, session, &tasks.ids()));
+    let flows = project_flows(endpoint, session, project.as_deref());
     let text = render(&Briefing {
         session,
         project: project.as_deref(),
         tasks,
         cards,
         roles,
+        flows,
     });
     if json_output {
         print_json(&json!({ "briefing": text }));
@@ -188,6 +199,14 @@ pub(super) fn run_prime(
         out!("{text}");
     }
     Ok(())
+}
+
+/// The project's flows, for agents in a project; none on any failure.
+fn project_flows(endpoint: &Endpoint, session: &str, project: Option<&str>) -> Vec<FlowSummary> {
+    match project {
+        Some(project) => list_flows(endpoint, session, Some(project)).unwrap_or_default(),
+        None => Vec::new(),
+    }
 }
 
 /// Cards on active boards linked to the shown tasks, then the caller's other cards
@@ -305,6 +324,8 @@ fn render(briefing: &Briefing<'_>) -> String {
             .expect("writing to a String cannot fail"),
     }
 
+    render_flows(&mut out, &briefing.flows);
+
     if briefing.roles.as_ref().is_some_and(|roles| !roles.typed) {
         out.push_str(
             "\nYour board has no column roles, so every card counts as open. \
@@ -317,6 +338,86 @@ fn render(briefing: &Briefing<'_>) -> String {
         None => out.push_str(FLOW),
     }
     out
+}
+
+/// What happens to the agent's work: each flow's triggers and inputs, and for flows started
+/// explicitly the command that starts one.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_flows(out: &mut String, flows: &[FlowSummary]) {
+    if flows.is_empty() {
+        return;
+    }
+    out.push_str("\n## Flows in this project\n");
+    for flow in flows.iter().take(FLOW_LIMIT) {
+        write!(out, "- `{}`", flow.name).expect("writing to a String cannot fail");
+        if flow.mode != "on" {
+            write!(out, " ({})", flow.mode.replace('_', " "))
+                .expect("writing to a String cannot fail");
+        }
+        let description = flow.description.trim().lines().next().unwrap_or("");
+        if !description.is_empty() {
+            write!(out, ": {description}").expect("writing to a String cannot fail");
+        }
+        out.push('\n');
+        let triggers: Vec<&str> = flow
+            .triggers
+            .iter()
+            .map(|trigger| trigger.summary.as_str())
+            .collect();
+        if !triggers.is_empty() {
+            writeln!(out, "  Runs on: {}", triggers.join(", "))
+                .expect("writing to a String cannot fail");
+        }
+        if !flow.inputs.is_empty() {
+            let inputs: Vec<String> = flow.inputs.iter().map(input_text).collect();
+            writeln!(out, "  Inputs: {}", inputs.join("; "))
+                .expect("writing to a String cannot fail");
+        }
+        if flow
+            .triggers
+            .iter()
+            .any(|trigger| trigger.r#type == "start")
+        {
+            writeln!(out, "  Start: `{}`", start_command(flow))
+                .expect("writing to a String cannot fail");
+        }
+    }
+    if flows.len() > FLOW_LIMIT {
+        writeln!(
+            out,
+            "- {} more; `slopctl flow list` lists them",
+            flows.len() - FLOW_LIMIT
+        )
+        .expect("writing to a String cannot fail");
+    }
+    out.push_str(
+        "Start a flow with `slopctl flow start NAME --INPUT VALUE`, for example \
+         `slopctl flow start deliver --worktree W`; `slopctl flow show NAME` explains one, \
+         `slopctl flow runs NAME` follows its runs.\n",
+    );
+}
+
+/// `worktree` (worktree, required), `agent` (agent, default: you).
+fn input_text(input: &FlowInput) -> String {
+    let default = match input.default_json.as_deref() {
+        None => "required".to_owned(),
+        Some("\"attached\"") if input.kind == "agent" => "default: you".to_owned(),
+        Some(json) => format!("default {json}"),
+    };
+    format!("`{}` ({}, {default})", input.name, describe_kind(input))
+}
+
+/// `slopctl flow start deliver --worktree WORKTREE`: the required inputs as placeholders.
+fn start_command(flow: &FlowSummary) -> String {
+    let mut command = format!("slopctl flow start {}", flow.name);
+    for input in flow
+        .inputs
+        .iter()
+        .filter(|input| input.default_json.is_none())
+    {
+        command.push_str(&format!(" --{} {}", input.name, input.name.to_uppercase()));
+    }
+    command
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]

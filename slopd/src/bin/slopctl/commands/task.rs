@@ -177,7 +177,7 @@ pub(super) fn run_wait(
 }
 
 const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
-const WAIT_HEARTBEAT: Duration = Duration::from_secs(30);
+pub(super) const WAIT_HEARTBEAT: Duration = Duration::from_secs(30);
 
 /// Once the endpoint has answered, outages back off and retry; one that never answered
 /// fails at once. A 401 re-reads the descriptor, which token rotation rewrites.
@@ -250,7 +250,11 @@ fn task_path(id: &str) -> String {
 const ROTATION_REREADS: u32 = 20;
 const ROTATION_PAUSE_LIMIT: Duration = Duration::from_millis(500);
 
-fn rotated(endpoint: &Endpoint, refusal: &str, interval: Duration) -> Result<Endpoint, String> {
+pub(super) fn rotated(
+    endpoint: &Endpoint,
+    refusal: &str,
+    interval: Duration,
+) -> Result<Endpoint, String> {
     for attempt in 0..ROTATION_REREADS {
         if attempt > 0 {
             thread::sleep(interval.min(ROTATION_PAUSE_LIMIT));
@@ -269,7 +273,7 @@ fn rotated(endpoint: &Endpoint, refusal: &str, interval: Duration) -> Result<End
     Err(refusal.to_owned())
 }
 
-fn backoff(interval: Duration, failures: u32) -> Duration {
+pub(super) fn backoff(interval: Duration, failures: u32) -> Duration {
     let doubled = interval.saturating_mul(1 << failures.min(5));
     doubled.min(WAIT_BACKOFF_LIMIT.max(interval))
 }

@@ -46,6 +46,8 @@ const TASK_WAIT_INTERVAL: Duration = Duration::from_secs(1);
 enum Failure {
     Usage(StyledStr),
     Run(StyledStr),
+    /// A command's own exit status (`decision wait`).
+    Status(u8, StyledStr),
 }
 
 impl<T: Into<StyledStr>> From<T> for Failure {
@@ -68,6 +70,10 @@ fn main() -> ExitCode {
         Err(Failure::Run(e)) => {
             anstream::eprintln!("slopctl: {}", e.ansi());
             ExitCode::FAILURE
+        }
+        Err(Failure::Status(status, e)) => {
+            anstream::eprintln!("slopctl: {}", e.ansi());
+            ExitCode::from(status)
         }
     }
 }
@@ -122,5 +128,7 @@ fn run() -> Result<(), Failure> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| HOST.to_string());
 
-    Ok(command.run(&endpoint, &session, json)?)
+    command
+        .execute(&endpoint, &session, json)
+        .map_err(|exit| Failure::Status(exit.status, exit.message.into()))
 }

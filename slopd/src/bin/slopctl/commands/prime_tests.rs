@@ -67,6 +67,7 @@ fn briefing_names_columns_by_role_and_asks_untyped_boards_for_roles() {
             tasks: Tasks::None,
             roles,
             cards: Ok(Vec::new()),
+            flows: Vec::new(),
         })
     };
     let text = render_with(Some(typed));
@@ -97,6 +98,7 @@ fn briefing_names_the_caller_task_cards_and_flow() {
         tasks: Tasks::One("t-7".into(), Ok(task)),
         roles: None,
         cards: Ok(open_cards(&catalog(), "agent", &["t-7"])),
+        flows: Vec::new(),
     });
     assert!(text.starts_with(
         "# SlopWorld briefing\nYou are the SlopWorld agent `agent` in project `slopworld`.\n"
@@ -118,6 +120,7 @@ fn briefing_without_task_or_cards_keeps_identity_and_flow_only() {
         tasks: Tasks::None,
         roles: None,
         cards: Ok(Vec::new()),
+        flows: Vec::new(),
     });
     assert_eq!(
         text,
@@ -133,6 +136,7 @@ fn unreadable_sections_become_one_line_each() {
         tasks: Tasks::One("t-7".into(), Err("task not found".into())),
         roles: None,
         cards: Err("board permission denied".into()),
+        flows: Vec::new(),
     });
     assert!(text.contains("## Your task\nTask `t-7` could not be read: task not found\n"));
     assert!(text.contains("## Your cards\nThe board could not be read: board permission denied\n"));
@@ -158,6 +162,7 @@ fn long_task_bodies_and_card_lists_are_cut_with_a_pointer() {
         ),
         roles: None,
         cards: Ok(cards),
+        flows: Vec::new(),
     });
     assert!(text.contains(&format!(
         "> {}\n> …\nRead the rest with `slopctl task show`.\n",
@@ -179,6 +184,7 @@ fn several_open_tasks_are_listed_with_ids_and_the_id_rule() {
         ]),
         roles: None,
         cards: Ok(Vec::new()),
+        flows: Vec::new(),
     });
     assert!(text.contains(
         "## Your tasks\n2 tasks are open; pass `--id ID` to `slopctl task show`, `accept`, \
@@ -200,6 +206,7 @@ fn long_open_task_lists_are_cut_with_a_pointer() {
         tasks: Tasks::Several(tasks),
         roles: None,
         cards: Ok(Vec::new()),
+        flows: Vec::new(),
     });
     assert!(text.contains(&format!("- `t-{}` from", TASK_LIMIT - 1)));
     assert!(!text.contains(&format!("- `t-{TASK_LIMIT}` from")));
@@ -294,4 +301,131 @@ fn flow_names_only_real_commands() {
         }
     }
     assert!(checked >= 10, "only {checked} commands checked");
+}
+
+fn deliver_flow() -> FlowSummary {
+    serde_json::from_value(json!({
+        "project": "p-1",
+        "name": "deliver",
+        "mode": "on",
+        "description": "Rebase, check, review and land a worktree.\nMore.",
+        "triggers": [{"type": "start", "summary": "start()"}],
+        "inputs": [
+            {"name": "worktree", "kind": "worktree"},
+            {"name": "agent", "kind": "agent", "default_json": "\"attached\""}
+        ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn briefing_lists_project_flows_with_triggers_inputs_and_how_to_start_them() {
+    let mut review: FlowSummary = serde_json::from_value(json!({
+        "project": "p-1",
+        "name": "review",
+        "mode": "dry_run",
+        "triggers": [{"type": "event", "summary": "card.moved(to=\"review\")"}]
+    }))
+    .unwrap();
+    review.description = String::new();
+    let text = render(&Briefing {
+        session: "agent",
+        project: Some("slopworld"),
+        tasks: Tasks::None,
+        roles: None,
+        cards: Ok(Vec::new()),
+        flows: vec![deliver_flow(), review],
+    });
+    assert!(
+        text.contains(
+            "\n## Flows in this project\n\
+             - `deliver`: Rebase, check, review and land a worktree.\n\
+             \x20 Runs on: start()\n\
+             \x20 Inputs: `worktree` (worktree, required); `agent` (agent, default: you)\n\
+             \x20 Start: `slopctl flow start deliver --worktree WORKTREE`\n\
+             - `review` (dry run)\n\
+             \x20 Runs on: card.moved(to=\"review\")\n\
+             Start a flow with `slopctl flow start NAME --INPUT VALUE`"
+        ),
+        "{text}"
+    );
+    // The flows come before the SlopWorld flow, which stays last.
+    assert!(text.ends_with(FLOW), "{text}");
+}
+
+#[test]
+fn briefing_without_flows_has_no_flows_section_and_long_lists_are_cut() {
+    let briefing = |flows| {
+        render(&Briefing {
+            session: "agent",
+            project: None,
+            tasks: Tasks::None,
+            roles: None,
+            cards: Ok(Vec::new()),
+            flows,
+        })
+    };
+    assert!(!briefing(Vec::new()).contains("## Flows"));
+    let many = (0..FLOW_LIMIT + 2)
+        .map(|n| {
+            let mut flow = deliver_flow();
+            flow.name = format!("flow-{n}");
+            flow
+        })
+        .collect();
+    let text = briefing(many);
+    assert!(text.contains(&format!("- `flow-{}`", FLOW_LIMIT - 1)));
+    assert!(!text.contains(&format!("- `flow-{FLOW_LIMIT}`")));
+    assert!(
+        text.contains("- 2 more; `slopctl flow list` lists them\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn project_flows_are_read_for_the_project_and_a_failed_read_leaves_none() {
+    let (endpoint, server) = serve_sequence(vec![(
+        "200 OK",
+        r#"{"flows":[{"project":"p-1","name":"deliver"}]}"#.to_owned(),
+    )]);
+    let flows = project_flows(&endpoint, "agent", Some("slopworld"));
+    assert_eq!(flows.len(), 1);
+    let requests = server.join().unwrap().unwrap();
+    assert!(
+        requests.starts_with("GET /api/flows?project=slopworld "),
+        "{requests}"
+    );
+    let (endpoint, server) = serve_sequence(vec![(
+        "403 Forbidden",
+        r#"{"error":"flows permission denied"}"#.to_owned(),
+    )]);
+    assert!(project_flows(&endpoint, "agent", Some("slopworld")).is_empty());
+    server.join().unwrap().unwrap();
+    // No project, no request.
+    assert!(project_flows(&endpoint, "agent", None).is_empty());
+}
+
+#[test]
+fn flows_section_names_only_real_commands() {
+    let mut text = String::new();
+    render_flows(&mut text, &[deliver_flow()]);
+    let spans: Vec<&str> = text.split('`').skip(1).step_by(2).collect();
+    let commands: Vec<&&str> = spans
+        .iter()
+        .filter(|span| span.starts_with("slopctl "))
+        .collect();
+    assert!(commands.len() >= 4, "{text}");
+    for span in commands {
+        let path: Vec<&str> = span
+            .split_whitespace()
+            .skip(1)
+            .take_while(|word| word.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
+            .take_while(|word| !word.starts_with('-'))
+            .collect();
+        // `flow start deliver`: the flow name follows the leaf command.
+        let leaf = (1..=path.len())
+            .rev()
+            .find(|end| names_command(&path[..*end]) == Some(true));
+        assert!(leaf.is_some(), "`{span}` names no slopctl command");
+    }
 }

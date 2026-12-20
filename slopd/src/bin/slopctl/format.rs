@@ -116,14 +116,35 @@ pub(crate) fn print_status(v: &Value) {
 /// Format the elapsed time since a timestamp for the inbox.
 /// Use the largest whole unit available: days, hours, minutes, or seconds.
 pub(crate) fn age(ms: u64) -> String {
-    let now = u64::try_from(
+    age_at(ms, now_ms())
+}
+
+/// A past time as an age, a future one (a deadline) as `in 3h`.
+pub(crate) fn relative(ms: u64) -> String {
+    relative_at(ms, now_ms())
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis(),
     )
-    .unwrap_or(u64::MAX);
-    age_at(ms, now)
+    .unwrap_or(u64::MAX)
+}
+
+fn relative_at(ms: u64, now: u64) -> String {
+    if ms <= now {
+        return age_at(ms, now);
+    }
+    let secs = (ms - now) / 1000;
+    match secs {
+        0..=59 => format!("in {secs}s"),
+        60..=3599 => format!("in {}m", secs / 60),
+        3600..=86399 => format!("in {}h", secs / 3600),
+        _ => format!("in {}d", secs / 86400),
+    }
 }
 
 fn age_at(ms: u64, now: u64) -> String {
