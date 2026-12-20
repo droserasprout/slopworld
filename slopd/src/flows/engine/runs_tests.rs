@@ -1,0 +1,348 @@
+use std::path::Path;
+
+use serde_json::json;
+
+use super::*;
+use crate::flows::store::{FILE_NAME, open};
+
+fn new_run(db: &Connection, id: &str, key: Option<&str>) -> NewRun {
+    let entry = put_source(db, "p", "deliver.star", "flow text", 10).expect("source");
+    let lib = put_source(db, "p", "lib.star", "lib text", 10).expect("lib");
+    NewRun {
+        id: id.to_owned(),
+        project: "p".to_owned(),
+        flow: "deliver".to_owned(),
+        entry,
+        loads: BTreeMap::from([("lib.star".to_owned(), lib)]),
+        inputs: json!({"worktree": {"$type": "Worktree", "id": "w1"}}),
+        trigger: RunTrigger::Start { by: Actor::Host },
+        key: key.map(str::to_owned),
+        subject: Some(json!({"$ref": "worktree", "id": "w1"})),
+        owner: Actor::Agent {
+            id: "a1".to_owned(),
+            name: "slop-1".to_owned(),
+        },
+        mode: FlowMode::On,
+        parent: None,
+        depth: 1,
+        now_ms: 100,
+    }
+}
+
+fn create(db: &mut Connection, id: &str, key: Option<&str>) -> Result<Created> {
+    let run = new_run(db, id, key);
+    create_run(db, &run)
+}
+
+fn database(dir: &Path) -> Connection {
+    open(&dir.join(FILE_NAME)).expect("open")
+}
+
+fn call(name: &str) -> Call {
+    Call {
+        name: name.to_owned(),
+        args: json!({"n": 1}),
+    }
+}
+
+#[test]
+fn sources_are_stored_once_by_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path());
+    let a = put_source(&db, "p", "a.star", "text", 1).unwrap();
+    let b = put_source(&db, "p", "b.star", "text", 2).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(a, sha256_hex("text"));
+    assert_eq!(load_source(&db, &a).unwrap().as_deref(), Some("text"));
+    assert_eq!(load_source(&db, "missing").unwrap(), None);
+}
+
+#[test]
+fn a_created_run_reads_back_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let run = new_run(&db, "r1", Some("w1"));
+    assert_eq!(create_run(&mut db, &run).unwrap(), Created::Run);
+    let row = load_run(&db, "r1").unwrap().expect("row");
+    assert_eq!(row.id, "r1");
+    assert_eq!(row.entry, run.entry);
+    assert_eq!(row.loads, run.loads);
+    assert_eq!(row.inputs, run.inputs);
+    assert_eq!(row.trigger, run.trigger);
+    assert_eq!(row.key.as_deref(), Some("w1"));
+    assert_eq!(row.subject, run.subject);
+    assert_eq!(row.owner, run.owner);
+    assert_eq!(row.mode, FlowMode::On);
+    assert_eq!(row.status, RunStatus::Running);
+    assert_eq!(
+        (row.started_ms, row.updated_ms, row.finished_ms),
+        (100, 100, None)
+    );
+    assert_eq!(load_run(&db, "nope").unwrap(), None);
+
+    let (entry, sources) = run_sources(&db, &row).unwrap();
+    assert_eq!(entry, "deliver.star");
+    assert_eq!(
+        sources.get("deliver.star").map(String::as_str),
+        Some("flow text")
+    );
+    assert_eq!(
+        sources.get("lib.star").map(String::as_str),
+        Some("lib text")
+    );
+}
+
+#[test]
+fn a_live_key_is_refused_naming_its_holder_until_the_run_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let first = new_run(&db, "r1", Some("w1"));
+    create_run(&mut db, &first).unwrap();
+    assert_eq!(
+        create(&mut db, "r2", Some("w1")).unwrap(),
+        Created::KeyHeld {
+            run: "r1".to_owned()
+        }
+    );
+    assert_eq!(create(&mut db, "r3", Some("w2")).unwrap(), Created::Run);
+    assert_eq!(create(&mut db, "r4", None).unwrap(), Created::Run);
+    assert_eq!(create(&mut db, "r5", None).unwrap(), Created::Run);
+    finish_run(&mut db, "r1", &Finish::Done(json!(1)), 200).unwrap();
+    assert_eq!(create(&mut db, "r2", Some("w1")).unwrap(), Created::Run);
+    // A duplicate id is an error, not a key conflict.
+    create(&mut db, "r2", Some("w9")).unwrap_err();
+}
+
+#[test]
+fn the_journal_keeps_one_call_in_flight_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    assert!(
+        record_started(&mut db, "r1", 1, &call("a"), None, 1).is_err(),
+        "gap"
+    );
+    record_started(&mut db, "r1", 0, &call("a"), Some(3), 1).unwrap();
+    assert!(
+        record_started(&mut db, "r1", 1, &call("b"), None, 1).is_err(),
+        "in flight"
+    );
+    record_finished(&db, "r1", 0, &Outcome::Value(json!({"ok": true})), 2).unwrap();
+    assert!(
+        record_finished(&db, "r1", 0, &Outcome::Value(json!(1)), 2).is_err(),
+        "twice"
+    );
+    record_started(&mut db, "r1", 1, &call("b"), None, 3).unwrap();
+    record_skipped(&db, "r1", 1, 4).unwrap();
+    record_started(&mut db, "r1", 2, &call("c"), None, 5).unwrap();
+    record_finished(&db, "r1", 2, &Outcome::Error("no".to_owned()), 6).unwrap();
+
+    let journal = load_journal(&db, "r1").unwrap();
+    assert_eq!(journal.len(), 3);
+    assert_eq!(journal[0].call, call("a"));
+    assert_eq!(journal[0].state, JournalState::Finished);
+    assert_eq!(
+        journal[0].outcome,
+        Some(Outcome::Value(json!({"ok": true})))
+    );
+    assert_eq!(journal[0].line, Some(3));
+    assert_eq!(
+        (journal[0].started_ms, journal[0].finished_ms),
+        (1, Some(2))
+    );
+    assert_eq!(journal[1].state, JournalState::Skipped);
+    assert_eq!(journal[1].outcome, None);
+    assert_eq!(journal[2].outcome, Some(Outcome::Error("no".to_owned())));
+    assert!(record_skipped(&db, "r1", 5, 7).is_err());
+}
+
+#[test]
+fn a_restart_sees_live_runs_waits_and_an_uncertain_call() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut db = database(dir.path());
+        create(&mut db, "r1", Some("w1")).unwrap();
+        create(&mut db, "r2", None).unwrap();
+        create(&mut db, "r3", None).unwrap();
+        finish_run(&mut db, "r3", &Finish::Failed("boom".to_owned()), 150).unwrap();
+        record_started(&mut db, "r1", 0, &call("worker.spawn"), None, 1).unwrap();
+        record_started(&mut db, "r2", 0, &call("task.send"), None, 1).unwrap();
+        record_finished(&db, "r2", 0, &Outcome::Value(json!({})), 2).unwrap();
+        set_status(&db, "r2", RunStatus::Waiting, 3).unwrap();
+        park_wait(
+            &db,
+            "r2",
+            &Wait {
+                idx: 1,
+                spec: WaitSpec::Task {
+                    task: "t1".to_owned(),
+                    gated: true,
+                },
+                effect: json!({"task": "t1"}),
+                deadline_ms: Some(1000),
+                since_ms: 3,
+            },
+        )
+        .unwrap();
+        save_position(&db, Outbox::Board, 42).unwrap();
+        // Dropped without any shutdown step: a crash.
+    }
+    let db = database(dir.path());
+    let live: Vec<String> = list_live_runs(&db)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(live, vec!["r1".to_owned(), "r2".to_owned()]);
+    let journal = load_journal(&db, "r1").unwrap();
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0].state, JournalState::Started);
+    assert_eq!(
+        journal[0].outcome, None,
+        "uncertain: started without an outcome"
+    );
+    let wait = load_wait(&db, "r2").unwrap().expect("wait survives");
+    assert_eq!(wait.idx, 1);
+    assert_eq!(wait.effect, json!({"task": "t1"}));
+    assert_eq!(read_position(&db, Outbox::Board).unwrap(), 42);
+    assert_eq!(
+        load_run(&db, "r3").unwrap().unwrap().error.as_deref(),
+        Some("boom")
+    );
+}
+
+#[test]
+fn waits_park_replace_list_and_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    for id in ["r1", "r2", "r3"] {
+        create(&mut db, id, None).unwrap();
+    }
+    let wait = |idx, deadline_ms| Wait {
+        idx,
+        spec: WaitSpec::Sleep,
+        effect: Json::Null,
+        deadline_ms,
+        since_ms: 5,
+    };
+    park_wait(&db, "r1", &wait(0, None)).unwrap();
+    park_wait(&db, "r2", &wait(0, Some(50))).unwrap();
+    park_wait(&db, "r3", &wait(0, Some(10))).unwrap();
+    park_wait(&db, "r1", &wait(4, Some(70))).unwrap();
+    let order: Vec<(String, usize)> = list_waits(&db)
+        .unwrap()
+        .into_iter()
+        .map(|(run, wait)| (run, wait.idx))
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            ("r3".to_owned(), 0),
+            ("r2".to_owned(), 0),
+            ("r1".to_owned(), 4)
+        ]
+    );
+    assert!(clear_wait(&db, "r1").unwrap());
+    assert!(
+        !clear_wait(&db, "r1").unwrap(),
+        "clearing twice is harmless"
+    );
+    assert_eq!(load_wait(&db, "r1").unwrap(), None);
+    // Finishing a run drops its wait.
+    finish_run(&mut db, "r2", &Finish::Cancelled("by host".to_owned()), 9).unwrap();
+    assert_eq!(load_wait(&db, "r2").unwrap(), None);
+}
+
+#[test]
+fn statuses_move_between_live_states_and_finished_runs_stay_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    set_status(&db, "r1", RunStatus::NeedsYou, 5).unwrap();
+    assert_eq!(
+        load_run(&db, "r1").unwrap().unwrap().status,
+        RunStatus::NeedsYou
+    );
+    assert!(
+        set_status(&db, "r1", RunStatus::Done, 6).is_err(),
+        "final statuses finish"
+    );
+    count_evaluation(&db, "r1", 6).unwrap();
+    count_evaluation(&db, "r1", 7).unwrap();
+    finish_run(&mut db, "r1", &Finish::Done(json!({"ok": true})), 8).unwrap();
+    let row = load_run(&db, "r1").unwrap().unwrap();
+    assert_eq!(row.status, RunStatus::Done);
+    assert_eq!(row.result, Some(json!({"ok": true})));
+    assert_eq!(row.evaluations, 2);
+    assert_eq!((row.updated_ms, row.finished_ms), (8, Some(8)));
+    assert!(set_status(&db, "r1", RunStatus::Running, 9).is_err());
+    assert!(finish_run(&mut db, "r1", &Finish::Failed("late".to_owned()), 9).is_err());
+    assert!(count_evaluation(&db, "missing", 9).is_err());
+}
+
+#[test]
+fn log_lines_append_in_order_across_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    append_log(&mut db, "r1", &["a".to_owned(), "b".to_owned()], 1).unwrap();
+    append_log(&mut db, "r1", &[], 2).unwrap();
+    append_log(&mut db, "r1", &["c".to_owned()], 3).unwrap();
+    let log = read_log(&db, "r1").unwrap();
+    let lines: Vec<(u64, &str)> = log.iter().map(|l| (l.seq, l.line.as_str())).collect();
+    assert_eq!(lines, vec![(0, "a"), (1, "b"), (2, "c")]);
+    assert_eq!(log[2].at_ms, 3);
+}
+
+#[test]
+fn positions_default_to_zero_and_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path());
+    assert_eq!(read_position(&db, Outbox::Workspace).unwrap(), 0);
+    save_position(&db, Outbox::Workspace, 7).unwrap();
+    save_position(&db, Outbox::Workspace, 9).unwrap();
+    assert_eq!(read_position(&db, Outbox::Workspace).unwrap(), 9);
+    assert_eq!(read_position(&db, Outbox::Board).unwrap(), 0);
+}
+
+#[test]
+fn starts_count_within_a_window_and_prune() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path());
+    for at in [10, 20, 30] {
+        record_start(&db, "p", "deliver", Counter::Run, at).unwrap();
+    }
+    record_start(&db, "p", "deliver", Counter::Worker, 25).unwrap();
+    record_start(&db, "p", "other", Counter::Run, 25).unwrap();
+    assert_eq!(
+        count_starts(&db, "p", "deliver", Counter::Run, 20).unwrap(),
+        2
+    );
+    assert_eq!(
+        count_starts(&db, "p", "deliver", Counter::Worker, 0).unwrap(),
+        1
+    );
+    assert_eq!(prune_counters(&db, 25).unwrap(), 2);
+    assert_eq!(
+        count_starts(&db, "p", "deliver", Counter::Run, 0).unwrap(),
+        1
+    );
+}
+
+#[test]
+fn missing_pinned_sources_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    let mut row = load_run(&db, "r1").unwrap().unwrap();
+    row.loads.insert("gone.star".to_owned(), "0".repeat(64));
+    let error = run_sources(&db, &row).unwrap_err();
+    assert!(error.to_string().contains("gone.star"), "{error}");
+}
+
+#[test]
+fn run_ids_are_short_hex() {
+    let id = new_run_id();
+    assert_eq!(id.len(), 8);
+    assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+}

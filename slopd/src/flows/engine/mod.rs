@@ -1,0 +1,38 @@
+//! The flow engine (SW-690 M2): evaluation, replay, the run store, checks and flow tests.
+//!
+//! - `evaluate`: the pure step function. One evaluation runs a flow from the top against a
+//!   [`CallHandler`](super::api::call::CallHandler) and stops at the first call the handler
+//!   cannot answer, at the end of `main`, or at an error.
+//! - `replay`: the handler that answers from a run's journal.
+//! - `runs`: typed access to the run tables of `flows.sqlite3` (`flows::store` owns the schema).
+//! - `check`: the save-time pipeline (syntax, lint, types, workspace checks, tests).
+//! - `testing`: `NAME_test.star` files run against scripted call results.
+//!
+//! The engine loop, waits, triggers, keys and permissions (wave 2) build on these; the
+//! executor (`flows::exec`, M3) owns what each call does.
+
+pub(crate) mod check;
+pub(crate) mod evaluate;
+pub(crate) mod replay;
+pub(crate) mod runs;
+pub(crate) mod testing;
+
+#[cfg(test)]
+mod fixtures;
+
+/// Journal entries one run may record; the next call fails the run.
+pub(crate) const MAX_JOURNAL: usize = 1000;
+
+/// Statements one evaluation may execute (counted by the evaluator's statement hook). A replay
+/// of a 1000-call Deliver run executes about 30 000; the limit stops a `for` over a huge
+/// `range()` that makes no API calls.
+pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
+
+/// Longest chain of runs started by events other runs caused.
+pub(crate) const MAX_CHAIN_DEPTH: u32 = 5;
+
+/// Default wall time of a run (`limits(wall_time=)` overrides it).
+pub(crate) const DEFAULT_WALL_TIME: &str = "7d";
+
+/// Default cap on live runs per flow (`limits(live_runs=)` overrides it).
+pub(crate) const DEFAULT_LIVE_RUNS: u32 = 20;
