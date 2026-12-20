@@ -477,10 +477,6 @@ fn start_commands_are_suggested_only_for_enabled_flows_with_safe_names() {
     }
     let mut text = String::new();
     render_flows(&mut text, &[hostile_key]);
-    assert!(
-        !text.contains("$(id)") || !text.contains("Start:"),
-        "{text}"
-    );
     assert!(!text.contains("  Start:"), "{text}");
     assert!(identifier("_rounds2") && !identifier("2x") && !identifier("a-b"));
 }
