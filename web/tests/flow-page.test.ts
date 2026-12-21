@@ -22,6 +22,7 @@ import {
   newerSaved,
   shownDiagnostics,
   shownDiagram,
+  shownDiagramHash,
   showsSaved,
 } from "../src/views/flows/flowPage";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
@@ -159,6 +160,27 @@ describe("flow page draft", () => {
     await page.check(editor.texts());
     expect(state().diagram).toBeNull();
     expect(draftDiagramShown(state())).toBe(false);
+  });
+
+  it("drops the draft's diagram when an undo makes the draft clean, before any recheck", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    daemon.route("POST /api/flows/check", () =>
+      reply(FlowCheckReplySchema, { diagram: { nodes: [{ id: "d", kind: "call", label: "draft", line: 1 }] } }),
+    );
+    // Edit, check: the dirty draft's diagram shows, and no run is placed on it.
+    editor.type("A2");
+    await page.check(editor.texts());
+    expect(shownDiagramHash(state())).toBeNull();
+    // Undo, before the linter checks again: the draft's diagram is not the saved version's.
+    editor.type("A");
+    expect(state().dirty).toBe(false);
+    expect(state().diagram).toBeNull();
+    expect(shownDiagram(state())).toBe(state().saved?.diagram);
+    expect(shownDiagramHash(state())).toBe("a");
+    // A check of the clean text draws the saved version again.
+    await page.check(editor.texts());
+    expect(shownDiagram(state())?.nodes.map(({ label }) => label)).toEqual(["draft"]);
+    expect(shownDiagramHash(state())).toBe("a");
   });
 
   it("offers approval only for a loaded, current, unchanged pending version", async () => {

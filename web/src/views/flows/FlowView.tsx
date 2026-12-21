@@ -547,6 +547,8 @@ export type SavedTestOutcome = { readonly tests: ForVersion<FlowCheckReply> } | 
  * Run the saved version's tests and tag the outcome with the saved source and tests it ran
  * against. Null when the client moved to another daemon, or the source or the tests were saved
  * over while it ran (a tests-only save included): that outcome is about a version no longer shown.
+ * A reply names the version the daemon tested (`summary`); one without it, or naming another
+ * version than the page asked about (saved elsewhere before the daemon read it), is dropped too.
  */
 export async function testSavedVersion(
   test: () => Promise<FlowCheckReply>,
@@ -558,7 +560,8 @@ export async function testSavedVersion(
   const current = () => endpoint === hub.endpointIdentity.get() && sameVersion(version, versionOf(summary()));
   try {
     const reply = await test();
-    return current() ? { tests: { ...version, value: reply } } : null;
+    const tested = reply.summary && sameVersion(versionOf(reply.summary), version);
+    return tested && current() ? { tests: { ...version, value: reply } } : null;
   } catch (failure) {
     return current() ? { error: { ...version, value: describeError(failure) } } : null;
   }

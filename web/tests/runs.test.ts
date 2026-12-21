@@ -385,7 +385,13 @@ describe("run helpers", () => {
   it("drops a saved-version test outcome when the tests are saved over while it runs", async () => {
     const endpoint = { get: () => 1 as number | undefined };
     let saved = { hash: "h1", testsHash: "t1" };
-    const passing = create(FlowCheckReplySchema, { tests: [{ name: "test_ok", passed: true }] });
+    // A reply names the version the daemon tested.
+    const testedAt = (testsHash: string) =>
+      create(FlowCheckReplySchema, {
+        tests: [{ name: "test_ok", passed: true }],
+        summary: { hash: "h1", testsHash },
+      });
+    const passing = testedAt("t1");
     // A tests-only save lands while Test runs: its all-passed reply is about the old tests.
     const running = deferred<typeof passing>();
     const outcome = testSavedVersion(
@@ -407,15 +413,23 @@ describe("run helpers", () => {
     failing.reject(new Error("boom"));
     expect(await failed).toBeNull();
     // Unchanged, the outcome is tagged with both hashes and shows for that version only.
+    const current = testedAt("t3");
     const kept = await testSavedVersion(
-      async () => passing,
+      async () => current,
       { endpointIdentity: endpoint },
       () => saved,
     );
-    expect(kept).toEqual({ tests: { hash: "h1", testsHash: "t3", value: passing } });
+    expect(kept).toEqual({ tests: { hash: "h1", testsHash: "t3", value: current } });
     if (!kept || !("tests" in kept)) throw new Error("expected tests");
-    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t3" })).toBe(passing);
+    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t3" })).toBe(current);
     expect(forVersion(kept.tests, { hash: "h1", testsHash: "t4" })).toBeNull();
+    // Saved elsewhere before the daemon read it, while the page still shows t3: the reply names
+    // other tests, so it is dropped though the page did not change.
+    const unchanged = () => saved;
+    expect(await testSavedVersion(async () => testedAt("t9"), { endpointIdentity: endpoint }, unchanged)).toBeNull();
+    // A reply that names no version cannot be placed under one.
+    const unnamed = create(FlowCheckReplySchema, { tests: [{ name: "test_ok", passed: true }] });
+    expect(await testSavedVersion(async () => unnamed, { endpointIdentity: endpoint }, unchanged)).toBeNull();
     // Another daemon's reply is dropped too.
     let daemon: number | undefined = 1;
     const switched = deferred<typeof passing>();
@@ -425,7 +439,7 @@ describe("run helpers", () => {
       () => saved,
     );
     daemon = 2;
-    switched.resolve(passing);
+    switched.resolve(current);
     expect(await elsewhere).toBeNull();
   });
 

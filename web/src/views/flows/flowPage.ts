@@ -321,8 +321,15 @@ export class FlowPage {
     if (!editor) return;
     const state = this.state.get();
     const dirty = !sameTexts(editor.texts(), this.#baseline);
-    // Test failures describe the text as it was: an edit retires them until the next run.
-    this.#patch({ dirty, revision: state.revision + 1, testDiagnostics: null });
+    // Test failures describe the text as it was: an edit retires them until the next run. Back
+    // at the baseline (an undo), a check's diagram drew the draft's text, not the saved version
+    // `shownDiagramHash` would name it by: the saved diagram shows until a check of this text.
+    this.#patch({
+      dirty,
+      revision: state.revision + 1,
+      testDiagnostics: null,
+      ...(dirty ? {} : { diagram: null }),
+    });
     // Back to the baseline (an undo): a saved version that arrived meanwhile takes over.
     if (!dirty) this.#reconcile();
   }
