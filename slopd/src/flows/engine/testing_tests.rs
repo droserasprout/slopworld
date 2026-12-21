@@ -438,3 +438,91 @@ fn oversized_values_fail_in_flow_tests_too() {
         results[1].message
     );
 }
+
+const ITEMS_FLOW: &str = r#"
+def main():
+    a = ask.host(text="Clean up?", choices={"go": "Go"}, items=[
+        item("logs", "Old logs", "3 GiB of logs", input="none"),
+        item("cache", "Cache", checked=False, input="required"),
+        item("tmp", "Temp files"),
+    ])
+    kept = []
+    for row in a.items:
+        if row.checked:
+            kept.append(row.key + ("=" + row.text if row.text else ""))
+    return kept
+
+flow(name="items", on=start(), main=main)
+"#;
+
+fn run_items_all(test: &str) -> Vec<TestResult> {
+    let sources = Sources::from([("items.star".to_owned(), ITEMS_FLOW.to_owned())]);
+    run_tests(
+        &sources,
+        "items.star",
+        "items_test.star",
+        test,
+        Limits::default(),
+    )
+    .expect("test file runs")
+}
+
+fn run_items(test: &str) -> TestResult {
+    let mut results = run_items_all(test);
+    assert_eq!(results.len(), 1, "{results:?}");
+    results.remove(0)
+}
+
+#[test]
+fn answer_items_pick_rows_and_leave_the_rest_at_their_defaults() {
+    let results = run_items_all(
+        r#"
+def test_items():
+    r = run_flow(script=[answer("go", items={"cache": "build only", "tmp": False})])
+    assert_eq(r.status, "done", msg=r.error)
+    assert_eq(r.value, ["logs", "cache=build only"])
+    assert_eq(r.args[0]["items"][1], {"key": "cache", "label": "Cache", "description": "",
+                                      "checked": False, "input": "required"})
+
+def test_pairs_and_defaults():
+    r = run_flow(script=[answer("go", items={"logs": [False, ""], "cache": [True, "all"]})])
+    assert_eq(r.value, ["cache=all", "tmp"])
+    r = run_flow(script=[answer("go")])
+    assert_eq(r.value, ["logs", "tmp"])
+"#,
+    );
+    assert_eq!(results.len(), 2);
+    for result in results {
+        assert!(result.passed, "{}: {}", result.name, result.message);
+    }
+}
+
+#[test]
+fn answer_items_the_inbox_would_refuse_diverge() {
+    for (items, refusal) in [
+        (r#"{"nope": True}"#, "has no item for"),
+        (r#"{"cache": True}"#, "`cache` needs text"),
+        (r#"{"logs": "why"}"#, "`logs` takes no text"),
+    ] {
+        let result = run_items(&format!(
+            "def test_bad():\n    run_flow(script=[answer(\"go\", items={items})])\n"
+        ));
+        assert!(!result.passed, "{items}");
+        assert!(
+            result.message.contains("diverged") && result.message.contains(refusal),
+            "{items}: {}",
+            result.message
+        );
+    }
+}
+
+#[test]
+fn item_rejects_an_unknown_input_rule() {
+    let result = run_items("def test_bad_input():\n    item(\"a\", \"A\", input=\"sometimes\")\n");
+    assert!(!result.passed);
+    assert!(
+        result.message.contains("none, optional or required"),
+        "{}",
+        result.message
+    );
+}

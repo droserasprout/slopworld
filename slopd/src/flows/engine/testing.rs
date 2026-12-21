@@ -343,6 +343,7 @@ fn test_module(builder: &mut GlobalsBuilder) {
         Ok(Expect {
             name: name.to_owned(),
             outcome: Outcome::Value(value),
+            items: None,
         })
     }
 
@@ -354,20 +355,32 @@ fn test_module(builder: &mut GlobalsBuilder) {
         Ok(Expect {
             name: name.to_owned(),
             outcome: Outcome::Error(message.to_owned()),
+            items: None,
         })
     }
 
-    /// The user's answer to the next `ask.host`.
-    fn answer(
+    /// The user's answer to the next `ask.host`. `items` maps item keys to `True` (ticked),
+    /// `False` (cleared), `"text"` (ticked with that text) or `[ticked, "text"]`; the ask's
+    /// other items keep their defaults.
+    fn answer<'v>(
         #[starlark(require = pos)] choice: &str,
         #[starlark(default = "")] comment: &str,
+        #[starlark(require = named, default = NoneOr::None)] items: NoneOr<DictRef<'v>>,
     ) -> starlark::Result<Expect> {
+        let picks = match items.into_option() {
+            Some(items) => items
+                .iter()
+                .map(|(key, value)| ItemPick::parse(key, value))
+                .collect::<starlark::Result<Vec<_>>>()?,
+            None => Vec::new(),
+        };
         Ok(Expect {
             name: "ask.host".to_owned(),
             outcome: Outcome::Value(json!({
                 "$type": "Answer", "decision": "d1", "choice": choice, "comment": comment,
-                "by": "host", "expired": false,
+                "by": "host", "expired": false, "items": [],
             })),
+            items: Some(picks),
         })
     }
 
@@ -591,6 +604,83 @@ pub(crate) struct Expect {
     name: String,
     #[allocative(skip)]
     outcome: Outcome,
+    /// `answer`'s item picks, applied to the items the ask turns out to have.
+    #[allocative(skip)]
+    items: Option<Vec<ItemPick>>,
+}
+
+/// One `answer(items=)` entry: what it sets on the row named `key`.
+#[derive(Clone, Debug)]
+struct ItemPick {
+    key: String,
+    checked: bool,
+    text: String,
+}
+
+impl ItemPick {
+    fn parse(key: Value, value: Value) -> starlark::Result<Self> {
+        let key = key
+            .unpack_str()
+            .ok_or_else(|| other("answer(items=): item keys must be strings"))?
+            .to_owned();
+        let pair = ListRef::from_value(value).and_then(|list| match list.content() {
+            [checked, text] => Some((checked.unpack_bool()?, text.unpack_str()?)),
+            _ => None,
+        });
+        let (checked, text) = match (value.unpack_bool(), value.unpack_str(), pair) {
+            (Some(checked), _, _) => (checked, ""),
+            (_, Some(text), _) => (true, text),
+            (_, _, Some(pair)) => pair,
+            _ => {
+                return Err(other(format!(
+                    "answer(items=): `{key}` must be True, False, \"text\" or [bool, \"text\"]"
+                )));
+            }
+        };
+        Ok(Self {
+            key,
+            checked,
+            text: text.to_owned(),
+        })
+    }
+}
+
+/// The answer's `items`: each of the ask's items in order, picked or at its default. A pick
+/// the Inbox would refuse (an unknown key, a ticked required row without text) is an error.
+fn answered_items(picks: &[ItemPick], call: &Call) -> Result<Json, String> {
+    let asked = call
+        .args
+        .get("items")
+        .and_then(Json::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(unknown) = picks
+        .iter()
+        .find(|pick| !asked.iter().any(|item| item["key"] == pick.key.as_str()))
+    {
+        return Err(format!(
+            "answer(items=) names `{}`, which the ask has no item for",
+            unknown.key
+        ));
+    }
+    let mut answered = Vec::with_capacity(asked.len());
+    for item in &asked {
+        let key = item["key"].as_str().unwrap_or_default();
+        let (checked, text) = match picks.iter().find(|pick| pick.key == key) {
+            Some(pick) => (pick.checked, pick.text.as_str()),
+            None => (item["checked"].as_bool().unwrap_or(true), ""),
+        };
+        if checked && text.is_empty() && item["input"] == "required" {
+            return Err(format!(
+                "answer(items=): the ticked item `{key}` needs text"
+            ));
+        }
+        if !text.is_empty() && item["input"] == "none" {
+            return Err(format!("answer(items=): the item `{key}` takes no text"));
+        }
+        answered.push(json!({"$type": "ItemAnswer", "key": key, "checked": checked, "text": text}));
+    }
+    Ok(Json::Array(answered))
 }
 
 impl fmt::Display for Expect {
@@ -647,11 +737,24 @@ impl CallHandler for Scripted {
             ));
         }
         self.position.set(position.saturating_add(1));
+        let mut outcome = expected.outcome.clone();
+        if let (Some(picks), Outcome::Value(answer)) = (&expected.items, &mut outcome) {
+            match answered_items(picks, call) {
+                Ok(items) => answer["items"] = items,
+                Err(message) => {
+                    self.calls.borrow_mut().push(TestCall {
+                        call: call.clone(),
+                        outcome: None,
+                    });
+                    return Answer::Diverged(message);
+                }
+            }
+        }
         self.calls.borrow_mut().push(TestCall {
             call: call.clone(),
-            outcome: Some(expected.outcome.clone()),
+            outcome: Some(outcome.clone()),
         });
-        match &expected.outcome {
+        match &outcome {
             Outcome::Value(value) => Answer::Value(value.clone()),
             Outcome::Error(message) => Answer::Error(message.clone()),
         }

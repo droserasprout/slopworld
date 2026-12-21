@@ -21,10 +21,14 @@ use crate::application::notifications::{NotificationDraft, NotificationKind};
 use crate::config::BoardAccess;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
-use crate::flows::decisions::{AnsweredBy, AskRequest, Decision, RefKind, Reference};
+use crate::flows::decisions::{
+    AnsweredBy, AskRequest, Decision, RefKind, Reference, validate_items,
+};
 use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, RunContext};
-use crate::flows::store::{CommentRule, DecisionChoice, DecisionState, Outcome, WaitSpec};
+use crate::flows::store::{
+    CommentRule, DecisionChoice, DecisionItem, DecisionState, Outcome, WaitSpec,
+};
 
 /// Characters of a notice's text in its title.
 const NOTICE_TITLE_CHARS: usize = 120;
@@ -46,6 +50,22 @@ struct ChoiceArgs {
 }
 
 #[derive(Deserialize)]
+struct ItemArgs {
+    key: String,
+    label: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "ticked")]
+    checked: bool,
+    #[serde(default)]
+    input: Option<String>,
+}
+
+fn ticked() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
 struct AskArgs {
     text: String,
     #[serde(default)]
@@ -54,6 +74,8 @@ struct AskArgs {
     about: Json,
     #[serde(default)]
     choices: Vec<ChoiceArgs>,
+    #[serde(default)]
+    items: Vec<ItemArgs>,
     #[serde(default)]
     comment: Option<String>,
     #[serde(default)]
@@ -68,6 +90,27 @@ fn comment_rule(text: Option<&str>) -> Result<CommentRule> {
         .ok_or_else(|| anyhow!("comment must be none, optional or required, not {text:?}"))
 }
 
+/// The ask's rows, checked as the Inbox checks them when asked.
+fn items(args: Vec<ItemArgs>) -> Result<Vec<DecisionItem>> {
+    let mut items = args
+        .into_iter()
+        .map(|item| {
+            let input = item.input.as_deref().unwrap_or("optional");
+            Ok(DecisionItem {
+                input: CommentRule::parse(input).ok_or_else(|| {
+                    anyhow!("item input must be none, optional or required, not {input:?}")
+                })?,
+                key: item.key,
+                label: item.label,
+                description: item.description,
+                checked: item.checked,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    validate_items(&mut items).map_err(|error| anyhow!("{error}"))?;
+    Ok(items)
+}
+
 /// `ask.host` and `notify.host`'s checks before their effect, for a dry run: the
 /// arguments an ask refuses and the subjects the run may not read.
 pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) -> Result<()> {
@@ -78,6 +121,7 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
             for choice in &args.choices {
                 comment_rule(choice.comment.as_deref())?;
             }
+            items(args.items)?;
             if args.default.is_some() && args.deadline.is_none() {
                 bail!("a default answers at the deadline; set deadline too");
             }
@@ -110,6 +154,7 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let items = items(args.items)?;
     if args.default.is_some() && args.deadline.is_none() {
         bail!("a default answers at the deadline; set deadline too");
     }
@@ -130,7 +175,7 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         about,
         choices,
         comment,
-        items: Vec::new(),
+        items,
         // Without a default the decision still carries the deadline: the Inbox expires it
         // then, so an answer and the timeout are one transition on the decision.
         deadline_ms: deadline,
@@ -284,6 +329,15 @@ fn answer(decision: &Decision) -> Option<values::Answer> {
         comment: record.comment.clone(),
         by: record.by.as_str().to_owned(),
         expired: record.by == AnsweredBy::Deadline,
+        items: record
+            .items
+            .iter()
+            .map(|item| values::ItemAnswer {
+                key: item.key.clone(),
+                checked: item.checked,
+                text: item.text.clone(),
+            })
+            .collect(),
     })
 }
 

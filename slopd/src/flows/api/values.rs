@@ -171,6 +171,12 @@ impl Reference {
         if let Some(choice) = value.downcast_ref::<Choice>() {
             return Some(serde_json::to_value(choice).unwrap_or(Json::Null));
         }
+        if let Some(item) = value.downcast_ref::<Item>() {
+            return Some(serde_json::to_value(item).unwrap_or(Json::Null));
+        }
+        if let Some(item) = value.downcast_ref::<ItemAnswer>() {
+            return Some(serde_json::to_value(item).unwrap_or(Json::Null));
+        }
         None
     }
 }
@@ -278,6 +284,8 @@ fn typed<'v>(heap: Heap<'v>, tag: &str, json: &Json) -> Option<Value<'v>> {
         "CommandResult" => decode::<CommandResult>(heap, json),
         "Event" => decode::<Event>(heap, json),
         "Choice" => decode::<Choice>(heap, json),
+        "Item" => decode::<Item>(heap, json),
+        "ItemAnswer" => decode::<ItemAnswer>(heap, json),
         _ => None,
     }
 }
@@ -427,6 +435,8 @@ record! {
         /// `host`, or `deadline` when the default choice applied.
         by: String,
         expired: bool,
+        /// Every item asked, in the asked order; empty when the ask had none.
+        items: Vec<ItemAnswer>,
     }
 }
 
@@ -465,6 +475,29 @@ record! {
         label: String,
         /// `none`, `optional` or `required`.
         comment: String,
+    }
+}
+
+record! {
+    /// One row of `ask.host(items=)`, built by `item(key, label, ...)`: a checkbox ticked by
+    /// default when `checked`, with a text field unless `input` is `none`.
+    Item {
+        key: String,
+        label: String,
+        description: String,
+        checked: bool,
+        /// `none`, `optional` or `required` (required only when the row is ticked).
+        input: String,
+    }
+}
+
+record! {
+    /// One answered row of `ask.host(items=)`.
+    ItemAnswer {
+        key: String,
+        checked: bool,
+        /// Empty when nothing was written.
+        text: String,
     }
 }
 
@@ -541,6 +574,16 @@ impl Event {
 impl Choice {
     fn label(&self) -> &str {
         &self.label
+    }
+}
+impl Item {
+    fn label(&self) -> &str {
+        &self.label
+    }
+}
+impl ItemAnswer {
+    fn label(&self) -> &str {
+        &self.key
     }
 }
 

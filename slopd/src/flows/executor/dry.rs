@@ -277,10 +277,22 @@ fn host_write(ctx: &RunContext, call: &Call) -> Result<Executed> {
                 .filter(|choice| !choice.is_empty())
                 .or_else(|| args["choices"].get(0).and_then(|c| c["key"].as_str()))
                 .unwrap_or_default();
+            // Each item as asked: its default tick and no text.
+            let items = args["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|item| values::ItemAnswer {
+                    key: item["key"].as_str().unwrap_or_default().to_owned(),
+                    checked: item["checked"].as_bool().unwrap_or(true),
+                    text: String::new(),
+                })
+                .collect();
             let answer = values::Answer {
                 decision: id(ctx),
                 choice: choice.to_owned(),
                 by: "dry_run".to_owned(),
+                items,
                 ..values::Answer::default()
             };
             noted(answer, format!("would ask: {}", text(call, "text")))

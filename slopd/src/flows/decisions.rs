@@ -856,7 +856,7 @@ fn validate(mut ask: AskRequest, now: u64) -> Result<AskRequest, DecisionError> 
 }
 
 /// Items trimmed, keyed uniquely and within their limits; an empty label takes the key.
-fn validate_items(items: &mut [DecisionItem]) -> Result<(), DecisionError> {
+pub(crate) fn validate_items(items: &mut [DecisionItem]) -> Result<(), DecisionError> {
     if items.len() > MAX_ITEMS {
         return invalid(format!("A decision has at most {MAX_ITEMS} items."));
     }
@@ -911,10 +911,10 @@ fn reply_items(
                 format!("`{}` is not an item of this decision.", answer.key)
             });
         };
-        if answers[index].is_some() {
+        let Some(slot @ None) = answers.get_mut(index) else {
             return invalid(format!("The item `{}` is answered twice.", answer.key));
-        }
-        answers[index] = Some(answer);
+        };
+        *slot = Some(answer);
     }
     decision
         .items

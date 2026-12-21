@@ -7,7 +7,7 @@ use crate::flows::decisions::{RefKind, Reply};
 use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, Executor};
 use crate::flows::executor::tests::{AGENT, Fixture, OTHER, TREE, ready};
-use crate::flows::store::{CommentRule, DecisionState, Outcome, WaitSpec};
+use crate::flows::store::{CommentRule, DecisionItemAnswer, DecisionState, Outcome, WaitSpec};
 
 /// Asks and answers the decision's ID with the wait's deadline.
 #[track_caller]
@@ -96,7 +96,7 @@ async fn an_ask_parks_on_its_decision_until_the_user_answers() {
     assert_eq!(
         answer,
         json!({"$type": "Answer", "decision": id, "choice": "changes", "comment": "Rename it",
-               "by": "host", "expired": false})
+               "by": "host", "expired": false, "items": []})
     );
 }
 
@@ -381,4 +381,138 @@ async fn a_notice_is_shown_as_the_run_and_never_kept() {
             .unwrap()
             .is_empty()
     );
+}
+
+fn cleanup(items: &Json) -> Json {
+    json!({"text": "Clean up?", "choices": [{"key": "go", "label": "Go"}], "items": items})
+}
+
+#[tokio::test]
+async fn an_ask_with_items_answers_every_row_in_the_asked_order() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = cleanup(&json!([
+        {"key": "logs", "label": "Old logs", "description": "3 GiB", "checked": true,
+         "input": "optional"},
+        {"key": "cache", "label": "Cache", "checked": false, "input": "required"},
+        {"key": "tmp", "label": "Temp files"},
+    ]));
+    let (id, spec, _) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&id)
+        .await
+        .unwrap()
+        .unwrap();
+    let rows: Vec<_> = decision
+        .items
+        .iter()
+        .map(|item| (item.key.as_str(), item.checked, item.input))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("logs", true, CommentRule::Optional),
+            ("cache", false, CommentRule::Required),
+            // Left out: ticked, optional text.
+            ("tmp", true, CommentRule::Optional),
+        ]
+    );
+    assert_eq!(decision.items[0].description, "3 GiB");
+
+    let reply = Reply {
+        choice: "go".into(),
+        comment: String::new(),
+        items: vec![DecisionItemAnswer {
+            key: "cache".into(),
+            checked: true,
+            text: "only the build cache".into(),
+        }],
+    };
+    Inbox::new(&fixture.app).answer(&id, reply).await.unwrap();
+    let answer = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
+    assert_eq!(
+        answer["items"],
+        json!([
+            {"$type": "ItemAnswer", "key": "logs", "checked": true, "text": ""},
+            {"$type": "ItemAnswer", "key": "cache", "checked": true, "text": "only the build cache"},
+            {"$type": "ItemAnswer", "key": "tmp", "checked": true, "text": ""},
+        ])
+    );
+}
+
+#[tokio::test]
+async fn an_ask_with_invalid_items_is_refused_before_anything_is_asked() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    for (items, refusal) in [
+        (
+            json!([{"key": "a", "label": "A"}, {"key": "a", "label": "B"}]),
+            "given twice",
+        ),
+        (
+            json!([{"key": "a", "label": "A", "input": "maybe"}]),
+            "input must be",
+        ),
+        (json!([{"key": "", "label": "A"}]), "needs a key"),
+    ] {
+        let error = fixture.error(&ctx, "ask.host", cleanup(&items)).await;
+        assert!(error.contains(refusal), "{error}");
+    }
+    assert!(
+        fixture
+            .app
+            .services
+            .decisions
+            .open()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_dry_run_answers_each_item_with_its_default_and_asks_nothing() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.mode = crate::flows::store::FlowMode::DryRun;
+    let answer = fixture
+        .value(
+            &ctx,
+            "ask.host",
+            cleanup(&json!([
+                {"key": "logs", "label": "Old logs", "checked": true, "input": "none"},
+                {"key": "cache", "label": "Cache", "checked": false, "input": "required"},
+            ])),
+        )
+        .await;
+    assert_eq!(answer["choice"], "go");
+    assert_eq!(
+        answer["items"],
+        json!([
+            {"$type": "ItemAnswer", "key": "logs", "checked": true, "text": ""},
+            {"$type": "ItemAnswer", "key": "cache", "checked": false, "text": ""},
+        ])
+    );
+    assert!(
+        fixture
+            .app
+            .services
+            .decisions
+            .open()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A dry run refuses the items a real ask would.
+    let error = fixture
+        .error(
+            &ctx,
+            "ask.host",
+            cleanup(&json!([{"key": "a", "label": "A"}, {"key": "a", "label": "B"}])),
+        )
+        .await;
+    assert!(error.contains("given twice"), "{error}");
 }

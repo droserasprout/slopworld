@@ -15,7 +15,7 @@ use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::typing::Ty;
 use starlark::values::dict::DictRef;
-use starlark::values::list::ListRef;
+use starlark::values::list::{ListRef, UnpackList};
 use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::type_repr::StarlarkTypeRepr;
 use starlark::values::{UnpackValue, Value, ValueLike};
@@ -26,8 +26,8 @@ use super::decl::{
     event_trigger, opt,
 };
 use super::values::{
-    Agent, Answer, Card, CheckResult, Choice, CommandResult, Event, LandResult, OpResult,
-    RebaseResult, Run, RunOutcome, Task, Worker, Worktree, dict_to_json, to_json,
+    Agent, Answer, Card, CheckResult, Choice, CommandResult, Event, Item, ItemAnswer, LandResult,
+    OpResult, RebaseResult, Run, RunOutcome, Task, Worker, Worktree, dict_to_json, to_json,
 };
 
 // ── Argument unions ────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ fn kwargs_json<'v>(kwargs: &DictRef<'v>) -> starlark::Result<Json> {
     Card as Card, Worktree as Worktree, Agent as Agent, Task as Task, Worker as Worker, Run as Run,
     RunOutcome as RunOutcome, CheckResult as CheckResult, RebaseResult as RebaseResult,
     LandResult as LandResult, OpResult as OpResult, Answer as Answer, CommandResult as CommandResult,
-    Event as Event, Choice as Choice
+    Event as Event, Choice as Choice, Item as Item, ItemAnswer as ItemAnswer
 )]
 pub(crate) fn core(builder: &mut GlobalsBuilder) {
     /// Declare the flow. Exactly one call per flow module.
@@ -253,6 +253,29 @@ pub(crate) fn core(builder: &mut GlobalsBuilder) {
         Ok(Choice {
             label: label.to_owned(),
             comment: comment.to_owned(),
+        })
+    }
+
+    /// A row for `ask.host(items=)`: a checkbox, ticked by default when `checked`, and a text
+    /// field unless `input` is `none` (`required` needs text when the row is ticked).
+    fn item(
+        key: &str,
+        label: &str,
+        #[starlark(default = "")] description: &str,
+        #[starlark(default = true)] checked: bool,
+        #[starlark(default = "optional")] input: &str,
+    ) -> starlark::Result<Item> {
+        if !matches!(input, "none" | "optional" | "required") {
+            return Err(starlark::Error::new_other(anyhow::anyhow!(
+                "item input must be none, optional or required, not {input:?}"
+            )));
+        }
+        Ok(Item {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            description: description.to_owned(),
+            checked,
+            input: input.to_owned(),
         })
     }
 
@@ -782,11 +805,14 @@ pub(crate) fn ask_module(builder: &mut GlobalsBuilder) {
     /// Ask the user in the Inbox and wait for the answer. `choices` maps keys to labels or
     /// `choice(...)`; without choices it is an open question and `comment` must not be `none`.
     /// `deadline` with `default`: the default choice answers when the deadline passes.
+    /// `items` are rows of `item(...)` answered with the choice: `Answer.items` holds each
+    /// row's tick and text in the asked order.
     fn host<'v>(
         #[starlark(require = named)] text: &str,
         #[starlark(require = named, default = NoneOr::None)] about: NoneOr<SubjectArg<'v>>,
         #[starlark(require = named, default = NoneOr::None)] title: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] choices: NoneOr<DictRef<'v>>,
+        #[starlark(require = named, default = NoneOr::None)] items: NoneOr<UnpackList<&'v Item>>,
         #[starlark(require = named, default = "none")] comment: &str,
         #[starlark(require = named, default = NoneOr::None)] deadline: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] default: NoneOr<&str>,
@@ -815,6 +841,13 @@ pub(crate) fn ask_module(builder: &mut GlobalsBuilder) {
             "title": title.into_option(),
             "about": subject_json(about)?,
             "choices": options,
+            "items": items.into_option().map_or_else(Vec::new, |items| items.items.iter().map(|item| json!({
+                "key": item.key,
+                "label": item.label,
+                "description": item.description,
+                "checked": item.checked,
+                "input": item.input,
+            })).collect()),
             "comment": comment,
             "deadline": deadline.into_option(),
             "default": default.into_option(),
