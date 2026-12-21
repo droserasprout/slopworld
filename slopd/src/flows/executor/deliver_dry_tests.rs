@@ -1,6 +1,7 @@
 //! The Deliver template dry-run end to end: the engine's dry-run entry point over the real
 //! executor in `DryRun` mode, on the executor fixture's project. Reads execute for real; every
-//! write answers a placeholder, so the run reaches `ask.host` and nothing changes.
+//! write answers a placeholder, so the run reaches `ask.host`, takes its first choice (Land)
+//! and ends done, and nothing changes.
 use std::sync::Arc;
 
 use serde_json::json;
@@ -35,6 +36,14 @@ fn rows(path: &std::path::Path) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// A dry call's placeholder value.
+fn dry_value(entry: &crate::flows::engine::runs::JournalEntry) -> &Json {
+    match entry.outcome.as_ref() {
+        Some(crate::flows::store::Outcome::Value(value)) => value,
+        other => panic!("{} answered {other:?}", entry.call.name),
+    }
+}
+
 async fn task_count(fixture: &Fixture) -> usize {
     fixture
         .app
@@ -47,7 +56,7 @@ async fn task_count(fixture: &Fixture) -> usize {
 }
 
 #[tokio::test]
-async fn a_dry_run_of_the_deliver_template_reaches_ask_host_and_changes_nothing() {
+async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_nothing() {
     let fixture = Fixture::with(&[], |config| {
         config.library = vec![LibraryItemCfg {
             kind: LibraryItemKind::Prompt,
@@ -119,10 +128,7 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_and_changes_nothing(
         "{:?}",
         ask.call.args
     );
-    let answered = ask.outcome.as_ref().unwrap();
-    let crate::flows::store::Outcome::Value(answer) = answered else {
-        panic!("ask.host failed: {answered:?}");
-    };
+    let answer = dry_value(ask);
     assert!(
         answer["$dry_run"]
             .as_str()
@@ -131,11 +137,23 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_and_changes_nothing(
         "{answer}"
     );
 
-    // A dry ask.host answers the first choice, Deploy: Deliver deploys (dry) and asks again
-    // until its 20 asks are spent.
-    assert_eq!(report.outcome, "failed");
-    assert_eq!(report.error, "line 34: no decision after 20 asks");
-    assert_eq!(calls.iter().filter(|name| **name == "ask.host").count(), 20);
+    // A dry ask.host answers the first choice, Land: Deliver checks the demo VM and lands
+    // (dry), and the run ends done.
+    assert_eq!(report.outcome, "done", "{}", report.error);
+    assert_eq!(
+        calls[asked..],
+        ["ask.host", "host.run", "worktree.land"],
+        "{}",
+        report.error
+    );
+    let landed = dry_value(report.calls.last().unwrap());
+    assert!(
+        landed["$dry_run"]
+            .as_str()
+            .unwrap()
+            .starts_with("would land"),
+        "{landed}"
+    );
     // Nothing happened: no engine or decision rows, no tasks, the worktree where it was.
     assert_eq!(rows(&path), before);
     assert_eq!(task_count(&fixture).await, tasks);

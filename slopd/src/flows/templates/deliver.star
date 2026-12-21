@@ -23,9 +23,9 @@ def review(wt: Worktree, notes: str) -> Answer:
             title="Deliver %s" % wt.name,
             text="%s: %s\n\nAI review: %s" % (wt.name, keys, notes),
             choices={
+                "land": "Land",
                 "deploy": "Deploy to demo VM",
                 "changes": choice("Request changes", comment="required"),
-                "land": "Land",
             },
         )
         if you.choice != "deploy":

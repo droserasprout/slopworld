@@ -47,9 +47,9 @@ export const LINE = {
 
 /** The choices Deliver's `ask.host` offers. */
 export const DELIVER_CHOICES = [
+  { key: "land", label: "Land", comment: "none" },
   { key: "deploy", label: "Deploy to demo VM", comment: "none" },
   { key: "changes", label: "Request changes", comment: "required" },
-  { key: "land", label: "Land", comment: "none" },
 ];
 
 const at = (minutes: number) => BigInt(Math.round(Date.now() - minutes * 60_000));

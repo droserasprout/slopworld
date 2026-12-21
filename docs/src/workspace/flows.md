@@ -269,8 +269,8 @@ Deliver takes a worktree from finished work to landed:
 2. If the branch moved, run the project's checks. Failures go to the agent.
 3. Spawn a one-shot reviewer with the `review-worktree` Library prompt. Its structured
    result is `verdict` (`approve` or `changes`) and `notes`. Changes go to the agent.
-4. Move the cards to Review and ask you in the [Inbox](inbox.md): **Deploy to demo VM**,
-   **Request changes** (with a comment) or **Land**.
+4. Move the cards to Review and ask you in the [Inbox](inbox.md): **Land**, **Deploy to
+   demo VM** or **Request changes** (with a comment). A dry run takes the first choice.
 5. **Deploy** runs `vm-live NAME` and asks again, showing your earlier answers. **Land**
    switches the demo VM back to `main` if this branch is live, then lands. **Request
    changes** moves the cards back to In progress and sends your comment to the agent.
