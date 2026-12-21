@@ -1051,3 +1051,59 @@ async fn a_multiline_skip_reason_is_one_line_in_the_error() {
     let value = ready(fixture.check(&ctx, "task.send", send, &spec).await);
     assert_eq!(value["error"], "gate skipped: no time CI is down");
 }
+
+#[tokio::test]
+async fn a_failure_states_the_gates_reason_not_the_workers_note() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    // The finish gate keeps the worker's note ("Built it.") before its verdict.
+    let kept = |verdict: &str| format!("Built it.\n\n{verdict}");
+    let gate = Gate {
+        finish_note: "Built it.".into(),
+        project_id: PROJECT.into(),
+        ..Gate::default()
+    };
+    for (note, gate, error) in [
+        // Checks that could not start.
+        (
+            kept("Checks did not run: the worktree is relocating.\nmore detail"),
+            Some(gate.clone()),
+            "failed: Checks did not run: the worktree is relocating.",
+        ),
+        // Checks that failed after the worker exited.
+        (
+            kept("Worker exited; checks failed: client exit 1.\n--- client ---\nboom"),
+            Some(gate),
+            "failed: Worker exited; checks failed: client exit 1.",
+        ),
+        // An ordinary failure: the worker's own note, first line.
+        (
+            "Tests are red\nsee the log".to_owned(),
+            None,
+            "failed: Tests are red",
+        ),
+    ] {
+        let (spec, task) = held(&fixture, "agent").await;
+        let (id, recipient) = (task.clone(), fixture.task(&task).await.to_id);
+        fixture
+            .app
+            .sessions
+            .task_store()
+            .run(move |tasks| {
+                tasks.update_gated(
+                    &recipient,
+                    Writer::Daemon,
+                    &id,
+                    Status::Failed,
+                    Some(note),
+                    gate,
+                    None,
+                )
+            })
+            .await
+            .unwrap();
+        let value = ready(fixture.check(&ctx, "task.send", send.clone(), &spec).await);
+        assert_eq!(value["error"], error);
+    }
+}

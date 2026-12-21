@@ -88,10 +88,12 @@ fn one_line(text: &str) -> String {
 }
 
 /// Why a task is not `ok` (one line once [`one_line`] flattens a multiline skip reason).
+/// A failure states its reason: where the gate recorded one (checks that could not start, a
+/// worker that exited while they failed), the gate's verdict follows the worker's own note
+/// in the task's note, and that verdict wins over the note.
 fn not_ok(task: &Task) -> String {
-    let note = task
-        .note
-        .as_deref()
+    let note = task.note.as_deref().map(|note| gate_verdict(task, note));
+    let note = note
         .map(|note| note.lines().next().unwrap_or_default().trim())
         .filter(|note| !note.is_empty());
     match (task.status, &task.gate) {
@@ -114,6 +116,18 @@ fn not_ok(task: &Task) -> String {
         (Status::Done, None) => "checks did not pass".to_owned(),
         (status, _) => format!("not finished: {}", status.name()),
     }
+}
+
+/// `note` without the worker's finish note the gate kept before its verdict
+/// (`FINISH_NOTE\n\nVERDICT`); the whole note when there is none.
+fn gate_verdict<'a>(task: &Task, note: &'a str) -> &'a str {
+    task.gate
+        .as_ref()
+        .map(|gate| gate.finish_note.as_str())
+        .filter(|kept| !kept.trim().is_empty())
+        .and_then(|kept| note.strip_prefix(kept))
+        .and_then(|rest| rest.strip_prefix("\n\n"))
+        .unwrap_or(note)
 }
 
 /// The run as a task participant: its label is its identity.
