@@ -83,6 +83,24 @@ impl FlowCaller {
         }
     }
 
+    /// What decides what the caller reads, for a conditional read's revision: who it is, its
+    /// project and its `flows` permission.
+    pub(super) fn fingerprint(&self) -> Json {
+        match self {
+            FlowCaller::Host => Json::from("host"),
+            FlowCaller::Agent {
+                identity,
+                project,
+                access,
+                ..
+            } => serde_json::json!({
+                "identity": identity,
+                "project": project,
+                "access": format!("{access:?}"),
+            }),
+        }
+    }
+
     /// The calling agent's name, for `param.agent(default="attached")`.
     pub(super) fn agent_name(&self) -> Option<String> {
         match self {

@@ -532,7 +532,33 @@ pub(crate) async fn list_runs(
 ) -> ApiResult<wire::RunsReply> {
     let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
-    let revision = engine.revision();
+    // Read before the query: a run that changes meanwhile moves it again.
+    let engine_revision = engine.revision();
+    // None: nothing to list (an unknown project, one the caller may not read, no `flows`).
+    let scope = match q.project.as_deref().filter(|project| !project.is_empty()) {
+        Some(project) => match flow_runs::project_id(&m, project).await {
+            Some(id) => caller.run_scope(Some(id)),
+            None => None,
+        },
+        // Scoped before the query's limit, so other projects' newer runs cannot crowd an
+        // agent's own out.
+        None => caller.run_scope(None),
+    };
+    let flow = q.flow.filter(|flow| !flow.is_empty());
+    let live = q.live.unwrap_or(false);
+    // The revision names the authorized query as well as the runs: a caller whose access
+    // or project changes, or a filter that resolves differently, reads afresh.
+    let revision = content_hash(
+        serde_json::json!({
+            "runs": engine_revision,
+            "caller": caller.fingerprint(),
+            "scope": scope,
+            "flow": flow,
+            "live": live,
+        })
+        .to_string()
+        .as_bytes(),
+    );
     if q.since.as_deref() == Some(revision.as_str()) {
         return Ok(Proto(wire::RunsReply {
             revision,
@@ -540,21 +566,7 @@ pub(crate) async fn list_runs(
             ..Default::default()
         }));
     }
-    let project = match q.project.as_deref().filter(|project| !project.is_empty()) {
-        Some(project) => match flow_runs::project_id(&m, project).await {
-            Some(id) => Some(id),
-            None => {
-                return Ok(Proto(wire::RunsReply {
-                    revision,
-                    ..Default::default()
-                }));
-            }
-        },
-        None => None,
-    };
-    // Scoped before the query's limit, so other projects' newer runs cannot crowd an
-    // agent's own out.
-    let Some(project) = caller.run_scope(project) else {
+    let Some(project) = scope else {
         return Ok(Proto(wire::RunsReply {
             revision,
             ..Default::default()
@@ -562,8 +574,8 @@ pub(crate) async fn list_runs(
     };
     let filter = RunFilter {
         project,
-        flow: q.flow.filter(|flow| !flow.is_empty()),
-        live: q.live.unwrap_or(false),
+        flow,
+        live,
         limit: LIST_LIMIT,
     };
     let runs = engine.runs(filter).await.map_err(flow_runs::internal)?;

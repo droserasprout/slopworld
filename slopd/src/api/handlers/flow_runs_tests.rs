@@ -323,3 +323,78 @@ async fn an_agents_run_list_holds_its_projects_runs_only() {
     }
     looping.abort();
 }
+
+/// alice's run list as raw reply.
+async fn alice_runs(m: &App, query: serde_json::Value) -> wire::RunsReply {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        crate::shared::protocol::SESSION_HEADER,
+        "alice".parse().unwrap(),
+    );
+    let Proto(reply) = super::super::flows::list_runs(
+        State(m.clone()),
+        Extension(Cap::Root),
+        headers,
+        Query(serde_json::from_value(query).unwrap()),
+    )
+    .await
+    .unwrap();
+    reply
+}
+
+#[tokio::test]
+async fn a_run_list_revision_names_the_callers_scope_and_filters() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
+    seed_run(&m, OWN, "mine", 1_000).await;
+    seed_run(&m, OTHER, "theirs", 2_000).await;
+
+    // Another filter with no run changed between: a fresh list, not `unchanged`.
+    let Proto(own) = list(&m, serde_json::from_value(json!({"project": "own"})).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(own.runs.len(), 1);
+    let Proto(other) = list(
+        &m,
+        serde_json::from_value(json!({"project": "other", "since": own.revision})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!other.unchanged, "another project filter reads afresh");
+    assert_eq!(other.runs[0].id, "theirs");
+    let Proto(live) = list(
+        &m,
+        serde_json::from_value(json!({"project": "own", "live": true, "since": own.revision}))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!live.unchanged, "another liveness filter reads afresh");
+
+    // The same caller and query answer unchanged until the caller's access changes.
+    let first = alice_runs(&m, json!({})).await;
+    assert_eq!(first.runs.len(), 1);
+    let again = alice_runs(&m, json!({"since": first.revision})).await;
+    assert!(again.unchanged);
+    {
+        let mut cfg = m.config_authority.write().await;
+        let alice = cfg
+            .sessions
+            .iter_mut()
+            .find(|session| session.name == "alice")
+            .unwrap();
+        alice.permissions.flows = FlowAccess::Deny;
+    }
+    m.sessions.sync_from_config().await;
+    let revoked = alice_runs(&m, json!({"since": first.revision})).await;
+    assert!(!revoked.unchanged, "a revoked permission reads afresh");
+    assert!(revoked.runs.is_empty());
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}
