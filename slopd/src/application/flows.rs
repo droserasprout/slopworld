@@ -501,12 +501,21 @@ impl Flows {
             .keep_source(&project.id, &file, &request.text)
             .await?;
 
-        // Requests to approve that the save settles: the flow's own, and its loaders' when an
-        // agent changed the code under them.
+        // Requests to approve that the save settles: the flow's own, its loaders' when an
+        // agent changed the code under them, and those of settings the commit drops below
+        // (their files are gone).
+        let present = files.names();
         let mut settled_flows = vec![name.to_owned()];
         if matches!(caller, Caller::Agent(_)) {
             settled_flows.extend(loaders.iter().cloned());
         }
+        settled_flows.extend(
+            project
+                .flows
+                .keys()
+                .filter(|flow| !present.contains(flow) && flow.as_str() != name)
+                .cloned(),
+        );
         let settled: Vec<String> = settled_flows
             .iter()
             .filter_map(|flow| project.flows.get(flow)?.approval_request.as_ref())
@@ -515,7 +524,6 @@ impl Flows {
         let caller_owned = caller.clone();
         let project_id = project.id.clone();
         let saved = name.to_owned();
-        let present = files.names();
         self.configuration()
             .update_cfg_with_files(
                 ConfigMutation::Projects,

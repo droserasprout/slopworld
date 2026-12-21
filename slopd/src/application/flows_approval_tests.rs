@@ -410,3 +410,43 @@ async fn the_question_names_another_agents_permissions() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn deleting_the_file_on_disk_withdraws_the_open_request_on_the_tick() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    std::fs::remove_file(flow_dir(&app).join("m.star")).expect("deleted on disk");
+    Flows::new(&app).maintain().await;
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        None
+    );
+    assert!(
+        !has_requests(&*app.config_authority.snapshot().await),
+        "the tick has nothing left to settle"
+    );
+}
+
+#[tokio::test]
+async fn a_save_that_drops_a_deleted_flows_settings_withdraws_its_request() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    // Deleted on disk, and saved over before any tick settles it.
+    std::fs::remove_file(flow_dir(&app).join("m.star")).expect("deleted on disk");
+    save(&app, &Caller::Host, "other", FLOW_2, None)
+        .await
+        .expect("another flow saved");
+    assert_eq!(
+        settings(&app, "m").await,
+        None,
+        "the settings went with the file"
+    );
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+}

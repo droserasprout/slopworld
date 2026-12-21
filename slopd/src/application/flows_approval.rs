@@ -6,8 +6,8 @@
 //! - Approving approves that version and applies the requested mode, through the same policy
 //!   as the user's own settings change (`flows::access::change_settings`); a flow that can no
 //!   longer turn on keeps the approval and stays as it was.
-//! - A save of the flow, any other settings change, or a file edited on disk settles the
-//!   request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
+//! - A save of the flow, any other settings change, or a file edited or deleted on disk
+//!   settles the request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
 //!   the Inbox's when the agent is gone) clears it.
 //! - The maintenance tick settles answered requests; asking and settling hold the store's
 //!   write lock, so a save never races an approval.
@@ -178,6 +178,13 @@ impl Flows {
             let files = self.files().read(&project.id).await?;
             for (name, settings, request) in requested {
                 let Some(text) = files.text(name) else {
+                    // The file was deleted on disk: nothing is left to approve.
+                    settled.push(Settling {
+                        project: project.id.clone(),
+                        flow: name.clone(),
+                        decision: request.decision.clone(),
+                        settle: Settle::Clear { withdraw: true },
+                    });
                     continue;
                 };
                 let decision = self
