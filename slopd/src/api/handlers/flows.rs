@@ -60,9 +60,9 @@ fn flow_error(error: FlowError) -> ApiError {
     err(status, error)
 }
 
-async fn flow_caller(m: &App, cap: &Cap, headers: &HeaderMap) -> Result<Caller, ApiError> {
-    let principal = task_principal(cap, headers)?;
-    Flows::new(m).caller(&principal).await.map_err(flow_error)
+/// The caller behind a resolved task principal.
+async fn flow_caller(m: &App, principal: &str) -> Result<Caller, ApiError> {
+    Flows::new(m).caller(principal).await.map_err(flow_error)
 }
 
 /// For routes the protocol does not mark `caller` (check, test): a root request without the
@@ -71,7 +71,7 @@ async fn flow_caller_or_user(m: &App, cap: &Cap, headers: &HeaderMap) -> Result<
     if cap.principal().is_none() && !headers.contains_key(crate::shared::protocol::SESSION_HEADER) {
         return Ok(Caller::Host);
     }
-    flow_caller(m, cap, headers).await
+    flow_caller(m, &task_principal(cap, headers)?).await
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -93,7 +93,7 @@ pub(crate) async fn list_flows(
     headers: HeaderMap,
     Query(q): Query<FlowsQuery>,
 ) -> ApiResult<wire::FlowsReply> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let views = Flows::new(&m)
         .list(&caller, q.project.as_deref())
         .await
@@ -129,7 +129,7 @@ pub(crate) async fn save_flow(
     headers: HeaderMap,
     Proto(q): Proto<wire::FlowSave>,
 ) -> ApiResult<wire::FlowSource> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let view = Flows::new(&m)
         .save(
             &caller,
@@ -160,7 +160,7 @@ pub(crate) async fn one_flow(
     Path((project, name)): Path<(String, String)>,
     Query(q): Query<FlowQuery>,
 ) -> ApiResult<wire::FlowSource> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let view = Flows::new(&m)
         .read(&caller, &project, &name, q.hash.as_deref())
         .await
@@ -174,7 +174,7 @@ pub(crate) async fn delete_flow(
     headers: HeaderMap,
     Path((project, name)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     Flows::new(&m)
         .delete(&caller, &project, &name)
         .await
@@ -189,7 +189,7 @@ pub(crate) async fn set_flow_settings(
     Path((project, name)): Path<(String, String)>,
     Proto(q): Proto<wire::FlowSettings>,
 ) -> ApiResult<wire::FlowSummary> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let mode = match q.mode.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(text) => Some(FlowMode::parse(text).ok_or_else(|| {
