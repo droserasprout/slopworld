@@ -55,10 +55,7 @@ pub(crate) struct LaunchContent {
 
 impl LaunchContent {
     pub(crate) fn validate(&self) -> anyhow::Result<()> {
-        if matches!(
-            self.kind,
-            crate::config::LibraryItemKind::FileAction | crate::config::LibraryItemKind::Timer
-        ) {
+        if self.kind == crate::config::LibraryItemKind::FileAction {
             anyhow::bail!(
                 "library item {} is not runnable as an agent errand",
                 self.name

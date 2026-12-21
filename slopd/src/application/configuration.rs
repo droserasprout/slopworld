@@ -74,12 +74,6 @@ impl Configuration {
                     .configuration
                     .commit(&manager.runtime(), prepared)
                     .await?;
-                manager
-                    .app
-                    .services
-                    .timers
-                    .reconcile(&*manager.config().await)
-                    .await;
                 Ok(())
             }))
             .await
@@ -151,12 +145,6 @@ impl Configuration {
             {
                 return false;
             }
-            manager
-                .app
-                .services
-                .timers
-                .reconcile(&*manager.config().await)
-                .await;
             manager
                 .app
                 .services

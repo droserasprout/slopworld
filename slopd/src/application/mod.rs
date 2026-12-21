@@ -43,7 +43,6 @@ pub(crate) mod boards;
 pub(crate) mod flow_events;
 mod maintenance;
 pub(crate) mod startup;
-pub(crate) mod timers;
 mod usage;
 mod viewers;
 use crate::tasks::io::TaskStore;
@@ -57,7 +56,6 @@ pub(crate) struct Services {
     pub(crate) boards: boards::Store,
     /// The flow event journal: the board and workspace outboxes and their wake-up.
     pub(crate) flow_events: Arc<flow_events::FlowEvents>,
-    pub(crate) timers: timers::Timers,
     pub(crate) catalogs: Arc<catalogs::CatalogState>,
     pub(crate) templates: AgentTemplates,
     pub(crate) client_preferences: client_preferences::Store,
@@ -129,7 +127,6 @@ impl Services {
             tasks,
             boards,
             flow_events,
-            timers: timers::Timers::new(data.join("timer-state.json")),
             catalogs: Arc::new(catalogs::CatalogState::new(None, None)),
             templates,
             browser_sessions: browser_sessions::BrowserSessions::new(

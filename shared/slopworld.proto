@@ -198,30 +198,6 @@ message HostTerminalCfg {
   bool autostart = 5;
 }
 
-message TimerPreview {
-  repeated uint64 next_at = 1;
-}
-
-message TimerStatus {
-  uint64 last_at = 1;
-  uint64 next_at = 2;
-  string outcome = 3;
-  string state = 4;
-}
-
-message TimerConfig {
-  bool enabled = 1;
-  string schedule = 2;
-  string target = 3;
-  string prompt = 4;
-  string trigger = 5;
-  string timezone = 6;
-  string action = 7;
-  string template = 8;
-  string project = 9;
-  string shell = 10;
-}
-
 message LibraryItem {
   optional string name = 1;
   optional string kind = 2;
@@ -232,9 +208,8 @@ message LibraryItem {
   optional bool host = 7;
   optional string agent_template = 8;
   optional string mode = 9;
-  reserved 10;
-  TimerConfig timer = 11;
-  TimerStatus timer_status = 12;
+  reserved 10, 11, 12;
+  reserved "timer", "timer_status";
 }
 
 message SessionView {
@@ -545,7 +520,7 @@ message Task {
   // Present while a spawned worker waits for a worker slot: queued spawns that start first.
   optional uint32 worker_slot_ahead = 12;
   // Present while the task is open and its recipient agent shows a dialog (permission,
-  // question, trust). Until someone answers it, follow-ups fail and timer prompts are skipped.
+  // question, trust). Until someone answers it, follow-ups fail.
   optional string recipient_held = 13;
   // The finish gate's record, once a finish ran the project checks.
   optional TaskGate gate = 14;

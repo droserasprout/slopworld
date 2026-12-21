@@ -72,7 +72,7 @@ pub(crate) fn print_task(t: &Value) {
     }
     if let Some(held) = t["recipient_held"].as_str() {
         outln!(
-            "  held: {held}; follow-ups fail and timer prompts are skipped until someone answers it in that terminal"
+            "  held: {held}; follow-ups fail until someone answers it in that terminal"
         );
     }
     if let Some(worker) = t.get("worker") {

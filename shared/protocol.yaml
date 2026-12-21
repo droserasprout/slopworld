@@ -239,18 +239,6 @@ http:
       path: "/api/library/:name"
       methods: [PUT, DELETE]
       scope: root
-    timer_preview:
-      protobuf:
-        POST: [TimerConfig, TimerPreview]
-      path: "/api/timers/preview"
-      methods: [POST]
-      scope: root
-    timer_run:
-      protobuf:
-        POST: [Empty, Ack]
-      path: "/api/timers/:name/run"
-      methods: [POST]
-      scope: root
     library_item_run:
       protobuf:
         POST: [RunWhere, SessionResult]
@@ -716,7 +704,7 @@ enums:
   network_mode: [none, private, host]
   mount_mode: [ro, rw, cache, hide]
   dns_mode: [resolved, servers]
-  library_kind: [prompt, shell, fa, timer]
+  library_kind: [prompt, shell, fa]
   library_link: [project, temp, ask]
   file_action_mode: [ask, show_result, open_terminal, nothing]
   task_status: [queued, accepted, working, checking, done, failed, canceled]

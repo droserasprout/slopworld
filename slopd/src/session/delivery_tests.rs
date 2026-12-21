@@ -352,20 +352,13 @@ async fn claude_on_permission_prompt() -> (
 }
 
 #[tokio::test]
-async fn claude_permission_prompt_is_never_answered_by_a_timer_or_followup() {
+async fn claude_permission_prompt_is_never_answered_by_a_followup() {
     let (manager, mut rx) = claude_on_permission_prompt().await;
     assert_eq!(
         manager.input_hold("worker").await,
         Some(DialogKind::Permission)
     );
     let identity = manager.session_cfg("worker").await.unwrap().state_id;
-    assert!(
-        !manager
-            .submit_scheduled("worker", &identity, "status?")
-            .await
-            .unwrap(),
-        "an idle agent on a dialog is not ready for a scheduled prompt"
-    );
     let target = manager.delivery_target("worker").await.unwrap();
     let error = tokio::time::timeout(
         Duration::from_millis(100),
@@ -586,7 +579,6 @@ async fn every_delivery_intent_rechecks_ownership_after_waiting_for_admission() 
     for intent in [
         DeliveryIntent::StartupPrompt("stale"),
         DeliveryIntent::Followup("stale"),
-        DeliveryIntent::ScheduledPrompt("stale"),
         DeliveryIntent::AutoResume,
         DeliveryIntent::ResumeSelection(0),
     ] {
@@ -1191,134 +1183,6 @@ async fn followup_commit_does_not_wait_when_readiness_is_lost() {
 }
 
 #[tokio::test]
-async fn scheduled_delivery_rejects_busy_stale_shell_and_resume_pending_targets() {
-    let (manager, mut rx) = delivery_fixture().await;
-    let identity = manager.session_cfg("worker").await.unwrap().state_id;
-    for state in [State::Down, State::Working] {
-        manager.live.write().await.get_mut("worker").unwrap().state = state;
-        assert!(
-            !manager
-                .submit_scheduled("worker", &identity, "Review")
-                .await
-                .unwrap()
-        );
-    }
-    manager.live.write().await.get_mut("worker").unwrap().state = State::Idle;
-    assert!(
-        !manager
-            .submit_scheduled("worker", "replacement", "Review")
-            .await
-            .unwrap()
-    );
-    manager
-        .live
-        .write()
-        .await
-        .get_mut("worker")
-        .unwrap()
-        .input
-        .auto_resume_pending = true;
-    assert!(
-        !manager
-            .submit_scheduled("worker", &identity, "Review")
-            .await
-            .unwrap()
-    );
-    manager
-        .live
-        .write()
-        .await
-        .get_mut("worker")
-        .unwrap()
-        .input
-        .auto_resume_pending = false;
-    manager.live.write().await.get_mut("worker").unwrap().role = SessionRole::HostShell;
-    assert!(
-        !manager
-            .submit_scheduled("worker", &identity, "Review")
-            .await
-            .unwrap()
-    );
-    assert!(rx.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn scheduled_prompt_submits_once_and_reserves_the_idle_turn() {
-    let (manager, mut rx) = delivery_fixture_config(Config {
-        sessions: vec![SessionCfg {
-            name: "worker".into(),
-            project: "repo".into(),
-            cmd: Some("test-agent".into()),
-            ..Default::default()
-        }],
-        projects: vec![crate::config::ProjectCfg::at(
-            "repo",
-            "/resolved/{{ agent }}",
-        )],
-        library: vec![
-            crate::config::LibraryItemCfg::named("Review")
-                .with_text("{{ agent }}|{{ project }}|{{ directory }}|{{ command }}"),
-        ],
-        ..Default::default()
-    })
-    .await;
-    let identity = manager.session_cfg("worker").await.unwrap().state_id;
-    manager.live.write().await.get_mut("worker").unwrap().state = State::Idle;
-    let root = manager.cfg_path().parent().unwrap();
-    manager
-        .tmux
-        .spawn(
-            "worker",
-            root.to_str().unwrap(),
-            80,
-            24,
-            &[
-                "python3".into(),
-                "-c".into(),
-                "import pathlib,time; pathlib.Path('scheduled-ready').touch(); time.sleep(60)"
-                    .into(),
-            ],
-            false,
-        )
-        .await
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !root.join("scheduled-ready").exists() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(
-        manager
-            .submit_scheduled_prompt(
-                &*manager.config().await,
-                &manager.session_cfg("worker").await.unwrap(),
-                "Review"
-            )
-            .await
-            .unwrap()
-    );
-    assert!(
-        !manager
-            .submit_scheduled("worker", &identity, "Duplicate")
-            .await
-            .unwrap()
-    );
-    assert!(
-        matches!(rx.recv().await.unwrap().command, Input::AgentPaste { bytes } if bytes == "worker|repo|/resolved/{{ agent }}|test-agent".as_bytes())
-    );
-    assert!(matches!(rx.recv().await.unwrap().command, Input::Gap(_)));
-    assert!(matches!(
-        rx.recv().await.unwrap().command,
-        Input::AgentEnter { .. }
-    ));
-    assert!(rx.try_recv().is_err());
-    assert_eq!(manager.live.read().await["worker"].state, State::Working);
-    assert!(manager.live.read().await["worker"].activity_at.is_some());
-}
-
-#[tokio::test]
 async fn initial_library_prompt_waits_until_prior_queue_input_is_consumed() {
     let (manager, mut rx) = delivery_fixture_config(Config {
         sessions: vec![SessionCfg {
@@ -1440,34 +1304,6 @@ async fn stalled_resume_dismisses_picker_and_releases_input_before_deadline() {
     let input = rx.try_recv().unwrap();
     assert!(matches!(input.command, Input::Keys { keys, literal: false } if keys == ["Escape"]));
     assert!(rx.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn scheduled_admission_rechecks_idle_turn_after_waiting_for_the_boundary() {
-    for resume_pending in [false, true] {
-        let (manager, mut rx) = delivery_fixture().await;
-        manager.live.write().await.get_mut("worker").unwrap().state = State::Idle;
-        let target = manager.delivery_target("worker").await.unwrap();
-        let guard = manager.session_boundary.write().await;
-        let mut admission = Box::pin(manager.admit_delivery(
-            &target,
-            DeliveryIntent::ScheduledPrompt("too late"),
-            tokio::time::Instant::now() + READY_TIMEOUT,
-        ));
-        assert!(futures::poll!(admission.as_mut()).is_pending());
-        {
-            let mut live = manager.live.write().await;
-            let current = live.get_mut("worker").unwrap();
-            if resume_pending {
-                current.input.auto_resume_pending = true;
-            } else {
-                current.state = State::Working;
-            }
-        }
-        drop(guard);
-        assert_eq!(admission.await, Admission::Retry);
-        assert!(rx.try_recv().is_err());
-    }
 }
 
 #[tokio::test]

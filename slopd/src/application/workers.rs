@@ -505,14 +505,6 @@ impl Workers {
         self.spawn(request, None, || async { Ok(()) }).await
     }
 
-    pub(crate) async fn create_prompt_worker(
-        &self,
-        request: WorkerRequest,
-        prompt: String,
-    ) -> Result<WorkerSpawn> {
-        self.spawn(request, Some(prompt), || async { Ok(()) }).await
-    }
-
     /// Plan under the exclusive boundary, allocate a new checkout outside it, then commit
     /// under it again. `admit` rechecks the requester each time the boundary is taken.
     pub(crate) async fn spawn<A, F>(

@@ -499,55 +499,48 @@ async fn library_only_preparation_cannot_commit_a_project_relocation() {
 }
 
 #[tokio::test]
-async fn timer_catalog_create_edit_prompt_mutation_and_delete_persist() {
+async fn shell_catalog_create_edit_prompt_mutation_and_delete_persist() {
     use crate::application::library::LibraryMutation;
-    use crate::config::{LibraryItemCfg, LibraryItemKind, TimerCfg};
+    use crate::config::{LibraryItemCfg, LibraryItemKind, LibraryItemLink};
     let f = Fixture::new(Config::default());
     let prompt = LibraryItemCfg::named("Review").with_text("Review the project");
-    let mut timer = LibraryItemCfg {
+    let mut shell = LibraryItemCfg {
         name: "Daily review".into(),
-        kind: LibraryItemKind::Timer,
-        timer: Some(TimerCfg {
-            enabled: false,
-            action: "prompt".into(),
-            trigger: "calendar".into(),
-            schedule: "12:00".into(),
-            timezone: "UTC".into(),
-            prompt: "Review".into(),
-            target: "0123456789abcdef".into(),
-            ..Default::default()
-        }),
+        kind: LibraryItemKind::Shell,
+        link: LibraryItemLink::Temp,
+        host: true,
+        text: "make review".into(),
         ..Default::default()
     };
     for mutation in [
         LibraryMutation::Add(prompt.clone()),
-        LibraryMutation::Add(timer.clone()),
+        LibraryMutation::Add(shell.clone()),
     ] {
         f.update_cfg(ConfigMutation::Library, |cfg| mutation.apply(cfg))
             .await
             .unwrap();
     }
-    let timer_path = f
+    let shell_path = f
         .cfg_path
         .parent()
         .unwrap()
-        .join("timers/Daily review.toml");
-    assert!(timer_path.exists());
+        .join("shell_scripts/Daily review.toml");
+    assert!(shell_path.exists());
     let loaded = Config::load_library_for(&f.cfg_path).await.unwrap();
     assert_eq!(
-        serde_json::to_value(loaded.iter().find(|i| i.name == timer.name).unwrap()).unwrap(),
-        serde_json::to_value(&timer).unwrap()
+        serde_json::to_value(loaded.iter().find(|i| i.name == shell.name).unwrap()).unwrap(),
+        serde_json::to_value(&shell).unwrap()
     );
 
-    timer.timer.as_mut().unwrap().schedule = "09:30".into();
+    shell.text = "make review-all".into();
     let edited_prompt = LibraryItemCfg {
         text: "Updated instructions".into(),
         ..prompt
     };
     for mutation in [
         LibraryMutation::Replace {
-            name: timer.name.clone(),
-            item: timer.clone(),
+            name: shell.name.clone(),
+            item: shell.clone(),
         },
         LibraryMutation::Replace {
             name: edited_prompt.name.clone(),
@@ -560,8 +553,8 @@ async fn timer_catalog_create_edit_prompt_mutation_and_delete_persist() {
     }
     let loaded = Config::load_library_for(&f.cfg_path).await.unwrap();
     assert_eq!(
-        serde_json::to_value(loaded.iter().find(|i| i.name == timer.name).unwrap()).unwrap(),
-        serde_json::to_value(&timer).unwrap()
+        serde_json::to_value(loaded.iter().find(|i| i.name == shell.name).unwrap()).unwrap(),
+        serde_json::to_value(&shell).unwrap()
     );
     assert_eq!(
         loaded
@@ -572,11 +565,11 @@ async fn timer_catalog_create_edit_prompt_mutation_and_delete_persist() {
         edited_prompt.text
     );
     f.update_cfg(ConfigMutation::Library, |cfg| {
-        LibraryMutation::Remove(timer.name.clone()).apply(cfg)
+        LibraryMutation::Remove(shell.name.clone()).apply(cfg)
     })
     .await
     .unwrap();
-    assert!(!timer_path.exists());
+    assert!(!shell_path.exists());
     let loaded = Config::load_library_for(&f.cfg_path).await.unwrap();
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].name, edited_prompt.name);

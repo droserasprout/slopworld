@@ -119,7 +119,6 @@ fn root_preview_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::SETTINGS_PREVIEW, post(settings_preview))
         .route(routes::PROJECT_PREVIEW, post(project_preview))
-        .route(routes::TIMER_PREVIEW, post(preview_timer))
         .layer(middleware::from_fn_with_state(m, require_root_shared))
 }
 
@@ -190,7 +189,6 @@ fn root_routes(m: App) -> Router<App> {
             put(update_library_item).delete(destroy_library_item),
         )
         .route(routes::LIBRARY_ITEM_RUN, post(run_library_item))
-        .route(routes::TIMER_RUN, post(run_timer))
         .route(routes::INBOX, get(inbox))
         .route(routes::DECISION_ANSWER, post(answer_decision))
         .route(routes::RUN, post(run))

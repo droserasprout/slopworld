@@ -43,8 +43,6 @@ pub(crate) mod routes {
     pub(crate) const PROJECT: &str = "/api/projects/:name";
     pub(crate) const LIBRARY: &str = "/api/library";
     pub(crate) const LIBRARY_ITEM: &str = "/api/library/:name";
-    pub(crate) const TIMER_PREVIEW: &str = "/api/timers/preview";
-    pub(crate) const TIMER_RUN: &str = "/api/timers/:name/run";
     pub(crate) const LIBRARY_ITEM_RUN: &str = "/api/library/:name/run";
     pub(crate) const RUN: &str = "/api/run";
     pub(crate) const WORKTREES: &str = "/api/worktrees";
@@ -179,7 +177,6 @@ pub(crate) mod enums {
         pub(crate) const PROMPT: &str = "prompt";
         pub(crate) const SHELL: &str = "shell";
         pub(crate) const FA: &str = "fa";
-        pub(crate) const TIMER: &str = "timer";
     }
     pub(crate) mod library_link {
         pub(crate) const PROJECT: &str = "project";

@@ -106,11 +106,6 @@ impl Services {
         self.flow_events.maintain();
         // Idle ticks read atomics: the store keeps its earliest deadline.
         super::inbox::Inbox::new(app).maintain(unix_ms()).await;
-        match self.timers.tick(sessions, app).await {
-            Ok(true) => self.announce_library(&*configuration.config().await).await,
-            Ok(false) => {}
-            Err(error) => tracing::warn!("timer maintenance failed: {error:#}"),
-        }
     }
 }
 

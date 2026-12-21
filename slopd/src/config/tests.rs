@@ -445,8 +445,6 @@ fn library_round_trip_through_toml() {
         mode: FileActionMode::Ask,
         host: true,
         agent_template: String::new(),
-        timer: None,
-        timer_status: None,
     });
 
     let sc: LibraryItemCfg =

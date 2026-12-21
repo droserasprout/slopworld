@@ -1,5 +1,13 @@
-//! Timer trigger validation and calendar calculation. Runtime owns activation anchors and claims.
-use super::TimerCfg;
+//! Schedule validation, calendar calculation and durations. Flows' `schedule()` triggers use
+//! the schedule syntax (`at` a calendar, `every` an interval); flow timeouts, `sleep` and
+//! decision deadlines use [`duration`]. The flow engine owns firing and anchors.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the flow engine fires schedule() triggers (SW-690); only duration() has callers"
+    )
+)]
 use anyhow::{Result, bail, ensure};
 use jiff::{Timestamp, ToSpan, civil::Time, tz::TimeZone};
 
@@ -17,13 +25,15 @@ pub(crate) struct Calendar {
 }
 
 impl Trigger {
-    pub(crate) fn parse(cfg: &TimerCfg) -> Result<Self> {
-        Ok(match cfg.trigger.as_str() {
-            "calendar" => Self::Calendar(Calendar::parse(&cfg.schedule, &cfg.timezone)?),
-            "startup" => Self::Startup(duration(&cfg.schedule)?),
-            "active" => Self::Active(duration(&cfg.schedule)?),
-            "interval" => Self::Interval(duration(&cfg.schedule)?),
-            _ => bail!("Unknown timer trigger: {}", cfg.trigger),
+    /// `kind` is `calendar` (`schedule` like `Mon..Fri 09:00` in the named `timezone`),
+    /// `interval`, `startup` or `active` (`schedule` a duration).
+    pub(crate) fn parse(kind: &str, schedule: &str, timezone: &str) -> Result<Self> {
+        Ok(match kind {
+            "calendar" => Self::Calendar(Calendar::parse(schedule, timezone)?),
+            "startup" => Self::Startup(duration(schedule)?),
+            "active" => Self::Active(duration(schedule)?),
+            "interval" => Self::Interval(duration(schedule)?),
+            _ => bail!("Unknown schedule trigger: {kind}"),
         })
     }
 
@@ -150,7 +160,7 @@ pub(crate) fn duration(text: &str) -> Result<u64> {
         seconds = number
             .checked_mul(scale)
             .and_then(|n| seconds.checked_add(n))
-            .ok_or_else(|| anyhow::anyhow!("Timer duration is too large."))?;
+            .ok_or_else(|| anyhow::anyhow!("Duration is too large."))?;
         rest = rest.get(end..).unwrap_or_default().trim_start();
     }
     ensure!(

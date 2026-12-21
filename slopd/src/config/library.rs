@@ -12,12 +12,10 @@ pub enum LibraryItemKind {
     Shell,
     /// A command offered for the selected path in the Files sidebar.
     FileAction,
-    /// Scheduled Prompt delivery to a durable agent.
-    Timer,
 }
 
 impl LibraryItemKind {
-    pub(crate) const ALL: [Self; 4] = [Self::Prompt, Self::FileAction, Self::Timer, Self::Shell];
+    pub(crate) const ALL: [Self; 3] = [Self::Prompt, Self::FileAction, Self::Shell];
 
     pub(crate) fn from_config_dir(directory: &str) -> Option<Self> {
         Self::ALL
@@ -30,13 +28,11 @@ impl LibraryItemKind {
             Self::Prompt => "prompts",
             Self::Shell => "shell_scripts",
             Self::FileAction => "file_actions",
-            Self::Timer => "timers",
         }
     }
 }
 
 crate::wire_enum!(LibraryItemKind, {
-    LibraryItemKind::Timer => crate::shared::protocol::enums::library_kind::TIMER,
     LibraryItemKind::Prompt => crate::shared::protocol::enums::library_kind::PROMPT,
     LibraryItemKind::Shell => crate::shared::protocol::enums::library_kind::SHELL,
     LibraryItemKind::FileAction => crate::shared::protocol::enums::library_kind::FA,
@@ -108,41 +104,6 @@ pub struct LibraryItemCfg {
     /// `ask` prompts for an action on each invocation.
     #[serde(default, skip_serializing_if = "is_file_action_mode_default")]
     pub mode: FileActionMode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timer: Option<TimerCfg>,
-    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
-    pub timer_status: Option<TimerStatus>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct TimerStatus {
-    pub last_at: u64,
-    pub next_at: u64,
-    pub outcome: String,
-    pub state: String,
-}
-
-/// Trigger policy is evaluated by the daemon on wall-clock time.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TimerCfg {
-    #[serde(default)]
-    pub enabled: bool,
-    pub schedule: String,
-    pub trigger: String,
-    #[serde(default)]
-    pub timezone: String,
-    /// Stable identity of the selected durable agent.
-    #[serde(default)]
-    pub target: String,
-    #[serde(default)]
-    pub prompt: String,
-    pub action: String,
-    #[serde(default)]
-    pub template: String,
-    #[serde(default)]
-    pub project: String,
-    #[serde(default)]
-    pub shell: String,
 }
 
 fn is_file_action_mode_default(mode: &FileActionMode) -> bool {
@@ -159,52 +120,6 @@ pub(crate) fn check_library_item(cfg: &Config, sc: &LibraryItemCfg) -> Result<()
     if sc.name.trim().is_empty() {
         bail!("Enter a name for the library item.");
     }
-    if sc.kind == LibraryItemKind::Timer {
-        let timer = sc
-            .timer
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Timer settings are required."))?;
-        super::timer_trigger::Trigger::parse(timer)?;
-        match timer.action.as_str() {
-            "prompt" => {
-                anyhow::ensure!(!timer.target.is_empty(), "Choose a target agent.");
-                super::validate_state_id(&timer.target)?;
-                check_timer_prompt(cfg, timer)?;
-            }
-            "worker" => {
-                anyhow::ensure!(
-                    !timer.template.trim().is_empty(),
-                    "Choose an agent template."
-                );
-                anyhow::ensure!(
-                    cfg.project(&timer.project).is_some(),
-                    "Choose an existing project."
-                );
-                check_timer_prompt(cfg, timer)?;
-            }
-            "shell" => {
-                let shell = cfg
-                    .library_item(&timer.shell)
-                    .filter(|item| item.kind == LibraryItemKind::Shell)
-                    .ok_or_else(|| anyhow::anyhow!("Choose an existing Library shell script."))?;
-                anyhow::ensure!(
-                    shell.link != LibraryItemLink::Ask,
-                    "Choose a saved location for the shell script."
-                );
-                check_library_item(cfg, &shell)?;
-                anyhow::ensure!(
-                    shell.host || !shell.agent_template.trim().is_empty(),
-                    "Choose Host or an agent template for the shell script."
-                );
-            }
-            _ => bail!("Choose a Timer action: Prompt, Worker, or Shell script."),
-        }
-        return Ok(());
-    }
-    anyhow::ensure!(
-        sc.timer.is_none(),
-        "Only Timer items may contain timer settings."
-    );
     if sc.host && !sc.agent_template.trim().is_empty() {
         bail!(
             "Choose either Host or an agent template for library item {:?}.",
@@ -237,15 +152,6 @@ pub(crate) fn check_library_item(cfg: &Config, sc: &LibraryItemCfg) -> Result<()
     if sc.text.trim().is_empty() {
         bail!("Enter text for library item {:?}.", sc.name);
     }
-    Ok(())
-}
-
-fn check_timer_prompt(cfg: &Config, timer: &TimerCfg) -> Result<()> {
-    anyhow::ensure!(
-        cfg.library_item(&timer.prompt)
-            .is_some_and(|p| p.kind == LibraryItemKind::Prompt),
-        "Choose an existing Library Prompt."
-    );
     Ok(())
 }
 

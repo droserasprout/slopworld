@@ -34,12 +34,11 @@ enum Admission {
 
 /// Submission policy belongs to the request, never to its reusable destination.
 /// Startup prompts participate in title capture; later prompts use guarded agent
-/// input. Scheduled prompts additionally reserve the current idle turn.
+/// input.
 #[derive(Clone, Copy)]
 enum DeliveryIntent<'a> {
     StartupPrompt(&'a str),
     Followup(&'a str),
-    ScheduledPrompt(&'a str),
     AutoResume,
     ResumeSelection(u64),
 }
@@ -51,10 +50,6 @@ impl DeliveryIntent<'_> {
             Self::ResumeSelection(after_seq) => live.seq > after_seq,
             _ => target.input_ready(live),
         }
-    }
-
-    fn requires_idle_turn(self) -> bool {
-        matches!(self, Self::ScheduledPrompt(_))
     }
 }
 
@@ -165,49 +160,6 @@ impl SessionRuntime {
             ui: agent_ui(&cfg, live),
             requires_paste_mode: !live.role.is_host() && !cfg.runs_shell_in(&live.cfg, &shells),
         })
-    }
-
-    /// Caller holds exclusive session admission through its persisted occurrence claim.
-    async fn submit_scheduled(
-        self: &Arc<Self>,
-        name: &str,
-        identity: &str,
-        text: &str,
-    ) -> Result<bool> {
-        anyhow::ensure!(
-            !text.trim().is_empty()
-                && !text
-                    .chars()
-                    .any(|c| c.is_control() && c != '\n' && c != '\t'),
-            "Invalid scheduled Prompt text."
-        );
-        let Some(target) = self.delivery_target(name).await else {
-            return Ok(false);
-        };
-        if target.identity != identity || !target.requires_paste_mode {
-            return Ok(false);
-        }
-        {
-            let live = self.live.read().await;
-            if !live.get(name).is_some_and(|l| {
-                l.state == State::Idle
-                    && !l.role.is_host()
-                    && !l.cfg.worker
-                    && !l.input.auto_resume_pending
-                    && target.matches(l)
-            }) {
-                return Ok(false);
-            }
-        }
-        Ok(matches!(
-            self.admit_delivery(
-                &target,
-                DeliveryIntent::ScheduledPrompt(text),
-                tokio::time::Instant::now() + READY_TIMEOUT
-            )
-            .await,
-            Admission::Submitted(_)
-        ))
     }
 
     /// Explicit follow-ups wake the current worker without exposing raw terminal input.
@@ -469,9 +421,7 @@ impl SessionRuntime {
                 if tokio::time::Instant::now() >= deadline {
                     return Admission::Timeout;
                 }
-                if (intent.requires_idle_turn()
-                    && (current.state != State::Idle || current.input.auto_resume_pending))
-                    || !intent.input_ready(target, current)
+                if !intent.input_ready(target, current)
                     || settled_seq.is_some_and(|seq| seq != current.seq)
                 {
                     return Admission::Retry;
@@ -482,14 +432,9 @@ impl SessionRuntime {
                 return Admission::Retry;
             }
             match intent {
-                DeliveryIntent::Followup(text) | DeliveryIntent::ScheduledPrompt(text) => {
+                DeliveryIntent::Followup(text) => {
                     if self.tmux.require_agent_input(&target.name).await.is_err() {
                         return Admission::Gone;
-                    }
-                    if intent.requires_idle_turn()
-                        && let Err(outcome) = self.reserve_idle_turn(target).await
-                    {
-                        return outcome;
                     }
                     self.queue_input(
                         &target.name,
@@ -538,28 +483,6 @@ impl SessionRuntime {
             Admission::Submitted(seq)
         })
         .await
-    }
-
-    async fn reserve_idle_turn(
-        &self,
-        target: &DeliveryTarget,
-    ) -> std::result::Result<(), Admission> {
-        let mut live = self.live.write().await;
-        let Some(current) = live.get_mut(&target.name).filter(|l| target.matches(l)) else {
-            return Err(Admission::Gone);
-        };
-        if current.state != State::Idle
-            || current.input.auto_resume_pending
-            || !target.input_ready(current)
-        {
-            return Err(Admission::Retry);
-        }
-        // Reserve this turn before enqueueing. Idle decay must not admit another
-        // scheduled request during the paste/Enter gap.
-        current.activity_at = Some(tokio::time::Instant::now());
-        current.last_change = crate::clock::unix_ms();
-        current.set_state(State::Working);
-        Ok(())
     }
 
     pub(super) async fn queue_auto_resume(self: &Arc<Self>, name: &str, run_id: u64) {
@@ -697,17 +620,6 @@ impl SessionRuntime {
             .await
             .context("Prompt target has no configured project")?;
         crate::prompt::prepare_prompt(cfg, session, &project, prompt)
-    }
-
-    pub(crate) async fn submit_scheduled_prompt(
-        self: &Arc<Self>,
-        cfg: &Config,
-        session: &SessionCfg,
-        prompt: &str,
-    ) -> Result<bool> {
-        let text = self.prepare_automated_prompt(cfg, session, prompt).await?;
-        self.submit_scheduled(&session.name, &session.state_id, &text)
-            .await
     }
 
     async fn delivery_fence(

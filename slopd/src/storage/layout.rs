@@ -79,6 +79,7 @@ pub(crate) async fn load(binding: &StorageBinding) -> Result<Loaded> {
     let anchor = binding.config.join("config.toml");
     let revision = catalog::revision(&anchor).ok();
     cfg.library = Config::load_library_for(&anchor).await?;
+    catalog::warn_retired_timers(&binding.config).await;
     // Never accept a revision sampled after loading different catalog contents.
     let library_revision =
         revision.filter(|stamp| catalog::revision(&anchor).ok().as_ref() == Some(stamp));

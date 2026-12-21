@@ -1,7 +1,7 @@
 //! Library catalog mutation policy and publication.
 //! Session adapters retain configuration transaction and authorization guards.
 use super::{Event, Services};
-use crate::config::{Config, LibraryItemCfg, LibraryItemKind, check_library_item};
+use crate::config::{Config, LibraryItemCfg, check_library_item};
 use anyhow::{Result, anyhow, bail};
 use std::sync::Arc;
 
@@ -19,35 +19,8 @@ impl Library {
         }
     }
 
-    pub(crate) async fn run_timer(application: &super::Application, name: String) -> Result<()> {
-        let app = application.clone();
-        application
-            .sessions
-            .owned_session_operation(async move {
-                let configuration = super::Configuration::new(&app);
-                app.services
-                    .timers
-                    .run_now(&app.sessions, &app, &name)
-                    .await?;
-                app.services
-                    .announce_library(&*configuration.config().await)
-                    .await;
-                Ok(())
-            })
-            .await
-    }
-
-    pub(crate) fn preview_timer(
-        application: &super::Application,
-        timer: &crate::config::TimerCfg,
-    ) -> Result<Vec<u64>> {
-        application.services.timers.preview(timer)
-    }
-
     pub(crate) async fn library(&self) -> Vec<LibraryItemCfg> {
-        self.services
-            .library(&*self.configuration.config().await)
-            .await
+        self.configuration.config().await.library.clone()
     }
 
     pub(crate) async fn add_library_item(&self, item: LibraryItemCfg) -> Result<()> {
@@ -105,11 +78,7 @@ impl LibraryMutation {
                     .library
                     .get_mut(idx)
                     .ok_or_else(|| anyhow!("library item {} does not exist", sc.name))?;
-                let kind = item.kind;
-                *item = sc.clone();
-                if sc.name != name {
-                    rename_timer_references(cfg, kind, &name, &sc.name);
-                }
+                *item = sc;
                 Ok(())
             }
             Self::Remove(name) => {
@@ -119,23 +88,6 @@ impl LibraryMutation {
                 cfg.library.retain(|s| s.name != name);
                 Ok(())
             }
-        }
-    }
-}
-// A rename follows timer references; a removal leaves them to withhold the action.
-fn rename_timer_references(cfg: &mut Config, kind: LibraryItemKind, from: &str, to: &str) {
-    for timer in cfg
-        .library
-        .iter_mut()
-        .filter_map(|item| item.timer.as_mut())
-    {
-        let reference = match kind {
-            LibraryItemKind::Prompt => &mut timer.prompt,
-            LibraryItemKind::Shell => &mut timer.shell,
-            _ => return,
-        };
-        if reference == from {
-            to.clone_into(reference);
         }
     }
 }
@@ -149,14 +101,9 @@ pub(crate) trait LibraryRuntime: Sync {
     fn announce_projects(&self) -> impl std::future::Future<Output = ()> + Send;
 }
 impl Services {
-    pub(crate) async fn library(&self, cfg: &Config) -> Vec<LibraryItemCfg> {
-        let mut items = cfg.library.clone();
-        self.timers.decorate(&mut items).await;
-        items
-    }
     pub(crate) async fn announce_library(&self, cfg: &Config) {
         self.emit(Event::Library {
-            library: self.library(cfg).await,
+            library: cfg.library.clone(),
         });
     }
     pub(crate) async fn mutate_library(

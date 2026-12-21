@@ -110,3 +110,51 @@ async fn oversized_usage_intervals_are_clamped_at_startup() {
     );
     assert_eq!(std::fs::read_to_string(&f.binding.settings).unwrap(), text);
 }
+
+#[tokio::test]
+async fn retired_timer_items_are_dropped_with_one_warning_each() {
+    let f = Fixture::new();
+    let timers = f.binding.config.join("timers");
+    std::fs::create_dir_all(&timers).unwrap();
+    let timer = "name = '{name}'\nkind = 'timer'\nlink = 'project'\n\
+        [timer]\nenabled = true\nschedule = '1h'\ntrigger = 'interval'\naction = 'prompt'\n";
+    for name in ["Nightly", "Standup"] {
+        std::fs::write(
+            timers.join(format!("{name}.toml")),
+            timer.replace("{name}", name),
+        )
+        .unwrap();
+    }
+    std::fs::write(timers.join("broken.toml"), "not = [toml").unwrap();
+    std::fs::write(timers.join("notes.txt"), "ignored").unwrap();
+    let prompts = f.binding.config.join("prompts");
+    std::fs::create_dir_all(&prompts).unwrap();
+    std::fs::write(
+        prompts.join("Review.toml"),
+        "name = 'Review'\nlink = 'project'\ntext = 'Review it'\n",
+    )
+    .unwrap();
+
+    let (_guard, logs) = crate::test_support::capture_logs();
+    let loaded = load(&f.binding).await.unwrap();
+    let names: Vec<_> = loaded
+        .config
+        .library
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect();
+    assert_eq!(names, ["Review"]);
+    let warnings = logs.lines("Timers are no longer supported");
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+    for name in ["Nightly", "Standup", "broken"] {
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|line| line.contains(&format!("timer={name} ")))
+                .count(),
+            1,
+            "{warnings:?}"
+        );
+    }
+    assert!(timers.join("Nightly.toml").exists(), "the files stay for the user");
+}

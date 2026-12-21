@@ -128,27 +128,22 @@ fn replacement_rejects_collisions_and_replaced_source_identity() {
 }
 
 #[test]
-fn worker_timer_project_references_follow_renames_and_block_removal() {
+fn library_project_references_follow_renames_and_block_removal() {
     let project = ProjectCfg::at("repo", "/repo");
     let mut cfg = Config {
         projects: vec![project.clone()],
-        library: vec![crate::config::LibraryItemCfg {
-            name: "Review timer".into(),
-            kind: crate::config::LibraryItemKind::Timer,
-            timer: Some(crate::config::TimerCfg {
-                action: "worker".into(),
-                project: "repo".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }],
+        library: vec![
+            crate::config::LibraryItemCfg::named("Review")
+                .with_text("Review the change")
+                .in_project("repo"),
+        ],
         ..Default::default()
     };
     assert!(
         remove(&mut cfg, "repo")
             .unwrap_err()
             .to_string()
-            .contains("Review timer")
+            .contains("Review")
     );
     let renamed = ProjectCfg {
         name: "renamed".into(),
@@ -158,7 +153,7 @@ fn worker_timer_project_references_follow_renames_and_block_removal() {
         .unwrap()
         .apply(&mut cfg)
         .unwrap();
-    assert_eq!(cfg.library[0].timer.as_ref().unwrap().project, "renamed");
+    assert_eq!(cfg.library[0].project, "renamed");
     assert!(remove(&mut cfg, "renamed").is_err());
     cfg.library.clear();
     remove(&mut cfg, "renamed").unwrap();

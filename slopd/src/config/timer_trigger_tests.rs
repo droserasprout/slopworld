@@ -1,13 +1,7 @@
 use super::*;
 
 fn calendar(schedule: &str, timezone: &str) -> Trigger {
-    Trigger::parse(&TimerCfg {
-        trigger: "calendar".into(),
-        schedule: schedule.into(),
-        timezone: timezone.into(),
-        ..Default::default()
-    })
-    .unwrap()
+    Trigger::parse("calendar", schedule, timezone).unwrap()
 }
 fn stamp(text: &str) -> u64 {
     text.parse::<Timestamp>()
@@ -75,15 +69,7 @@ fn durations_are_bounded_and_require_units() {
         ("09:00", "No/Such_Zone"),
         ("25:00", "UTC"),
     ] {
-        assert!(
-            Trigger::parse(&TimerCfg {
-                trigger: "calendar".into(),
-                schedule: schedule.into(),
-                timezone: zone.into(),
-                ..Default::default()
-            })
-            .is_err()
-        );
+        assert!(Trigger::parse("calendar", schedule, zone).is_err());
     }
 }
 #[test]
@@ -92,4 +78,15 @@ fn preview_uses_activation_and_startup_anchors() {
     assert_eq!(Trigger::Active(10).preview(100, 50), vec![110]);
     assert_eq!(Trigger::Startup(10).preview(100, 50), vec![100]);
     assert_eq!(Trigger::Startup(60).preview(100, 50), vec![110]);
+}
+#[test]
+fn unknown_kinds_and_bad_intervals_are_refused() {
+    assert!(Trigger::parse("hourly", "1h", "UTC").is_err());
+    assert!(Trigger::parse("interval", "soon", "").is_err());
+    assert_eq!(
+        Trigger::parse("interval", "1h", "")
+            .unwrap()
+            .relative_deadline(100),
+        Some(3700)
+    );
 }
