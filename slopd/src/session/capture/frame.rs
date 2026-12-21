@@ -418,7 +418,7 @@ impl SessionRuntime {
                 SessionNotice::NeedsInput { prompt, .. } => {
                     self.raise_prompt(name, prompt, notice).await;
                 }
-                notice => {
+                notice @ SessionNotice::TurnEnded { .. } => {
                     self.raise_session_notice(notice).await;
                 }
             }
