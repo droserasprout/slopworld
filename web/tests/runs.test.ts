@@ -33,7 +33,15 @@ import { runMenuItems } from "../src/views/flows/FlowDiagramView";
 import { runsNeedingYou } from "../src/views/flows/FlowsButton";
 import { forVersion, startBlocked } from "../src/views/flows/FlowView";
 import { shownRuns } from "../src/views/flows/RunsList";
-import { agoText, callDuration, deadlineText, jsonGist, prettyJson } from "../src/views/flows/RunView";
+import {
+  agoText,
+  callDuration,
+  deadlineText,
+  jsonGist,
+  parentLink,
+  prettyJson,
+  reassignAgents,
+} from "../src/views/flows/RunView";
 import { parseEvent } from "../src/views/flows/StartDialog";
 import { attachedAgents, initialDraft, prefillAttached, startInputs } from "../src/views/flows/startInputs";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
@@ -437,6 +445,25 @@ describe("start inputs", () => {
     const flags = [input("quick", "bool"), input("dry", "bool")];
     expect(startInputs(flags, { quick: false, dry: false }).inputs).toEqual({ quick: false, dry: false });
     expect(startInputs(flags, { quick: false, dry: false }, new Set(["dry"])).inputs).toEqual({ dry: false });
+    // On an event, missing values are no problem, but what was typed wrong still is.
+    const onEvent = startInputs(
+      declared,
+      { worktree: "", rounds: "abc", quick: false, mode: "medium", card: "" },
+      new Set(),
+    );
+    expect(onEvent.problems).toEqual({ rounds: 'A whole number, not "abc".', mode: "One of fast, slow." });
+    expect(startInputs(declared, initialDraft(declared), new Set()).problems).toEqual({});
+  });
+
+  it("offers configured agents for fixes and links a run's parent", () => {
+    const sessions = [
+      create(SessionViewSchema, { name: "lead", launch: { agent: "claude" } }),
+      create(SessionViewSchema, { name: "shell", host: true }),
+      create(SessionViewSchema, { name: "w", launch: { agent: "claude" }, worker: { enabled: true } }),
+      create(SessionViewSchema, { name: "tmp", launch: { agent: "claude" }, ephemeral: true }),
+    ];
+    expect(reassignAgents(sessions).map(({ name }) => name)).toEqual(["lead"]);
+    expect(parentLink("r-3")).toMatchObject({ kind: "run", id: "r-3", label: "run r-3" });
   });
 
   it("prefills an attached-agent input from the chosen worktree", () => {
@@ -455,10 +482,17 @@ describe("start inputs", () => {
       session("other", "w2"),
     ];
     expect(attachedAgents(sessions, "w1").map(({ name }) => name)).toEqual(["amy", "zed", "worker"]);
-    expect(prefillAttached(declared, { worktree: "w1", agent: "" }, sessions).agent).toBe("amy");
-    // A choice the user made stays.
-    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions).agent).toBe("other");
-    expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions).agent).toBe("");
+    const none = new Set<string>();
+    const filled = prefillAttached(declared, { worktree: "w1", agent: "" }, sessions, none);
+    expect(filled.agent).toBe("amy");
+    // Switching worktrees refills a prefilled agent, or clears it where none is attached.
+    expect(prefillAttached(declared, { ...filled, worktree: "w2" }, sessions, none).agent).toBe("other");
+    expect(prefillAttached(declared, { ...filled, worktree: "w3" }, sessions, none).agent).toBe("");
+    // A choice the user made stays, whatever the worktree.
+    const picked = new Set(["agent"]);
+    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions, picked).agent).toBe("other");
+    expect(prefillAttached(declared, { worktree: "w3", agent: "amy" }, sessions, picked).agent).toBe("amy");
+    expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions, none).agent).toBe("");
   });
 });
 

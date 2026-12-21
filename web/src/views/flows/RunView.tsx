@@ -8,7 +8,14 @@ import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-j
 import { useApp } from "../../app/context";
 import { isLive, statusLabel } from "../../app/services/runs";
 import { compactAge } from "../../app/services/tasks";
-import type { FlowCallView, FlowLink, FlowSource, RunDetail, RunSummary } from "../../protocol/gen/slopworld_pb";
+import type {
+  FlowCallView,
+  FlowLink,
+  FlowSource,
+  RunDetail,
+  RunSummary,
+  SessionView,
+} from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
@@ -75,6 +82,21 @@ export function agoText(thenMs: bigint | number, nowMs = Date.now()): string {
   return age === "now" ? "just now" : `${age} ago`;
 }
 
+/** Agents a run's fixes can go to: configured, non-worker agent sessions on this daemon. */
+export function reassignAgents(sessions: readonly SessionView[]): SessionView[] {
+  return sessions.filter(
+    (session) => !session.host && !session.ephemeral && !session.worker?.enabled && session.launch?.agent,
+  );
+}
+
+/** The run that started this one, as a link. */
+export const parentLink = (id: string): FlowLink => ({
+  $typeName: "slopworld.FlowLink",
+  kind: "run",
+  id,
+  label: `run ${id}`,
+});
+
 const when = (ms: bigint | undefined) => (ms ? new Date(Number(ms)).toLocaleString() : "");
 
 function RunView(props: ViewProps) {
@@ -134,11 +156,10 @@ function RunPage(props: { id: string }) {
       .finally(() => setBusy(false));
   };
 
+  // Tracked, so agents that start (or sessions that arrive) after the page opened are offered.
+  const sessions = useValue(app.hub.sessions);
   const agents = createMemo(() =>
-    app.hub.sessions
-      .get()
-      .filter((session) => !session.host && !session.ephemeral && !session.worker?.enabled && session.launch?.agent)
-      .map((session) => ({ value: session.name, label: session.name })),
+    reassignAgents(sessions()).map((session) => ({ value: session.name, label: session.name })),
   );
 
   const loadSource = (current: RunDetail) => {
@@ -260,20 +281,14 @@ function RunPageBody(props: {
       <Show when={props.run}>
         {(run) => (
           <>
-            <Show when={run().subject?.id}>
+            <Show when={run().subject?.id || run().parent}>
               <div class="run-row">
-                <span class="flows-dim">About</span> <LinkChip link={run().subject!} project={run().project} />
+                <Show when={run().subject?.id}>
+                  <span class="flows-dim">About</span> <LinkChip link={run().subject!} project={run().project} />{" "}
+                </Show>
                 <Show when={run().parent}>
-                  {" "}
-                  <span class="flows-dim">started by</span>{" "}
-                  <LinkChip
-                    link={{
-                      $typeName: "slopworld.FlowLink",
-                      kind: "run",
-                      id: run().parent!,
-                      label: `run ${run().parent}`,
-                    }}
-                  />
+                  <span class="flows-dim">{run().subject?.id ? "started by" : "Started by"}</span>{" "}
+                  <LinkChip link={parentLink(run().parent!)} />
                 </Show>
               </div>
             </Show>

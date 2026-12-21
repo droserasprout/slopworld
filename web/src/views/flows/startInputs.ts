@@ -62,22 +62,24 @@ export function attachedAgents(sessions: readonly SessionView[], worktree: strin
 }
 
 /**
- * Fill empty agent inputs that default to the attached agent with the first agent attached to
- * the flow's worktree input, when there is exactly one worktree input and it is chosen.
+ * Fill agent inputs that default to the attached agent with the first agent attached to the
+ * flow's worktree input, when there is exactly one worktree input. An input the user set
+ * (`userSet`) stays; any other follows the worktree, so switching worktrees refills it, or clears
+ * it when the new worktree has no attached agent (the daemon then picks the attached one itself).
  */
 export function prefillAttached(
   inputs: readonly FlowInput[],
   draft: Draft,
   sessions: readonly SessionView[],
+  userSet: ReadonlySet<string>,
 ): Record<string, string | boolean> {
   const next = { ...draft };
   const worktrees = inputs.filter((input) => inputKind(input) === "worktree");
-  const worktree = worktrees.length === 1 ? String(draft[worktrees[0]!.name] ?? "") : "";
-  const attached = attachedAgents(sessions, worktree)[0];
-  if (!attached) return next;
+  if (worktrees.length !== 1) return next;
+  const attached = attachedAgents(sessions, String(draft[worktrees[0]!.name] ?? ""))[0];
   for (const input of inputs) {
-    if (inputKind(input) !== "agent" || declaredDefault(input) !== ATTACHED) continue;
-    if (!next[input.name]) next[input.name] = attached.name;
+    if (inputKind(input) !== "agent" || declaredDefault(input) !== ATTACHED || userSet.has(input.name)) continue;
+    next[input.name] = attached?.name ?? "";
   }
   return next;
 }
@@ -100,8 +102,8 @@ export interface StartMapping {
 
 /**
  * The inputs object for a start, or the problems that stop it. Given `touched` (a dry run on a
- * recorded event, which may carry inputs itself), a bool the user never set is left out, as empty
- * fields are, so the event's own value stands.
+ * recorded event, which may carry inputs itself), an empty field is no problem and a bool the user
+ * never set is left out, so the event's own value stands; what the user typed is still checked.
  */
 export function startInputs(declared: readonly FlowInput[], draft: Draft, touched?: ReadonlySet<string>): StartMapping {
   const inputs: Record<string, string | number | boolean> = {};
@@ -115,7 +117,7 @@ export function startInputs(declared: readonly FlowInput[], draft: Draft, touche
     }
     const text = typeof raw === "string" ? raw.trim() : "";
     if (!text) {
-      if (!hasDefault(input)) problems[input.name] = NEEDS[kind];
+      if (!touched && !hasDefault(input)) problems[input.name] = NEEDS[kind];
       continue;
     }
     if (kind === "int") {
