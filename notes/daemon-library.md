@@ -39,5 +39,8 @@ library revision checks. User procedures belong to
 ## Timer files
 
 `config_root/timers/*.toml` is not loaded: `config::catalog::warn_retired_timers` logs one
-warning per file at startup and leaves the files on disk. `config/timer_trigger.rs` is the
-schedule and duration parser for flows.
+warning per file at startup and leaves the files on disk. A save journal an older daemon
+left mid-rename still names `timers/*.toml`: `storage::target` admits that directory for
+undo recovery only (`Purpose::Recovery`), so startup restores it before warning; no new
+commit may write there. `config/timer_trigger.rs` is the schedule and duration parser for
+flows.

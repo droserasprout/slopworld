@@ -30,16 +30,15 @@ Create one with **New flow** in Flows, from a [template](#templates), or with
 `slopctl flow apply NAME.star`. The editor checks the text as you type and on Save.
 
 ```python
-def tidy(event):
-    wt = worktree.get(event.subject)
-    if wt.cards:
-        card.update(wt.cards, column="done")
-    wt.remove()
+def announce(event: Event):
+    # A land usually removes the checkout: use what the event carries, not the worktree.
+    if event.worktree:
+        notify.host("%s landed %s" % (event.actor, event.worktree.head[:7]))
 
 flow(
-    name="Tidy landed worktrees",
+    name="Announce lands",
     on=worktree.landed(),
-    main=tidy,
+    main=announce,
 )
 ```
 
@@ -291,18 +290,24 @@ Deliver takes a worktree from finished work to landed:
 2. If the branch moved, run the project's checks. Failures go to the agent.
 3. Spawn a one-shot reviewer with the `review-worktree` Library prompt. Its structured
    result is `verdict` (`approve` or `changes`) and `notes`. Changes go to the agent.
-4. Move the cards to Review and ask you in the [Inbox](inbox.md): **Land**, **Deploy to
-   demo VM** or **Request changes** (with a comment). A dry run takes the first choice.
-5. **Deploy** runs `vm-live NAME` and asks again, showing your earlier answers. **Land**
-   switches the demo VM back to `main` if this branch is live, then lands. **Request
-   changes** moves the cards back to In progress and sends your comment to the agent.
-6. After a fix, start again at 1. After 6 rounds Deliver moves the cards to Blocked and
-   fails.
+4. Move the cards to Review and ask you in the [Inbox](inbox.md): **Land**, **Request
+   changes** (with a comment) or **Deploy to demo VM**. A dry run takes the first choice.
+5. **Deploy** runs `vm-live NAME` and asks again, showing your earlier answers and any
+   deploy failure. **Land** switches the demo VM back to `main` if `vm-live status` names
+   exactly this worktree, then lands. **Request changes** moves the cards back to In
+   progress and sends your comment to the agent.
+6. After a fix, start again at 1. Deliver stops, moving the cards to Blocked with the
+   reason and raising an Inbox alert, when a fix ends without passing (`t.error`), a
+   `vm-live` call fails or times out, the land is refused, or after 6 rounds.
 
-Before turning it on, create a `claude-reviewer` agent template, a `review-worktree`
-Library prompt (`{{cards}}` lists the card keys) and, for Deploy, a `vm-live` command on
-the host that you allow in `host_commands`. Without a demo VM, delete the Deploy choice.
-Its tests cover each path above.
+Land removes a worktree SlopWorld created, so it is refused while an agent still uses it:
+detach or remove the agent before you choose **Land**, or Deliver stops with the refusal.
+
+Before turning it on, create a `claude-reviewer` agent template and a `review-worktree`
+Library prompt (`{{cards}}` lists the card keys). For Deploy, add a `vm-live` command on the
+host and allow it in `host_commands`. Without a demo VM, start Deliver with **demo_vm** off
+(`--demo_vm false`) or set its default to `False` in your copy: it then offers no Deploy and
+never runs `vm-live`. Its tests cover each path above, with and without the demo VM.
 
 ## slopctl flow
 

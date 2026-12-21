@@ -275,14 +275,3 @@ fn declarations_and_triggers_make_no_nodes_and_long_labels_are_cut() {
     let start = one(&diagram, "start", "T");
     assert_eq!(start.function, "");
 }
-
-#[test]
-fn zz_print_deliver_template_diagram() {
-    let d = diagram(include_str!("templates/deliver.star"));
-    for n in &d.nodes {
-        println!("N|{}|{}|{}|{}|{}", n.id, n.kind, n.label, n.line, n.function);
-    }
-    for e in &d.edges {
-        println!("E|{}|{}|{}", e.from, e.to, e.label);
-    }
-}

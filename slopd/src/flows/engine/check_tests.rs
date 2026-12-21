@@ -692,3 +692,40 @@ fn a_test_stage_past_its_deadline_is_a_test_diagnostic() {
         );
     }
 }
+
+/// The book's introductory flow (`docs/src/workspace/flows.md`, its first Starlark block)
+/// passes the whole pipeline and does what the chapter says: it reads only the event, so it
+/// works after the land removed the worktree.
+#[test]
+fn the_books_introductory_flow_is_valid_and_reads_only_the_event() {
+    let book = include_str!("../../../../docs/src/workspace/flows.md");
+    let (_, rest) = book.split_once("```python\n").unwrap();
+    let (text, _) = rest.split_once("```").unwrap();
+    let tests = r#"
+def test_announces_the_landed_tip():
+    landed = fake.event(kind="worktree.landed", source="workspace", actor="flow:deliver#3",
+                        worktree=fake.worktree(name="", head="0123456789abcdef"))
+    r = run_flow(inputs={}, event=landed, script=[expect("notify.host")])
+    assert_eq(r.status, "done", msg=r.error)
+    assert_eq(r.calls, ["notify.host"])
+    assert_eq(r.args[0]["text"], "flow:deliver#3 landed 0123456")
+
+def test_an_event_without_a_worktree_does_nothing():
+    r = run_flow(inputs={}, event=fake.event(kind="worktree.landed"), script=[])
+    assert_eq(r.status, "done", msg=r.error)
+    assert_eq(r.calls, [])
+"#;
+    let report = check(
+        &CheckRequest {
+            path: "announce.star",
+            text,
+            test_text: Some(tests),
+            run_tests: true,
+            others: &Sources::new(),
+        },
+        &NoWorkspaceChecks,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.tests.len(), 2);
+    assert!(report.tests.iter().all(|t| t.passed), "{:?}", report.tests);
+}
