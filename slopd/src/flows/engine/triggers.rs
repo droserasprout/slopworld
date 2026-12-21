@@ -247,6 +247,7 @@ impl<X: Executor + 'static> Engine<X> {
             dry_run: false,
             parent: None,
             event: Some(WorkspaceEvent::clone(event)),
+            schedule: None,
             caller_agent: None,
             starter: Starter::Trigger,
         };
@@ -329,6 +330,7 @@ impl<X: Executor + 'static> Engine<X> {
                     dry_run: false,
                     parent: None,
                     event: None,
+                    schedule: Some(trigger.clone()),
                     caller_agent: None,
                     starter: Starter::Trigger,
                 };

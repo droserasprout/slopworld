@@ -11,10 +11,11 @@
 //!   settles the request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
 //!   the Inbox's when the agent is gone) clears it.
 //! - The maintenance tick settles answered requests; asking and settling hold the store's
-//!   write lock, so a save never races an approval. An approval whose check could not run (no
+//!   write lock (settling as an owned change, `Flows::exclusive`), so a save never races an
+//!   approval. An approval whose check could not run (no
 //!   free child) waits for a later tick: an unsettled check is never a verdict.
 
-use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut};
+use super::{Flows, Result, SavedState, flow_file, project_mut};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
 use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
@@ -118,8 +119,12 @@ impl Flows {
         if !has_requests(&*self.config().await) {
             return Ok(());
         }
-        let runtime: &FlowsRuntime = self.runtime();
-        let _writes = runtime.writes.lock().await;
+        self.exclusive(|this| async move { this.settle_held().await })
+            .await
+    }
+
+    /// [`Self::settle_requests`] under the write lock.
+    async fn settle_held(&self) -> anyhow::Result<()> {
         let mut settled = self.read_requests().await?;
         settled.retain(|settling| !matches!(settling.settle, Settle::Wait));
         if settled.is_empty() {

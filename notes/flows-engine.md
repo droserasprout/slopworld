@@ -33,23 +33,34 @@ only contract between them.
 
 ## Flow store
 
-`application/flows.rs` coordinates the store: it holds one write lock from a change's reads to
-its commit, commits a save's files and its settings in one config recovery journal, runs the
+`application/flows.rs` coordinates the store. Lock order everywhere: the session boundary
+first (shared for reads and starts, exclusive where configuration is written), then the store's
+write lock; nothing takes the boundary under the write lock. A save, delete, settings change,
+approval settlement or owner sweep runs as one owned task (`Flows::exclusive`) holding the
+exclusive boundary and the write lock from its reads through its commit and publication, so a
+cancelled request cannot release them early; the router admits those routes exclusively
+(`flow_request`). It commits a save's files and its settings in one config recovery journal
+(everything fallible, the new text's loads included, runs before the commit; the reply is the
+prepared files' view), runs the
 maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
 departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
 passes to `engine::daemon::spawn`). The engine admits a start (explicit, trigger, schedule,
 `flows.start`) or a dry run on one snapshot of the flow, read under the write lock: files,
 settings, approval and the owner's grant within that version's limits. The starter is
 authorized against that snapshot, a flow awaiting approval never starts On, and the run pins
-the snapshot's sources and `limits()` (run meta). The commit holds the write lock again
-(`hold`) and needs the flow to still exist, so a delete, which refuses while runs are live,
-never passes a start. Each step's grant is the run's own owner, found by stable identity,
+the snapshot's sources and `limits()` (run meta). A trigger start re-matches what fired (the
+event, or the schedule it carries) against that snapshot; a version that no longer declares it
+starts nothing, and the event or firing counts as consumed. The commit holds the write lock
+again (`hold`) and needs the flow to still exist, so a delete, which refuses while runs are
+live, never passes a start; the hold moves into the blocking admission, so a dropped start
+releases it only after its row is in. Each step's grant is the run's own owner, found by stable identity,
 with current permissions narrowed by the pinned limits: never the flow's current owner. A
 departed owner or a deleted file fails the run; a run with no pinned limits fails rather
 than act unnarrowed. A saved file whose check declares no flow is `Gone::Undeclared`. Check
 results are kept in memory only, so after a restart the engine's reads run checks again; a
 check that finds no free child (`CheckParts.settled` false) makes `saved` and `active` an
-`Err`, and an approval wait for the next tick: never a failed run, a dropped event, a paused
+`Err` (typed `EvalUnavailable`, so start, dry run, check and test answer 503), and an approval
+wait for the next tick: never a failed run, a dropped event, a paused
 schedule or a lost approval. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
 `needs_review`, `approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,

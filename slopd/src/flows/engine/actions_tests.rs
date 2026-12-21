@@ -98,6 +98,7 @@ flow(name="Deployer", on=start(), main=main)
             dry_run: false,
             parent: None,
             event: None,
+            schedule: None,
             caller_agent: None,
             starter: crate::flows::engine::starts::Starter::Host,
         })

@@ -521,3 +521,161 @@ async fn starts_are_judged_on_the_flow_the_engine_starts() {
     }
     looping.abort();
 }
+
+/// The running engine and an On flow `s` with tests, on a host with no free evaluation
+/// child and nothing kept, as after a restart.
+async fn busy_host() -> (App, tokio::task::JoinHandle<()>) {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
+    {
+        let mut cfg = m.config_authority.write().await;
+        cfg.projects[0].flow_approval = false;
+    }
+    let flows = crate::application::flows::Flows::new(&m);
+    flows
+        .save(
+            &crate::flows::access::Caller::Host,
+            crate::application::flows::SaveRequest {
+                project: "own".into(),
+                name: "s".into(),
+                text: STARTABLE.into(),
+                test_text: Some(
+                    "def test_one():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n"
+                        .into(),
+                ),
+                base_hash: None,
+                base_tests_hash: None,
+            },
+        )
+        .await
+        .expect("saved");
+    flows
+        .set_settings(
+            &crate::flows::access::Caller::Host,
+            "own",
+            "s",
+            crate::flows::access::SettingsChange {
+                mode: Some(crate::flows::store::FlowMode::On),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("on");
+    m.services
+        .flows
+        .children_unavailable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    m.services.flows.forget_checks();
+    (m, looping)
+}
+
+async fn stop(m: &App, looping: tokio::task::JoinHandle<()>) {
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}
+
+/// 503 naming "try again": never a 500, and never a 200 that says nothing.
+fn unavailable(what: &str, result: Result<(), crate::api::ApiError>) {
+    let (status, Proto(message)) = result.expect_err(what);
+    assert_eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{what}: {}",
+        message.error
+    );
+    assert!(
+        message.error.contains("try again"),
+        "{what}: {}",
+        message.error
+    );
+}
+
+#[tokio::test]
+async fn a_busy_check_answers_503_on_start_and_dry_run() {
+    let (m, looping) = busy_host().await;
+    unavailable("start", start_as(&m, "host", "s", false).await.map(drop));
+    let (cap, headers) = host();
+    unavailable(
+        "dry run",
+        super::super::flows::dry_run_flow(
+            State(m.clone()),
+            Extension(cap),
+            headers,
+            Path(("own".into(), "s".into())),
+            Proto(wire::FlowDryRun::default()),
+        )
+        .await
+        .map(drop),
+    );
+    stop(&m, looping).await;
+}
+
+#[tokio::test]
+async fn a_busy_check_answers_503_on_check_and_test() {
+    let (m, looping) = busy_host().await;
+    let (cap, headers) = host();
+    unavailable(
+        "check",
+        super::super::flows::check_flow(
+            State(m.clone()),
+            Extension(cap.clone()),
+            headers.clone(),
+            Proto(wire::FlowCheckRequest {
+                project: "own".into(),
+                name: "s".into(),
+                text: STARTABLE.into(),
+                ..Default::default()
+            }),
+        )
+        .await
+        .map(drop),
+    );
+    unavailable(
+        "test",
+        super::super::flows::test_flow(
+            State(m.clone()),
+            Extension(cap),
+            headers,
+            Path(("own".into(), "s".into())),
+        )
+        .await
+        .map(drop),
+    );
+    stop(&m, looping).await;
+}
+
+#[tokio::test]
+async fn the_run_list_revision_tells_every_project_from_nothing_to_list() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
+    seed_done_run(&m, OWN, "mine", 1_000).await;
+    // An unknown project lists nothing; the host's unfiltered list then reads every project.
+    let Proto(nothing) = list(
+        &m,
+        serde_json::from_value(json!({"project": "nope"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(nothing.runs.is_empty());
+    let Proto(every) = list(
+        &m,
+        serde_json::from_value(json!({"since": nothing.revision})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!every.unchanged, "every project is another scope than none");
+    assert_eq!(every.runs.len(), 1);
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}

@@ -25,6 +25,8 @@ use starlark::syntax::AstModule;
 
 use super::api::dialect;
 use super::engine::evaluate::{Sources, sha256_hex};
+#[cfg(test)]
+use super::engine::isolate::EvalUnavailable;
 use super::engine::isolate::loads_isolated;
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
@@ -223,6 +225,28 @@ impl ProjectFiles {
         self.loads.get(&sha256_hex(text)).and_then(Option::as_ref)
     }
 
+    /// These files as a save of `name` leaves them: its text, and its tests replaced (`Some`),
+    /// deleted (`Some("")`) or kept (`None`). What is loaded stays as learned: learn the new
+    /// text first ([`FlowFiles::learn`]).
+    pub(crate) fn saved(&self, name: &str, text: &str, tests: Option<&str>) -> Self {
+        let mut saved = self.clone();
+        let before = usize::from(saved.flows.contains_key(&flow_file(name)))
+            + usize::from(saved.tests.contains_key(name));
+        saved.flows.insert(flow_file(name), text.to_owned());
+        match tests {
+            None => {}
+            Some("") => {
+                saved.tests.remove(name);
+            }
+            Some(tests) => {
+                saved.tests.insert(name.to_owned(), tests.to_owned());
+            }
+        }
+        let after = 1 + usize::from(saved.tests.contains_key(name));
+        saved.on_disk = (saved.on_disk + after).saturating_sub(before);
+        saved
+    }
+
     /// Texts whose loads are not yet known.
     fn unknown<'t>(&self, texts: impl IntoIterator<Item = (&'t String, &'t String)>) -> Sources {
         texts
@@ -287,6 +311,9 @@ pub(crate) struct FlowFiles {
     /// `flows.sqlite3`, opened on first use.
     db_path: PathBuf,
     db: SharedDb,
+    /// Test hook: texts whose loads are not yet known find no free child, as on a busy host.
+    #[cfg(test)]
+    unavailable: bool,
 }
 
 /// One lazily opened `flows.sqlite3` connection.
@@ -300,7 +327,38 @@ impl FlowFiles {
             config,
             db_path,
             db,
+            #[cfg(test)]
+            unavailable: false,
         }
+    }
+
+    /// Test hook: with `unavailable`, texts whose loads are not yet known find no free child.
+    #[cfg(test)]
+    pub(crate) fn busy(self, unavailable: bool) -> Self {
+        Self {
+            unavailable,
+            ..self
+        }
+    }
+
+    /// The loads of `texts` ([`learned`]), through the test hook.
+    async fn learned(&self, texts: &Sources) -> Result<BTreeMap<String, Loads>> {
+        #[cfg(test)]
+        if self.unavailable {
+            let known = KNOWN_LOADS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if texts
+                .values()
+                .any(|text| !known.contains_key(&sha256_hex(text)))
+            {
+                return Err(anyhow::Error::new(EvalUnavailable(
+                    "no free evaluation slot".to_owned(),
+                ))
+                .context("reading flow files' loads"));
+            }
+        }
+        learned(texts).await
     }
 
     pub(crate) fn project_dir(&self, project: &str) -> PathBuf {
@@ -314,7 +372,7 @@ impl FlowFiles {
             .await
             .context("reading flow files stopped")??;
         let unknown = files.unknown(&files.flows);
-        files.loads = learned(&unknown).await?;
+        files.loads = self.learned(&unknown).await?;
         Ok(files)
     }
 
@@ -328,7 +386,7 @@ impl FlowFiles {
     ) -> Result<()> {
         let unknown = files.unknown([(&path.to_owned(), &text.to_owned())]);
         if !unknown.is_empty() {
-            let mut learned = learned(&unknown).await?;
+            let mut learned = self.learned(&unknown).await?;
             files.loads.append(&mut learned);
         }
         Ok(())

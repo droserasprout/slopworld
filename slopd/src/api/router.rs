@@ -141,7 +141,8 @@ fn board_routes(m: App) -> Router<App> {
         ))
 }
 
-// Flows, runs and decisions (SW-690): shared like `shared_routes`; handlers check the `flows`
+// Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save, delete
+// and settings change are admitted exclusively (`flow_request`); handlers check the `flows`
 // permission and run ownership themselves. Answering is root-only (in `root_routes`).
 fn flow_routes(m: App) -> Router<App> {
     Router::new()
@@ -159,7 +160,23 @@ fn flow_routes(m: App) -> Router<App> {
             routes::DECISION,
             get(one_decision).delete(withdraw_decision),
         )
-        .layer(middleware::from_fn_with_state(m, shared_request))
+        .layer(middleware::from_fn_with_state(m, flow_request))
+}
+
+/// A flow's save, delete or settings change writes configuration: exclusive admission, so the
+/// store takes the exclusive boundary before its write lock (`application::flows`). Every
+/// other flow route is shared.
+async fn flow_request(State(m): State<App>, req: Request, next: Next) -> Response {
+    let changes_flow = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .is_some_and(|path| {
+            let method = req.method();
+            (path.as_str() == routes::FLOWS && method == axum::http::Method::POST)
+                || (path.as_str() == routes::FLOW && method == axum::http::Method::DELETE)
+                || (path.as_str() == routes::FLOW_SETTINGS && method == axum::http::Method::PUT)
+        });
+    bounded_request(m, req, next, !changes_flow).await
 }
 
 fn root_routes(m: App) -> Router<App> {

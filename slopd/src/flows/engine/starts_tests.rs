@@ -30,6 +30,7 @@ fn event_request(flow: &str, event: WorkspaceEvent) -> StartRequest {
         dry_run: false,
         parent: None,
         event: Some(event),
+        schedule: None,
         caller_agent: None,
         starter: crate::flows::engine::starts::Starter::Trigger,
     }
@@ -334,6 +335,7 @@ flow(name="Fixer", on=start(), inputs={"wt": param.worktree(), "agent": param.ag
             dry_run: false,
             parent: None,
             event: None,
+            schedule: None,
             caller_agent: Some("slop-7".to_owned()),
             starter: crate::flows::engine::starts::Starter::Host,
         })
@@ -775,4 +777,53 @@ async fn a_run_without_pinned_limits_fails_rather_than_act_unnarrowed() {
         row.error.as_deref(),
         Some("the run has no pinned limits to act within; start it again")
     );
+}
+
+#[tokio::test]
+async fn a_cancelled_start_holds_the_store_until_its_admission_ends() {
+    let h = Harness::new();
+    h.host.save("quick", QUICK, FlowMode::On);
+    let (reached_tx, reached) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    *h.engine.admit_pause.lock().unwrap() = Some((reached_tx, release_rx));
+    let starting = tokio::spawn({
+        let engine = Arc::clone(&h.engine);
+        async move {
+            engine
+                .start(StartRequest {
+                    project: PROJECT.to_owned(),
+                    flow: "quick".to_owned(),
+                    inputs: Json::Null,
+                    trigger: RunTrigger::Start { by: Actor::Host },
+                    dry_run: false,
+                    parent: None,
+                    event: None,
+                    schedule: None,
+                    caller_agent: None,
+                    starter: Starter::Host,
+                })
+                .await
+        }
+    });
+    tokio::task::spawn_blocking(move || reached.recv())
+        .await
+        .expect("joined")
+        .expect("the admission paused");
+    starting.abort();
+    assert!(starting.await.expect_err("cancelled").is_cancelled());
+
+    // The admission still runs: a delete cannot see no run and remove the flow meanwhile.
+    assert!(
+        h.host.store.try_lock().is_err(),
+        "the store is held by the admission, not by the dropped start"
+    );
+    release.send(()).expect("released");
+    let _released = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        Arc::clone(&h.host.store).lock_owned(),
+    )
+    .await
+    .expect("released after the admission");
+    let live = h.engine.db(|db| runs::list_live_runs(db)).await.unwrap();
+    assert_eq!(live.runs.len(), 1, "the admitted run is in");
 }

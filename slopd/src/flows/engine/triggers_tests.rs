@@ -644,3 +644,38 @@ async fn an_event_matched_on_an_earlier_read_starts_only_if_the_snapshot_still_m
         .unwrap();
     assert_eq!(saved, Some(1), "the event is consumed, not retried");
 }
+
+#[tokio::test]
+async fn a_due_schedule_starts_only_if_the_snapshot_still_declares_it() {
+    let h = Harness::new();
+    let hourly = r#"
+def main():
+    return "tick"
+
+flow(name="Hourly", on=schedule(every="1h"), main=main)
+"#;
+    h.host.save("hourly", hourly, FlowMode::On);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.host.advance(3_600_000);
+    // The engine read the schedule; a save since made the flow start-only, still On.
+    let before = h.host.flows.lock().unwrap().clone();
+    *h.host.stale_active.lock().unwrap() = Some(before);
+    h.host.save(
+        "hourly",
+        &hourly.replace("schedule(every=\"1h\")", "start()"),
+        FlowMode::On,
+    );
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert!(
+        runs_of(&h, "hourly").await.is_empty(),
+        "the replacement does not run on the schedule it dropped"
+    );
+    // The firing counts as passed: the mark moved to now, and nothing waits to retry.
+    let mark = h
+        .engine
+        .db(|db| super::super::runs::schedule_mark(db, "p1/hourly#0"))
+        .await
+        .unwrap();
+    assert_eq!(mark, Some(h.host.now_ms()));
+}

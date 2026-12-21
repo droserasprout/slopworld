@@ -3,9 +3,17 @@
 //! policy (`flows::access`), the check pipeline (`flows::engine`, evaluated in children) with
 //! the live workspace checks (`flows::workspace`), and the `flows` push.
 //!
-//! - Every save, delete and settings change holds the store's write lock from its reads to its
-//!   commit. A save commits its files and its settings in one recovery journal
-//!   (`Configuration::update_cfg_with_files`), so a crash leaves both or neither.
+//! - Lock order, everywhere: the session boundary first (shared for reads and starts,
+//!   exclusive where configuration is written), then the store's write lock. Nothing takes
+//!   the session boundary while it holds the write lock: a change that commits configuration
+//!   takes the exclusive boundary before the write lock, and the engine's snapshot and commit
+//!   hold (`saved`, `hold`) take no boundary under it.
+//! - Every save, delete, settings change, approval settlement and owner sweep runs as one
+//!   owned task ([`Flows::exclusive`]): the exclusive boundary, then the write lock, held from
+//!   its reads through its commit and publication, whatever happens to the request that asked
+//!   for it. The router admits these routes exclusively. A save commits its files and its
+//!   settings in one recovery journal (`Configuration::update_cfg_with_files`), so a crash
+//!   leaves both or neither, and nothing fallible runs after the commit.
 //! - Check results are kept by the texts checked (the flow, its tests and the project's other
 //!   files) and finished against live configuration on every read: a template, agent, column,
 //!   prompt or permission that changes shows at once.
@@ -37,9 +45,7 @@ use crate::flows::engine::evaluate::{Sources, sha256_hex};
 use crate::flows::engine::host::{
     FlowEntry, Gone, Grant as RunGrant, Granted, Held, RunGrant as HostRunGrant, host_commands,
 };
-use crate::flows::engine::isolate::{
-    CheckParts, EvalUnavailable, check_isolated, check_parts_isolated,
-};
+use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, check_parts_isolated};
 use crate::flows::events::Actor;
 use crate::flows::events::ColumnRef;
 use crate::flows::library::{
@@ -112,9 +118,10 @@ pub(crate) struct FlowsRuntime {
     seen: Mutex<Option<Revision>>,
     /// Departures and configuration at the last owner sweep.
     owners_seen: Mutex<Option<(u64, Arc<Config>)>>,
-    /// Test hook: the owner sweep waits here after its read, before the write lock.
+    /// Test hook: the next change ([`Flows::exclusive`]) waits here before the session
+    /// boundary (the owner sweep after its read).
     #[cfg(test)]
-    sweep_pause: super::inbox::Pause,
+    pub(crate) change_pause: super::inbox::Pause,
     /// Test hook: checks the cache does not hold find no free child, as on a busy host.
     #[cfg(test)]
     pub(crate) children_unavailable: std::sync::atomic::AtomicBool,
@@ -150,7 +157,7 @@ impl FlowsRuntime {
             seen: Mutex::new(None),
             owners_seen: Mutex::new(None),
             #[cfg(test)]
-            sweep_pause: Mutex::new(None),
+            change_pause: Mutex::new(None),
             #[cfg(test)]
             children_unavailable: std::sync::atomic::AtomicBool::new(false),
         }
@@ -203,6 +210,31 @@ pub(crate) struct SaveRequest {
 }
 
 impl SaveRequest {
+    /// The file changes this save commits in `project` (an ID) over `files` as read.
+    fn changes(
+        &self,
+        project: &str,
+        files: &ProjectFiles,
+    ) -> Vec<crate::storage::transaction::Change> {
+        let name = self.name.as_str();
+        let file = flow_file(name);
+        let mut changes = vec![if files.text(name).is_some() {
+            FlowFiles::write(project, &file, &self.text)
+        } else {
+            FlowFiles::create(project, &file, &self.text)
+        }];
+        match self.test_text.as_deref() {
+            None => {}
+            Some("") => {
+                if files.test_text(name).is_some() {
+                    changes.push(FlowFiles::retire(project, &test_file(name)));
+                }
+            }
+            Some(tests) => changes.push(FlowFiles::write(project, &test_file(name), tests)),
+        }
+        changes
+    }
+
     /// The name and the texts' sizes.
     fn check(&self) -> Result<()> {
         valid_name(&self.name)?;
@@ -297,7 +329,7 @@ impl Flows {
 
     fn files(&self) -> FlowFiles {
         let runtime = self.runtime();
-        FlowFiles::new(
+        let files = FlowFiles::new(
             self.app
                 .workspace
                 .configuration
@@ -307,7 +339,15 @@ impl Flows {
                 .clone(),
             runtime.db_path.clone(),
             runtime.db.clone(),
-        )
+        );
+        // Test hook: on a busy host, loads not yet known find no free child either.
+        #[cfg(test)]
+        let files = files.busy(
+            runtime
+                .children_unavailable
+                .load(std::sync::atomic::Ordering::SeqCst),
+        );
+        files
     }
 
     async fn config(&self) -> Arc<Config> {
@@ -473,7 +513,12 @@ impl Flows {
             return Err(no_flow(name));
         }
         let live = self.files().live_counts(&project.id).await?;
-        Ok(self.view(&config, project, &files, name, &live, true).await)
+        let view = self.view(&config, project, &files, name, &live, true).await;
+        // No child ran the check or the tests: no verdict to answer, try again.
+        if !view.settled {
+            return Err(unavailable(name).into());
+        }
+        Ok(view)
     }
 
     /// Checks unsaved text. In a project `caller` may read, `load()` resolves among the
@@ -487,24 +532,22 @@ impl Flows {
         text: &str,
         test_text: Option<&str>,
         run_tests: bool,
-    ) -> CheckReport {
+    ) -> Result<CheckReport> {
         let path = flow_file(name);
         let config = self.config().await;
         let project = caller.and_then(|caller| {
             find_project(&config, project).filter(|p| caller.may_read(&p.id).is_ok())
         });
         let (Some(caller), Some(project)) = (caller, project) else {
-            return check_isolated(
-                &CheckRequest {
-                    path: &path,
-                    text,
-                    test_text,
-                    run_tests,
-                    others: &Sources::new(),
-                },
-                &NoWorkspaceChecks,
-            )
-            .await;
+            let request = CheckRequest {
+                path: &path,
+                text,
+                test_text,
+                run_tests,
+                others: &Sources::new(),
+            };
+            return settled(name, self.checked(&request).await)
+                .map(|parts| parts.finish(&path, &NoWorkspaceChecks));
         };
         let files = match self.files().read(&project.id).await {
             Ok(files) => files,
@@ -523,17 +566,14 @@ impl Flows {
             .live_workspace(&config, project, self.owner(&owner).await)
             .await;
         let others = files.others(name);
-        check_isolated(
-            &CheckRequest {
-                path: &path,
-                text,
-                test_text,
-                run_tests,
-                others: &others,
-            },
-            &workspace,
-        )
-        .await
+        let request = CheckRequest {
+            path: &path,
+            text,
+            test_text,
+            run_tests,
+            others: &others,
+        };
+        settled(name, self.checked(&request).await).map(|parts| parts.finish(&path, &workspace))
     }
 
     // ── Changes ────────────────────────────────────────────────────────
@@ -542,7 +582,14 @@ impl Flows {
     /// refuse turning the flow on.
     pub(crate) async fn save(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
         request.check()?;
-        let _writes = self.runtime().writes.lock().await;
+        let caller = caller.clone();
+        self.exclusive(move |this| async move { this.save_held(&caller, request).await })
+            .await
+    }
+
+    /// [`Self::save`] under its write lock. Everything fallible runs before the commit: the
+    /// reply is the prepared files' view, so a committed save never answers an error.
+    async fn save_held(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
         let config = self.config().await;
         let project = resolve(&config, &request.project)?.clone();
         let name = request.name.as_str();
@@ -562,23 +609,18 @@ impl Flows {
         };
         let loaders = files.loaders_of(name);
         request.check_count(&files)?;
+        // What the reply reads, learned now: the new text's loads (a busy host answers 503
+        // before anything is written) and the live counts, which a save does not change.
+        let file = flow_file(name);
+        let mut saved_files = files.clone();
+        self.files()
+            .learn(&mut saved_files, &file, &request.text)
+            .await?;
+        let saved_files = saved_files.saved(name, &request.text, request.test_text.as_deref());
+        let live = self.files().live_counts(&project.id).await?;
 
         // Plan: the files, and every settings entry the save changes.
-        let file = flow_file(name);
-        let mut changes = vec![if on_disk.is_some() {
-            FlowFiles::write(&project.id, &file, &request.text)
-        } else {
-            FlowFiles::create(&project.id, &file, &request.text)
-        }];
-        match request.test_text.as_deref() {
-            None => {}
-            Some("") => {
-                if files.test_text(name).is_some() {
-                    changes.push(FlowFiles::retire(&project.id, &test_file(name)));
-                }
-            }
-            Some(tests) => changes.push(FlowFiles::write(&project.id, &test_file(name), tests)),
-        }
+        let changes = request.changes(&project.id, &files);
         // Kept before the commit, so a run can pin the version as soon as it is visible.
         self.files()
             .keep_source(&project.id, &file, &request.text)
@@ -642,13 +684,24 @@ impl Flows {
         for decision in &settled {
             self.withdraw(decision, caller.actor()).await;
         }
-        self.read(caller, &project.id, name, None).await
+        // The committed settings with the prepared files: no read that can fail.
+        let config = self.config().await;
+        let committed = find_project(&config, &project.id).unwrap_or(&project);
+        Ok(self
+            .view(&config, committed, &saved_files, name, &live, false)
+            .await)
     }
 
     /// Deletes a flow and its tests. Refused while it has live runs.
     pub(crate) async fn delete(&self, caller: &Caller, project: &str, name: &str) -> Result<()> {
         valid_name(name)?;
-        let _writes = self.runtime().writes.lock().await;
+        let (caller, project, name) = (caller.clone(), project.to_owned(), name.to_owned());
+        self.exclusive(move |this| async move { this.delete_held(&caller, &project, &name).await })
+            .await
+    }
+
+    /// [`Self::delete`] under its write lock.
+    async fn delete_held(&self, caller: &Caller, project: &str, name: &str) -> Result<()> {
         let config = self.config().await;
         let project = resolve(&config, project)?.clone();
         // The two files alone, not the directory: a directory grown past `MAX_FILES` on disk
@@ -705,7 +758,22 @@ impl Flows {
         change: SettingsChange,
     ) -> Result<FlowView> {
         valid_name(name)?;
-        let _writes = self.runtime().writes.lock().await;
+        let (caller, project, name) = (caller.clone(), project.to_owned(), name.to_owned());
+        self.exclusive(move |this| async move {
+            this.set_settings_held(&caller, &project, &name, change)
+                .await
+        })
+        .await
+    }
+
+    /// [`Self::set_settings`] under its write lock.
+    async fn set_settings_held(
+        &self,
+        caller: &Caller,
+        project: &str,
+        name: &str,
+        change: SettingsChange,
+    ) -> Result<FlowView> {
         let config = self.config().await;
         let project = resolve(&config, project)?.clone();
         let files = self.files().read(&project.id).await?;
@@ -749,7 +817,6 @@ impl Flows {
                     .await?;
             }
         }
-        drop(_writes);
         self.read(caller, &project.id, name, None).await
     }
 
@@ -857,28 +924,16 @@ impl Flows {
             }
         }
         if !gone.is_empty() {
-            #[cfg(test)]
-            super::inbox::pause_at(&self.runtime().sweep_pause).await;
-            let _writes = self.runtime().writes.lock().await;
             let turned_off = gone.clone();
-            self.configuration()
-                .update_cfg(ConfigMutation::Projects, move |cfg| {
-                    for (project, name, owner) in &turned_off {
-                        // Read before the write lock: a save since may have given the flow
-                        // to the user, who keeps it running.
-                        if let Some(settings) = cfg
-                            .projects
-                            .iter_mut()
-                            .find(|p| p.id == *project)
-                            .and_then(|p| p.flows.get_mut(name))
-                            && settings.owner.agent_id() == Some(owner.as_str())
-                        {
-                            settings.mode = FlowMode::Off;
-                        }
-                    }
-                    Ok(())
-                })
-                .await?;
+            self.exclusive(move |this| async move {
+                this.configuration()
+                    .update_cfg(ConfigMutation::Projects, move |cfg| {
+                        turn_off(cfg, &turned_off);
+                        Ok(())
+                    })
+                    .await
+            })
+            .await?;
             for (project, flow, _) in &gone {
                 tracing::info!(project = %project, flow = %flow, "turned off a flow whose owner is gone");
             }
@@ -901,6 +956,31 @@ impl Flows {
 
     fn configuration(&self) -> super::Configuration {
         super::Configuration::new(&self.app)
+    }
+
+    /// Runs a change of the store as an owned task: the exclusive session boundary, then the
+    /// write lock, both held until `change` ends. Cancelling the caller's future leaves the
+    /// task running, so neither is released before the change's commit and publication end.
+    /// Inside a shared boundary this panics (`owned_session_operation`): the router admits
+    /// changes exclusively.
+    async fn exclusive<T, F, Fut>(&self, change: F) -> T
+    where
+        F: FnOnce(Flows) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        #[cfg(test)]
+        super::inbox::pause_at(&self.runtime().change_pause).await;
+        let this = self.clone();
+        self.app
+            .sessions
+            .owned_session_operation(Box::pin(async move {
+                let writes = Arc::clone(&this.runtime().writes).lock_owned().await;
+                let changed = Box::pin(change(this)).await;
+                drop(writes);
+                changed
+            }))
+            .await
     }
 
     async fn agent_exists(&self, identity: &str) -> bool {
@@ -1050,15 +1130,7 @@ impl Flows {
             run_tests: true,
             others: &others,
         };
-        #[cfg(test)]
-        if self
-            .runtime()
-            .children_unavailable
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return crate::flows::engine::isolate::unavailable_parts(&request);
-        }
-        let parts = check_parts_isolated(&request).await;
+        let parts = self.checked(&request).await;
         if parts.settled {
             let mut checks = self
                 .runtime()
@@ -1071,6 +1143,19 @@ impl Flows {
             checks.insert(key, parts.clone());
         }
         parts
+    }
+
+    /// The children's part of a check, run now.
+    async fn checked(&self, request: &CheckRequest<'_>) -> CheckParts {
+        #[cfg(test)]
+        if self
+            .runtime()
+            .children_unavailable
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return crate::flows::engine::isolate::unavailable_parts(request);
+        }
+        check_parts_isolated(request).await
     }
 
     async fn view(
@@ -1410,6 +1495,23 @@ impl Flows {
     }
 }
 
+/// Turns Off each (project, flow, departed owner) the sweep read, where that owner still owns
+/// the flow: read before the write lock, a save since may have given it to the user, who keeps
+/// it running.
+fn turn_off(cfg: &mut Config, gone: &[(String, String, String)]) {
+    for (project, name, owner) in gone {
+        if let Some(settings) = cfg
+            .projects
+            .iter_mut()
+            .find(|p| p.id == *project)
+            .and_then(|p| p.flows.get_mut(name))
+            && settings.owner.agent_id() == Some(owner.as_str())
+        {
+            settings.mode = FlowMode::Off;
+        }
+    }
+}
+
 /// `owner`'s grant narrowed by `limits`: its permissions, and the commands `host.run` may
 /// execute by the ownership rule (`engine::host::host_commands`).
 fn narrowed(owner: &Actor, grant: &Grant, limits: &LimitsSpec) -> RunGrant {
@@ -1438,6 +1540,28 @@ fn unavailable(flow: &str) -> anyhow::Error {
     .context(format!("checking flow {flow}"))
 }
 
+/// A store error as the engine reads it, with `what` the read: an unavailable check stays
+/// typed (`EvalUnavailable`), so a start answers "try again" (503), never a failure.
+fn catalog_error(error: FlowError, what: String) -> anyhow::Error {
+    match error {
+        FlowError::Unavailable(message) => {
+            anyhow::Error::new(EvalUnavailable(message)).context(what)
+        }
+        FlowError::Internal(error) => error.context(what),
+        other => anyhow::anyhow!("{what}: {other}"),
+    }
+}
+
+/// A check's parts when a child ran it (a limit it hit is a verdict, kept as diagnostics);
+/// none ran: unavailable, try again.
+fn settled(flow: &str, parts: CheckParts) -> Result<CheckParts> {
+    if parts.settled {
+        Ok(parts)
+    } else {
+        Err(unavailable(flow).into())
+    }
+}
+
 /// The flow store as the engine's [`FlowCatalog`].
 pub(crate) struct StoreCatalog(Flows);
 
@@ -1457,7 +1581,7 @@ impl FlowCatalog for StoreCatalog {
             self.0
                 .saved(project, name)
                 .await
-                .map_err(|error| anyhow::anyhow!("reading flow {name}: {error}"))
+                .map_err(|error| catalog_error(error, format!("reading flow {name}")))
         })
     }
 
@@ -1466,7 +1590,7 @@ impl FlowCatalog for StoreCatalog {
             self.0
                 .active()
                 .await
-                .map_err(|error| anyhow::anyhow!("reading the active flows: {error}"))
+                .map_err(|error| catalog_error(error, "reading the active flows".to_owned()))
         })
     }
 
@@ -1479,7 +1603,7 @@ impl FlowCatalog for StoreCatalog {
             self.0
                 .hold(project, flow)
                 .await
-                .map_err(|error| anyhow::anyhow!("holding flow {flow}: {error}"))
+                .map_err(|error| catalog_error(error, format!("holding flow {flow}")))
         })
     }
 

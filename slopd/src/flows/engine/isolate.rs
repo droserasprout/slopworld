@@ -225,7 +225,10 @@ impl TryFrom<JournalRecord> for JournalEntry {
 // ── The daemon's side ──────────────────────────────────────────────────
 
 /// The check pipeline with flow text evaluated in children: the check stages in one, the
-/// tests (when asked and the text parses) in another, then the live checks here.
+/// tests (when asked and the text parses) in another, then the live checks here. The store
+/// runs the parts itself (`check_parts_isolated`), to answer an unsettled check as
+/// unavailable.
+#[cfg(test)]
 pub(crate) async fn check_isolated(
     request: &CheckRequest<'_>,
     workspace: &(dyn WorkspaceChecks + Sync),
@@ -233,6 +236,7 @@ pub(crate) async fn check_isolated(
     check_with(&Runner::shared(), request, workspace).await
 }
 
+#[cfg(test)]
 async fn check_with(
     runner: &Runner<'_>,
     request: &CheckRequest<'_>,

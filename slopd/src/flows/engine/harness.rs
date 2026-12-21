@@ -143,6 +143,8 @@ pub(crate) struct FakeHost {
     pub(crate) deleted_before_commit: std::sync::atomic::AtomicBool,
     /// What `active_flows` answers instead of the saved flows: a read from before a save.
     pub(crate) stale_active: Mutex<Option<Vec<FlowEntry>>>,
+    /// The store's write lock as `hold` takes it for a start's commit.
+    pub(crate) store: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Default for FakeHost {
@@ -174,6 +176,7 @@ impl Default for FakeHost {
             granted: Mutex::default(),
             deleted_before_commit: std::sync::atomic::AtomicBool::new(false),
             stale_active: Mutex::default(),
+            store: Arc::default(),
         }
     }
 }
@@ -335,7 +338,13 @@ impl EngineHost for FakeHost {
             && lock(&self.flows)
                 .iter()
                 .any(|saved| saved.project == project && saved.name == flow);
-        Box::pin(async move { Ok(exists.then(|| Box::new(()) as StoreHold)) })
+        let store = Arc::clone(&self.store);
+        Box::pin(async move {
+            if !exists {
+                return Ok(None);
+            }
+            Ok(Some(Box::new(store.lock_owned().await) as StoreHold))
+        })
     }
 
     fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
@@ -854,6 +863,7 @@ impl Harness {
                 dry_run: false,
                 parent: None,
                 event: None,
+                schedule: None,
                 caller_agent: None,
                 starter: crate::flows::engine::starts::Starter::Host,
             })
@@ -880,6 +890,7 @@ impl Harness {
                 dry_run,
                 parent: None,
                 event: None,
+                schedule: None,
                 caller_agent: None,
                 starter,
             })

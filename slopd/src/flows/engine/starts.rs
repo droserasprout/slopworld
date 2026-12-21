@@ -16,6 +16,8 @@
 //! 5. **Publish**: `run.started`, `RunsChanged`, and the run's first step.
 
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::PoisonError;
 
 use serde_json::{Map, Value as Json, json};
 
@@ -53,6 +55,8 @@ pub(crate) struct StartRequest {
     pub(crate) parent: Option<String>,
     /// The trigger event (event starts).
     pub(crate) event: Option<WorkspaceEvent>,
+    /// The schedule that fired (schedule starts), as the read that found it due declared it.
+    pub(crate) schedule: Option<TriggerSpec>,
     /// The calling agent's name: an `agent` input defaulting to `"attached"` takes it.
     pub(crate) caller_agent: Option<String>,
     /// Who asks, authorized against the snapshot the start admits.
@@ -174,7 +178,16 @@ impl std::fmt::Display for StartError {
 }
 
 impl From<anyhow::Error> for StartError {
+    /// A read that found no free evaluation child (the store's check of a flow, typed
+    /// `EvalUnavailable` anywhere in the chain) is [`StartError::Unavailable`]: try again.
     fn from(error: anyhow::Error) -> Self {
+        if error.chain().any(|cause| {
+            cause
+                .downcast_ref::<super::isolate::EvalUnavailable>()
+                .is_some()
+        }) {
+            return StartError::Unavailable(format!("{error:#}"));
+        }
         StartError::Internal(error)
     }
 }
@@ -342,61 +355,51 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// Admits the planned row in one transaction (key, live cap, rate, event dedupe); a taken
     /// ID is retried with a new one. The store is held meanwhile, and the flow must still
-    /// exist: a delete checks for live runs under the same hold.
-    async fn commit(
-        &self,
-        mut run: NewRun,
-        caps: Caps,
-        flow: &str,
-    ) -> Result<Committed, StartError> {
-        let _held = self
+    /// exist: a delete checks for live runs under the same hold. The hold moves into the
+    /// blocking admission, which runs to its end even when the start's future is dropped: it
+    /// is released only after the row is in (or refused), never while the admission is queued.
+    async fn commit(&self, run: NewRun, caps: Caps, flow: &str) -> Result<Committed, StartError> {
+        let held = self
             .host
             .hold(&run.project, flow)
             .await?
             .ok_or_else(|| StartError::NotFound(format!("flow {flow} was deleted")))?;
-        let mut attempts = 0;
-        loop {
-            let planned = run.clone();
-            let admitted = self.db(move |db| {
-                let admitted = runs::admit_run(db, &planned, caps)?;
-                let row = match &admitted {
-                    Admitted::Created(Created::Run) => runs::load_run(db, &planned.id)?,
-                    Admitted::Duplicate { run } => runs::load_run(db, run)?,
-                    _ => None,
-                };
-                Ok((admitted, row))
-            });
-            match admitted.await? {
-                (Admitted::Created(Created::Run), Some(row)) => return Ok(Committed::Created(row)),
-                (Admitted::Duplicate { .. }, Some(row)) => return Ok(Committed::Duplicate(row)),
-                (Admitted::Created(Created::IdTaken), _) if attempts < ID_ATTEMPTS => {
-                    attempts += 1;
-                    run.id = runs::new_run_id();
-                }
-                (Admitted::Created(Created::KeyHeld { run: holder }), _) => {
-                    return Err(StartError::KeyHeld {
-                        run: holder,
-                        key: run.key.unwrap_or_default(),
-                    });
-                }
-                (Admitted::LiveCap { live }, _) => {
-                    return Err(StartError::Limit(format!(
-                        "flow {flow} has {live} live runs; limits(live_runs={})",
-                        caps.live_runs
-                    )));
-                }
-                (Admitted::RateLimited { started }, _) => {
-                    return Err(StartError::Limit(format!(
-                        "flow {flow} started {started} runs in the last minute; limits(runs_per_minute={})",
-                        caps.runs_per_minute
-                    )));
-                }
-                (admitted, _) => {
-                    return Err(StartError::Internal(anyhow::anyhow!(
-                        "starting a run: {admitted:?}"
-                    )));
-                }
+        #[cfg(test)]
+        let pause = self
+            .admit_pause
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let admitted = self.db(move |db| {
+            let _held = held;
+            #[cfg(test)]
+            if let Some((reached, release)) = pause
+                && reached.send(()).is_ok()
+            {
+                // A test that dropped its end releases at once.
+                let _released = release.recv();
             }
+            admit_with_retries(db, run, caps)
+        });
+        let (admitted, run) = admitted.await?;
+        match admitted {
+            (Admitted::Created(Created::Run), Some(row)) => Ok(Committed::Created(row)),
+            (Admitted::Duplicate { .. }, Some(row)) => Ok(Committed::Duplicate(row)),
+            (Admitted::Created(Created::KeyHeld { run: holder }), _) => Err(StartError::KeyHeld {
+                run: holder,
+                key: run.key.unwrap_or_default(),
+            }),
+            (Admitted::LiveCap { live }, _) => Err(StartError::Limit(format!(
+                "flow {flow} has {live} live runs; limits(live_runs={})",
+                caps.live_runs
+            ))),
+            (Admitted::RateLimited { started }, _) => Err(StartError::Limit(format!(
+                "flow {flow} started {started} runs in the last minute; limits(runs_per_minute={})",
+                caps.runs_per_minute
+            ))),
+            (admitted, _) => Err(StartError::Internal(anyhow::anyhow!(
+                "starting a run: {admitted:?}"
+            ))),
         }
     }
 
@@ -681,6 +684,7 @@ impl<X: Executor + 'static> Engine<X> {
             dry_run: ctx.mode == FlowMode::DryRun,
             parent: Some(ctx.run.clone()),
             event: None,
+            schedule: None,
             caller_agent: None,
             // The run starts flows as its owner may: the `flows` permission the routes apply.
             starter: Starter::Run {
@@ -808,29 +812,61 @@ fn start_mode(
     Ok(mode)
 }
 
-/// An event start re-matches its event against the snapshot it starts: the event was matched
-/// on an earlier read of the flow, and a save since may have dropped the trigger. A refusal is
-/// final, so the event counts as consumed for this flow.
+/// [`Engine::commit`]'s admission, in its blocking transaction: a taken ID is retried with a
+/// new one. Returns the admission with the row it names and the run as last planned.
+fn admit_with_retries(
+    db: &mut rusqlite::Connection,
+    mut run: NewRun,
+    caps: Caps,
+) -> anyhow::Result<((Admitted, Option<RunRow>), NewRun)> {
+    let mut attempts = 0;
+    loop {
+        let admitted = runs::admit_run(db, &run, caps)?;
+        let row = match &admitted {
+            Admitted::Created(Created::Run) => runs::load_run(db, &run.id)?,
+            Admitted::Duplicate { run } => runs::load_run(db, run)?,
+            _ => None,
+        };
+        if matches!(admitted, Admitted::Created(Created::IdTaken)) && attempts < ID_ATTEMPTS {
+            attempts += 1;
+            run.id = runs::new_run_id();
+            continue;
+        }
+        return Ok(((admitted, row), run));
+    }
+}
+
+/// A trigger start re-matches what fired against the snapshot it starts: the event or the
+/// schedule was matched on an earlier read of the flow, and a save since may have dropped the
+/// trigger. A refusal is final: the event counts as consumed, the firing as passed.
 fn still_triggered(
     Admissible {
         flow, declaration, ..
     }: &Admissible,
     request: &StartRequest,
 ) -> Result<(), StartError> {
-    let (RunTrigger::Event { .. }, Some(event)) = (&request.trigger, &request.event) else {
-        return Ok(());
+    let (matched, what) = match (&request.trigger, &request.event, &request.schedule) {
+        (RunTrigger::Event { .. }, Some(event), _) => (
+            declaration
+                .triggers
+                .iter()
+                .any(|trigger| crate::flows::filter::matches(trigger, event)),
+            event.kind.name().to_owned(),
+        ),
+        // A schedule fires only while the snapshot declares that same schedule.
+        (RunTrigger::Schedule { .. }, _, Some(schedule)) => (
+            declaration.triggers.contains(schedule),
+            "the schedule that fired".to_owned(),
+        ),
+        (RunTrigger::Schedule { .. }, _, None) => (false, "a schedule".to_owned()),
+        _ => return Ok(()),
     };
-    if declaration
-        .triggers
-        .iter()
-        .any(|trigger| crate::flows::filter::matches(trigger, event))
-    {
+    if matched {
         return Ok(());
     }
     Err(StartError::Refused(format!(
-        "flow {} no longer declares a trigger matching {}",
-        flow.name,
-        event.kind.name()
+        "flow {} no longer declares a trigger matching {what}",
+        flow.name
     )))
 }
 

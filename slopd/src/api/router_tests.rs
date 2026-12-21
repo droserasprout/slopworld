@@ -319,3 +319,86 @@ async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_
             .any(|session| session.name == "unrelated")
     );
 }
+
+/// A flow's save, settings change and delete write configuration, which takes the exclusive
+/// session boundary: the router admits them exclusively (a shared admission would make the
+/// commit panic), and each commits through the full stack.
+#[tokio::test]
+async fn flow_changes_are_admitted_exclusively_and_commit_through_the_router() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let owner = crate::application::test_application(Config {
+        projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
+        .layer(middleware::from_fn(
+            super::super::protobuf::normalize_errors,
+        ));
+    let send = |method: &str, path: &str, body: Vec<u8>| {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(TOKEN_HEADER, "test-root-token")
+            .header(crate::shared::protocol::SESSION_HEADER, crate::tasks::HOST)
+            .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+            .body(Body::from(body))
+            .unwrap();
+        let app = app.clone();
+        let label = format!("{method} {path}");
+        async move {
+            let response =
+                tokio::time::timeout(std::time::Duration::from_secs(10), app.oneshot(request))
+                    .await
+                    .unwrap_or_else(|_| panic!("{label} stalled"))
+                    .unwrap();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+                .await
+                .unwrap();
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "{label}: {:?}",
+                wire::Error::decode(bytes.as_ref())
+            );
+        }
+    };
+    let text = "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n";
+    send(
+        "POST",
+        "/api/flows",
+        wire::FlowSave {
+            project: "own".into(),
+            name: "m".into(),
+            text: text.into(),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    send(
+        "PUT",
+        "/api/flows/own/m/settings",
+        wire::FlowSettings {
+            mode: Some("dry_run".into()),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    let mode = |config: &Config| {
+        config.projects[0]
+            .flows
+            .get("m")
+            .map(|settings| settings.mode)
+    };
+    assert_eq!(
+        mode(&*owner.config_authority.snapshot().await),
+        Some(crate::flows::store::FlowMode::DryRun)
+    );
+    send("DELETE", "/api/flows/own/m", Vec::new()).await;
+    assert_eq!(mode(&*owner.config_authority.snapshot().await), None);
+}

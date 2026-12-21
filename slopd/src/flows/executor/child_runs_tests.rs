@@ -69,6 +69,7 @@ async fn a_parent_passes_a_worktree_to_its_child_through_the_executor() {
             dry_run: false,
             parent: None,
             event: None,
+            schedule: None,
             caller_agent: None,
             starter: crate::flows::engine::starts::Starter::Host,
         })

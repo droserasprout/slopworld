@@ -251,7 +251,8 @@ pub(crate) async fn check_flow(
             q.test_text.as_deref(),
             q.run_tests,
         )
-        .await;
+        .await
+        .map_err(flow_error)?;
     Ok(Proto(check_reply(&q.project, &q.name, &report)))
 }
 
@@ -482,6 +483,7 @@ pub(crate) async fn start_flow(
             dry_run: q.dry_run,
             parent: None,
             event: None,
+            schedule: None,
             caller_agent: caller.agent_name(),
             starter: caller.starter(),
         })
@@ -538,11 +540,18 @@ pub(crate) async fn list_runs(
     let live = q.live.unwrap_or(false);
     // The revision names the authorized query as well as the runs: a caller whose access
     // or project changes, or a filter that resolves differently, reads afresh.
+    // The scope named explicitly: every project, one project, or nothing to list, which
+    // JSON would otherwise both write as null.
+    let scope_key = match &scope {
+        None => serde_json::json!({"none": true}),
+        Some(None) => serde_json::json!({"all": true}),
+        Some(Some(project)) => serde_json::json!({"project": project}),
+    };
     let revision = content_hash(
         serde_json::json!({
             "runs": engine_revision,
             "caller": caller.fingerprint(),
-            "scope": scope,
+            "scope": scope_key,
             "flow": flow,
             "live": live,
         })

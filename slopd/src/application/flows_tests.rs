@@ -1049,7 +1049,7 @@ async fn the_owner_sweep_spares_a_flow_the_user_took_over_since_its_read() {
     // The sweep reads alice's flow as orphaned, then waits before its write lock.
     let reached = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.flows.sweep_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    *app.services.flows.change_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
     let sweep = tokio::spawn({
         let app = app.clone();
         async move { Flows::new(&app).maintain().await }
@@ -1746,4 +1746,187 @@ async fn a_snapshot_waits_for_a_save_under_way() {
         .expect("read")
         .expect("exists");
     assert_eq!(entry.sources.get("m.star").map(String::as_str), Some(FLOW));
+}
+
+/// Brings one maintenance change (an approval settlement or the owner sweep) to its pause,
+/// then, under the shared boundary as a start's request holds it, lets it go on and reads a
+/// start's snapshot. The change waits for the exclusive boundary before the write lock, so
+/// the snapshot is read and the request ends; the change then commits.
+async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str) {
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.flows.change_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let maintaining = tokio::spawn({
+        let app = app.clone();
+        async move { Flows::new(&app).maintain().await }
+    });
+    reached.notified().await;
+    let configuration = crate::application::Configuration::new(app);
+    let request = configuration.session_read_request(async {
+        release.notify_one();
+        // The change queues for the exclusive boundary meanwhile.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        Flows::new(app).saved(OWN, "m").await
+    });
+    let entry = Box::pin(tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        request,
+    ))
+    .await
+    .unwrap_or_else(|_| panic!("{path}: the start's snapshot deadlocked"))
+    .expect("read")
+    .expect("exists");
+    assert_eq!(entry.sources.get("m.star").map(String::as_str), Some(FLOW));
+    tokio::time::timeout(std::time::Duration::from_secs(10), maintaining)
+        .await
+        .unwrap_or_else(|_| panic!("{path}: the change never committed"))
+        .expect("joined");
+}
+
+#[tokio::test]
+async fn a_starts_snapshot_under_a_shared_request_never_deadlocks_with_settling_or_sweeping() {
+    // Settling: an open request whose decision is gone is cleared.
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    crate::application::Configuration::new(&app)
+        .update_cfg(ConfigMutation::Projects, |cfg| {
+            project_mut(cfg, OWN)?
+                .flows
+                .get_mut("m")
+                .ok_or_else(|| anyhow::anyhow!("no settings"))?
+                .approval_request = Some(crate::config::ApprovalRequestCfg {
+                decision: "gone".into(),
+                hash: "h".into(),
+                mode: FlowMode::On,
+            });
+            Ok(())
+        })
+        .await
+        .expect("request recorded");
+    Box::pin(a_snapshot_under_a_shared_request_passes(&app, "settling")).await;
+    assert!(
+        settings(&app, "m")
+            .await
+            .is_some_and(|s| s.approval_request.is_none())
+    );
+
+    // Sweeping: a flow whose owner is gone turns off.
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "a", FLOW, None)
+        .await
+        .expect("alice's flow");
+    Flows::new(&app)
+        .set_settings(
+            &alice,
+            "own",
+            "a",
+            SettingsChange {
+                mode: Some(FlowMode::DryRun),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("dry run");
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
+        .await
+        .expect("alice removed");
+    Box::pin(a_snapshot_under_a_shared_request_passes(&app, "sweeping")).await;
+    assert_eq!(
+        settings(&app, "a").await.map(|s| s.mode),
+        Some(FlowMode::Off)
+    );
+}
+
+#[tokio::test]
+async fn a_cancelled_save_keeps_the_store_until_its_commit_is_published() {
+    let app = app();
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    // The save stops after its files are on disk, before the configuration is published.
+    let committed = Arc::new(tokio::sync::Barrier::new(2));
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.workspace.configuration.commit_pause.lock().unwrap() =
+        Some((committed.clone(), release.clone()));
+    let saving = tokio::spawn({
+        let app = app.clone();
+        async move { save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW))).await }
+    });
+    committed.wait().await;
+    eprintln!(
+        "held before abort: {}",
+        app.services.flows.writes.try_lock().is_err()
+    );
+    saving.abort();
+    assert!(saving.await.expect_err("cancelled").is_cancelled());
+
+    // The commit owns the write lock: no snapshot pairs the new files with the old settings.
+    assert!(
+        app.services.flows.writes.try_lock().is_err(),
+        "the store is held through publication"
+    );
+    let reading = tokio::spawn({
+        let app = app.clone();
+        async move { Flows::new(&app).saved(OWN, "m").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!reading.is_finished(), "the snapshot waits for the commit");
+    release.notify_one();
+    let entry = reading
+        .await
+        .expect("joined")
+        .expect("read")
+        .expect("exists");
+    assert_eq!(
+        entry.sources.get("m.star").map(String::as_str),
+        Some(FLOW_2)
+    );
+}
+
+#[tokio::test]
+async fn a_save_fails_before_its_commit_or_answers_the_committed_version() {
+    let app = app();
+    // Texts no other test saves, so whether their loads are known is this test's alone.
+    let first =
+        "def main():\n    return 'reply-first'\n\nflow(name=\"M\", on=start(), main=main)\n";
+    let known =
+        "def main():\n    return 'reply-known'\n\nflow(name=\"M\", on=start(), main=main)\n";
+    let unknown =
+        "def main():\n    return 'reply-unknown'\n\nflow(name=\"M\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "m", first, None)
+        .await
+        .expect("saved");
+    save(&app, &Caller::Host, "k", known, None)
+        .await
+        .expect("its loads are known now");
+    app.services
+        .flows
+        .children_unavailable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    // A text whose loads no child can read is refused before anything is written.
+    let busy = save(&app, &Caller::Host, "m", unknown, Some(&hash(first))).await;
+    assert!(matches!(&busy, Err(FlowError::Unavailable(_))), "{busy:?}");
+    assert_eq!(
+        std::fs::read_to_string(flow_dir(&app).join("m.star")).expect("on disk"),
+        first
+    );
+
+    // One whose loads are known commits, and its reply is the prepared version, unchecked.
+    let view = save(&app, &Caller::Host, "m", known, Some(&hash(first)))
+        .await
+        .expect("committed and answered");
+    assert_eq!(view.text, known);
+    assert!(!view.settled, "no child checked it");
+    assert_eq!(
+        std::fs::read_to_string(flow_dir(&app).join("m.star")).expect("on disk"),
+        known
+    );
 }

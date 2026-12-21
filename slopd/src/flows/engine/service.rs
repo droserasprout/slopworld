@@ -101,7 +101,15 @@ pub(crate) struct Engine<X> {
     /// Bumped on every run change; with `boot`, the `GET /api/runs` revision.
     revision: AtomicU64,
     boot: u32,
+    /// Test hook: the next start's admission signals the first and waits on the second, in
+    /// its blocking transaction with the store held.
+    #[cfg(test)]
+    pub(crate) admit_pause: Mutex<Option<AdmitPause>>,
 }
+
+/// [`Engine::admit_pause`]'s two ends: reached, then release.
+#[cfg(test)]
+pub(crate) type AdmitPause = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
 /// The engine's connection to `flows.sqlite3`, opened on first use. Every access runs on the
 /// blocking pool; the mutex serializes them (writes take SQLite's lock anyway).
@@ -136,6 +144,8 @@ impl<X: Executor + 'static> Engine<X> {
             run_locks: KeyedLocks::default(),
             revision: AtomicU64::new(0),
             boot: rand::random(),
+            #[cfg(test)]
+            admit_pause: Mutex::new(None),
         }
     }
 
