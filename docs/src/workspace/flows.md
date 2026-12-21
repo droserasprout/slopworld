@@ -154,7 +154,8 @@ def test_rebase_conflict_sends_a_fix():
 
 ### Dry run
 
-**Try** runs the saved flow once against given inputs, or a recorded event, with no side
+**Try** runs the saved flow once with the inputs you give, optionally replaying a recorded
+event as its trigger (the event supplies no inputs: fill them in as for Start), with no side
 effects: reads are real, writes answer placeholders, and waits on placeholders end at once.
 The transcript lists every call it would make. `slopctl flow dry-run NAME` does the same.
 
@@ -175,7 +176,8 @@ triggers start on their own while On or in Dry run.
 A run is one execution. Its status is **running**, **waiting**, **needs you**,
 **uncertain**, **done**, **failed** or **cancelled**. A flow's page lists its runs, and the
 diagram marks the step each live run is on. A run keeps the version of the flow it started
-on: editing the flow does not change it. Cancel and start again to use the new version.
+on: editing the flow does not change it. Runs still on an earlier version are listed beside
+the diagram instead of marked on it. Cancel and start again to use the new version.
 
 The run page shows:
 
