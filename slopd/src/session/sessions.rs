@@ -26,6 +26,34 @@ impl SessionRuntime {
         Ok(())
     }
 
+    /// Refuses unless the session called `name` is still the one with the persistent
+    /// `identity` a caller authorized: the live row's, else the saved one's. A name nothing
+    /// holds passes (acting on it reaches no one). Callers check inside the session
+    /// operation that acts, so a replacement cannot take the name in between.
+    pub(crate) async fn ensure_identity(&self, name: &str, identity: &str) -> Result<()> {
+        let live = self
+            .live
+            .read()
+            .await
+            .get(name)
+            .map(|live| live.cfg.state_id.clone());
+        let held = match live {
+            Some(held) => Some(held),
+            None => self
+                .config_authority
+                .read_config()
+                .await
+                .session(name)
+                .map(|session| session.state_id.clone()),
+        };
+        match held {
+            Some(held) if held != identity => {
+                bail!("agent {name} was replaced since it was named; nothing was done")
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) async fn host_sessions(&self) -> Vec<String> {
         self.live
             .read()

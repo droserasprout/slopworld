@@ -135,21 +135,31 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
         .map(drop)
 }
 
-/// Types `text` into the agent's prompt and submits it, as a follow-up delivers: prepared
-/// under admission, readiness awaited outside it, submitted under the session operation.
+/// Types `text` into the agent's prompt and submits it, as a follow-up delivers.
 async fn prompt(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: PromptArgs = decode(call)?;
     let session = visible(app, ctx, &AgentRef::parse(&args.agent)?).await?;
     reaches_session(app, ctx, &session, "followup").await?;
+    prompt_authorized(app, &session, &args.text).await?;
+    nothing()
+}
+
+/// Delivers to the authorized `session` by its stable identity: prepared under admission
+/// only while its name still belongs to that identity, readiness awaited outside it,
+/// submitted under the session operation to that run only.
+async fn prompt_authorized(app: &Application, session: &SessionCfg, text: &str) -> Result<()> {
     let target = Configuration::new(app)
-        .session_request(app.sessions.prepare_followup(&session.name, &args.text))
+        .session_request(app.sessions.prepare_followup_for(
+            &session.name,
+            &session.state_id,
+            text,
+        ))
         .await?;
     app.sessions.wait_followup(&target).await?;
-    let sessions = app.sessions.clone();
+    let (sessions, text) = (app.sessions.clone(), text.to_owned());
     app.sessions
-        .owned_session_operation(async move { sessions.submit_followup(&target, &args.text).await })
-        .await?;
-    nothing()
+        .owned_session_operation(async move { sessions.submit_followup(&target, &text).await })
+        .await
 }
 
 #[derive(Deserialize)]
@@ -161,7 +171,10 @@ async fn stop(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     let args: StopArgs = decode(call)?;
     let session = visible(app, ctx, &AgentRef::parse(&args.agent)?).await?;
     reaches_session(app, ctx, &session, "lifecycle").await?;
-    app.sessions.stop(&session.name).await?;
+    // The authorized agent only: a replacement holding its name since stays running.
+    app.sessions
+        .stop_identity(&session.name, &session.state_id)
+        .await?;
     nothing()
 }
 

@@ -1,5 +1,5 @@
-//! `agent.*` as a run: the project's agents, those attached to a worktree, and the
-//! permissions acting on them needs.
+//! `agent.*` as a run: the project's agents, those attached to a worktree, the
+//! permissions acting on them needs, and acting only on the agent authorized.
 use serde_json::json;
 
 use crate::config::PermissionScope;
@@ -83,4 +83,36 @@ async fn prompting_and_stopping_need_their_scopes() {
         )
         .await;
     assert!(offline.contains("not running"), "{offline}");
+}
+
+#[tokio::test]
+async fn prompting_and_stopping_act_on_the_authorized_agent_not_its_name() {
+    let fixture = Fixture::new(&[]).await;
+    let session = |name: &str, identity: &str| {
+        crate::config::SessionCfg::named(name)
+            .in_project("repo")
+            .with_state_id(identity)
+    };
+    // `other` is live; the run authorized an earlier agent of that name, since replaced.
+    let cfg = fixture.app.sessions.session_cfg("other").await.unwrap();
+    let mut input = fixture.manager.agent_input_fixture(cfg).await;
+    let earlier = session("other", "replaced-agent");
+
+    let prompted = super::prompt_authorized(&fixture.app, &earlier, "hi")
+        .await
+        .unwrap_err();
+    assert!(prompted.to_string().contains("was replaced"), "{prompted:#}");
+    assert!(input.try_recv().is_err(), "the replacement got the prompt");
+
+    let stopped = fixture
+        .app
+        .sessions
+        .stop_identity(&earlier.name, &earlier.state_id)
+        .await
+        .unwrap_err();
+    assert!(stopped.to_string().contains("was replaced"), "{stopped:#}");
+    assert!(
+        fixture.manager.live_config_fixture("other").await.is_some(),
+        "the replacement was stopped"
+    );
 }

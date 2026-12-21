@@ -201,6 +201,25 @@ impl SessionRuntime {
         Ok(target)
     }
 
+    /// [`Self::prepare_followup`] for the session `name` only while it is still the agent
+    /// with the persistent `identity` the caller authorized. The caller holds session
+    /// admission; the target then carries that identity and run, so submission reaches no
+    /// replacement either.
+    pub(crate) async fn prepare_followup_for(
+        &self,
+        name: &str,
+        identity: &str,
+        text: &str,
+    ) -> Result<DeliveryTarget> {
+        self.ensure_identity(name, identity).await?;
+        let target = self.prepare_followup(name, text).await?;
+        anyhow::ensure!(
+            target.identity == identity,
+            "agent {name} was replaced since it was named; nothing was done"
+        );
+        Ok(target)
+    }
+
     /// Wait without session admission: the worker may need the API to become ready.
     pub(crate) async fn wait_followup(&self, target: &DeliveryTarget) -> Result<()> {
         match self

@@ -241,6 +241,18 @@ impl SessionRuntime {
             .await
     }
 
+    /// [`Self::stop`] for the session `name` only while it is still the agent with the
+    /// persistent `identity` the caller authorized, checked inside the session operation.
+    pub(crate) async fn stop_identity(self: &Arc<Self>, name: &str, identity: &str) -> Result<()> {
+        let manager = self.clone();
+        let (name, identity) = (name.to_owned(), identity.to_owned());
+        self.owned_session_operation(Box::pin(async move {
+            manager.ensure_identity(&name, &identity).await?;
+            manager.stop_inner(&name).await
+        }))
+        .await
+    }
+
     async fn stop_inner(self: &Arc<Self>, name: &str) -> Result<()> {
         let _terminal = self.terminal_boundary(name).write_owned().await;
         // A failed listing is no evidence of exit; detaching would revoke live credentials.
