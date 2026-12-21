@@ -130,6 +130,15 @@ export function draftDiagramShown(state: FlowPageState): boolean {
   return !!state.diagram && state.dirty;
 }
 
+/**
+ * The hash of the saved version the shown diagram draws, or null for the unsaved draft's. A clean
+ * draft is its baseline, whose hash is `baseHash`, so its check's diagram is that version's.
+ */
+export function shownDiagramHash(state: FlowPageState): string | null {
+  if (draftDiagramShown(state)) return null;
+  return (state.diagram ? state.baseHash : state.saved?.summary?.hash) || null;
+}
+
 /** A check's diagram, when it drew one (the daemon leaves it empty when it cannot). */
 const drawn = (diagram: FlowDiagram | undefined) => (diagram?.nodes.length ? diagram : null);
 
