@@ -1,0 +1,551 @@
+use super::*;
+use crate::config::{FlowAccess, ProjectCfg, SessionCfg};
+use crate::flows::access::Refusal;
+use crate::flows::engine::runs::{Created, Finish, NewRun, create_run, finish_run, new_run_id};
+use crate::flows::events::Actor;
+use crate::flows::store::RunTrigger;
+
+const OWN: &str = "0123456789abcdef";
+const OTHER: &str = "fedcba9876543210";
+const ALICE: &str = "aaaaaaaaaaaaaaaa";
+const BOB: &str = "bbbbbbbbbbbbbbbb";
+
+const FLOW: &str = "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n";
+const FLOW_2: &str = "def main():\n    return 2\n\nflow(name=\"M\", on=start(), main=main)\n";
+const TESTS: &str = "def test_returns():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n";
+
+fn app() -> Application {
+    app_with(|_| {})
+}
+
+fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
+    let agent = |name: &str, state: &str, flows| SessionCfg {
+        name: name.into(),
+        project: "own".into(),
+        state_id: state.into(),
+        permissions: crate::config::AgentPermissions {
+            flows,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut config = Config {
+        projects: vec![
+            ProjectCfg::at("own", "/tmp").with_id(OWN),
+            ProjectCfg::at("other", "/tmp").with_id(OTHER),
+        ],
+        sessions: vec![
+            agent("alice", ALICE, FlowAccess::Own),
+            agent("bob", BOB, FlowAccess::Project),
+            agent("dan", "dddddddddddddddd", FlowAccess::Deny),
+        ],
+        ..Default::default()
+    };
+    edit(&mut config);
+    crate::application::test_application(config)
+}
+
+async fn caller(app: &Application, name: &str) -> Caller {
+    Flows::new(app).caller(name).await.expect("caller")
+}
+
+fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRequest {
+    SaveRequest {
+        project: "own".into(),
+        name: name.into(),
+        text: text.into(),
+        test_text: None,
+        base_hash: base.map(str::to_owned),
+    }
+}
+
+async fn save(app: &Application, who: &Caller, name: &str, text: &str, base: Option<&str>) -> Result<FlowView> {
+    Flows::new(app).save(who, save_request(name, text, base)).await
+}
+
+fn flow_dir(app: &Application) -> std::path::PathBuf {
+    app.workspace
+        .configuration
+        .records
+        .binding
+        .config
+        .join("flows")
+        .join(OWN)
+}
+
+async fn settings(app: &Application, name: &str) -> Option<FlowSettingsCfg> {
+    app.config_authority
+        .snapshot()
+        .await
+        .projects
+        .iter()
+        .find(|p| p.id == OWN)
+        .and_then(|p| p.flows.get(name).cloned())
+}
+
+fn refused(result: Result<impl std::fmt::Debug>) -> Refusal {
+    match result {
+        Err(FlowError::Refused(refusal)) => refusal,
+        other => panic!("expected a refusal: {other:?}"),
+    }
+}
+
+fn hash(text: &str) -> String {
+    sha256_hex(text)
+}
+
+#[tokio::test]
+async fn saving_creates_once_and_replaces_only_the_version_it_read() {
+    let app = app();
+    let host = Caller::Host;
+    let view = save(&app, &host, "m", FLOW, None).await.expect("created");
+    assert_eq!(view.project, OWN);
+    assert_eq!(view.report.summary.hash, hash(FLOW));
+    assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
+    assert_eq!(std::fs::read_to_string(flow_dir(&app).join("m.star")).unwrap(), FLOW);
+
+    let again = refused(save(&app, &host, "m", FLOW_2, None).await);
+    assert!(matches!(again, Refusal::Conflict(_)), "{again:?}");
+    let stale = refused(save(&app, &host, "m", FLOW_2, Some(&hash("old"))).await);
+    assert!(matches!(stale, Refusal::Conflict(_)), "{stale:?}");
+    let gone = refused(save(&app, &host, "nope", FLOW_2, Some(&hash(FLOW))).await);
+    assert!(matches!(gone, Refusal::Conflict(_)), "{gone:?}");
+
+    let replaced = save(&app, &host, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("replaced");
+    assert_eq!(replaced.text, FLOW_2);
+    // The project took its name or ID.
+    let by_id = Flows::new(&app)
+        .read(&host, OWN, "m", None)
+        .await
+        .expect("read by id");
+    assert_eq!(by_id.text, FLOW_2);
+}
+
+#[tokio::test]
+async fn tests_are_kept_replaced_or_deleted_with_a_save() {
+    let app = app();
+    let host = Caller::Host;
+    let flows = Flows::new(&app);
+    let mut request = save_request("m", FLOW, None);
+    request.test_text = Some(TESTS.into());
+    let view = flows.save(&host, request).await.expect("created");
+    assert_eq!(view.test_text, TESTS);
+    assert_eq!(view.report.tests.len(), 1);
+    assert!(view.report.tests[0].passed, "{:?}", view.report.tests);
+
+    // Without test_text the tests stay; the replaced flow now fails them.
+    let view = save(&app, &host, "m", FLOW_2, Some(&hash(FLOW))).await.expect("kept");
+    assert_eq!(view.test_text, TESTS);
+    assert!(!view.report.tests[0].passed);
+    assert!(!view.report.summary.valid, "a failing test blocks enabling");
+
+    let mut request = save_request("m", FLOW_2, Some(&hash(FLOW_2)));
+    request.test_text = Some(String::new());
+    let view = flows.save(&host, request).await.expect("deleted tests");
+    assert_eq!(view.test_text, "");
+    assert!(!flow_dir(&app).join("m_test.star").exists());
+    assert!(view.report.summary.valid);
+}
+
+#[tokio::test]
+async fn new_flows_start_off_and_an_agents_save_resets_approval() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    let flows = Flows::new(&app);
+    let view = save(&app, &alice, "m", FLOW, None).await.expect("alice creates");
+    assert_eq!(view.settings.mode, FlowMode::Off);
+    assert_eq!(view.owner, "alice");
+    assert_eq!(view.approval, "pending");
+
+    // Agents never turn on a flow that needs approval, nor approve.
+    let on = SettingsChange {
+        mode: Some(FlowMode::On),
+        ..SettingsChange::default()
+    };
+    assert!(matches!(
+        refused(flows.set_settings(&alice, "own", "m", on.clone()).await),
+        Refusal::Forbidden(_)
+    ));
+    let approve = |hash: &str| SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: Some(true),
+        approved_hash: Some(hash.to_owned()),
+    };
+    assert!(matches!(
+        refused(flows.set_settings(&alice, "own", "m", approve(&hash(FLOW))).await),
+        Refusal::Forbidden(_)
+    ));
+    assert!(matches!(
+        refused(flows.set_settings(&Caller::Host, "own", "m", approve(&hash("other"))).await),
+        Refusal::Conflict(_)
+    ));
+    let approved = flows
+        .set_settings(&Caller::Host, "own", "m", approve(&hash(FLOW)))
+        .await
+        .expect("the user approves");
+    assert_eq!((approved.settings.mode, approved.approval), (FlowMode::On, "approved"));
+
+    // The user's save keeps the approval; the agent's resets it and turns the flow off.
+    save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("user edit");
+    assert_eq!(settings(&app, "m").await.map(|s| s.approved), Some(true));
+    let view = save(&app, &alice, "m", FLOW, Some(&hash(FLOW_2)))
+        .await
+        .expect("agent edit");
+    assert_eq!((view.settings.mode, view.approval), (FlowMode::Off, "pending"));
+}
+
+#[tokio::test]
+async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    let user_flow = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "lib", lib, None).await.expect("lib");
+    let view = save(&app, &Caller::Host, "uses", user_flow, None).await.expect("uses");
+    assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "uses",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("on");
+
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "lib", "def one():\n    return 99\n", Some(&hash(lib)))
+        .await
+        .expect("bob edits the library");
+    let uses = settings(&app, "uses").await.expect("settings");
+    assert_eq!(uses.mode, FlowMode::Off, "the user's flow would run bob's code");
+    assert_eq!(uses.owner, FlowOwner::Host);
+}
+
+#[tokio::test]
+async fn agents_reach_flows_by_their_permission() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "users", FLOW, None).await.expect("user flow");
+    let (alice, bob, dan) = (
+        caller(&app, "alice").await,
+        caller(&app, "bob").await,
+        caller(&app, "dan").await,
+    );
+
+    // deny: nothing.
+    assert!(flows.list(&dan, None).await.expect("list").is_empty());
+    assert!(matches!(
+        refused(flows.read(&dan, "own", "users", None).await),
+        Refusal::Forbidden(_)
+    ));
+    assert!(matches!(
+        refused(save(&app, &dan, "mine", FLOW, None).await),
+        Refusal::Forbidden(_)
+    ));
+
+    // own: reads all of its project, changes only its own.
+    assert_eq!(flows.list(&alice, None).await.expect("list").len(), 1);
+    flows.read(&alice, "own", "users", None).await.expect("reads");
+    assert!(matches!(
+        refused(save(&app, &alice, "users", FLOW_2, Some(&hash(FLOW))).await),
+        Refusal::Forbidden(_)
+    ));
+    assert!(matches!(
+        refused(flows.delete(&alice, "own", "users").await),
+        Refusal::Forbidden(_)
+    ));
+    save(&app, &alice, "mine", FLOW, None).await.expect("creates its own");
+    flows.delete(&alice, "own", "mine").await.expect("deletes its own");
+
+    // project: every flow of its project, which it then owns.
+    let view = save(&app, &bob, "users", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("bob edits");
+    assert_eq!(view.owner, "bob");
+
+    // Never another project's.
+    let mut elsewhere = save_request("x", FLOW, None);
+    elsewhere.project = "other".into();
+    assert!(matches!(
+        refused(flows.save(&bob, elsewhere).await),
+        Refusal::Forbidden(_)
+    ));
+    assert!(flows.list(&bob, Some("other")).await.expect("list").is_empty());
+    assert!(flows.list(&bob, Some("nowhere")).await.expect("list").is_empty());
+    assert_eq!(flows.list(&Caller::Host, Some(OWN)).await.expect("list").len(), 1);
+}
+
+#[tokio::test]
+async fn invalid_flows_do_not_turn_on() {
+    let app = app();
+    save(&app, &Caller::Host, "bad", "def main(:\n", None).await.expect("saving never refuses");
+    let refusal = refused(
+        Flows::new(&app)
+            .set_settings(
+                &Caller::Host,
+                "own",
+                "bad",
+                SettingsChange {
+                    mode: Some(FlowMode::DryRun),
+                    ..SettingsChange::default()
+                },
+            )
+            .await,
+    );
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+}
+
+async fn start_run(app: &Application, flow: &str) -> String {
+    let files = Flows::new(app).files();
+    let entry = files.keep_source(OWN, &flow_file(flow), FLOW).await.expect("source");
+    let id = new_run_id();
+    let run = NewRun {
+        id: id.clone(),
+        project: OWN.into(),
+        flow: flow.into(),
+        entry,
+        loads: BTreeMap::new(),
+        inputs: serde_json::json!({}),
+        trigger: RunTrigger::Start { by: Actor::Host },
+        key: None,
+        subject: None,
+        owner: Actor::Host,
+        mode: FlowMode::On,
+        parent: None,
+        depth: 1,
+        now_ms: crate::clock::unix_ms(),
+    };
+    let path = app.services.flows.db_path.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut db = crate::flows::store::open(&path)?;
+        create_run(&mut db, &run)
+    })
+    .await
+    .unwrap()
+    .map(|created| assert!(matches!(created, Created::Run), "{created:?}"))
+    .expect("run");
+    id
+}
+
+#[tokio::test]
+async fn deleting_is_refused_while_runs_are_live() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let mut request = save_request("m", FLOW, None);
+    request.test_text = Some(TESTS.into());
+    flows.save(&Caller::Host, request).await.expect("saved");
+    let run = start_run(&app, "m").await;
+    let summary = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
+    assert_eq!(summary.live.live, 1);
+
+    let refusal = refused(flows.delete(&Caller::Host, "own", "m").await);
+    assert!(
+        matches!(&refusal, Refusal::Conflict(message) if message.contains(&run)),
+        "{refusal:?}"
+    );
+    let path = app.services.flows.db_path.clone();
+    let ended = run.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut db = crate::flows::store::open(&path)?;
+        finish_run(&mut db, &ended, &Finish::Cancelled("test".into()), crate::clock::unix_ms())
+    })
+    .await
+    .unwrap()
+    .expect("finished");
+
+    flows.delete(&Caller::Host, "own", "m").await.expect("deleted");
+    assert!(!flow_dir(&app).join("m.star").exists());
+    assert!(!flow_dir(&app).join("m_test.star").exists());
+    assert_eq!(settings(&app, "m").await, None);
+    assert!(matches!(
+        flows.read(&Caller::Host, "own", "m", None).await,
+        Err(FlowError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn pinned_versions_read_by_hash() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "m", FLOW, None).await.expect("v1");
+    save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW))).await.expect("v2");
+    let pinned = flows
+        .read(&Caller::Host, "own", "m", Some(&hash(FLOW)))
+        .await
+        .expect("v1 by hash");
+    assert_eq!(pinned.text, FLOW);
+    assert_eq!(pinned.report.summary.hash, hash(FLOW));
+    assert!(matches!(
+        flows.read(&Caller::Host, "own", "m", Some(&hash("never"))).await,
+        Err(FlowError::NotFound(_))
+    ));
+    save(&app, &Caller::Host, "n", FLOW_2, None).await.expect("n");
+    assert!(
+        matches!(
+            flows.read(&Caller::Host, "own", "n", Some(&hash(FLOW))).await,
+            Err(FlowError::NotFound(_))
+        ),
+        "another flow's version"
+    );
+}
+
+#[tokio::test]
+async fn names_and_loads_stay_in_the_project() {
+    let app = app();
+    let flows = Flows::new(&app);
+    for name in ["../x", "x/y", "X", "x_test", ""] {
+        assert!(
+            matches!(refused(save(&app, &Caller::Host, name, FLOW, None).await), Refusal::Invalid(_)),
+            "{name}"
+        );
+        assert!(matches!(
+            refused(flows.read(&Caller::Host, "own", name, None).await),
+            Refusal::Invalid(_)
+        ));
+    }
+    // Another project's file is not loadable, by any spelling.
+    let mut theirs = save_request("lib", "def one():\n    return 1\n", None);
+    theirs.project = "other".into();
+    flows.save(&Caller::Host, theirs).await.expect("other lib");
+    for load in ["../fedcba9876543210/lib.star", "/etc/passwd.star", "lib.star"] {
+        let text = format!(
+            "load(\"{load}\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"L\", on=start(), main=main)\n"
+        );
+        let view = save(&app, &Caller::Host, "loads", &text, None).await.expect("saved");
+        assert!(!view.report.summary.valid, "{load}");
+        flows.delete(&Caller::Host, "own", "loads").await.expect("cleanup");
+    }
+}
+
+#[tokio::test]
+async fn saved_flows_get_the_live_checks() {
+    let app = app();
+    let text = "def main():\n    worker.spawn(template=\"ghost\", task=\"t\")\n\nflow(name=\"W\", on=start(), main=main)\n";
+    let view = save(&app, &Caller::Host, "w", text, None).await.expect("saved");
+    assert!(
+        view.report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "unknown-template"),
+        "{:?}",
+        view.report.diagnostics
+    );
+    assert!(!view.report.summary.valid);
+}
+
+#[tokio::test]
+async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", FLOW, None).await.expect("alice's flow");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "m",
+            SettingsChange {
+                approved: Some(true),
+                approved_hash: Some(hash(FLOW)),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("approved");
+    flows.maintain().await;
+    let mut events = app.services.subscribe();
+
+    std::fs::write(flow_dir(&app).join("m.star"), FLOW_2).unwrap();
+    std::fs::write(flow_dir(&app).join("added.star"), FLOW).unwrap();
+    flows.maintain().await;
+    let event = events.try_recv().expect("a flows push");
+    assert!(
+        matches!(event.event(), crate::application::Event::FlowsChanged { projects } if projects == &[OWN.to_owned()]),
+        "{:?}",
+        event.event()
+    );
+    assert_eq!(
+        flows.files().kept_source(OWN, "m.star", &hash(FLOW_2)).await.unwrap().as_deref(),
+        Some(FLOW_2),
+        "the edited version is kept for runs"
+    );
+    let view = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
+    assert_eq!((view.text.as_str(), view.approval), (FLOW_2, "approved"));
+    let added = flows.read(&Caller::Host, "own", "added", None).await.expect("added");
+    assert_eq!((added.owner.as_str(), added.settings.mode), ("host", FlowMode::Off));
+
+    // Nothing changed: no push.
+    flows.maintain().await;
+    assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_flow_whose_owner_is_deleted_turns_off() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", FLOW, None).await.expect("alice's flow");
+    flows
+        .set_settings(
+            &alice,
+            "own",
+            "m",
+            SettingsChange {
+                mode: Some(FlowMode::DryRun),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("dry run needs no approval");
+    flows.maintain().await;
+    assert!(!flows.owner_gone(OWN, "m").await);
+    assert_eq!(flows.active().await.expect("active").len(), 1);
+
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
+        .await
+        .expect("alice removed");
+    assert!(flows.owner_gone(OWN, "m").await);
+    assert!(flows.active().await.expect("active").is_empty());
+    flows.maintain().await;
+    assert_eq!(settings(&app, "m").await.map(|s| s.mode), Some(FlowMode::Off));
+    let view = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
+    assert!(view.report.diagnostics.iter().any(|d| d.code == "owner-gone"));
+    assert!(flows.flow_permissions(OWN, "m").await.is_err());
+
+    // The user's save makes it theirs.
+    let view = save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW))).await.expect("adopted");
+    assert_eq!(view.owner, "host");
+    assert!(view.report.summary.valid);
+}
+
+#[tokio::test]
+async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
+    let app = app_with(|config| {
+        config.daemon.flows.host_commands = ["vm-live".to_owned(), "deploy".to_owned()].into();
+    });
+    let text = "def main():\n    host.run(\"vm-live\", [\"status\"])\n\nflow(name=\"H\", on=start(), main=main, limits=limits(host_commands=[\"vm-live\", \"rm\"], board=\"read\"))\n";
+    save(&app, &Caller::Host, "h", text, None).await.expect("saved");
+    let (permissions, commands) = Flows::new(&app)
+        .flow_permissions(OWN, "h")
+        .await
+        .expect("permissions");
+    assert_eq!(commands, vec!["vm-live".to_owned()]);
+    assert_eq!(permissions.board_access, crate::config::BoardAccess::Read);
+
+    let saved = Flows::new(&app)
+        .saved("own", "h")
+        .await
+        .expect("saved")
+        .expect("exists");
+    assert_eq!(saved.entry, "h.star");
+    assert_eq!(saved.entry_hash(), Some(hash(text).as_str()));
+}

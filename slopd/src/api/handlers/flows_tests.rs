@@ -569,3 +569,197 @@ async fn a_huge_repetition_fails_the_check_not_the_daemon() {
     );
     assert!(!reply.summary.expect("summary").valid);
 }
+
+// ── Flow store routes ──
+
+const SIMPLE: &str = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
+
+fn flow_save(name: &str, text: &str, base: Option<String>) -> wire::FlowSave {
+    wire::FlowSave {
+        project: "own".into(),
+        name: name.into(),
+        text: text.into(),
+        test_text: None,
+        base_hash: base,
+    }
+}
+
+async fn list_of(m: &App, (cap, headers): (Cap, HeaderMap), since: Option<String>) -> wire::FlowsReply {
+    let Proto(reply) = list_flows(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Query(FlowsQuery {
+            since,
+            project: None,
+        }),
+    )
+    .await
+    .expect("listed");
+    reply
+}
+
+#[tokio::test]
+async fn flow_lists_are_conditional_on_their_content() {
+    let m = app();
+    let first = list_of(&m, host(), None).await;
+    assert!(first.flows.is_empty() && !first.unchanged);
+    let same = list_of(&m, host(), Some(first.revision.clone())).await;
+    assert!(same.unchanged && same.flows.is_empty());
+    assert_eq!(same.revision, first.revision);
+
+    let mut events = m.services.subscribe();
+    let (cap, headers) = host();
+    let Proto(saved) = save_flow(State(m.clone()), Extension(cap), headers, Proto(flow_save("s", SIMPLE, None)))
+        .await
+        .expect("saved");
+    let summary = saved.summary.expect("summary");
+    assert_eq!((summary.mode.as_str(), summary.owner.as_str()), ("off", "host"));
+    assert_eq!(summary.approval, "not_required");
+    assert!(summary.valid);
+    assert!(!saved.diagram.expect("diagram").nodes.is_empty());
+    let pushed = events.try_recv().expect("flows push");
+    assert!(matches!(
+        pushed.event(),
+        crate::application::Event::FlowsChanged { projects } if projects == &[OWN.to_owned()]
+    ));
+
+    let changed = list_of(&m, host(), Some(first.revision.clone())).await;
+    assert!(!changed.unchanged);
+    assert_eq!(changed.flows.len(), 1);
+    assert_ne!(changed.revision, first.revision);
+    // Settings move the revision too.
+    let (cap, headers) = host();
+    set_flow_settings(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Path(("own".into(), "s".into())),
+        Proto(wire::FlowSettings {
+            mode: Some("dry_run".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .expect("dry run");
+    let after = list_of(&m, host(), Some(changed.revision.clone())).await;
+    assert!(!after.unchanged);
+    assert_eq!(after.flows[0].mode, "dry_run");
+}
+
+#[tokio::test]
+async fn flow_routes_answer_with_statuses() {
+    let m = app();
+    let (cap, headers) = host();
+    save_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Proto(flow_save("s", SIMPLE, None)))
+        .await
+        .expect("saved");
+    let (status, _) = save_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Proto(flow_save("s", SIMPLE, None)))
+        .await
+        .expect_err("exists");
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = save_flow(
+        State(m.clone()),
+        Extension(cap.clone()),
+        headers.clone(),
+        Proto(flow_save("s", SIMPLE, Some("stale".into()))),
+    )
+    .await
+    .expect_err("stale");
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = save_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Proto(flow_save("../s", SIMPLE, None)))
+        .await
+        .expect_err("bad name");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let read = |project: &str, name: &str, hash: Option<String>| {
+        one_flow(
+            State(m.clone()),
+            Extension(cap.clone()),
+            headers.clone(),
+            Path((project.to_owned(), name.to_owned())),
+            Query(FlowQuery { hash }),
+        )
+    };
+    let Proto(source) = read(OWN, "s", None).await.expect("by id");
+    assert_eq!(source.text, SIMPLE);
+    assert_eq!(read("nowhere", "s", None).await.expect_err("project").0, StatusCode::NOT_FOUND);
+    assert_eq!(read("own", "t", None).await.expect_err("flow").0, StatusCode::NOT_FOUND);
+    assert_eq!(read("own", "s", Some("nohash".into())).await.expect_err("hash").0, StatusCode::NOT_FOUND);
+
+    let settings = |q: wire::FlowSettings| {
+        set_flow_settings(
+            State(m.clone()),
+            Extension(cap.clone()),
+            headers.clone(),
+            Path(("own".to_owned(), "s".to_owned())),
+            Proto(q),
+        )
+    };
+    let (status, _) = settings(wire::FlowSettings {
+        mode: Some("sometimes".into()),
+        ..Default::default()
+    })
+    .await
+    .expect_err("mode");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // An agent with `own` may not change the user's flow; one with `deny` may not read.
+    let (agent_cap, agent_headers) = scoped("alice");
+    let (status, _) = delete_flow(State(m.clone()), Extension(agent_cap), agent_headers, Path(("own".into(), "s".into())))
+        .await
+        .expect_err("not alice's");
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let Proto(tested) = test_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Path(("own".into(), "s".into())))
+        .await
+        .expect("tested");
+    assert!(tested.summary.expect("summary").valid);
+
+    delete_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Path(("own".into(), "s".into())))
+        .await
+        .expect("deleted");
+    assert_eq!(read("own", "s", None).await.expect_err("gone").0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_check_in_a_project_loads_its_flows_and_runs_live_checks() {
+    let m = app();
+    let (cap, headers) = host();
+    save_flow(
+        State(m.clone()),
+        Extension(cap.clone()),
+        headers.clone(),
+        Proto(flow_save("lib", "def one():\n    return 1\n", None)),
+    )
+    .await
+    .expect("lib");
+    let text = "load(\"lib.star\", \"one\")\n\ndef main():\n    worker.spawn(template=\"ghost\", task=\"t\")\n    return one()\n\nflow(name=\"C\", on=start(), main=main)\n";
+    let q = wire::FlowCheckRequest {
+        project: "own".into(),
+        name: "c".into(),
+        text: text.into(),
+        test_text: None,
+        run_tests: false,
+    };
+    let Proto(reply) = check_flow(State(m.clone()), Extension(cap.clone()), headers.clone(), Proto(q.clone()))
+        .await
+        .expect("checked");
+    let codes: Vec<&str> = reply.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        vec!["start-without-key", "unknown-template"],
+        "lib.star resolves: {:?}",
+        reply.diagnostics
+    );
+    // Without a caller identity the check stays pure: no project files to load.
+    let Proto(pure) = check_flow(State(m.clone()), Extension(cap), HeaderMap::new(), Proto(q))
+        .await
+        .expect("checked");
+    assert!(
+        pure.diagnostics.iter().any(|d| d.message.contains("lib.star")),
+        "{:?}",
+        pure.diagnostics
+    );
+    assert!(pure.diagnostics.iter().all(|d| d.code != "unknown-template"));
+}
