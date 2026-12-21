@@ -101,6 +101,8 @@ pub(crate) struct FakeHost {
     pub(crate) grant: Mutex<Grant>,
     /// The run database `ask` ends the asking run in (a cancel racing the ask).
     pub(crate) end_on_ask: Mutex<Option<std::path::PathBuf>>,
+    /// Flows whose every `grant` read fails (a broken store row).
+    pub(crate) grant_broken: Mutex<Vec<String>>,
     /// How many next `grant` reads fail (a busy store).
     pub(crate) grant_failures: AtomicU32,
 }
@@ -123,6 +125,7 @@ impl Default for FakeHost {
             changed: Mutex::default(),
             grant: Mutex::default(),
             grant_failures: AtomicU32::new(0),
+            grant_broken: Mutex::default(),
             end_on_ask: Mutex::default(),
         }
     }
@@ -218,8 +221,9 @@ impl EngineHost for FakeHost {
             .any(|saved| saved.project == project && saved.name == flow);
         let gone = lock(&self.gone).clone();
         let grant = lock(&self.grant).clone();
-        let failing = self.grant_failures.load(Ordering::Acquire) > 0;
-        if failing {
+        let broken = lock(&self.grant_broken).iter().any(|name| name == flow);
+        let failing = broken || self.grant_failures.load(Ordering::Acquire) > 0;
+        if failing && !broken {
             self.grant_failures.fetch_sub(1, Ordering::AcqRel);
         }
         Box::pin(async move {
@@ -627,7 +631,7 @@ impl Harness {
 
     /// Reads the outboxes as the loop does and settles.
     pub(crate) async fn read_events(&self) {
-        self.engine.read_events().await.unwrap();
+        self.engine.read_events().await;
         self.settle().await;
     }
 }

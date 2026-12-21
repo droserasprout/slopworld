@@ -172,8 +172,10 @@ pub(crate) enum Admitted {
 /// and per-minute counts, the duplicate-event check, the insert and the start counter.
 pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result<Admitted> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if let RunTrigger::Event { outbox, seq, .. } = &run.trigger {
-        let earlier = tx
+    // One run per event and per schedule firing: a start retried after a crash (or a
+    // failed position or mark save) finds the earlier one.
+    let earlier = match &run.trigger {
+        RunTrigger::Event { outbox, seq, .. } => tx
             .query_row(
                 "SELECT id FROM runs WHERE project = ?1 AND flow = ?2
                    AND json_extract(trigger, '$.type') = 'event'
@@ -182,10 +184,20 @@ pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result
                 params![run.project, run.flow, outbox.as_str(), seq],
                 |row| row.get::<_, String>(0),
             )
-            .optional()?;
-        if let Some(earlier) = earlier {
-            return Ok(Admitted::Duplicate { run: earlier });
-        }
+            .optional()?,
+        RunTrigger::Schedule { at_ms } => tx
+            .query_row(
+                "SELECT id FROM runs WHERE project = ?1 AND flow = ?2
+                   AND json_extract(trigger, '$.type') = 'schedule'
+                   AND json_extract(trigger, '$.at_ms') = ?3",
+                params![run.project, run.flow, ms(*at_ms)],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?,
+        RunTrigger::Start { .. } => None,
+    };
+    if let Some(earlier) = earlier {
+        return Ok(Admitted::Duplicate { run: earlier });
     }
     let live: i64 = tx.query_row(
         &format!("SELECT COUNT(*) FROM runs WHERE project = ?1 AND flow = ?2 AND {LIVE}"),

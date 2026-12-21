@@ -30,7 +30,7 @@ use super::evaluate::{Evaluation, Sources};
 use super::host::EngineHost;
 use super::isolate::{EvalUnavailable, evaluate_isolated};
 use super::runs::{self, JournalEntry};
-use super::triggers::Schedules;
+use super::triggers::TriggerState;
 use crate::flows::events::WorkspaceEvent;
 use crate::flows::exec::Executor;
 
@@ -89,7 +89,7 @@ pub(crate) struct Engine<X> {
     stopping: AtomicBool,
     /// Runs whose evaluation could not run, by when to try again.
     retries: Mutex<HashMap<String, u64>>,
-    pub(super) schedules: Mutex<Schedules>,
+    pub(super) triggers: Mutex<TriggerState>,
     /// Bumped on every run change; with `boot`, the `GET /api/runs` revision.
     revision: AtomicU64,
     boot: u32,
@@ -123,7 +123,7 @@ impl<X: Executor + 'static> Engine<X> {
             drained: Notify::new(),
             stopping: AtomicBool::new(false),
             retries: Mutex::default(),
-            schedules: Mutex::default(),
+            triggers: Mutex::default(),
             revision: AtomicU64::new(0),
             boot: rand::random(),
         }
@@ -291,9 +291,7 @@ impl<X: Executor + 'static> Engine<X> {
             let notified = appended.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if let Err(error) = self.read_events().await {
-                tracing::warn!("reading flow events failed: {error:#}");
-            }
+            self.read_events().await;
             let now = self.host.now_ms();
             if let Err(error) = self.wake_due(now).await {
                 tracing::warn!("flow wait deadlines: {error:#}");

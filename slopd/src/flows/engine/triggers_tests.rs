@@ -337,8 +337,7 @@ async fn a_start_that_fails_to_read_keeps_its_event_for_the_next_read() {
     h.host
         .grant_failures
         .store(1, std::sync::atomic::Ordering::Release);
-    assert!(h.engine.read_events().await.is_err());
-    h.settle().await;
+    h.read_events().await;
     assert!(runs_of(&h, "on_review").await.is_empty(), "nothing started");
     let saved = h
         .engine
@@ -358,4 +357,116 @@ async fn a_start_that_fails_to_read_keeps_its_event_for_the_next_read() {
         .collect();
     seqs.sort_unstable();
     assert_eq!(seqs, [2, 3], "each event started once");
+}
+
+const ON_TASK: &str = r#"
+def main(event):
+    return event.seq
+
+flow(name="OnTask", on=task.finished(), main=main)
+"#;
+
+fn finished() -> EventKind {
+    EventKind::TaskFinished {
+        task: "t1".to_owned(),
+        status: "done".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn an_outbox_stuck_on_a_broken_flow_does_not_hold_back_the_other() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.host.save("on_task", ON_TASK, FlowMode::On);
+    h.read_events().await;
+    h.host
+        .grant_broken
+        .lock()
+        .unwrap()
+        .push("on_review".to_owned());
+    h.host.board.push(moved("review"), None);
+    h.host.workspace.push(finished(), None);
+    h.read_events().await;
+    assert!(runs_of(&h, "on_review").await.is_empty());
+    assert_eq!(
+        runs_of(&h, "on_task").await.len(),
+        1,
+        "read in the same pass"
+    );
+}
+
+#[tokio::test]
+async fn an_event_whose_start_keeps_failing_is_given_up_after_its_attempts() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    h.host
+        .grant_broken
+        .lock()
+        .unwrap()
+        .push("on_review".to_owned());
+    h.host.board.push(moved("review"), None);
+    let position = || async {
+        h.engine
+            .db(|db| super::super::runs::saved_position(db, Outbox::Board))
+            .await
+            .unwrap()
+    };
+    for _ in 1..EVENT_ATTEMPTS {
+        h.read_events().await;
+        assert_eq!(position().await, Some(0), "held for another attempt");
+    }
+    h.read_events().await;
+    assert_eq!(position().await, Some(1), "given up and passed");
+
+    h.host.grant_broken.lock().unwrap().clear();
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    let runs = runs_of(&h, "on_review").await;
+    assert_eq!(runs.len(), 1, "later events start again");
+    assert!(matches!(runs[0].trigger, RunTrigger::Event { seq: 2, .. }));
+}
+
+#[tokio::test]
+async fn a_schedule_whose_start_fails_to_read_fires_later_not_never() {
+    let h = Harness::new();
+    h.host.save(
+        "hourly",
+        r#"
+def main():
+    return "tick"
+
+flow(name="Hourly", on=schedule(every="1h"), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    let due = h.host.now_ms() + 3_600_000;
+    h.host.advance(3_600_000);
+    h.host
+        .grant_failures
+        .store(1, std::sync::atomic::Ordering::Release);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert!(runs_of(&h, "hourly").await.is_empty());
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    assert!(runs_of(&h, "hourly").await.is_empty(), "backs off");
+
+    h.host.advance(SCHEDULE_RETRY_MS);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    let runs = runs_of(&h, "hourly").await;
+    assert_eq!(runs.len(), 1, "the firing is kept");
+    assert_eq!(runs[0].trigger, RunTrigger::Schedule { at_ms: due });
+
+    // A crash after the start, before the mark moved: the firing finds its run.
+    let anchor = due - 3_600_000;
+    h.engine
+        .db(move |db| super::super::runs::save_schedule_mark(db, "p1/hourly#0", anchor))
+        .await
+        .unwrap();
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert_eq!(runs_of(&h, "hourly").await.len(), 1, "no second run");
 }

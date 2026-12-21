@@ -2,16 +2,20 @@
 //! event starts the runs of the project's active flows whose event trigger matches it, and
 //! wakes the parked runs whose wait it may satisfy. The position advances after a page's starts
 //! commit; an event read twice after a crash finds its run already started (`runs::admit_run`
-//! refuses the duplicate), so a restart neither loses nor doubles a start.
+//! refuses the duplicate), so a restart neither loses nor doubles a start. A start that fails
+//! to read (store or I/O) holds the outbox at that event for the next read, at most
+//! [`EVENT_ATTEMPTS`] times; each outbox is read on its own.
 //!
 //! The first time the engine reads an outbox it starts at its end: flows react to what happens
 //! after the engine first ran, never to retained history.
 //!
-//! Schedules (`schedule(at=..., every=...)`) use Timers' parser. When each one last fired is
-//! saved (`runs::save_schedule_mark`): after downtime a missed firing happens once; a flow
-//! that becomes active while the engine runs starts its schedule from then.
+//! Schedules (`schedule(at=..., every=...)`) use `config::timer_trigger`. When each one last
+//! fired is saved (`runs::save_schedule_mark`) once its start commits or is refused for good:
+//! after downtime a missed firing happens once; a start that fails to read keeps the mark and
+//! tries again a minute later; a flow that becomes active while the engine runs starts its
+//! schedule from then. A firing's run is found again by its time, so it never runs twice.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
 
 use anyhow::Result;
@@ -30,20 +34,40 @@ use crate::flows::store::{RunTrigger, WaitSpec};
 /// Events read per page.
 const PAGE: usize = 256;
 
-/// Which schedules were active at the last pass.
+/// Failed starts of one event before it is given up (logged and skipped), so one broken
+/// flow cannot hold back an outbox for good.
+const EVENT_ATTEMPTS: u32 = 5;
+/// How long a schedule whose start failed to read waits before it tries again.
+const SCHEDULE_RETRY_MS: u64 = 60_000;
+
+/// Trigger dispatch's memory between passes (in memory: a restart starts it over).
 #[derive(Default)]
-pub(crate) struct Schedules {
+pub(crate) struct TriggerState {
+    /// Whether a schedule pass has run, and which schedules were active in it.
     passed: bool,
     active: HashSet<String>,
+    /// Failed start attempts per event.
+    event_attempts: HashMap<(Outbox, i64), u32>,
+    /// Schedules whose start failed to read: not before this time.
+    schedule_retry: HashMap<String, u64>,
 }
 
 impl<X: Executor + 'static> Engine<X> {
-    /// Reads both outboxes to their end.
-    pub(crate) async fn read_events(self: &Arc<Self>) -> Result<()> {
+    /// Reads both outboxes to their end, each on its own: one that fails is logged and read
+    /// again next time.
+    pub(crate) async fn read_events(self: &Arc<Self>) {
         for outbox in Outbox::ALL {
-            self.read_outbox(self.host.source(outbox)).await?;
+            if let Err(error) = self.read_outbox(self.host.source(outbox)).await {
+                tracing::warn!(
+                    outbox = outbox.as_str(),
+                    "reading flow events stopped: {error:#}"
+                );
+            }
         }
-        Ok(())
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, TriggerState> {
+        self.triggers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     async fn read_outbox(self: &Arc<Self>, source: Arc<dyn EventSource>) -> Result<()> {
@@ -76,12 +100,26 @@ impl<X: Executor + 'static> Engine<X> {
                     }
                 }
                 if let Some(error) = retry {
-                    // The position stops before this event: the next read starts it again
-                    // (starts it already made are refused as duplicates).
-                    self.db(move |db| runs::save_position(db, outbox, handled))
-                        .await?;
-                    return Err(error);
+                    let attempts = {
+                        let mut state = self.state();
+                        let attempts = state.event_attempts.entry((outbox, event.seq)).or_default();
+                        *attempts += 1;
+                        *attempts
+                    };
+                    if attempts < EVENT_ATTEMPTS {
+                        // The position stops before this event: the next read starts it again
+                        // (starts it already made are refused as duplicates).
+                        self.db(move |db| runs::save_position(db, outbox, handled))
+                            .await?;
+                        return Err(error);
+                    }
+                    tracing::error!(
+                        outbox = outbox.as_str(),
+                        seq = event.seq,
+                        "giving up on starting flows on an event after {attempts} attempts: {error:#}"
+                    );
                 }
+                self.state().event_attempts.remove(&(outbox, event.seq));
                 for (run, wait) in &waits {
                     if relevant(&wait.spec, &event) {
                         self.wake(run, Wake::Event(Arc::clone(&event)));
@@ -157,11 +195,8 @@ impl<X: Executor + 'static> Engine<X> {
         let flows = self.host.active_flows().await?;
         let mut active = HashSet::new();
         let (passed, before) = {
-            let schedules = self
-                .schedules
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            (schedules.passed, schedules.active.clone())
+            let state = self.state();
+            (state.passed, state.active.clone())
         };
         for flow in &flows {
             let Some(declaration) = &flow.declaration else {
@@ -200,12 +235,15 @@ impl<X: Executor + 'static> Engine<X> {
                 else {
                     continue;
                 };
-                if due > now {
+                if due > now
+                    || self
+                        .state()
+                        .schedule_retry
+                        .get(&key)
+                        .is_some_and(|at| *at > now)
+                {
                     continue;
                 }
-                // The mark moves first: a start that fails is not retried every tick.
-                self.db(move |db| runs::save_schedule_mark(db, &key, now))
-                    .await?;
                 let request = StartRequest {
                     project: flow.project.clone(),
                     flow: flow.name.clone(),
@@ -216,15 +254,31 @@ impl<X: Executor + 'static> Engine<X> {
                     event: None,
                     caller_agent: None,
                 };
-                log_refusal(flow, "schedule", self.start(request).await.err());
+                match self.start(request).await {
+                    // Not read: the mark stays, so the firing is tried again a minute on.
+                    Err(error @ (StartError::Internal(_) | StartError::Unavailable(_))) => {
+                        tracing::warn!(
+                            project = %flow.project,
+                            flow = %flow.name,
+                            "starting a flow on its schedule failed, trying again in a minute: {error}"
+                        );
+                        self.state()
+                            .schedule_retry
+                            .insert(key, now.saturating_add(SCHEDULE_RETRY_MS));
+                    }
+                    // Started, or refused for good (a duplicate firing is the earlier run).
+                    started => {
+                        log_refusal(flow, "schedule", started.err());
+                        self.state().schedule_retry.remove(&key);
+                        self.db(move |db| runs::save_schedule_mark(db, &key, now))
+                            .await?;
+                    }
+                }
             }
         }
-        let mut schedules = self
-            .schedules
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        schedules.passed = true;
-        schedules.active = active;
+        let mut state = self.state();
+        state.passed = true;
+        state.active = active;
         Ok(())
     }
 }
