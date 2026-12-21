@@ -64,6 +64,24 @@ fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
 }
 
 #[test]
+fn an_agent_lists_runs_of_its_own_project_only() {
+    assert_eq!(FlowCaller::Host.run_scope(None), Some(None));
+    assert_eq!(
+        FlowCaller::Host.run_scope(Some("x".into())),
+        Some(Some("x".into()))
+    );
+    let own = agent(FlowAccess::Own);
+    assert_eq!(
+        own.run_scope(None),
+        Some(Some(OWN.into())),
+        "scoped before the limit"
+    );
+    assert_eq!(own.run_scope(Some(OWN.into())), Some(Some(OWN.into())));
+    assert_eq!(own.run_scope(Some("elsewhere".into())), None);
+    assert_eq!(agent(FlowAccess::Deny).run_scope(None), None);
+}
+
+#[test]
 fn start_and_action_errors_answer_their_status() {
     let cases = [
         (StartError::NotFound("x".into()), StatusCode::NOT_FOUND),
@@ -143,11 +161,56 @@ fn a_call_view_carries_its_outcome_and_the_values_it_references() {
 
 // ── Routes ──
 
+const OTHER: &str = "fedcba9876543210";
+
 fn app() -> App {
+    let mut alice = crate::config::SessionCfg {
+        name: "alice".into(),
+        project: "own".into(),
+        state_id: "aaaaaaaaaaaaaaaa".into(),
+        ..Default::default()
+    };
+    alice.permissions.flows = FlowAccess::Own;
     crate::application::test_application(Config {
-        projects: vec![ProjectCfg::at("own", "/tmp").with_id(OWN)],
+        projects: vec![
+            ProjectCfg::at("own", "/tmp").with_id(OWN),
+            ProjectCfg::at("other", "/tmp").with_id(OTHER),
+        ],
+        sessions: vec![alice],
         ..Default::default()
     })
+}
+
+/// Inserts a running run of `project` started at `at_ms`.
+async fn seed_run(m: &App, project: &'static str, id: &'static str, at_ms: u64) {
+    let engine = m.services.flow_engine.get().unwrap();
+    engine
+        .db(move |db| {
+            use crate::flows::engine::runs;
+            let entry = runs::put_source(db, project, "f.star", "x", at_ms)?;
+            runs::create_run(
+                db,
+                &runs::NewRun {
+                    id: id.into(),
+                    project: project.into(),
+                    flow: "f".into(),
+                    entry,
+                    loads: Default::default(),
+                    inputs: json!({}),
+                    trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                    key: None,
+                    subject: None,
+                    owner: Actor::Host,
+                    mode: crate::flows::store::FlowMode::On,
+                    parent: None,
+                    depth: 1,
+                    now_ms: at_ms,
+                },
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 fn host() -> (Cap, HeaderMap) {
@@ -208,6 +271,46 @@ async fn run_routes_read_the_running_engine() {
     .await
     .unwrap_err();
     assert_eq!(start.0, StatusCode::NOT_FOUND, "{}", (start.1).0.error);
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}
+
+#[tokio::test]
+async fn an_agents_run_list_holds_its_projects_runs_only() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    seed_run(&m, OWN, "older", 1_000).await;
+    seed_run(&m, OTHER, "newer", 2_000).await;
+    let alice = |query: serde_json::Value| {
+        let m = m.clone();
+        async move {
+            let (cap, headers) = (Cap::Root, {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    crate::shared::protocol::SESSION_HEADER,
+                    "alice".parse().unwrap(),
+                );
+                headers
+            });
+            let Proto(reply) = super::super::flows::list_runs(
+                State(m),
+                Extension(cap),
+                headers,
+                Query(serde_json::from_value(query).unwrap()),
+            )
+            .await
+            .unwrap();
+            reply.runs.into_iter().map(|run| run.id).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(alice(json!({})).await, ["older"]);
+    assert_eq!(alice(json!({"project": "own"})).await, ["older"]);
+    assert!(alice(json!({"project": "other"})).await.is_empty());
+    let Proto(all) = list(&m, Default::default()).await.unwrap();
+    assert_eq!(all.runs.len(), 2, "the host lists every project");
 
     if let Some(engine) = m.services.flow_engine.get() {
         engine.shutdown().await;

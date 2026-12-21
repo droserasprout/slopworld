@@ -71,6 +71,18 @@ impl FlowCaller {
         }
     }
 
+    /// The project filter for a run list asked for `asked`: the host's as asked; an agent's
+    /// always its own project. `None`: nothing to list (another project, or no `flows`).
+    pub(super) fn run_scope(&self, asked: Option<String>) -> Option<Option<String>> {
+        match self {
+            FlowCaller::Host => Some(asked),
+            FlowCaller::Agent { project, .. } => {
+                let own = project.clone().filter(|own| self.reads(own))?;
+                asked.is_none_or(|asked| asked == own).then_some(Some(own))
+            }
+        }
+    }
+
     /// The calling agent's name, for `param.agent(default="attached")`.
     pub(super) fn agent_name(&self) -> Option<String> {
         match self {

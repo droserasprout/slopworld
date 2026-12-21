@@ -65,16 +65,29 @@ impl<X: Executor + 'static> Engine<X> {
                 None => flows.insert(self.host.active_flows().await?),
             };
             let waits = self.db(|db| runs::list_waits(db)).await?;
+            let mut handled = position;
             for event in page {
                 let event = Arc::new(event);
+                let mut retry = None;
                 for flow in active.iter().filter(|flow| starts_on(flow, &event)) {
-                    self.start_on_event(flow, &event).await;
+                    if let Err(error) = self.start_on_event(flow, &event).await {
+                        retry = Some(error);
+                        break;
+                    }
+                }
+                if let Some(error) = retry {
+                    // The position stops before this event: the next read starts it again
+                    // (starts it already made are refused as duplicates).
+                    self.db(move |db| runs::save_position(db, outbox, handled))
+                        .await?;
+                    return Err(error);
                 }
                 for (run, wait) in &waits {
                     if relevant(&wait.spec, &event) {
                         self.wake(run, Wake::Event(Arc::clone(&event)));
                     }
                 }
+                handled = event.seq;
             }
             self.db(move |db| runs::save_position(db, outbox, last))
                 .await?;
@@ -101,7 +114,13 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(last)
     }
 
-    async fn start_on_event(self: &Arc<Self>, flow: &FlowEntry, event: &Arc<WorkspaceEvent>) {
+    /// Starts `flow` on `event`. A refusal is final and only logged; `Err` is a failure to
+    /// try again (a store or read error).
+    async fn start_on_event(
+        self: &Arc<Self>,
+        flow: &FlowEntry,
+        event: &Arc<WorkspaceEvent>,
+    ) -> Result<()> {
         let request = StartRequest {
             project: flow.project.clone(),
             flow: flow.name.clone(),
@@ -116,7 +135,19 @@ impl<X: Executor + 'static> Engine<X> {
             event: Some(WorkspaceEvent::clone(event)),
             caller_agent: None,
         };
-        log_refusal(flow, "event", self.start(request).await.err());
+        match self.start(request).await {
+            Err(StartError::Internal(error)) => {
+                Err(error.context(format!("starting flow {} on an event", flow.name)))
+            }
+            Err(StartError::Unavailable(reason)) => Err(anyhow::anyhow!(
+                "starting flow {} on an event: {reason}",
+                flow.name
+            )),
+            started => {
+                log_refusal(flow, "event", started.err());
+                Ok(())
+            }
+        }
     }
 
     // ── Schedules ──

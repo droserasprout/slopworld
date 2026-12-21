@@ -411,6 +411,14 @@ pub(crate) async fn list_runs(
         },
         None => None,
     };
+    // Scoped before the query's limit, so other projects' newer runs cannot crowd an
+    // agent's own out.
+    let Some(project) = caller.run_scope(project) else {
+        return Ok(Proto(wire::RunsReply {
+            revision,
+            ..Default::default()
+        }));
+    };
     let filter = RunFilter {
         project,
         flow: q.flow.filter(|flow| !flow.is_empty()),

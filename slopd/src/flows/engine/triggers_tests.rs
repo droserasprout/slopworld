@@ -325,3 +325,37 @@ fn waits_are_woken_only_by_events_that_may_satisfy_them() {
         &finished
     ));
 }
+
+#[tokio::test]
+async fn a_start_that_fails_to_read_keeps_its_event_for_the_next_read() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    h.host.board.push(moved("done"), None);
+    h.host.board.push(moved("review"), None);
+    h.host.board.push(moved("review"), None);
+    h.host
+        .grant_failures
+        .store(1, std::sync::atomic::Ordering::Release);
+    assert!(h.engine.read_events().await.is_err());
+    h.settle().await;
+    assert!(runs_of(&h, "on_review").await.is_empty(), "nothing started");
+    let saved = h
+        .engine
+        .db(|db| super::super::runs::saved_position(db, Outbox::Board))
+        .await
+        .unwrap();
+    assert_eq!(saved, Some(1), "stopped before the event that failed");
+
+    h.read_events().await;
+    let runs = runs_of(&h, "on_review").await;
+    let mut seqs: Vec<i64> = runs
+        .iter()
+        .map(|run| match run.trigger {
+            RunTrigger::Event { seq, .. } => seq,
+            _ => 0,
+        })
+        .collect();
+    seqs.sort_unstable();
+    assert_eq!(seqs, [2, 3], "each event started once");
+}
