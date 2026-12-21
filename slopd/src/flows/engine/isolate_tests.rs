@@ -124,21 +124,30 @@ async fn a_child_past_its_deadline_is_killed() {
         test_path: "f_test.star".to_owned(),
         test_text: "def test_slow():\n    s = \"a\" * 100000000\n    for i in range(100000):\n        s.count(\"b\")\n".to_owned(),
     };
+    let slots = Semaphore::new(1);
     let started = std::time::Instant::now();
-    let message = run_child(&asked, Duration::from_secs(1)).await.unwrap_err();
+    let failure = runner(&slots, Duration::from_secs(1))
+        .run(&asked)
+        .await
+        .unwrap_err();
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(message, format!("{LIMIT_MESSAGE}: no result within 1 s"));
+    assert_eq!(
+        failure,
+        ChildFailure::Limit(format!("{LIMIT_MESSAGE}: no result within 1 s"))
+    );
+    assert_eq!(slots.available_permits(), 1, "the slot is returned");
 }
 
 #[tokio::test]
 async fn a_step_runs_in_a_child_and_an_over_limit_step_fails() {
     let sources = Sources::from([("deliver.star".to_owned(), DELIVER.clone())]);
-    let evaluation =
-        evaluate_isolated(&sources, "deliver.star", &deliver_inputs(), None, &[]).await;
+    let evaluation = evaluate_isolated(&sources, "deliver.star", &deliver_inputs(), None, &[])
+        .await
+        .unwrap();
     let Step::Next(call) = &evaluation.step else {
         panic!("{:?}", evaluation.step)
     };
@@ -158,7 +167,9 @@ async fn a_step_runs_in_a_child_and_an_over_limit_step_fails() {
         started_ms: 1,
         finished_ms: Some(2),
     }];
-    let next = evaluate_isolated(&sources, "deliver.star", &deliver_inputs(), None, &journal).await;
+    let next = evaluate_isolated(&sources, "deliver.star", &deliver_inputs(), None, &journal)
+        .await
+        .unwrap();
     assert_eq!(next.calls, 2, "{:?}", next.step);
 
     let big = Sources::from([(
@@ -166,10 +177,123 @@ async fn a_step_runs_in_a_child_and_an_over_limit_step_fails() {
         "def main():\n    return len([0] * 2000000000)\n\nflow(name=\"m\", on=start(), main=main)\n"
             .to_owned(),
     )]);
-    let evaluation = evaluate_isolated(&big, "f.star", &json!({}), None, &[]).await;
+    let evaluation = evaluate_isolated(&big, "f.star", &json!({}), None, &[])
+        .await
+        .expect("an over-limit step is evaluated: it failed");
     let Step::Failed { message, line } = &evaluation.step else {
         panic!("{:?}", evaluation.step)
     };
     assert!(message.starts_with(LIMIT_MESSAGE), "{message}");
     assert_eq!(*line, None);
+}
+
+fn runner(slots: &Semaphore, deadline: Duration) -> Runner<'_> {
+    Runner {
+        slots,
+        deadline,
+        program: own_binary(),
+    }
+}
+
+#[tokio::test]
+async fn children_wait_for_a_slot_and_a_check_past_the_wait_is_busy() {
+    assert!((1..=4).contains(&max_children()));
+    let slots = Semaphore::new(1);
+    let others = Sources::new();
+    let held = slots.acquire().await.unwrap();
+    let started = std::time::Instant::now();
+    let report = check_with(
+        &runner(&slots, Duration::from_millis(300)),
+        &request(FLOW, None, &others),
+        &check::NoWorkspaceChecks,
+    )
+    .await;
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+    assert_eq!(
+        (
+            report.diagnostics[0].code.as_str(),
+            report.diagnostics[0].message.as_str()
+        ),
+        ("evaluation-unavailable", BUSY_MESSAGE)
+    );
+    assert!(!report.summary.valid);
+
+    // A step finds the host busy too: not evaluated, so not failed.
+    let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    let step = step_with(
+        &runner(&slots, Duration::from_millis(100)),
+        &sources,
+        "f.star",
+        &json!({}),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(step.unwrap_err(), EvalUnavailable(BUSY_MESSAGE.to_owned()));
+
+    // A slot freed while waiting is taken.
+    let waiting = runner(&slots, Duration::from_secs(10));
+    let asked = request(FLOW, None, &others);
+    let check = check_with(&waiting, &asked, &check::NoWorkspaceChecks);
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(held);
+    };
+    let (report, ()) = tokio::join!(check, release);
+    assert!(report.summary.valid, "{:?}", report.diagnostics);
+}
+
+#[tokio::test]
+async fn a_child_that_cannot_start_is_unavailable_not_a_limit() {
+    let slots = Semaphore::new(1);
+    let missing = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program: PathBuf::from("/nonexistent/slopd"),
+    };
+    let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    let step = step_with(&missing, &sources, "f.star", &json!({}), None, &[]).await;
+    let EvalUnavailable(message) = step.unwrap_err();
+    assert!(
+        message.starts_with("running the evaluation process"),
+        "{message}"
+    );
+
+    let others = Sources::new();
+    let report = check_with(
+        &missing,
+        &request(FLOW, None, &others),
+        &check::NoWorkspaceChecks,
+    )
+    .await;
+    assert_eq!(report.diagnostics[0].code, "evaluation-unavailable");
+    assert!(
+        report.diagnostics[0]
+            .message
+            .starts_with("evaluation unavailable, try again: running the evaluation process"),
+        "{}",
+        report.diagnostics[0].message
+    );
+    assert_eq!(slots.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn a_child_limits_itself_and_dumps_no_core() {
+    let slots = Semaphore::new(1);
+    let reply = runner(&slots, EVAL_DEADLINE)
+        .run(&EvalRequest::Limits)
+        .await
+        .unwrap();
+    let EvalReply::Limits(limits) = reply else {
+        panic!("{reply:?}")
+    };
+    assert_eq!(
+        limits,
+        vec![
+            ("as".to_owned(), EVAL_MEMORY, EVAL_MEMORY),
+            ("cpu".to_owned(), EVAL_CPU_SECONDS, EVAL_CPU_SECONDS + 1),
+            ("core".to_owned(), 0, 0),
+        ]
+    );
 }

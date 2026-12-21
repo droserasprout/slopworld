@@ -88,9 +88,10 @@ pub(crate) async fn set_flow_settings(
 
 /// Checks unsaved flow text (the editor's diagnostics as you type, `slopctl flow check`), with
 /// its tests when asked. It reads and writes no store. Flow text is evaluated only in
-/// `slopd flows-eval` children under memory, CPU and time limits (`flows::engine::isolate`), so
-/// a check cannot grow or stall the daemon. The user's tokens may check; an agent needs a
-/// `flows` permission other than `deny`.
+/// `slopd flows-eval` children under memory, CPU and time limits, a few at a time
+/// (`flows::engine::isolate`): a check cannot grow or stall the daemon, and concurrent checks
+/// cannot exhaust the host; past the slot wait a check reports that evaluation is busy. The
+/// user's tokens may check; an agent needs a `flows` permission other than `deny`.
 pub(crate) async fn check_flow(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,

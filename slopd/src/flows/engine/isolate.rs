@@ -7,15 +7,26 @@
 //! child ([`serve`]) limits itself (`RLIMIT_AS`, `RLIMIT_CPU`) before reading anything, runs
 //! the request in this process's engine (`super::check`, `super::testing`,
 //! `super::evaluate`) and writes the reply on stdout after [`REPLY_MARKER`]. The parent kills
-//! the child's process group at [`EVAL_DEADLINE`] and caps what it reads. A killed, over-limit
-//! or crashed child becomes a diagnostic or a failed step; the daemon never fails with it.
+//! the child's process group at [`EVAL_DEADLINE`] and caps what it reads. At most
+//! [`max_children`] children run at once, so concurrent checks and steps cannot exhaust the
+//! host's memory or processes; a request that finds no free slot within its deadline is turned
+//! away as busy.
+//!
+//! A child that fails is one of two things ([`ChildFailure`]). `Limit`: the flow's evaluation
+//! was killed, went over a limit or crashed; a check reports it and a step fails with it.
+//! `Unavailable`: the host could not run the evaluation (busy, spawn or pipe failure, an
+//! unreadable reply); a check says to try again and a step is retried, never failed.
 //!
 //! The live workspace checks need daemon state, so they stay in the parent and run on the
 //! call sites the child returns (`check::finish_check`).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::Duration;
+
+use tokio::sync::Semaphore;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -51,6 +62,57 @@ const REPLY_MARKER: &str = "slopd-flows-eval-reply ";
 
 /// How a step fails when its child did not reply (`Step::Failed`), and what a check reports.
 pub(crate) const LIMIT_MESSAGE: &str = "evaluation exceeded its memory or time limit";
+/// What a check reports when no child slot frees up within the deadline.
+pub(crate) const BUSY_MESSAGE: &str = "evaluation busy, try again";
+
+/// Children that may run at once: the CPU count, at most 4 (each may take 1 GiB).
+pub(crate) fn max_children() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(4)
+}
+
+/// The process-wide child slots.
+static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(max_children()));
+
+/// Why a child gave no usable reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ChildFailure {
+    /// The evaluation was killed (deadline, CPU), went over its memory limit, crashed, exited
+    /// without a reply or replied too much: the flow's doing.
+    Limit(String),
+    /// The host could not run it: no free slot in time, a spawn or pipe failure, or a reply
+    /// that does not decode. Nothing is known about the flow; try again later.
+    Unavailable(String),
+}
+
+/// [`evaluate_isolated`] could not evaluate; the engine retries the step later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EvalUnavailable(pub(crate) String);
+
+impl std::fmt::Display for EvalUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// How children run: the slots they take, their deadline and the program. Production uses
+/// [`Runner::shared`]; tests swap in their own slots or an unrunnable program.
+pub(crate) struct Runner<'s> {
+    slots: &'s Semaphore,
+    deadline: Duration,
+    program: PathBuf,
+}
+
+impl Runner<'static> {
+    fn shared() -> Self {
+        Self {
+            slots: &SLOTS,
+            deadline: EVAL_DEADLINE,
+            program: own_binary(),
+        }
+    }
+}
 
 /// What a child evaluates.
 #[derive(Debug, Serialize, Deserialize)]
@@ -77,6 +139,9 @@ pub(crate) enum EvalRequest {
         trigger_event: Option<Json>,
         journal: Vec<JournalRecord>,
     },
+    /// The child's own resource limits, for tests.
+    #[cfg(test)]
+    Limits,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -85,6 +150,9 @@ enum EvalReply {
     Check(CheckedText),
     Tests(Result<Vec<TestResult>, TestFileError>),
     Step(Evaluation),
+    /// `(resource, soft, hard)`.
+    #[cfg(test)]
+    Limits(Vec<(String, u64, u64)>),
 }
 
 /// A journal entry on the wire (`JournalState` is stored as text and has no serde form).
@@ -139,21 +207,29 @@ pub(crate) async fn check_isolated(
     request: &CheckRequest<'_>,
     workspace: &(dyn WorkspaceChecks + Sync),
 ) -> CheckReport {
+    check_with(&Runner::shared(), request, workspace).await
+}
+
+async fn check_with(
+    runner: &Runner<'_>,
+    request: &CheckRequest<'_>,
+    workspace: &(dyn WorkspaceChecks + Sync),
+) -> CheckReport {
     let asked = EvalRequest::Check {
         path: request.path.to_owned(),
         text: request.text.to_owned(),
         others: request.others.clone(),
     };
-    let checked = match run_child(&asked, EVAL_DEADLINE).await {
+    let checked = match runner.run(&asked).await {
         Ok(EvalReply::Check(checked)) => checked,
         Ok(other) => return stopped_check(request, &unexpected(&other)),
-        Err(message) => return stopped_check(request, &message),
+        Err(failure) => return stopped_check(request, &failure),
     };
     let tests = match (request.run_tests, request.test_text, &checked.facts) {
         (true, Some(test_text), Some(_)) => {
             let mut sources = request.others.clone();
             sources.insert(request.path.to_owned(), request.text.to_owned());
-            Some(run_tests_isolated(&sources, request.path, test_text).await)
+            Some(tests_with(runner, &sources, request.path, test_text).await)
         }
         _ => None,
     };
@@ -166,35 +242,62 @@ pub(crate) async fn run_tests_isolated(
     entry: &str,
     test_text: &str,
 ) -> Result<Vec<TestResult>, TestFileError> {
+    tests_with(&Runner::shared(), sources, entry, test_text).await
+}
+
+async fn tests_with(
+    runner: &Runner<'_>,
+    sources: &Sources,
+    entry: &str,
+    test_text: &str,
+) -> Result<Vec<TestResult>, TestFileError> {
     let asked = EvalRequest::Tests {
         sources: sources.clone(),
         entry: entry.to_owned(),
         test_path: check::test_path(entry),
         test_text: test_text.to_owned(),
     };
-    match run_child(&asked, EVAL_DEADLINE).await {
-        Ok(EvalReply::Tests(result)) => result,
-        Ok(other) => Err(TestFileError {
-            message: unexpected(&other),
-            line: None,
-        }),
-        Err(message) => Err(TestFileError {
-            message,
-            line: None,
-        }),
-    }
+    let message = match runner.run(&asked).await {
+        Ok(EvalReply::Tests(result)) => return result,
+        Ok(other) => unexpected(&other).message(),
+        Err(failure) => failure.message(),
+    };
+    Err(TestFileError {
+        message,
+        line: None,
+    })
 }
 
 /// One step of a run in a child: [`super::evaluate::evaluate`] over a [`Replay`] of
-/// `journal`. The engine loop (M2 wave 2) journals what it returns. A child that did not reply
-/// is a failed step with [`LIMIT_MESSAGE`].
+/// `journal`. The engine loop (M2 wave 2) journals what it returns: a child over its limits is
+/// a failed step with [`LIMIT_MESSAGE`]. `Err` means the step was not evaluated (busy host,
+/// spawn or pipe failure): retry it, never fail the run.
 pub(crate) async fn evaluate_isolated(
     sources: &Sources,
     entry: &str,
     inputs: &Json,
     trigger_event: Option<&Json>,
     journal: &[JournalEntry],
-) -> Evaluation {
+) -> Result<Evaluation, EvalUnavailable> {
+    step_with(
+        &Runner::shared(),
+        sources,
+        entry,
+        inputs,
+        trigger_event,
+        journal,
+    )
+    .await
+}
+
+async fn step_with(
+    runner: &Runner<'_>,
+    sources: &Sources,
+    entry: &str,
+    inputs: &Json,
+    trigger_event: Option<&Json>,
+    journal: &[JournalEntry],
+) -> Result<Evaluation, EvalUnavailable> {
     let asked = EvalRequest::Step {
         sources: sources.clone(),
         entry: entry.to_owned(),
@@ -202,12 +305,13 @@ pub(crate) async fn evaluate_isolated(
         trigger_event: trigger_event.cloned(),
         journal: journal.iter().map(JournalRecord::from).collect(),
     };
-    let message = match run_child(&asked, EVAL_DEADLINE).await {
-        Ok(EvalReply::Step(evaluation)) => return evaluation,
-        Ok(other) => unexpected(&other),
-        Err(message) => message,
+    let message = match runner.run(&asked).await {
+        Ok(EvalReply::Step(evaluation)) => return Ok(evaluation),
+        Ok(other) => return Err(EvalUnavailable(unexpected(&other).message())),
+        Err(ChildFailure::Unavailable(message)) => return Err(EvalUnavailable(message)),
+        Err(ChildFailure::Limit(message)) => message,
     };
-    Evaluation {
+    Ok(Evaluation {
         step: Step::Failed {
             message,
             line: None,
@@ -219,20 +323,24 @@ pub(crate) async fn evaluate_isolated(
         calls: 0,
         operations: 0,
         line: None,
-    }
+    })
 }
 
-/// A check whose child did not reply: one error, and a summary of nothing.
-fn stopped_check(request: &CheckRequest, message: &str) -> CheckReport {
+/// A check whose child did not reply: one error saying why, and a summary of nothing.
+fn stopped_check(request: &CheckRequest, failure: &ChildFailure) -> CheckReport {
+    let code = match failure {
+        ChildFailure::Limit(_) => "evaluation-limit",
+        ChildFailure::Unavailable(_) => "evaluation-unavailable",
+    };
     let checked = CheckedText {
         report: CheckReport {
             diagnostics: vec![Diagnostic::new(
                 Severity::Error,
                 Stage::Workspace,
-                "evaluation-limit",
+                code,
                 request.path,
                 Range::default(),
-                message.to_owned(),
+                failure.message(),
             )],
             tests: Vec::new(),
             summary: check::check_text(request.path, "", &Sources::new())
@@ -246,67 +354,104 @@ fn stopped_check(request: &CheckRequest, message: &str) -> CheckReport {
     report
 }
 
-fn unexpected(reply: &EvalReply) -> String {
-    format!("the evaluation process answered the wrong request: {reply:?}")
+/// A reply of the wrong kind: a protocol problem, not the flow's.
+fn unexpected(reply: &EvalReply) -> ChildFailure {
+    ChildFailure::Unavailable(format!(
+        "the evaluation process answered the wrong request: {reply:?}"
+    ))
 }
 
-/// Runs `request` in a child; `Err` is the message for a child that did not reply.
-async fn run_child(request: &EvalRequest, deadline: Duration) -> Result<EvalReply, String> {
-    let input = serde_json::to_vec(request)
-        .map_err(|error| format!("encoding the evaluation request: {error}"))?;
-    let mut command = child_command();
-    let output = match run_bounded_with_stdin(
-        &mut command,
-        &input,
-        deadline,
-        CaptureLimits {
-            stdout: REPLY_LIMIT,
-            stderr: STDERR_LIMIT,
-        },
-    )
-    .await
-    {
-        Ok(output) => output,
-        Err(error) if error.is::<TimedOut>() => {
-            return Err(format!(
-                "{LIMIT_MESSAGE}: no result within {} s",
-                deadline.as_secs()
-            ));
+impl ChildFailure {
+    fn message(&self) -> String {
+        match self {
+            ChildFailure::Limit(message) => message.clone(),
+            ChildFailure::Unavailable(message) if message == BUSY_MESSAGE => message.clone(),
+            ChildFailure::Unavailable(message) => {
+                format!("evaluation unavailable, try again: {message}")
+            }
         }
-        Err(error) => return Err(format!("{LIMIT_MESSAGE}: {error:#}")),
-    };
-    if output.stdout_truncated {
-        return Err(format!(
-            "the evaluation's result is larger than {} MiB",
-            REPLY_LIMIT >> 20
-        ));
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let reply = stdout
-        .find(REPLY_MARKER)
-        .and_then(|at| stdout.get(at.saturating_add(REPLY_MARKER.len())..))
-        .and_then(|rest| rest.lines().next());
-    let Some(reply) = reply else {
-        // No reply: the memory or CPU limit (an allocation failure aborts), or a crash.
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        // The first line says why ("memory allocation of N bytes failed"); notes follow.
-        let why = stderr
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty() && !line.starts_with("note:"));
-        return Err(match why {
-            Some(why) => format!("{LIMIT_MESSAGE} ({}: {why})", output.status),
-            None => format!("{LIMIT_MESSAGE} ({})", output.status),
-        });
-    };
-    serde_json::from_str(reply).map_err(|error| format!("reading the evaluation's result: {error}"))
+}
+
+impl Runner<'_> {
+    /// Runs `request` in a child once a slot is free; the wait and the child each get the
+    /// deadline. The slot is held until the child is reaped.
+    async fn run(&self, request: &EvalRequest) -> Result<EvalReply, ChildFailure> {
+        let slot = match tokio::time::timeout(self.deadline, self.slots.acquire()).await {
+            Ok(Ok(slot)) => slot,
+            Ok(Err(closed)) => return Err(ChildFailure::Unavailable(closed.to_string())),
+            Err(_) => return Err(ChildFailure::Unavailable(BUSY_MESSAGE.to_owned())),
+        };
+        let reply = self.run_child(request).await;
+        drop(slot);
+        reply
+    }
+
+    async fn run_child(&self, request: &EvalRequest) -> Result<EvalReply, ChildFailure> {
+        let input = serde_json::to_vec(request).map_err(|error| {
+            ChildFailure::Unavailable(format!("encoding the evaluation request: {error}"))
+        })?;
+        let mut command = child_command(&self.program);
+        let output = match run_bounded_with_stdin(
+            &mut command,
+            &input,
+            self.deadline,
+            CaptureLimits {
+                stdout: REPLY_LIMIT,
+                stderr: STDERR_LIMIT,
+            },
+        )
+        .await
+        {
+            Ok(output) => output,
+            Err(error) if error.is::<TimedOut>() => {
+                return Err(ChildFailure::Limit(format!(
+                    "{LIMIT_MESSAGE}: no result within {} s",
+                    self.deadline.as_secs()
+                )));
+            }
+            // Spawning or a pipe failed: the host's problem (EAGAIN, ENOMEM, a missing binary).
+            Err(error) => {
+                return Err(ChildFailure::Unavailable(format!(
+                    "running the evaluation process: {error:#}"
+                )));
+            }
+        };
+        if output.stdout_truncated {
+            return Err(ChildFailure::Limit(format!(
+                "the evaluation's result is larger than {} MiB",
+                REPLY_LIMIT >> 20
+            )));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let reply = stdout
+            .find(REPLY_MARKER)
+            .and_then(|at| stdout.get(at.saturating_add(REPLY_MARKER.len())..))
+            .and_then(|rest| rest.lines().next());
+        let Some(reply) = reply else {
+            // No reply: the memory or CPU limit (an allocation failure aborts), or a crash.
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            // The first line says why ("memory allocation of N bytes failed"); notes follow.
+            let why = stderr
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with("note:"));
+            return Err(ChildFailure::Limit(match why {
+                Some(why) => format!("{LIMIT_MESSAGE} ({}: {why})", output.status),
+                None => format!("{LIMIT_MESSAGE} ({})", output.status),
+            }));
+        };
+        serde_json::from_str(reply).map_err(|error| {
+            ChildFailure::Unavailable(format!("reading the evaluation's result: {error}"))
+        })
+    }
 }
 
 /// `slopd flows-eval`, from the running binary even after an upgrade replaced its file. A
 /// cleared environment keeps tokens and endpoints out of the child.
 #[cfg(not(test))]
-fn child_command() -> tokio::process::Command {
-    let mut command = tokio::process::Command::new(own_binary());
+fn child_command(program: &std::path::Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
     command.arg(SUBCOMMAND).env_clear();
     command
 }
@@ -314,8 +459,8 @@ fn child_command() -> tokio::process::Command {
 /// Unit tests run in the test binary, which has no `slopd` subcommands: the child is that
 /// binary running only `tests::flows_eval_child`, which serves the request.
 #[cfg(test)]
-fn child_command() -> tokio::process::Command {
-    let mut command = tokio::process::Command::new(own_binary());
+fn child_command(program: &std::path::Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
     command
         .args([
             "--exact",
@@ -332,7 +477,7 @@ fn child_command() -> tokio::process::Command {
 #[cfg(test)]
 const CHILD_ENV: &str = "SLOPD_FLOWS_EVAL_CHILD";
 
-fn own_binary() -> std::path::PathBuf {
+fn own_binary() -> PathBuf {
     let proc = std::path::Path::new("/proc/self/exe");
     if proc.exists() {
         return proc.to_path_buf();
@@ -361,6 +506,9 @@ pub(crate) fn serve() -> anyhow::Result<()> {
 
 fn limit_self() -> anyhow::Result<()> {
     use nix::sys::resource::{Resource, setrlimit};
+    // No core dumps: an over-limit child dies by abort or SIGXCPU, and a core of up to 1 GiB
+    // per keystroke would load the host's coredump handling.
+    setrlimit(Resource::RLIMIT_CORE, 0, 0)?;
     setrlimit(Resource::RLIMIT_AS, EVAL_MEMORY, EVAL_MEMORY)?;
     setrlimit(
         Resource::RLIMIT_CPU,
@@ -407,6 +555,20 @@ fn answer(request: EvalRequest) -> anyhow::Result<EvalReply> {
                 &replay,
                 Limits::default(),
             ))
+        }
+        #[cfg(test)]
+        EvalRequest::Limits => {
+            use nix::sys::resource::{Resource, getrlimit};
+            let mut limits = Vec::new();
+            for (name, resource) in [
+                ("as", Resource::RLIMIT_AS),
+                ("cpu", Resource::RLIMIT_CPU),
+                ("core", Resource::RLIMIT_CORE),
+            ] {
+                let (soft, hard) = getrlimit(resource)?;
+                limits.push((name.to_owned(), soft, hard));
+            }
+            EvalReply::Limits(limits)
         }
     })
 }
