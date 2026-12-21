@@ -62,6 +62,11 @@ impl FlowCatalog for NoFlows {
     }
 }
 
+/// The Inbox thread of call `idx`'s uncertainty: one per call, so asking again folds.
+fn uncertain_thread(run: &str, idx: usize) -> String {
+    format!("run:{run}:{idx}:uncertain")
+}
+
 /// Builds the engine, registers it and starts its loop.
 pub(crate) fn spawn(app: &Application) -> tokio::task::JoinHandle<()> {
     let host: Arc<dyn EngineHost> = Arc::new(DaemonHost {
@@ -224,7 +229,7 @@ impl EngineHost for DaemonHost {
                 run: Some(ask.run.clone()),
                 idx: Some(i64::try_from(ask.idx).unwrap_or(i64::MAX)),
                 // One thread per uncertain call: asking again folds into it.
-                thread: Some(format!("run:{}:{}:uncertain", ask.run, ask.idx)),
+                thread: Some(uncertain_thread(&ask.run, ask.idx)),
                 title: ask.title,
                 body: ask.body,
                 about: vec![Reference::new(RefKind::Run, ask.run)],
@@ -245,6 +250,27 @@ impl EngineHost for DaemonHost {
                 .await
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
             Ok(decision.id)
+        })
+    }
+
+    fn open_uncertain<'a>(
+        &'a self,
+        run: &'a str,
+        idx: usize,
+    ) -> BoxFuture<'a, anyhow::Result<Option<String>>> {
+        Box::pin(async move {
+            let thread = uncertain_thread(run, idx);
+            let open = self
+                .app
+                .services
+                .decisions
+                .open()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            Ok(open
+                .into_iter()
+                .find(|decision| decision.run.as_deref() == Some(run) && decision.thread == thread)
+                .map(|decision| decision.id))
         })
     }
 

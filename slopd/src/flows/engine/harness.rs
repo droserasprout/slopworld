@@ -99,6 +99,8 @@ pub(crate) struct FakeHost {
     pub(crate) changed: Mutex<Vec<String>>,
     /// What `grant` answers for a saved flow.
     pub(crate) grant: Mutex<Grant>,
+    /// The run database `ask` ends the asking run in (a cancel racing the ask).
+    pub(crate) end_on_ask: Mutex<Option<std::path::PathBuf>>,
     /// How many next `grant` reads fail (a busy store).
     pub(crate) grant_failures: AtomicU32,
 }
@@ -121,6 +123,7 @@ impl Default for FakeHost {
             changed: Mutex::default(),
             grant: Mutex::default(),
             grant_failures: AtomicU32::new(0),
+            end_on_ask: Mutex::default(),
         }
     }
 }
@@ -270,11 +273,36 @@ impl EngineHost for FakeHost {
     }
 
     fn ask(&self, ask: UncertainAsk) -> BoxFuture<'_, anyhow::Result<String>> {
+        if let Some(path) = lock(&self.end_on_ask).as_ref() {
+            // A cancel landing while the engine asks.
+            crate::flows::store::open(path)
+                .unwrap()
+                .execute(
+                    "UPDATE runs SET status = 'cancelled', finished_ms = 0 WHERE id = ?1",
+                    [&ask.run],
+                )
+                .unwrap();
+        }
         let mut asked = lock(&self.asked);
         let id = format!("d{}", asked.len() + 1);
         asked.push(ask);
         lock(&self.decisions).insert(id.clone(), DecisionStatus::Open);
         Box::pin(async move { Ok(id) })
+    }
+
+    fn open_uncertain<'a>(
+        &'a self,
+        run: &'a str,
+        idx: usize,
+    ) -> BoxFuture<'a, anyhow::Result<Option<String>>> {
+        let decisions = lock(&self.decisions).clone();
+        let found = lock(&self.asked)
+            .iter()
+            .enumerate()
+            .filter(|(_, ask)| ask.run == run && ask.idx == idx)
+            .map(|(at, _)| format!("d{}", at + 1))
+            .find(|id| decisions.get(id) == Some(&DecisionStatus::Open));
+        Box::pin(async move { Ok(found) })
     }
 
     fn decision<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<DecisionStatus>> {

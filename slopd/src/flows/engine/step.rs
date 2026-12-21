@@ -184,7 +184,9 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Uncertain calls ──
 
     /// Asks the user about a call that may or may not have happened and parks the run on the
-    /// answer. The status goes first, so a crash before the decision is parked asks again.
+    /// answer. The status goes first, so a crash before the decision is parked comes back
+    /// here; the open decision an earlier ask raised is then reused, not asked again. A run
+    /// that ended meanwhile (a cancel outside the lane) withdraws the decision it just raised.
     pub(super) async fn make_uncertain(
         &self,
         row: &RunRow,
@@ -195,12 +197,39 @@ impl<X: Executor + 'static> Engine<X> {
         self.db(move |db| runs::set_status(db, &id, RunStatus::Uncertain, now))
             .await?;
         self.changed(vec![row.id.clone()]);
+        let asked = self.host.open_uncertain(&row.id, entry.idx).await?;
+        let decision = match asked {
+            Some(decision) => decision,
+            None => self.ask_uncertain(row, entry).await?,
+        };
+        let (id, idx) = (row.id.clone(), entry.idx);
+        let wait = Wait {
+            idx,
+            spec: WaitSpec::Decision {
+                decision: decision.clone(),
+            },
+            effect: json!(UNCERTAIN_EFFECT),
+            deadline_ms: None,
+            since_ms: now,
+        };
+        if let Err(error) = self.db(move |db| runs::park_wait(db, &id, &wait)).await {
+            // Ended meanwhile (a cancel outside the lane): its decision must not stay open.
+            if self.load_live(&row.id).await?.is_none() {
+                self.host.withdraw(&decision).await?;
+                return Ok(());
+            }
+            return Err(error);
+        }
+        self.changed(vec![row.id.clone()]);
+        Ok(())
+    }
+
+    async fn ask_uncertain(&self, row: &RunRow, entry: &JournalEntry) -> Result<String> {
         let line = entry
             .line
             .map(|line| format!(", line {line}"))
             .unwrap_or_default();
-        let decision = self
-            .host
+        self.host
             .ask(UncertainAsk {
                 project: row.project.clone(),
                 run: row.id.clone(),
@@ -215,18 +244,7 @@ impl<X: Executor + 'static> Engine<X> {
                     row.id, row.flow, entry.call.name, entry.idx
                 ),
             })
-            .await?;
-        let (id, idx) = (row.id.clone(), entry.idx);
-        let wait = Wait {
-            idx,
-            spec: WaitSpec::Decision { decision },
-            effect: json!(UNCERTAIN_EFFECT),
-            deadline_ms: None,
-            since_ms: now,
-        };
-        self.db(move |db| runs::park_wait(db, &id, &wait)).await?;
-        self.changed(vec![row.id.clone()]);
-        Ok(())
+            .await
     }
 
     /// Reads an uncertain call's decision back and applies the answer.

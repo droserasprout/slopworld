@@ -163,6 +163,14 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// Asks the user about an uncertain call; returns the decision's id.
     fn ask(&self, ask: UncertainAsk) -> BoxFuture<'_, anyhow::Result<String>>;
 
+    /// The open decision an earlier ask raised about call `idx` of `run`, if any (a step cut
+    /// off between asking and parking asks no second time).
+    fn open_uncertain<'a>(
+        &'a self,
+        run: &'a str,
+        idx: usize,
+    ) -> BoxFuture<'a, anyhow::Result<Option<String>>>;
+
     fn decision<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<DecisionStatus>>;
 
     /// Withdraws an open decision (the user acted on the run directly); closed ones stay.

@@ -532,3 +532,37 @@ async fn a_grant_that_cannot_be_read_retries_the_step_instead_of_failing_the_run
     h.settle().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Done);
 }
+
+#[tokio::test]
+async fn a_run_cancelled_while_its_uncertain_call_is_asked_withdraws_the_new_decision() {
+    let mut h = Harness::new();
+    let run = crashed_mid_call(&h, "host.run").await;
+    *h.host.end_on_ask.lock().unwrap() = Some(h.dir.path().join(crate::flows::store::FILE_NAME));
+    h.crash().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
+    assert_eq!(h.host.asked.lock().unwrap().len(), 1);
+    assert_eq!(
+        *h.host.withdrawn.lock().unwrap(),
+        ["d1"],
+        "no open decision left"
+    );
+}
+
+#[tokio::test]
+async fn an_uncertain_call_asked_before_a_crash_is_not_asked_again() {
+    let mut h = Harness::new();
+    let run = crashed_mid_call(&h, "host.run").await;
+    h.crash().await;
+    assert_eq!(h.host.asked.lock().unwrap().len(), 1);
+    // Cut off after asking, before parking: the decision is open, the wait is not there.
+    let id = run.clone();
+    h.engine
+        .db(move |db| super::super::runs::clear_wait(db, &id))
+        .await
+        .unwrap();
+    h.recheck().await;
+    assert_eq!(h.host.asked.lock().unwrap().len(), 1, "asked once");
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert_eq!(view.decision(), Some("d1"), "parked on the first decision");
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+}
