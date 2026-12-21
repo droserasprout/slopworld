@@ -1047,12 +1047,58 @@ const scenes: Record<string, Scene> = {
     },
   },
 
+  // The Deliver flow: its code and diagram, a run going through rebase, checks and an AI
+  // review to your decision in the Inbox, and the answer that lands the branch.
+  deliver: {
+    setup({ app, world }) {
+      app.workspace.showSidebarTab("tasks");
+      world.flows.deliver.restart();
+      app.workspace.open("flow", { project: "p-slopworld", name: "deliver" }, { reuseBy: ["project", "name"] });
+      // A phone shows the run alone, in a tab beside the flow.
+      app.workspace.open("run", { id: "r-13" }, innerWidth >= 900 ? { side: "right" } : {});
+    },
+    async play({ app, world, wait, replaying }) {
+      const { deliver } = world.flows;
+      const reviewer = (running: boolean) => {
+        world.sessions = world.sessions.filter((each) => each.name !== "review-3");
+        if (running) world.sessions = [...world.sessions, agent("review-3", "claude", "working", { ephemeral: true })];
+        world.publishSessions();
+      };
+      await replaying();
+      deliver.restart();
+      app.workspace.open("run", { id: "r-13" }, { reuseBy: ["id"] });
+      await wait(2800);
+      await replaying();
+      deliver.checks();
+      await wait(3200);
+      await replaying();
+      deliver.review();
+      reviewer(true);
+      await wait(4200);
+      await replaying();
+      reviewer(false);
+      deliver.ask();
+      await wait(1600);
+      await replaying();
+      const decision = deliver.decision;
+      const inbox = app.workspace.open("inbox", { decision }, innerWidth >= 900 ? { side: "down" } : {});
+      await wait(4800);
+      await replaying();
+      click("Land", `[data-decision="${CSS.escape(decision)}"] button`);
+      await wait(1800);
+      await replaying();
+      app.workspace.close(inbox);
+      app.workspace.open("run", { id: "r-13" }, { reuseBy: ["id"] });
+      await wait(5200);
+    },
+  },
+
   // The Library tab: saved items one after another, and an errand that comes and goes.
   library: {
     async setup({ app, wait }) {
       app.workspace.showSidebarTab("library");
       await wait(600);
-      pick("Morning dependency check");
+      pick("Review instructions");
     },
     async play({ world, wait, replaying }) {
       const errand = (running: boolean) => {
@@ -1066,7 +1112,7 @@ const scenes: Record<string, Scene> = {
         [1400, "", true],
         [3600, "Working tree status"],
         [2400, "review", false],
-        [2600, "Morning dependency check"],
+        [2600, "Review instructions"],
       ];
       for (const [ms, row, running] of steps) {
         await wait(ms);

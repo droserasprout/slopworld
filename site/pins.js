@@ -251,6 +251,7 @@ document.addEventListener("keydown", (event) => {
 ICONS["1"] = ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."];
 ICONS["2"] = [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"];
 ICONS["3"] = [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###."];
+ICONS["4"] = ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."];
 const steps = [...document.querySelectorAll(".scenes button")];
 function drawSteps() {
   const u = matchMedia("(max-width: 760px)").matches ? 1.25 : 1.5;

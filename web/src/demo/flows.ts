@@ -1,9 +1,13 @@
-//! Canned Flows and Inbox for the demo: two flows of the demo project with their diagrams, a
-//! check that flags lines marked `TODO`, decisions to answer, and runs (`runs.ts`). Answers
-//! apply in memory and the Inbox is pushed like the daemon's; flow saves and settings are
-//! refused like every other demo write.
+//! Canned Flows and Inbox for the demo: two flows of the demo project with their diagrams (the
+//! first is the daemon's Deliver template itself), a check that flags lines marked `TODO`,
+//! decisions to answer, and runs (`runs.ts`). Answers apply in memory and the Inbox is pushed
+//! like the daemon's; flow saves and settings are refused like every other demo write.
+//! `DeliverScript` is the Deliver scene's run: the scene moves it to your decision, and the
+//! answer, the scene's or a visitor's, moves it on.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import DELIVER from "../../../slopd/src/flows/templates/deliver.star?raw";
+import DELIVER_TEST from "../../../slopd/src/flows/templates/deliver_test.star?raw";
 import {
   DecisionAnswerSchema,
   DecisionSchema,
@@ -12,7 +16,7 @@ import {
 } from "../protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../transport/types";
 import type { DemoDaemon } from "./daemon";
-import { DELIVER_DIAGRAM, DemoRuns, TIDY_DIAGRAM } from "./runs";
+import { DELIVER_CHOICES, DELIVER_DIAGRAM, DemoRuns, DOCS, DOCS_CARD, LINE, SCRIPTED, TIDY_DIAGRAM } from "./runs";
 
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 type SummaryInit = MessageInitShape<typeof FlowSummarySchema>;
@@ -20,49 +24,7 @@ type DiagnosticInit = MessageInitShape<typeof FlowDiagnosticSchema>;
 
 const PROJECT = "p-slopworld";
 const at = (minutes: number) => BigInt(Math.round(Date.now() - minutes * 60_000));
-
-const DELIVER = `def fix(agent: Agent, wt: Worktree, text: str):
-    # Done only on a head that passed the checks; the gate sends failures back itself.
-    task.send(to=agent, link=wt, text=text, wait=True, timeout="8h")
-
-def deliver(worktree: Worktree, agent: Agent):
-    wt = worktree
-    for round in range(6):
-        rebase = wt.rebase(onto="main")
-        if not rebase.ok:
-            fix(agent, wt, "%s: rebase on main conflicts\\n%s" % (wt.name, rebase.error))
-            continue
-        you = ask.host(
-            about=wt,
-            text="%s is ready for review" % wt.name,
-            choices={
-                "land": "Land",
-                "changes": choice("Request changes", comment="required"),
-            },
-            timeout="7d",
-        )
-        if you.choice == "land":
-            return wt.land()
-        fix(agent, wt, "Changes requested:\\n" + you.comment)
-    fail("gave up after 6 rounds")
-
-flow(
-    name="Deliver",
-    on=start(),
-    inputs={"worktree": param.worktree(), "agent": param.agent(default="attached")},
-    key="worktree",
-    main=deliver,
-)
-`;
-
-const DELIVER_TEST = `def test_lands_when_approved():
-    wt = fake.worktree(name="w", cards=[fake.card(key="SW-44")])
-    r = run_flow(
-        inputs={"worktree": wt, "agent": fake.agent(name="claude")},
-        script=[expect("worktree.rebase", ok=True, moved=False), answer("land"), expect("worktree.land", ok=True)],
-    )
-    assert_eq(r.status, "done")
-`;
+const ahead = (minutes: number) => BigInt(Math.round(Date.now() + minutes * 60_000));
 
 const TIDY = `def tidy(event):
     # TODO: skip worktrees with a live run
@@ -85,7 +47,7 @@ const flows: { summary: SummaryInit; text: string; testText: string; diagram: ty
       mode: "on",
       owner: "host",
       approval: "not_required",
-      description: "Rebase, review with you, land.",
+      description: "Rebase, check, AI review, then your decision: deploy, request changes or land.",
       triggers: [{ type: "start", summary: "start()" }],
       inputs: [
         { name: "worktree", kind: "worktree" },
@@ -156,10 +118,7 @@ function decisions(): DecisionInit[] {
         { kind: "card", id: "SW-42", label: "SW-42" },
         { kind: "run", id: "r-12", label: "deliver #12" },
       ],
-      choices: [
-        { key: "land", label: "Land", comment: "none" },
-        { key: "changes", label: "Request changes", comment: "required" },
-      ],
+      choices: DELIVER_CHOICES,
       deadlineMs: BigInt(Date.now() + 6 * 3_600_000),
       defaultChoice: "changes",
       state: "open",
@@ -169,10 +128,7 @@ function decisions(): DecisionInit[] {
           id: "d-5",
           project: PROJECT,
           title: "preset-path-check is ready for review",
-          choices: [
-            { key: "land", label: "Land", comment: "none" },
-            { key: "changes", label: "Request changes", comment: "required" },
-          ],
+          choices: DELIVER_CHOICES,
           state: "answered",
           answer: { choice: "changes", comment: "Cover the hidden-path case.", by: "host", atMs: at(95) },
           createdMs: at(130),
@@ -192,15 +148,242 @@ function decisions(): DecisionInit[] {
   ];
 }
 
+const NOTES = "Clear and accurate. The preset table could link each preset to its section.";
+
+/** The Deliver scene's run (r-13 on sandbox-docs) between the scene's steps and your answer. */
+export class DeliverScript {
+  /** Asks so far, over every loop: each gets an id of its own, as the client keeps answered ones. */
+  #asks = 0;
+  #open = "";
+
+  constructor(readonly flows: DemoFlows) {}
+
+  /** The id of the run's latest decision in the Inbox. */
+  get decision(): string {
+    return this.#open;
+  }
+
+  /** Back to rebasing, with no decision of its own in the Inbox. */
+  restart(): void {
+    this.flows.withdraw(SCRIPTED);
+    this.flows.runs.restartScripted();
+  }
+
+  /** The rebase moved the branch: the checks run on the new head. */
+  checks(): void {
+    this.flows.runs.scriptedStep(
+      { $type: "RebaseResult", ok: true, moved: true, error: "", head: "8c1d2e4" },
+      [
+        {
+          name: "checks.run",
+          argsJson: JSON.stringify({ worktree: { $ref: "worktree" }, timeout: "2h" }),
+          state: "started",
+          line: LINE.checks,
+          links: [DOCS],
+        },
+      ],
+      { status: "waiting", waitingOn: "checks on 8c1d2e4", deadlineMs: ahead(120), line: LINE.checks },
+    );
+  }
+
+  /** The checks passed: a one-shot reviewer gets the worktree and a typed result to fill. */
+  review(): void {
+    const now = BigInt(Date.now());
+    this.flows.runs.scriptedStep(
+      { $type: "CheckResult", passed: true, summary: "", head: "8c1d2e4" },
+      [
+        {
+          name: "prompt",
+          argsJson: JSON.stringify({ name: "review-worktree", vars: { cards: "SW-43" } }),
+          state: "finished",
+          outcomeJson: JSON.stringify("Review the worktree for SW-43 ..."),
+          line: LINE.prompt,
+          finishedMs: now,
+        },
+        {
+          name: "worker.spawn",
+          argsJson: JSON.stringify({ template: "claude-reviewer", worktree: "w-docs", one_shot: true }),
+          state: "finished",
+          outcomeJson: JSON.stringify({ $type: "Worker", agent: { name: "review-3" }, task: { id: "t-210" } }),
+          line: LINE.spawn,
+          finishedMs: now,
+          links: [
+            { kind: "agent", id: "review-3", label: "review-3" },
+            { kind: "task", id: "t-210", label: "t-210" },
+          ],
+        },
+        {
+          name: "worker.result",
+          argsJson: JSON.stringify({ worker: { $ref: "worker" }, timeout: "1h" }),
+          state: "started",
+          line: LINE.spawn,
+          links: [{ kind: "task", id: "t-210", label: "t-210" }],
+        },
+      ],
+      { status: "waiting", waitingOn: "task t-210 finished", deadlineMs: ahead(60), line: LINE.spawn },
+    );
+  }
+
+  /** The review approves: the card goes to Review and the run asks you. */
+  ask(): void {
+    const now = BigInt(Date.now());
+    const moved = this.flows.runs.scriptedStep(
+      { verdict: "approve", notes: NOTES },
+      [
+        {
+          name: "card.update",
+          argsJson: JSON.stringify({ cards: ["SW-43"], column: "review", assignee: "host" }),
+          state: "finished",
+          line: LINE.toReview,
+          finishedMs: now,
+          links: [DOCS_CARD],
+        },
+        this.#asking(),
+      ],
+      this.#waiting(),
+    );
+    if (moved) this.#raise([]);
+  }
+
+  /** Your answer, from the Inbox or the run page: land, request changes, or deploy and ask again. */
+  answered(id: string, choice: string, comment: string): void {
+    const now = BigInt(Date.now());
+    const answer = { $type: "Answer", decision: id, choice, comment, by: "host", expired: false };
+    if (choice === "land") {
+      this.flows.runs.scriptedStep(
+        answer,
+        [
+          {
+            name: "host.run",
+            argsJson: JSON.stringify({ command: "vm-live", args: ["status"] }),
+            state: "finished",
+            outcomeJson: JSON.stringify({ $type: "CommandResult", ok: true, code: 0, stdout: "main\n" }),
+            line: LINE.vmStatus,
+            finishedMs: now,
+          },
+          {
+            name: "worktree.land",
+            argsJson: JSON.stringify({ worktree: { $ref: "worktree" } }),
+            state: "finished",
+            outcomeJson: JSON.stringify({ $type: "LandResult", ok: true, head: "8c1d2e4" }),
+            line: LINE.land,
+            finishedMs: now,
+            links: [DOCS],
+          },
+        ],
+        { status: "done", line: LINE.land },
+      );
+    } else if (choice === "deploy") {
+      const moved = this.flows.runs.scriptedStep(
+        answer,
+        [
+          {
+            name: "host.run",
+            argsJson: JSON.stringify({ command: "vm-live", args: ["sandbox-docs"] }),
+            state: "finished",
+            outcomeJson: JSON.stringify({ $type: "CommandResult", ok: true, code: 0, stdout: "deployed" }),
+            line: LINE.deploy,
+            finishedMs: now,
+          },
+          this.#asking(),
+        ],
+        this.#waiting(),
+      );
+      if (moved) this.#raise([{ id, choice, atMs: now }]);
+    } else {
+      this.flows.runs.scriptedStep(
+        answer,
+        [
+          {
+            name: "card.update",
+            argsJson: JSON.stringify({ cards: ["SW-43"], column: "in_progress", assignee: { $ref: "agent" } }),
+            state: "finished",
+            line: LINE.back,
+            finishedMs: now,
+            links: [DOCS_CARD],
+          },
+          {
+            name: "task.send",
+            argsJson: JSON.stringify({ to: { $ref: "agent" }, text: `Changes requested:\n${comment}`, wait: true }),
+            state: "started",
+            line: LINE.fix,
+            links: [
+              { kind: "task", id: "t-211", label: "t-211" },
+              { kind: "agent", id: "docs", label: "docs" },
+            ],
+          },
+        ],
+        { status: "waiting", waitingOn: "task t-211 finished", deadlineMs: ahead(8 * 60), line: LINE.fix },
+      );
+    }
+  }
+
+  #id(): string {
+    return `d-9${this.#asks ? `-${this.#asks}` : ""}`;
+  }
+
+  #asking() {
+    return {
+      name: "ask.host",
+      argsJson: JSON.stringify({
+        about: { $ref: "worktree" },
+        title: "Deliver sandbox-docs",
+        choices: DELIVER_CHOICES.map(({ key }) => key),
+      }),
+      state: "started",
+      line: LINE.ask,
+      links: [{ kind: "decision", id: this.#id(), label: "review" }, DOCS_CARD, DOCS],
+    };
+  }
+
+  #waiting() {
+    return { status: "needs_you", waitingOn: "your decision", decision: this.#id(), line: LINE.ask };
+  }
+
+  /** The run's decision in the Inbox; a repeated ask carries the run's earlier answers. */
+  #raise(earlier: { id: string; choice: string; atMs: bigint }[]): void {
+    const id = this.#id();
+    this.#open = id;
+    this.#asks++;
+    this.flows.raise({
+      id,
+      project: PROJECT,
+      asker: `flow:deliver#${SCRIPTED}`,
+      run: SCRIPTED,
+      title: "Deliver sandbox-docs",
+      body: `**SW-43** Rewrite sandbox docs.\n\nChecks passed on \`8c1d2e4\`. AI review: approve. ${NOTES}`,
+      about: [
+        { kind: "worktree", id: "w-docs", label: "sandbox-docs" },
+        { kind: "card", id: "c-SW-43", label: "SW-43" },
+        { kind: "run", id: SCRIPTED, label: "deliver #13" },
+      ],
+      choices: DELIVER_CHOICES,
+      state: "open",
+      createdMs: BigInt(Date.now()),
+      earlier: earlier.map((each) => ({
+        id: each.id,
+        project: PROJECT,
+        title: "Deliver sandbox-docs",
+        choices: DELIVER_CHOICES,
+        state: "answered",
+        answer: { choice: each.choice, comment: "", by: "host", atMs: each.atMs },
+        createdMs: each.atMs,
+      })),
+    });
+  }
+}
+
 export class DemoFlows {
   #decisions = decisions();
   #revision = 1;
   /** Moves with the runs: their counts are part of each flow's summary. */
   #flowsRevision = 1;
   readonly runs: DemoRuns;
+  readonly deliver: DeliverScript;
 
   constructor(readonly daemon: DemoDaemon) {
     this.runs = new DemoRuns(daemon);
+    this.deliver = new DeliverScript(this);
     this.runs.changed = () => this.#flowsRevision++;
     const summary = (each: (typeof flows)[number]) => ({
       ...each.summary,
@@ -253,9 +436,30 @@ export class DemoFlows {
         atMs: BigInt(Date.now()),
       });
       this.#decisions = this.#decisions.filter((each) => each !== found);
-      this.#revision++;
-      queueMicrotask(() => daemon.emit({ case: "inbox", value: { openDecisions: this.#decisions.length } }));
+      this.#publish();
+      if (found.run === SCRIPTED) {
+        this.deliver.answered(String(found.id), answered.answer.choice, answered.answer.comment);
+      }
       return answered;
     });
+  }
+
+  /** A new open decision, as an ask puts it in the Inbox. */
+  raise(decision: DecisionInit): void {
+    this.#decisions = [decision, ...this.#decisions];
+    this.#publish();
+  }
+
+  /** Withdraw the open decisions of `run`, as cancelling it does. */
+  withdraw(run: string): void {
+    const kept = this.#decisions.filter((each) => each.run !== run);
+    if (kept.length === this.#decisions.length) return;
+    this.#decisions = kept;
+    this.#publish();
+  }
+
+  #publish(): void {
+    this.#revision++;
+    queueMicrotask(() => this.daemon.emit({ case: "inbox", value: { openDecisions: this.#decisions.length } }));
   }
 }

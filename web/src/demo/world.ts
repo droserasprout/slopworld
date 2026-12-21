@@ -527,9 +527,11 @@ export class World {
         links: [{ kind: "card", target: "c-SW-44" }],
         activity: [comment(1, "host", "Created the card", 300)],
       }),
-      card("SW-46", "Timer schedule preview in local time", {
+      card("SW-46", "Time zone picker in Settings", {
         labels: ["ui"],
-        comments: [comment(1, "tests", "The preview shows UTC while the schedule field takes a time zone.", 95)],
+        comments: [
+          comment(1, "tests", "Settings shows times in UTC; the picker should follow the browser's zone.", 95),
+        ],
         activity: [comment(2, "tests", "Created the card", 96)],
       }),
     ],
@@ -741,7 +743,11 @@ export class World {
   /** Bumped by every replay: a program's late answer checks it before writing. */
   generation = 0;
 
+  /** Flows, runs and the Inbox; the Deliver scene drives its scripted run through it. */
+  readonly flows: DemoFlows;
+
   constructor(readonly daemon: DemoDaemon) {
+    this.flows = new DemoFlows(daemon);
     daemon.greeting = () => [
       {
         case: "capabilities",
@@ -1009,7 +1015,6 @@ export class World {
     this.#files(daemon);
     this.#sessions(daemon);
     this.#workers(daemon);
-    new DemoFlows(daemon);
     daemon.change("run", ({ request }) => {
       // An agent's shell runs in its sandbox, in its checkout; a host shell in the checkout asked for.
       const like = String(request.like ?? "");
