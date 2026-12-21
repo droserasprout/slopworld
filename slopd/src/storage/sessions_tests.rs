@@ -451,3 +451,43 @@ async fn nested_extensions_survive_repeated_clearing() {
         }
     }
 }
+
+/// Every field a project record writes is one it models: a field left out of `fields()` is
+/// kept from the old document as an extension, so resetting it to a default it omits would
+/// bring the old value back on the next load.
+#[tokio::test]
+async fn project_settings_reset_to_defaults_stay_reset() {
+    use crate::config::{FlowOwner, FlowSettingsCfg, ProjectCfg};
+    let mut project = ProjectCfg::at("p", "/tmp").with_id(FIRST);
+    project.finish_gate.enabled = true;
+    project.land.require_signed = true;
+    project.flow_approval = false;
+    project.flows.insert(
+        "deliver".into(),
+        FlowSettingsCfg {
+            owner: FlowOwner::Host,
+            approved: true,
+            ..FlowSettingsCfg::default()
+        },
+    );
+    let written = toml::Value::try_from(&project).unwrap();
+    for key in written.as_table().unwrap().keys() {
+        assert!(ProjectCfg::fields().contains(&key.as_str()), "{key} is not listed");
+    }
+
+    let mut f = Fixture::<ProjectCfg>::new();
+    f.change(|rows| rows.push(project)).await.unwrap();
+    f.reload().await.unwrap();
+    assert!(!f.value(FIRST).flow_approval);
+    assert_eq!(f.value(FIRST).flows.len(), 1);
+    f.change(|rows| {
+        let defaults = ProjectCfg::at("p", "/tmp").with_id(FIRST);
+        rows[0] = defaults;
+    })
+    .await
+    .unwrap();
+    f.reload().await.unwrap();
+    let back = f.value(FIRST);
+    assert!(back.flow_approval && back.flows.is_empty());
+    assert!(!back.finish_gate.enabled && !back.land.require_signed);
+}
