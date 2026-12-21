@@ -196,6 +196,20 @@ impl Viewer<'_> {
             }
         }
     }
+
+    /// Whether the viewer may read the flows and runs of `project` (an ID): the flow and
+    /// run routes' read check (`flows::access::Caller::may_read`): an agent needs a `flows`
+    /// permission other than `deny`, and reads only its own project's.
+    fn reads_flows(&self, project: &str) -> bool {
+        match self {
+            Viewer::Any => true,
+            Viewer::Agent {
+                permissions,
+                project: own,
+                ..
+            } => permissions.flows != crate::config::FlowAccess::Deny && *own == project,
+        }
+    }
 }
 
 /// Decision operations with their notice, card and push effects. Borrowed from the
@@ -671,6 +685,11 @@ impl<'a> Inbox<'a> {
                     .ok_or_else(missing)?;
                     reference.label = first_line(&task.body, LABEL_CHARS);
                 }
+                // A flow or run the viewer may not read answers as a missing one, before
+                // any lookup, so a guessed name or a known run ID reveals nothing.
+                RefKind::Flow | RefKind::Run if !viewer.reads_flows(project) => {
+                    return Err(missing());
+                }
                 RefKind::Flow => {
                     // `PROJECT/NAME`, in the decision's project.
                     let name = reference
@@ -727,6 +746,7 @@ fn card_activity(decision: &Decision) -> Option<DecisionActivity> {
         cards,
         author,
         text,
+        at_ms: decision.answer.as_ref()?.at_ms,
     })
 }
 

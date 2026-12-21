@@ -48,7 +48,8 @@ impl Store {
     /// Record each answer's activity on the cards it names, in one transaction. Cards
     /// removed since the ask are skipped. A (decision, card) pair is written once, however
     /// often it is recorded or named (repeats, a key and its former key), so a restart can
-    /// replay answers whose writes may have been lost. Returns how many rows it wrote.
+    /// replay answers whose writes may have been lost. A row carries the time the answer
+    /// took effect, not the time of writing. Returns how many rows it wrote.
     pub(crate) async fn record_decisions(
         &self,
         projects: Vec<(String, String)>,
@@ -79,8 +80,13 @@ impl Store {
                     if first == 1 {
                         written += tx.execute(
                             "INSERT INTO card_activity(card,author,text,timestamp_ms)
-                             VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER))",
-                            params![card, answer.author, answer.text],
+                             VALUES(?,?,?,?)",
+                            params![
+                                card,
+                                answer.author,
+                                answer.text,
+                                i64::try_from(answer.at_ms).unwrap_or(i64::MAX)
+                            ],
                         )?;
                     }
                 }
@@ -101,6 +107,9 @@ pub(crate) struct DecisionActivity {
     pub(crate) cards: Vec<String>,
     pub(crate) author: String,
     pub(crate) text: String,
+    /// When the answer took effect (`AnswerRecord.at_ms`; an expiry's deadline), in Unix
+    /// milliseconds: the activity row's time, however late it is written.
+    pub(crate) at_ms: u64,
 }
 
 #[cfg(test)]

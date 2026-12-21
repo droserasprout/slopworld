@@ -71,6 +71,7 @@ async fn references_resolve_on_the_decisions_board_and_answers_record_activity()
         cards,
         author: "host".into(),
         text: "Answered “Deploy?”: Land".into(),
+        at_ms: 1_700_000_000_123,
     };
     // The same card twice, by key and by ID, and a missing one: one row.
     let written = store
@@ -120,4 +121,6 @@ async fn references_resolve_on_the_decisions_board_and_answers_record_activity()
     let last = activity.last().unwrap();
     assert_eq!(last.author, "host");
     assert_eq!(last.text, "Answered “Deploy?”: Land");
+    // Dated when the answer took effect, not when it was written.
+    assert_eq!(last.timestamp_ms, 1_700_000_000_123);
 }

@@ -1047,3 +1047,176 @@ async fn a_card_write_failing_during_a_replay_is_retried_on_the_next_tick() {
     Inbox::new(&app).maintain(unix_ms()).await;
     assert_eq!(answered(card_activity(&app, &key).await), 1);
 }
+
+#[tokio::test]
+async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
+    use crate::config::{AgentPermissions, FlowAccess};
+    const OTHER: &str = "fedcba9876543210";
+    let app = crate::application::test_application(Config {
+        projects: vec![
+            ProjectCfg::at("one", "/tmp").with_id(P1),
+            ProjectCfg::at("two", "/tmp").with_id(OTHER),
+        ],
+        ..Default::default()
+    });
+    crate::application::flows::Flows::new(&app)
+        .save(
+            &crate::flows::access::Caller::Host,
+            crate::application::flows::SaveRequest {
+                project: "one".into(),
+                name: "deliver".into(),
+                text: "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n"
+                    .into(),
+                test_text: None,
+                base_hash: None,
+            },
+        )
+        .await
+        .unwrap();
+    {
+        // The engine owns runs; seed one the way it writes them.
+        let db = crate::flows::store::open(app.services.decisions.path()).unwrap();
+        db.execute_batch(
+            "INSERT INTO sources VALUES ('h', '0123456789abcdef', 'deliver.star', '', 0);
+             INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+                 started_ms, updated_ms)
+             VALUES ('r1', '0123456789abcdef', 'deliver', 'h', '{}', '{}', '{}', 'on', 'running', 0, 0);",
+        )
+        .unwrap();
+    }
+    let inbox = Inbox::new(&app);
+    async fn ask(
+        inbox: &Inbox<'_>,
+        reference: &str,
+        viewer: Viewer<'_>,
+    ) -> Result<Decision, DecisionError> {
+        let request = AskRequest {
+            // `flow:` is not a wire reference (flow approvals name flows), so build it.
+            about: vec![match reference.split_once(':').unwrap() {
+                ("flow", id) => Reference::new(RefKind::Flow, id),
+                _ => Reference::parse(reference).unwrap(),
+            }],
+            ..question("Deploy?")
+        };
+        inbox.ask(request, viewer).await
+    }
+    let refusal = |result: Result<Decision, DecisionError>| match result {
+        Err(DecisionError::Invalid(message)) => message,
+        other => panic!("not refused as missing: {other:?}"),
+    };
+    let with = |flows| AgentPermissions {
+        flows,
+        ..Default::default()
+    };
+    let (deny, own, project) = (
+        with(FlowAccess::Deny),
+        with(FlowAccess::Own),
+        with(FlowAccess::Project),
+    );
+    let agent = |permissions, project| Viewer::Agent {
+        identity: "a",
+        permissions,
+        project,
+    };
+    let flow = format!("flow:{P1}/deliver");
+
+    // Denied: the saved flow and the known run answer word for word like missing ones.
+    for (present, absent) in [
+        (flow.as_str(), "flow:0123456789abcdef/nope"),
+        ("run:r1", "run:nope"),
+    ] {
+        assert_eq!(
+            refusal(ask(&inbox, present, agent(&deny, P1)).await)
+                .replace(present.split_once(':').unwrap().1, "ID"),
+            refusal(ask(&inbox, absent, agent(&deny, P1)).await)
+                .replace(absent.split_once(':').unwrap().1, "ID"),
+            "{present}"
+        );
+        // An agent of another project reads nothing here either.
+        refusal(ask(&inbox, present, agent(&project, OTHER)).await);
+    }
+
+    // Allowed: own and project read their project's flows and runs.
+    for permissions in [&own, &project] {
+        let asked = ask(&inbox, &flow, agent(permissions, P1)).await.unwrap();
+        assert_eq!(asked.about[0].label, "deliver");
+        let asked = ask(&inbox, "run:r1", agent(permissions, P1)).await.unwrap();
+        assert_eq!(asked.about[0].label, "flow:deliver#r1");
+    }
+}
+
+/// The time of the card's activity row with `text`.
+async fn activity_time(app: &Application, key: &str, text: &str) -> Option<i64> {
+    let catalog = app
+        .services
+        .boards
+        .read(
+            vec![(P1.to_owned(), "one".to_owned())],
+            crate::application::boards::Read {
+                cards: vec![key.to_owned()],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    catalog.boards[0].columns[0].cards[0]
+        .activity
+        .iter()
+        .find(|entry| entry.text == text)
+        .map(|entry| entry.timestamp_ms)
+}
+
+#[tokio::test]
+async fn card_activity_is_dated_when_the_answer_took_effect() {
+    let app = app();
+    let key = card(&app, "Ship").await;
+    let inbox = Inbox::new(&app);
+
+    // A deadline that passed long before the tick that notices it (the daemon was down).
+    let now = unix_ms();
+    let timed = AskRequest {
+        about: vec![Reference::new(RefKind::Card, key.clone())],
+        deadline_ms: Some(now + 60_000),
+        default_choice: Some("wait".into()),
+        ..question("Merge?")
+    };
+    inbox.ask(timed, Viewer::Any).await.unwrap();
+    inbox.expire_due(now + 3_600_000).await.unwrap();
+    assert_eq!(
+        activity_time(
+            &app,
+            &key,
+            "Decision “Merge?” expired; the default answered: Wait"
+        )
+        .await,
+        Some(i64::try_from(now + 60_000).unwrap())
+    );
+
+    // An answer whose card write failed, replayed by a later tick.
+    let request = AskRequest {
+        about: vec![Reference::new(RefKind::Card, key.clone())],
+        ..question("Deploy?")
+    };
+    let asked = inbox.ask(request, Viewer::Any).await.unwrap();
+    app.services
+        .boards
+        .failing_decision_writes
+        .store(1, std::sync::atomic::Ordering::Release);
+    let land = Reply {
+        choice: "land".into(),
+        comment: String::new(),
+    };
+    let answered = inbox.answer(&asked.id, land).await.unwrap();
+    let at_ms = answered.answer.unwrap().at_ms;
+    assert_eq!(
+        activity_time(&app, &key, "Answered “Deploy?”: Land it").await,
+        None
+    );
+    // Later: the replay is written well after the answer.
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    inbox.maintain(unix_ms()).await;
+    assert_eq!(
+        activity_time(&app, &key, "Answered “Deploy?”: Land it").await,
+        Some(i64::try_from(at_ms).unwrap())
+    );
+}
