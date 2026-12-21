@@ -18,6 +18,7 @@ use std::time::Instant;
 
 use allocative::Allocative;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use starlark::PrintHandler;
@@ -42,7 +43,8 @@ use crate::flows::api::{dialect, globals};
 pub(crate) type Sources = BTreeMap<String, String>;
 
 /// What one evaluation decided.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "step", content = "value", rename_all = "snake_case")]
 pub(crate) enum Step {
     /// The first call the handler could not answer; the engine executes it next.
     Next(Call),
@@ -76,7 +78,7 @@ impl Default for Limits {
 }
 
 /// Everything one evaluation produced, for the engine and the flow-test runner.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Evaluation {
     pub(crate) step: Step,
     /// The failure is a divergence (the handler refused a call), not a script error.

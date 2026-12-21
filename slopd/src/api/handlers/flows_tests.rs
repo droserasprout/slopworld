@@ -1,6 +1,6 @@
 use super::*;
-use crate::flows::engine::fixtures::{DELIVER, DELIVER_TEST};
 use crate::config::{Config, ProjectCfg, SessionCfg};
+use crate::flows::engine::fixtures::{DELIVER, DELIVER_TEST};
 use axum::extract::Query;
 
 const OWN: &str = "0123456789abcdef";
@@ -418,9 +418,21 @@ fn request(name: &str, text: &str, test_text: Option<&str>) -> wire::FlowCheckRe
     }
 }
 
+async fn check_as(cap: Cap, q: Proto<wire::FlowCheckRequest>) -> ApiResult<wire::FlowCheckReply> {
+    check_as_in(&app(), cap, q).await
+}
+
+async fn check_as_in(
+    m: &App,
+    cap: Cap,
+    q: Proto<wire::FlowCheckRequest>,
+) -> ApiResult<wire::FlowCheckReply> {
+    check_flow(State(m.clone()), Extension(cap), q).await
+}
+
 #[tokio::test]
 async fn check_reports_diagnostics_summary_and_an_empty_diagram() {
-    let Proto(reply) = check_flow(Proto(request("deliver", &DELIVER, None)))
+    let Proto(reply) = check_as(Cap::Root, Proto(request("deliver", &DELIVER, None)))
         .await
         .expect("checked");
     let summary = reply.summary.expect("summary");
@@ -457,9 +469,12 @@ async fn check_reports_diagnostics_summary_and_an_empty_diagram() {
 
 #[tokio::test]
 async fn check_runs_tests_when_asked() {
-    let Proto(reply) = check_flow(Proto(request("deliver", &DELIVER, Some(DELIVER_TEST))))
-        .await
-        .expect("checked");
+    let Proto(reply) = check_as(
+        Cap::Root,
+        Proto(request("deliver", &DELIVER, Some(DELIVER_TEST))),
+    )
+    .await
+    .expect("checked");
     assert_eq!(reply.tests.len(), 5);
     assert!(reply.tests.iter().all(|t| t.passed), "{:?}", reply.tests);
     let waiting = reply
@@ -480,7 +495,7 @@ async fn check_runs_tests_when_asked() {
 
 #[tokio::test]
 async fn check_reports_syntax_errors_and_refuses_bad_names() {
-    let Proto(reply) = check_flow(Proto(request("broken", "def main(:\n", None)))
+    let Proto(reply) = check_as(Cap::Root, Proto(request("broken", "def main(:\n", None)))
         .await
         .expect("checked");
     assert_eq!(reply.diagnostics.len(), 1);
@@ -489,9 +504,66 @@ async fn check_reports_syntax_errors_and_refuses_bad_names() {
     assert!(!reply.summary.expect("summary").valid);
 
     for name in ["", "Deliver", "../x", "-x", "a.b"] {
-        let (status, _) = check_flow(Proto(request(name, "x = 1\n", None)))
+        let (status, _) = check_as(Cap::Root, Proto(request(name, "x = 1\n", None)))
             .await
             .expect_err(name);
         assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
     }
+}
+
+#[tokio::test]
+async fn checking_needs_the_flows_permission_for_agents() {
+    let session = |name: &str, state: &str, flows| SessionCfg {
+        name: name.into(),
+        project: "own".into(),
+        state_id: state.into(),
+        permissions: crate::config::AgentPermissions {
+            flows,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let m = crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("own", "/tmp").with_id(OWN)],
+        sessions: vec![
+            session(
+                "denied",
+                "aaaaaaaaaaaaaaaa",
+                crate::config::FlowAccess::Deny,
+            ),
+            session("writer", "bbbbbbbbbbbbbbbb", crate::config::FlowAccess::Own),
+        ],
+        ..Default::default()
+    });
+    let flow = "def main():\n    return 1\n\nflow(name=\"m\", on=start(), main=main)\n";
+    for agent in ["denied", "gone"] {
+        let (status, _) = check_as_in(&m, scoped(agent).0, Proto(request("m", flow, None)))
+            .await
+            .expect_err(agent);
+        assert_eq!(status, StatusCode::FORBIDDEN, "{agent}");
+    }
+    let Proto(reply) = check_as_in(&m, scoped("writer").0, Proto(request("m", flow, None)))
+        .await
+        .expect("an agent with flows permission checks");
+    assert!(reply.summary.expect("summary").valid);
+    check_as_in(&m, Cap::Root, Proto(request("m", flow, None)))
+        .await
+        .expect("the user checks");
+}
+
+#[tokio::test]
+async fn a_huge_repetition_fails_the_check_not_the_daemon() {
+    let text = "X = [0] * 2000000000\n";
+    let Proto(reply) = check_as(Cap::Root, Proto(request("big", text, None)))
+        .await
+        .expect("checked");
+    assert_eq!(reply.diagnostics.len(), 1, "{:?}", reply.diagnostics);
+    assert!(
+        reply.diagnostics[0]
+            .message
+            .starts_with("evaluation exceeded its memory or time limit"),
+        "{}",
+        reply.diagnostics[0].message
+    );
+    assert!(!reply.summary.expect("summary").valid);
 }

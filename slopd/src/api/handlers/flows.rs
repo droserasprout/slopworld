@@ -8,15 +8,17 @@ use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
 use crate::application::inbox::{Inbox, Viewer};
+use crate::config::FlowAccess;
 use crate::config::ProjectCfg;
 use crate::credentials::Cap;
 use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
-use crate::flows::events::Actor;
-use crate::flows::store::{CommentRule, DecisionChoice};
 use crate::flows::engine::check;
 use crate::flows::engine::evaluate::Sources;
+use crate::flows::engine::isolate::check_isolated;
 use crate::flows::engine::testing::TestResult;
+use crate::flows::events::Actor;
 use crate::flows::store::Outcome;
+use crate::flows::store::{CommentRule, DecisionChoice};
 use crate::shared::wire;
 use axum::{
     Extension,
@@ -85,21 +87,36 @@ pub(crate) async fn set_flow_settings(
 }
 
 /// Checks unsaved flow text (the editor's diagnostics as you type, `slopctl flow check`), with
-/// its tests when asked. Pure: it reads and writes no store, so any caller with a valid token may
-/// use it and no caller identity is resolved. The pipeline runs off the async workers.
+/// its tests when asked. It reads and writes no store. Flow text is evaluated only in
+/// `slopd flows-eval` children under memory, CPU and time limits (`flows::engine::isolate`), so
+/// a check cannot grow or stall the daemon. The user's tokens may check; an agent needs a
+/// `flows` permission other than `deny`.
 pub(crate) async fn check_flow(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
     Proto(q): Proto<wire::FlowCheckRequest>,
 ) -> ApiResult<wire::FlowCheckReply> {
+    if let Some(agent) = cap.principal() {
+        let access = m
+            .sessions
+            .session_cfg(agent)
+            .await
+            .map(|session| session.permissions.flows)
+            .unwrap_or_default();
+        if access == FlowAccess::Deny {
+            return Err(err(
+                StatusCode::FORBIDDEN,
+                "Checking flows needs the flows permission.",
+            ));
+        }
+    }
     if !valid_flow_name(&q.name) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit.",
         ));
     }
-    let reply = tokio::task::spawn_blocking(move || check_reply(&q))
-        .await
-        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    Ok(Proto(reply))
+    Ok(Proto(check_reply(&q).await))
 }
 
 /// `[a-z0-9][a-z0-9_-]*`, the file stem of `<name>.star`.
@@ -111,18 +128,20 @@ fn valid_flow_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
-fn check_reply(q: &wire::FlowCheckRequest) -> wire::FlowCheckReply {
+async fn check_reply(q: &wire::FlowCheckRequest) -> wire::FlowCheckReply {
     let path = format!("{}.star", q.name);
-    let report = check::check(
+    let others = Sources::new();
+    let report = check_isolated(
         &check::CheckRequest {
             path: &path,
             text: &q.text,
             test_text: q.test_text.as_deref(),
             run_tests: q.run_tests,
-            others: &Sources::new(),
+            others: &others,
         },
         &check::NoWorkspaceChecks,
-    );
+    )
+    .await;
     wire::FlowCheckReply {
         diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
         tests: report.tests.iter().map(test_result).collect(),

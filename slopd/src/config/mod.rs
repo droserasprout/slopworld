@@ -2,7 +2,7 @@
 mod permissions;
 #[cfg(test)]
 pub use permissions::PermissionScope;
-pub use permissions::{AgentPermissions, BoardAccess};
+pub use permissions::{AgentPermissions, BoardAccess, FlowAccess};
 
 mod accepted;
 pub(crate) use accepted::DaemonSettings;

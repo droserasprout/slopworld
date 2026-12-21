@@ -7,12 +7,15 @@
 //! - `runs`: typed access to the run tables of `flows.sqlite3` (`flows::store` owns the schema).
 //! - `check`: the save-time pipeline (syntax, lint, types, workspace checks, tests).
 //! - `testing`: `NAME_test.star` files run against scripted call results.
+//! - `isolate`: every evaluation of flow text the daemon asks for runs in a `slopd flows-eval`
+//!   child under memory, CPU and wall-clock limits; the modules above are what the child runs.
 //!
 //! The engine loop, waits, triggers, keys and permissions (wave 2) build on these; the
 //! executor (`flows::exec`, M3) owns what each call does.
 
 pub(crate) mod check;
 pub(crate) mod evaluate;
+pub(crate) mod isolate;
 pub(crate) mod replay;
 pub(crate) mod runs;
 pub(crate) mod testing;
@@ -31,9 +34,10 @@ pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
 /// `test_*` functions one flow test file may have.
 pub(crate) const MAX_TESTS: usize = 100;
 
-/// Wall-clock bound of a check's test stage (`POST /api/flows/check`); with the file's one
-/// operation budget it bounds what any caller can make the daemon run.
-pub(crate) const CHECK_TEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+/// Wall-clock bound of a check's tests, inside their child: the tests stop with a message per
+/// test before the parent kills the child (`isolate::EVAL_DEADLINE`). Memory and the cost of
+/// one builtin call are bounded by the child's limits, not here.
+pub(crate) const CHECK_TEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Longest chain of runs started by events other runs caused.
 pub(crate) const MAX_CHAIN_DEPTH: u32 = 5;

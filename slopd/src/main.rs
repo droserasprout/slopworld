@@ -76,6 +76,12 @@ const DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 const RUNTIME_SHUTDOWN: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn main() -> Result<()> {
+    // `slopd flows-eval` evaluates flow text for the daemon in a limited child process
+    // (`flows::engine::isolate`). Hidden from the CLI, and dispatched before any runtime
+    // thread starts: its memory limit covers the whole process.
+    if std::env::args_os().nth(1).as_deref() == Some(flows::engine::isolate::SUBCOMMAND.as_ref()) {
+        return flows::engine::isolate::serve();
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

@@ -28,7 +28,7 @@ ttf-parser = "0.25"
 time = { version = "0.3", default-features = false, features = ["parsing"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 url = "2"
-nix = { version = "0.28", features = ["dir", "fs", "hostname", "inotify", "term", "user"] }
+nix = { version = "0.28", features = ["dir", "fs", "hostname", "inotify", "resource", "term", "user"] }
 percent-encoding = "2"
 rand = "0.8"
 rusqlite = { version = "0.44", features = ["bundled"] }

@@ -12,8 +12,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use allocative::Allocative;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
 use starlark::any::ProvidesStaticType;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
@@ -36,7 +36,7 @@ use crate::flows::api::{dialect, modules};
 use crate::flows::store::Outcome;
 
 /// The outcome of one `test_*` function.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TestResult {
     pub(crate) name: String,
     pub(crate) passed: bool,
@@ -52,14 +52,14 @@ pub(crate) struct TestResult {
 
 /// One call the flow under test made, and the scripted answer (`None` for the call it
 /// suspended at when the script ran out).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TestCall {
     pub(crate) call: Call,
     pub(crate) outcome: Option<Outcome>,
 }
 
 /// A test file that cannot run at all (syntax or top-level error): one diagnostic, no results.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TestFileError {
     pub(crate) message: String,
     pub(crate) line: Option<u32>,

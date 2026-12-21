@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use starlark::analysis::{AstModuleLint, EvalSeverity};
 use starlark::codemap::{FileSpan, ResolvedSpan};
@@ -20,14 +21,14 @@ use starlark::typing::{AstModuleTypecheck, Interface};
 
 use super::CHECK_TEST_DEADLINE;
 use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
-use super::testing::{TestResult, run_tests};
+use super::testing::{TestFileError, TestResult, run_tests};
 use crate::config::timer_trigger::duration;
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
 
 // ── Diagnostics ────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Severity {
     /// Blocks enabling the flow.
     Error,
@@ -43,7 +44,7 @@ impl Severity {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Stage {
     Syntax,
     Lint,
@@ -65,7 +66,7 @@ impl Stage {
 }
 
 /// A 1-based source range; 0 where unknown (a diagnostic about the whole file).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Range {
     pub(crate) line: u32,
     pub(crate) column: u32,
@@ -95,7 +96,7 @@ impl Range {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Diagnostic {
     pub(crate) severity: Severity,
     pub(crate) stage: Stage,
@@ -108,7 +109,7 @@ pub(crate) struct Diagnostic {
 }
 
 impl Diagnostic {
-    fn new(
+    pub(crate) fn new(
         severity: Severity,
         stage: Stage,
         code: &str,
@@ -159,7 +160,7 @@ pub(crate) struct CheckRequest<'a> {
 }
 
 /// The declaration in readable form, and whether the flow passed every check.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Summary {
     /// `flow(name=...)`; empty when the top level did not declare one.
     pub(crate) title: String,
@@ -173,7 +174,7 @@ pub(crate) struct Summary {
     pub(crate) hash: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct TriggerSummary {
     /// `start`, `schedule` or `event`.
     pub(crate) kind: String,
@@ -181,7 +182,7 @@ pub(crate) struct TriggerSummary {
     pub(crate) summary: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct CheckReport {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) tests: Vec<TestResult>,
@@ -205,7 +206,7 @@ impl WorkspaceChecks for NoWorkspaceChecks {
 }
 
 /// What the static pass learned about a flow, for the live checks.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct FlowFacts {
     pub(crate) path: String,
     pub(crate) declaration: Option<FlowDecl>,
@@ -214,7 +215,7 @@ pub(crate) struct FlowFacts {
 
 /// One call expression in the flow: the dotted callee (`worker.spawn`, `host.run`, `wt.rebase`)
 /// and its literal arguments (`None` where an argument is not a literal).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct CallSite {
     /// The file the call is in: the flow's own or one it loads.
     pub(crate) path: String,
@@ -240,45 +241,95 @@ impl CallSite {
 
 // ── Pipeline ───────────────────────────────────────────────────────────
 
+/// The whole pipeline in this process. The daemon never calls it on user text: it runs
+/// [`check_text`] and the tests in `flows-eval` children (`super::isolate`) and only
+/// [`finish_check`] itself.
 pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> CheckReport {
-    let mut sources = request.others.clone();
-    sources.insert(request.path.to_owned(), request.text.to_owned());
+    let checked = check_text(request.path, request.text, request.others);
+    let tests = match (request.run_tests, request.test_text, &checked.facts) {
+        (true, Some(test_text), Some(_)) => {
+            let mut sources = request.others.clone();
+            sources.insert(request.path.to_owned(), request.text.to_owned());
+            Some(run_tests(
+                &sources,
+                request.path,
+                &test_path(request.path),
+                test_text,
+                test_limits(),
+            ))
+        }
+        _ => None,
+    };
+    finish_check(request.path, checked, tests, workspace)
+}
+
+/// The stages that evaluate nothing but the flow's own top level: syntax, lint, types and the
+/// static workspace checks. What the live checks need comes back in `facts`, which is `None`
+/// when the text does not parse (and no later stage, tests included, runs).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct CheckedText {
+    /// No tests yet; `summary.valid` is settled by [`finish_check`].
+    pub(crate) report: CheckReport,
+    pub(crate) facts: Option<FlowFacts>,
+}
+
+pub(crate) fn check_text(path: &str, text: &str, others: &Sources) -> CheckedText {
+    let mut sources = others.clone();
+    sources.insert(path.to_owned(), text.to_owned());
     let mut diagnostics = Vec::new();
-    let mut tests = Vec::new();
 
     // Stage: syntax. Nothing else can run on a file that does not parse.
-    let declaration = syntax(request.path, request.text, &mut diagnostics).and_then(|ast| {
-        lint(&ast, request.path, &mut diagnostics);
-        types(request.path, request.text, &sources, &mut diagnostics);
+    let facts = syntax(path, text, &mut diagnostics).map(|ast| {
+        lint(&ast, path, &mut diagnostics);
+        types(path, text, &sources, &mut diagnostics);
         let calls = flow_call_sites(&ast, &sources);
-        let declared = declare(&sources, request.path, Limits::default());
-        workspace_static(request.path, &declared, &calls, &mut diagnostics);
-        diagnostics.extend(workspace.check(&FlowFacts {
-            path: request.path.to_owned(),
-            declaration: declared.declaration.clone(),
+        let declared = declare(&sources, path, Limits::default());
+        workspace_static(path, &declared, &calls, &mut diagnostics);
+        FlowFacts {
+            path: path.to_owned(),
+            declaration: declared.declaration,
             calls,
-        }));
-        if request.run_tests
-            && let Some(test_text) = request.test_text
-        {
-            // Any caller may check, so the tests' total work is bounded twice: one operation
-            // budget for the file and a wall-clock deadline.
-            let limits = Limits {
-                deadline: Some(Instant::now() + CHECK_TEST_DEADLINE),
-                ..Limits::default()
-            };
-            tests = test_stage(request.path, test_text, &sources, limits, &mut diagnostics);
         }
-        declared.declaration
     });
+    let declaration = facts.as_ref().and_then(|facts| facts.declaration.as_ref());
+    CheckedText {
+        report: CheckReport {
+            diagnostics,
+            tests: Vec::new(),
+            summary: summary(declaration, false, text),
+        },
+        facts,
+    }
+}
 
-    let valid = !diagnostics
+/// The parent's part: the live workspace checks, the tests' results (run elsewhere), and
+/// `valid`.
+pub(crate) fn finish_check(
+    path: &str,
+    checked: CheckedText,
+    tests: Option<Result<Vec<TestResult>, TestFileError>>,
+    workspace: &dyn WorkspaceChecks,
+) -> CheckReport {
+    let CheckedText { mut report, facts } = checked;
+    if let Some(facts) = &facts {
+        report.diagnostics.extend(workspace.check(facts));
+    }
+    if let Some(tests) = tests {
+        report.tests = test_diagnostics(path, tests, &mut report.diagnostics);
+    }
+    report.summary.valid = !report
+        .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity == Severity::Error);
-    CheckReport {
-        diagnostics,
-        tests,
-        summary: summary(declaration.as_ref(), valid, request.text),
+    report
+}
+
+/// Bounds of a check's tests: one operation budget for the file and a wall-clock deadline
+/// that ends them (with a message per test) before the child's kill deadline.
+pub(crate) fn test_limits() -> Limits {
+    Limits {
+        deadline: Some(Instant::now() + CHECK_TEST_DEADLINE),
+        ..Limits::default()
     }
 }
 
@@ -410,6 +461,7 @@ fn typecheck_file(
     Some(interface)
 }
 
+#[cfg(test)]
 fn test_stage(
     path: &str,
     test_text: &str,
@@ -417,8 +469,18 @@ fn test_stage(
     limits: Limits,
     out: &mut Vec<Diagnostic>,
 ) -> Vec<TestResult> {
+    let result = run_tests(sources, path, &test_path(path), test_text, limits);
+    test_diagnostics(path, result, out)
+}
+
+/// A diagnostic per failed test, or one for a test file that could not run.
+fn test_diagnostics(
+    path: &str,
+    result: Result<Vec<TestResult>, TestFileError>,
+    out: &mut Vec<Diagnostic>,
+) -> Vec<TestResult> {
     let test_path = test_path(path);
-    match run_tests(sources, path, &test_path, test_text, limits) {
+    match result {
         Ok(results) => {
             for result in results.iter().filter(|result| !result.passed) {
                 out.push(Diagnostic::new(
