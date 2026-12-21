@@ -102,7 +102,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   const heldRuns = runs.watchRuns({ project: untrack(() => props.project), flow: untrack(() => props.name) });
   const runList = useValue(heldRuns.value);
   const runsError = useValue(heldRuns.error);
-  // Both carry the saved hash they are about; a new saved version hides them.
+  // Both carry the saved source and tests hashes they are about; a new saved version of either hides them.
   const [savedTests, setSavedTests] = createSignal<ForVersion<FlowCheckReply> | null>(null);
   const [savedTesting, setSavedTesting] = createSignal(false);
   const [savedTestError, setSavedTestError] = createSignal<ForVersion<string> | null>(null);
@@ -206,27 +206,17 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
     widget()?.show(next);
   }
 
-  /**
-   * Run the saved version's tests (`flow_test`). The outcome is tagged with the saved hash it
-   * tested; one from another daemon, or from a version saved over while it ran, is dropped.
-   */
+  /** Run the saved version's tests (`flow_test`); `testSavedVersion` drops a stale outcome. */
   function testSaved(): void {
     if (savedTesting()) return;
-    const endpoint = app.hub.endpointIdentity.get();
-    const hash = summary()?.hash ?? "";
-    const current = () => !disposed && endpoint === app.hub.endpointIdentity.get() && hash === (summary()?.hash ?? "");
     setSavedTesting(true);
     setSavedTestError(null);
-    void runs
-      .test(page.project, page.name)
-      .then(
-        (reply) => {
-          if (current()) setSavedTests({ hash, value: reply });
-        },
-        (failure: unknown) => {
-          if (current()) setSavedTestError({ hash, value: describeError(failure) });
-        },
-      )
+    void testSavedVersion(() => runs.test(page.project, page.name), app.hub, summary)
+      .then((outcome) => {
+        if (disposed || !outcome) return;
+        if ("tests" in outcome) setSavedTests(outcome.tests);
+        else setSavedTestError(outcome.error);
+      })
       .finally(() => {
         if (!disposed) setSavedTesting(false);
       });
@@ -446,10 +436,10 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
           </section>
         )}
       </Show>
-      <Show when={forVersion(savedTestError(), summary()?.hash)}>
+      <Show when={forVersion(savedTestError(), summary())}>
         {(message) => <div class="status-line error">Testing the saved version failed: {message()}</div>}
       </Show>
-      <Show when={forVersion(savedTests(), summary()?.hash)}>
+      <Show when={forVersion(savedTests(), summary())}>
         {(reply) => (
           <section class="flow-tests" aria-label="Saved version's tests">
             <h2>
@@ -525,13 +515,54 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   );
 }
 
-/** An outcome about one saved version of a flow, by its hash. */
-interface ForVersion<T> {
+/** A saved-version test run's outcome, tagged with the version it ran against. */
+export type SavedTestOutcome = { readonly tests: ForVersion<FlowCheckReply> } | { readonly error: ForVersion<string> };
+
+/**
+ * Run the saved version's tests and tag the outcome with the saved source and tests it ran
+ * against. Null when the client moved to another daemon, or the source or the tests were saved
+ * over while it ran (a tests-only save included): that outcome is about a version no longer shown.
+ */
+export async function testSavedVersion(
+  test: () => Promise<FlowCheckReply>,
+  hub: { readonly endpointIdentity: { get(): number | undefined } },
+  summary: () => Pick<FlowSummary, "hash" | "testsHash"> | undefined,
+): Promise<SavedTestOutcome | null> {
+  const endpoint = hub.endpointIdentity.get();
+  const version = versionOf(summary());
+  const current = () => endpoint === hub.endpointIdentity.get() && sameVersion(version, versionOf(summary()));
+  try {
+    const reply = await test();
+    return current() ? { tests: { ...version, value: reply } } : null;
+  } catch (failure) {
+    return current() ? { error: { ...version, value: describeError(failure) } } : null;
+  }
+}
+
+/** One saved version of a flow: its source's hash and its tests file's (empty without one). */
+export interface SavedVersion {
   readonly hash: string;
+  readonly testsHash: string;
+}
+
+/** The saved version a summary describes; empty hashes before it has loaded. */
+export const versionOf = (summary: Pick<FlowSummary, "hash" | "testsHash"> | undefined): SavedVersion => ({
+  hash: summary?.hash ?? "",
+  testsHash: summary?.testsHash ?? "",
+});
+
+/** The same source and the same tests: a test outcome for one holds for the other. */
+export const sameVersion = (a: SavedVersion, b: SavedVersion) => a.hash === b.hash && a.testsHash === b.testsHash;
+
+/** An outcome about one saved version of a flow, by its source and tests hashes. */
+interface ForVersion<T> extends SavedVersion {
   readonly value: T;
 }
 
-/** The outcome while `hash` is still the saved version, else null. */
-export function forVersion<T>(outcome: ForVersion<T> | null, hash: string | undefined): T | null {
-  return outcome && outcome.hash === (hash ?? "") ? outcome.value : null;
+/** The outcome while the version it is about (source and tests) is still the saved one, else null. */
+export function forVersion<T>(
+  outcome: ForVersion<T> | null,
+  summary: Pick<FlowSummary, "hash" | "testsHash"> | undefined,
+): T | null {
+  return outcome && summary && sameVersion(outcome, versionOf(summary)) ? outcome.value : null;
 }

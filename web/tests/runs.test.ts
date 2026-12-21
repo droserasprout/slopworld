@@ -11,6 +11,7 @@ import {
 } from "../src/app/services/runs";
 import {
   DecisionSchema,
+  FlowCheckReplySchema,
   FlowDiagramSchema,
   FlowDryRunSchema,
   FlowInputSchema,
@@ -31,7 +32,7 @@ import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine } from "../src/view
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
 import { runsNeedingYou } from "../src/views/flows/FlowsButton";
-import { forVersion, startBlocked } from "../src/views/flows/FlowView";
+import { forVersion, startBlocked, testSavedVersion } from "../src/views/flows/FlowView";
 import { shownRuns } from "../src/views/flows/RunsList";
 import {
   agoText,
@@ -362,12 +363,46 @@ describe("run helpers", () => {
     expect(opened).toEqual(["r2", "r1"]);
   });
 
-  it("shows a saved version's test outcome only while that version is saved", () => {
-    const outcome = { hash: "h1", value: "all passed" };
-    expect(forVersion(outcome, "h1")).toBe("all passed");
-    expect(forVersion(outcome, "h2")).toBeNull();
+  it("shows a saved version's test outcome only while that source and those tests are saved", () => {
+    const outcome = { hash: "h1", testsHash: "t1", value: "all passed" };
+    expect(forVersion(outcome, { hash: "h1", testsHash: "t1" })).toBe("all passed");
+    expect(forVersion(outcome, { hash: "h2", testsHash: "t1" })).toBeNull();
+    // A tests-only save: the same source with other tests is another version.
+    expect(forVersion(outcome, { hash: "h1", testsHash: "t2" })).toBeNull();
+    expect(forVersion(outcome, { hash: "h1", testsHash: "" })).toBeNull();
     expect(forVersion(outcome, undefined)).toBeNull();
-    expect(forVersion(null, "h1")).toBeNull();
+    expect(forVersion(null, { hash: "h1", testsHash: "t1" })).toBeNull();
+  });
+
+  it("drops a saved-version test outcome when the tests are saved over while it runs", async () => {
+    const endpoint = { get: () => 1 as number | undefined };
+    let saved = { hash: "h1", testsHash: "t1" };
+    const passing = create(FlowCheckReplySchema, { tests: [{ name: "test_ok", passed: true }] });
+    // A tests-only save lands while Test runs: its all-passed reply is about the old tests.
+    const running = deferred<typeof passing>();
+    const outcome = testSavedVersion(() => running.promise, { endpointIdentity: endpoint }, () => saved);
+    saved = { hash: "h1", testsHash: "t2" };
+    running.resolve(passing);
+    expect(await outcome).toBeNull();
+    // Its failure is dropped the same way.
+    const failing = deferred<typeof passing>();
+    const failed = testSavedVersion(() => failing.promise, { endpointIdentity: endpoint }, () => saved);
+    saved = { hash: "h1", testsHash: "t3" };
+    failing.reject(new Error("boom"));
+    expect(await failed).toBeNull();
+    // Unchanged, the outcome is tagged with both hashes and shows for that version only.
+    const kept = await testSavedVersion(async () => passing, { endpointIdentity: endpoint }, () => saved);
+    expect(kept).toEqual({ tests: { hash: "h1", testsHash: "t3", value: passing } });
+    if (!kept || !("tests" in kept)) throw new Error("expected tests");
+    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t3" })).toBe(passing);
+    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t4" })).toBeNull();
+    // Another daemon's reply is dropped too.
+    let daemon: number | undefined = 1;
+    const switched = deferred<typeof passing>();
+    const elsewhere = testSavedVersion(() => switched.promise, { endpointIdentity: { get: () => daemon } }, () => saved);
+    daemon = 2;
+    switched.resolve(passing);
+    expect(await elsewhere).toBeNull();
   });
 
   it("counts runs needing you and says why Start is off", () => {
