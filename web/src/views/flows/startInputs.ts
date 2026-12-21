@@ -121,23 +121,23 @@ export interface StartMapping {
 }
 
 /**
- * The inputs object for a start, or the problems that stop it. Given `touched` (a dry run on a
- * recorded event, which may carry inputs itself), an empty field is no problem and a bool the user
- * never set is left out, so the event's own value stands; what the user typed is still checked.
+ * The inputs object for a start or a dry run, or the problems that stop it. A dry run on a
+ * recorded event maps the same way: the engine resolves the inputs before it loads the event.
  */
-export function startInputs(declared: readonly FlowInput[], draft: Draft, touched?: ReadonlySet<string>): StartMapping {
+export function startInputs(declared: readonly FlowInput[], draft: Draft): StartMapping {
   const inputs: Record<string, string | number | boolean> = {};
   const problems: Record<string, string> = {};
   for (const input of declared) {
     const kind = inputKind(input);
     const raw = draft[input.name];
     if (kind === "bool") {
-      if (!touched || touched.has(input.name)) inputs[input.name] = raw === true;
+      // The checkbox shows false until set: false is what the user sees, so it is sent.
+      inputs[input.name] = raw === true;
       continue;
     }
     const text = typeof raw === "string" ? raw.trim() : "";
     if (!text) {
-      if (!touched && !hasDefault(input)) problems[input.name] = NEEDS[kind];
+      if (!hasDefault(input)) problems[input.name] = NEEDS[kind];
       continue;
     }
     if (kind === "int") {

@@ -13,6 +13,7 @@ import {
   DecisionSchema,
   FlowCheckReplySchema,
   FlowDiagramSchema,
+  FlowDryRunReplySchema,
   FlowDryRunSchema,
   FlowInputSchema,
   FlowSourceSchema,
@@ -29,6 +30,7 @@ import {
 import { DaemonHttpError } from "../src/transport/types";
 import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine } from "../src/views/flows/diagramLayout";
+import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
 import { runsNeedingYou } from "../src/views/flows/FlowsButton";
@@ -43,7 +45,6 @@ import {
   prettyJson,
   reassignAgents,
 } from "../src/views/flows/RunView";
-import { parseEvent } from "../src/views/flows/StartDialog";
 import {
   attachedAgents,
   chosenCheckout,
@@ -386,18 +387,30 @@ describe("run helpers", () => {
     const passing = create(FlowCheckReplySchema, { tests: [{ name: "test_ok", passed: true }] });
     // A tests-only save lands while Test runs: its all-passed reply is about the old tests.
     const running = deferred<typeof passing>();
-    const outcome = testSavedVersion(() => running.promise, { endpointIdentity: endpoint }, () => saved);
+    const outcome = testSavedVersion(
+      () => running.promise,
+      { endpointIdentity: endpoint },
+      () => saved,
+    );
     saved = { hash: "h1", testsHash: "t2" };
     running.resolve(passing);
     expect(await outcome).toBeNull();
     // Its failure is dropped the same way.
     const failing = deferred<typeof passing>();
-    const failed = testSavedVersion(() => failing.promise, { endpointIdentity: endpoint }, () => saved);
+    const failed = testSavedVersion(
+      () => failing.promise,
+      { endpointIdentity: endpoint },
+      () => saved,
+    );
     saved = { hash: "h1", testsHash: "t3" };
     failing.reject(new Error("boom"));
     expect(await failed).toBeNull();
     // Unchanged, the outcome is tagged with both hashes and shows for that version only.
-    const kept = await testSavedVersion(async () => passing, { endpointIdentity: endpoint }, () => saved);
+    const kept = await testSavedVersion(
+      async () => passing,
+      { endpointIdentity: endpoint },
+      () => saved,
+    );
     expect(kept).toEqual({ tests: { hash: "h1", testsHash: "t3", value: passing } });
     if (!kept || !("tests" in kept)) throw new Error("expected tests");
     expect(forVersion(kept.tests, { hash: "h1", testsHash: "t3" })).toBe(passing);
@@ -405,7 +418,11 @@ describe("run helpers", () => {
     // Another daemon's reply is dropped too.
     let daemon: number | undefined = 1;
     const switched = deferred<typeof passing>();
-    const elsewhere = testSavedVersion(() => switched.promise, { endpointIdentity: { get: () => daemon } }, () => saved);
+    const elsewhere = testSavedVersion(
+      () => switched.promise,
+      { endpointIdentity: { get: () => daemon } },
+      () => saved,
+    );
     daemon = 2;
     switched.resolve(passing);
     expect(await elsewhere).toBeNull();
@@ -482,18 +499,107 @@ describe("start inputs", () => {
     expect(startInputs([input("n", "int")], { n: "99999999999999999999" }).problems.n).toMatch(/whole number/);
     // An unknown kind is text.
     expect(startInputs([input("x", "mystery")], { x: "v" }).inputs).toEqual({ x: "v" });
-    // On a recorded event, a bool the user never set is the event's to give.
+    // A bool goes as the checkbox shows it, set or not.
     const flags = [input("quick", "bool"), input("dry", "bool")];
-    expect(startInputs(flags, { quick: false, dry: false }).inputs).toEqual({ quick: false, dry: false });
-    expect(startInputs(flags, { quick: false, dry: false }, new Set(["dry"])).inputs).toEqual({ dry: false });
-    // On an event, missing values are no problem, but what was typed wrong still is.
-    const onEvent = startInputs(
-      declared,
-      { worktree: "", rounds: "abc", quick: false, mode: "medium", card: "" },
-      new Set(),
-    );
-    expect(onEvent.problems).toEqual({ rounds: 'A whole number, not "abc".', mode: "One of fast, slow." });
-    expect(startInputs(declared, initialDraft(declared), new Set()).problems).toEqual({});
+    expect(startInputs(flags, initialDraft(flags)).inputs).toEqual({ quick: false, dry: false });
+  });
+
+  it("maps a dry run's inputs as for Start, on a recorded event too", () => {
+    // The engine resolves inputs before it loads the event: an untouched bool is sent as shown
+    // and a required input left empty stops the Try.
+    const flags = [input("quick", "bool"), input("worktree", "worktree")];
+    const empty = dryRunRequest(flags, initialDraft(flags), "board:42");
+    expect(empty).toEqual({ body: null, eventProblem: null, problems: { worktree: "Pick a worktree." } });
+    const filled = dryRunRequest(flags, { ...initialDraft(flags), worktree: "w1" }, " board:42 ");
+    expect(filled.body).toEqual({ outbox: "board", seq: 42n, inputs: { quick: false, worktree: "w1" } });
+    expect(dryRunRequest(flags, { quick: true, worktree: "w1" }, "").body).toEqual({
+      inputs: { quick: true, worktree: "w1" },
+    });
+    // A malformed event and the input problems are reported together.
+    const bad = dryRunRequest(declared, { ...initialDraft(declared), rounds: "abc" }, "tasks:1");
+    expect(bad.body).toBeNull();
+    expect(bad.eventProblem).toMatch(/board:SEQ/);
+    expect(bad.problems).toEqual({
+      worktree: "Pick a worktree.",
+      rounds: 'A whole number, not "abc".',
+      mode: "Pick one.",
+      card: "Pick a card.",
+    });
+  });
+
+  it("shows a dry run's transcript only for the inputs and connection it answered", async () => {
+    const connection = { generation: 1, endpoint: 1 as number | undefined };
+    const hub = {
+      get generation() {
+        return connection.generation;
+      },
+      endpointIdentity: { get: () => connection.endpoint },
+    };
+    const tries = new DryRuns(hub);
+    const transcript = (outcome: string) => create(FlowDryRunReplySchema, { outcome });
+    // A successful Try shows its transcript.
+    tries.run(async () => transcript("done"));
+    await tick();
+    expect(tries.transcript.get()?.outcome).toBe("done");
+    expect(tries.busy.get()).toBe(false);
+    // Editing the inputs hides it.
+    tries.edited();
+    expect(tries.transcript.get()).toBeNull();
+    // Trying again hides the earlier one at once; a failure leaves none under the new inputs.
+    tries.run(async () => transcript("done"));
+    await tick();
+    tries.run(async () => {
+      throw new Error("refused");
+    });
+    expect(tries.transcript.get()).toBeNull();
+    await tick();
+    expect(tries.transcript.get()).toBeNull();
+    expect(tries.error.get()).toBe("refused");
+    // An edit while a Try runs drops its reply, and its failure.
+    const late = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => late.promise);
+    expect(tries.error.get()).toBeNull();
+    tries.edited();
+    late.resolve(transcript("waiting"));
+    await tick();
+    expect(tries.transcript.get()).toBeNull();
+    expect(tries.busy.get()).toBe(false);
+    const failing = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => failing.promise);
+    tries.edited();
+    failing.reject(new Error("old"));
+    await tick();
+    expect(tries.error.get()).toBeNull();
+    // An overtaken Try never shows over the newer one.
+    const first = deferred<ReturnType<typeof transcript>>();
+    const second = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => first.promise);
+    tries.run(() => second.promise);
+    second.resolve(transcript("second"));
+    await tick();
+    first.resolve(transcript("first"));
+    await tick();
+    expect(tries.transcript.get()?.outcome).toBe("second");
+    // A reply from a replaced connection or another daemon is dropped.
+    const reconnected = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => reconnected.promise);
+    connection.generation = 2;
+    reconnected.resolve(transcript("old connection"));
+    await tick();
+    expect(tries.transcript.get()).toBeNull();
+    const switched = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => switched.promise);
+    connection.endpoint = 2;
+    switched.resolve(transcript("old daemon"));
+    await tick();
+    expect(tries.transcript.get()).toBeNull();
+    // A closed dialog publishes nothing.
+    const closing = deferred<ReturnType<typeof transcript>>();
+    tries.run(() => closing.promise);
+    tries.dispose();
+    closing.resolve(transcript("closed"));
+    await tick();
+    expect(tries.transcript.get()).toBeNull();
   });
 
   it("offers configured agents for fixes and links a run's parent", () => {
@@ -533,7 +639,9 @@ describe("start inputs", () => {
     expect(prefillAttached(declared, { ...filled, worktree: "w3" }, sessions, none, "alpha").agent).toBe("");
     // A choice the user made stays, whatever the worktree.
     const picked = new Set(["agent"]);
-    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions, picked, "alpha").agent).toBe("other");
+    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions, picked, "alpha").agent).toBe(
+      "other",
+    );
     expect(prefillAttached(declared, { worktree: "w3", agent: "amy" }, sessions, picked, "alpha").agent).toBe("amy");
     expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions, none, "alpha").agent).toBe("");
     // An unknown project (its scope not loaded) attaches nothing.
@@ -546,9 +654,7 @@ describe("start inputs", () => {
     // Every project has a main checkout: "able" (alpha) sorts before "zoe" (beta).
     const sessions = [session("able", "alpha"), session("zoe", "beta")];
     expect(attachedAgents(sessions, { project: "beta", worktree: "main" }).map(({ name }) => name)).toEqual(["zoe"]);
-    expect(attachedAgents(sessions, { project: "alpha", worktree: "main" }).map(({ name }) => name)).toEqual([
-      "able",
-    ]);
+    expect(attachedAgents(sessions, { project: "alpha", worktree: "main" }).map(({ name }) => name)).toEqual(["able"]);
     const none = new Set<string>();
     expect(prefillAttached(declared, { worktree: "main", agent: "" }, sessions, none, "beta").agent).toBe("zoe");
     expect(prefillAttached(declared, { worktree: "main", agent: "" }, sessions, none, "gamma").agent).toBe("");

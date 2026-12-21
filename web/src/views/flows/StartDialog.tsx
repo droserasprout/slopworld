@@ -1,8 +1,8 @@
 //! Start a flow, or try it: a dialog built from its typed inputs (`startInputs.ts` maps them).
 //! Start posts `flow_start`; a start refused because a run with the same key value is live
 //! names that run with a link to it. Try posts `flow_dry_run`, optionally with a recorded event
-//! as the trigger (inputs the event provides may then be left empty), and shows the planned
-//! calls; nothing acts.
+//! as the trigger, and shows the planned calls; nothing acts. `dryRun.ts` owns what a Try sends
+//! (the inputs as for Start, event or not) and which transcript still shows.
 
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { currentApp } from "../../app/context";
@@ -14,6 +14,7 @@ import { openDialog } from "../../ui/kit/overlay";
 import { Selector, type SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { openRun } from "../inbox/links";
+import { DryRuns, dryRunRequest } from "./dryRun";
 import { CallRow } from "./RunView";
 import {
   ATTACHED,
@@ -44,12 +45,6 @@ export function tryFlowDialog(summary: FlowSummary): void {
   );
 }
 
-/** A recorded event as `OUTBOX:SEQ` (`board:42`), or null when the text is not one. */
-export function parseEvent(text: string): { outbox: string; seq: bigint } | null {
-  const match = /^\s*(board|workspace):(\d+)\s*$/.exec(text);
-  return match ? { outbox: match[1]!, seq: BigInt(match[2]!) } : null;
-}
-
 function StartForm(props: { close: () => void; summary: FlowSummary; mode: "start" | "try" }) {
   const app = currentApp();
   const { runs, projects, boards } = app.services;
@@ -64,25 +59,28 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   const [refusal, setRefusal] = createSignal<LiveKeyRefusal | null>(null);
   const [event, setEvent] = createSignal("");
   const [eventProblem, setEventProblem] = createSignal<string | null>(null);
-  const [transcript, setTranscript] = createSignal<FlowDryRunReply | null>(null);
+  const tries = new DryRuns(app.hub);
+  const transcript = useValue(tries.transcript);
+  const tryError = useValue(tries.error);
+  const trying = useValue(tries.busy);
   let disposed = false;
   onSettled(() => {
     const releaseBoards = boards.catalog.retain();
     return () => {
       disposed = true;
+      tries.dispose();
       releaseBoards();
     };
   });
 
-  // Inputs the user set: a dry run on an event leaves the others to the event.
+  // Inputs the user set: the attached-agent prefill leaves them alone.
   const touched = new Set<string>();
   const set = (name: string, value: string | boolean) => {
     touched.add(name);
+    tries.edited();
     // Choosing a worktree refills agent inputs that default to its attached agent, unless the user
     // picked one.
-    setDraft((current) =>
-      prefillAttached(inputs(), { ...current, [name]: value }, sessions(), touched, projectName()),
-    );
+    setDraft((current) => prefillAttached(inputs(), { ...current, [name]: value }, sessions(), touched, projectName()));
     setProblems((current) => {
       const next = { ...current };
       delete next[name];
@@ -122,37 +120,16 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   );
 
   const trial = () => {
-    const text = event().trim();
-    const recorded = text ? parseEvent(text) : null;
-    if (text && !recorded) {
-      setEventProblem("Name a recorded event as board:SEQ or workspace:SEQ.");
-      return;
-    }
-    // With an event, inputs it carries may be left empty: send only what was filled in or set,
-    // but still refuse what was typed wrong.
-    const mapping = startInputs(inputs(), draft(), recorded ? touched : undefined);
-    const problems = mapping.problems;
-    setProblems(problems);
-    if (Object.keys(problems).length) return;
-    setBusy(true);
-    setError(null);
-    void runs
-      .dryRun(props.summary.project, props.summary.name, { ...recorded, inputs: mapping.inputs })
-      .then(
-        (reply) => {
-          if (!disposed) setTranscript(reply);
-        },
-        (failure: unknown) => {
-          if (!disposed) setError(describeError(failure));
-        },
-      )
-      .finally(() => {
-        if (!disposed) setBusy(false);
-      });
+    const mapping = dryRunRequest(inputs(), draft(), event());
+    setEventProblem(mapping.eventProblem);
+    setProblems(mapping.problems);
+    const body = mapping.body;
+    if (!body) return;
+    tries.run(() => runs.dryRun(props.summary.project, props.summary.name, body));
   };
 
   const submit = () => {
-    if (busy()) return;
+    if (busy() || trying()) return;
     if (props.mode === "try") {
       trial();
       return;
@@ -204,7 +181,7 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       <Show when={props.mode === "try"}>
         <p class="flows-dim">
           A dry run plans the calls without making them, up to the first wait. Name a recorded event to replay it as the
-          trigger, or leave it empty and give inputs.
+          trigger, or leave it empty; the inputs are given as for Start either way.
         </p>
         <Field
           label="Event"
@@ -218,6 +195,7 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
             onInput={(text) => {
               setEvent(text);
               setEventProblem(null);
+              tries.edited();
             }}
           />
         </Field>
@@ -309,13 +287,13 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       </Show>
       <Show when={transcript()}>{(reply) => <DryRunTranscript reply={reply()} project={props.summary.project} />}</Show>
       <div role="status">
-        <Status busy={busy()} error={error()} />
+        <Status busy={busy() || trying()} error={error() ?? tryError()} />
       </div>
       <footer class="dialog-actions">
         <Button onClick={props.close} disabled={busy()}>
           {transcript() ? "Close" : "Cancel"}
         </Button>
-        <Button type="submit" kind="primary" disabled={busy()}>
+        <Button type="submit" kind="primary" disabled={busy() || trying()}>
           {props.mode === "try" ? (transcript() ? "Try again" : "Try") : "Start"}
         </Button>
       </footer>

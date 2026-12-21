@@ -540,19 +540,19 @@ export async function testSavedVersion(
 }
 
 /** One saved version of a flow: its source's hash and its tests file's (empty without one). */
-export interface SavedVersion {
+interface SavedVersion {
   readonly hash: string;
   readonly testsHash: string;
 }
 
 /** The saved version a summary describes; empty hashes before it has loaded. */
-export const versionOf = (summary: Pick<FlowSummary, "hash" | "testsHash"> | undefined): SavedVersion => ({
+const versionOf = (summary: Pick<FlowSummary, "hash" | "testsHash"> | undefined): SavedVersion => ({
   hash: summary?.hash ?? "",
   testsHash: summary?.testsHash ?? "",
 });
 
 /** The same source and the same tests: a test outcome for one holds for the other. */
-export const sameVersion = (a: SavedVersion, b: SavedVersion) => a.hash === b.hash && a.testsHash === b.testsHash;
+const sameVersion = (a: SavedVersion, b: SavedVersion) => a.hash === b.hash && a.testsHash === b.testsHash;
 
 /** An outcome about one saved version of a flow, by its source and tests hashes. */
 interface ForVersion<T> extends SavedVersion {
