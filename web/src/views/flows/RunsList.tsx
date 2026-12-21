@@ -77,7 +77,7 @@ function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
           </span>
         </Show>
         <span class="run-item-meta flows-dim">
-          <Show when={props.run.key}>
+          <Show when={props.run.key && props.run.key !== props.run.subject?.id}>
             <span title="Key">{props.run.key}</span>
           </Show>
           <span>{props.run.calls === 1 ? "1 call" : `${props.run.calls} calls`}</span>

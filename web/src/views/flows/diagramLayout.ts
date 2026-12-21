@@ -17,6 +17,8 @@ const GROUP_GAP = 36;
 const GROUP_PAD = 14;
 /** Room above a group's nodes for its title. */
 const GROUP_TITLE = 22;
+/** Spacing of the lanes back edges climb in, right of a group's nodes. */
+const LANE_GAP = 8;
 
 export interface PlacedNode {
   readonly node: FlowDiagramNode;
@@ -156,7 +158,8 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
 
   const placed = new Map<string, PlacedNode>();
   const groups: PlacedGroup[] = [];
-  const back = new Set<FlowDiagramEdge>();
+  /** Back edges and the x of the lane each climbs in. */
+  const back = new Map<FlowDiagramEdge, number>();
   let left = 0;
   let height = 0;
   for (const name of groupNames) {
@@ -165,7 +168,6 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
     const inside = new Set(ids);
     const edges = diagram.edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to));
     const loops = backEdges(ids, edges);
-    for (const edge of loops) back.add(edge);
     const layer = layers(
       ids,
       edges.filter((edge) => !loops.has(edge)),
@@ -180,9 +182,13 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
     const columns = Math.max(1, ...[...rows.values()].map((row) => row.length));
     const depth = Math.max(0, ...rows.keys()) + 1;
     const innerWidth = columns * NODE_WIDTH + (columns - 1) * COLUMN_GAP;
-    // Room on the right for edges that loop back.
-    const width = innerWidth + 2 * GROUP_PAD + GROUP_PAD;
-    const groupHeight = GROUP_TITLE + depth * NODE_HEIGHT + (depth - 1) * LAYER_GAP + 2 * GROUP_PAD;
+    // Room on the right for edges that loop back, one lane each.
+    const lanes = left + GROUP_PAD + innerWidth + LANE_GAP;
+    for (const [index, edge] of [...loops].entries()) back.set(edge, lanes + index * LANE_GAP);
+    const width = innerWidth + 2 * GROUP_PAD + loops.size * LANE_GAP;
+    // A back edge leaving the last row dips below it before it climbs.
+    const groupHeight =
+      GROUP_TITLE + depth * NODE_HEIGHT + (depth - 1) * LAYER_GAP + 2 * GROUP_PAD + (loops.size ? LAYER_GAP / 2 : 0);
     for (const [at, row] of rows) {
       const rowWidth = row.length * NODE_WIDTH + (row.length - 1) * COLUMN_GAP;
       const offset = left + GROUP_PAD + (innerWidth - rowWidth) / 2;
@@ -206,7 +212,7 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
     const from = placed.get(edge.from);
     const to = placed.get(edge.to);
     if (!from || !to) continue;
-    edges.push(route(edge, from, to, back.has(edge)));
+    edges.push(route(edge, from, to, back.get(edge)));
   }
   return {
     nodes: diagram.nodes.flatMap((node) => placed.get(node.id) ?? []),
@@ -217,20 +223,26 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
   };
 }
 
-/** An edge's path: down from the bottom to the top, or for a back edge around the right side. */
-function route(edge: FlowDiagramEdge, from: PlacedNode, to: PlacedNode, back: boolean): PlacedEdge {
-  if (back || to.layer <= from.layer) {
-    const startX = from.x + NODE_WIDTH;
-    const startY = from.y + NODE_HEIGHT / 2;
+/**
+ * An edge's path: down from the bottom to the top, its label beside the arrow head; a back edge
+ * leaves downwards, climbs in its own lane right of the group's nodes and enters its target from
+ * the right.
+ */
+function route(edge: FlowDiagramEdge, from: PlacedNode, to: PlacedNode, lane: number | undefined): PlacedEdge {
+  if (lane !== undefined || to.layer <= from.layer) {
+    const startX = from.x + NODE_WIDTH / 2;
+    const startY = from.y + NODE_HEIGHT;
+    // Below the forward edges' joins, which sit halfway down the gap.
+    const below = startY + (LAYER_GAP * 3) / 4;
+    const outX = lane ?? Math.max(from.x, to.x) + NODE_WIDTH + LANE_GAP;
     const endX = to.x + NODE_WIDTH;
     const endY = to.y + NODE_HEIGHT / 2;
-    const outX = Math.max(startX, endX) + GROUP_PAD;
     return {
       edge,
       back: true,
-      path: `M ${startX} ${startY} H ${outX} V ${endY} H ${endX}`,
-      labelX: outX + 2,
-      labelY: (startY + endY) / 2,
+      path: `M ${startX} ${startY} V ${below} H ${outX} V ${endY} H ${endX}`,
+      labelX: startX + 4,
+      labelY: below - 2,
     };
   }
   const startX = from.x + NODE_WIDTH / 2;
@@ -240,5 +252,5 @@ function route(edge: FlowDiagramEdge, from: PlacedNode, to: PlacedNode, back: bo
   const middle = startY + LAYER_GAP / 2;
   const path =
     startX === endX ? `M ${startX} ${startY} V ${endY}` : `M ${startX} ${startY} V ${middle} H ${endX} V ${endY}`;
-  return { edge, back: false, path, labelX: startX + 4, labelY: startY + 11 };
+  return { edge, back: false, path, labelX: endX + 4, labelY: endY - 4 };
 }

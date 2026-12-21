@@ -36,9 +36,11 @@ export function startFlowDialog(summary: FlowSummary): void {
 
 /** Try a saved flow on a recorded event or on inputs, with no side effects. */
 export function tryFlowDialog(summary: FlowSummary): void {
-  openDialog(`Try ${summary.title || summary.name}`, (close) => (
-    <StartForm close={close} summary={summary} mode="try" />
-  ));
+  openDialog(
+    `Try ${summary.title || summary.name}`,
+    (close) => <StartForm close={close} summary={summary} mode="try" />,
+    { wide: true },
+  );
 }
 
 /** A recorded event as `OUTBOX:SEQ` (`board:42`), or null when the text is not one. */

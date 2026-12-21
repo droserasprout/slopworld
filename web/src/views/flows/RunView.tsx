@@ -304,13 +304,15 @@ function RunPageBody(props: {
             <Show when={isLive(run())}>
               <div class="run-row">
                 <span class="flows-dim">Send fixes to</span>
-                <Selector
-                  value={agent}
-                  options={props.agents}
-                  placeholder="Pick an agent"
-                  label="Agent for fixes"
-                  onChange={(value) => setAgent(value)}
-                />
+                <span class="run-agent-picker">
+                  <Selector
+                    value={agent}
+                    options={props.agents}
+                    placeholder="Pick an agent"
+                    label="Agent for fixes"
+                    onChange={(value) => setAgent(value)}
+                  />
+                </span>
                 <Button disabled={props.busy || !agent()} onClick={() => props.onAct("reassign", agent())}>
                   Reassign
                 </Button>
