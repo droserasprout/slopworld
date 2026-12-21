@@ -12,16 +12,18 @@
 //! Starting a flow with a key value that already has a live run is refused (409); the refusal
 //! names the live run when the client can tell which (`LiveKeyRefusal`).
 
+import { create } from "@bufbuild/protobuf";
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import type { Value } from "../../hub/value";
-import type {
-  FlowCheckReply,
-  FlowDryRunReply,
-  FlowSource,
-  RunDetail,
-  RunSummary,
-  RunsReply,
+import {
+  type FlowCheckReply,
+  type FlowDryRunReply,
+  type FlowSource,
+  type RunDetail,
+  type RunSummary,
+  RunSummarySchema,
+  type RunsReply,
 } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { DaemonHttpError } from "../../transport/types";
@@ -102,8 +104,18 @@ export class LiveKeyRefusal extends Error {
   }
 }
 
-/** The run a key refusal is about: one whose ID the message names, else the live one with the key's value. */
-export function refusedBy(message: string, live: readonly RunSummary[], keyValue: string | undefined) {
+/**
+ * The run a key refusal is about. The daemon says `live run RUN_ID holds key KEY`: that ID wins,
+ * as listed among the live runs or, when the list missed it, as the ID alone. Other wording falls
+ * back to a live run whose ID the message names, else the live one with the key's value.
+ */
+export function refusedBy(
+  message: string,
+  live: readonly RunSummary[],
+  keyValue: string | undefined,
+): RunSummary | undefined {
+  const stated = /\blive run (\S+) holds key\b/.exec(message)?.[1];
+  if (stated) return live.find((run) => run.id === stated) ?? create(RunSummarySchema, { id: stated });
   const named = live.filter(
     (run) => run.id && new RegExp(`(^|[^\\w-])${escapeRegExp(run.id)}([^\\w-]|$)`).test(message),
   );

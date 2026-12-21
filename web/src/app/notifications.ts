@@ -178,7 +178,7 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
       );
     }
     if (delivery.os && (!watched || !inApp)) {
-      const tag = `slopworld-${delivery.session || delivery.taskId || delivery.id}`;
+      const tag = `slopworld-${delivery.session || notifiedDecision(delivery) || delivery.taskId || delivery.id}`;
       host.show(delivery.title, body, tag, () => open?.());
     }
   });

@@ -25,15 +25,10 @@ import { HOST } from "./tasks";
 /** The notification kind a new decision raises. */
 export const DECISION_NOTIFICATION = "decision";
 
-/**
- * The decision a notification is about: its `decision` field. The generated `Notification`
- * does not carry that field yet (a contract request is open); until it does, a daemon that
- * sends none is read the old way, with the ID in `task_id`.
- */
+/** The decision a `decision` notification announces: its `decision` field. */
 export function notifiedDecision(notification: Notification): string | undefined {
   if (notification.kind !== DECISION_NOTIFICATION) return undefined;
-  const decision = (notification as Notification & { readonly decision?: string }).decision;
-  return decision || notification.taskId || undefined;
+  return notification.decision || undefined;
 }
 
 /** Pending notifications shown as alerts, newest first: every kind but decisions. */

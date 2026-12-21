@@ -455,11 +455,7 @@ export class DemoRuns {
         (summary.key === key || summary.subject?.label === key),
     );
     if (live) {
-      throw new DaemonHttpError(
-        409,
-        new Uint8Array(),
-        `Worktree ${key} already has a live run of ${flow}: ${String(live.summary.id)}.`,
-      );
+      throw new DaemonHttpError(409, new Uint8Array(), `live run ${String(live.summary.id)} holds key ${key}`);
     }
     const id = `r-${this.#next++}`;
     const now = BigInt(Date.now());

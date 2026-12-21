@@ -243,6 +243,10 @@ describe("runs service", () => {
     expect(refusedBy("live run r10 holds the key", live, undefined)?.id).toBe("r10");
     expect(refusedBy("live run r1.", live, undefined)?.id).toBe("r1");
     expect(refusedBy("nothing named", live, undefined)).toBeUndefined();
+    // The daemon's own wording: its ID wins over the key, and stands alone when the list missed it.
+    const keyed = [run("r1"), Object.assign(run("r10"), { key: "wt" })];
+    expect(refusedBy("live run r1 holds key wt", keyed, "wt")?.id).toBe("r1");
+    expect(refusedBy("live run r77 holds key wt", [], "wt")?.id).toBe("r77");
   });
 
   it("reads a pinned source by hash and reports a dropped version as null", async () => {
@@ -325,9 +329,9 @@ describe("run helpers", () => {
   it("reads the decision a notification is about", () => {
     const notice = (fields: Record<string, unknown>) =>
       create(NotificationSchema, { kind: "decision", ...fields } as MessageInitShape<typeof NotificationSchema>);
-    expect(notifiedDecision(notice({ taskId: "d1" }))).toBe("d1");
-    // Once the daemon sends the decision field, it wins over task_id.
-    expect(notifiedDecision(Object.assign(notice({ taskId: "t9" }), { decision: "d2" }))).toBe("d2");
+    expect(notifiedDecision(notice({ decision: "d2", taskId: "t9" }))).toBe("d2");
+    // The decision ID comes only from its own field, never from task_id.
+    expect(notifiedDecision(notice({ taskId: "d1" }))).toBeUndefined();
     expect(notifiedDecision(create(NotificationSchema, { kind: "task_failed", taskId: "t1" }))).toBeUndefined();
   });
 

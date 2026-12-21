@@ -68,7 +68,7 @@ describe("inbox service", () => {
     // Alerts come whole from the attention push; a decision's own notification is not one.
     daemon.push({
       case: "attention",
-      value: { pending: [notice(1n), notice(2n, "decision", { taskId: "d1" }), notice(3n, "session_died")] },
+      value: { pending: [notice(1n), notice(2n, "decision", { decision: "d1" }), notice(3n, "session_died")] },
     });
     await tick();
     expect(service.alerts.get().map(({ id }) => id)).toEqual([3n, 1n]);
@@ -296,7 +296,7 @@ describe("answering rules", () => {
   });
 
   it("lists alerts newest first without decision notices, and finds a notice's decision", () => {
-    const pending = [notice(1n), notice(2n, "decision", { taskId: "d9" }), notice(3n, "task_failed")];
+    const pending = [notice(1n), notice(2n, "decision", { decision: "d9" }), notice(3n, "task_failed")];
     expect(inboxAlerts(pending).map(({ id }) => id)).toEqual([3n, 1n]);
     expect(notifiedDecision(pending[1]!)).toBe("d9");
     expect(notifiedDecision(pending[0]!)).toBeUndefined();

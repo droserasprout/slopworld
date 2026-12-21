@@ -246,7 +246,7 @@ describe("notification presentation", () => {
 
   it("opens a decision's notification in the Inbox", () => {
     const { emit, workspace, shown, setFocused } = setup();
-    emit("notification", delivery({ id: 3n, kind: "decision", session: "", taskId: "d-1", title: "Land SW-1?" }));
+    emit("notification", delivery({ id: 3n, kind: "decision", session: "", decision: "d-1", title: "Land SW-1?" }));
     expect(notices.map((n) => [n.text, n.tone, n.action?.label])).toEqual([["Land SW-1?", "info", "Open"]]);
     notices[0]!.action!.run();
     const opened = () => {
@@ -257,7 +257,7 @@ describe("notification presentation", () => {
     expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-1" } });
 
     setFocused(false);
-    emit("notification", delivery({ id: 4n, kind: "decision", session: "", taskId: "d-2", title: "Deploy?" }));
+    emit("notification", delivery({ id: 4n, kind: "decision", session: "", decision: "d-2", title: "Deploy?" }));
     expect(shown.map((n) => n.tag)).toEqual(["slopworld-d-2"]);
     shown[0]!.clicked();
     expect(opened()).toMatchObject({ view: "inbox", props: { decision: "d-2" } });
@@ -289,7 +289,7 @@ describe("notification presentation", () => {
       const layout = workspace.layout.get();
       return layout ? ["inbox", "terminal"].filter((view) => findView(layout, view)) : [];
     };
-    emit("notification", delivery({ id: 3n, kind: "decision", session: "", taskId: "d-1", title: "Land SW-1?" }));
+    emit("notification", delivery({ id: 3n, kind: "decision", session: "", decision: "d-1", title: "Land SW-1?" }));
     emit("notification", delivery({ id: 4n, session: "b" }));
     setFocused(false);
     emit("notification", delivery({ id: 5n, session: "a" }));
