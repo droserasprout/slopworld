@@ -52,6 +52,12 @@ const flows: { summary: SummaryInit; text: string; testText: string; diagram: ty
       inputs: [
         { name: "worktree", kind: "worktree" },
         { name: "agent", kind: "agent", defaultJson: '"attached"' },
+        {
+          name: "demo_vm",
+          kind: "bool",
+          description: "Offer Deploy to the demo VM (needs vm-live)",
+          defaultJson: "true",
+        },
       ],
       key: "worktree",
       valid: true,

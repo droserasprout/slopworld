@@ -1,7 +1,8 @@
 //! The Deliver template dry-run end to end: the engine's dry-run entry point over the real
 //! executor in `DryRun` mode, on the executor fixture's project. Reads execute for real; every
 //! write answers a placeholder, so the run reaches `ask.host`, takes its first choice (Land)
-//! and ends done, and nothing changes.
+//! and ends done, and nothing changes. With `demo_vm` off it never offers Deploy or runs
+//! `vm-live`.
 use std::sync::Arc;
 
 use serde_json::json;
@@ -57,6 +58,28 @@ async fn task_count(fixture: &Fixture) -> usize {
 
 #[tokio::test]
 async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_nothing() {
+    dry_deliver(json!({"worktree": TREE, "agent": "agent"}), &["host.run"]).await;
+}
+
+#[tokio::test]
+async fn a_dry_run_without_the_demo_vm_never_offers_deploy_or_runs_vm_live() {
+    let ask = dry_deliver(
+        json!({"worktree": TREE, "agent": "agent", "demo_vm": false}),
+        &[],
+    )
+    .await;
+    let choices: Vec<&str> = ask["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|choice| choice["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(choices, ["land", "changes"]);
+}
+
+/// Dry-runs Deliver with `inputs` and checks the path to `ask.host`, then `between` before the
+/// land, and that nothing changed. Returns the ask's arguments.
+async fn dry_deliver(inputs: Json, between: &[&str]) -> Json {
     let fixture = Fixture::with(&[], |config| {
         config.library = vec![LibraryItemCfg {
             kind: LibraryItemKind::Prompt,
@@ -93,7 +116,7 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_no
             project: PROJECT.into(),
             flow: "deliver".into(),
             event: None,
-            inputs: json!({"worktree": TREE, "agent": "agent"}),
+            inputs,
             caller_agent: None,
         })
         .await
@@ -138,15 +161,14 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_no
         "{answer}"
     );
 
-    // A dry ask.host answers the first choice, Land: Deliver checks the demo VM and lands
-    // (dry), and the run ends done.
+    // A dry ask.host answers the first choice, Land: Deliver checks the demo VM when it has
+    // one and lands (dry), and the run ends done.
     assert_eq!(report.outcome, "done", "{}", report.error);
-    assert_eq!(
-        calls[asked..],
-        ["ask.host", "host.run", "worktree.land"],
-        "{}",
-        report.error
-    );
+    let expected: Vec<&str> = std::iter::once("ask.host")
+        .chain(between.iter().copied())
+        .chain(std::iter::once("worktree.land"))
+        .collect();
+    assert_eq!(calls[asked..], expected, "{}", report.error);
     let landed = dry_value(report.calls.last().unwrap());
     assert!(
         landed["$dry_run"]
@@ -161,4 +183,5 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_no
     assert_eq!(run_git(&fixture.tree, &["rev-parse", "HEAD"]), head);
     assert!(host.recorded.lock().unwrap().is_empty());
     assert!(host.changed.lock().unwrap().is_empty());
+    ask.call.args.clone()
 }
