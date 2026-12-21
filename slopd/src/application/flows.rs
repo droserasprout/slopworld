@@ -1,0 +1,1134 @@
+//! The flow store (SW-690 M2): where flows live and who may change them. Coordinates the flow
+//! files (`flows::library`), their settings in project config (`ProjectCfg.flows`), the access
+//! policy (`flows::access`), the check pipeline (`flows::engine`, evaluated in children) with
+//! the live workspace checks (`flows::workspace`), and the `flows` push.
+//!
+//! - Every save, delete and settings change holds the store's write lock from its reads to its
+//!   commit. A save commits its files and its settings in one recovery journal
+//!   (`Configuration::update_cfg_with_files`), so a crash leaves both or neither.
+//! - Check results are kept by the texts checked (the flow, its tests and the project's other
+//!   files) and finished against live configuration on every read: a template, agent, column,
+//!   prompt or permission that changes shows at once.
+//! - The maintenance tick reloads files edited on disk (they count as the user's: approval
+//!   stays) and turns off flows whose owner agent is gone.
+//! - The engine (wave 2b) reads through [`Flows::saved`], [`Flows::active`],
+//!   [`Flows::owner_gone`] and [`Flows::flow_permissions`]; runs are its own.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+
+use super::Application;
+use crate::config::transactions::ConfigMutation;
+use crate::config::{
+    AgentPermissions, Config, FlowOwner, FlowSettingsCfg, LibraryItemKind, ProjectCfg,
+    valid_flow_name,
+};
+use crate::flows::access::{
+    self, AgentCaller, Caller, FlowState, Grant, Refusal, SettingsChange, approval_state,
+};
+use crate::flows::api::decl::FlowDecl;
+use crate::flows::engine::check::{CheckReport, CheckRequest, NoWorkspaceChecks};
+use crate::flows::engine::evaluate::{Sources, sha256_hex};
+use crate::flows::engine::isolate::{CheckParts, check_isolated, check_parts_isolated};
+use crate::flows::events::ColumnRef;
+use crate::flows::library::{
+    FlowFiles, LiveCount, MAX_FILE_BYTES, ProjectFiles, Revision, SharedDb, flow_file, test_file,
+};
+use crate::flows::store::FlowMode;
+use crate::flows::workspace::{LiveWorkspace, Owner};
+
+/// Check results kept at most; past it the cache starts over.
+const MAX_KEPT_CHECKS: usize = 512;
+
+/// Why a flow request did not happen.
+#[derive(Debug)]
+pub(crate) enum FlowError {
+    /// 404.
+    NotFound(String),
+    Refused(Refusal),
+    /// 500: a store or commit failure.
+    Internal(anyhow::Error),
+}
+
+impl From<Refusal> for FlowError {
+    fn from(refusal: Refusal) -> Self {
+        FlowError::Refused(refusal)
+    }
+}
+
+impl From<anyhow::Error> for FlowError {
+    fn from(error: anyhow::Error) -> Self {
+        FlowError::Internal(error)
+    }
+}
+
+impl std::fmt::Display for FlowError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FlowError::NotFound(message) => f.write_str(message),
+            FlowError::Refused(refusal) => f.write_str(refusal.message()),
+            FlowError::Internal(error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+type Result<T, E = FlowError> = std::result::Result<T, E>;
+
+/// Daemon-lifetime state of the flow store, beside the other services.
+pub(crate) struct FlowsRuntime {
+    db_path: std::path::PathBuf,
+    db: SharedDb,
+    /// Held by every change from its reads through its commit.
+    writes: tokio::sync::Mutex<()>,
+    /// Children's check results by the texts they checked.
+    checks: Mutex<HashMap<String, CheckParts>>,
+    /// The flow files' stamps when last reloaded; None before the first reload.
+    seen: Mutex<Option<Revision>>,
+    /// Departures and configuration at the last owner sweep.
+    owners_seen: Mutex<Option<(u64, Arc<Config>)>>,
+}
+
+impl FlowsRuntime {
+    pub(crate) fn new(db_path: std::path::PathBuf) -> Self {
+        Self {
+            db_path,
+            db: SharedDb::default(),
+            writes: tokio::sync::Mutex::new(()),
+            checks: Mutex::new(HashMap::new()),
+            seen: Mutex::new(None),
+            owners_seen: Mutex::new(None),
+        }
+    }
+}
+
+/// A flow as read: its files, settings and the finished check.
+#[derive(Clone, Debug)]
+pub(crate) struct FlowView {
+    /// Project ID.
+    pub(crate) project: String,
+    pub(crate) name: String,
+    pub(crate) settings: FlowSettingsCfg,
+    /// `host` or the owner agent's current name.
+    pub(crate) owner: String,
+    /// `not_required`, `pending` or `approved`.
+    pub(crate) approval: &'static str,
+    pub(crate) live: LiveCount,
+    pub(crate) report: CheckReport,
+    pub(crate) text: String,
+    /// Empty when the flow has no tests (and for a pinned version).
+    pub(crate) test_text: String,
+}
+
+/// A save (`POST /api/flows`).
+#[derive(Clone, Debug)]
+pub(crate) struct SaveRequest {
+    /// ID or name.
+    pub(crate) project: String,
+    pub(crate) name: String,
+    pub(crate) text: String,
+    /// None keeps the tests; empty deletes them.
+    pub(crate) test_text: Option<String>,
+    /// None creates; otherwise the hash of the version this replaces.
+    pub(crate) base_hash: Option<String>,
+}
+
+/// A saved flow as the engine starts runs of it.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the engine loop (SW-692 wave 2b) reads these")
+)]
+#[derive(Clone, Debug)]
+pub(crate) struct SavedFlow {
+    /// Project ID.
+    pub(crate) project: String,
+    pub(crate) name: String,
+    pub(crate) settings: FlowSettingsCfg,
+    /// `NAME.star`.
+    pub(crate) entry: String,
+    /// The project's flow files by path, for `load()`; every one is kept in `sources` by hash.
+    pub(crate) sources: Sources,
+    /// sha256 of each file in `sources`, by path.
+    pub(crate) hashes: BTreeMap<String, String>,
+    /// Passed every check and test.
+    pub(crate) valid: bool,
+    pub(crate) declaration: Option<FlowDecl>,
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the engine loop (SW-692 wave 2b) reads these")
+)]
+impl SavedFlow {
+    pub(crate) fn entry_hash(&self) -> Option<&str> {
+        self.hashes.get(&self.entry).map(String::as_str)
+    }
+}
+
+/// The flow store's operations over the application.
+#[derive(Clone)]
+pub(crate) struct Flows {
+    app: Application,
+}
+
+impl Flows {
+    pub(crate) fn new(app: &Application) -> Self {
+        Self { app: app.clone() }
+    }
+
+    fn runtime(&self) -> &FlowsRuntime {
+        &self.app.services.flows
+    }
+
+    fn files(&self) -> FlowFiles {
+        let runtime = self.runtime();
+        FlowFiles::new(
+            self.app.workspace.configuration.records.binding.config.clone(),
+            runtime.db_path.clone(),
+            runtime.db.clone(),
+        )
+    }
+
+    async fn config(&self) -> Arc<Config> {
+        self.app.config_authority.snapshot().await
+    }
+
+    // ── Callers ────────────────────────────────────────────────────────
+
+    /// The caller behind a resolved task principal: the user, or an agent session with its
+    /// stable identity, project and flows permission. One session snapshot gives all three.
+    pub(crate) async fn caller(&self, principal: &str) -> Result<Caller> {
+        if principal == crate::tasks::HOST {
+            return Ok(Caller::Host);
+        }
+        let session = self.app.sessions.session_cfg(principal).await.ok_or_else(|| {
+            FlowError::Refused(Refusal::Invalid("task session no longer exists".to_owned()))
+        })?;
+        if session.state_id.is_empty() {
+            return Err(FlowError::Refused(Refusal::Invalid(
+                "task session has no stable identity".to_owned(),
+            )));
+        }
+        let project = self
+            .config()
+            .await
+            .project(&session.project)
+            .map(|project| project.id.clone());
+        Ok(Caller::Agent(AgentCaller {
+            identity: session.state_id,
+            name: principal.to_owned(),
+            project,
+            access: session.permissions.flows,
+        }))
+    }
+
+    // ── Reads ──────────────────────────────────────────────────────────
+
+    /// The flows the caller may see, by project then name. `project` (ID or name) narrows
+    /// them; an unknown one, or one the caller may not read, lists nothing.
+    pub(crate) async fn list(&self, caller: &Caller, project: Option<&str>) -> Result<Vec<FlowView>> {
+        let config = self.config().await;
+        let projects: Vec<&ProjectCfg> = match project.filter(|p| !p.is_empty()) {
+            Some(wanted) => find_project(&config, wanted).into_iter().collect(),
+            None => config.projects.iter().collect(),
+        };
+        let mut views = Vec::new();
+        for project in projects {
+            if caller.may_read(&project.id).is_err() {
+                continue;
+            }
+            let files = self.files().read(&project.id).await?;
+            let live = self.files().live_counts(&project.id).await?;
+            for name in files.names() {
+                views.push(self.view(&config, project, &files, &name, &live, false).await);
+            }
+        }
+        Ok(views)
+    }
+
+    /// One flow; with `hash`, the version a run pinned, read-only (404 when the store no
+    /// longer has it).
+    pub(crate) async fn read(
+        &self,
+        caller: &Caller,
+        project: &str,
+        name: &str,
+        hash: Option<&str>,
+    ) -> Result<FlowView> {
+        let config = self.config().await;
+        let project = resolve(&config, project)?;
+        valid_name(name)?;
+        caller.may_read(&project.id)?;
+        let files = self.files().read(&project.id).await?;
+        let live = self.files().live_counts(&project.id).await?;
+        match hash.filter(|hash| !hash.is_empty()) {
+            None => {
+                if files.text(name).is_none() {
+                    return Err(no_flow(name));
+                }
+                Ok(self.view(&config, project, &files, name, &live, false).await)
+            }
+            Some(hash) => {
+                let text = self
+                    .files()
+                    .kept_source(&project.id, &flow_file(name), hash)
+                    .await?
+                    .ok_or_else(|| {
+                        FlowError::NotFound(format!(
+                            "The store has no version {hash} of flow `{name}`."
+                        ))
+                    })?;
+                Ok(self.pinned_view(&config, project, &files, name, text, &live).await)
+            }
+        }
+    }
+
+    /// Runs the saved tests again (not from the kept results) and reads the flow.
+    pub(crate) async fn test(&self, caller: &Caller, project: &str, name: &str) -> Result<FlowView> {
+        let config = self.config().await;
+        let project = resolve(&config, project)?;
+        valid_name(name)?;
+        caller.may_read(&project.id)?;
+        let files = self.files().read(&project.id).await?;
+        if files.text(name).is_none() {
+            return Err(no_flow(name));
+        }
+        let live = self.files().live_counts(&project.id).await?;
+        Ok(self.view(&config, project, &files, name, &live, true).await)
+    }
+
+    /// Checks unsaved text. In a project `caller` may read, `load()` resolves among the
+    /// project's saved flows and the live checks run for the owner a save by `caller` would
+    /// give the flow; otherwise (no caller, an unknown project) the check is pure.
+    pub(crate) async fn check_text(
+        &self,
+        caller: Option<&Caller>,
+        project: &str,
+        name: &str,
+        text: &str,
+        test_text: Option<&str>,
+        run_tests: bool,
+    ) -> CheckReport {
+        let path = flow_file(name);
+        let config = self.config().await;
+        let project = caller.and_then(|caller| {
+            find_project(&config, project).filter(|p| caller.may_read(&p.id).is_ok())
+        });
+        let (Some(caller), Some(project)) = (caller, project) else {
+            return check_isolated(
+                &CheckRequest {
+                    path: &path,
+                    text,
+                    test_text,
+                    run_tests,
+                    others: &Sources::new(),
+                },
+                &NoWorkspaceChecks,
+            )
+            .await;
+        };
+        let files = match self.files().read(&project.id).await {
+            Ok(files) => files,
+            Err(error) => {
+                tracing::warn!("reading flow files for a check: {error:#}");
+                ProjectFiles::default()
+            }
+        };
+        let current = files.text(name).and(project.flows.get(name));
+        let owner_exists = match current.map(|s| &s.owner) {
+            Some(FlowOwner::Agent { id, .. }) => self.agent_exists(id).await,
+            _ => true,
+        };
+        let owner = caller.owner_after_save(current.map(|s| &s.owner), owner_exists);
+        let workspace = self
+            .live_workspace(&config, project, self.owner(&config, &owner).await)
+            .await;
+        let others = files.others(name);
+        check_isolated(
+            &CheckRequest {
+                path: &path,
+                text,
+                test_text,
+                run_tests,
+                others: &others,
+            },
+            &workspace,
+        )
+        .await
+    }
+
+    // ── Changes ────────────────────────────────────────────────────────
+
+    /// Creates or replaces a flow's text and tests. Diagnostics never refuse a save; they
+    /// refuse turning the flow on.
+    pub(crate) async fn save(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
+        valid_name(&request.name)?;
+        for (what, text) in [("flow", Some(&request.text)), ("test", request.test_text.as_ref())] {
+            if text.is_some_and(|text| text.len() > MAX_FILE_BYTES) {
+                return Err(Refusal::Invalid(format!(
+                    "The {what} text is larger than {} KiB.",
+                    MAX_FILE_BYTES >> 10
+                ))
+                .into());
+            }
+        }
+        let _writes = self.runtime().writes.lock().await;
+        let config = self.config().await;
+        let project = resolve(&config, &request.project)?.clone();
+        let name = request.name.as_str();
+        let kept_name = request.name.clone();
+        let files = self.files().read(&project.id).await?;
+        let on_disk = files.text(name);
+        // Settings of a file that is gone describe nothing.
+        let current = on_disk.and(project.flows.get(name)).cloned();
+        caller.may_change(
+            &project.id,
+            on_disk.map(|_| current.as_ref().map_or(&FlowOwner::Host, |s| &s.owner)),
+        )?;
+        match (&request.base_hash, on_disk) {
+            (None, Some(_)) => {
+                return Err(Refusal::Conflict(format!(
+                    "Flow `{name}` exists; replace it with base_hash."
+                ))
+                .into());
+            }
+            (Some(_), None) => {
+                return Err(Refusal::Conflict(format!(
+                    "Flow `{name}` no longer exists; save it without base_hash to create it."
+                ))
+                .into());
+            }
+            (Some(base), Some(text)) if *base != sha256_hex(text) => {
+                return Err(Refusal::Conflict(format!(
+                    "Flow `{name}` changed since that version; read it again and reapply the edit."
+                ))
+                .into());
+            }
+            _ => {}
+        }
+        let owner_exists = match current.as_ref().map(|s| &s.owner) {
+            Some(FlowOwner::Agent { id, .. }) => self.agent_exists(id).await,
+            _ => true,
+        };
+        let loaders = files.loaders_of(name);
+
+        // Plan: the files, and every settings entry the save changes.
+        let file = flow_file(name);
+        let mut changes = vec![if on_disk.is_some() {
+            FlowFiles::write(&project.id, &file, &request.text)
+        } else {
+            FlowFiles::create(&project.id, &file, &request.text)
+        }];
+        match request.test_text.as_deref() {
+            None => {}
+            Some("") => {
+                if files.test_text(name).is_some() {
+                    changes.push(FlowFiles::retire(&project.id, &test_file(name)));
+                }
+            }
+            Some(tests) => changes.push(FlowFiles::write(&project.id, &test_file(name), tests)),
+        }
+        // Kept before the commit, so a run can pin the version as soon as it is visible.
+        self.files()
+            .keep_source(&project.id, &file, &request.text)
+            .await?;
+
+        let caller_owned = caller.clone();
+        let project_id = project.id.clone();
+        let saved = name.to_owned();
+        let present = files.names();
+        self.configuration()
+            .update_cfg_with_files(
+                ConfigMutation::Projects,
+                move |cfg| {
+                    let project = project_mut(cfg, &project_id)?;
+                    let requires = project.flow_approval;
+                    let next = access::after_save(
+                        &caller_owned,
+                        requires,
+                        current.as_ref(),
+                        owner_exists,
+                    );
+                    project.flows.insert(saved, next);
+                    for loader in &loaders {
+                        if let Some(settings) = project.flows.get(loader) {
+                            let next = access::after_loaded_save(&caller_owned, requires, settings);
+                            project.flows.insert(loader.clone(), next);
+                        }
+                    }
+                    // Settings of files that no longer exist go with this commit.
+                    project
+                        .flows
+                        .retain(|flow, _| present.contains(flow) || *flow == kept_name);
+                    Ok(())
+                },
+                changes,
+            )
+            .await?;
+        self.changed(&project.id).await;
+        self.read(caller, &project.id, name, None).await
+    }
+
+    /// Deletes a flow and its tests. Refused while it has live runs.
+    pub(crate) async fn delete(&self, caller: &Caller, project: &str, name: &str) -> Result<()> {
+        valid_name(name)?;
+        let _writes = self.runtime().writes.lock().await;
+        let config = self.config().await;
+        let project = resolve(&config, project)?.clone();
+        let files = self.files().read(&project.id).await?;
+        if files.text(name).is_none() {
+            return Err(no_flow(name));
+        }
+        let owner = project
+            .flows
+            .get(name)
+            .map_or(FlowOwner::Host, |settings| settings.owner.clone());
+        caller.may_change(&project.id, Some(&owner))?;
+        if let Some(run) = self.files().a_live_run(&project.id, name).await? {
+            return Err(Refusal::Conflict(format!(
+                "Flow `{name}` has live run {run}; cancel its live runs before deleting it."
+            ))
+            .into());
+        }
+        let mut changes = vec![FlowFiles::retire(&project.id, &flow_file(name))];
+        if files.test_text(name).is_some() {
+            changes.push(FlowFiles::retire(&project.id, &test_file(name)));
+        }
+        let project_id = project.id.clone();
+        let removed = name.to_owned();
+        self.configuration()
+            .update_cfg_with_files(
+                ConfigMutation::Projects,
+                move |cfg| {
+                    project_mut(cfg, &project_id)?.flows.remove(&removed);
+                    Ok(())
+                },
+                changes,
+            )
+            .await?;
+        self.changed(&project.id).await;
+        Ok(())
+    }
+
+    /// Changes a flow's mode or approval.
+    pub(crate) async fn set_settings(
+        &self,
+        caller: &Caller,
+        project: &str,
+        name: &str,
+        change: SettingsChange,
+    ) -> Result<FlowView> {
+        valid_name(name)?;
+        let _writes = self.runtime().writes.lock().await;
+        let config = self.config().await;
+        let project = resolve(&config, project)?.clone();
+        let files = self.files().read(&project.id).await?;
+        if files.text(name).is_none() {
+            return Err(no_flow(name));
+        }
+        let current = project.flows.get(name).cloned().unwrap_or_default();
+        caller.may_change(&project.id, Some(&current.owner))?;
+        let live = self.files().live_counts(&project.id).await?;
+        let view = self.view(&config, &project, &files, name, &live, false).await;
+        let owner_gone = match &current.owner {
+            FlowOwner::Agent { id, .. } => !self.agent_exists(id).await,
+            FlowOwner::Host => false,
+        };
+        let state = FlowState {
+            project_requires: project.flow_approval,
+            hash: &view.report.summary.hash,
+            valid: view.report.summary.valid,
+            owner_gone,
+        };
+        let next = access::change_settings(caller, &current, state, &change)?;
+        if next != current || !project.flows.contains_key(name) {
+            let project_id = project.id.clone();
+            let flow = name.to_owned();
+            self.configuration()
+                .update_cfg(ConfigMutation::Projects, move |cfg| {
+                    project_mut(cfg, &project_id)?.flows.insert(flow, next);
+                    Ok(())
+                })
+                .await?;
+            self.changed(&project.id).await;
+        }
+        drop(_writes);
+        self.read(caller, &project.id, name, None).await
+    }
+
+    // ── Maintenance ────────────────────────────────────────────────────
+
+    /// The tick: reload files edited on disk, then turn off flows whose owner is gone.
+    pub(crate) async fn maintain(&self) {
+        if let Err(error) = self.reload().await {
+            tracing::warn!("reloading flow files failed: {error:#}");
+        }
+        if let Err(error) = self.sweep_owners().await {
+            tracing::warn!("turning off flows of departed owners failed: {error:#}");
+        }
+    }
+
+    /// Files edited outside the daemon: keep each new text by hash and push `flows` for the
+    /// projects that changed. They count as the user's edits, so settings stay as they are.
+    async fn reload(&self) -> anyhow::Result<()> {
+        // A pending recovery journal means files may be mid-commit; the configuration's
+        // reload recovers it first.
+        let pending = self
+            .app
+            .workspace
+            .configuration
+            .records
+            .binding
+            .journal()
+            .map(|journal| journal.try_exists().unwrap_or(true))
+            .unwrap_or(true);
+        if pending {
+            return Ok(());
+        }
+        let Ok(_writes) = self.runtime().writes.try_lock() else {
+            return Ok(());
+        };
+        let revision = self.files().revision().await?;
+        let changed: Vec<String> = {
+            let seen = self
+                .runtime()
+                .seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match seen.as_ref() {
+                Some(seen) if *seen == revision => return Ok(()),
+                Some(seen) => revision
+                    .iter()
+                    .filter(|(project, stamps)| seen.get(*project) != Some(stamps))
+                    .map(|(project, _)| project.clone())
+                    .chain(seen.keys().filter(|p| !revision.contains_key(*p)).cloned())
+                    .collect(),
+                None => revision.keys().cloned().collect(),
+            }
+        };
+        for project in &changed {
+            let files = self.files().read(project).await?;
+            for (path, text) in files.sources() {
+                self.files().keep_source(project, path, text).await?;
+            }
+        }
+        *self
+            .runtime()
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(revision);
+        if !changed.is_empty() {
+            self.app.services.emit(super::Event::FlowsChanged { projects: changed });
+        }
+        Ok(())
+    }
+
+    /// Turns Off every flow whose owner agent no longer exists. Runs when a session was
+    /// forgotten or the configuration changed since the last sweep.
+    async fn sweep_owners(&self) -> anyhow::Result<()> {
+        let departures = self.app.services.inbox.departures.count();
+        let config = self.config().await;
+        {
+            let seen = self
+                .runtime()
+                .owners_seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if seen
+                .as_ref()
+                .is_some_and(|(count, cfg)| *count == departures && Arc::ptr_eq(cfg, &config))
+            {
+                return Ok(());
+            }
+        }
+        let mut gone: Vec<(String, String)> = Vec::new();
+        for project in &config.projects {
+            for (name, settings) in &project.flows {
+                if settings.mode != FlowMode::Off
+                    && let FlowOwner::Agent { id, .. } = &settings.owner
+                    && !self.agent_exists(id).await
+                {
+                    gone.push((project.id.clone(), name.clone()));
+                }
+            }
+        }
+        if !gone.is_empty() {
+            let _writes = self.runtime().writes.lock().await;
+            let turned_off = gone.clone();
+            self.configuration()
+                .update_cfg(ConfigMutation::Projects, move |cfg| {
+                    for (project, name) in &turned_off {
+                        if let Some(settings) = cfg
+                            .projects
+                            .iter_mut()
+                            .find(|p| p.id == *project)
+                            .and_then(|p| p.flows.get_mut(name))
+                        {
+                            settings.mode = FlowMode::Off;
+                        }
+                    }
+                    Ok(())
+                })
+                .await?;
+            for (project, flow) in &gone {
+                tracing::info!(project = %project, flow = %flow, "turned off a flow whose owner is gone");
+            }
+            let mut projects: Vec<String> = gone.into_iter().map(|(project, _)| project).collect();
+            projects.dedup();
+            self.app.services.emit(super::Event::FlowsChanged { projects });
+        }
+        *self
+            .runtime()
+            .owners_seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((departures, self.config().await));
+        Ok(())
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    fn configuration(&self) -> super::Configuration {
+        super::Configuration::new(&self.app)
+    }
+
+    async fn agent_exists(&self, identity: &str) -> bool {
+        self.app
+            .sessions
+            .session_cfg_by_identity(identity)
+            .await
+            .is_some()
+    }
+
+    /// After a commit: the files' new stamps are this store's own, and `flows` is pushed.
+    async fn changed(&self, project: &str) {
+        if let Ok(revision) = self.files().revision().await {
+            let mut seen = self
+                .runtime()
+                .seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(seen) = seen.as_mut() {
+                match revision.get(project) {
+                    Some(stamps) => {
+                        seen.insert(project.to_owned(), stamps.clone());
+                    }
+                    None => {
+                        seen.remove(project);
+                    }
+                }
+            }
+        }
+        self.app.services.emit(super::Event::FlowsChanged {
+            projects: vec![project.to_owned()],
+        });
+    }
+
+    async fn owner(&self, config: &Config, owner: &FlowOwner) -> Owner {
+        match owner {
+            FlowOwner::Host => Owner::Present {
+                label: crate::tasks::HOST.to_owned(),
+                grant: Grant::host(&config.daemon.flows.host_commands),
+            },
+            FlowOwner::Agent { id, name } => {
+                match self.app.sessions.session_cfg_by_identity(id).await {
+                    Some(session) => Owner::Present {
+                        label: session.name,
+                        grant: Grant {
+                            permissions: session.permissions,
+                            workers: session.workers,
+                        },
+                    },
+                    None => Owner::Gone { name: name.clone() },
+                }
+            }
+        }
+    }
+
+    /// What the live checks compare a flow of `project` owned by `owner` against.
+    async fn live_workspace(&self, config: &Config, project: &ProjectCfg, owner: Owner) -> LiveWorkspace {
+        let templates = self
+            .app
+            .services
+            .templates
+            .list()
+            .await
+            .into_iter()
+            .map(|template| template.name)
+            .collect();
+        LiveWorkspace {
+            templates,
+            agents: config.sessions.iter().map(|s| s.name.clone()).collect(),
+            columns: self.columns(config, &project.id).await,
+            prompts: config
+                .library
+                .iter()
+                .filter(|item| item.kind == LibraryItemKind::Prompt)
+                .map(|item| item.name.clone())
+                .collect(),
+            owner,
+        }
+    }
+
+    /// The project board's columns; None when it has none or it cannot be read now.
+    async fn columns(&self, config: &Config, project: &str) -> Option<Vec<ColumnRef>> {
+        let catalog = self
+            .app
+            .services
+            .boards
+            .read(
+                super::boards::identities(config),
+                super::boards::Read {
+                    // A reference that names no card reads the columns alone.
+                    cards: vec![String::from("\u{0}")],
+                    summary: true,
+                    visible: Some(vec![project.to_owned()]),
+                    ..super::boards::Read::default()
+                },
+            )
+            .await
+            .ok()?;
+        catalog
+            .boards
+            .iter()
+            .find(|board| board.id == project && !board.archived)
+            .map(|board| {
+                board
+                    .columns
+                    .iter()
+                    .map(|column| ColumnRef {
+                        id: column.id.clone(),
+                        name: column.name.clone(),
+                        role: (!column.role.is_empty()).then(|| column.role.clone()),
+                    })
+                    .collect()
+            })
+    }
+
+    /// The check's children's part for these texts: kept, or run now (and kept when it
+    /// settled anything). `fresh` runs it again whatever is kept.
+    async fn parts(
+        &self,
+        project: &str,
+        files: &ProjectFiles,
+        name: &str,
+        text: &str,
+        test_text: Option<&str>,
+        fresh: bool,
+    ) -> CheckParts {
+        let key = check_key(project, files, name, Some(text), test_text);
+        if !fresh
+            && let Some(parts) = self
+                .runtime()
+                .checks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key)
+        {
+            return parts.clone();
+        }
+        let path = flow_file(name);
+        let others = files.others(name);
+        let parts = check_parts_isolated(&CheckRequest {
+            path: &path,
+            text,
+            test_text,
+            run_tests: true,
+            others: &others,
+        })
+        .await;
+        if parts.settled {
+            let mut checks = self
+                .runtime()
+                .checks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if checks.len() >= MAX_KEPT_CHECKS {
+                checks.clear();
+            }
+            checks.insert(key, parts.clone());
+        }
+        parts
+    }
+
+    async fn view(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        name: &str,
+        live: &BTreeMap<String, LiveCount>,
+        fresh: bool,
+    ) -> FlowView {
+        let text = files.text(name).unwrap_or_default().to_owned();
+        let test_text = files.test_text(name).map(str::to_owned);
+        let parts = self
+            .parts(&project.id, files, name, &text, test_text.as_deref(), fresh)
+            .await;
+        self.finish_view(config, project, name, parts, text, test_text.unwrap_or_default(), live)
+            .await
+    }
+
+    async fn pinned_view(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        name: &str,
+        text: String,
+        live: &BTreeMap<String, LiveCount>,
+    ) -> FlowView {
+        let parts = self.parts(&project.id, files, name, &text, None, false).await;
+        self.finish_view(config, project, name, parts, text, String::new(), live)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "one view's parts, assembled once")]
+    async fn finish_view(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        name: &str,
+        parts: CheckParts,
+        text: String,
+        test_text: String,
+        live: &BTreeMap<String, LiveCount>,
+    ) -> FlowView {
+        let settings = project.flows.get(name).cloned().unwrap_or_default();
+        let owner = self.owner(config, &settings.owner).await;
+        let owner_label = match &owner {
+            Owner::Present { label, .. } => label.clone(),
+            Owner::Gone { name } => name.clone(),
+        };
+        let workspace = self.live_workspace(config, project, owner).await;
+        let report = parts.finish(&flow_file(name), &workspace);
+        FlowView {
+            project: project.id.clone(),
+            name: name.to_owned(),
+            approval: approval_state(project.flow_approval, &settings),
+            settings,
+            owner: owner_label,
+            live: live.get(name).copied().unwrap_or_default(),
+            report,
+            text,
+            test_text,
+        }
+    }
+}
+
+// The engine's side.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the engine loop (SW-692 wave 2b) reads these")
+)]
+impl Flows {
+
+    /// Whether the flow's owner agent no longer exists. The maintenance tick turns such flows
+    /// Off; the engine fails their live runs at their next step. False for an unknown flow.
+    pub(crate) async fn owner_gone(&self, project: &str, flow: &str) -> bool {
+        let owner = self
+            .config()
+            .await
+            .projects
+            .iter()
+            .find(|p| p.id == project)
+            .and_then(|p| p.flows.get(flow))
+            .map(|settings| settings.owner.clone());
+        match owner {
+            Some(FlowOwner::Agent { id, .. }) => !self.agent_exists(&id).await,
+            _ => false,
+        }
+    }
+
+    /// The flow owner's current grant: what its runs may do before the flow's limits.
+    pub(crate) async fn owner_grant(&self, project: &str, flow: &str) -> Result<Grant> {
+        let config = self.config().await;
+        let project = resolve(&config, project)?;
+        let settings = project.flows.get(flow).cloned().unwrap_or_default();
+        match self.owner(&config, &settings.owner).await {
+            Owner::Present { grant, .. } => Ok(grant),
+            Owner::Gone { name } => Err(Refusal::Conflict(format!(
+                "the flow's owner {name} no longer exists"
+            ))
+            .into()),
+        }
+    }
+
+    /// A run's permissions and `host.run` commands: the owner's current permissions
+    /// narrowed by the saved flow's `limits()`. The engine narrows with the declaration of
+    /// the version a run pinned through [`Grant::narrow`] on [`Self::owner_grant`].
+    pub(crate) async fn flow_permissions(
+        &self,
+        project: &str,
+        flow: &str,
+    ) -> Result<(AgentPermissions, Vec<String>)> {
+        let grant = self.owner_grant(project, flow).await?;
+        let saved = self
+            .saved(project, flow)
+            .await?
+            .ok_or_else(|| no_flow(flow))?;
+        let limits = saved
+            .declaration
+            .map(|decl| decl.limits)
+            .unwrap_or_default();
+        Ok(grant.narrow(&limits))
+    }
+
+    /// A saved flow with every project file kept by hash, for a run to pin. None when the
+    /// project or the flow does not exist.
+    pub(crate) async fn saved(&self, project: &str, flow: &str) -> Result<Option<SavedFlow>> {
+        let config = self.config().await;
+        let Ok(project) = resolve(&config, project) else {
+            return Ok(None);
+        };
+        let files = self.files().read(&project.id).await?;
+        if files.text(flow).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.saved_flow(&config, project, &files, flow).await?))
+    }
+
+    /// Every flow whose runs may start now: mode On or Dry run, its owner present, and
+    /// approved where approval is required. Invalid flows are included with `valid` false;
+    /// the engine does not start them.
+    pub(crate) async fn active(&self) -> Result<Vec<SavedFlow>> {
+        let config = self.config().await;
+        let mut active = Vec::new();
+        for project in &config.projects {
+            let candidates: Vec<&String> = project
+                .flows
+                .iter()
+                .filter(|(_, settings)| settings.mode != FlowMode::Off)
+                .map(|(name, _)| name)
+                .collect();
+            if candidates.is_empty() {
+                continue;
+            }
+            let files = self.files().read(&project.id).await?;
+            for name in candidates {
+                if files.text(name).is_none() {
+                    continue;
+                }
+                let saved = self.saved_flow(&config, project, &files, name).await?;
+                let approved = saved.settings.mode == FlowMode::DryRun
+                    || !access::needs_approval(project.flow_approval, &saved.settings)
+                    || saved.settings.approved;
+                let present = match &saved.settings.owner {
+                    FlowOwner::Agent { id, .. } => self.agent_exists(id).await,
+                    FlowOwner::Host => true,
+                };
+                if approved && present {
+                    active.push(saved);
+                }
+            }
+        }
+        Ok(active)
+    }
+
+    async fn saved_flow(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        flow: &str,
+    ) -> Result<SavedFlow> {
+        let mut hashes = BTreeMap::new();
+        for (path, text) in files.sources() {
+            let hash = self.files().keep_source(&project.id, path, text).await?;
+            hashes.insert(path.clone(), hash);
+        }
+        let live = BTreeMap::new();
+        let view = self.view(config, project, files, flow, &live, false).await;
+        let declaration = self
+            .runtime()
+            .checks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&check_key(
+                &project.id,
+                files,
+                flow,
+                Some(view.text.as_str()),
+                files.test_text(flow),
+            ))
+            .and_then(|parts| parts.checked.facts.as_ref())
+            .and_then(|facts| facts.declaration.clone());
+        Ok(SavedFlow {
+            project: project.id.clone(),
+            name: flow.to_owned(),
+            settings: view.settings,
+            entry: flow_file(flow),
+            sources: files.sources().clone(),
+            hashes,
+            valid: view.report.summary.valid,
+            declaration,
+        })
+    }
+}
+
+/// What a check result depends on: the project, the flow's name and texts, and every other
+/// file it may load.
+fn check_key(
+    project: &str,
+    files: &ProjectFiles,
+    name: &str,
+    text: Option<&str>,
+    test_text: Option<&str>,
+) -> String {
+    let others: Vec<(String, String)> = files
+        .others(name)
+        .iter()
+        .map(|(path, text)| (path.clone(), sha256_hex(text)))
+        .collect();
+    let key = serde_json::json!({
+        "project": project,
+        "name": name,
+        "text": text.map(sha256_hex),
+        "tests": test_text.map(sha256_hex),
+        "others": others,
+    });
+    sha256_hex(&key.to_string())
+}
+
+/// A project by ID or name (ID first).
+pub(crate) fn find_project<'a>(config: &'a Config, project: &str) -> Option<&'a ProjectCfg> {
+    config
+        .projects
+        .iter()
+        .find(|p| p.id == project)
+        .or_else(|| config.project(project))
+}
+
+fn resolve<'a>(config: &'a Config, project: &str) -> Result<&'a ProjectCfg> {
+    find_project(config, project)
+        .ok_or_else(|| FlowError::NotFound(format!("Unknown project `{project}`.")))
+}
+
+fn project_mut<'a>(config: &'a mut Config, id: &str) -> anyhow::Result<&'a mut ProjectCfg> {
+    config
+        .projects
+        .iter_mut()
+        .find(|p| p.id == id)
+        .context("the project no longer exists")
+}
+
+fn valid_name(name: &str) -> Result<()> {
+    if valid_flow_name(name) {
+        Ok(())
+    } else {
+        Err(Refusal::Invalid(
+            "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit and not ending in `_test`."
+                .to_owned(),
+        )
+        .into())
+    }
+}
+
+fn no_flow(name: &str) -> FlowError {
+    FlowError::NotFound(format!("No flow `{name}`."))
+}
+
+#[cfg(test)]
+#[path = "flows_tests.rs"]
+mod tests;

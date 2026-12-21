@@ -41,6 +41,7 @@ pub(crate) use library::{LibraryMutation, LibraryRuntime};
 pub(crate) mod board_edits;
 pub(crate) mod boards;
 pub(crate) mod flow_events;
+pub(crate) mod flows;
 mod maintenance;
 pub(crate) mod startup;
 mod usage;
@@ -68,6 +69,8 @@ pub(crate) struct Services {
     pub(crate) notifications: notifications::Notifications,
     /// Inbox decisions in `flows.sqlite3`; `inbox::Inbox` coordinates their effects.
     pub(crate) decisions: crate::flows::decisions::DecisionStore,
+    /// The flow store's state: its write lock, kept check results and reload stamps.
+    pub(crate) flows: flows::FlowsRuntime,
     /// The Inbox revision and push (shared with `notifications`), change lock and
     /// departed-asker tracking.
     pub(crate) inbox: inbox::InboxRuntime,
@@ -144,6 +147,7 @@ impl Services {
                 signal.clone(),
             ),
             decisions,
+            flows: flows::FlowsRuntime::new(data.join(crate::flows::store::FILE_NAME)),
             inbox: inbox::InboxRuntime::new(signal),
             events,
             radio_listeners: Arc::default(),

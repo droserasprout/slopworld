@@ -52,6 +52,28 @@ impl Configuration {
             })
             .await
     }
+    /// Like [`Self::update_cfg`], committing `files` in the same recovery journal as the
+    /// records `update` changes: both land or neither does. The commit runs even when the
+    /// records are unchanged, for the files.
+    pub(crate) async fn update_cfg_with_files<T>(
+        &self,
+        mutation: ConfigMutation,
+        update: impl FnOnce(&mut Config) -> Result<T>,
+        files: Vec<crate::storage::transaction::Change>,
+    ) -> Result<T> {
+        self.app
+            .sessions
+            .session_operation(async {
+                let (result, prepared) = self
+                    .prepare_cfg_change(mutation, |cfg| update(cfg).map(|result| (result, true)))
+                    .await?;
+                let prepared = prepared
+                    .ok_or_else(|| anyhow::anyhow!("a configuration change was not prepared"))?;
+                self.commit_prepared_cfg(prepared.with_files(files)).await?;
+                Ok(result)
+            })
+            .await
+    }
     pub(crate) async fn prepare_cfg_change<T>(
         &self,
         mutation: ConfigMutation,

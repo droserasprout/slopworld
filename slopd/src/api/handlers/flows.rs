@@ -1,18 +1,19 @@
 //! Flows, runs and Inbox HTTP routes (SW-690). Wire shapes are the contract in
-//! `shared/slopworld.proto`; these handlers own authorization and projection only. Checking
+//! `shared/slopworld.proto`; these handlers own caller resolution and projection only. Flows
+//! go through the flow store (`application::flows`), which owns their policy; checking
 //! (`check_flow`) runs the engine's check pipeline; starts, dry runs and runs go through the
-//! engine (`flows::engine`, callers and projection in `flow_runs`). Each stub below answers
-//! 501 until its milestone replaces it: flow storage (M2 wave 2a). Decisions and the Inbox (M4) go through
-//! `application::inbox`. Callers resolve their task identity first, so `caller: true` routes
-//! keep the same admission once implemented.
+//! engine (`flows::engine`, callers and projection in `flow_runs`). Decisions and the Inbox
+//! (M4) go through `application::inbox`. Callers resolve their task identity first, so
+//! `caller: true` routes keep the same admission.
 use super::flow_runs;
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
+use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest};
 use crate::application::inbox::{Inbox, Viewer};
-use crate::config::FlowAccess;
-use crate::config::ProjectCfg;
+use crate::config::{FlowAccess, ProjectCfg, valid_flow_name};
 use crate::credentials::Cap;
+use crate::flows::access::{Caller, Refusal, SettingsChange};
 use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
 use crate::flows::engine::actions::RunAction;
 use crate::flows::engine::check;
@@ -24,6 +25,7 @@ use crate::flows::engine::starts::StartRequest;
 use crate::flows::engine::testing::TestResult;
 use crate::flows::engine::views::LIST_LIMIT;
 use crate::flows::events::{Actor, Outbox};
+use crate::flows::store::FlowMode;
 use crate::flows::store::{CommentRule, DecisionChoice};
 use crate::flows::store::{Outcome, RunTrigger};
 use crate::shared::wire;
@@ -32,6 +34,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
+use prost::Message;
 use serde::Deserialize;
 
 fn pending<T>(what: &str) -> ApiResult<T> {
@@ -42,66 +45,172 @@ fn pending<T>(what: &str) -> ApiResult<T> {
 }
 
 // ── Flows ──
+//
+// The flow store (`application::flows`) owns policy and commits; these handlers resolve the
+// caller, decode the request and project the result.
 
+fn flow_error(error: FlowError) -> ApiError {
+    let status = match &error {
+        FlowError::NotFound(_) => StatusCode::NOT_FOUND,
+        FlowError::Refused(Refusal::Forbidden(_)) => StatusCode::FORBIDDEN,
+        FlowError::Refused(Refusal::Conflict(_)) => StatusCode::CONFLICT,
+        FlowError::Refused(Refusal::Invalid(_)) => StatusCode::BAD_REQUEST,
+        FlowError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    err(status, error)
+}
+
+async fn flow_caller(m: &App, cap: &Cap, headers: &HeaderMap) -> Result<Caller, ApiError> {
+    let principal = task_principal(cap, headers)?;
+    Flows::new(m).caller(&principal).await.map_err(flow_error)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct FlowsQuery {
+    /// A revision from an earlier read; an equal one answers `unchanged`.
+    #[serde(default)]
+    since: Option<String>,
+    /// A project ID or name.
+    #[serde(default)]
+    project: Option<String>,
+}
+
+/// The flows the caller may see, by project then name. The revision is the content's hash,
+/// so it moves with anything a summary shows (settings, checks, live runs).
 pub(crate) async fn list_flows(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
+    Query(q): Query<FlowsQuery>,
 ) -> ApiResult<wire::FlowsReply> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Listing flows")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    let views = Flows::new(&m)
+        .list(&caller, q.project.as_deref())
+        .await
+        .map_err(flow_error)?;
+    let mut reply = wire::FlowsReply {
+        flows: views.iter().map(flow_summary).collect(),
+        ..Default::default()
+    };
+    reply.revision = crate::flows::engine::evaluate::sha256_hex(&hex(&reply.encode_to_vec()));
+    if q.since.as_deref() == Some(reply.revision.as_str()) {
+        return Ok(Proto(wire::FlowsReply {
+            revision: reply.revision,
+            unchanged: true,
+            ..Default::default()
+        }));
+    }
+    Ok(Proto(reply))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 pub(crate) async fn save_flow(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Proto(_q): Proto<wire::FlowSave>,
+    Proto(q): Proto<wire::FlowSave>,
 ) -> ApiResult<wire::FlowSource> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Saving flows")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    let view = Flows::new(&m)
+        .save(
+            &caller,
+            SaveRequest {
+                project: q.project,
+                name: q.name,
+                text: q.text,
+                test_text: q.test_text,
+                base_hash: q.base_hash.filter(|hash| !hash.is_empty()),
+            },
+        )
+        .await
+        .map_err(flow_error)?;
+    Ok(Proto(flow_source(view)))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct FlowQuery {
+    /// A version a run pinned (`RunDetail.source_hash`), read-only.
+    #[serde(default)]
+    hash: Option<String>,
 }
 
 pub(crate) async fn one_flow(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path((_project, _name)): Path<(String, String)>,
+    Path((project, name)): Path<(String, String)>,
+    Query(q): Query<FlowQuery>,
 ) -> ApiResult<wire::FlowSource> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Reading flows")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    let view = Flows::new(&m)
+        .read(&caller, &project, &name, q.hash.as_deref())
+        .await
+        .map_err(flow_error)?;
+    Ok(Proto(flow_source(view)))
 }
 
 pub(crate) async fn delete_flow(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path((_project, _name)): Path<(String, String)>,
+    Path((project, name)): Path<(String, String)>,
 ) -> ApiResult<wire::Ack> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Deleting flows")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    Flows::new(&m)
+        .delete(&caller, &project, &name)
+        .await
+        .map_err(flow_error)?;
+    Ok(Proto(wire::Ack { ok: true }))
 }
 
 pub(crate) async fn set_flow_settings(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path((_project, _name)): Path<(String, String)>,
-    Proto(_q): Proto<wire::FlowSettings>,
+    Path((project, name)): Path<(String, String)>,
+    Proto(q): Proto<wire::FlowSettings>,
 ) -> ApiResult<wire::FlowSummary> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Flow settings")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    let mode = match q.mode.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(text) => Some(FlowMode::parse(text).ok_or_else(|| {
+            err(
+                StatusCode::BAD_REQUEST,
+                format!("Flow mode `{text}` is not off, dry_run or on."),
+            )
+        })?),
+    };
+    let change = SettingsChange {
+        mode,
+        approved: q.approved,
+        approved_hash: q.approved_hash,
+    };
+    let view = Flows::new(&m)
+        .set_settings(&caller, &project, &name, change)
+        .await
+        .map_err(flow_error)?;
+    Ok(Proto(flow_summary(&view)))
 }
 
 /// Checks unsaved flow text (the editor's diagnostics as you type, `slopctl flow check`), with
-/// its tests when asked. It reads and writes no store. Flow text is evaluated only in
+/// its tests when asked. It writes no store. Flow text is evaluated only in
 /// `slopd flows-eval` children under memory, CPU and time limits, a few at a time
 /// (`flows::engine::isolate`): a check cannot grow or stall the daemon, and concurrent checks
 /// cannot exhaust the host; past the slot wait a check reports that evaluation is busy. The
-/// user's tokens may check; an agent needs a `flows` permission other than `deny`.
+/// user's tokens may check; an agent needs a `flows` permission other than `deny`. In a
+/// project the caller may read, `load()` resolves among the project's saved flows and the
+/// live workspace checks run for the owner a save would give the flow.
 pub(crate) async fn check_flow(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    headers: HeaderMap,
     Proto(q): Proto<wire::FlowCheckRequest>,
 ) -> ApiResult<wire::FlowCheckReply> {
     if let Some(agent) = cap.principal() {
@@ -121,41 +230,39 @@ pub(crate) async fn check_flow(
     if !valid_flow_name(&q.name) {
         return Err(err(
             StatusCode::BAD_REQUEST,
-            "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit.",
+            "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit and not ending in `_test`.",
         ));
     }
-    Ok(Proto(check_reply(&q).await))
+    // Without a resolvable caller (a root request without the session header) the check
+    // stays pure: no project files, no live checks.
+    let caller = match task_principal(&cap, &headers) {
+        Ok(principal) => Flows::new(&m).caller(&principal).await.ok(),
+        Err(_) => None,
+    };
+    let report = Flows::new(&m)
+        .check_text(
+            caller.as_ref(),
+            &q.project,
+            &q.name,
+            &q.text,
+            q.test_text.as_deref(),
+            q.run_tests,
+        )
+        .await;
+    Ok(Proto(check_reply(&q.project, &q.name, &q.text, &report)))
 }
 
-/// `[a-z0-9][a-z0-9_-]*`, the file stem of `<name>.star`.
-fn valid_flow_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-}
-
-async fn check_reply(q: &wire::FlowCheckRequest) -> wire::FlowCheckReply {
-    let path = format!("{}.star", q.name);
-    let others = Sources::new();
-    let report = check_isolated(
-        &check::CheckRequest {
-            path: &path,
-            text: &q.text,
-            test_text: q.test_text.as_deref(),
-            run_tests: q.run_tests,
-            others: &others,
-        },
-        &check::NoWorkspaceChecks,
-    )
-    .await;
+fn check_reply(
+    project: &str,
+    name: &str,
+    text: &str,
+    report: &check::CheckReport,
+) -> wire::FlowCheckReply {
     wire::FlowCheckReply {
         diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
         tests: report.tests.iter().map(test_result).collect(),
-        summary: Some(summary(q, &report.summary)),
-        // Generated from the AST in M6.
-        diagram: Some(wire::FlowDiagram::default()),
+        summary: Some(summary(project, name, &report.summary)),
+        diagram: Some(crate::flows::diagram::diagram(text)),
     }
 }
 
@@ -204,12 +311,12 @@ fn test_result(t: &TestResult) -> wire::FlowTestResult {
     }
 }
 
-/// The checked text's summary. Mode, owner and approval belong to a saved flow's settings:
-/// a check leaves them empty.
-fn summary(q: &wire::FlowCheckRequest, s: &check::Summary) -> wire::FlowSummary {
+/// The checked text's summary. Mode, owner and approval belong to a saved flow's settings
+/// ([`flow_summary`]); a check leaves them empty.
+fn summary(project: &str, name: &str, s: &check::Summary) -> wire::FlowSummary {
     wire::FlowSummary {
-        project: q.project.clone(),
-        name: q.name.clone(),
+        project: project.to_owned(),
+        name: name.to_owned(),
         description: s.description.clone(),
         triggers: s
             .triggers
@@ -241,11 +348,44 @@ fn summary(q: &wire::FlowCheckRequest, s: &check::Summary) -> wire::FlowSummary 
     }
 }
 
+/// A saved flow's summary: the checked source with its settings and live runs.
+fn flow_summary(view: &FlowView) -> wire::FlowSummary {
+    wire::FlowSummary {
+        mode: view.settings.mode.as_str().to_owned(),
+        owner: view.owner.clone(),
+        approval: view.approval.to_owned(),
+        live_runs: view.live.live,
+        needs_you: view.live.needs_you,
+        ..summary(&view.project, &view.name, &view.report.summary)
+    }
+}
+
+fn flow_source(view: FlowView) -> wire::FlowSource {
+    wire::FlowSource {
+        summary: Some(flow_summary(&view)),
+        diagnostics: view.report.diagnostics.iter().map(diagnostic).collect(),
+        diagram: Some(crate::flows::diagram::diagram(&view.text)),
+        text: view.text,
+        test_text: view.test_text,
+    }
+}
+
+/// Runs the saved tests again in a child and answers the whole check.
 pub(crate) async fn test_flow(
-    State(_m): State<App>,
-    Path((_project, _name)): Path<(String, String)>,
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    headers: HeaderMap,
+    Path((project, name)): Path<(String, String)>,
 ) -> ApiResult<wire::FlowCheckReply> {
-    pending("Testing flows")
+    let caller = flow_caller(&m, &cap, &headers).await?;
+    let view = Flows::new(&m)
+        .test(&caller, &project, &name)
+        .await
+        .map_err(flow_error)?;
+    Ok(Proto(wire::FlowCheckReply {
+        summary: Some(flow_summary(&view)),
+        ..check_reply(&view.project, &view.name, &view.text, &view.report)
+    }))
 }
 
 /// One dry run of the saved flow against a recorded event (`outbox` and `seq`) or none:

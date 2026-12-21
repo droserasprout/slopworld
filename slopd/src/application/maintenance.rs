@@ -104,6 +104,8 @@ impl Services {
             tokio::spawn(async move { workers.dispatch_queued().await });
         }
         self.flow_events.maintain();
+        // Files edited on disk and flows whose owner is gone; idle ticks stat the directory.
+        super::flows::Flows::new(app).maintain().await;
         // Idle ticks read atomics: the store keeps its earliest deadline.
         super::inbox::Inbox::new(app).maintain(unix_ms()).await;
     }

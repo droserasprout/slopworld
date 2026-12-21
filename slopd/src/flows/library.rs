@@ -175,15 +175,20 @@ pub(crate) struct FlowFiles {
     config: PathBuf,
     /// `flows.sqlite3`, opened on first use.
     db_path: PathBuf,
-    db: Arc<Mutex<Option<Connection>>>,
+    db: SharedDb,
 }
 
+/// One lazily opened `flows.sqlite3` connection.
+pub(crate) type SharedDb = Arc<Mutex<Option<Connection>>>;
+
 impl FlowFiles {
-    pub(crate) fn new(config: PathBuf, db_path: PathBuf) -> Self {
+    /// The files under `config` (`<CONFIG>`), with copies in `db_path` through `db`, the
+    /// connection shared by every `FlowFiles` of the daemon.
+    pub(crate) fn new(config: PathBuf, db_path: PathBuf, db: SharedDb) -> Self {
         Self {
             config,
             db_path,
-            db: Arc::default(),
+            db,
         }
     }
 

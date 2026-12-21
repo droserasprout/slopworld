@@ -427,11 +427,11 @@ async fn check_as_in(
     cap: Cap,
     q: Proto<wire::FlowCheckRequest>,
 ) -> ApiResult<wire::FlowCheckReply> {
-    check_flow(State(m.clone()), Extension(cap), q).await
+    check_flow(State(m.clone()), Extension(cap), HeaderMap::new(), q).await
 }
 
 #[tokio::test]
-async fn check_reports_diagnostics_summary_and_an_empty_diagram() {
+async fn check_reports_diagnostics_summary_and_the_diagram() {
     let Proto(reply) = check_as(Cap::Root, Proto(request("deliver", &DELIVER, None)))
         .await
         .expect("checked");
@@ -463,7 +463,9 @@ async fn check_reports_diagnostics_summary_and_an_empty_diagram() {
     );
     assert_eq!(host.path, "deliver.star");
     assert!(host.line > 0 && host.column > 0 && host.end_line >= host.line);
-    assert_eq!(reply.diagram, Some(wire::FlowDiagram::default()));
+    let diagram = reply.diagram.expect("diagram");
+    assert_eq!(diagram, crate::flows::diagram::diagram(&DELIVER));
+    assert!(!diagram.nodes.is_empty());
     assert!(reply.tests.is_empty());
 }
 

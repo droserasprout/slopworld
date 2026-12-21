@@ -88,10 +88,6 @@ pub enum Event {
         message: String,
     },
     /// Flows of these projects changed (source, settings, validity); root connections only.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
-    )]
     FlowsChanged {
         projects: Vec<String>,
     },

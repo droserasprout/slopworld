@@ -76,7 +76,7 @@ impl Departures {
         self.0.fetch_add(1, Ordering::AcqRel);
     }
 
-    fn count(&self) -> u64 {
+    pub(crate) fn count(&self) -> u64 {
         self.0.load(Ordering::Acquire)
     }
 }
