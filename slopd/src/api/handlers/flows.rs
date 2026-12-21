@@ -251,20 +251,17 @@ pub(crate) async fn check_flow(
             q.run_tests,
         )
         .await;
-    Ok(Proto(check_reply(&q.project, &q.name, &q.text, &report)))
+    Ok(Proto(check_reply(&q.project, &q.name, &report)))
 }
 
-fn check_reply(
-    project: &str,
-    name: &str,
-    text: &str,
-    report: &check::CheckReport,
-) -> wire::FlowCheckReply {
+/// The check as the wire shows it. The diagram is the check's own, drawn in its child: the
+/// daemon never parses flow text.
+fn check_reply(project: &str, name: &str, report: &check::CheckReport) -> wire::FlowCheckReply {
     wire::FlowCheckReply {
         diagnostics: report.diagnostics.iter().map(diagnostic).collect(),
         tests: report.tests.iter().map(test_result).collect(),
         summary: Some(summary(project, name, &report.summary)),
-        diagram: Some(crate::flows::diagram::diagram(text)),
+        diagram: Some(report.diagram.clone()),
     }
 }
 
@@ -368,7 +365,7 @@ fn flow_source(view: FlowView) -> wire::FlowSource {
     wire::FlowSource {
         summary: Some(flow_summary(&view)),
         diagnostics: view.report.diagnostics.iter().map(diagnostic).collect(),
-        diagram: Some(crate::flows::diagram::diagram(&view.text)),
+        diagram: Some(view.report.diagram.clone()),
         text: view.text,
         test_text: view.test_text,
     }
@@ -388,7 +385,7 @@ pub(crate) async fn test_flow(
         .map_err(flow_error)?;
     Ok(Proto(wire::FlowCheckReply {
         summary: Some(flow_summary(&view)),
-        ..check_reply(&view.project, &view.name, &view.text, &view.report)
+        ..check_reply(&view.project, &view.name, &view.report)
     }))
 }
 

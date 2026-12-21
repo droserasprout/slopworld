@@ -25,6 +25,7 @@ use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
 use crate::config::timer_trigger::{Trigger, duration};
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
+use crate::shared::wire::FlowDiagram;
 
 // ── Diagnostics ────────────────────────────────────────────────────────
 
@@ -187,6 +188,10 @@ pub(crate) struct CheckReport {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) tests: Vec<TestResult>,
     pub(crate) summary: Summary,
+    /// The checked text's diagram, drawn with the check (in its child, for the daemon): empty
+    /// when the text does not parse or the child stopped. The daemon never parses flow text.
+    #[serde(default)]
+    pub(crate) diagram: FlowDiagram,
 }
 
 /// Live checks against workspace configuration: unknown template, agent, column or Library
@@ -304,6 +309,7 @@ pub(crate) fn check_text(path: &str, text: &str, others: &Sources) -> CheckedTex
             diagnostics,
             tests: Vec::new(),
             summary: summary(declaration, false, text),
+            diagram: crate::flows::diagram::diagram(text),
         },
         facts,
     }

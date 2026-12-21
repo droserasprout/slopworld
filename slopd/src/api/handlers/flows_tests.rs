@@ -570,6 +570,45 @@ async fn a_huge_repetition_fails_the_check_not_the_daemon() {
     assert!(!reply.summary.expect("summary").valid);
 }
 
+/// Nesting past any stack the daemon's threads have: parsing it in-process would overflow.
+fn deeply_nested() -> String {
+    let depth = 200_000;
+    format!("X = {}1{}\n", "(".repeat(depth), ")".repeat(depth))
+}
+
+#[tokio::test]
+async fn deep_nesting_is_drawn_in_the_child_and_never_parsed_by_the_daemon() {
+    let text = deeply_nested();
+    let Proto(reply) = check_as(Cap::Root, Proto(request("deep", &text, None)))
+        .await
+        .expect("checked");
+    assert!(reply.diagram.expect("diagram").nodes.is_empty());
+    assert!(!reply.summary.expect("summary").valid);
+
+    // Saved and read back: the read draws nothing in the daemon either.
+    let m = app();
+    let (cap, headers) = host();
+    let Proto(saved) = save_flow(
+        State(m.clone()),
+        Extension(cap.clone()),
+        headers.clone(),
+        Proto(flow_save("deep", &text, None)),
+    )
+    .await
+    .expect("saved");
+    assert!(saved.diagram.expect("diagram").nodes.is_empty());
+    let Proto(read) = one_flow(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Path(("own".into(), "deep".into())),
+        Query(FlowQuery { hash: None }),
+    )
+    .await
+    .expect("read");
+    assert!(read.diagram.expect("diagram").nodes.is_empty());
+}
+
 // ── Flow store routes ──
 
 const SIMPLE: &str = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";

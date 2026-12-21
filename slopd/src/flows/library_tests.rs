@@ -214,6 +214,8 @@ fn the_review_hash_covers_the_flow_and_what_it_loads() {
         )
     };
     let base = files("def f():\n    pass\n", "x = 1\n").review_hash("top", flow);
+    let pinned = "load(\"mid.star\", \"f\")\nx = 1\n";
+    let files = |lib: &str, other: &str| files(lib, other).knowing(&[pinned]);
     assert_eq!(base.len(), 64);
     assert_ne!(base, sha256_hex(flow), "not the entry's hash alone");
     // A file loaded through another changes it; one it does not load does not.
@@ -226,7 +228,6 @@ fn the_review_hash_covers_the_flow_and_what_it_loads() {
         base
     );
     // So does another entry text (a pinned version).
-    let pinned = "load(\"mid.star\", \"f\")\nx = 1\n";
     assert_ne!(
         files("def f():\n    pass\n", "x = 1\n").review_hash("top", pinned),
         base

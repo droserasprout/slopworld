@@ -419,6 +419,11 @@ impl Flows {
                             "The store has no version {hash} of flow `{name}`."
                         ))
                     })?;
+                // Its review hash covers what this version loads, read like the saved files'.
+                let mut files = files;
+                self.files()
+                    .learn(&mut files, &flow_file(name), &text)
+                    .await?;
                 Ok(self
                     .pinned_view(&config, project, &files, name, text, &live)
                     .await)

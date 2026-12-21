@@ -612,3 +612,35 @@ async fn a_child_that_fails_its_setup_is_unavailable_whatever_the_request_size()
         evaluation.step
     );
 }
+
+#[tokio::test]
+async fn loads_are_read_in_children_and_a_file_past_the_limit_hides_no_other() {
+    let deep = format!("X = {}1{}\n", "(".repeat(200_000), ")".repeat(200_000));
+    let files = Sources::from([
+        (
+            "top.star".to_owned(),
+            "load(\"lib.star\", \"f\")\n".to_owned(),
+        ),
+        ("lib.star".to_owned(), "def f():\n    pass\n".to_owned()),
+        ("broken.star".to_owned(), "def (:\n".to_owned()),
+        ("deep.star".to_owned(), deep),
+    ]);
+    let loads = loads_isolated(&files).await.expect("read");
+    assert_eq!(
+        loads.get("top.star"),
+        Some(&Some(["lib.star".to_owned()].into()))
+    );
+    assert_eq!(loads.get("lib.star"), Some(&Some(Default::default())));
+    assert_eq!(loads.get("broken.star"), Some(&None));
+    // Whether the parser survives it or the child stops: never the daemon's stack.
+    assert!(loads.contains_key("deep.star"));
+
+    // No child to run: try again, never a guess.
+    let slots = Semaphore::new(1);
+    let missing = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program: PathBuf::from("/nonexistent/slopd"),
+    };
+    assert!(loads_with(&missing, &files).await.is_err());
+}

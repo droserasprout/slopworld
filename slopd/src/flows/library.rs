@@ -10,6 +10,10 @@
 //! Policy (who saves, approval, modes) is `application::flows`'; the schema is
 //! `flows::store`'s. `load()` resolves among the files of one project directory only: a
 //! [`Sources`] map holds nothing else, and only plain files named like flows are read.
+//!
+//! What each file loads (for review hashes and loaders) is read in a `flows-eval` child
+//! (`engine::isolate::loads_isolated`), kept by text hash: the daemon never parses flow text,
+//! whose nesting could overflow its stack.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -21,6 +25,7 @@ use starlark::syntax::AstModule;
 
 use super::api::dialect;
 use super::engine::evaluate::{Sources, sha256_hex};
+use super::engine::isolate::{EvalUnavailable, loads_isolated};
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
 use crate::storage::target::Target;
@@ -92,7 +97,13 @@ pub(crate) struct ProjectFiles {
     /// Flow and test files on disk, those too large or not UTF-8 to read included: what
     /// [`MAX_FILES`] counts.
     on_disk: usize,
+    /// What each known text loads, by the text's hash ([`parse_loads`], read in a child):
+    /// every flow file's, and any other text a reader asked for ([`FlowFiles::learn`]).
+    loads: BTreeMap<String, Loads>,
 }
+
+/// The paths a text `load()`s; None when it does not parse (or its child stopped on it).
+pub(crate) type Loads = Option<BTreeSet<String>>;
 
 impl ProjectFiles {
     /// Flow names, sorted.
@@ -155,8 +166,8 @@ impl ProjectFiles {
             let Some(source) = text_of(&file) else {
                 continue;
             };
-            match loads_of(&file, source) {
-                Some(loads) => pending.extend(loads),
+            match self.loads_of(source) {
+                Some(loads) => pending.extend(loads.iter().cloned()),
                 None => pending.extend(self.flows.keys().cloned()),
             }
         }
@@ -176,10 +187,10 @@ impl ProjectFiles {
     /// a fix outside the daemon would otherwise run what changed under it unreviewed.
     pub(crate) fn loaders_of(&self, name: &str) -> Vec<String> {
         // None: does not parse.
-        let loads: BTreeMap<&str, Option<BTreeSet<String>>> = self
+        let loads: BTreeMap<&str, Option<&BTreeSet<String>>> = self
             .flows
             .iter()
-            .map(|(file, text)| (file.as_str(), loads_of(file, text)))
+            .map(|(file, text)| (file.as_str(), self.loads_of(text)))
             .collect();
         let target = flow_file(name);
         let mut found = BTreeSet::from([target.clone()]);
@@ -206,8 +217,34 @@ impl ProjectFiles {
             .collect()
     }
 
+    /// What `text` loads, as its child read it; a text never read counts as not parsing
+    /// (loading every file), the reading that hides nothing.
+    fn loads_of(&self, text: &str) -> Option<&BTreeSet<String>> {
+        self.loads.get(&sha256_hex(text)).and_then(Option::as_ref)
+    }
+
+    /// Texts whose loads are not yet known.
+    fn unknown<'t>(&self, texts: impl IntoIterator<Item = (&'t String, &'t String)>) -> Sources {
+        texts
+            .into_iter()
+            .filter(|(_, text)| !self.loads.contains_key(&sha256_hex(text)))
+            .map(|(path, text)| (path.clone(), text.clone()))
+            .collect()
+    }
+
+    /// Learns these texts' loads in-process, for tests that build files by hand.
+    #[cfg(test)]
+    pub(crate) fn knowing(mut self, texts: &[&str]) -> Self {
+        for text in texts {
+            self.loads
+                .insert(sha256_hex(text), parse_loads("test.star", text));
+        }
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn with(flows: &[(&str, &str)], tests: &[(&str, &str)]) -> Self {
+        let texts: Vec<&str> = flows.iter().map(|(_, text)| *text).collect();
         Self {
             flows: flows
                 .iter()
@@ -218,13 +255,16 @@ impl ProjectFiles {
                 .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
                 .collect(),
             on_disk: flows.len() + tests.len(),
+            loads: BTreeMap::new(),
         }
+        .knowing(&texts)
     }
 }
 
-/// The paths a file `load()`s. Parsing runs no flow code.
-/// The files `text` loads; None when it does not parse.
-fn loads_of(file: &str, text: &str) -> Option<BTreeSet<String>> {
+/// The paths `text` (as `file`) `load()`s; None when it does not parse. Parsing runs no flow
+/// code, but its recursion follows the text's nesting: only `flows-eval` children (and tests)
+/// call this.
+pub(crate) fn parse_loads(file: &str, text: &str) -> Loads {
     AstModule::parse(file, text.to_owned(), &dialect())
         .ok()
         .map(|ast| {
@@ -270,9 +310,28 @@ impl FlowFiles {
     /// The project's flow files. A missing directory is a project without flows.
     pub(crate) async fn read(&self, project: &str) -> Result<ProjectFiles> {
         let dir = self.project_dir(project);
-        tokio::task::spawn_blocking(move || read_dir(&dir))
+        let mut files = tokio::task::spawn_blocking(move || read_dir(&dir))
             .await
-            .context("reading flow files stopped")?
+            .context("reading flow files stopped")??;
+        let unknown = files.unknown(&files.flows);
+        files.loads = learned(&unknown).await?;
+        Ok(files)
+    }
+
+    /// Learns what `text` (a version other than the saved one, such as a pinned one) loads,
+    /// so [`ProjectFiles::review_hash`] covers it as it does the saved files.
+    pub(crate) async fn learn(
+        &self,
+        files: &mut ProjectFiles,
+        path: &str,
+        text: &str,
+    ) -> Result<()> {
+        let unknown = files.unknown([(&path.to_owned(), &text.to_owned())]);
+        if !unknown.is_empty() {
+            let mut learned = learned(&unknown).await?;
+            files.loads.append(&mut learned);
+        }
+        Ok(())
     }
 
     /// Whether `file` of `project` is on disk as a plain file, as [`Self::read`] would find it.
@@ -435,6 +494,56 @@ impl FlowFiles {
 pub(crate) struct LiveCount {
     pub(crate) live: u32,
     pub(crate) needs_you: u32,
+}
+
+/// Texts' loads kept by text hash across reads: a file is read in a child once per version.
+static KNOWN_LOADS: std::sync::LazyLock<Mutex<BTreeMap<String, Loads>>> =
+    std::sync::LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// Texts kept at most; past it the cache starts over.
+const MAX_KNOWN_LOADS: usize = 4096;
+
+/// The loads of every text in `texts` (by text hash): kept ones, the rest read in a child.
+/// A child that could not run is an error to retry: guessing would move review hashes.
+async fn learned(texts: &Sources) -> Result<BTreeMap<String, Loads>> {
+    let mut found = BTreeMap::new();
+    let mut missing = Sources::new();
+    {
+        let known = KNOWN_LOADS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (path, text) in texts {
+            let hash = sha256_hex(text);
+            match known.get(&hash) {
+                Some(loads) => {
+                    found.insert(hash, loads.clone());
+                }
+                None => {
+                    missing.insert(path.clone(), text.clone());
+                }
+            }
+        }
+    }
+    if missing.is_empty() {
+        return Ok(found);
+    }
+    let read = loads_isolated(&missing)
+        .await
+        .map_err(|EvalUnavailable(why)| anyhow::anyhow!("reading flow files' loads: {why}"))?;
+    let mut known = KNOWN_LOADS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if known.len() + read.len() > MAX_KNOWN_LOADS {
+        known.clear();
+    }
+    for (path, loads) in read {
+        if let Some(text) = missing.get(&path) {
+            let hash = sha256_hex(text);
+            known.insert(hash.clone(), loads.clone());
+            found.insert(hash, loads);
+        }
+    }
+    Ok(found)
 }
 
 fn target(project: &str, file: &str) -> Target {

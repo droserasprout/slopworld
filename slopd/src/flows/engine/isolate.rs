@@ -47,8 +47,10 @@ use super::replay::Replay;
 use super::runs::JournalEntry;
 use super::testing::{TestFileError, TestResult, run_tests};
 use crate::flows::api::call::Call;
+use crate::flows::library::{Loads, parse_loads};
 use crate::flows::store::{JournalState, Outcome};
 use crate::process::{CaptureLimits, TimedOut, run_bounded_with_stdin_until_exit};
+use crate::shared::wire::FlowDiagram;
 use std::os::unix::process::ExitStatusExt;
 
 /// The hidden subcommand: `slopd flows-eval`.
@@ -155,6 +157,8 @@ pub(crate) enum EvalRequest {
         trigger_event: Option<Json>,
         journal: Vec<JournalRecord>,
     },
+    /// What each file `load()`s (`library::parse_loads`), by path.
+    Loads { files: Sources },
     /// The child's own resource limits, for tests.
     #[cfg(test)]
     Limits,
@@ -166,6 +170,7 @@ enum EvalReply {
     Check(CheckedText),
     Tests(Result<Vec<TestResult>, TestFileError>),
     Step(Evaluation),
+    Loads(BTreeMap<String, Loads>),
     /// `(resource, soft, hard)`.
     #[cfg(test)]
     Limits(Vec<(String, u64, u64)>),
@@ -434,6 +439,49 @@ fn failed_evaluation(message: String) -> Evaluation {
     }
 }
 
+/// What each of `files` loads, by path, read in children: one for all, and when that one
+/// stops on a limit, one per file, so a file the parser cannot survive counts as not parsing
+/// (loading every file) without hiding the others. A child that could not run is
+/// [`EvalUnavailable`]: try again.
+pub(crate) async fn loads_isolated(
+    files: &Sources,
+) -> Result<BTreeMap<String, Loads>, EvalUnavailable> {
+    loads_with(&Runner::shared(), files).await
+}
+
+async fn loads_with(
+    runner: &Runner<'_>,
+    files: &Sources,
+) -> Result<BTreeMap<String, Loads>, EvalUnavailable> {
+    let unavailable = |failure: ChildFailure| EvalUnavailable(failure.message());
+    let all = EvalRequest::Loads {
+        files: files.clone(),
+    };
+    match runner.run(&all).await {
+        Ok(EvalReply::Loads(loads)) => return Ok(loads),
+        Ok(other) => return Err(unavailable(unexpected(&other))),
+        Err(failure @ ChildFailure::Unavailable(_)) => return Err(unavailable(failure)),
+        Err(ChildFailure::Limit(_)) if files.len() <= 1 => {
+            return Ok(files.keys().map(|path| (path.clone(), None)).collect());
+        }
+        Err(ChildFailure::Limit(_)) => {}
+    }
+    let mut loads = BTreeMap::new();
+    for (path, text) in files {
+        let one = EvalRequest::Loads {
+            files: Sources::from([(path.clone(), text.clone())]),
+        };
+        let read = match runner.run(&one).await {
+            Ok(EvalReply::Loads(mut read)) => read.remove(path).flatten(),
+            Ok(other) => return Err(unavailable(unexpected(&other))),
+            Err(failure @ ChildFailure::Unavailable(_)) => return Err(unavailable(failure)),
+            Err(ChildFailure::Limit(_)) => None,
+        };
+        loads.insert(path.clone(), read);
+    }
+    Ok(loads)
+}
+
 /// The parts of a check whose child was unavailable (a busy host), for the flow store's tests.
 #[cfg(test)]
 pub(crate) fn unavailable_parts(request: &CheckRequest) -> CheckParts {
@@ -466,6 +514,8 @@ fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
                 )],
                 tests: Vec::new(),
                 summary,
+                // A stopped child drew nothing either.
+                diagram: FlowDiagram::default(),
             },
             facts: None,
         },
@@ -731,6 +781,12 @@ fn answer(request: EvalRequest) -> anyhow::Result<EvalReply> {
                 Limits::default(),
             ))
         }
+        EvalRequest::Loads { files } => EvalReply::Loads(
+            files
+                .iter()
+                .map(|(path, text)| (path.clone(), parse_loads(path, text)))
+                .collect(),
+        ),
         #[cfg(test)]
         EvalRequest::Limits => {
             use nix::sys::resource::{Resource, getrlimit};
