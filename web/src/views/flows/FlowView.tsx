@@ -1,5 +1,7 @@
 //! One flow's page: its source and tests in the editor (`flowEditor.ts`, lazily loaded) with
-//! the daemon's diagnostics, the test results, and the mode and approval switches.
+//! the daemon's diagnostics, the test results, the mode and approval switches, the generated
+//! diagram with live runs on it, the flow's runs, and Test (the saved tests), Try (a dry run)
+//! and Start (a dialog built from the inputs).
 //!
 //! `FlowPage` (`flowPage.ts`) owns the page's state: the saved source it follows, the draft
 //! against it and which replies still publish. This component mounts the editor once the
@@ -10,7 +12,10 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { FAILED_PART, isFailedImport, noteFailedImport } from "../../app/bundleUpdates";
 import { useApp } from "../../app/context";
 import { approvalLabel, FLOW_MODES, type FlowMode, flowMode, MODE_LABELS, modeBlocked } from "../../app/services/flows";
+import { isLive } from "../../app/services/runs";
+import type { FlowCheckReply, FlowSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
+import { openRun } from "../inbox/links";
 import { Button, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmDialog } from "../../ui/kit/prompts";
@@ -19,7 +24,11 @@ import type { ViewDefinition, ViewProps } from "../registry";
 import { diagnosticCounts, type FlowFile } from "./diagnostics";
 import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
-import { canApprove, FlowPage, type FlowPageState, newerSaved, operable, shownDiagnostics } from "./flowPage";
+import { FlowDiagramView } from "./FlowDiagramView";
+import { canApprove, FlowPage, type FlowPageState, newerSaved, operable, shownDiagnostics, shownDiagram } from "./flowPage";
+import { RunsList } from "./RunsList";
+import { CallRow } from "./RunView";
+import { startFlowDialog, tryFlowDialog } from "./StartDialog";
 import "./flows.css";
 
 export const flowView: ViewDefinition = {
@@ -50,6 +59,16 @@ function approveBlocked(state: FlowPageState): string | null {
   return "Approval applies to the saved version as the daemon holds it.";
 }
 
+/** Why Start is off for a saved flow, or null when it can start. */
+export function startBlocked(summary: FlowSummary | undefined): string | null {
+  if (!summary) return "Loading…";
+  if (!summary.triggers.some((trigger) => trigger.type === "start"))
+    return "This flow starts only on its triggers: declare on=start() to start it by hand.";
+  if (!summary.valid) return "Fix the errors and failing tests first: an invalid flow cannot run.";
+  if (summary.mode === "off") return "Switch the flow On or to Dry run first.";
+  return null;
+}
+
 /** The pane's flow: a page per (project, name), built afresh when the pane shows another. */
 function FlowView(props: ViewProps) {
   const flow = createMemo(() => {
@@ -69,8 +88,14 @@ function FlowView(props: ViewProps) {
 
 function FlowPageView(props: { project: string; name: string; paneId: string }) {
   const app = useApp();
-  const { flows, projects } = app.services;
+  const { flows, projects, runs } = app.services;
   const catalog = useValue(projects.catalog.value);
+  const heldRuns = runs.watchRuns({ project: untrack(() => props.project), flow: untrack(() => props.name) });
+  const runList = useValue(heldRuns.value);
+  const runsError = useValue(heldRuns.error);
+  const [savedTests, setSavedTests] = createSignal<FlowCheckReply | null>(null);
+  const [savedTesting, setSavedTesting] = createSignal(false);
+  const [savedTestError, setSavedTestError] = createSignal<string | null>(null);
   const page = new FlowPage(
     flows,
     app.hub,
@@ -96,6 +121,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
       editor?.destroy();
       editor = undefined;
       page.dispose();
+      heldRuns.release();
       releaseProjects();
       releaseList();
     };
@@ -170,6 +196,29 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
     widget()?.show(next);
   }
 
+  /** Run the saved version's tests (`flow_test`); a reply for another daemon is dropped. */
+  function testSaved(): void {
+    if (savedTesting()) return;
+    const endpoint = app.hub.endpointIdentity.get();
+    setSavedTesting(true);
+    setSavedTestError(null);
+    void runs
+      .test(page.project, page.name)
+      .then(
+        (reply) => {
+          if (!disposed && endpoint === app.hub.endpointIdentity.get()) setSavedTests(reply);
+        },
+        (failure: unknown) => {
+          if (!disposed) setSavedTestError(describeError(failure));
+        },
+      )
+      .finally(() => {
+        if (!disposed) setSavedTesting(false);
+      });
+  }
+
+  const liveRuns = createMemo(() => (runList()?.runs ?? []).filter(isLive));
+
   const summary = () => state().saved?.summary;
   const name = () => page.name;
   const project = () => page.project;
@@ -223,6 +272,32 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
           onClick={() => void page.save()}
         >
           <Icon slot="save" /> Save
+        </Button>
+        <Button
+          disabled={!summary() || savedTesting()}
+          title="Run the saved version's test_* functions"
+          onClick={testSaved}
+        >
+          {savedTesting() ? "Testing…" : "Test"}
+        </Button>
+        <Button
+          disabled={!summary()?.valid}
+          title={
+            summary()?.valid
+              ? "Dry-run the saved version on a recorded event or on inputs: nothing acts"
+              : "Fix the errors and failing tests first: an invalid flow cannot dry-run."
+          }
+          onClick={() => summary() && tryFlowDialog(summary()!)}
+        >
+          Try
+        </Button>
+        <Button
+          kind="primary"
+          disabled={!!startBlocked(summary())}
+          title={startBlocked(summary()) ?? "Start a run with inputs you choose"}
+          onClick={() => summary() && startFlowDialog(summary()!)}
+        >
+          <Icon slot="play" /> Start
         </Button>
       </header>
       <Show when={summary()?.approval === "pending"}>
@@ -356,6 +431,76 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
           </section>
         )}
       </Show>
+      <Show when={savedTestError()}>
+        <div class="status-line error">Testing the saved version failed: {savedTestError()}</div>
+      </Show>
+      <Show when={savedTests()}>
+        {(reply) => (
+          <section class="flow-tests" aria-label="Saved version's tests">
+            <h2>
+              Saved version's tests:{" "}
+              {reply().tests.length
+                ? reply().tests.every((test) => test.passed)
+                  ? `all ${reply().tests.length} passed`
+                  : `${plural(reply().tests.filter((test) => !test.passed).length, "failure", "failures")} of ${reply().tests.length}`
+                : "none found"}
+            </h2>
+            <ul>
+              <For each={reply().tests} keyed={(test) => test.name}>
+                {(test) => (
+                  <li class={["flow-test", { failed: !test().passed }]}>
+                    <details>
+                      <summary>
+                        <Icon slot={test().passed ? "check" : "cross"} />
+                        <span class="flow-test-name">{test().name}</span>
+                        <Show when={test().message}>
+                          <span class="flow-test-message">{test().message}</span>
+                        </Show>
+                      </summary>
+                      <Show when={test().calls.length} fallback={<p class="flows-dim">No calls.</p>}>
+                        <ol class="run-timeline">
+                          <For each={test().calls} keyed={(call) => call.idx}>
+                            {(call) => <CallRow call={call()} project={project()} />}
+                          </For>
+                        </ol>
+                      </Show>
+                    </details>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </section>
+        )}
+      </Show>
+      <section class="flow-diagram-section" aria-label="Diagram">
+        <h2>
+          Diagram
+          <Show when={state().dirty && state().diagram}>
+            <span class="flows-dim"> (of your draft)</span>
+          </Show>
+        </h2>
+        <Show when={shownDiagram(state())} fallback={<p class="flows-dim">No diagram yet.</p>}>
+          {(diagram) => (
+            <FlowDiagramView
+              diagram={diagram()}
+              runs={liveRuns()}
+              onJump={(line) => {
+                if (!line) return;
+                show("flow");
+                widget()?.jump(line);
+              }}
+              onRun={(run) => openRun(app, run.id)}
+            />
+          )}
+        </Show>
+      </section>
+      <section class="flow-runs" aria-label="Runs">
+        <h2>Runs</h2>
+        <Show when={runsError()}>
+          <div class="status-line error">{runsError()}</div>
+        </Show>
+        <RunsList runs={runList()?.runs ?? []} empty="No runs of this flow yet." />
+      </section>
     </section>
   );
 }

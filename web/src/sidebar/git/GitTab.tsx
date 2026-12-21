@@ -52,6 +52,7 @@ import type { SidebarTab } from "../registry";
 import { FoldAction, TabAction } from "../TabAction";
 import "../files/files.css";
 import { Icon } from "../../ui/kit/Icon";
+import { FlowActivity } from "../../views/flows/FlowActivity";
 
 /** Checkout heading keys of the shown checkouts: what Fold all folds. */
 function headingKeys(app: AppContext): string[] {
@@ -261,6 +262,18 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
         <NoteRow depth={props.depth} tone={repo().error ? "danger" : "faint"}>
           {bodyNote(repo())}
         </NoteRow>
+      </Show>
+      <Show when={props.scope.worktree !== "main"}>
+        <div class="git-flow-activity" style={{ "--depth": String(props.depth) }}>
+          <FlowActivity
+            compact
+            refs={{
+              projects: [props.scope.projectId, props.scope.project],
+              worktrees: [props.scope.worktree, props.scope.name],
+              cards: [],
+            }}
+          />
+        </div>
       </Show>
       <Show when={repo().isRepo && !repo().error}>
         <For each={repo().sections}>{(node) => <NodeRows repo={repo()} node={node} depth={props.depth} />}</For>

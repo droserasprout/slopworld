@@ -53,13 +53,25 @@ export interface SectionNode {
   readonly children: readonly TreeNode[];
 }
 
-export type TreeNode = ProjectNode | SessionNode | ViewNode | SectionNode;
+/** A flow run that spawned workers: their parent row (`WorkerTask.parent` is `flow:NAME#RUN`). */
+export interface RunNode {
+  readonly kind: "run";
+  readonly id: string;
+  /** The run's identity, `flow:NAME#RUN`. */
+  readonly label: string;
+  readonly flow: string;
+  readonly run: string;
+  readonly children: readonly SessionNode[];
+}
+
+export type TreeNode = ProjectNode | SessionNode | ViewNode | SectionNode | RunNode;
 
 export const OPEN_SECTION = "section:open";
 
 export const sessionNodeId = (name: string) => `session:${name}`;
 export const projectNodeId = (project: string) => `project:${project}`;
 export const viewNodeId = (paneId: string) => `pane:${paneId}`;
+export const runNodeId = (label: string) => `run:${label}`;
 
 export interface FlatRow {
   readonly node: TreeNode;

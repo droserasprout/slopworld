@@ -6,6 +6,7 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { describeError } from "../protocol/wire";
+import { FlowsButton } from "../views/flows/FlowsButton";
 import { InboxButton } from "../views/inbox/InboxButton";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
@@ -134,15 +135,7 @@ export function App() {
                   <Icon slot="board" />
                 </button>
               </Show>
-              <button
-                type="button"
-                class="topbar-button"
-                aria-label="Flows"
-                title={`Flows${keysOf("flows.toggle")}`}
-                onClick={() => app.commands.run("flows.toggle")}
-              >
-                <Icon slot="flows" />
-              </button>
+              <FlowsButton keys={keysOf("flows.toggle")} />
               <InboxButton keys={keysOf("inbox.toggle")} />
               <button
                 type="button"

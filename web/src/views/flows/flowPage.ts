@@ -23,7 +23,7 @@ import type { FlowsService, HeldFlow } from "../../app/services/flows";
 import { FlowConflict, FlowExists } from "../../app/services/flows";
 import type { Hub } from "../../hub/hub";
 import { Value } from "../../hub/value";
-import type { FlowDiagnostic, FlowSource, FlowTestResult } from "../../protocol/gen/slopworld_pb";
+import type { FlowDiagnostic, FlowDiagram, FlowSource, FlowTestResult } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 
 export interface FlowTexts {
@@ -72,6 +72,8 @@ export interface FlowPageState {
   /** Failing tests' diagnostics (stage `test`), for the draft revision their run tested. */
   readonly testDiagnostics: { readonly list: readonly FlowDiagnostic[]; readonly revision: number } | null;
   readonly tests: TestRun | null;
+  /** The latest check's diagram of the draft; null until a check drew one (the saved one shows). */
+  readonly diagram: FlowDiagram | null;
   readonly testing: boolean;
   readonly saving: boolean;
   readonly reloading: boolean;
@@ -94,6 +96,7 @@ const INITIAL: FlowPageState = {
   diagnostics: [],
   testDiagnostics: null,
   tests: null,
+  diagram: null,
   testing: false,
   saving: false,
   reloading: false,
@@ -113,6 +116,14 @@ export function shownDiagnostics(state: FlowPageState): readonly FlowDiagnostic[
   const tests = state.testDiagnostics?.revision === state.revision ? state.testDiagnostics.list : [];
   return tests.length ? [...state.diagnostics, ...tests] : state.diagnostics;
 }
+
+/** The diagram to draw: the draft's from its latest check, else the saved version's. */
+export function shownDiagram(state: FlowPageState): FlowDiagram | undefined {
+  return state.diagram ?? state.saved?.diagram;
+}
+
+/** A check's diagram, when it drew one (the daemon leaves it empty when it cannot). */
+const drawn = (diagram: FlowDiagram | undefined) => (diagram?.nodes.length ? diagram : null);
 
 /** The editor may send requests: it is mounted and its text belongs to this daemon. */
 export const operable = (state: FlowPageState) => state.attached && !state.stale;
@@ -270,6 +281,7 @@ export class FlowPage {
       diagnostics: checkStages(value.diagnostics),
       testDiagnostics: { list: testStage(value.diagnostics), revision: state.revision + 1 },
       tests: null,
+      diagram: null,
       testError: null,
       checkError: null,
     });
@@ -334,7 +346,7 @@ export class FlowPage {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...draft, runTests: false });
       // An overtaken reply: the linter keeps what is shown.
       if (!this.#accept(ticket, this.#checks)) return shownDiagnostics(this.state.get());
-      this.#patch({ diagnostics: checkStages(reply.diagnostics), checkError: null });
+      this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram), checkError: null });
       return shownDiagnostics(this.state.get());
     } catch (failure) {
       if (this.#accept(ticket, this.#checks)) this.#patch({ checkError: describeError(failure) });
@@ -360,7 +372,7 @@ export class FlowPage {
     try {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...texts, runTests: true });
       if (this.#accept(checked, this.#checks)) {
-        this.#patch({ diagnostics: checkStages(reply.diagnostics), checkError: null });
+        this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram), checkError: null });
       }
       if (this.#accept(tested, this.#tests, true)) {
         this.#patch({
@@ -408,7 +420,8 @@ export class FlowPage {
           conflict: false,
           dirty: !sameTexts(editor.texts(), draft),
         });
-        if (this.#accept(ticket, this.#checks)) this.#patch({ diagnostics: checkStages(reply.diagnostics) });
+        if (this.#accept(ticket, this.#checks))
+          this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram) });
         saved = true;
       }
     } catch (failure) {
@@ -455,15 +468,19 @@ export class FlowPage {
     }
   }
 
-  /** Change the saved version's mode, or approve it as shown. */
+  /**
+   * Change the saved version's mode, or approve it as shown: an approval names the hash of
+   * the version on screen, and the daemon refuses it (409) when the saved version is another.
+   */
   async settings(body: { mode?: string; approved?: boolean }): Promise<void> {
     const state = this.state.get();
     if (state.settingsBusy || !operable(state) || !state.saved) return;
     if (body.approved && !canApprove(state)) return;
+    const approvedHash = body.approved ? state.saved.summary?.hash : undefined;
     const endpoint = this.hub.endpointIdentity.get();
     this.#patch({ settingsBusy: true, error: null });
     try {
-      await this.flows.settings(this.project, this.name, body);
+      await this.flows.settings(this.project, this.name, approvedHash ? { ...body, approvedHash } : body);
     } catch (failure) {
       if (endpoint === this.hub.endpointIdentity.get()) this.#patch({ error: describeError(failure) });
     } finally {

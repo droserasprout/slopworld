@@ -17,6 +17,7 @@ import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
+import { FlowActivity, type SubjectRefs } from "../flows/FlowActivity";
 import { MarkdownText } from "../markdown/MarkdownText";
 import { openLandDialog } from "../projects/LandDialog";
 import { CardFeed } from "../tasks/CardFeed";
@@ -94,6 +95,14 @@ export function CardWindow(props: {
       [...each.cards, ...each.archivedCards].some((card) => card.id === props.card.id),
     );
   const projectName = () => boardProject(projects(), props.board);
+  /** Runs and decisions about this card: by ID or key, and through the worktrees it links. */
+  const flowRefs = createMemo(
+    (): SubjectRefs => ({
+      projects: projectName() ? [props.board.id, projectName()!] : [],
+      cards: [props.card.id, props.card.key, ...props.card.previousKeys].filter(Boolean),
+      worktrees: props.card.links.filter((link) => link.kind === "worktree" && link.target !== "main").map((link) => link.target),
+    }),
+  );
   const context = createMemo<LinkContext>(() => ({
     boards: props.boards,
     board: props.board,
@@ -468,6 +477,7 @@ export function CardWindow(props: {
               save={save}
               onError={props.onError}
             />
+            <FlowActivity refs={flowRefs()} />
             <section class="card-section" aria-label="Links">
               <h3>
                 <Icon slot="link" /> Links

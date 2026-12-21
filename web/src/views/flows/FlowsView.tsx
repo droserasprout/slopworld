@@ -1,7 +1,8 @@
-//! The Flows view: every flow by project with its mode, owner, approval and runs; create a
-//! flow or open one in its page (`FlowView`). The list belongs to `FlowsService`.
+//! The Flows view: every flow by project with its mode, owner, approval and runs, and each
+//! project's runs grouped by subject; create a flow or open one in its page (`FlowView`). The
+//! flow list belongs to `FlowsService`, the runs to `RunsService`.
 
-import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import {
   approvalLabel,
@@ -12,7 +13,7 @@ import {
   MODE_LABELS,
   newFlowText,
 } from "../../app/services/flows";
-import type { FlowSummary, Project } from "../../protocol/gen/slopworld_pb";
+import type { FlowSummary, Project, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { openDialog } from "../../ui/kit/overlay";
@@ -21,6 +22,7 @@ import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { RunsList } from "./RunsList";
 import "./flows.css";
 
 export const flowsView: ViewDefinition = {
@@ -56,11 +58,13 @@ export function ownerLabel(owner: string): string {
 
 function FlowsView(props: ViewProps) {
   const app = useApp();
-  const { flows, projects } = app.services;
+  const { flows, projects, runs } = app.services;
   const list = useValue(flows.list.value);
   const loading = useValue(flows.list.loading);
   const error = useValue(flows.list.error);
   const catalog = useValue(projects.catalog.value);
+  const [runList, setRunList] = createSignal<readonly RunSummary[]>([]);
+  const [runsError, setRunsError] = createSignal<string | null>(null);
 
   createEffect(
     () => props.visible(),
@@ -68,7 +72,14 @@ function FlowsView(props: ViewProps) {
       if (!visible) return;
       const releaseList = flows.watch();
       const releaseProjects = projects.catalog.retain();
+      const held = runs.watchRuns();
+      const offRuns = held.value.subscribe((reply) => setRunList(reply?.runs ?? []));
+      const offError = held.error.subscribe((failure) => setRunsError(failure));
+      setRunList(held.value.get()?.runs ?? []);
       return () => {
+        offRuns();
+        offError();
+        held.release();
         releaseList();
         releaseProjects();
       };
@@ -76,6 +87,12 @@ function FlowsView(props: ViewProps) {
   );
 
   const groups = () => flowsByProject(list()?.flows ?? []);
+  const runsOf = (project: string) => runList().filter((run) => run.project === project);
+  /** Projects with runs but no flow listed (a flow deleted while its runs remain). */
+  const runOnly = createMemo(() => {
+    const listed = new Set(groups().map((group) => group.project));
+    return [...new Set(runList().map((run) => run.project))].filter((project) => !listed.has(project));
+  });
 
   return (
     <section class="flows-view">
@@ -103,9 +120,24 @@ function FlowsView(props: ViewProps) {
                 {(flow) => <FlowRow flow={flow()} />}
               </For>
             </ul>
+            <Show when={runsOf(group().project).length}>
+              <h3 class="flows-runs-title">Runs</h3>
+              <RunsList runs={runsOf(group().project)} showFlow />
+            </Show>
           </section>
         )}
       </For>
+      <For each={runOnly()}>
+        {(project) => (
+          <section class="flows-project">
+            <h2>{projectLabel(catalog(), project)}</h2>
+            <RunsList runs={runsOf(project)} showFlow />
+          </section>
+        )}
+      </For>
+      <Show when={runsError()}>
+        <div class="status-line error">Runs could not be read: {runsError()}</div>
+      </Show>
     </section>
   );
 }

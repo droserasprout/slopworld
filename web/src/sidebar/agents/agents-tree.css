@@ -327,3 +327,18 @@
 .tree-row.open:not(.role-view) .tree-name {
   font-weight: 600;
 }
+
+/* A flow run that spawned workers, above them. */
+.tree-run {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.tree-run-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-run-id {
+  color: var(--fg-faint);
+}

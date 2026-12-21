@@ -19,6 +19,7 @@ import {
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
+import { openRun } from "../../views/inbox/links";
 import { readerRowMenu } from "../../views/files/FileMenu";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
 import { readerStatus, soleMainCheckout } from "../../views/readers/readerStatus";
@@ -34,6 +35,7 @@ import {
   type FlatRow,
   flatten,
   type ProjectNode,
+  type RunNode,
   type SectionNode,
   type SessionNode,
   type ViewNode,
@@ -195,6 +197,7 @@ export function AgentsTree() {
         if (row?.node.kind === "project" || row?.node.kind === "section") toggleFold(row.node);
         else if (row?.node.kind === "session") openSession(row.node.name, false);
         else if (row?.node.kind === "view") showView(app, row.node);
+        else if (row?.node.kind === "run") openRun(app, row.node.run);
         break;
       default: {
         if (row?.node.kind === "view") {
@@ -289,6 +292,14 @@ export function AgentsTree() {
                     setCursor(row().node.id);
                     toggleFold(row().node as SectionNode);
                   }}
+                />
+              </Match>
+              <Match when={row().node.kind === "run"}>
+                <RunHead
+                  row={row()}
+                  node={row().node as RunNode}
+                  cursor={target()?.node.id === row().node.id}
+                  onPick={() => setCursor(row().node.id)}
                 />
               </Match>
               <Match when={row().node.kind === "view"}>
@@ -516,6 +527,30 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
       </span>
       <span class="tree-head-label">{props.node.label}</span>
       <span class="tree-head-count">{props.node.children.length}</span>
+    </li>
+  );
+}
+
+/** A flow run that spawned workers, above them; opens the run page. */
+function RunHead(props: { row: FlatRow; node: RunNode; cursor: boolean; onPick: () => void }) {
+  const app = useApp();
+  return (
+    <li
+      id={rowDomId(props.node.id)}
+      role="treeitem"
+      aria-level={props.row.depth + 2}
+      class={["tree-row", "tree-run", { cursor: props.cursor }]}
+      style={{ "--depth": String(props.row.depth) }}
+      title={`Flow run ${props.node.label}: the workers below are its. Click to open the run.`}
+      onClick={() => {
+        props.onPick();
+        openRun(app, props.node.run);
+      }}
+    >
+      <Icon slot="flows" />
+      <span class="tree-run-label">
+        {props.node.flow} <span class="tree-run-id">#{props.node.run}</span>
+      </span>
     </li>
   );
 }

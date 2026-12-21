@@ -6,13 +6,15 @@
 //! - then one header per project, A to Z by ordinal name, including empty projects;
 //! - inside a group: workers whose parent is not shown, then shells and errands by
 //!   name, then agents by natural name, each followed by its nested workers.
-//! Workers nest only under a shown configured agent. Header counts take saved project
-//! sessions other than hosts, errands and workers.
+//! Workers nest only under a shown configured agent, or under a run row when a flow run spawned
+//! them (parent `flow:NAME#RUN`); run rows come first in their project. Header counts take saved
+//! project sessions other than hosts, errands and workers.
 //!
 //! Open panes: every non-terminal pane in workspace order, in an Open section above
 //! the sessions (terminal panes are their session rows; Settings and Board have none). File readers and diffs
 //! keep separate preview collections: Files and Git share one, Search has its own.
 
+import { parseRunLabel } from "../../app/services/runs";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { LayoutNode } from "../../workspace/layout";
 import { groups, OVERLAY_VIEWS } from "../../workspace/layout";
@@ -20,6 +22,8 @@ import {
   OPEN_SECTION,
   type ProjectNode,
   projectNodeId,
+  type RunNode,
+  runNodeId,
   type SectionNode,
   type SessionNode,
   type SessionRole,
@@ -101,6 +105,8 @@ export function agentTree({
   // Bucket: nested workers by parent, other workers and sessions by project.
   const workersByParent = new Map<string, SessionView[]>();
   const workersByProject = new Map<string, SessionView[]>();
+  /** Workers a run spawned, by project then run label. */
+  const workersByRun = new Map<string, Map<string, SessionView[]>>();
   const sessionsByProject = new Map<string, SessionView[]>();
   const top: SessionView[] = [];
   const push = (map: Map<string, SessionView[]>, key: string, session: SessionView) => {
@@ -113,7 +119,12 @@ export function agentTree({
       if (!visible(session)) continue;
       const parentName = session.worker.parent;
       const parent = parentName ? byName.get(parentName) : undefined;
-      if (parent && isConfiguredAgent(parent) && shown.has(parent.name)) push(workersByParent, parentName, session);
+      if (parseRunLabel(parentName)) {
+        let runs = workersByRun.get(session.project);
+        if (!runs) workersByRun.set(session.project, (runs = new Map()));
+        push(runs, parentName, session);
+      } else if (parent && isConfiguredAgent(parent) && shown.has(parent.name))
+        push(workersByParent, parentName, session);
       else push(workersByProject, session.project, session);
       continue;
     }
@@ -153,10 +164,28 @@ export function agentTree({
     ...projects.filter((name) => projectVisible(name)),
     ...sessionsByProject.keys(),
     ...workersByProject.keys(),
+    ...workersByRun.keys(),
   ]);
   keys.delete("");
   const ordered = [...keys].sort(ordinal);
-  if (workersByProject.has("")) ordered.push("");
+  if (workersByProject.has("") || workersByRun.has("")) ordered.push("");
+  const runNodes = (project: string): RunNode[] =>
+    [...(workersByRun.get(project) ?? [])]
+      .sort(([a], [b]) => compareNames(a, b))
+      .flatMap(([label, workers]) => {
+        const parsed = parseRunLabel(label);
+        if (!parsed) return [];
+        return [
+          {
+            kind: "run" as const,
+            id: runNodeId(label),
+            label,
+            flow: parsed.flow,
+            run: parsed.run,
+            children: workers.slice().sort(byRow).map((worker) => node(worker, 1)),
+          },
+        ];
+      });
   const projectNodes: ProjectNode[] = ordered.map((project) => ({
     kind: "project",
     id: projectNodeId(project),
@@ -164,9 +193,12 @@ export function agentTree({
     active: active.get(project) ?? 0,
     total: total.get(project) ?? 0,
     children: [
-      ...(workersByProject.get(project) ?? []).slice().sort(byRow),
-      ...(sessionsByProject.get(project) ?? []).slice().sort(byRow),
-    ].map((session) => node(session, 0)),
+      ...runNodes(project),
+      ...[
+        ...(workersByProject.get(project) ?? []).slice().sort(byRow),
+        ...(sessionsByProject.get(project) ?? []).slice().sort(byRow),
+      ].map((session) => node(session, 0)),
+    ],
   }));
 
   return [...top.sort(byRow).map((session) => node(session, 0)), ...projectNodes];
