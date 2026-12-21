@@ -183,6 +183,16 @@ fn app() -> App {
 
 /// Inserts a running run of `project` started at `at_ms`.
 async fn seed_run(m: &App, project: &'static str, id: &'static str, at_ms: u64) {
+    seed(m, project, id, at_ms, false).await;
+}
+
+/// A run that ends in the call that creates it: the engine loop never sees it live, so it
+/// cannot move the run revision under a test.
+async fn seed_done_run(m: &App, project: &'static str, id: &'static str, at_ms: u64) {
+    seed(m, project, id, at_ms, true).await;
+}
+
+async fn seed(m: &App, project: &'static str, id: &'static str, at_ms: u64, done: bool) {
     let engine = m.services.flow_engine.get().unwrap();
     engine
         .db(move |db| {
@@ -207,6 +217,9 @@ async fn seed_run(m: &App, project: &'static str, id: &'static str, at_ms: u64) 
                     now_ms: at_ms,
                 },
             )?;
+            if done {
+                runs::finish_run(db, id, &runs::Finish::Done(json!(null)), at_ms)?;
+            }
             Ok(())
         })
         .await
@@ -349,8 +362,8 @@ async fn a_run_list_revision_names_the_callers_scope_and_filters() {
         &m,
         std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
     );
-    seed_run(&m, OWN, "mine", 1_000).await;
-    seed_run(&m, OTHER, "theirs", 2_000).await;
+    seed_done_run(&m, OWN, "mine", 1_000).await;
+    seed_done_run(&m, OTHER, "theirs", 2_000).await;
 
     // Another filter with no run changed between: a fresh list, not `unchanged`.
     let Proto(own) = list(
