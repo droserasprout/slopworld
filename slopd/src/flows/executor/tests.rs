@@ -499,6 +499,12 @@ async fn a_dry_run_is_refused_where_the_real_run_would_be() {
             json!({"cards": [card.key], "text": "hi"}),
             "board_access: write",
         ),
+        // Linking the new worktree to cards writes the board, as live creation does.
+        (
+            "worktree.create",
+            json!({"name": "linked", "cards": [card.key]}),
+            "board_access: write",
+        ),
         (
             "task.send",
             json!({"to": "other", "text": "Fix"}),
@@ -553,6 +559,12 @@ async fn a_dry_run_is_refused_where_the_real_run_would_be() {
         )
         .await;
     assert!(commented["$dry_run"].is_string());
+    // Without cards, read-only board access is enough for a worktree.
+    ctx.permissions.board_access = crate::config::BoardAccess::Read;
+    let created = fixture
+        .value(&ctx, "worktree.create", json!({"name": "plain"}))
+        .await;
+    assert!(created["$dry_run"].is_string());
 }
 
 #[tokio::test]

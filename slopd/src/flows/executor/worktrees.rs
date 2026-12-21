@@ -125,10 +125,18 @@ struct CreateArgs {
 }
 
 /// The permissions a worktree write needs, checked before its effect (and by a dry run,
-/// which then fails where the real call would).
+/// which then fails where the real call would). Creating with cards also links them,
+/// which needs board write access.
 pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
     match call.name.as_str() {
-        "worktree.create" | "worktree.rebase" | "worktree.remove" | "checks.run" => {
+        "worktree.create" => {
+            require(ctx.permissions.worktrees, "worktrees")?;
+            if !refs::cards(&call.args["cards"])?.is_empty() {
+                super::board::require_access(ctx, BoardAccess::Write)?;
+            }
+            Ok(())
+        }
+        "worktree.rebase" | "worktree.remove" | "checks.run" => {
             require(ctx.permissions.worktrees, "worktrees")
         }
         "worktree.land" => {

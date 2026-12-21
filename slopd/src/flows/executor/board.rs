@@ -145,6 +145,17 @@ fn placed(catalog: wire::BoardCatalog) -> Vec<Placed> {
     found
 }
 
+/// Refuses unless the run's board access reaches `need`: [`Boards::open`]'s check, for a
+/// call that decides it before opening the boards (a dry run's write never opens them).
+pub(super) fn require_access(ctx: &RunContext, need: BoardAccess) -> Result<()> {
+    let permission = match need {
+        BoardAccess::Off | BoardAccess::Read => "board_access: read",
+        BoardAccess::Write => "board_access: write",
+        BoardAccess::Admin => "board_access: admin",
+    };
+    require(ctx.permissions.board_access >= need, permission)
+}
+
 impl Boards {
     /// Refuses unless the run's board access reaches `need`.
     pub(super) async fn open(
@@ -152,12 +163,7 @@ impl Boards {
         ctx: &RunContext,
         need: BoardAccess,
     ) -> Result<Self> {
-        let permission = match need {
-            BoardAccess::Off | BoardAccess::Read => "board_access: read",
-            BoardAccess::Write => "board_access: write",
-            BoardAccess::Admin => "board_access: admin",
-        };
-        require(ctx.permissions.board_access >= need, permission)?;
+        require_access(ctx, need)?;
         let config = app.config_authority.read_config().await;
         let projects = crate::application::boards::identities(&config);
         drop(config);
