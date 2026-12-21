@@ -6,7 +6,7 @@ use super::super::format::{age, one_line, relative};
 use super::flow_inputs::{describe_default, describe_kind};
 use crate::shared::wire::{
     FlowCallView, FlowCheckReply, FlowDiagnostic, FlowDryRunReply, FlowInput, FlowLink, FlowSource,
-    FlowSummary, RunDetail, RunSummary,
+    FlowSummary, FlowTemplate, RunDetail, RunSummary,
 };
 
 /// Arguments and results longer than this are cut in timelines; `--json` has them whole.
@@ -45,6 +45,22 @@ fn approval(summary: &FlowSummary) -> &str {
         "approved" => "  approved",
         _ => "",
     }
+}
+
+/// One line per template: its name, then its description's first line.
+pub(super) fn templates(templates: &[FlowTemplate]) -> String {
+    if templates.is_empty() {
+        return "No flow templates.".into();
+    }
+    let mut out = Lines::default();
+    for template in templates {
+        out.line(&template.name);
+        if !template.description.is_empty() {
+            out.line(format!("  {}", first_line(&template.description)));
+        }
+    }
+    out.line("Create one with `slopctl flow new NAME --template TEMPLATE`.");
+    out.text()
 }
 
 /// One line per flow: project, name, mode, owner, approval, validity and live runs.

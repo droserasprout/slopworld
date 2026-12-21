@@ -40,6 +40,21 @@ pub(crate) enum FlowArgs {
         /// The flow file, NAME.star
         file: PathBuf,
     },
+    /// List the built-in flow templates (Deliver first)
+    Templates,
+    /// Create the project's flow NAME as a copy of a built-in template, with its tests
+    #[command(
+        after_help = "The copy is the project's own flow: later changes to the template never reach it. It starts off; check its diagnostics, then `slopctl flow enable NAME`.\nAn existing flow NAME is never replaced."
+    )]
+    New {
+        #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        project: Option<String>,
+        /// The template's name, from `flow templates`
+        #[arg(long, value_name = "TEMPLATE")]
+        template: String,
+        /// The new flow's name ([a-z0-9][a-z0-9_-]*)
+        name: String,
+    },
     /// Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests
     Check {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -170,6 +185,12 @@ pub(super) fn run(
         FlowArgs::List { project } => flows.list(project.as_deref()),
         FlowArgs::Show(flow) => flows.show(&flow),
         FlowArgs::Apply { project, file } => flows.apply(project, &file),
+        FlowArgs::Templates => flows.templates(),
+        FlowArgs::New {
+            project,
+            template,
+            name,
+        } => flows.new_from_template(project, &template, &name),
         FlowArgs::Check { project, file } => {
             flows.check(project.as_deref().unwrap_or_default(), &file)
         }
@@ -492,6 +513,63 @@ impl Flows<'_> {
             Err(error) => return Err(error.message),
         };
         self.emit(saved, |source: &FlowSource| text::saved(source, created))?;
+        Ok(())
+    }
+
+    fn templates(&self) -> Result<(), String> {
+        let reply = self.get(routes::FLOWS)?;
+        self.emit(reply, |reply: &FlowsReply| {
+            text::templates(&reply.templates)
+        })?;
+        Ok(())
+    }
+
+    /// Copies a built-in template's text and tests into a new flow. The save carries no
+    /// `base_hash`, so the daemon creates the flow or refuses: an existing one is never replaced.
+    fn new_from_template(
+        &self,
+        project: Option<String>,
+        template: &str,
+        name: &str,
+    ) -> Result<(), String> {
+        if !valid_name(name) {
+            return Err(format!(
+                "{name}: a flow name is lowercase letters, digits, `_` and `-`, starting with a letter or digit."
+            ));
+        }
+        let project = project.ok_or_else(|| {
+            "flow new needs --project (agents default to their own project).".to_owned()
+        })?;
+        let reply: FlowsReply = decode(self.get(routes::FLOWS)?)?;
+        let Some(found) = reply.templates.into_iter().find(|t| t.name == template) else {
+            return Err(format!(
+                "No flow template named {template}; `slopctl flow templates` lists them."
+            ));
+        };
+        let body = json!({
+            "project": project,
+            "name": name,
+            "text": found.text,
+            "test_text": found.test_text,
+        });
+        let saved = match send(
+            self.endpoint,
+            self.session,
+            "POST",
+            routes::FLOWS,
+            Some(body),
+            TIMEOUTS,
+        ) {
+            Ok(value) => value,
+            Err(error) if error.kind == FailureKind::Refused(409) => {
+                return Err(format!(
+                    "Nothing saved: flow {name} already exists in {project} ({}). Pick another name.",
+                    error.message
+                ));
+            }
+            Err(error) => return Err(error.message),
+        };
+        self.emit(saved, |source: &FlowSource| text::saved(source, true))?;
         Ok(())
     }
 

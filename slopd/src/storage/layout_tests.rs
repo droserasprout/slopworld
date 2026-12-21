@@ -156,5 +156,8 @@ async fn retired_timer_items_are_dropped_with_one_warning_each() {
             "{warnings:?}"
         );
     }
-    assert!(timers.join("Nightly.toml").exists(), "the files stay for the user");
+    assert!(
+        timers.join("Nightly.toml").exists(),
+        "the files stay for the user"
+    );
 }

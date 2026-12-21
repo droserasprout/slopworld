@@ -676,3 +676,100 @@ fn check_and_apply_refuse_linked_or_special_test_files_before_any_request() {
     let error = LocalFlow::read(&dir.path().join("deliver.star")).unwrap_err();
     assert!(error.contains("is not a regular file"), "{error}");
 }
+
+const TEMPLATES: &str = r#"{"flows":[],"templates":[
+  {"name":"deliver","description":"Rebase, check, review, land.\nMore.","text":"flow(name=\"Deliver\")",
+   "test_text":"def test_x(): pass"}]}"#;
+
+#[test]
+fn templates_lists_names_and_descriptions() {
+    let (endpoint, server) = serve("200 OK", TEMPLATES);
+    run(&endpoint, HOST, false, flow_command("flow templates")).unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    assert!(
+        recorded.starts_with("GET /api/flows HTTP/1.1"),
+        "{recorded}"
+    );
+    assert_eq!(
+        text::templates(
+            &decode::<FlowsReply>(serde_json::from_str(TEMPLATES).unwrap())
+                .unwrap()
+                .templates
+        ),
+        "deliver\n  Rebase, check, review, land.\nCreate one with `slopctl flow new NAME --template TEMPLATE`."
+    );
+}
+
+#[test]
+fn new_copies_the_template_and_its_tests_into_a_new_flow() {
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", TEMPLATES.to_owned()),
+        ("200 OK", SOURCE.to_owned()),
+    ]);
+    run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow new --project p-1 --template deliver ship"),
+    )
+    .unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    let requests = requests(&recorded);
+    assert!(
+        requests[0].starts_with("GET /api/flows HTTP/1.1"),
+        "{recorded}"
+    );
+    assert!(
+        requests[1].starts_with("POST /api/flows HTTP/1.1"),
+        "{recorded}"
+    );
+    let body = body_of(requests[1]);
+    assert_eq!(body["project"], "p-1");
+    assert_eq!(body["name"], "ship");
+    assert_eq!(body["text"], "flow(name=\"Deliver\")");
+    assert_eq!(body["test_text"], "def test_x(): pass");
+    assert!(
+        body.get("base_hash").is_none(),
+        "creating never replaces: {body}"
+    );
+}
+
+#[test]
+fn new_refuses_an_unknown_template_a_bad_name_and_an_existing_flow() {
+    let (endpoint, server) = serve("200 OK", TEMPLATES);
+    let error = run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow new --project p-1 --template triage ship"),
+    )
+    .unwrap_err();
+    assert!(error.contains("No flow template named triage"), "{error}");
+    server.join().unwrap().unwrap();
+
+    let error = run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow new --project p-1 --template deliver Ship"),
+    )
+    .unwrap_err();
+    assert!(error.contains("a flow name is lowercase"), "{error}");
+
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", TEMPLATES.to_owned()),
+        ("409 Conflict", r#"{"error":"flow ship exists"}"#.to_owned()),
+    ]);
+    let error = run(
+        &endpoint,
+        HOST,
+        false,
+        flow_command("flow new --project p-1 --template deliver ship"),
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("Nothing saved: flow ship already exists in p-1"),
+        "{error}"
+    );
+    server.join().unwrap().unwrap();
+}
