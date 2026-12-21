@@ -291,3 +291,454 @@
   color: var(--fg-muted);
   white-space: pre-wrap;
 }
+
+/* Flow page: header actions, diagram and runs. */
+
+.flow-header > .btn {
+  white-space: nowrap;
+}
+
+.flow-diagram-section h2,
+.flow-runs h2,
+.run-section h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+
+.flows-runs-title {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+
+.flow-diagram {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  padding: var(--space-2);
+}
+
+.flow-diagram svg {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.flow-diagram-group rect {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-dasharray: 4 3;
+}
+
+.flow-diagram-group text {
+  fill: var(--fg-muted);
+}
+
+.flow-diagram-edge path {
+  fill: none;
+  stroke: var(--fg-faint);
+  stroke-width: 1.2;
+}
+
+.flow-diagram-edge.back path {
+  stroke-dasharray: 3 3;
+}
+
+.flow-diagram-edge text {
+  fill: var(--fg-muted);
+  font-size: 10px;
+}
+
+.flow-diagram-arrow {
+  fill: var(--fg-faint);
+}
+
+.flow-diagram-node {
+  cursor: pointer;
+}
+
+.flow-diagram-node rect {
+  fill: var(--surface-2);
+  stroke: var(--line);
+}
+
+.flow-diagram-node text {
+  fill: var(--fg);
+}
+
+.flow-diagram-node:hover rect,
+.flow-diagram-node:focus-visible rect {
+  stroke: var(--focus-ring);
+}
+
+.flow-diagram-node:focus {
+  outline: none;
+}
+
+.flow-diagram-node.kind-function rect,
+.flow-diagram-node.kind-start rect {
+  fill: var(--surface-3);
+  stroke: var(--accent);
+}
+
+.flow-diagram-node.kind-wait rect {
+  stroke: var(--accent-2);
+  stroke-dasharray: 5 2;
+}
+
+.flow-diagram-node.kind-ask rect {
+  stroke: var(--warning);
+}
+
+.flow-diagram-node.kind-branch rect,
+.flow-diagram-node.kind-loop rect {
+  fill: var(--bg);
+}
+
+.flow-diagram-node.kind-fail rect {
+  stroke: var(--danger);
+}
+
+.flow-diagram-node.kind-return rect {
+  stroke: var(--working);
+}
+
+.flow-diagram-node.live rect {
+  stroke: var(--working);
+  stroke-width: 2;
+}
+
+.flow-diagram-runs circle {
+  fill: var(--working);
+}
+
+.flow-diagram-runs.status-needs_you circle,
+.flow-diagram-runs.status-uncertain circle {
+  fill: var(--warning);
+}
+
+.flow-diagram-runs text {
+  fill: var(--bg);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* Runs lists. */
+
+.runs-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.runs-group h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+
+.runs-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.run-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.run-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.run-item-main:hover {
+  background: var(--surface-2);
+}
+
+.run-item-main:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.run-item-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.run-wait {
+  font-size: var(--text-sm);
+}
+
+.run-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40ch;
+}
+
+.flows-chip.run-status.status-running,
+.flows-chip.run-status.status-waiting {
+  border-color: var(--working);
+  color: var(--working);
+}
+
+.flows-chip.run-status.status-needs_you,
+.flows-chip.run-status.status-uncertain {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.flows-chip.run-status.status-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.flows-chip.run-status.status-done,
+.flows-chip.run-status.status-cancelled {
+  color: var(--fg-muted);
+}
+
+/* A run's page. */
+
+.run-view {
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.run-flow-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.run-flow-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.run-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.run-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.run-link {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+button.run-link {
+  cursor: pointer;
+}
+
+button.run-link:hover {
+  background: var(--surface-2);
+}
+
+.run-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.run-call {
+  padding: var(--space-1) var(--space-2);
+  border-inline-start: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.run-call.state-started {
+  border-inline-start-color: var(--working);
+}
+
+.run-call.state-planned {
+  border-inline-start-color: var(--accent);
+}
+
+.run-call.failed {
+  border-inline-start-color: var(--danger);
+}
+
+.run-call-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.run-call-idx {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  min-width: 2ch;
+  text-align: end;
+}
+
+.run-call-name {
+  font-family: var(--font-mono);
+}
+
+.run-call-part summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-call-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.run-json,
+.run-log {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.run-source {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) 0 var(--space-2) 5ch;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.run-source li {
+  color: var(--fg-faint);
+  padding-inline-start: var(--space-2);
+}
+
+.run-source code {
+  color: var(--fg);
+  white-space: pre;
+}
+
+.run-source li.current {
+  background: var(--selection);
+}
+
+.flow-transcript {
+  margin-top: var(--space-2);
+}
+
+.flow-start {
+  min-width: min(32rem, 90vw);
+}
+
+.flow-tests details summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+  color: var(--working);
+  padding: var(--space-1) var(--space-2);
+}
+
+.flow-test.failed details summary {
+  color: var(--danger);
+}
+
+/* Runs and decisions about a card or a worktree. */
+
+.flow-activity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.flow-activity h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.flow-activity-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.flow-activity-row:hover {
+  background: var(--surface-2);
+}
+
+.flow-activity-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-flow-activity {
+  padding-inline-start: calc(var(--space-3) + var(--depth, 0) * 12px);
+}

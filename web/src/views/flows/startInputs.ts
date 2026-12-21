@@ -7,8 +7,8 @@
 //! it; an agent input defaulting to `"attached"` is prefilled with the worktree's attached
 //! agent instead, which the user sees and may change.
 
-import type { FlowInput, SessionView } from "../../protocol/gen/slopworld_pb";
 import type { StartInputs } from "../../app/services/runs";
+import type { FlowInput, SessionView } from "../../protocol/gen/slopworld_pb";
 
 /** The default that means "the agent attached to the worktree". */
 export const ATTACHED = "attached";
@@ -55,7 +55,9 @@ export function initialDraft(inputs: readonly FlowInput[]): Record<string, strin
 export function attachedAgents(sessions: readonly SessionView[], worktree: string): SessionView[] {
   if (!worktree) return [];
   return sessions
-    .filter((session) => !session.host && session.worktree === worktree && (session.launch?.agent || session.worker?.enabled))
+    .filter(
+      (session) => !session.host && session.worktree === worktree && (session.launch?.agent || session.worker?.enabled),
+    )
     .sort((a, b) => Number(!!a.worker?.enabled) - Number(!!b.worker?.enabled) || a.name.localeCompare(b.name));
 }
 

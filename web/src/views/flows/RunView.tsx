@@ -77,7 +77,7 @@ function RunView(props: ViewProps) {
   );
 }
 
-export function LinkChip(props: { link: FlowLink; project?: string }) {
+function LinkChip(props: { link: FlowLink; project?: string }) {
   const app = useApp();
   return (
     <Show
@@ -167,7 +167,12 @@ function RunPage(props: { id: string }) {
       onHideSource={() => setSource(null)}
       onFlow={() => {
         const current = run();
-        if (current) app.workspace.open("flow", { project: current.project, name: current.flow }, { reuseBy: ["project", "name"] });
+        if (current)
+          app.workspace.open(
+            "flow",
+            { project: current.project, name: current.flow },
+            { reuseBy: ["project", "name"] },
+          );
       }}
       onDecision={(id) => openDecision(app, id)}
     />
@@ -252,7 +257,14 @@ function RunPageBody(props: {
                 <Show when={run().parent}>
                   {" "}
                   <span class="flows-dim">started by</span>{" "}
-                  <LinkChip link={{ $typeName: "slopworld.FlowLink", kind: "run", id: run().parent!, label: `run ${run().parent}` }} />
+                  <LinkChip
+                    link={{
+                      $typeName: "slopworld.FlowLink",
+                      kind: "run",
+                      id: run().parent!,
+                      label: `run ${run().parent}`,
+                    }}
+                  />
                 </Show>
               </div>
             </Show>
@@ -267,8 +279,8 @@ function RunPageBody(props: {
             <Show when={uncertain()}>
               <div class="flow-banner invalid">
                 <span>
-                  {lastCall()?.name ?? "A call"} may or may not have happened: the daemon stopped while it ran. Retry it, or
-                  record it as skipped and go on.
+                  {lastCall()?.name ?? "A call"} may or may not have happened: the daemon stopped while it ran. Retry
+                  it, or record it as skipped and go on.
                 </span>
                 <Button disabled={props.busy} onClick={() => props.onAct("retry")}>
                   Retry
@@ -349,7 +361,10 @@ function RunPageBody(props: {
               <Show
                 when={props.source && props.source !== "loading"}
                 fallback={
-                  <Button disabled={props.source === "loading" || !detail().sourceHash} onClick={() => props.onSource()}>
+                  <Button
+                    disabled={props.source === "loading" || !detail().sourceHash}
+                    onClick={() => props.onSource()}
+                  >
                     {props.source === "loading" ? "Loading…" : "Show the source this run follows"}
                   </Button>
                 }
@@ -395,10 +410,7 @@ export function CallRow(props: { call: FlowCallView; project?: string }) {
         </details>
       </Show>
       <Show when={props.call.outcomeJson}>
-        <Show
-          when={!failed()}
-          fallback={<div class="run-call-error">{props.call.outcomeJson}</div>}
-        >
+        <Show when={!failed()} fallback={<div class="run-call-error">{props.call.outcomeJson}</div>}>
           <details class="run-call-part">
             <summary>
               <span class="flows-dim">result</span> <code>{jsonGist(props.call.outcomeJson)}</code>

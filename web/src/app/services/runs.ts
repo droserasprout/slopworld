@@ -28,12 +28,12 @@ import { DaemonHttpError } from "../../transport/types";
 import { requireConnection } from "./connection";
 import { HOST } from "./tasks";
 
-export const RUN_STATUSES = ["running", "waiting", "needs_you", "uncertain", "done", "failed", "cancelled"] as const;
-export type RunStatus = (typeof RUN_STATUSES)[number];
+const RUN_STATUSES = ["running", "waiting", "needs_you", "uncertain", "done", "failed", "cancelled"] as const;
+type RunStatus = (typeof RUN_STATUSES)[number];
 
 const LIVE: ReadonlySet<string> = new Set(["running", "waiting", "needs_you", "uncertain"]);
 
-export const STATUS_LABELS: Record<RunStatus, string> = {
+const STATUS_LABELS: Record<RunStatus, string> = {
   running: "running",
   waiting: "waiting",
   needs_you: "needs you",
@@ -104,14 +104,16 @@ export class LiveKeyRefusal extends Error {
 
 /** The run a key refusal is about: one whose ID the message names, else the live one with the key's value. */
 export function refusedBy(message: string, live: readonly RunSummary[], keyValue: string | undefined) {
-  const named = live.filter((run) => run.id && new RegExp(`(^|[^\\w-])${escape(run.id)}([^\\w-]|$)`).test(message));
+  const named = live.filter(
+    (run) => run.id && new RegExp(`(^|[^\\w-])${escapeRegExp(run.id)}([^\\w-]|$)`).test(message),
+  );
   if (named.length === 1) return named[0];
   if (keyValue === undefined) return undefined;
   const keyed = live.filter((run) => run.key === keyValue);
   return keyed.length === 1 ? keyed[0] : undefined;
 }
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A run's held detail. */
 export interface HeldRun {

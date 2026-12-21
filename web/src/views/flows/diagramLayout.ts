@@ -27,7 +27,7 @@ export interface PlacedNode {
   readonly runs: readonly RunSummary[];
 }
 
-export interface PlacedEdge {
+interface PlacedEdge {
   readonly edge: FlowDiagramEdge;
   /** SVG path data. */
   readonly path: string;
@@ -37,7 +37,7 @@ export interface PlacedEdge {
   readonly labelY: number;
 }
 
-export interface PlacedGroup {
+interface PlacedGroup {
   readonly name: string;
   readonly x: number;
   readonly y: number;
@@ -239,8 +239,6 @@ function route(edge: FlowDiagramEdge, from: PlacedNode, to: PlacedNode, back: bo
   const endY = to.y;
   const middle = startY + LAYER_GAP / 2;
   const path =
-    startX === endX
-      ? `M ${startX} ${startY} V ${endY}`
-      : `M ${startX} ${startY} V ${middle} H ${endX} V ${endY}`;
+    startX === endX ? `M ${startX} ${startY} V ${endY}` : `M ${startX} ${startY} V ${middle} H ${endX} V ${endY}`;
   return { edge, back: false, path, labelX: startX + 4, labelY: startY + 11 };
 }

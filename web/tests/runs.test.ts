@@ -1,0 +1,560 @@
+import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { describe, expect, it } from "vitest";
+import { notifiedDecision } from "../src/app/services/inbox";
+import {
+  LiveKeyRefusal,
+  parseRunLabel,
+  RunsService,
+  refusedBy,
+  runLabel,
+  runsBySubject,
+} from "../src/app/services/runs";
+import {
+  DecisionSchema,
+  FlowDiagramSchema,
+  FlowDryRunSchema,
+  FlowInputSchema,
+  FlowSourceSchema,
+  FlowStartSchema,
+  FlowSummarySchema,
+  FlowsReplySchema,
+  NotificationSchema,
+  RunActionSchema,
+  RunDetailSchema,
+  RunSummarySchema,
+  RunsReplySchema,
+  SessionViewSchema,
+} from "../src/protocol/gen/slopworld_pb";
+import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
+import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine } from "../src/views/flows/diagramLayout";
+import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
+import { runsNeedingYou } from "../src/views/flows/FlowsButton";
+import { startBlocked } from "../src/views/flows/FlowView";
+import { shownRuns } from "../src/views/flows/RunsList";
+import { callDuration, deadlineText, jsonGist, prettyJson } from "../src/views/flows/RunView";
+import { parseEvent } from "../src/views/flows/StartDialog";
+import { attachedAgents, initialDraft, prefillAttached, startInputs } from "../src/views/flows/startInputs";
+import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
+
+type RunInit = MessageInitShape<typeof RunSummarySchema>;
+
+const run = (id: string, fields: Partial<RunInit> = {}) =>
+  create(RunSummarySchema, { id, project: "p1", flow: "deliver", status: "running", ...fields } as RunInit);
+
+const runs = (list: ReturnType<typeof run>[], revision = "1") => reply(RunsReplySchema, { runs: list, revision });
+
+describe("runs service", () => {
+  it("reads lists conditionally, per filter, and again on every runs push", async () => {
+    const daemon = await routedHub();
+    let revision = "1";
+    daemon.route("GET /api/runs", ({ query }) =>
+      query.get("since") === revision
+        ? reply(RunsReplySchema, { unchanged: true, revision })
+        : runs([run("r1"), run("r2", { status: "done" })], revision),
+    );
+    const service = new RunsService(daemon.hub);
+    const all = service.watchRuns();
+    const live = service.watchRuns({ project: "p1", flow: "deliver", live: true });
+    await tick();
+    const reads = daemon.to("GET /api/runs");
+    expect(reads).toHaveLength(2);
+    expect(reads[0]!.caller).toBe("host");
+    expect(reads[0]!.query.get("since")).toBeNull();
+    expect(reads[0]!.query.get("project")).toBeNull();
+    expect(Object.fromEntries(reads[1]!.query)).toEqual({ project: "p1", flow: "deliver", live: "true" });
+    const first = all.value.get();
+    expect(first?.runs.map(({ id }) => id)).toEqual(["r1", "r2"]);
+
+    // A push only invalidates: unchanged keeps the very same value.
+    daemon.push({ case: "runs", value: { runs: ["r1"] } });
+    await tick();
+    expect(
+      daemon
+        .to("GET /api/runs")
+        .slice(2)
+        .map(({ query }) => query.get("since")),
+    ).toEqual(["1", "1"]);
+    expect(all.value.get()).toBe(first);
+
+    revision = "2";
+    daemon.push({ case: "runs", value: { runs: [] } });
+    await tick();
+    expect(all.value.get()?.revision).toBe("2");
+    expect(live.value.get()?.revision).toBe("2");
+
+    // The same filter shares one list; the last release stops following it.
+    const again = service.watchRuns();
+    expect(again.value).toBe(all.value);
+    all.release();
+    again.release();
+    all.release();
+    live.release();
+    daemon.push({ case: "runs", value: { runs: [] } });
+    await tick();
+    expect(daemon.to("GET /api/runs")).toHaveLength(6);
+  });
+
+  it("reads a held run again only when a push names it", async () => {
+    const daemon = await routedHub();
+    let status = "running";
+    daemon.route("GET /api/runs/r1", () => reply(RunDetailSchema, { run: run("r1", { status }) }));
+    const service = new RunsService(daemon.hub);
+    const held = service.watchRun("r1");
+    await tick();
+    expect(held.value.get()?.run?.status).toBe("running");
+    status = "waiting";
+    daemon.push({ case: "runs", value: { runs: ["r2"] } });
+    await tick();
+    expect(daemon.to("GET /api/runs/r1")).toHaveLength(1);
+    daemon.push({ case: "runs", value: { runs: ["r1"] } });
+    await tick();
+    expect(held.value.get()?.run?.status).toBe("waiting");
+    // An empty list names every run.
+    status = "done";
+    daemon.push({ case: "runs", value: { runs: [] } });
+    await tick();
+    expect(held.value.get()?.run?.status).toBe("done");
+    held.release();
+    held.release();
+    daemon.push({ case: "runs", value: { runs: ["r1"] } });
+    await tick();
+    expect(daemon.to("GET /api/runs/r1")).toHaveLength(3);
+  });
+
+  it("drops a detail read from a replaced connection and keeps a failed read's error", async () => {
+    const daemon = await routedHub();
+    const reads: ReturnType<typeof deferred<Uint8Array>>[] = [];
+    daemon.route("GET /api/runs/r1", () => {
+      const read = deferred<Uint8Array>();
+      reads.push(read);
+      return read.promise;
+    });
+    const service = new RunsService(daemon.hub);
+    const held = service.watchRun("r1");
+    await tick();
+    await daemon.reconnect();
+    expect(reads).toHaveLength(2);
+    reads[0]!.resolve(reply(RunDetailSchema, { run: run("r1", { status: "stale" }) }));
+    await tick();
+    expect(held.value.get()).toBeNull();
+    reads[1]!.reject(refusal(501, "Runs are not implemented yet"));
+    await tick();
+    expect(held.error.get()).toBe("Runs are not implemented yet");
+    daemon.push({ case: "runs", value: { runs: ["r1"] } });
+    await tick();
+    reads[2]!.resolve(reply(RunDetailSchema, { run: run("r1", { status: "waiting" }) }));
+    await tick();
+    expect(held.error.get()).toBeNull();
+    expect(held.value.get()?.run?.status).toBe("waiting");
+  });
+
+  it("posts actions and reads the run and lists again on the same connection", async () => {
+    const daemon = await routedHub();
+    daemon.route("GET /api/runs", () => runs([run("r1")]));
+    daemon.route("GET /api/runs/r1", () => reply(RunDetailSchema, { run: run("r1") }));
+    daemon.route("POST /api/runs/r1", () => reply(RunSummarySchema, run("r1", { status: "cancelled" })));
+    const service = new RunsService(daemon.hub);
+    service.watchRuns();
+    service.watchRun("r1");
+    await tick();
+    const summary = await service.act("r1", "cancel", "ignored");
+    expect(summary.status).toBe("cancelled");
+    await tick();
+    const posted = daemon.to("POST /api/runs/r1").map(({ body }) => fromBinary(RunActionSchema, body!));
+    expect(posted[0]).toMatchObject({ action: "cancel" });
+    expect(posted[0]!.agent).toBeUndefined();
+    expect(daemon.to("GET /api/runs/r1")).toHaveLength(2);
+    expect(daemon.to("GET /api/runs")).toHaveLength(2);
+    await service.act("r1", "reassign", "tests");
+    expect(fromBinary(RunActionSchema, daemon.to("POST /api/runs/r1")[1]!.body!)).toMatchObject({
+      action: "reassign",
+      agent: "tests",
+    });
+  });
+
+  it("fails an action whose reply came on a replaced connection, and reads nothing for it", async () => {
+    const daemon = await routedHub();
+    const answer = deferred<Uint8Array>();
+    daemon.route("GET /api/runs/r1", () => reply(RunDetailSchema, { run: run("r1") }));
+    daemon.route("POST /api/runs/r1", () => answer.promise);
+    const service = new RunsService(daemon.hub);
+    service.watchRun("r1");
+    await tick();
+    const acting = service.act("r1", "retry");
+    await tick();
+    await daemon.reconnect();
+    const reads = daemon.to("GET /api/runs/r1").length;
+    answer.resolve(reply(RunSummarySchema, run("r1")));
+    await expect(acting).rejects.toThrow();
+    await tick();
+    expect(daemon.to("GET /api/runs/r1")).toHaveLength(reads);
+  });
+
+  it("starts with the inputs as JSON and names the live run a key refusal is about", async () => {
+    const daemon = await routedHub();
+    let refuse: string | null = null;
+    daemon.route("POST /api/flows/p1/deliver/start", () => {
+      if (refuse !== null) throw refusal(409, refuse);
+      return reply(RunSummarySchema, run("r9"));
+    });
+    daemon.route("GET /api/runs", () =>
+      runs([run("r1", { key: "wt-a" }), run("r2", { key: "wt-b" }), run("r10", { key: "wt-c" })]),
+    );
+    const service = new RunsService(daemon.hub);
+    const started = await service.start("p1", "deliver", { worktree: "wt-z", rounds: 3, quick: true }, "worktree");
+    expect(started.id).toBe("r9");
+    const body = fromBinary(FlowStartSchema, daemon.to("POST /api/flows/p1/deliver/start")[0]!.body!);
+    expect(JSON.parse(body.inputsJson)).toEqual({ worktree: "wt-z", rounds: 3, quick: true });
+    expect(body.dryRun).toBe(false);
+
+    refuse = "worktree wt-b already has a live run r2";
+    const byId = await service.start("p1", "deliver", { worktree: "wt-b" }, "worktree").catch((e: unknown) => e);
+    expect(byId).toBeInstanceOf(LiveKeyRefusal);
+    expect((byId as LiveKeyRefusal).run?.id).toBe("r2");
+    expect(Object.fromEntries(daemon.to("GET /api/runs").at(-1)!.query)).toEqual({
+      project: "p1",
+      flow: "deliver",
+      live: "true",
+    });
+
+    refuse = "a run with this key is live";
+    const byKey = (await service
+      .start("p1", "deliver", { worktree: "wt-a" }, "worktree")
+      .catch((e) => e)) as LiveKeyRefusal;
+    expect(byKey.run?.id).toBe("r1");
+    expect(byKey.message).toBe("a run with this key is live");
+
+    refuse = "refused";
+    const unknown = (await service
+      .start("p1", "deliver", { worktree: "elsewhere" }, "worktree")
+      .catch((e) => e)) as LiveKeyRefusal;
+    expect(unknown).toBeInstanceOf(LiveKeyRefusal);
+    expect(unknown.run).toBeUndefined();
+  });
+
+  it("passes other start failures through and keeps r1 from matching r10", async () => {
+    const daemon = await routedHub();
+    daemon.route("POST /api/flows/p1/deliver/start", () => {
+      throw refusal(400, "Flow deliver needs --worktree");
+    });
+    const service = new RunsService(daemon.hub);
+    await expect(service.start("p1", "deliver", {})).rejects.toThrow("Flow deliver needs --worktree");
+    const live = [run("r1"), run("r10")];
+    expect(refusedBy("live run r10 holds the key", live, undefined)?.id).toBe("r10");
+    expect(refusedBy("live run r1.", live, undefined)?.id).toBe("r1");
+    expect(refusedBy("nothing named", live, undefined)).toBeUndefined();
+  });
+
+  it("reads a pinned source by hash and reports a dropped version as null", async () => {
+    const daemon = await routedHub();
+    let gone = false;
+    daemon.route("GET /api/flows/p1/deliver", () => {
+      if (gone) throw refusal(404, "no such version");
+      return reply(FlowSourceSchema, { text: "old text" });
+    });
+    const service = new RunsService(daemon.hub);
+    expect((await service.source("p1", "deliver", "abc"))?.text).toBe("old text");
+    expect(daemon.to("GET /api/flows/p1/deliver")[0]!.query.get("hash")).toBe("abc");
+    gone = true;
+    expect(await service.source("p1", "deliver", "abc")).toBeNull();
+  });
+
+  it("dry-runs on a recorded event or on inputs", async () => {
+    const daemon = await routedHub();
+    daemon.route("POST /api/flows/p1/deliver/dry-run", () => new Uint8Array());
+    const service = new RunsService(daemon.hub);
+    await service.dryRun("p1", "deliver", { outbox: "board", seq: 42n });
+    await service.dryRun("p1", "deliver", { inputs: { worktree: "w" } });
+    const [event, inputs] = daemon
+      .to("POST /api/flows/p1/deliver/dry-run")
+      .map(({ body }) => fromBinary(FlowDryRunSchema, body ?? new Uint8Array()));
+    expect(event).toMatchObject({ outbox: "board", seq: 42n, inputsJson: "{}" });
+    expect(inputs).toMatchObject({ outbox: "", seq: 0n, inputsJson: '{"worktree":"w"}' });
+    expect(parseEvent(" board:42 ")).toEqual({ outbox: "board", seq: 42n });
+    expect(parseEvent("workspace:7")).toEqual({ outbox: "workspace", seq: 7n });
+    expect(parseEvent("tasks:1")).toBeNull();
+    expect(parseEvent("board:")).toBeNull();
+  });
+});
+
+describe("run helpers", () => {
+  it("groups runs by subject, live first", () => {
+    const subject = (id: string) => ({ kind: "worktree", id, label: id.toUpperCase() });
+    const groups = runsBySubject([
+      run("old", { status: "done", subject: subject("a"), updatedMs: 5n }),
+      run("new", { status: "failed", subject: subject("b"), updatedMs: 9n }),
+      run("live", { status: "waiting", subject: subject("a"), updatedMs: 1n }),
+      run("loose", { status: "done", updatedMs: 1n }),
+    ]);
+    expect(groups.map(({ label, runs }) => [label, runs.map(({ id }) => id)])).toEqual([
+      ["A", ["live", "old"]],
+      ["B", ["new"]],
+      ["No subject", ["loose"]],
+    ]);
+  });
+
+  it("shows every live run and the newest ended ones", () => {
+    const list = [
+      run("a", { status: "done", updatedMs: 1n }),
+      run("b", { status: "needs_you" }),
+      run("c", { status: "failed", updatedMs: 3n }),
+      run("d", { status: "cancelled", updatedMs: 2n }),
+    ];
+    expect(shownRuns(list, 2).map(({ id }) => id)).toEqual(["b", "c", "d"]);
+  });
+
+  it("reads and writes run identities", () => {
+    expect(runLabel("deliver", "r-12")).toBe("flow:deliver#r-12");
+    expect(parseRunLabel("flow:deliver#r-12")).toEqual({ flow: "deliver", run: "r-12" });
+    expect(parseRunLabel("lead")).toBeNull();
+    expect(parseRunLabel("flow:deliver")).toBeNull();
+  });
+
+  it("formats calls, deadlines and JSON", () => {
+    expect(callDuration({ startedMs: 1_000n, finishedMs: 66_000n })).toBe("1m 5s");
+    expect(callDuration({ startedMs: 0n, finishedMs: undefined })).toBe("");
+    expect(callDuration({ startedMs: 1_000n, finishedMs: undefined }, 4_000)).toBe("3s");
+    expect(deadlineText(undefined)).toBeNull();
+    expect(deadlineText(500n, 1_000)).toBe("deadline passed");
+    expect(deadlineText(BigInt(1_000 + 2 * 3_600_000), 1_000)).toMatch(/^times out in /);
+    expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
+    expect(prettyJson("not json")).toBe("not json");
+    expect(jsonGist('{ "a": "xxxxxxxxxx" }', 10)).toBe('{"a":"xxx…');
+  });
+
+  it("reads the decision a notification is about", () => {
+    const notice = (fields: Record<string, unknown>) =>
+      create(NotificationSchema, { kind: "decision", ...fields } as MessageInitShape<typeof NotificationSchema>);
+    expect(notifiedDecision(notice({ taskId: "d1" }))).toBe("d1");
+    // Once the daemon sends the decision field, it wins over task_id.
+    expect(notifiedDecision(Object.assign(notice({ taskId: "t9" }), { decision: "d2" }))).toBe("d2");
+    expect(notifiedDecision(create(NotificationSchema, { kind: "task_failed", taskId: "t1" }))).toBeUndefined();
+  });
+
+  it("counts runs needing you and says why Start is off", () => {
+    const flow = (fields: Record<string, unknown>) =>
+      create(FlowSummarySchema, {
+        name: "f",
+        valid: true,
+        mode: "on",
+        triggers: [{ type: "start" }],
+        ...fields,
+      } as MessageInitShape<typeof FlowSummarySchema>);
+    expect(runsNeedingYou(null)).toBe(0);
+    expect(runsNeedingYou(create(FlowsReplySchema, { flows: [flow({ needsYou: 2 }), flow({ needsYou: 1 })] }))).toBe(3);
+    expect(startBlocked(flow({}))).toBeNull();
+    expect(startBlocked(flow({ mode: "dry_run" }))).toBeNull();
+    expect(startBlocked(undefined)).toBe("Loading…");
+    expect(startBlocked(flow({ triggers: [{ type: "schedule" }] }))).toMatch(/on=start\(\)/);
+    expect(startBlocked(flow({ valid: false }))).toMatch(/invalid/);
+    expect(startBlocked(flow({ mode: "off" }))).toMatch(/On or to Dry run/);
+  });
+
+  it("parses host commands as program names", () => {
+    expect(parseHostCommands(" vm-live, make  make\n")).toEqual(["vm-live", "make"]);
+    expect(parseHostCommands("")).toEqual([]);
+  });
+});
+
+describe("start inputs", () => {
+  const input = (name: string, kind: string, fields: Record<string, unknown> = {}) =>
+    create(FlowInputSchema, { name, kind, ...fields } as MessageInitShape<typeof FlowInputSchema>);
+  const declared = [
+    input("worktree", "worktree"),
+    input("agent", "agent", { defaultJson: '"attached"' }),
+    input("rounds", "int", { defaultJson: "6" }),
+    input("quick", "bool"),
+    input("mode", "choice", { choices: ["fast", "slow"] }),
+    input("note", "str", { defaultJson: '""' }),
+    input("card", "card"),
+  ];
+
+  it("seeds fields from defaults, leaving the attached agent to the worktree", () => {
+    expect(initialDraft(declared)).toEqual({
+      worktree: "",
+      agent: "",
+      rounds: "6",
+      quick: false,
+      mode: "",
+      note: "",
+      card: "",
+    });
+    expect(initialDraft([input("on", "bool", { defaultJson: "true" })])).toEqual({ on: true });
+  });
+
+  it("maps typed fields to raw values and names the problems", () => {
+    const missing = startInputs(declared, initialDraft(declared));
+    expect(missing.problems).toEqual({ worktree: "Pick a worktree.", mode: "Pick one.", card: "Pick a card." });
+    const mapped = startInputs(declared, {
+      worktree: " w1 ",
+      agent: "",
+      rounds: "3",
+      quick: true,
+      mode: "slow",
+      note: "",
+      card: "SW-1",
+    });
+    expect(mapped.problems).toEqual({});
+    // Empty fields with defaults are left to the daemon.
+    expect(mapped.inputs).toEqual({ worktree: "w1", rounds: 3, quick: true, mode: "slow", card: "SW-1" });
+    const bad = startInputs(declared, { worktree: "w", rounds: "2.5", quick: false, mode: "medium", card: "SW-1" });
+    expect(bad.problems).toEqual({ rounds: 'A whole number, not "2.5".', mode: "One of fast, slow." });
+    expect(startInputs([input("n", "int")], { n: "99999999999999999999" }).problems.n).toMatch(/whole number/);
+    // An unknown kind is text.
+    expect(startInputs([input("x", "mystery")], { x: "v" }).inputs).toEqual({ x: "v" });
+  });
+
+  it("prefills an attached-agent input from the chosen worktree", () => {
+    const session = (name: string, worktree: string, fields: Record<string, unknown> = {}) =>
+      create(SessionViewSchema, {
+        name,
+        worktree,
+        launch: { agent: "claude" },
+        ...fields,
+      } as MessageInitShape<typeof SessionViewSchema>);
+    const sessions = [
+      session("shell", "w1", { host: true, launch: {} }),
+      session("worker", "w1", { launch: {}, worker: { enabled: true } }),
+      session("zed", "w1"),
+      session("amy", "w1"),
+      session("other", "w2"),
+    ];
+    expect(attachedAgents(sessions, "w1").map(({ name }) => name)).toEqual(["amy", "zed", "worker"]);
+    expect(prefillAttached(declared, { worktree: "w1", agent: "" }, sessions).agent).toBe("amy");
+    // A choice the user made stays.
+    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions).agent).toBe("other");
+    expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions).agent).toBe("");
+  });
+});
+
+describe("diagram layout", () => {
+  const diagram = create(FlowDiagramSchema, {
+    nodes: [
+      { id: "f", kind: "function", label: "helper", line: 1, function: "helper" },
+      { id: "h", kind: "call", label: "notify.host", line: 2, function: "helper" },
+      { id: "m", kind: "function", label: "main", line: 4, function: "main" },
+      { id: "l", kind: "loop", label: "for i in range(3)", line: 5, function: "main" },
+      { id: "c", kind: "call", label: "wt.rebase", line: 6, function: "main" },
+      { id: "b", kind: "branch", label: "ok", line: 7, function: "main" },
+      { id: "y", kind: "call", label: "helper", line: 8, function: "main" },
+      { id: "r", kind: "return", label: "return", line: 9, function: "main" },
+      { id: "x", kind: "fail", label: "fail", line: 10, function: "main" },
+      { id: "s", kind: "start", label: "Main", line: 12, function: "" },
+    ],
+    edges: [
+      { from: "f", to: "h" },
+      { from: "s", to: "m" },
+      { from: "m", to: "l" },
+      { from: "l", to: "c", label: "next" },
+      { from: "c", to: "b" },
+      { from: "b", to: "y", label: "yes" },
+      { from: "y", to: "l", label: "repeat" },
+      { from: "b", to: "r", label: "no" },
+      { from: "l", to: "x", label: "exit" },
+    ],
+  });
+
+  it("puts the main function first with its start, in layers top-down", () => {
+    const layout = layoutDiagram(diagram);
+    expect(layout.groups.map(({ name }) => name)).toEqual(["main", "helper"]);
+    const at = (id: string) => layout.nodes.find((placed) => placed.node.id === id)!;
+    expect(["s", "m", "l", "c", "b"].map((id) => at(id).layer)).toEqual([0, 1, 2, 3, 4]);
+    // The repeat edge does not push the loop down; exit and the branch arms sit below.
+    expect(at("y").layer).toBe(5);
+    expect(at("r").layer).toBe(5);
+    expect(at("x").layer).toBe(3);
+    expect(at("f").layer).toBe(0);
+    expect(layout.edges.find(({ edge }) => edge.label === "repeat")?.back).toBe(true);
+    expect(layout.edges.filter(({ back }) => back)).toHaveLength(1);
+  });
+
+  it("keeps nodes apart and inside their groups", () => {
+    const layout = layoutDiagram(diagram);
+    for (const a of layout.nodes) {
+      const group = layout.groups.find(({ name }) => name === (a.node.kind === "start" ? "main" : a.node.function))!;
+      expect(a.x).toBeGreaterThanOrEqual(group.x);
+      expect(a.x + NODE_WIDTH).toBeLessThanOrEqual(group.x + group.width);
+      expect(a.y + NODE_HEIGHT).toBeLessThanOrEqual(group.y + group.height);
+      for (const b of layout.nodes) {
+        if (a === b) continue;
+        const apart =
+          a.x + NODE_WIDTH <= b.x || b.x + NODE_WIDTH <= a.x || a.y + NODE_HEIGHT <= b.y || b.y + NODE_HEIGHT <= a.y;
+        expect(apart, `${a.node.id} and ${b.node.id}`).toBe(true);
+      }
+    }
+    const [main, helper] = layout.groups;
+    expect(main!.x + main!.width).toBeLessThan(helper!.x);
+    expect(layout.width).toBe(helper!.x + helper!.width);
+  });
+
+  it("places live runs on the node of their current call", () => {
+    const layout = layoutDiagram(diagram, [run("r1", { line: 6 }), run("r2", { line: 6 }), run("r3", { line: 99 })]);
+    const placed = layout.nodes.find((each) => each.node.id === "c")!;
+    expect(placed.runs.map(({ id }) => id)).toEqual(["r1", "r2"]);
+    expect(layout.nodes.filter((each) => each.runs.length)).toHaveLength(1);
+    // On a line with a call and a return, the call holds the run.
+    const shared = create(FlowDiagramSchema, {
+      nodes: [
+        { id: "ret", kind: "return", line: 3 },
+        { id: "land", kind: "call", line: 3 },
+      ],
+    });
+    expect(nodeForLine(shared.nodes, 3)?.id).toBe("land");
+    expect(nodeForLine(shared.nodes, 0)).toBeUndefined();
+  });
+
+  it("lays out an empty diagram and a cycle without a head", () => {
+    expect(layoutDiagram(create(FlowDiagramSchema, {}))).toMatchObject({ nodes: [], width: 0, height: 0 });
+    const cycle = layoutDiagram(
+      create(FlowDiagramSchema, {
+        nodes: [
+          { id: "a", kind: "call", function: "f" },
+          { id: "b", kind: "call", function: "f" },
+        ],
+        edges: [
+          { from: "a", to: "b" },
+          { from: "b", to: "a" },
+        ],
+      }),
+    );
+    expect(cycle.nodes.map(({ layer }) => layer)).toEqual([0, 1]);
+  });
+});
+
+describe("runs and decisions about a subject", () => {
+  const refs = { projects: ["p1", "slopworld"], worktrees: ["w1", "preset"], cards: ["c1", "SW-1"] };
+  const decision = (id: string, fields: Record<string, unknown>) =>
+    create(DecisionSchema, { id, project: "p1", state: "open", ...fields } as MessageInitShape<typeof DecisionSchema>);
+
+  it("matches worktree and card links by ID, name or key", () => {
+    expect(linkMatches({ kind: "worktree", id: "preset", label: "" }, refs)).toBe(true);
+    expect(linkMatches({ kind: "card", id: "c9", label: "SW-1" }, refs)).toBe(true);
+    expect(linkMatches({ kind: "task", id: "w1", label: "" }, refs)).toBe(false);
+    expect(linkMatches(undefined, refs)).toBe(false);
+  });
+
+  it("lists runs about it, live first, in its project only", () => {
+    const about = runsAbout(
+      [
+        run("ended", { status: "done", subject: { kind: "worktree", id: "w1" }, updatedMs: 9n }),
+        run("live", { status: "waiting", subject: { kind: "worktree", id: "w1" }, updatedMs: 1n }),
+        run("elsewhere", { project: "p2", subject: { kind: "worktree", id: "w1" } }),
+        run("other", { subject: { kind: "worktree", id: "w2" } }),
+      ],
+      refs,
+    );
+    expect(about.map(({ id }) => id)).toEqual(["live", "ended"]);
+  });
+
+  it("lists open decisions about it or asked by its runs", () => {
+    const list = [
+      decision("about", { about: [{ kind: "card", id: "SW-1" }] }),
+      decision("by-run", { run: "r1" }),
+      decision("answered", { about: [{ kind: "card", id: "SW-1" }], state: "answered" }),
+      decision("unrelated", { about: [{ kind: "card", id: "SW-2" }] }),
+    ];
+    const subjectRuns = [run("r1", { subject: { kind: "worktree", id: "w1" } })];
+    expect(decisionsAbout(list, refs, subjectRuns).map(({ id }) => id)).toEqual(["about", "by-run"]);
+    expect(decisionsAbout(list, refs).map(({ id }) => id)).toEqual(["about"]);
+  });
+});

@@ -88,6 +88,27 @@ describe("sidebar tree policy", () => {
     expect(picture(flatten(roots, new Set()))).toEqual(["#p 0/1", "w2", "w3", "lead", "  w1", "#no project 0/0", "w4"]);
   });
 
+  it("nests workers a flow run spawned under the run, first in their project", () => {
+    const roots = tree([
+      session({ name: "lead", project: "p" }),
+      session({ name: "review", project: "p", worker: true, parent: "flow:deliver#r-12" }),
+      session({ name: "fixer", project: "p", worker: true, parent: "flow:deliver#r-12" }),
+      session({ name: "w1", project: "p", worker: true, parent: "lead" }),
+      session({ name: "odd", project: "p", worker: true, parent: "flow:no-run" }),
+    ]);
+    expect(picture(flatten(roots, new Set()))).toEqual([
+      "#p 0/1",
+      "run:flow:deliver#r-12",
+      "  fixer",
+      "  review",
+      "odd",
+      "lead",
+      "  w1",
+    ]);
+    const run = roots.find((node) => node.kind === "project")?.children[0];
+    expect(run).toMatchObject({ kind: "run", flow: "deliver", run: "r-12" });
+  });
+
   it("un-nests workers whose parent is filtered out but keeps header counts", () => {
     const roots = tree(
       [

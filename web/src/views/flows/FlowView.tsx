@@ -15,17 +15,25 @@ import { approvalLabel, FLOW_MODES, type FlowMode, flowMode, MODE_LABELS, modeBl
 import { isLive } from "../../app/services/runs";
 import type { FlowCheckReply, FlowSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
-import { openRun } from "../inbox/links";
 import { Button, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
+import { openRun } from "../inbox/links";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { diagnosticCounts, type FlowFile } from "./diagnostics";
+import { FlowDiagramView } from "./FlowDiagramView";
 import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
-import { FlowDiagramView } from "./FlowDiagramView";
-import { canApprove, FlowPage, type FlowPageState, newerSaved, operable, shownDiagnostics, shownDiagram } from "./flowPage";
+import {
+  canApprove,
+  FlowPage,
+  type FlowPageState,
+  newerSaved,
+  operable,
+  shownDiagnostics,
+  shownDiagram,
+} from "./flowPage";
 import { RunsList } from "./RunsList";
 import { CallRow } from "./RunView";
 import { startFlowDialog, tryFlowDialog } from "./StartDialog";

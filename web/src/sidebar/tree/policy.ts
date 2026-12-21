@@ -120,8 +120,8 @@ export function agentTree({
       const parentName = session.worker.parent;
       const parent = parentName ? byName.get(parentName) : undefined;
       if (parseRunLabel(parentName)) {
-        let runs = workersByRun.get(session.project);
-        if (!runs) workersByRun.set(session.project, (runs = new Map()));
+        const runs = workersByRun.get(session.project) ?? new Map<string, SessionView[]>();
+        workersByRun.set(session.project, runs);
         push(runs, parentName, session);
       } else if (parent && isConfiguredAgent(parent) && shown.has(parent.name))
         push(workersByParent, parentName, session);
@@ -182,7 +182,10 @@ export function agentTree({
             label,
             flow: parsed.flow,
             run: parsed.run,
-            children: workers.slice().sort(byRow).map((worker) => node(worker, 1)),
+            children: workers
+              .slice()
+              .sort(byRow)
+              .map((worker) => node(worker, 1)),
           },
         ];
       });

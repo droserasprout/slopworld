@@ -100,7 +100,9 @@ export function CardWindow(props: {
     (): SubjectRefs => ({
       projects: projectName() ? [props.board.id, projectName()!] : [],
       cards: [props.card.id, props.card.key, ...props.card.previousKeys].filter(Boolean),
-      worktrees: props.card.links.filter((link) => link.kind === "worktree" && link.target !== "main").map((link) => link.target),
+      worktrees: props.card.links
+        .filter((link) => link.kind === "worktree" && link.target !== "main")
+        .map((link) => link.target),
     }),
   );
   const context = createMemo<LinkContext>(() => ({

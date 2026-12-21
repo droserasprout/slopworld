@@ -18,8 +18,8 @@ import { CallRow } from "./RunView";
 import {
   ATTACHED,
   attachedAgents,
-  declaredDefault,
   type Draft,
+  declaredDefault,
   hasDefault,
   initialDraft,
   inputKind,
@@ -36,7 +36,9 @@ export function startFlowDialog(summary: FlowSummary): void {
 
 /** Try a saved flow on a recorded event or on inputs, with no side effects. */
 export function tryFlowDialog(summary: FlowSummary): void {
-  openDialog(`Try ${summary.title || summary.name}`, (close) => <StartForm close={close} summary={summary} mode="try" />);
+  openDialog(`Try ${summary.title || summary.name}`, (close) => (
+    <StartForm close={close} summary={summary} mode="try" />
+  ));
 }
 
 /** A recorded event as `OUTBOX:SEQ` (`board:42`), or null when the text is not one. */
@@ -87,7 +89,9 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   const agentOptions = createMemo((): SelectorOption<string>[] => {
     const worktreeInput = inputs().find((input) => inputKind(input) === "worktree");
     const attached = new Set(
-      attachedAgents(sessions(), worktreeInput ? String(draft()[worktreeInput.name] ?? "") : "").map(({ name }) => name),
+      attachedAgents(sessions(), worktreeInput ? String(draft()[worktreeInput.name] ?? "") : "").map(
+        ({ name }) => name,
+      ),
     );
     return sessions()
       .filter((session) => !session.host && !session.ephemeral && (session.launch?.agent || session.worker?.enabled))
@@ -170,7 +174,8 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   const hint = (input: FlowInput) => {
     const parts = [input.description];
     const fallback = declaredDefault(input);
-    if (inputKind(input) === "agent" && fallback === ATTACHED) parts.push("Left empty: the agent attached to the worktree.");
+    if (inputKind(input) === "agent" && fallback === ATTACHED)
+      parts.push("Left empty: the agent attached to the worktree.");
     else if (hasDefault(input) && inputKind(input) !== "bool")
       parts.push(`Left empty: ${JSON.stringify(fallback ?? input.defaultJson)}.`);
     if (props.summary.key === input.name) parts.push("The key: one live run per value.");
@@ -190,7 +195,11 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
           A dry run plans the calls without making them, up to the first wait. Name a recorded event to replay it as the
           trigger, or leave it empty and give inputs.
         </p>
-        <Field label="Event" hint="board:SEQ or workspace:SEQ, as slopctl prints it; empty for none." error={eventProblem()}>
+        <Field
+          label="Event"
+          hint="board:SEQ or workspace:SEQ, as slopctl prints it; empty for none."
+          error={eventProblem()}
+        >
           <TextInput
             initial=""
             placeholder="board:42"
@@ -287,9 +296,7 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
           </div>
         )}
       </Show>
-      <Show when={transcript()}>
-        {(reply) => <DryRunTranscript reply={reply()} project={props.summary.project} />}
-      </Show>
+      <Show when={transcript()}>{(reply) => <DryRunTranscript reply={reply()} project={props.summary.project} />}</Show>
       <div role="status">
         <Status busy={busy()} error={error()} />
       </div>
@@ -306,7 +313,7 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
 }
 
 /** A dry run's planned calls, how it ended, and what it printed. */
-export function DryRunTranscript(props: { reply: FlowDryRunReply; project?: string }) {
+function DryRunTranscript(props: { reply: FlowDryRunReply; project?: string }) {
   const outcome = () =>
     props.reply.outcome === "waiting"
       ? "Stopped at the first wait."

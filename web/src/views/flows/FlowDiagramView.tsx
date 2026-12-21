@@ -3,8 +3,8 @@
 //! marker opens that run. Geometry comes from `diagramLayout.ts`.
 
 import { createMemo, For, Show } from "solid-js";
-import type { FlowDiagram, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { statusLabel } from "../../app/services/runs";
+import type { FlowDiagram, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, type PlacedNode } from "./diagramLayout";
 
 /** Characters of a label that fit a node; the full label is the node's tooltip. */
@@ -27,7 +27,8 @@ const KIND_NAMES: Record<string, string> = {
 function tooltip(placed: PlacedNode): string {
   const { node, runs } = placed;
   const lines = [`${KIND_NAMES[node.kind] ?? node.kind}: ${node.label}`, node.line ? `line ${node.line}` : ""];
-  for (const run of runs) lines.push(`run ${run.id}: ${statusLabel(run.status)}${run.waitingOn ? `, ${run.waitingOn}` : ""}`);
+  for (const run of runs)
+    lines.push(`run ${run.id}: ${statusLabel(run.status)}${run.waitingOn ? `, ${run.waitingOn}` : ""}`);
   return lines.filter(Boolean).join("\n");
 }
 

@@ -1,6 +1,7 @@
-//! Canned Flows and Inbox for the demo: two flows of the demo project, a check that flags
-//! lines marked `TODO`, and decisions to answer. Answers apply in memory and the Inbox is
-//! pushed like the daemon's; flow saves and settings are refused like every other demo write.
+//! Canned Flows and Inbox for the demo: two flows of the demo project with their diagrams, a
+//! check that flags lines marked `TODO`, decisions to answer, and runs (`runs.ts`). Answers
+//! apply in memory and the Inbox is pushed like the daemon's; flow saves and settings are
+//! refused like every other demo write.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../transport/types";
 import type { DemoDaemon } from "./daemon";
+import { DELIVER_DIAGRAM, DemoRuns, TIDY_DIAGRAM } from "./runs";
 
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 type SummaryInit = MessageInitShape<typeof FlowSummarySchema>;
@@ -74,7 +76,7 @@ flow(
 )
 `;
 
-const flows: { summary: SummaryInit; text: string; testText: string }[] = [
+const flows: { summary: SummaryInit; text: string; testText: string; diagram: typeof DELIVER_DIAGRAM }[] = [
   {
     summary: {
       project: PROJECT,
@@ -83,8 +85,6 @@ const flows: { summary: SummaryInit; text: string; testText: string }[] = [
       mode: "on",
       owner: "host",
       approval: "not_required",
-      liveRuns: 2,
-      needsYou: 1,
       description: "Rebase, review with you, land.",
       triggers: [{ type: "start", summary: "start()" }],
       inputs: [
@@ -97,6 +97,7 @@ const flows: { summary: SummaryInit; text: string; testText: string }[] = [
     },
     text: DELIVER,
     testText: DELIVER_TEST,
+    diagram: DELIVER_DIAGRAM,
   },
   {
     summary: {
@@ -113,6 +114,7 @@ const flows: { summary: SummaryInit; text: string; testText: string }[] = [
     },
     text: TIDY,
     testText: "",
+    diagram: TIDY_DIAGRAM,
   },
 ];
 
@@ -148,10 +150,10 @@ function decisions(): DecisionInit[] {
       asker: "flow:deliver#r-12",
       run: "r-12",
       title: "preset-path-check is ready for review",
-      body: "**SW-44** DNS proxy for granular network access.\n\nChecks passed on `c27f5d3`. AI review: approve, no notes.",
+      body: "**SW-42** Fix the preset path check.\n\nChecks passed on `c27f5d3`. AI review: approve, no notes.",
       about: [
         { kind: "worktree", id: "preset-path-check", label: "preset-path-check" },
-        { kind: "card", id: "SW-44", label: "SW-44" },
+        { kind: "card", id: "SW-42", label: "SW-42" },
         { kind: "run", id: "r-12", label: "deliver #12" },
       ],
       choices: [
@@ -193,21 +195,30 @@ function decisions(): DecisionInit[] {
 export class DemoFlows {
   #decisions = decisions();
   #revision = 1;
+  /** Moves with the runs: their counts are part of each flow's summary. */
+  #flowsRevision = 1;
+  readonly runs: DemoRuns;
 
   constructor(readonly daemon: DemoDaemon) {
-    daemon.on("flows", ({ query }) =>
-      query.get("since") === "1"
-        ? { unchanged: true, revision: "1" }
-        : { flows: flows.map((each) => each.summary), revision: "1" },
-    );
+    this.runs = new DemoRuns(daemon);
+    this.runs.changed = () => this.#flowsRevision++;
+    const summary = (each: (typeof flows)[number]) => ({
+      ...each.summary,
+      ...this.runs.counts(each.summary.name ?? ""),
+    });
+    daemon.on("flows", ({ query }) => {
+      const revision = String(this.#flowsRevision);
+      return query.get("since") === revision ? { unchanged: true, revision } : { flows: flows.map(summary), revision };
+    });
     daemon.on("flow", ({ params }) => {
       const found = flows.find((each) => each.summary.name === params.name);
       if (!found) return undefined;
       return {
-        summary: found.summary,
+        summary: summary(found),
         text: found.text,
         testText: found.testText,
         diagnostics: check(found.summary.name ?? "", found.text, found.testText),
+        diagram: found.diagram,
       };
     });
     daemon.change("flowCheck", ({ request }) => {

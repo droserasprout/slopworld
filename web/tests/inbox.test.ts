@@ -353,7 +353,8 @@ describe("decision links", () => {
     expect(decisionLinks(named).map(({ label }) => label)).toEqual(["deliver #12"]);
     expect(decisionLinks(decision("d"))).toEqual([]);
     expect(linkOpens({ kind: "worktree" })).toBe(true);
-    expect(linkOpens({ kind: "run" })).toBe(false);
+    expect(linkOpens({ kind: "run" })).toBe(true);
+    expect(linkOpens({ kind: "check" })).toBe(false);
   });
 });
 

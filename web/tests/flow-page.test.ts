@@ -6,6 +6,7 @@ import { FlowsService } from "../src/app/services/flows";
 import {
   FlowCheckReplySchema,
   FlowCheckRequestSchema,
+  FlowSettingsSchema,
   FlowSourceSchema,
   FlowSummarySchema,
   type FlowTestResult,
@@ -19,6 +20,7 @@ import {
   type FlowTexts,
   newerSaved,
   shownDiagnostics,
+  shownDiagram,
   showsSaved,
 } from "../src/views/flows/flowPage";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
@@ -140,6 +142,21 @@ describe("flow page draft", () => {
     expect(editor.current.text).toBe("C");
   });
 
+  it("draws the draft's diagram from a check and falls back to the saved one", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    expect(shownDiagram(state())).toBeUndefined();
+    let nodes: { id: string; kind: string; label: string; line: number }[] = [];
+    daemon.route("POST /api/flows/check", () => reply(FlowCheckReplySchema, { diagram: { nodes } }));
+    editor.type("A2");
+    nodes = [{ id: "n0", kind: "function", label: "main", line: 1 }];
+    await page.check(editor.texts());
+    expect(shownDiagram(state())?.nodes.map(({ label }) => label)).toEqual(["main"]);
+    // A check that draws nothing (the source does not parse) shows the saved version's.
+    nodes = [];
+    await page.check(editor.texts());
+    expect(state().diagram).toBeNull();
+  });
+
   it("offers approval only for a loaded, current, unchanged pending version", async () => {
     const daemon = await routedHub();
     const read = deferred<Uint8Array>();
@@ -164,6 +181,12 @@ describe("flow page draft", () => {
     editor.type("A");
     await page.settings({ approved: true });
     expect(daemon.to("PUT /api/flows/p1/deliver/settings")).toHaveLength(1);
+    // The approval names the version on screen, so the daemon refuses it for any other.
+    const sent = fromBinary(FlowSettingsSchema, daemon.to("PUT /api/flows/p1/deliver/settings")[0]!.body!);
+    expect(sent).toMatchObject({ approved: true, approvedHash: "a" });
+    await page.settings({ mode: "dry_run" });
+    const mode = fromBinary(FlowSettingsSchema, daemon.to("PUT /api/flows/p1/deliver/settings")[1]!.body!);
+    expect(mode.approvedHash).toBeUndefined();
   });
 
   it("keeps a clean editor on the new daemon's source and a draft inert after a switch", async () => {

@@ -19,8 +19,8 @@ import {
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
-import { openRun } from "../../views/inbox/links";
 import { readerRowMenu } from "../../views/files/FileMenu";
+import { openRun } from "../../views/inbox/links";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
 import { readerStatus, soleMainCheckout } from "../../views/readers/readerStatus";
 import { pinFileView } from "../../views/readers/targets";

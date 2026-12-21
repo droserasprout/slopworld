@@ -10,6 +10,7 @@ import { isLive, statusLabel } from "../../app/services/runs";
 import type { Decision, FlowLink, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { useValue } from "../../ui/reactive";
 import { openDecision, openRun } from "../inbox/links";
+import "./flows.css";
 
 /** What a panel is about: project (ID or name), worktrees (IDs or names) and cards (IDs or keys). */
 export interface SubjectRefs {
@@ -32,7 +33,10 @@ const inProject = (project: string, refs: SubjectRefs) => !refs.projects.length 
 export function runsAbout(runs: readonly RunSummary[], refs: SubjectRefs): RunSummary[] {
   return runs
     .filter((run) => inProject(run.project, refs) && linkMatches(run.subject, refs))
-    .sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || (a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : 0));
+    .sort(
+      (a, b) =>
+        Number(isLive(b)) - Number(isLive(a)) || (a.updatedMs > b.updatedMs ? -1 : a.updatedMs < b.updatedMs ? 1 : 0),
+    );
 }
 
 /** Open decisions about the subjects, or asked by a run about them. */
@@ -70,7 +74,12 @@ export function FlowActivity(props: { refs: SubjectRefs; compact?: boolean }) {
   const about = createMemo(() => runsAbout(list()?.runs ?? [], props.refs));
   const shown = createMemo(() => {
     const live = about().filter(isLive);
-    return [...live, ...about().filter((run) => !isLive(run)).slice(0, ENDED_SHOWN)];
+    return [
+      ...live,
+      ...about()
+        .filter((run) => !isLive(run))
+        .slice(0, ENDED_SHOWN),
+    ];
   });
   const pending = createMemo(() => decisionsAbout(reply()?.decisions ?? [], props.refs, list()?.runs ?? []));
   return (

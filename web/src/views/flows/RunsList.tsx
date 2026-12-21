@@ -51,7 +51,7 @@ export function RunsList(props: { runs: readonly RunSummary[]; showFlow?: boolea
   );
 }
 
-export function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
+function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
   const app = useApp();
   const now = Date.now();
   return (

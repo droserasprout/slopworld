@@ -447,6 +447,10 @@ export class World {
     }),
     agent("tests", "pi", "working"),
     agent("release", "claude", "down"),
+    // Spawned by the Deliver run under review: the agent tree shows the run as its parent.
+    agent("preset-review", "claude", "idle", {
+      worker: { enabled: true, parent: "flow:deliver#r-12", taskId: "t-202", durable: false },
+    }),
   ];
 
   tasks: TaskInit[] = [
