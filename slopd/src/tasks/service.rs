@@ -488,9 +488,12 @@ impl Tasks {
         let order = entry.order;
         // A gate record belongs to one finish. A fresh finish replaces it: a gated one with its
         // own record, an ungated one with none, so a record left from before a follow-up never
-        // reads as this finish's verdict. A revised finish of a settled task keeps the verdict,
-        // and a finish while checks run belongs to the round already recorded.
-        let fresh = !entry.task.status.is_terminal() && entry.task.status != Status::Checking;
+        // reads as this finish's verdict. A revised finish of a settled task keeps the verdict;
+        // a finish while checks run, and the daemon's settling of a round (the gate's own
+        // verdicts), belong to the record already there.
+        let fresh = !entry.task.status.is_terminal()
+            && entry.task.status != Status::Checking
+            && !matches!(by, Writer::Daemon);
         task.record_update(by.label().into(), status, note);
         if gate.is_some() || (fresh && status.is_terminal()) {
             task.gate = gate;

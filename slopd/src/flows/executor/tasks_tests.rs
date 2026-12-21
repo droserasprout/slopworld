@@ -1017,11 +1017,18 @@ async fn an_ungated_finish_after_a_followup_drops_the_previous_finishs_gate() {
         .task_store()
         .run(move |tasks| {
             tasks.reopen_for_followup(&id, &recipient, Writer::Daemon)?;
-            tasks.update(&recipient, &recipient, &id, Status::Accepted, None)
+            tasks.update(&recipient, &recipient, &id, Status::Accepted, None)?;
+            // The recipient's own finish, which no gate held.
+            tasks.update(
+                &recipient,
+                &recipient,
+                &id,
+                Status::Done,
+                Some("again".into()),
+            )
         })
         .await
         .unwrap();
-    end(&fixture, &task, Status::Done, None, &[]).await;
     assert!(fixture.task(&task).await.gate.is_none());
     let value = ready(fixture.check(&ctx, "task.send", send, &spec).await);
     assert_eq!(
