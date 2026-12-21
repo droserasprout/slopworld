@@ -44,8 +44,34 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
+    migrate(&tx)?;
     tx.commit()?;
     Ok(db)
+}
+
+/// Columns added after a table first shipped: `CREATE TABLE IF NOT EXISTS` leaves an older
+/// file's table as it was, so each is added here when missing. Additive only, in the open
+/// transaction; a new file already has them from `schema.sql`.
+const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
+    ("decisions", "items", "TEXT NOT NULL DEFAULT '[]'"),
+    ("decisions", "answer_items", "TEXT"),
+];
+
+fn migrate(db: &Connection) -> Result<()> {
+    for (table, column, declaration) in ADDED_COLUMNS {
+        let present: bool = db
+            .prepare(&format!(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name=?1)"
+            ))?
+            .query_row([column], |row| row.get(0))?;
+        if !present {
+            db.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
+            ))
+            .with_context(|| format!("adding {table}.{column}"))?;
+        }
+    }
+    Ok(())
 }
 
 macro_rules! text_enum {
@@ -119,7 +145,8 @@ text_enum! {
 }
 
 text_enum! {
-    /// `none`, `optional`, `required`: whether an answer carries a comment.
+    /// `none`, `optional`, `required`: whether an answer carries a comment, or a checked
+    /// item its text.
     CommentRule {
         None = "none",
         Optional = "optional",
@@ -199,6 +226,39 @@ pub(crate) struct DecisionChoice {
     pub(crate) key: String,
     pub(crate) label: String,
     pub(crate) comment: CommentRule,
+}
+
+/// One item of a decision (`decisions.items`): a row the user ticks or clears and may write
+/// a line of text on. `checked` is the row's default; `input` whether it takes text, which a
+/// `required` row needs only when ticked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct DecisionItem {
+    pub(crate) key: String,
+    pub(crate) label: String,
+    #[serde(default)]
+    pub(crate) description: String,
+    pub(crate) checked: bool,
+    pub(crate) input: CommentRule,
+}
+
+/// One item as answered (`decisions.answer_items`), in the asked order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DecisionItemAnswer {
+    pub(crate) key: String,
+    pub(crate) checked: bool,
+    #[serde(default)]
+    pub(crate) text: String,
+}
+
+impl DecisionItem {
+    /// The row as a default answer gives it: its default tick and no text.
+    pub(crate) fn default_answer(&self) -> DecisionItemAnswer {
+        DecisionItemAnswer {
+            key: self.key.clone(),
+            checked: self.checked,
+            text: String::new(),
+        }
+    }
 }
 
 // ── Pending cleanups ──

@@ -9,7 +9,7 @@
 //! publishes `InboxChanged`. The engine (`ask.host`) calls the same coordinator.
 
 use super::events::{Actor, Cause, EventKind, EventSink, NewEvent};
-use super::store::{CommentRule, DecisionChoice, DecisionState};
+use super::store::{CommentRule, DecisionChoice, DecisionItem, DecisionItemAnswer, DecisionState};
 use anyhow::Context;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,12 @@ pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_COMMENT_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_CHOICES: usize = 20;
 pub(crate) const MAX_ABOUT: usize = 20;
+/// Most items (rows) on one decision, and the characters of an item's label and description.
+pub(crate) const MAX_ITEMS: usize = 200;
+pub(crate) const MAX_ITEM_LABEL_CHARS: usize = 200;
+pub(crate) const MAX_ITEM_DESCRIPTION_CHARS: usize = 2000;
+/// Most bytes in an item's answer text.
+pub(crate) const MAX_ITEM_TEXT_BYTES: usize = 4 * 1024;
 
 /// Most closed decisions a list returns besides every open one.
 const CLOSED_LIMIT: usize = 200;
@@ -127,6 +133,8 @@ pub(crate) struct AskRequest {
     /// Empty: an open question answered by a comment under `comment`.
     pub(crate) choices: Vec<DecisionChoice>,
     pub(crate) comment: CommentRule,
+    /// Rows the user ticks and may write on, answered with the choice.
+    pub(crate) items: Vec<DecisionItem>,
     pub(crate) deadline_ms: Option<u64>,
     pub(crate) default_choice: Option<String>,
 }
@@ -160,6 +168,8 @@ impl AnsweredBy {
 pub(crate) struct AnswerRecord {
     pub(crate) choice: String,
     pub(crate) comment: String,
+    /// Every item of the decision, in the asked order.
+    pub(crate) items: Vec<DecisionItemAnswer>,
     pub(crate) by: AnsweredBy,
     pub(crate) at_ms: u64,
 }
@@ -170,6 +180,8 @@ pub(crate) struct Reply {
     /// A choice key; empty for an open question.
     pub(crate) choice: String,
     pub(crate) comment: String,
+    /// The items the user changed or wrote on, any order; the rest keep their defaults.
+    pub(crate) items: Vec<DecisionItemAnswer>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -185,6 +197,7 @@ pub(crate) struct Decision {
     pub(crate) about: Vec<Reference>,
     pub(crate) choices: Vec<DecisionChoice>,
     pub(crate) comment: CommentRule,
+    pub(crate) items: Vec<DecisionItem>,
     pub(crate) deadline_ms: Option<u64>,
     pub(crate) default_choice: Option<String>,
     pub(crate) state: DecisionState,
@@ -310,8 +323,8 @@ impl DecisionStore {
             let thread = ask.thread.clone().unwrap_or_else(|| format!("ask:{id}"));
             tx.prepare_cached(
                 "INSERT INTO decisions (id, project, asker, run, idx, thread, title, body, about,
-                     choices, comment, deadline_ms, default_choice, state, created_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                     choices, comment, deadline_ms, default_choice, state, created_ms, items)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             )?
             .execute(params![
                 id,
@@ -329,6 +342,7 @@ impl DecisionStore {
                 ask.default_choice,
                 DecisionState::Open.as_str(),
                 sql_ms(now),
+                json(&ask.items)?,
             ])?;
             let decision = folded(tx, &id)?.context("the asked decision is missing")?;
             let event = event(
@@ -351,7 +365,7 @@ impl DecisionStore {
             let reply = check_reply(&decision, reply)?;
             tx.prepare_cached(
                 "UPDATE decisions SET state=?2, choice=?3, answer_comment=?4,
-                     answered_by=?5, answered_ms=?6
+                     answered_by=?5, answered_ms=?6, answer_items=?7
                  WHERE id=?1 AND state='open'",
             )?
             .execute(params![
@@ -361,6 +375,7 @@ impl DecisionStore {
                 reply.comment,
                 AnsweredBy::Host.as_str(),
                 sql_ms(now),
+                json(&reply.items)?,
             ])?;
             let decision = folded(tx, &id)?.context("the answered decision is missing")?;
             let event = event(
@@ -678,20 +693,27 @@ fn expire_rows(
     tx: &Transaction<'_>,
     now: u64,
 ) -> Result<(Vec<Decision>, Vec<NewEvent>), DecisionError> {
-    let due: Vec<(String, i64, Option<String>)> = tx
+    let due: Vec<(String, i64, Option<String>, String)> = tx
         .prepare_cached(
-            "SELECT id, deadline_ms, default_choice FROM decisions
+            "SELECT id, deadline_ms, default_choice, items FROM decisions
              WHERE state='open' AND deadline_ms IS NOT NULL AND deadline_ms<=?
              ORDER BY deadline_ms, rowid",
         )?
-        .query_map([sql_ms(now)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .query_map([sql_ms(now)], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let mut expired = Vec::with_capacity(due.len());
     let mut events = Vec::with_capacity(due.len());
-    for (id, deadline, default) in due {
+    for (id, deadline, default, items) in due {
+        // The default answer ticks each item as asked and writes nothing on it.
+        let items = default
+            .as_ref()
+            .map(|_| default_items(&id, &items))
+            .transpose()?;
         tx.prepare_cached(
             "UPDATE decisions SET state=?2, choice=?3, answer_comment='',
-                 answered_by=?4, answered_ms=?5
+                 answered_by=?4, answered_ms=?5, answer_items=?6
              WHERE id=?1 AND state='open'",
         )?
         .execute(params![
@@ -700,6 +722,7 @@ fn expire_rows(
             default,
             AnsweredBy::Deadline.as_str(),
             deadline,
+            items,
         ])?;
         let decision = folded(tx, &id)?.context("the expired decision is missing")?;
         let kind = match default {
@@ -715,6 +738,18 @@ fn expire_rows(
         expired.push(decision);
     }
     Ok((expired, events))
+}
+
+/// A stored `items` column as its default answer, encoded for `answer_items`.
+fn default_items(id: &str, items: &str) -> anyhow::Result<String> {
+    let items: Vec<DecisionItem> =
+        serde_json::from_str(items).with_context(|| format!("decision {id} items"))?;
+    json(
+        &items
+            .iter()
+            .map(DecisionItem::default_answer)
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// A connection slot. A panic mid-transaction drops the connection; the next call reopens it.
@@ -774,6 +809,7 @@ fn validate(mut ask: AskRequest, now: u64) -> Result<AskRequest, DecisionError> 
             choice.label.clone_from(&choice.key);
         }
     }
+    validate_items(&mut ask.items)?;
     if ask.choices.is_empty() {
         if ask.comment == CommentRule::None {
             return invalid(
@@ -819,8 +855,95 @@ fn validate(mut ask: AskRequest, now: u64) -> Result<AskRequest, DecisionError> 
     Ok(ask)
 }
 
-/// The reply checked against the decision's choices and comment rules.
+/// Items trimmed, keyed uniquely and within their limits; an empty label takes the key.
+fn validate_items(items: &mut [DecisionItem]) -> Result<(), DecisionError> {
+    if items.len() > MAX_ITEMS {
+        return invalid(format!("A decision has at most {MAX_ITEMS} items."));
+    }
+    let mut keys = std::collections::HashSet::new();
+    for item in items {
+        item.key = trimmed(std::mem::take(&mut item.key));
+        item.label = trimmed(std::mem::take(&mut item.label));
+        item.description = trimmed(std::mem::take(&mut item.description));
+        if item.key.is_empty() {
+            return invalid("An item needs a key.");
+        }
+        if !keys.insert(item.key.clone()) {
+            return invalid(format!("The item `{}` is given twice.", item.key));
+        }
+        if item.label.is_empty() {
+            item.label.clone_from(&item.key);
+        }
+        if item.label.chars().count() > MAX_ITEM_LABEL_CHARS {
+            return invalid(format!(
+                "The label of item `{}` is over {MAX_ITEM_LABEL_CHARS} characters.",
+                item.key
+            ));
+        }
+        if item.description.chars().count() > MAX_ITEM_DESCRIPTION_CHARS {
+            return invalid(format!(
+                "The description of item `{}` is over {MAX_ITEM_DESCRIPTION_CHARS} characters.",
+                item.key
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Every item of the decision answered, in the asked order: the reply's rows checked against
+/// the items' input rules, the rows it leaves out at their defaults.
+fn reply_items(
+    decision: &Decision,
+    given: Vec<DecisionItemAnswer>,
+) -> Result<Vec<DecisionItemAnswer>, DecisionError> {
+    let mut answers: Vec<Option<DecisionItemAnswer>> = vec![None; decision.items.len()];
+    for mut answer in given {
+        answer.key = trimmed(std::mem::take(&mut answer.key));
+        answer.text = trimmed(std::mem::take(&mut answer.text));
+        let Some(index) = decision
+            .items
+            .iter()
+            .position(|item| item.key == answer.key)
+        else {
+            return invalid(if decision.items.is_empty() {
+                format!("This decision has no items; `{}` is not one.", answer.key)
+            } else {
+                format!("`{}` is not an item of this decision.", answer.key)
+            });
+        };
+        if answers[index].is_some() {
+            return invalid(format!("The item `{}` is answered twice.", answer.key));
+        }
+        answers[index] = Some(answer);
+    }
+    decision
+        .items
+        .iter()
+        .zip(answers)
+        .map(|(item, answer)| {
+            let answer = answer.unwrap_or_else(|| item.default_answer());
+            if answer.text.len() > MAX_ITEM_TEXT_BYTES {
+                return invalid(format!(
+                    "The text of item `{}` is over {MAX_ITEM_TEXT_BYTES} bytes.",
+                    item.key
+                ));
+            }
+            match item.input {
+                CommentRule::None if !answer.text.is_empty() => {
+                    invalid(format!("The item `{}` takes no text.", item.key))
+                }
+                CommentRule::Required if answer.checked && answer.text.is_empty() => {
+                    invalid(format!("The item `{}` needs text when checked.", item.key))
+                }
+                _ => Ok(answer),
+            }
+        })
+        .collect()
+}
+
+/// The reply checked against the decision's choices, comment rules and items.
 fn check_reply(decision: &Decision, mut reply: Reply) -> Result<Reply, DecisionError> {
+    reply.items = reply_items(decision, std::mem::take(&mut reply.items))?;
     reply.choice = trimmed(std::mem::take(&mut reply.choice));
     reply.comment = trimmed(std::mem::take(&mut reply.comment));
     let rule = if decision.choices.is_empty() {
@@ -859,7 +982,7 @@ fn check_reply(decision: &Decision, mut reply: Reply) -> Result<Reply, DecisionE
 
 const COLUMNS: &str = "id, project, asker, run, idx, thread, title, body, about, choices, comment,
     deadline_ms, default_choice, state, choice, answer_comment, answered_by, answered_ms,
-    created_ms";
+    created_ms, items, answer_items";
 
 /// A row before its JSON and text columns are decoded.
 struct Row {
@@ -882,6 +1005,8 @@ struct Row {
     answered_by: Option<String>,
     answered_ms: Option<i64>,
     created_ms: i64,
+    items: String,
+    answer_items: Option<String>,
 }
 
 impl Row {
@@ -906,6 +1031,8 @@ impl Row {
             answered_by: r.get(16)?,
             answered_ms: r.get(17)?,
             created_ms: r.get(18)?,
+            items: r.get(19)?,
+            answer_items: r.get(20)?,
         })
     }
 
@@ -913,6 +1040,14 @@ impl Row {
         let id = self.id;
         let state = DecisionState::parse(&self.state)
             .with_context(|| format!("decision {id} has state `{}`", self.state))?;
+        let items: Vec<DecisionItem> =
+            serde_json::from_str(&self.items).with_context(|| format!("decision {id} items"))?;
+        // An answer recorded before decisions had items has none; any row then has its default.
+        let answer_items = match &self.answer_items {
+            Some(text) => serde_json::from_str(text)
+                .with_context(|| format!("decision {id} answered items"))?,
+            None => items.iter().map(DecisionItem::default_answer).collect(),
+        };
         let answer = match (
             self.answered_by.as_deref().and_then(AnsweredBy::parse),
             self.answered_ms,
@@ -925,6 +1060,7 @@ impl Row {
                 Some(AnswerRecord {
                     choice: self.choice.unwrap_or_default(),
                     comment: self.answer_comment.unwrap_or_default(),
+                    items: answer_items,
                     by,
                     at_ms: ms_from_sql(at_ms),
                 })
@@ -939,6 +1075,7 @@ impl Row {
             choices: serde_json::from_str(&self.choices)
                 .with_context(|| format!("decision {id} choices"))?,
             comment: CommentRule::parse(&self.comment).unwrap_or(CommentRule::None),
+            items,
             id,
             project: self.project,
             run: self.run,

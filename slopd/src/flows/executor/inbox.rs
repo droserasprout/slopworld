@@ -130,6 +130,7 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         about,
         choices,
         comment,
+        items: Vec::new(),
         // Without a default the decision still carries the deadline: the Inbox expires it
         // then, so an answer and the timeout are one transition on the decision.
         deadline_ms: deadline,

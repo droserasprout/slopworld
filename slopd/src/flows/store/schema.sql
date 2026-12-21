@@ -93,7 +93,10 @@ CREATE TABLE IF NOT EXISTS decisions (
     answer_comment TEXT,
     answered_by TEXT,                 -- host | deadline
     answered_ms INTEGER,
-    created_ms INTEGER NOT NULL
+    created_ms INTEGER NOT NULL,
+    -- Added after the first release; older files gain them in store::migrate (SW-716).
+    items TEXT NOT NULL DEFAULT '[]', -- JSON [{"key","label","description","checked","input"}]
+    answer_items TEXT                 -- JSON [{"key","checked","text"}] once answered
 );
 CREATE INDEX IF NOT EXISTS decisions_open ON decisions(state, created_ms);
 CREATE INDEX IF NOT EXISTS decisions_thread ON decisions(thread, created_ms);

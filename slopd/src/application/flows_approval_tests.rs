@@ -51,6 +51,7 @@ async fn answer(app: &Application, id: &str, choice: &str) {
             Reply {
                 choice: choice.into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await
@@ -205,6 +206,7 @@ async fn a_new_save_withdraws_the_open_request() {
                 Reply {
                     choice: APPROVE.into(),
                     comment: String::new(),
+                    items: Vec::new(),
                 },
             )
             .await,

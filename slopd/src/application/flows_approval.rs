@@ -386,6 +386,7 @@ fn question(
             },
         ],
         comment: CommentRule::None,
+        items: Vec::new(),
         deadline_ms: None,
         default_choice: None,
     }

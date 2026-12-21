@@ -36,6 +36,7 @@ fn question(title: &str) -> AskRequest {
             },
         ],
         comment: CommentRule::None,
+        items: Vec::new(),
         deadline_ms: None,
         default_choice: None,
     }
@@ -132,6 +133,7 @@ async fn a_decision_notice_stays_until_the_decision_leaves_the_inbox() {
             Reply {
                 choice: "land".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await
@@ -147,6 +149,7 @@ async fn a_decision_notice_stays_until_the_decision_leaves_the_inbox() {
             Reply {
                 choice: "wait".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await;
@@ -262,6 +265,7 @@ async fn references_are_checked_in_the_project_and_answers_land_on_their_cards()
             Reply {
                 choice: "land".into(),
                 comment: "Looks good".into(),
+                items: Vec::new(),
             },
         )
         .await
@@ -352,6 +356,7 @@ async fn decision_changes_are_journaled_in_the_workspace_outbox() {
     let land = Reply {
         choice: "land".into(),
         comment: String::new(),
+        items: Vec::new(),
     };
     inbox.answer(&answered.id, land).await.unwrap();
     let withdrawn = inbox.ask(question("Rebase?"), Viewer::Any).await.unwrap();
@@ -368,6 +373,7 @@ async fn decision_changes_are_journaled_in_the_workspace_outbox() {
     let late = Reply {
         choice: "wait".into(),
         comment: String::new(),
+        items: Vec::new(),
     };
     assert!(matches!(
         inbox.answer(&answered.id, late).await,
@@ -588,6 +594,7 @@ async fn an_answer_racing_a_delayed_ask_publication_leaves_no_stale_notice() {
                     Reply {
                         choice: "wait".into(),
                         comment: String::new(),
+                        items: Vec::new(),
                     },
                 )
                 .await
@@ -748,6 +755,7 @@ async fn a_late_answer_publishes_the_expiry_it_lost_to() {
             Reply {
                 choice: "land".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await;
@@ -923,6 +931,7 @@ async fn answers_whose_card_activity_was_lost_are_replayed_once_after_a_restart(
     let land = || Reply {
         choice: "land".into(),
         comment: String::new(),
+        items: Vec::new(),
     };
     let lost = inbox.ask(about(), Viewer::Any).await.unwrap();
     let kept = inbox.ask(about(), Viewer::Any).await.unwrap();
@@ -986,6 +995,7 @@ async fn an_answer_reaches_its_card_after_two_prefix_changes() {
             Reply {
                 choice: "land".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await
@@ -1032,6 +1042,7 @@ async fn a_card_write_failing_during_a_replay_is_retried_on_the_next_tick() {
             Reply {
                 choice: "land".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await
@@ -1206,6 +1217,7 @@ async fn card_activity_is_dated_when_the_answer_took_effect() {
     let land = Reply {
         choice: "land".into(),
         comment: String::new(),
+        items: Vec::new(),
     };
     let answered = inbox.answer(&asked.id, land).await.unwrap();
     let at_ms = answered.answer.unwrap().at_ms;

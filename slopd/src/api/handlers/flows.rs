@@ -953,6 +953,7 @@ pub(crate) async fn ask_decision(
         about,
         choices,
         comment: comment_rule(&q.comment)?,
+        items: Vec::new(),
         deadline_ms,
         default_choice: q.default_choice,
     };
@@ -1034,6 +1035,7 @@ pub(crate) async fn answer_decision(
     let reply = Reply {
         choice: q.choice,
         comment: q.comment,
+        items: Vec::new(),
     };
     let decision = Inbox::new(&m)
         .answer(&id, reply)

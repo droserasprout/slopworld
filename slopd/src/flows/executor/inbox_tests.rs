@@ -89,6 +89,7 @@ async fn an_ask_parks_on_its_decision_until_the_user_answers() {
     let reply = Reply {
         choice: "changes".into(),
         comment: "Rename it".into(),
+        items: Vec::new(),
     };
     Inbox::new(&fixture.app).answer(&id, reply).await.unwrap();
     let answer = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
@@ -107,6 +108,7 @@ async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
     let reply = Reply {
         choice: "land".into(),
         comment: String::new(),
+        items: Vec::new(),
     };
     Inbox::new(&fixture.app)
         .answer(&first, reply)
@@ -242,6 +244,7 @@ async fn a_recheck_that_cannot_read_its_decision_stays_parked() {
             Reply {
                 choice: "land".into(),
                 comment: String::new(),
+                items: Vec::new(),
             },
         )
         .await

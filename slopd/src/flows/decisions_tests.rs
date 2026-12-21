@@ -97,6 +97,7 @@ fn ask(title: &str) -> AskRequest {
             choice("changes", CommentRule::Required),
         ],
         comment: CommentRule::None,
+        items: Vec::new(),
         deadline_ms: None,
         default_choice: None,
     }
@@ -135,6 +136,7 @@ fn reply(choice: &str, comment: &str) -> Reply {
     Reply {
         choice: choice.into(),
         comment: comment.into(),
+        items: Vec::new(),
     }
 }
 
@@ -163,6 +165,7 @@ async fn ask_then_answer_records_the_answer_once_and_appends_events() {
         Some(AnswerRecord {
             choice: "land".into(),
             comment: String::new(),
+            items: Vec::new(),
             by: AnsweredBy::Host,
             at_ms: NOW + 5,
         })
@@ -379,6 +382,7 @@ async fn deadlines_expire_to_the_default_and_idle_ticks_skip_the_database() {
         Some(AnswerRecord {
             choice: "land".into(),
             comment: String::new(),
+            items: Vec::new(),
             by: AnsweredBy::Deadline,
             at_ms: NOW + 1000,
         })
@@ -786,4 +790,234 @@ async fn a_run_s_ask_without_a_default_refuses_answers_past_its_deadline_and_exp
         "{:?}",
         f.events.kinds()
     );
+}
+
+fn item(key: &str, checked: bool, input: CommentRule) -> DecisionItem {
+    DecisionItem {
+        key: key.into(),
+        label: format!("Row {key}"),
+        description: String::new(),
+        checked,
+        input,
+    }
+}
+
+fn row(key: &str, checked: bool, text: &str) -> DecisionItemAnswer {
+    DecisionItemAnswer {
+        key: key.into(),
+        checked,
+        text: text.into(),
+    }
+}
+
+/// `a` ticked with optional text, `b` cleared without text, `c` ticked needing text.
+fn with_items(title: &str) -> AskRequest {
+    AskRequest {
+        items: vec![
+            item("a", true, CommentRule::Optional),
+            item("b", false, CommentRule::None),
+            item("c", true, CommentRule::Required),
+        ],
+        ..ask(title)
+    }
+}
+
+fn reply_items(choice: &str, items: Vec<DecisionItemAnswer>) -> Reply {
+    Reply {
+        items,
+        ..reply(choice, "")
+    }
+}
+
+#[tokio::test]
+async fn an_answer_carries_every_item_in_the_asked_order_with_defaults_for_the_rest() {
+    let f = fixture();
+    let asked = f
+        .store
+        .ask(with_items("Clean up?"), NOW)
+        .await
+        .value
+        .unwrap();
+    assert_eq!(asked.items.len(), 3);
+    assert_eq!(f.store.get(&asked.id).await.unwrap(), Some(asked.clone()));
+
+    // Rows come in any order; `b` is left out and keeps its default.
+    let answered = f
+        .store
+        .answer(
+            &asked.id,
+            reply_items(
+                "land",
+                vec![row(" c ", true, "  keep the log "), row("a", false, "")],
+            ),
+            NOW + 5,
+        )
+        .await
+        .value
+        .unwrap();
+    assert_eq!(
+        answered.answer.unwrap().items,
+        vec![
+            row("a", false, ""),
+            row("b", false, ""),
+            row("c", true, "keep the log"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn item_replies_are_refused_when_unknown_repeated_or_missing_required_text() {
+    let f = fixture();
+    let asked = f
+        .store
+        .ask(with_items("Clean up?"), NOW)
+        .await
+        .value
+        .unwrap();
+    let refused = |items: Vec<DecisionItemAnswer>| {
+        let store = f.store.clone();
+        let id = asked.id.clone();
+        async move {
+            match store
+                .answer(&id, reply_items("land", items), NOW + 1)
+                .await
+                .value
+            {
+                Err(DecisionError::Invalid(message)) => message,
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+    };
+    assert!(
+        refused(vec![row("z", true, "")])
+            .await
+            .contains("`z` is not an item")
+    );
+    assert!(
+        refused(vec![row("a", true, ""), row("a", false, "")])
+            .await
+            .contains("answered twice")
+    );
+    // `c` is ticked by default and requires text, so leaving it out is refused too.
+    assert!(refused(Vec::new()).await.contains("`c` needs text"));
+    assert!(
+        refused(vec![row("b", true, "no")])
+            .await
+            .contains("takes no text")
+    );
+    assert!(
+        refused(vec![row("c", true, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1))])
+            .await
+            .contains("over")
+    );
+    // A cleared required row needs no text; the decision is still open after the refusals.
+    let answered = f
+        .store
+        .answer(
+            &asked.id,
+            reply_items("land", vec![row("c", false, "")]),
+            NOW + 2,
+        )
+        .await
+        .value
+        .unwrap();
+    assert_eq!(answered.answer.unwrap().items[2], row("c", false, ""));
+
+    // A decision without items refuses any row.
+    let plain = f.store.ask(ask("Plain"), NOW).await.value.unwrap();
+    assert!(matches!(
+        f.store
+            .answer(&plain.id, reply_items("land", vec![row("a", true, "")]), NOW + 3)
+            .await
+            .value,
+        Err(DecisionError::Invalid(message)) if message.contains("no items")
+    ));
+}
+
+#[tokio::test]
+async fn items_are_validated_when_asked() {
+    let f = fixture();
+    let refused = |items: Vec<DecisionItem>| {
+        let store = f.store.clone();
+        async move {
+            match store.ask(AskRequest { items, ..ask("Q") }, NOW).await.value {
+                Err(DecisionError::Invalid(message)) => message,
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+    };
+    assert!(
+        refused(vec![item(" ", true, CommentRule::None)])
+            .await
+            .contains("needs a key")
+    );
+    assert!(
+        refused(vec![
+            item("a", true, CommentRule::None),
+            item(" a", false, CommentRule::None)
+        ])
+        .await
+        .contains("given twice")
+    );
+    assert!(
+        refused(
+            (0..=MAX_ITEMS)
+                .map(|n| item(&n.to_string(), true, CommentRule::None))
+                .collect()
+        )
+        .await
+        .contains("at most")
+    );
+    let long_label = DecisionItem {
+        label: "l".repeat(MAX_ITEM_LABEL_CHARS + 1),
+        ..item("a", true, CommentRule::None)
+    };
+    assert!(refused(vec![long_label]).await.contains("label"));
+    let long_description = DecisionItem {
+        description: "d".repeat(MAX_ITEM_DESCRIPTION_CHARS + 1),
+        ..item("a", true, CommentRule::None)
+    };
+    assert!(
+        refused(vec![long_description])
+            .await
+            .contains("description")
+    );
+
+    // Limits are inclusive, and an empty label takes the key.
+    let fits = DecisionItem {
+        label: " ".into(),
+        description: "d".repeat(MAX_ITEM_DESCRIPTION_CHARS),
+        ..item("a", true, CommentRule::None)
+    };
+    let asked = f
+        .store
+        .ask(
+            AskRequest {
+                items: vec![fits],
+                ..ask("Q")
+            },
+            NOW,
+        )
+        .await
+        .value
+        .unwrap();
+    assert_eq!(asked.items[0].label, "a");
+}
+
+#[tokio::test]
+async fn a_deadline_s_default_answers_each_item_with_its_default_tick_and_no_text() {
+    let f = fixture();
+    let timed = AskRequest {
+        deadline_ms: Some(NOW + 1000),
+        default_choice: Some("land".into()),
+        ..with_items("Clean up?")
+    };
+    let id = f.store.ask(timed, NOW).await.value.unwrap().id;
+    let expired = expire(&f.store, NOW + 1000).await;
+    assert_eq!(expired.len(), 1);
+    let expected = vec![row("a", true, ""), row("b", false, ""), row("c", true, "")];
+    assert_eq!(expired[0].answer.as_ref().unwrap().items, expected);
+    // Read back from the row, not only from the expiry pass.
+    let read = f.store.get(&id).await.unwrap().unwrap();
+    assert_eq!(read.answer.unwrap().items, expected);
 }
