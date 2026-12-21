@@ -1797,7 +1797,7 @@ async fn a_queued_run_spawn_fails_when_its_owner_lost_the_spawn_permission() {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = queued_run_spawn(&manager, &workers).await;
+    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
     // The owner may no longer spawn workers by the time a slot frees.
     edit_caller(&manager, |caller| caller.workers.enabled = false).await;
     manager.stop(&running.session).await.unwrap();
@@ -1825,7 +1825,7 @@ async fn a_queued_run_spawn_starts_with_its_owners_current_access() {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = queued_run_spawn(&manager, &workers).await;
+    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
     // The owner's board access narrows while the worker waits.

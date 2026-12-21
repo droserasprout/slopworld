@@ -101,7 +101,10 @@ async fn prompting_and_stopping_act_on_the_authorized_agent_not_its_name() {
     let prompted = super::prompt_authorized(&fixture.app, &earlier, "hi")
         .await
         .unwrap_err();
-    assert!(prompted.to_string().contains("was replaced"), "{prompted:#}");
+    assert!(
+        prompted.to_string().contains("was replaced"),
+        "{prompted:#}"
+    );
     assert!(input.try_recv().is_err(), "the replacement got the prompt");
 
     let stopped = fixture

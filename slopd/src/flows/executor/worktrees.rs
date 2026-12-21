@@ -131,7 +131,8 @@ pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
     match call.name.as_str() {
         "worktree.create" => {
             require(ctx.permissions.worktrees, "worktrees")?;
-            if !refs::cards(&call.args["cards"])?.is_empty() {
+            let cards = call.args.get("cards").unwrap_or(&Json::Null);
+            if !refs::cards(cards)?.is_empty() {
                 super::board::require_access(ctx, BoardAccess::Write)?;
             }
             Ok(())

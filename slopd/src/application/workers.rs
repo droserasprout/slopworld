@@ -1203,7 +1203,9 @@ impl Workers {
             let mut request = entry.request.clone();
             let context = run.caller();
             request.run = Some(run);
-            return self.apply_current(config, entry, session, &context, request).await;
+            return self
+                .apply_current(config, entry, session, &context, request)
+                .await;
         }
         // Resolve the parent by identity: a name can now belong to another agent.
         let parent = match entry.root_generation {

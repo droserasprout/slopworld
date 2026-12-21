@@ -199,7 +199,10 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
     else {
         panic!("expected the call's error");
     };
-    assert!(error.contains(&task) && error.contains("no time"), "{error}");
+    assert!(
+        error.contains(&task) && error.contains("no time"),
+        "{error}"
+    );
 
     // Done on a passed gate: ok.
     let second = fixture.execute(&ctx, "task.send", args.clone()).await;
@@ -229,7 +232,10 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
             .check(&ctx, "task.wait", json!({"task": task}), &plain)
             .await,
     );
-    assert_eq!((waited["status"].as_str(), waited["ok"].as_bool()), (Some("done"), Some(false)));
+    assert_eq!(
+        (waited["status"].as_str(), waited["ok"].as_bool()),
+        (Some("done"), Some(false))
+    );
 }
 
 #[tokio::test]
@@ -245,10 +251,22 @@ async fn a_gated_wait_that_ends_without_passing_is_the_calls_error() {
         ..Gate::default()
     };
     for (name, args, status, gate, expected) in [
-        ("task.send", &send, Status::Done, Some(exhausted.clone()), "still failed after 3 attempts"),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            Some(exhausted.clone()),
+            "still failed after 3 attempts",
+        ),
         ("task.send", &send, Status::Failed, None, "ended failed"),
         ("task.send", &send, Status::Canceled, None, "ended canceled"),
-        ("worker.spawn", &spawn, Status::Done, Some(exhausted), "still failed after 3 attempts"),
+        (
+            "worker.spawn",
+            &spawn,
+            Status::Done,
+            Some(exhausted),
+            "still failed after 3 attempts",
+        ),
     ] {
         let Executed::Wait { spec, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
         else {

@@ -234,7 +234,10 @@ async fn update_refs_in_the_config_moves_only_the_worktree_branch() {
     let fixture = Fixture::new().await;
     // Another branch (checked out nowhere) inside the replayed range.
     let intermediate = fixture.head();
-    run_git(&fixture.worktree, &["branch", "intermediate", &intermediate]);
+    run_git(
+        &fixture.worktree,
+        &["branch", "intermediate", &intermediate],
+    );
     commit(&fixture.worktree, "more.txt", "more\n");
     run_git(&fixture.checkout, &["config", "rebase.updateRefs", "true"]);
     commit(&fixture.checkout, "other.txt", "other\n");

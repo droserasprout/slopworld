@@ -149,11 +149,10 @@ async fn prompt(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
 /// submitted under the session operation to that run only.
 async fn prompt_authorized(app: &Application, session: &SessionCfg, text: &str) -> Result<()> {
     let target = Configuration::new(app)
-        .session_request(app.sessions.prepare_followup_for(
-            &session.name,
-            &session.state_id,
-            text,
-        ))
+        .session_request(
+            app.sessions
+                .prepare_followup_for(&session.name, &session.state_id, text),
+        )
         .await?;
     app.sessions.wait_followup(&target).await?;
     let (sessions, text) = (app.sessions.clone(), text.to_owned());
