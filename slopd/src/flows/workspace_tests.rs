@@ -83,11 +83,11 @@ fn unknown_templates_agents_columns_and_prompts_are_errors() {
     assert!(found.contains(&("unknown-agent", "agent.prompt: no agent `carol`")));
     assert!(found.contains(&(
         "unknown-column",
-        "card.update: the project board has no column `nowhere`"
+        "card.update: the project board has no column `nowhere` (its columns: Backlog, Review, Staging)"
     )));
     assert!(found.contains(&(
         "unknown-column",
-        "card.moved(to=): the project board has no column `limbo`"
+        "card.moved(to=): the project board has no column `limbo` (its columns: Backlog, Review, Staging)"
     )));
     assert_eq!(
         found.len(),

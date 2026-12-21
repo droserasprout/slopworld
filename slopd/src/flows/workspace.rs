@@ -279,8 +279,21 @@ impl LiveWorkspace {
     /// Why `column` names no column of the project board (a role or a name), if it does not.
     fn unknown_column(&self, column: &str) -> Option<String> {
         let columns = self.columns.as_ref()?;
-        (!columns.iter().any(|known| known.matches(column)))
-            .then(|| format!("the project board has no column `{column}`"))
+        (!columns.iter().any(|known| known.matches(column))).then(|| {
+            let known: Vec<String> = columns
+                .iter()
+                .map(|known| match &known.role {
+                    Some(role) if !role.eq_ignore_ascii_case(&known.name) => {
+                        format!("{} ({role})", known.name)
+                    }
+                    _ => known.name.clone(),
+                })
+                .collect();
+            format!(
+                "the project board has no column `{column}` (its columns: {})",
+                known.join(", ")
+            )
+        })
     }
 }
 

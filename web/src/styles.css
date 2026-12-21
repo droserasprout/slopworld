@@ -1381,3 +1381,17 @@ select {
   vertical-align: middle;
   margin-inline-end: var(--space-1);
 }
+
+/* Errors are text to copy, unlike the rest of the chrome. */
+.status-line.error,
+.field-error,
+.dialog-note.error,
+.run-error,
+.run-call-error,
+.flow-test-message,
+.inbox-refusal,
+.inbox-alert-body,
+.cm-diagnostic {
+  user-select: text;
+  -webkit-user-select: text;
+}

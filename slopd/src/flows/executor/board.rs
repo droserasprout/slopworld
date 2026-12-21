@@ -61,6 +61,21 @@ impl Column {
     }
 }
 
+/// A board's columns for a message: each name, with its role when that differs.
+fn listed(columns: &[Column]) -> String {
+    let named: Vec<String> = columns
+        .iter()
+        .map(|column| {
+            if column.role.is_empty() || column.role.eq_ignore_ascii_case(&column.name) {
+                column.name.clone()
+            } else {
+                format!("{} ({})", column.name, column.role)
+            }
+        })
+        .collect();
+    named.join(", ")
+}
+
 /// A card where it is: its board, the board's columns and its own column.
 pub(super) struct Placed {
     board: String,
@@ -94,7 +109,13 @@ impl Placed {
             .iter()
             .find(|column| column.matches(wanted))
             .map(|column| column.id.clone())
-            .ok_or_else(|| anyhow!("card {}'s board has no column {wanted}", self.card.key))
+            .ok_or_else(|| {
+                anyhow!(
+                    "card {}'s board has no column {wanted} (its columns: {})",
+                    self.card.key,
+                    listed(&self.columns)
+                )
+            })
     }
 
     /// An edit of this card on its board; the caller sets the action and its text.
@@ -391,7 +412,13 @@ async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
     let column = columns
         .iter()
         .find(|column| column.matches(&args.column))
-        .ok_or_else(|| anyhow!("the project's board has no column {}", args.column))?;
+        .ok_or_else(|| {
+            anyhow!(
+                "the project's board has no column {} (its columns: {})",
+                args.column,
+                listed(&columns)
+            )
+        })?;
     let assignee = match &args.assignee {
         Json::Null => String::new(),
         value => assignee(app, &AgentRef::parse(value)?).await,
