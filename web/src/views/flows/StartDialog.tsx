@@ -18,6 +18,7 @@ import { CallRow } from "./RunView";
 import {
   ATTACHED,
   attachedAgents,
+  chosenCheckout,
   type Draft,
   declaredDefault,
   hasDefault,
@@ -79,7 +80,9 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
     touched.add(name);
     // Choosing a worktree refills agent inputs that default to its attached agent, unless the user
     // picked one.
-    setDraft((current) => prefillAttached(inputs(), { ...current, [name]: value }, sessions(), touched));
+    setDraft((current) =>
+      prefillAttached(inputs(), { ...current, [name]: value }, sessions(), touched, projectName()),
+    );
     setProblems((current) => {
       const next = { ...current };
       delete next[name];
@@ -87,17 +90,18 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
     });
   };
 
+  // Sessions name their project by name; the flow names it by ID.
+  const projectName = createMemo(
+    () => scopes().find((scope) => scope.projectId === props.summary.project)?.project ?? "",
+  );
   const worktreeOptions = createMemo((): SelectorOption<string>[] =>
     scopes()
       .filter((scope) => scope.projectId === props.summary.project)
       .map((scope) => ({ value: scope.worktree, label: scope.name, tip: scope.branch })),
   );
   const agentOptions = createMemo((): SelectorOption<string>[] => {
-    const worktreeInput = inputs().find((input) => inputKind(input) === "worktree");
     const attached = new Set(
-      attachedAgents(sessions(), worktreeInput ? String(draft()[worktreeInput.name] ?? "") : "").map(
-        ({ name }) => name,
-      ),
+      attachedAgents(sessions(), chosenCheckout(inputs(), draft(), projectName())).map(({ name }) => name),
     );
     return sessions()
       .filter((session) => !session.host && !session.ephemeral && (session.launch?.agent || session.worker?.enabled))

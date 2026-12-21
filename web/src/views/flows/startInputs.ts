@@ -51,32 +51,52 @@ export function initialDraft(inputs: readonly FlowInput[]): Record<string, strin
   return draft;
 }
 
-/** Agents attached to a worktree (sessions in it), configured agents first, by name. */
-export function attachedAgents(sessions: readonly SessionView[], worktree: string): SessionView[] {
-  if (!worktree) return [];
+/**
+ * A checkout: the project's name (`SessionView.project`) and the worktree's ID. Worktree IDs are
+ * unique only within a project (every project has a `main`), so both name it.
+ */
+export interface Checkout {
+  readonly project: string;
+  readonly worktree: string;
+}
+
+/** Agents attached to a checkout (sessions in it), configured agents first, by name. */
+export function attachedAgents(sessions: readonly SessionView[], checkout: Checkout): SessionView[] {
+  if (!checkout.project || !checkout.worktree) return [];
   return sessions
     .filter(
-      (session) => !session.host && session.worktree === worktree && (session.launch?.agent || session.worker?.enabled),
+      (session) =>
+        !session.host &&
+        session.project === checkout.project &&
+        session.worktree === checkout.worktree &&
+        (session.launch?.agent || session.worker?.enabled),
     )
     .sort((a, b) => Number(!!a.worker?.enabled) - Number(!!b.worker?.enabled) || a.name.localeCompare(b.name));
 }
 
+/** The checkout the flow's (first) worktree input names, in the flow's project (by name). */
+export function chosenCheckout(inputs: readonly FlowInput[], draft: Draft, project: string): Checkout {
+  const input = inputs.find((each) => inputKind(each) === "worktree");
+  return { project, worktree: input ? String(draft[input.name] ?? "") : "" };
+}
+
 /**
  * Fill agent inputs that default to the attached agent with the first agent attached to the
- * flow's worktree input, when there is exactly one worktree input. An input the user set
- * (`userSet`) stays; any other follows the worktree, so switching worktrees refills it, or clears
- * it when the new worktree has no attached agent (the daemon then picks the attached one itself).
+ * flow's worktree input, in the flow's project (by name), when there is exactly one worktree
+ * input. An input the user set (`userSet`) stays; any other follows the worktree, so switching
+ * worktrees refills it, or clears it when the new worktree has no attached agent (the daemon then
+ * picks the attached one itself).
  */
 export function prefillAttached(
   inputs: readonly FlowInput[],
   draft: Draft,
   sessions: readonly SessionView[],
   userSet: ReadonlySet<string>,
+  project: string,
 ): Record<string, string | boolean> {
   const next = { ...draft };
-  const worktrees = inputs.filter((input) => inputKind(input) === "worktree");
-  if (worktrees.length !== 1) return next;
-  const attached = attachedAgents(sessions, String(draft[worktrees[0]!.name] ?? ""))[0];
+  if (inputs.filter((input) => inputKind(input) === "worktree").length !== 1) return next;
+  const attached = attachedAgents(sessions, chosenCheckout(inputs, draft, project))[0];
   for (const input of inputs) {
     if (inputKind(input) !== "agent" || declaredDefault(input) !== ATTACHED || userSet.has(input.name)) continue;
     next[input.name] = attached?.name ?? "";

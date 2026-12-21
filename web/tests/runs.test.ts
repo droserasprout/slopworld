@@ -44,7 +44,13 @@ import {
   reassignAgents,
 } from "../src/views/flows/RunView";
 import { parseEvent } from "../src/views/flows/StartDialog";
-import { attachedAgents, initialDraft, prefillAttached, startInputs } from "../src/views/flows/startInputs";
+import {
+  attachedAgents,
+  chosenCheckout,
+  initialDraft,
+  prefillAttached,
+  startInputs,
+} from "../src/views/flows/startInputs";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 type RunInit = MessageInitShape<typeof RunSummarySchema>;
@@ -505,6 +511,7 @@ describe("start inputs", () => {
     const session = (name: string, worktree: string, fields: Record<string, unknown> = {}) =>
       create(SessionViewSchema, {
         name,
+        project: "alpha",
         worktree,
         launch: { agent: "claude" },
         ...fields,
@@ -516,18 +523,36 @@ describe("start inputs", () => {
       session("amy", "w1"),
       session("other", "w2"),
     ];
-    expect(attachedAgents(sessions, "w1").map(({ name }) => name)).toEqual(["amy", "zed", "worker"]);
+    const at = (worktree: string) => ({ project: "alpha", worktree });
+    expect(attachedAgents(sessions, at("w1")).map(({ name }) => name)).toEqual(["amy", "zed", "worker"]);
     const none = new Set<string>();
-    const filled = prefillAttached(declared, { worktree: "w1", agent: "" }, sessions, none);
+    const filled = prefillAttached(declared, { worktree: "w1", agent: "" }, sessions, none, "alpha");
     expect(filled.agent).toBe("amy");
     // Switching worktrees refills a prefilled agent, or clears it where none is attached.
-    expect(prefillAttached(declared, { ...filled, worktree: "w2" }, sessions, none).agent).toBe("other");
-    expect(prefillAttached(declared, { ...filled, worktree: "w3" }, sessions, none).agent).toBe("");
+    expect(prefillAttached(declared, { ...filled, worktree: "w2" }, sessions, none, "alpha").agent).toBe("other");
+    expect(prefillAttached(declared, { ...filled, worktree: "w3" }, sessions, none, "alpha").agent).toBe("");
     // A choice the user made stays, whatever the worktree.
     const picked = new Set(["agent"]);
-    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions, picked).agent).toBe("other");
-    expect(prefillAttached(declared, { worktree: "w3", agent: "amy" }, sessions, picked).agent).toBe("amy");
-    expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions, none).agent).toBe("");
+    expect(prefillAttached(declared, { worktree: "w1", agent: "other" }, sessions, picked, "alpha").agent).toBe("other");
+    expect(prefillAttached(declared, { worktree: "w3", agent: "amy" }, sessions, picked, "alpha").agent).toBe("amy");
+    expect(prefillAttached(declared, { worktree: "", agent: "" }, sessions, none, "alpha").agent).toBe("");
+    // An unknown project (its scope not loaded) attaches nothing.
+    expect(prefillAttached(declared, { worktree: "w1", agent: "" }, sessions, none, "").agent).toBe("");
+  });
+
+  it("finds the attached agent in the flow's project when projects share a worktree ID", () => {
+    const session = (name: string, project: string) =>
+      create(SessionViewSchema, { name, project, worktree: "main", launch: { agent: "claude" } });
+    // Every project has a main checkout: "able" (alpha) sorts before "zoe" (beta).
+    const sessions = [session("able", "alpha"), session("zoe", "beta")];
+    expect(attachedAgents(sessions, { project: "beta", worktree: "main" }).map(({ name }) => name)).toEqual(["zoe"]);
+    expect(attachedAgents(sessions, { project: "alpha", worktree: "main" }).map(({ name }) => name)).toEqual([
+      "able",
+    ]);
+    const none = new Set<string>();
+    expect(prefillAttached(declared, { worktree: "main", agent: "" }, sessions, none, "beta").agent).toBe("zoe");
+    expect(prefillAttached(declared, { worktree: "main", agent: "" }, sessions, none, "gamma").agent).toBe("");
+    expect(chosenCheckout(declared, { worktree: "main" }, "beta")).toEqual({ project: "beta", worktree: "main" });
   });
 });
 
