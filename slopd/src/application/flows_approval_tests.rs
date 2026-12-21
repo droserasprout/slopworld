@@ -511,7 +511,7 @@ async fn an_approval_waits_for_a_check_that_ran_and_keeps_its_mode() {
         .await
         .expect_err("unchecked");
     assert!(
-        matches!(&error, super::super::FlowError::Internal(e) if e.to_string().contains("try again")),
+        matches!(&error, super::super::FlowError::Unavailable(message) if message.contains("try again")),
         "{error:?}"
     );
 

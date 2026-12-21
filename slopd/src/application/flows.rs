@@ -37,7 +37,9 @@ use crate::flows::engine::evaluate::{Sources, sha256_hex};
 use crate::flows::engine::host::{
     FlowEntry, Gone, Grant as RunGrant, Granted, Held, RunGrant as HostRunGrant, host_commands,
 };
-use crate::flows::engine::isolate::{CheckParts, check_isolated, check_parts_isolated};
+use crate::flows::engine::isolate::{
+    CheckParts, EvalUnavailable, check_isolated, check_parts_isolated,
+};
 use crate::flows::events::Actor;
 use crate::flows::events::ColumnRef;
 use crate::flows::library::{
@@ -60,6 +62,8 @@ pub(crate) enum FlowError {
     /// 404.
     NotFound(String),
     Refused(Refusal),
+    /// 503: no evaluation child was free (a busy host). Nothing is known; try again.
+    Unavailable(String),
     /// 500: a store or commit failure.
     Internal(anyhow::Error),
 }
@@ -71,7 +75,14 @@ impl From<Refusal> for FlowError {
 }
 
 impl From<anyhow::Error> for FlowError {
+    /// An unavailable evaluation anywhere in the chain is [`FlowError::Unavailable`].
     fn from(error: anyhow::Error) -> Self {
+        if error
+            .chain()
+            .any(|cause| cause.downcast_ref::<EvalUnavailable>().is_some())
+        {
+            return FlowError::Unavailable(format!("{error:#}"));
+        }
         FlowError::Internal(error)
     }
 }
@@ -79,7 +90,9 @@ impl From<anyhow::Error> for FlowError {
 impl std::fmt::Display for FlowError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FlowError::NotFound(message) => f.write_str(message),
+            FlowError::NotFound(message) | FlowError::Unavailable(message) => {
+                f.write_str(message)
+            }
             FlowError::Refused(refusal) => f.write_str(refusal.message()),
             FlowError::Internal(error) => write!(f, "{error:#}"),
         }
@@ -106,7 +119,7 @@ pub(crate) struct FlowsRuntime {
     sweep_pause: super::inbox::Pause,
     /// Test hook: checks the cache does not hold find no free child, as on a busy host.
     #[cfg(test)]
-    children_unavailable: std::sync::atomic::AtomicBool,
+    pub(crate) children_unavailable: std::sync::atomic::AtomicBool,
 }
 
 impl FlowsRuntime {
@@ -119,6 +132,15 @@ impl FlowsRuntime {
         if let Ok(mut checks) = self.checks.lock() {
             checks.clear();
         }
+    }
+
+    /// Test hook: drops every kept check, as a restart does.
+    #[cfg(test)]
+    pub(crate) fn forget_checks(&self) {
+        self.checks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     pub(crate) fn new(db_path: std::path::PathBuf) -> Self {
@@ -1412,7 +1434,10 @@ fn too_many(error: &anyhow::Error) -> bool {
 
 /// A check of `flow` found no free child: no verdict on the flow, so the engine tries again.
 fn unavailable(flow: &str) -> anyhow::Error {
-    anyhow::anyhow!("checking flow {flow}: evaluation unavailable, try again")
+    anyhow::Error::new(EvalUnavailable(
+        "evaluation unavailable, try again".to_owned(),
+    ))
+    .context(format!("checking flow {flow}"))
 }
 
 /// The flow store as the engine's [`FlowCatalog`].

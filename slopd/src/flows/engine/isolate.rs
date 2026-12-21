@@ -108,6 +108,8 @@ pub(crate) enum ChildFailure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EvalUnavailable(pub(crate) String);
 
+impl std::error::Error for EvalUnavailable {}
+
 impl std::fmt::Display for EvalUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)

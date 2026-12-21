@@ -25,7 +25,7 @@ use starlark::syntax::AstModule;
 
 use super::api::dialect;
 use super::engine::evaluate::{Sources, sha256_hex};
-use super::engine::isolate::{EvalUnavailable, loads_isolated};
+use super::engine::isolate::loads_isolated;
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
 use crate::storage::target::Target;
@@ -529,7 +529,10 @@ async fn learned(texts: &Sources) -> Result<BTreeMap<String, Loads>> {
     }
     let read = loads_isolated(&missing)
         .await
-        .map_err(|EvalUnavailable(why)| anyhow::anyhow!("reading flow files' loads: {why}"))?;
+        // Kept typed, so the routes answer it as unavailable (503), not as a failure.
+        .map_err(|unavailable| {
+            anyhow::Error::new(unavailable).context("reading flow files' loads")
+        })?;
     let mut known = KNOWN_LOADS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

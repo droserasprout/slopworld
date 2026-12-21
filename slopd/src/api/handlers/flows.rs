@@ -46,6 +46,7 @@ fn flow_error(error: FlowError) -> ApiError {
         FlowError::Refused(Refusal::Forbidden(_)) => StatusCode::FORBIDDEN,
         FlowError::Refused(Refusal::Conflict(_)) => StatusCode::CONFLICT,
         FlowError::Refused(Refusal::Invalid(_)) => StatusCode::BAD_REQUEST,
+        FlowError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         FlowError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     err(status, error)

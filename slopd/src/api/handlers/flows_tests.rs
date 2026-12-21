@@ -820,6 +820,40 @@ async fn flow_routes_answer_with_statuses() {
 }
 
 #[tokio::test]
+async fn an_unavailable_evaluation_answers_503_not_500() {
+    let m = app();
+    let (cap, headers) = host();
+    save_flow(
+        State(m.clone()),
+        Extension(cap.clone()),
+        headers.clone(),
+        Proto(flow_save("s", SIMPLE, None)),
+    )
+    .await
+    .expect("saved");
+    // As after a restart on a busy host: nothing kept, no free child.
+    m.services
+        .flows
+        .children_unavailable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    m.services.flows.forget_checks();
+    let (status, Proto(message)) = set_flow_settings(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Path(("own".into(), "s".into())),
+        Proto(wire::FlowSettings {
+            mode: Some("on".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .expect_err("unchecked");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(message.error.contains("evaluation unavailable, try again"), "{}", message.error);
+}
+
+#[tokio::test]
 async fn flow_settings_tests_and_deletes_answer_with_statuses() {
     let m = app();
     let (cap, headers) = host();
