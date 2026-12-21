@@ -912,6 +912,7 @@ impl Harness {
                 event: None,
                 caller_agent: None,
                 starter: super::starts::Starter::Host,
+                schedule: None,
             })
             .await
             .unwrap()

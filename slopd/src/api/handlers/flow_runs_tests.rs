@@ -218,7 +218,13 @@ async fn seed(m: &App, project: &'static str, id: &'static str, at_ms: u64, done
                 },
             )?;
             if done {
-                runs::finish_run(db, id, &runs::Finish::Done(json!(null)), at_ms)?;
+                runs::finish_run(
+                    db,
+                    id,
+                    &runs::Finish::Done(json!(null)),
+                    runs::Settle::Lane { unexecuted: None },
+                    at_ms,
+                )?;
             }
             Ok(())
         })
