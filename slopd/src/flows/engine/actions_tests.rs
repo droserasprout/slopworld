@@ -296,3 +296,38 @@ flow(name="Deployer", on=start(), main=main)
         "never retried"
     );
 }
+
+#[tokio::test]
+async fn a_failed_withdrawal_refuses_the_route_and_keeps_the_wait() {
+    let mut h = Harness::new();
+    h.host.save(
+        "deployer",
+        r#"
+def main():
+    return host.run("vm-live", ["main"]).ok
+
+flow(name="Deployer", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let (entered, _release) = h.exec().hold("host.run");
+    let run = h.begin("deployer", json!({})).await;
+    entered.notified().await;
+    h.crash().await;
+
+    h.host
+        .withdraw_failures
+        .store(1, std::sync::atomic::Ordering::Release);
+    for action in [RunAction::Retry, RunAction::Skip] {
+        h.host
+            .withdraw_failures
+            .store(1, std::sync::atomic::Ordering::Release);
+        let refused = h.engine.act(&run, action, &Actor::Host).await.unwrap_err();
+        assert!(matches!(refused, ActError::Unavailable(_)), "{refused}");
+    }
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert_eq!(view.row.status, RunStatus::Uncertain);
+    assert_eq!(view.decision(), Some("d1"), "the wait stays");
+    assert_eq!(h.journal(&run).await[0].state, JournalState::Started);
+    assert_eq!(h.exec().calls(), ["host.run"], "nothing repeated");
+}

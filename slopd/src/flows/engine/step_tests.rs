@@ -947,3 +947,206 @@ async fn a_wait_parks_with_its_status_or_not_at_all() {
     // The ask is in flight without a wait: whether it happened is the user's call.
     assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
 }
+
+// ── Re-review ──
+
+#[tokio::test]
+async fn a_spawn_executing_at_its_run_s_cancel_keeps_its_reservation_and_counts_when_it_returns() {
+    let h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    let (entered, release) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.engine
+        .act(
+            &first,
+            super::super::actions::RunAction::Cancel,
+            &Actor::Host,
+        )
+        .await
+        .unwrap();
+
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    let row = h.until_ended(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("is spawning 1"),
+        "{:?}",
+        row.error
+    );
+
+    h.exec().value("worker.spawn", spawned_worker());
+    release.notify_one();
+    h.settle().await;
+    let journal = h.journal(&first).await;
+    assert_eq!(
+        journal[0].state,
+        JournalState::Finished,
+        "settled after the cancel"
+    );
+    let workers = h
+        .engine
+        .db(|db| {
+            super::super::runs::count_starts(
+                db,
+                super::super::harness::PROJECT,
+                "spawner",
+                super::super::runs::Counter::Worker,
+                0,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        workers, 1,
+        "the cancelled run's spawn counts against the day"
+    );
+}
+
+#[tokio::test]
+async fn a_retry_whose_replay_fails_does_not_dispatch_the_spawn() {
+    let mut h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    let (entered, _release) = h.exec().hold("worker.spawn");
+    let run = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.crash().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+
+    // The replay now fails (as a child over its limits does): no declaration, no verdict.
+    let id = run.clone();
+    h.engine
+        .db(move |db| {
+            db.execute(
+                "UPDATE sources SET text = 'fail(\"over its limits\")'
+                 WHERE hash = (SELECT entry FROM runs WHERE id = ?1)",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.host.set_live_workers(1);
+    h.exec().value("worker.spawn", spawned_worker());
+    h.host.answer("d1", "retry");
+    h.recheck().await;
+    assert_eq!(
+        h.run(&run).await.status,
+        RunStatus::Uncertain,
+        "retried later"
+    );
+    assert_eq!(spawns(&h), 1, "never dispatched without the pinned limits");
+}
+
+/// Parks ASKER on decision `d1` with a 1h deadline that only the wait carries.
+async fn parked_asker(h: &Harness) -> String {
+    h.host.save("asker", ASKER, FlowMode::On);
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d1".to_owned(),
+        },
+        Some(h.host.now_ms() + 3_600_000),
+    );
+    h.host
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("d1".to_owned(), DecisionStatus::Open);
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::NeedsYou);
+    run
+}
+
+#[tokio::test]
+async fn an_answer_that_cannot_be_read_past_the_deadline_is_read_again_not_timed_out() {
+    let h = Harness::new();
+    let run = parked_asker(&h).await;
+    h.host.answer("d1", "yes");
+    h.host.advance(2 * 3_600_000);
+    // The executor's read of the answer comes back Pending (a busy store).
+    h.recheck().await;
+    assert_eq!(
+        h.run(&run).await.status,
+        RunStatus::NeedsYou,
+        "still parked"
+    );
+
+    h.exec().ready(
+        &run,
+        Outcome::Value(
+            json!({"$type": "Answer", "decision": "d1", "choice": "yes", "comment": ""}),
+        ),
+    );
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(row.result, Some(json!("yes")));
+}
+
+#[tokio::test]
+async fn an_answer_stored_after_the_deadline_loses_to_the_timeout() {
+    let h = Harness::new();
+    let run = parked_asker(&h).await;
+    // The engine's tick is late: the answer lands after the deadline, before the timeout.
+    h.host.advance(3_600_000 + 1);
+    h.host.answer("d1", "yes");
+    h.exec().ready(
+        &run,
+        Outcome::Value(
+            json!({"$type": "Answer", "decision": "d1", "choice": "yes", "comment": ""}),
+        ),
+    );
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(row.error.unwrap().contains("timeout after 1h"));
+}
+
+#[tokio::test]
+async fn a_slow_grant_read_that_crosses_the_wall_time_fails_the_run_instead_of_succeeding() {
+    let h = Harness::new();
+    h.host.save("one", ONE_READ, FlowMode::On);
+    // Reads: admission, the step's guard, the guard before `task.get`, the guard before
+    // success; the last one is slow enough to cross the wall time.
+    *h.host.grant_takes_ms.lock().unwrap() = [0, 0, 0, 8 * 86_400_000].into();
+    let run = h.start("one", json!({})).await.unwrap().id;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(row.error.as_deref(), Some("the run exceeded its wall time"));
+    assert_eq!(row.result, None);
+    assert_eq!(h.exec().calls(), ["task.get"]);
+}
+
+#[tokio::test]
+async fn a_spawn_whose_worker_is_already_visible_counts_once() {
+    let h = Harness::new();
+    h.host.save(
+        "spawner",
+        &SPAWNER_ONE_LIVE.replace("live_workers=1", "live_workers=2"),
+        FlowMode::On,
+    );
+    let (entered, release) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    // The first spawn's worker is up; its outcome is not recorded yet.
+    *h.host.live_workers.lock().unwrap() = vec![super::super::host::LiveWorker {
+        run: first.clone(),
+        agent: "id-w-1".to_owned(),
+    }];
+
+    h.exec().value("worker.spawn", spawned_worker());
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    let row = h.until_ended(&second).await;
+    assert_eq!(
+        row.status,
+        RunStatus::Done,
+        "one worker of two: {:?}",
+        row.error
+    );
+
+    h.exec().value("worker.spawn", spawned_worker());
+    release.notify_one();
+    h.settle().await;
+    assert_eq!(h.run(&first).await.status, RunStatus::Done);
+}

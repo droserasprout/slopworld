@@ -92,19 +92,25 @@ and skip also come through `POST /api/runs/:id`; both run in the run's lane. Boa
 retry applies once. The route withdraws the decision first; an Inbox answer stored before
 that wins and the route is refused (409). A decision wait past its deadline is the same race:
 the engine withdraws, and an answer stored first (also one a restart found unread) is the
-call's outcome instead of the timeout.
+call's outcome instead of the timeout. A run's ask without a default carries its deadline on
+the decision too, so the Inbox expires it (unanswered, `decision.withdrawn`) in the same
+transition that would refuse a late answer; the engine also compares the stored answer time.
+An answer the engine cannot read yet leaves the wait parked. A withdrawal that fails refuses
+the route's retry or skip and keeps the wait.
 
 What one outcome changes (journal entry, wait, status, worker counter) commits in one
 transaction, so a crash never leaves a parked ask `running`. A cancel writes the terminal
-status and a `cleanups` row together; the row goes only after the executor's cleanup
-(decisions, open tasks) completed with no call of the run still in flight. A failed cleanup
-bumps `attempts`, and the run's lane, restart and the 15 s re-check retry it.
+status and a `cleanups` row together; the run's lane (after any call of it returned) settles
+spawns nothing executes any more, runs the executor's cleanup (decisions, open tasks) and
+deletes the row. A failed cleanup bumps `attempts`, and the lane, restart and the 15 s
+re-check retry it.
 
 ## Safety
 
 - A run acts as `flow:NAME#RUN` with its owner's current permissions intersected with the
-  flow's `limits`, re-read at every step and again before each new call and before success
-  (a call may run long): an owner or flow gone, or the wall time passed, fails the run there.
+  flow's `limits`, re-read at every step and again right before each call executes and
+  before success, after every await (grant first, clock after): an owner or flow gone, or the
+  wall time passed, fails the run there.
   `host_commands` is the flow's `limits(host_commands=)` for a host-owned flow and the owning
   agent's `host_commands` ∩ those limits for an agent-owned one (`host::host_commands`).
 - A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
@@ -118,8 +124,11 @@ bumps `attempts`, and the run's lane, restart and the 15 s re-check retry it.
   20 live runs and 60 starts a minute per flow by default; `workers_per_day` and
   `live_workers` fail the `worker.spawn` call that would pass them. A spawn's `started`
   journal row is its reservation, counted in the transaction that writes it, until its
-  outcome is recorded or it parks spawned; an uncertain spawn keeps it, and its retry is
-  checked again. The host's live count is read after the reservation commits.
+  outcome is recorded or it parks spawned, whatever happens to its run (a cancel's lane or
+  cleanup settles it, counting a worker that may exist). An uncertain spawn keeps it, and its
+  retry is checked again against the limits of a replay that reached it. The host's live
+  workers are read after the reservation commits and reconciled by run and agent identity, so
+  a worker visible both live and as a reservation counts once.
 - Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
   satisfied at once (`executor/dry.rs`).
 - Card text is untrusted input to prompts and commands.

@@ -6,11 +6,15 @@
 //! 2. **Resume**: a call left `started` is either parked (its wait is re-checked, or timed
 //!    out past its deadline), uncertain (its decision is read back), or was cut off by a
 //!    crash (repeatable calls and dry runs re-execute; others make the run uncertain).
-//! 3. **Advance**: evaluate against the journal, then guard again (a call may have run long:
-//!    wall time and the grant are read before every new effect and before success).
-//!    `Next(call)` is journaled `started` (a spawn holding its worker reservation in the same
-//!    transaction), executed, then recorded or parked; `Done` and `Failed` finish the run.
-//!    Repeats until the run parks or ends.
+//! 3. **Advance**: evaluate against the journal. `Next(call)` is journaled `started` (a spawn
+//!    holding its worker reservation in the same transaction), guarded, executed, then
+//!    recorded or parked; `Done` is guarded, then finishes the run, as `Failed` does. Repeats
+//!    until the run parks or ends.
+//!
+//! The guards (grant first, clock after it) are read again right before every execution and
+//! before success, after every await of the preparation: a call may run long, a grant read
+//! may be slow. A run that must fail fails before the call; a grant that cannot be read puts
+//! the call back as it was (`Before`).
 //!
 //! Every write checks the run is still live in the same statement (`runs`), so a run
 //! cancelled while a call executes simply stops here. What one outcome changes (journal,
@@ -67,7 +71,7 @@ pub(super) enum Before<'a> {
 
 /// What the guards say now.
 pub(super) enum Guarded {
-    Go(RunContext),
+    Go(Box<RunContext>),
     /// Why the run fails.
     Fail(String),
 }
@@ -123,7 +127,7 @@ impl<X: Executor + 'static> Engine<X> {
     /// context for this step. A grant that could not be read is an `Err` and a retry.
     pub(super) async fn guard(&self, row: &RunRow) -> Result<Option<RunContext>> {
         match self.verdict(row).await {
-            Ok(Guarded::Go(ctx)) => Ok(Some(ctx)),
+            Ok(Guarded::Go(ctx)) => Ok(Some(*ctx)),
             Ok(Guarded::Fail(message)) => {
                 self.fail_parked(row, &message).await?;
                 Ok(None)
@@ -151,7 +155,7 @@ impl<X: Executor + 'static> Engine<X> {
             return Ok(Guarded::Fail("the run exceeded its wall time".to_owned()));
         }
         Ok(match grant {
-            Ok(grant) => Guarded::Go(context(row, grant, now)),
+            Ok(grant) => Guarded::Go(Box::new(context(row, grant, now))),
             Err(gone) => Guarded::Fail(gone.message()),
         })
     }
@@ -773,23 +777,27 @@ impl<X: Executor + 'static> Engine<X> {
         idx: usize,
         before: Before<'_>,
     ) -> Result<bool> {
+        // Only a new call is known never to have executed; a retried one may have, before.
+        let fresh = matches!(before, Before::New);
         let Some(current) = self.load_live(&row.id).await? else {
-            // Ended meanwhile (a cancel outside the lane): the call never executes.
-            let never = Outcome::Error("not executed: the run ended first".to_owned());
-            self.settle_spawn(row, idx, never, false).await?;
+            // Ended meanwhile (a cancel outside the lane): the call does not execute now.
+            if fresh {
+                let never = Outcome::Error("not executed: the run ended first".to_owned());
+                self.settle_spawn(row, idx, never, false).await?;
+            }
             self.stopped_by_cancel(row, ctx, Err(anyhow::anyhow!("run {} ended", row.id)))
                 .await?;
             return Ok(false);
         };
         match self.verdict(&current).await {
             Ok(Guarded::Go(fresh)) => {
-                *ctx = fresh;
+                *ctx = *fresh;
                 ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
                 Ok(true)
             }
             Ok(Guarded::Fail(message)) => {
                 let settle = Settle::Lane {
-                    unexecuted: Some(idx),
+                    unexecuted: fresh.then_some(idx),
                 };
                 self.finish(row, Finish::Failed(message), settle).await?;
                 Ok(false)

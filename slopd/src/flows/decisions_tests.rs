@@ -740,3 +740,50 @@ async fn replay_pages_through_a_long_thread_without_folding_it() {
     replayed.dedup();
     assert_eq!(replayed.len(), 250);
 }
+
+#[tokio::test]
+async fn a_run_s_ask_without_a_default_refuses_answers_past_its_deadline_and_expires_unanswered() {
+    let f = fixture();
+    seed_run(&f.path, "r1");
+    seed_run(&f.path, "r2");
+    // An agent's ask still needs a default with its deadline.
+    let agent_ask = AskRequest {
+        deadline_ms: Some(NOW + 1000),
+        ..ask("Deploy?")
+    };
+    assert!(matches!(
+        f.store.ask(agent_ask, NOW).await.value,
+        Err(DecisionError::Invalid(_))
+    ));
+    let timed = |run: &str| AskRequest {
+        deadline_ms: Some(NOW + 1000),
+        ..run_ask("Deploy?", run)
+    };
+    let late = f.store.ask(timed("r1"), NOW).await.value.unwrap().id;
+    let early = f.store.ask(timed("r2"), NOW).await.value.unwrap().id;
+
+    // In time: answered, at its stored time.
+    let answered = f
+        .store
+        .answer(&early, reply("land", ""), NOW + 999)
+        .await
+        .value
+        .unwrap();
+    assert_eq!(answered.answer.unwrap().at_ms, NOW + 999);
+    // Past the deadline the same transition expires it first: the answer is refused.
+    assert!(matches!(
+        f.store
+            .answer(&late, reply("land", ""), NOW + 1000)
+            .await
+            .value,
+        Err(DecisionError::Closed(DecisionState::Expired))
+    ));
+    let expired = f.store.get(&late).await.unwrap().unwrap();
+    assert_eq!(expired.state, DecisionState::Expired);
+    assert_eq!(expired.answer, None, "nothing answered it");
+    assert!(
+        f.events.kinds().contains(&"decision.withdrawn"),
+        "{:?}",
+        f.events.kinds()
+    );
+}
