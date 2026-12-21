@@ -5,7 +5,9 @@
 //! deepest node that leads to it, ignoring edges that go back up (a loop's `repeat`, a
 //! `continue`), which are found by a depth-first walk from the group's head. Groups sit side
 //! by side, the main function (the one the `start` node points at) first, with the `start`
-//! node at its top. Live runs are placed on the node of their current call by source line.
+//! node at its top. Live runs are placed on the node of their current call by source line, and
+//! only on a diagram of the version they are pinned to (`placeRuns`): on another version the
+//! same line may hold an unrelated call.
 
 import type { FlowDiagram, FlowDiagramEdge, FlowDiagramNode, RunSummary } from "../../protocol/gen/slopworld_pb";
 
@@ -53,6 +55,29 @@ export interface DiagramLayout {
   readonly groups: readonly PlacedGroup[];
   readonly width: number;
   readonly height: number;
+}
+
+/** Live runs split by the diagram they belong on. */
+export interface RunPlacement {
+  /** Pinned to the version the diagram draws: their markers go on it. */
+  readonly placed: readonly RunSummary[];
+  /** Pinned to another version: their lines are not this diagram's. */
+  readonly older: readonly RunSummary[];
+}
+
+/**
+ * Place live runs on a diagram of the version `diagramHash` (null for the unsaved draft's, which
+ * no run follows), by each run's pinned `source_hash`. A run without one is in neither list.
+ */
+export function placeRuns(runs: readonly RunSummary[], diagramHash: string | null): RunPlacement {
+  if (diagramHash === null) return { placed: [], older: [] };
+  const placed: RunSummary[] = [];
+  const older: RunSummary[] = [];
+  for (const run of runs) {
+    if (!run.sourceHash) continue;
+    (run.sourceHash === diagramHash ? placed : older).push(run);
+  }
+  return { placed, older };
 }
 
 /** The node a run's current line falls on: a call, wait, ask or fail there first, else any node on that line. */

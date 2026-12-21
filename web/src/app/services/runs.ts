@@ -268,15 +268,6 @@ export class RunsService {
     }
   }
 
-  /**
-   * The hash of the source version a run is pinned to (`RunDetail.source_hash`), read once: it
-   * never changes for a run, so this is no held detail.
-   */
-  async pinnedHash(id: string): Promise<string> {
-    const detail = await this.hub.call("flowRun", "GET", { params: { id }, caller: HOST });
-    return detail.sourceHash;
-  }
-
   /** The source version a run is pinned to (`RunDetail.source_hash`); 404 once the store dropped it. */
   async source(project: string, name: string, hash: string): Promise<FlowSource | null> {
     try {

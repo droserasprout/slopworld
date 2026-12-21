@@ -29,14 +29,13 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../src/transport/types";
 import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
-import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine } from "../src/views/flows/diagramLayout";
+import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine, placeRuns } from "../src/views/flows/diagramLayout";
 import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
 import { runsNeedingYou } from "../src/views/flows/FlowsButton";
 import { forVersion, startBlocked, testSavedVersion } from "../src/views/flows/FlowView";
 import { type FlowPageState, shownDiagramHash } from "../src/views/flows/flowPage";
-import { PinnedRuns, placeRuns } from "../src/views/flows/pinnedRuns";
 import { shownRuns } from "../src/views/flows/RunsList";
 import {
   agoText,
@@ -282,9 +281,6 @@ describe("runs service", () => {
     expect(daemon.to("GET /api/flows/p1/deliver")[0]!.query.get("hash")).toBe("abc");
     gone = true;
     expect(await service.source("p1", "deliver", "abc")).toBeNull();
-    // A run's pinned hash comes from its detail.
-    daemon.route("GET /api/runs/r1", () => reply(RunDetailSchema, { sourceHash: "h-pinned" }));
-    expect(await service.pinnedHash("r1")).toBe("h-pinned");
   });
 
   it("dry-runs on a recorded event or on inputs", async () => {
@@ -746,20 +742,20 @@ describe("diagram layout", () => {
   it("marks a live run only on a diagram of the version it is pinned to", () => {
     // A save moved the calls: line 6 is now `wt.rebase`, but r-old runs the previous source,
     // where line 6 was something else.
-    const hashes = new Map([
-      ["r-old", "h1"],
-      ["r-new", "h2"],
-    ]);
-    const live = [run("r-old", { line: 6 }), run("r-new", { line: 6 }), run("r-unknown", { line: 6 })];
-    const split = placeRuns(live, hashes, "h2");
+    const live = [
+      run("r-old", { line: 6, sourceHash: "h1" }),
+      run("r-new", { line: 6, sourceHash: "h2" }),
+      run("r-unknown", { line: 6 }),
+    ];
+    const split = placeRuns(live, "h2");
     expect(split.placed.map(({ id }) => id)).toEqual(["r-new"]);
     expect(split.older.map(({ id }) => id)).toEqual(["r-old"]);
     const placed = layoutDiagram(diagram, split.placed).nodes.find((each) => each.node.id === "c")!;
     expect(placed.runs.map(({ id }) => id)).toEqual(["r-new"]);
     // On the old version's diagram the old run is the one placed.
-    expect(placeRuns(live, hashes, "h1").placed.map(({ id }) => id)).toEqual(["r-old"]);
+    expect(placeRuns(live, "h1").placed.map(({ id }) => id)).toEqual(["r-old"]);
     // The draft's diagram marks and flags nothing.
-    expect(placeRuns(live, hashes, null)).toEqual({ placed: [], older: [] });
+    expect(placeRuns(live, null)).toEqual({ placed: [], older: [] });
   });
 
   it("names the version the shown diagram draws", () => {
@@ -774,46 +770,6 @@ describe("diagram layout", () => {
     // A draft without its own diagram yet shows the saved one.
     expect(shownDiagramHash({ ...base, dirty: true })).toBe("h1");
     expect(shownDiagramHash({ ...base, saved: null })).toBeNull();
-  });
-
-  it("reads each live run's pinned hash once and forgets runs that leave", async () => {
-    let endpoint: number | undefined = 1;
-    const reads: string[] = [];
-    const pending = new Map<string, ReturnType<typeof deferred<string>>>();
-    const pinned = new PinnedRuns({ endpointIdentity: { get: () => endpoint } }, (id) => {
-      reads.push(id);
-      const answer = deferred<string>();
-      pending.set(id, answer);
-      return answer.promise;
-    });
-    pinned.follow(["r1", "r2"]);
-    pinned.follow(["r1", "r2"]);
-    expect(reads).toEqual(["r1", "r2"]);
-    pending.get("r1")!.resolve("h1");
-    pending.get("r2")!.reject(new Error("offline"));
-    await tick();
-    expect([...pinned.hashes.get()]).toEqual([["r1", "h1"]]);
-    // A failed read is asked again on the next change; a known one is not.
-    pinned.follow(["r1", "r2"]);
-    expect(reads).toEqual(["r1", "r2", "r2"]);
-    // A run that left is forgotten, and its late answer is dropped.
-    pinned.follow(["r1"]);
-    pending.get("r2")!.resolve("h2");
-    await tick();
-    expect([...pinned.hashes.get()]).toEqual([["r1", "h1"]]);
-    pinned.follow([]);
-    expect(pinned.hashes.get().size).toBe(0);
-    // Another daemon: everything is read afresh, and the old daemon's answers are dropped.
-    pinned.follow(["r3"]);
-    endpoint = 2;
-    pinned.follow(["r3"]);
-    expect(reads).toEqual(["r1", "r2", "r2", "r3", "r3"]);
-    pending.get("r3")!.resolve("h-new");
-    await tick();
-    expect([...pinned.hashes.get()]).toEqual([["r3", "h-new"]]);
-    pinned.dispose();
-    pinned.follow(["r4"]);
-    expect(reads).not.toContain("r4");
   });
 
   it("lays out an empty diagram and a cycle without a head", () => {

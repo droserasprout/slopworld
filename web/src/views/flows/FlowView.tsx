@@ -1,7 +1,7 @@
 //! One flow's page: its source and tests in the editor (`flowEditor.ts`, lazily loaded) with
 //! the daemon's diagnostics, the test results, the mode and approval switches, the generated
-//! diagram with the live runs pinned to its version on it (`pinnedRuns.ts`; runs on another
-//! version are listed beside it), the flow's runs, and Test (the saved tests), Try (a dry run)
+//! diagram with the live runs pinned to its version on it (runs on another version are listed
+//! beside it), the flow's runs, and Test (the saved tests), Try (a dry run)
 //! and Start (a dialog built from the inputs).
 //!
 //! `FlowPage` (`flowPage.ts`) owns the page's state: the saved source it follows, the draft
@@ -23,6 +23,7 @@ import { useValue } from "../../ui/reactive";
 import { openRun } from "../inbox/links";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { diagnosticCounts, type FlowFile } from "./diagnostics";
+import { placeRuns } from "./diagramLayout";
 import { FlowDiagramView } from "./FlowDiagramView";
 import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
@@ -37,7 +38,6 @@ import {
   shownDiagram,
   shownDiagramHash,
 } from "./flowPage";
-import { PinnedRuns, placeRuns } from "./pinnedRuns";
 import { RunsList } from "./RunsList";
 import { CallRow } from "./RunView";
 import { startFlowDialog, tryFlowDialog } from "./StartDialog";
@@ -125,17 +125,12 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   let mounting = false;
   let editor: FlowEditor | undefined;
 
-  // Live runs are marked only on a diagram of the version they are pinned to.
-  const pinned = new PinnedRuns(app.hub, (id) => runs.pinnedHash(id));
-  const pinnedHashes = useValue(pinned.hashes);
-
   onSettled(() => {
     page.start();
     const releaseProjects = projects.catalog.retain();
     const releaseList = flows.watch();
     return () => {
       disposed = true;
-      pinned.dispose();
       editor?.destroy();
       editor = undefined;
       page.dispose();
@@ -231,8 +226,8 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   }
 
   const liveRuns = createMemo(() => (runList()?.runs ?? []).filter(isLive));
-  createEffect(liveRuns, (live) => pinned.follow(live.map(({ id }) => id)));
-  const placement = createMemo(() => placeRuns(liveRuns(), pinnedHashes(), shownDiagramHash(state())));
+  // Live runs are marked only on a diagram of the version they are pinned to.
+  const placement = createMemo(() => placeRuns(liveRuns(), shownDiagramHash(state())));
 
   const summary = () => state().saved?.summary;
   const name = () => page.name;
