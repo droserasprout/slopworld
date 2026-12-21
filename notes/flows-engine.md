@@ -14,6 +14,9 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `engine/check.rs`, `engine/testing.rs` | The save-time check pipeline and `NAME_test.star` runs. |
 | `engine/isolate.rs` | Every evaluation of flow text in a `slopd flows-eval` child. |
 | `engine/runs.rs`, `store/` | Run tables in `flows.sqlite3`; `store` owns the schema and opening. |
+| `engine/service.rs` | The loop: one lane per run (steps serialized), at most 8 runs stepping, outbox reads, deadlines, 15 s re-checks, schedules, shutdown drain. |
+| `engine/step.rs`, `starts.rs`, `triggers.rs`, `actions.rs`, `dry.rs`, `views.rs` | One step; admitting a run (guards, inputs, key, caps); event and schedule dispatch; cancel/retry/skip/reassign; dry runs that store nothing; run views for the routes. |
+| `engine/host.rs`, `engine/daemon.rs` | `EngineHost`, all the engine needs from the daemon (flow store, grants, outboxes, Inbox, clock); `DaemonHost` implements it, the tests fake it (`engine/harness.rs`). |
 | `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
 | `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
 | `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding. `application::inbox` owns notices, card activity and pushes. |
@@ -61,21 +64,28 @@ result. A timeout is the call's error and fails the run.
 ## Uncertain calls
 
 The engine records `started` before `execute` and the outcome after, so a call runs at
-most once. A `started` entry without an outcome after a restart makes the run `uncertain`;
-retry or skip is the user's. Board edits carry a write token (`RUN:INDEX:N`), so their
+most once. A `started` entry without an outcome after a restart re-executes when the
+executor calls it repeatable (reads, waits, board edits); otherwise the run turns `uncertain`
+and an Inbox decision asks "CALL may or may not have happened" (retry, skip, cancel). Retry
+and skip also come through `POST /api/runs/:id`; both run in the run's lane. Board edits carry a write token (`RUN:INDEX:N`), so their
 retry applies once.
 
 ## Safety
 
 - A run acts as `flow:NAME#RUN` with its owner's current permissions intersected with the
-  flow's `limits`. `host_commands` is never inherited by an agent-written flow unless the
-  user grants it.
+  flow's `limits`, re-read at every step: an owner or flow gone fails the run there.
+  `host_commands` is the flow's `limits(host_commands=)` for a host-owned flow and the owning
+  agent's `host_commands` ∩ those limits for an agent-owned one (`host::host_commands`).
+- A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
+- The trigger event's value and the wall-time deadline are fixed at start and kept under
+  the reserved `$engine` inputs key (`engine/meta.rs`); views and evaluation strip it.
 - `host.run` resolves the program on the daemon's PATH, runs it without a shell, refuses
   `PATH`, loader and shell-startup variables, and caps output.
 - Chain depth (`MAX_CHAIN_DEPTH = 5`) comes from event causes; a flow ignores its own
   effects unless `self_trigger=True`.
-- Caps: 1000 journal entries per run, one operation limit per evaluation, wall time 7 days
-  and 20 live runs per flow by default.
+- Caps: 1000 journal entries per run, one operation limit per evaluation, wall time 7 days,
+  20 live runs and 60 starts a minute per flow by default; `workers_per_day` and
+  `live_workers` fail the `worker.spawn` call that would pass them.
 - Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
   satisfied at once (`executor/dry.rs`).
 - Card text is untrusted input to prompts and commands.
