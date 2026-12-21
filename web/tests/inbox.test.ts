@@ -1,5 +1,6 @@
 import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import type { AppContext } from "../src/app/context";
 import {
   AnswerRefused,
   answerComment,
@@ -18,11 +19,19 @@ import {
   type Decision,
   DecisionReplySchema,
   DecisionSchema,
+  FlowLinkSchema,
   InboxReplySchema,
   NotificationSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { askerLabel, deadlineLabel, pendingScroll } from "../src/views/inbox/InboxView";
-import { decisionLinks, linkOpens, resolveCardLink, worktreeScope } from "../src/views/inbox/links";
+import {
+  decisionLinks,
+  flowLinkTarget,
+  linkOpens,
+  openFlowLink,
+  resolveCardLink,
+  worktreeScope,
+} from "../src/views/inbox/links";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
 
 const decision = (id: string, fields: Record<string, unknown> = {}): Decision =>
@@ -355,6 +364,16 @@ describe("decision links", () => {
     expect(linkOpens({ kind: "worktree" })).toBe(true);
     expect(linkOpens({ kind: "run" })).toBe(true);
     expect(linkOpens({ kind: "check" })).toBe(false);
+  });
+
+  it("opens a flow link's PROJECT/NAME on that flow's page", () => {
+    expect(linkOpens({ kind: "flow" })).toBe(true);
+    expect(flowLinkTarget("p1/deliver")).toEqual({ project: "p1", name: "deliver" });
+    for (const malformed of ["deliver", "/deliver", "p1/", "p1/a/b"]) expect(flowLinkTarget(malformed)).toBeNull();
+    const opened: unknown[][] = [];
+    const app = { workspace: { open: (...args: unknown[]) => opened.push(args) } } as unknown as AppContext;
+    openFlowLink(app, create(FlowLinkSchema, { kind: "flow", id: "p1/deliver", label: "deliver" }));
+    expect(opened).toEqual([["flow", { project: "p1", name: "deliver" }, { reuseBy: ["project", "name"] }]]);
   });
 });
 

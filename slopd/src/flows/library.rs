@@ -250,19 +250,28 @@ impl FlowFiles {
             .await
     }
 
-    /// A kept version of `file` in `project` by hash; None when the store does not have it
-    /// (or it belongs to another file).
+    /// A kept version of `file` in `project` by hash; None when the store does not have it, or
+    /// nothing ties it to that file. `sources` keeps one row per text (the first file to keep
+    /// it), so identical text elsewhere is found by hash and then allowed when its row is this
+    /// file's or a run of this project pinned it as this file: the entry of a run of this
+    /// flow, or a load of any run.
     pub(crate) async fn kept_source(
         &self,
         project: &str,
         file: &str,
         hash: &str,
     ) -> Result<Option<String>> {
+        let flow = file.strip_suffix(".star").unwrap_or(file).to_owned();
         let (project, file, hash) = (project.to_owned(), file.to_owned(), hash.to_owned());
         self.with_db(move |db| {
             db.query_row(
-                "SELECT text FROM sources WHERE hash = ?1 AND project = ?2 AND path = ?3",
-                params![hash, project, file],
+                "SELECT text FROM sources WHERE hash = ?1 AND (
+                     (project = ?2 AND path = ?3)
+                     OR EXISTS (SELECT 1 FROM runs WHERE runs.project = ?2 AND (
+                         (runs.flow = ?4 AND runs.entry = ?1)
+                         OR EXISTS (SELECT 1 FROM json_each(runs.loads)
+                                    WHERE json_each.key = ?3 AND json_each.value = ?1))))",
+                params![hash, project, file, flow],
                 |row| row.get(0),
             )
             .optional()

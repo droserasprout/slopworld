@@ -83,7 +83,14 @@ async fn an_agent_turning_on_a_flow_needing_approval_asks_and_approval_applies_i
             .iter()
             .map(|r| (r.kind, r.id.as_str(), r.label.as_str()))
             .collect::<Vec<_>>(),
-        vec![(RefKind::Flow, "m", "m")]
+        vec![(RefKind::Flow, format!("{OWN}/m").as_str(), "m")]
+    );
+    assert!(
+        question
+            .body
+            .contains("its runs act with alice's permissions"),
+        "{}",
+        question.body
     );
     assert!(matches!(question.asker, Actor::Agent { ref name, .. } if name == "alice"));
 
@@ -343,10 +350,63 @@ async fn an_agent_asks_before_turning_on_the_users_flow() {
         (request.mode, settings(&app, "m").await.map(|s| s.mode)),
         (FlowMode::DryRun, Some(FlowMode::Off))
     );
+    // Its runs would act with the user's permissions, not bob's: the question says so.
+    let body = decision(&app, &request.decision).await.body;
+    assert!(
+        body.contains("its runs act with your permissions"),
+        "{body}"
+    );
+    assert!(!body.contains("bob's permissions"), "{body}");
     answer(&app, &request.decision, APPROVE).await;
     flows.maintain().await;
     assert_eq!(
         settings(&app, "m").await.map(|s| (s.mode, s.approved)),
         Some((FlowMode::DryRun, true))
+    );
+}
+
+#[tokio::test]
+async fn an_agent_asks_to_turn_on_a_flow_written_on_disk() {
+    let app = app();
+    std::fs::create_dir_all(flow_dir(&app)).expect("flow dir");
+    std::fs::write(flow_dir(&app).join("disk.star"), FLOW).expect("written outside");
+    Flows::new(&app).maintain().await;
+    assert_eq!(settings(&app, "disk").await, None, "no settings entry yet");
+
+    let bob = caller(&app, "bob").await;
+    let view = Flows::new(&app)
+        .set_settings(&bob, "own", "disk", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    assert_eq!(view.settings.mode, FlowMode::Off);
+    let settled = settings(&app, "disk").await.expect("an entry");
+    assert_eq!(settled.owner, crate::config::FlowOwner::Host);
+    let request = settled.approval_request.expect("the request");
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Open
+    );
+}
+
+#[tokio::test]
+async fn the_question_names_another_agents_permissions() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
+    let bob = caller(&app, "bob").await;
+    Flows::new(&app)
+        .set_settings(&bob, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    let request = settings(&app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a request");
+    let body = decision(&app, &request.decision).await.body;
+    assert!(
+        body.contains("bob asks") && body.contains("the permissions of its owner alice"),
+        "{body}"
     );
 }

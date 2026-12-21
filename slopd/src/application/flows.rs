@@ -127,6 +127,9 @@ pub(crate) struct FlowView {
     pub(crate) text: String,
     /// Empty when the flow has no tests (and for a pinned version).
     pub(crate) test_text: String,
+    /// The `flow(...)` declaration this check read; None for a library or a flow that does
+    /// not evaluate.
+    pub(crate) declaration: Option<FlowDecl>,
 }
 
 /// A save (`POST /api/flows`).
@@ -341,6 +344,16 @@ impl Flows {
                 if files.text(name).is_none() {
                     return Err(no_flow(name));
                 }
+                Ok(self
+                    .view(&config, project, &files, name, &live, false)
+                    .await)
+            }
+            // The saved version itself, whichever file first kept its text.
+            Some(hash)
+                if files
+                    .text(name)
+                    .is_some_and(|text| sha256_hex(text) == hash) =>
+            {
                 Ok(self
                     .view(&config, project, &files, name, &live, false)
                     .await)
@@ -1009,6 +1022,11 @@ impl Flows {
             Owner::Gone { name } => name.clone(),
         };
         let workspace = self.live_workspace(config, project, owner).await;
+        let declaration = parts
+            .checked
+            .facts
+            .as_ref()
+            .and_then(|facts| facts.declaration.clone());
         let report = parts.finish(&flow_file(name), &workspace);
         FlowView {
             project: project.id.clone(),
@@ -1020,6 +1038,7 @@ impl Flows {
             report,
             text,
             test_text,
+            declaration,
         }
     }
 }
@@ -1115,11 +1134,13 @@ impl Flows {
             .saved(project, flow)
             .await?
             .ok_or_else(|| no_flow(flow))?;
-        let limits = saved
-            .declaration
-            .map(|decl| decl.limits)
-            .unwrap_or_default();
-        Ok(grant.narrow(&limits))
+        // No declaration, no limits to narrow by: nothing runs, rather than the owner's all.
+        let declaration = saved.declaration.ok_or_else(|| {
+            Refusal::Conflict(format!(
+                "Flow `{flow}` has no valid declaration; fix its errors before it runs."
+            ))
+        })?;
+        Ok(grant.narrow(&declaration.limits))
     }
 
     /// A saved flow with every project file kept by hash, for a run to pin. None when the
@@ -1186,21 +1207,9 @@ impl Flows {
             hashes.insert(path.clone(), hash);
         }
         let live = BTreeMap::new();
+        // The declaration comes with the check it was read in: the cache may be cleared
+        // between two lookups.
         let view = self.view(config, project, files, flow, &live, false).await;
-        let declaration = self
-            .runtime()
-            .checks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&check_key(
-                &project.id,
-                files,
-                flow,
-                Some(view.text.as_str()),
-                files.test_text(flow),
-            ))
-            .and_then(|parts| parts.checked.facts.as_ref())
-            .and_then(|facts| facts.declaration.clone());
         Ok(SavedFlow {
             project: project.id.clone(),
             name: flow.to_owned(),
@@ -1208,8 +1217,9 @@ impl Flows {
             entry: flow_file(flow),
             sources: files.sources().clone(),
             hashes,
-            valid: view.report.summary.valid,
-            declaration,
+            // A file without a declaration is no flow to run (a library, or no `flow(...)`).
+            valid: view.report.summary.valid && view.declaration.is_some(),
+            declaration: view.declaration,
         })
     }
 }

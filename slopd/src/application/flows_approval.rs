@@ -15,7 +15,7 @@
 use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut, sha256_hex};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
-use crate::config::{ApprovalRequestCfg, FlowSettingsCfg, ProjectCfg};
+use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
 use crate::flows::access::{self, AgentCaller, Caller, SettingsChange, Settled};
 use crate::flows::decisions::{AskRequest, DecisionError, RefKind, Reference};
 use crate::flows::events::Actor;
@@ -56,7 +56,10 @@ impl Flows {
             return Ok(());
         }
         let decision = Inbox::new(&self.app)
-            .ask(question(agent, &project.id, name, hash, mode), Viewer::Any)
+            .ask(
+                question(agent, &project.id, name, &current.owner, hash, mode),
+                Viewer::Any,
+            )
             .await
             .map_err(|error| match error {
                 DecisionError::Invalid(message) => access::Refusal::Invalid(message).into(),
@@ -69,14 +72,17 @@ impl Flows {
         };
         let project_id = project.id.clone();
         let flow = name.to_owned();
+        // A file written outside the daemon has no entry yet: it starts from the settings
+        // the policy read (the user's, Off).
+        let read = current.clone();
         let committed = self
             .configuration()
             .update_cfg(ConfigMutation::Projects, move |cfg| {
-                let settings = project_mut(cfg, &project_id)?
+                project_mut(cfg, &project_id)?
                     .flows
-                    .get_mut(&flow)
-                    .ok_or_else(|| anyhow::anyhow!("flow `{flow}` has no settings"))?;
-                settings.approval_request = Some(request);
+                    .entry(flow)
+                    .or_insert(read)
+                    .approval_request = Some(request);
                 Ok(())
             })
             .await;
@@ -257,11 +263,13 @@ fn approved(
     }
 }
 
-/// The question: about the flow, naming the version it approves.
+/// The question: about the flow, naming the version it approves and whose permissions its
+/// runs act with: the owner's, which need not be the asking agent's.
 fn question(
     agent: &AgentCaller,
     project: &str,
     name: &str,
+    owner: &FlowOwner,
     hash: &str,
     mode: FlowMode,
 ) -> AskRequest {
@@ -271,9 +279,16 @@ fn question(
     };
     let agent_name = &agent.name;
     let file = flow_file(name);
+    let permissions = match owner {
+        FlowOwner::Host => "your permissions".to_owned(),
+        FlowOwner::Agent { id, .. } if *id == agent.identity => {
+            format!("{agent_name}'s permissions")
+        }
+        FlowOwner::Agent { name: owner, .. } => format!("the permissions of its owner {owner}"),
+    };
     let body = format!(
         "{agent_name} asks to turn flow `{name}` {turn}. It needs your approval: its runs act \
-         with {agent_name}'s permissions.\n\n\
+         with {permissions}.\n\n\
          Approving approves version `{hash}` of `{file}` and turns the flow {turn}. Review it \
          in Flows first; a new save withdraws this question."
     );
@@ -286,7 +301,7 @@ fn question(
         thread: Some(format!("flow:{project}/{name}")),
         title,
         body,
-        about: vec![Reference::new(RefKind::Flow, name)],
+        about: vec![Reference::new(RefKind::Flow, format!("{project}/{name}"))],
         choices: vec![
             DecisionChoice {
                 key: APPROVE.to_owned(),

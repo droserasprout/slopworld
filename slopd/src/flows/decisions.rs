@@ -36,7 +36,8 @@ const DEADLINE_UNKNOWN: u64 = 0;
 const NO_DEADLINE: u64 = u64::MAX;
 
 /// What a decision is about: `worktree:ID`, `card:KEY`, `task:ID`, `run:ID`, and
-/// `flow:NAME` (the daemon's own requests to approve a flow, never parsed from a request).
+/// `flow:PROJECT/NAME` (the daemon's own requests to approve a flow, never parsed from a
+/// request).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RefKind {

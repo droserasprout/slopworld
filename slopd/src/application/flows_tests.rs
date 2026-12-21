@@ -385,6 +385,11 @@ async fn invalid_flows_do_not_turn_on() {
 }
 
 async fn start_run(app: &Application, flow: &str) -> String {
+    start_run_with(app, flow, BTreeMap::new()).await
+}
+
+/// A live run of `flow` pinning `FLOW` as its entry and `loads` ({path: hash}).
+async fn start_run_with(app: &Application, flow: &str, loads: BTreeMap<String, String>) -> String {
     let files = Flows::new(app).files();
     let entry = files
         .keep_source(OWN, &flow_file(flow), FLOW)
@@ -396,7 +401,7 @@ async fn start_run(app: &Application, flow: &str) -> String {
         project: OWN.into(),
         flow: flow.into(),
         entry,
-        loads: BTreeMap::new(),
+        loads,
         inputs: serde_json::json!({}),
         trigger: RunTrigger::Start { by: Actor::Host },
         key: None,
@@ -500,6 +505,49 @@ async fn pinned_versions_read_by_hash() {
         ),
         "another flow's version"
     );
+}
+
+#[tokio::test]
+async fn pinned_reads_find_identical_text_kept_under_another_flow() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    // `a` keeps FLOW first; `b`, `c` and the library `lib` share its text.
+    for name in ["a", "b", "c", "lib"] {
+        save(&app, &host, name, FLOW, None).await.expect("saved");
+    }
+    let pinned = |name: &'static str| {
+        let flows = Flows::new(&app);
+        async move {
+            flows
+                .read(&Caller::Host, OWN, name, Some(&hash(FLOW)))
+                .await
+        }
+    };
+    assert_eq!(pinned("b").await.expect("the saved version").text, FLOW);
+
+    // A run of `b` pinned FLOW as its entry; another run loaded `lib.star` at FLOW.
+    start_run(&app, "b").await;
+    start_run_with(
+        &app,
+        "a",
+        BTreeMap::from([("lib.star".to_owned(), hash(FLOW))]),
+    )
+    .await;
+    for name in ["b", "c", "lib"] {
+        save(&app, &host, name, FLOW_2, Some(&hash(FLOW)))
+            .await
+            .expect("replaced");
+    }
+    assert_eq!(pinned("b").await.expect("b's run pinned it").text, FLOW);
+    assert_eq!(pinned("lib").await.expect("a run loaded it").text, FLOW);
+    // Nothing ties FLOW to `c` any more.
+    assert!(matches!(pinned("c").await, Err(FlowError::NotFound(_))));
+    // Nor to another project's flow of that name.
+    assert!(matches!(
+        flows.read(&host, OTHER, "b", Some(&hash(FLOW))).await,
+        Err(FlowError::NotFound(_))
+    ));
 }
 
 #[tokio::test]
@@ -776,6 +824,55 @@ async fn a_save_commits_files_and_settings_together_or_neither() {
         .journal()
         .expect("journal path");
     assert!(!journal.exists(), "no recovery left pending");
+}
+
+#[tokio::test]
+async fn saved_flows_carry_the_declaration_their_check_read() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let text = "def main():\n    return 1\n\nflow(name=\"L\", on=start(), main=main, limits=limits(board=\"read\"))\n";
+    save(&app, &Caller::Host, "l", text, None)
+        .await
+        .expect("saved");
+    save(
+        &app,
+        &Caller::Host,
+        "lib",
+        "def one():\n    return 1\n",
+        None,
+    )
+    .await
+    .expect("library");
+    // Checked, then the cache emptied (another read filled it): the declaration is the
+    // check's own.
+    flows
+        .read(&Caller::Host, OWN, "l", None)
+        .await
+        .expect("read");
+    app.services.flows.checks.lock().unwrap().clear();
+    let saved = flows.saved(OWN, "l").await.expect("saved").expect("exists");
+    assert!(saved.valid);
+    assert_eq!(
+        saved
+            .declaration
+            .as_ref()
+            .and_then(|decl| decl.limits.board.as_deref()),
+        Some("read")
+    );
+    let (permissions, _) = flows.flow_permissions(OWN, "l").await.expect("permissions");
+    assert_eq!(permissions.board_access, crate::config::BoardAccess::Read);
+
+    // A library declares no flow: not valid to run, and no permissions to run with.
+    let library = flows
+        .saved(OWN, "lib")
+        .await
+        .expect("saved")
+        .expect("exists");
+    assert!(library.declaration.is_none() && !library.valid);
+    assert!(matches!(
+        flows.flow_permissions(OWN, "lib").await,
+        Err(FlowError::Refused(Refusal::Conflict(_)))
+    ));
 }
 
 #[tokio::test]

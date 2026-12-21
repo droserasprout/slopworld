@@ -39,7 +39,8 @@ departed owners turned Off) and serves the engine's reads (`saved`, `active`, `o
 `flow_permissions`). Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
 `needs_review`, `approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
-`about` a `flow` reference); a save withdraws it.
+`about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save
+withdraws it.
 
 ## Replay
 

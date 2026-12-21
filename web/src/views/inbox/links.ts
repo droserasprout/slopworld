@@ -1,8 +1,9 @@
 //! Links of decisions and runs (`FlowLink`): which ones open a pane here, and how.
 //! A worktree opens in Git with its branch diff; tasks and cards open their own views, a run its
-//! run page (`run` view), a decision the Inbox at it, an agent its terminal. A card link may name
-//! a card by key, which only the board catalog resolves: the link waits for the catalog instead
-//! of handing the board a key for an ID. A check link is a label.
+//! run page (`run` view), a flow (`PROJECT/NAME`) its flow page, a decision the Inbox at it, an
+//! agent its terminal. A card link may name a card by key, which only the board catalog
+//! resolves: the link waits for the catalog instead of handing the board a key for an ID. A
+//! check link is a label.
 
 import type { AppContext } from "../../app/context";
 import type { BrowseScope } from "../../app/services/projects";
@@ -19,11 +20,25 @@ export function linkOpens(link: Pick<FlowLink, "kind">): boolean {
   return OPENS.has(link.kind);
 }
 
-const OPENS: ReadonlySet<string> = new Set(["task", "card", "worktree", "run", "decision", "agent"]);
+const OPENS: ReadonlySet<string> = new Set(["task", "card", "worktree", "run", "flow", "decision", "agent"]);
 
 /** Open a run's page; opening it again brings the open page forward. */
 export function openRun(app: AppContext, id: string): void {
   app.workspace.open("run", { id }, { reuseBy: ["id"] });
+}
+
+/** The project ID and flow name a flow link's `PROJECT/NAME` names; null for another form. */
+export function flowLinkTarget(id: string): { project: string; name: string } | null {
+  const slash = id.indexOf("/");
+  if (slash <= 0 || slash === id.length - 1 || id.indexOf("/", slash + 1) !== -1) return null;
+  return { project: id.slice(0, slash), name: id.slice(slash + 1) };
+}
+
+/** Open a flow's page; opening it again brings the open page forward. */
+function openFlowPage(app: AppContext, link: FlowLink): void {
+  const target = flowLinkTarget(link.id);
+  if (target) app.workspace.open("flow", target, { reuseBy: ["project", "name"] });
+  else showNotice(`Flow ${link.label || link.id} cannot be opened`, "danger");
 }
 
 /** Navigations to a decision: each scrolls to it once, even to the same decision again. */
@@ -139,6 +154,10 @@ export function openFlowLink(app: AppContext, link: FlowLink, projectId?: string
   }
   if (link.kind === "run") {
     openRun(app, link.id);
+    return;
+  }
+  if (link.kind === "flow") {
+    openFlowPage(app, link);
     return;
   }
   if (link.kind === "decision") {
