@@ -479,6 +479,11 @@ main {
 .pins li.open .bubble {
   visibility: visible;
 }
+/* The Jukebox cloud plays the OST in the demo (pins.js). */
+.pins [data-ost] .bubble {
+  pointer-events: auto;
+  cursor: pointer;
+}
 .pins li:hover,
 .pins li:focus-within,
 .pins li.open {

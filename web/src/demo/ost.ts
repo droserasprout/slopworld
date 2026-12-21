@@ -1,6 +1,7 @@
 //! The demo's jukebox: the OST station, played straight from the book site that hosts the
 //! soundtrack for every daemon (`jukebox::OST_PLAYLIST`), since no relay stands in between.
 
+import type { JukeboxService } from "../app/services/jukebox";
 import { LocalPlayback, type RelayUrl } from "../platform/audio";
 import { media } from "../protocol/gen/routes";
 
@@ -61,4 +62,29 @@ export function ostPlayback(): LocalPlayback {
     return track.url;
   };
   return new LocalPlayback(undefined, undefined, undefined, relay);
+}
+
+/** `{ type: OST_MESSAGE }` from the page: the hero's jukebox was clicked. */
+const OST_MESSAGE = "slop-demo-ost";
+
+/** The hero's jukebox plays the OST in the demo's own player, or pauses it; a click before
+ * the catalog is in plays once it arrives. */
+export function answerJukebox(jukebox: JukeboxService): void {
+  addEventListener("message", (event) => {
+    const data = event.data as { type?: unknown } | null;
+    if (event.origin !== location.origin || data?.type !== OST_MESSAGE) return;
+    if (["playing", "starting"].includes(jukebox.playback.get().phase)) {
+      jukebox.pause();
+      return;
+    }
+    if (jukebox.catalog.value.get()) {
+      jukebox.pickOst();
+      return;
+    }
+    const off = jukebox.catalog.value.subscribe((catalog) => {
+      if (!catalog) return;
+      off();
+      jukebox.pickOst();
+    });
+  });
 }

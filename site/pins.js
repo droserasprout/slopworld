@@ -243,6 +243,31 @@ for (const pin of pins) {
 document.addEventListener("click", (event) => {
   for (const pin of pins) if (!pin.contains(event.target)) setOpen(pin, false);
 });
+
+// The radio on the rail and the Jukebox cloud play the OST in the demo, or pause it (demo.js).
+const ostPin = pins.find((pin) => pin.hasAttribute("data-ost"));
+/** Whether a click at (clientX, clientY) lands on the radio, in scene pixels around the pin's base. */
+function onRadio({ clientX, clientY }) {
+  if (!view || !ostPin || ostPin.hidden) return false;
+  const box = hero.getBoundingClientRect();
+  const sx = (clientX - box.left - view.left) / view.s - ostPin.dataset.x;
+  const sy = (clientY - box.top - view.top) / view.s - ostPin.dataset.y;
+  // The radio spans 16 scene pixels from its base up; a finger gets a few more around it.
+  const pad = Math.max(0, 12 / view.s - 4);
+  return sx >= -8 - pad && sx <= 10 + pad && sy >= -17 - pad && sy <= 1 + pad;
+}
+const playOst = () => document.dispatchEvent(new CustomEvent("slop-ost"));
+ostPin?.querySelector(".bubble").addEventListener("click", playOst);
+// The marker's button reaches down over the radio: a click there, below the marker and
+// its chip, opens the cloud and plays.
+ostPin?.querySelector("button").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget && onRadio(event)) playOst();
+});
+const elsewhere = (event) => !event.target.closest("a, button, .bubble") && onRadio(event);
+hero.addEventListener("click", (event) => elsewhere(event) && playOst());
+hero.addEventListener("pointermove", (event) => {
+  hero.style.cursor = elsewhere(event) ? "pointer" : "";
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") for (const pin of pins) setOpen(pin, false);
 });

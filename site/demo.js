@@ -38,9 +38,22 @@ addEventListener("message", (event) => {
     demo.classList.add("ready");
 });
 
+// The hero's jukebox (pins.js) plays the OST in the demo, or pauses it; a click before the
+// client is up goes once it is.
+let ost = false;
+function sendOst() {
+  ost = false;
+  frame.contentWindow.postMessage({ type: "slop-demo-ost" }, location.origin);
+}
+document.addEventListener("slop-ost", () => {
+  ost = true;
+  if (loaded) sendOst();
+});
+
 frame.addEventListener("load", () => {
   // Cloudflare Pages serves demo.html as /app/demo.
   loaded = /\/demo(\.html)?$/.test(frame.contentWindow.location.pathname);
+  if (loaded && ost) sendOst();
   if (loaded) setTimeout(() => demo.classList.add("ready"), 3000);
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();

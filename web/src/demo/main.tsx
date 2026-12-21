@@ -24,7 +24,7 @@ import { Workspace } from "../workspace/workspace";
 import "../ui/theme.css";
 import "../styles.css";
 import { answerFontCatalog, DemoDaemon } from "./daemon";
-import { ostPlayback } from "./ost";
+import { answerJukebox, ostPlayback } from "./ost";
 import { runScene } from "./scenes";
 import { World } from "./world";
 
@@ -51,6 +51,7 @@ bindNotifications(app, {
 applyAppearance(services.preferences);
 installTouchMenus();
 bindVisualViewport();
+answerJukebox(services.jukebox);
 hub.start();
 // As in the real entry point: the app is reachable from the console.
 (globalThis as { slopApp?: AppContext }).slopApp = app;
