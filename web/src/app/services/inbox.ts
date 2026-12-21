@@ -10,12 +10,20 @@
 //!
 //! Answering is root-only and the first answer wins: a later one is refused (409), and the
 //! refusal carries the decision as it now stands, read again, so the view can say who
-//! answered and how.
+//! answered and how. A decision's items (rows ticked and written on) go with the answer,
+//! every row in the asked order.
 
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import { Value } from "../../hub/value";
-import type { Decision, DecisionChoice, InboxReply, Notification } from "../../protocol/gen/slopworld_pb";
+import type {
+  Decision,
+  DecisionChoice,
+  DecisionItem,
+  DecisionItemAnswer,
+  InboxReply,
+  Notification,
+} from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { DaemonHttpError } from "../../transport/types";
 import { requireConnection } from "./connection";
@@ -64,15 +72,54 @@ export function answerComment(decision: Decision, choice: string, comment: strin
   return commentRule(decision, choice) === "none" ? "" : comment.trim();
 }
 
+/** One item while answering: whether it is ticked, and the text written on it. */
+export interface ItemState {
+  readonly checked: boolean;
+  readonly text: string;
+}
+
+/** Item states by key; an item not in the map is at its default. */
+export type ItemStates = ReadonlyMap<string, ItemState>;
+
+/** An item's state: as set, else its default tick and no text. */
+export function itemState(item: DecisionItem, items: ItemStates): ItemState {
+  return items.get(item.key) ?? { checked: item.checked, text: "" };
+}
+
+/** Every item as sent: in the asked order, text trimmed, none on a row that takes none. */
+export function answerItems(
+  decision: Decision,
+  items: ItemStates,
+): Pick<DecisionItemAnswer, "key" | "checked" | "text">[] {
+  return decision.items.map((item) => {
+    const { checked, text } = itemState(item, items);
+    return { key: item.key, checked, text: item.input === "none" ? "" : text.trim() };
+  });
+}
+
+/** The first ticked item that requires text and has none, or null. */
+export function itemProblem(decision: Decision, items: ItemStates): string | null {
+  const missing = decision.items.find((item) => {
+    const { checked, text } = itemState(item, items);
+    return item.input === "required" && checked && !text.trim();
+  });
+  return missing ? `“${missing.label || missing.key}” needs text, or untick it.` : null;
+}
+
 /** Why an answer cannot be sent as it stands, or null when it can. */
-export function answerProblem(decision: Decision, choice: string, comment: string): string | null {
+export function answerProblem(
+  decision: Decision,
+  choice: string,
+  comment: string,
+  items: ItemStates = new Map(),
+): string | null {
   if (decision.state !== "open") return "This decision is no longer open.";
   if (decision.choices.length && !decision.choices.some((each) => each.key === choice)) return "Pick a choice.";
   const rule = commentRule(decision, choice);
   if (rule === "required" && !comment.trim()) {
     return decision.choices.length ? "This choice needs a comment." : "Write an answer.";
   }
-  return null;
+  return itemProblem(decision, items);
 }
 
 /** The daemon kept an earlier answer: the first answer wins. */
@@ -145,18 +192,19 @@ export class InboxService {
 
   /**
    * Answer a decision with a choice (empty for an open question) and a comment, sent only
-   * where the choice takes one. A refusal (someone answered first, or it expired) throws
-   * `AnswerRefused` with the decision read again, and is kept in `refusals` while the daemon
-   * that refused is still the one connected.
+   * where the choice takes one, and every item as `items` sets it or at its default. A
+   * refusal (someone answered first, or it expired) throws `AnswerRefused` with the decision
+   * read again, and is kept in `refusals` while the daemon that refused is still the one
+   * connected.
    */
-  async answer(asked: Decision, choice: string, comment: string): Promise<Decision> {
+  async answer(asked: Decision, choice: string, comment: string, items: ItemStates = new Map()): Promise<Decision> {
     const { id } = asked;
     const endpoint = this.hub.endpointIdentity?.get();
     const generation = requireConnection(this.hub);
     try {
       const decision = await this.hub.call("decisionAnswer", "POST", {
         params: { id },
-        body: { choice, comment: answerComment(asked, choice, comment) },
+        body: { choice, comment: answerComment(asked, choice, comment), items: answerItems(asked, items) },
       });
       requireConnection(this.hub, generation);
       return decision;

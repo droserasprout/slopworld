@@ -188,3 +188,116 @@ button.inbox-link {
 .inbox-alert-actions .btn {
   min-height: 36px;
 }
+
+/* A decision's items: one row each, the text field under the label, full width on a phone. */
+
+.inbox-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.inbox-items legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.inbox-items-all {
+  min-height: 32px;
+  padding-inline-start: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.inbox-items-all input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.inbox-item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.inbox-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+
+.inbox-item + .inbox-item {
+  border-top: 1px solid var(--line);
+}
+
+/* Thumb-sized: the whole label row toggles the box. */
+.inbox-item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.inbox-item-head input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+.inbox-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-item-description {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.inbox-item.unchecked .inbox-item-text strong {
+  color: var(--fg-muted);
+}
+
+/* One line that grows (`grow` in the view, `field-sizing` where supported); no drag handle. */
+.inbox-item .inbox-item-field {
+  resize: none;
+  overflow: hidden;
+  min-height: 32px;
+  box-sizing: border-box;
+  field-sizing: content;
+}
+
+.inbox-item .inbox-item-field[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+
+.inbox-item-answers {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.inbox-item-answers .unchecked {
+  color: var(--fg-muted);
+}
+
+.inbox-item-tick {
+  font-family: var(--font-mono, monospace);
+}

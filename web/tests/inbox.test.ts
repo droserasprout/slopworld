@@ -4,11 +4,13 @@ import type { AppContext } from "../src/app/context";
 import {
   AnswerRefused,
   answerComment,
+  answerItems,
   answerProblem,
   commentRule,
   decisionsByProject,
   InboxService,
   inboxAlerts,
+  itemProblem,
   notifiedDecision,
 } from "../src/app/services/inbox";
 import { NotificationsService } from "../src/app/services/notifications";
@@ -267,6 +269,61 @@ describe("inbox service", () => {
     expect(sent).toEqual([]);
     service.dismissAlerts([2n]);
     expect(sent).toEqual([{ case: "dismiss", value: { ids: [2n], session: undefined } }]);
+  });
+});
+
+const withItems = (id: string) =>
+  decision(id, {
+    items: [
+      { key: "logs", label: "Old logs", description: "3 GiB", checked: true, input: "none" },
+      { key: "cache", label: "Cache", checked: false, input: "required" },
+      { key: "tmp", label: "", checked: true, input: "optional" },
+    ],
+  });
+
+describe("answering with items", () => {
+  it("sends every item in the asked order, defaults for those left alone", async () => {
+    const { daemon, service } = await inbox();
+    const sent: { key: string; checked: boolean; text: string }[][] = [];
+    daemon.route("POST /api/decisions/d1/answer", ({ body }) => {
+      const { items } = fromBinary(DecisionReplySchema, body!);
+      sent.push(items.map(({ key, checked, text }) => ({ key, checked, text })));
+      return reply(DecisionSchema, decision("d1", { state: "answered" }));
+    });
+    await service.answer(withItems("d1"), "land", "");
+    await service.answer(
+      withItems("d1"),
+      "land",
+      "",
+      new Map([
+        ["cache", { checked: true, text: "  build only " }],
+        ["logs", { checked: false, text: "typed, then the row took none" }],
+      ]),
+    );
+    expect(sent).toEqual([
+      [
+        { key: "logs", checked: true, text: "" },
+        { key: "cache", checked: false, text: "" },
+        { key: "tmp", checked: true, text: "" },
+      ],
+      [
+        { key: "logs", checked: false, text: "" },
+        { key: "cache", checked: true, text: "build only" },
+        { key: "tmp", checked: true, text: "" },
+      ],
+    ]);
+  });
+
+  it("needs text on a ticked row that requires it, whichever choice answers", () => {
+    const asked = withItems("d1");
+    expect(itemProblem(asked, new Map())).toBeNull();
+    const ticked = new Map([["cache", { checked: true, text: "  " }]]);
+    expect(itemProblem(asked, ticked)).toMatch(/“Cache” needs text/);
+    expect(answerProblem(asked, "land", "", ticked)).toMatch(/Cache/);
+    // The comment's own problem comes first.
+    expect(answerProblem(asked, "changes", "", ticked)).toMatch(/needs a comment/);
+    expect(answerProblem(asked, "land", "", new Map([["cache", { checked: true, text: "x" }]]))).toBeNull();
+    expect(answerItems(asked, new Map()).map(({ key }) => key)).toEqual(["logs", "cache", "tmp"]);
   });
 });
 
