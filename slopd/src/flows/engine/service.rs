@@ -8,8 +8,9 @@
 //! - **Loop** ([`Engine::run`]): resumes every live run once, then reads the outboxes after
 //!   their saved positions whenever the event journal signals and on every tick; the tick
 //!   also wakes waits past their deadline, re-checks every live run each [`RECHECK_MS`]
-//!   (timeouts, wall time, owners gone, waits whose event was missed), retries evaluations the
-//!   host could not run, fires schedules and prunes start counters.
+//!   (timeouts, wall time, owners gone, waits whose event was missed) and retries the pending
+//!   cleanup of cancelled runs, retries evaluations the host could not run, fires schedules
+//!   and prunes start counters.
 //! - **Shutdown** ([`Engine::shutdown`]): no new lanes start; running steps get a short drain.
 //!   A step cut off mid-call leaves a `started` journal entry, which the next start resolves
 //!   (repeatable calls re-execute, others make the run uncertain).
@@ -33,6 +34,7 @@ use super::runs::{self, JournalEntry};
 use super::triggers::TriggerState;
 use crate::flows::events::WorkspaceEvent;
 use crate::flows::exec::Executor;
+use crate::flows::store;
 
 /// Runs stepping at once.
 pub(crate) const MAX_STEPPING: usize = 8;
@@ -241,6 +243,14 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
+    /// Whether `run`'s lane is queued or stepping.
+    pub(super) fn lane_active(&self, run: &str) -> bool {
+        self.lanes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(run)
+    }
+
     /// Remembers to step `run` again after [`RETRY_MS`] (its evaluation could not run).
     pub(super) fn retry_later(&self, run: &str) {
         let at = self.host.now_ms().saturating_add(RETRY_MS);
@@ -338,6 +348,17 @@ impl<X: Executor + 'static> Engine<X> {
         for run in live.runs {
             self.wake(&run.id, Wake::Tick);
         }
+        if let Err(error) = self.wake_cleanups().await {
+            tracing::warn!("reading pending flow run cleanups failed: {error:#}");
+        }
+    }
+
+    /// Wakes cancelled runs whose cleanup is still pending: their lane retries it.
+    async fn wake_cleanups(self: &Arc<Self>) -> Result<()> {
+        for run in self.db(|db| store::pending_cleanups(db)).await? {
+            self.wake(&run, Wake::Tick);
+        }
+        Ok(())
     }
 
     /// Wakes runs whose wait is past its deadline and runs whose retry is due.
@@ -364,12 +385,13 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// Wakes every live run for a state re-check.
+    /// Wakes every live run for a state re-check, and every cancelled run whose cleanup is
+    /// still pending.
     pub(crate) async fn wake_all(self: &Arc<Self>) -> Result<()> {
         for run in self.db(|db| runs::live_run_ids(db)).await? {
             self.wake(&run, Wake::Tick);
         }
-        Ok(())
+        self.wake_cleanups().await
     }
 
     /// Stops starting lanes and waits a little for running steps. Called before the loop's

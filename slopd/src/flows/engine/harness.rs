@@ -332,10 +332,15 @@ impl EngineHost for FakeHost {
         Box::pin(async move { Ok(status) })
     }
 
-    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>> {
         lock(&self.withdrawn).push(id.to_owned());
-        lock(&self.decisions).insert(id.to_owned(), DecisionStatus::Closed);
-        Box::pin(async { Ok(()) })
+        let mut decisions = lock(&self.decisions);
+        // Only an open decision is withdrawn; an answer stored first stays.
+        let open = decisions.get(id) == Some(&DecisionStatus::Open);
+        if open {
+            decisions.insert(id.to_owned(), DecisionStatus::Closed);
+        }
+        Box::pin(async move { Ok(open) })
     }
 
     fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, ()> {

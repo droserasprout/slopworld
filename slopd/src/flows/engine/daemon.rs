@@ -283,10 +283,11 @@ impl EngineHost for DaemonHost {
         })
     }
 
-    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move {
             match Inbox::new(&self.app).withdraw(id, Actor::Daemon).await {
-                Ok(_) | Err(DecisionError::Closed(_) | DecisionError::NotFound) => Ok(()),
+                Ok(_) => Ok(true),
+                Err(DecisionError::Closed(_) | DecisionError::NotFound) => Ok(false),
                 Err(error) => Err(anyhow::anyhow!("{error}")),
             }
         })

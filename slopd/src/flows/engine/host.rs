@@ -169,8 +169,10 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
 
     fn decision<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<DecisionStatus>>;
 
-    /// Withdraws an open decision (the user acted on the run directly); closed ones stay.
-    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
+    /// Withdraws an open decision (the user acted on the run directly, or its wait timed
+    /// out); closed ones stay. True when this withdrew it; false when it had already closed
+    /// (answered, withdrawn, expired) or is gone, which the caller reads back.
+    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;
 
     /// Withdraws a run's open decisions after the engine failed it (wall time, owner gone).
     /// A failure is logged; the decisions' asker check retries later.

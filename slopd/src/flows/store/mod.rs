@@ -1,9 +1,10 @@
 //! `flows.sqlite3`: flow source versions, runs, journals, waits, run logs, decisions, event read
-//! positions and start counters (SW-690 contract; schema in `schema.sql`).
+//! positions, start counters and pending run cleanups (SW-690 contract; schema in
+//! `schema.sql`).
 //!
-//! This module owns opening and the typed column values shared by the engine (`flows::engine`)
-//! and the Inbox (`flows::decisions`). Each owner writes its own tables through its own
-//! functions; nothing here holds policy.
+//! This module owns opening, the typed column values shared by the engine (`flows::engine`)
+//! and the Inbox (`flows::decisions`), and the `cleanups` rows. Each owner writes its own
+//! tables through its own functions; nothing here holds policy.
 
 use std::path::Path;
 use std::time::Duration;
@@ -195,6 +196,70 @@ pub(crate) struct DecisionChoice {
     pub(crate) key: String,
     pub(crate) label: String,
     pub(crate) comment: CommentRule,
+}
+
+// ── Pending cleanups ──
+//
+// A terminal run whose cleanup (open tasks, decisions) is still owed has a `cleanups` row,
+// written in the transaction that ends the run. `attempts` doubles as the row's generation:
+// a failed attempt bumps it, and a finished attempt deletes the row only at the generation it
+// read, so a concurrent attempt that succeeded earlier never clears what a failed one owes.
+
+/// Marks `run`'s cleanup pending, inside the caller's transaction (the one ending the run).
+/// Idempotent: an existing mark stays as it is.
+pub(crate) fn add_cleanup(db: &Connection, run: &str, now_ms: u64) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO cleanups (run_id, since_ms) VALUES (?1, ?2)",
+        rusqlite::params![run, i64::try_from(now_ms).unwrap_or(i64::MAX)],
+    )
+    .context("marking a run's cleanup pending")?;
+    Ok(())
+}
+
+/// The generation (`attempts`) of `run`'s pending cleanup; `None` when none is pending.
+pub(crate) fn pending_cleanup(db: &Connection, run: &str) -> Result<Option<i64>> {
+    use rusqlite::OptionalExtension;
+    db.query_row(
+        "SELECT attempts FROM cleanups WHERE run_id = ?1",
+        [run],
+        |row| row.get(0),
+    )
+    .optional()
+    .context("reading a run's pending cleanup")
+}
+
+/// Marks `run`'s cleanup pending again and bumps its generation: an attempt failed, or a call
+/// in flight at the end may have opened more.
+pub(crate) fn retry_cleanup(db: &Connection, run: &str, now_ms: u64) -> Result<()> {
+    db.execute(
+        "INSERT INTO cleanups (run_id, since_ms) VALUES (?1, ?2)
+         ON CONFLICT (run_id) DO UPDATE SET attempts = attempts + 1",
+        rusqlite::params![run, i64::try_from(now_ms).unwrap_or(i64::MAX)],
+    )
+    .context("marking a run's cleanup for a retry")?;
+    Ok(())
+}
+
+/// Deletes `run`'s pending cleanup if it is still at `generation`; false when it moved on (or
+/// was already gone).
+pub(crate) fn finish_cleanup(db: &Connection, run: &str, generation: i64) -> Result<bool> {
+    Ok(db
+        .execute(
+            "DELETE FROM cleanups WHERE run_id = ?1 AND attempts = ?2",
+            rusqlite::params![run, generation],
+        )
+        .context("clearing a run's pending cleanup")?
+        > 0)
+}
+
+/// Runs whose cleanup is pending, oldest first: what recovery retries.
+pub(crate) fn pending_cleanups(db: &Connection) -> Result<Vec<String>> {
+    let mut statement = db.prepare("SELECT run_id FROM cleanups ORDER BY since_ms, run_id")?;
+    let runs = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .context("listing pending run cleanups")?;
+    Ok(runs)
 }
 
 #[cfg(test)]

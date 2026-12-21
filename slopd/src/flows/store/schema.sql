@@ -104,6 +104,14 @@ CREATE TABLE IF NOT EXISTS positions (
     seq INTEGER NOT NULL
 );
 
+-- Terminal runs whose open tasks, workers and decisions still need cleaning up; written in the
+-- transaction that sets the terminal status, deleted when cleanup is done. Recovery retries each.
+CREATE TABLE IF NOT EXISTS cleanups (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    since_ms INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
 -- Starts per flow, for rate limits and workers_per_day (pruned after a day).
 CREATE TABLE IF NOT EXISTS counters (
     project TEXT NOT NULL,
