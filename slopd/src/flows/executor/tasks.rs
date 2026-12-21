@@ -70,11 +70,24 @@ pub(super) fn task_value(task: &Task, gated: bool, has_checks: bool) -> values::
             .filter(|_| done)
             .map_or_else(|| Json::Object(Map::new()), fields_json),
         ok,
-        error: if ok { String::new() } else { not_ok(task) },
+        error: if ok {
+            String::new()
+        } else {
+            one_line(&not_ok(task))
+        },
     }
 }
 
-/// Why a task is not `ok`, in one line.
+/// `text` on one line: its lines trimmed and joined by single spaces, blank ones dropped.
+fn one_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Why a task is not `ok` (one line once [`one_line`] flattens a multiline skip reason).
 fn not_ok(task: &Task) -> String {
     let note = task
         .note

@@ -987,3 +987,60 @@ async fn a_task_pruned_before_its_gated_wait_resumes_is_a_value_not_ok() {
         "{checked:?}"
     );
 }
+
+#[tokio::test]
+async fn an_ungated_finish_after_a_followup_drops_the_previous_finishs_gate() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    let (spec, task) = held(&fixture, "agent").await;
+    let passed = Gate {
+        passed: true,
+        project_id: PROJECT.into(),
+        ..Gate::default()
+    };
+    end(&fixture, &task, Status::Done, Some(passed), &[]).await;
+    // The project drops its checks; a follow-up reopens the task, which is taken and
+    // finished again without a gate.
+    fixture
+        .app
+        .config_authority
+        .write()
+        .await
+        .projects
+        .iter_mut()
+        .for_each(|project| project.checks.clear());
+    let (id, recipient) = (task.clone(), fixture.task(&task).await.to_id);
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            tasks.reopen_for_followup(&id, &recipient, Writer::Daemon)?;
+            tasks.update(&recipient, &recipient, &id, Status::Accepted, None)
+        })
+        .await
+        .unwrap();
+    end(&fixture, &task, Status::Done, None, &[]).await;
+    assert!(fixture.task(&task).await.gate.is_none());
+    let value = ready(fixture.check(&ctx, "task.send", send, &spec).await);
+    assert_eq!(
+        (value["ok"].as_bool(), value["error"].as_str()),
+        (Some(true), Some(""))
+    );
+}
+
+#[tokio::test]
+async fn a_multiline_skip_reason_is_one_line_in_the_error() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    let (spec, task) = held(&fixture, "agent").await;
+    let skipped = Gate {
+        skipped: "no time\r\nCI is down\n".into(),
+        ..Gate::default()
+    };
+    end(&fixture, &task, Status::Done, Some(skipped), &[]).await;
+    let value = ready(fixture.check(&ctx, "task.send", send, &spec).await);
+    assert_eq!(value["error"], "gate skipped: no time CI is down");
+}
