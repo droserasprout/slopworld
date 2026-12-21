@@ -232,44 +232,58 @@ function setOpen(pin, open) {
   pin.querySelector("button").setAttribute("aria-expanded", open);
   if (view) put(pin, pins.indexOf(pin), pin.dataset.x, pin.dataset.y);
 }
+/** Close a pin the pointer or keyboard focus is still on: hover and that focus show the
+ * cloud too, so it stays shut until both have left the pin. */
+const held = ":hover, :has(:focus-visible)";
+function shut(pin) {
+  setOpen(pin, false);
+  if (pin.matches(held)) pin.classList.add("shut");
+}
 for (const pin of pins) {
   pin.querySelector("button").addEventListener("click", (event) => {
     event.stopPropagation();
     const open = !pin.classList.contains("open");
     for (const other of pins) if (other !== pin) setOpen(other, false);
-    setOpen(pin, open);
+    if (open) {
+      pin.classList.remove("shut");
+      setOpen(pin, true);
+    } else shut(pin);
   });
+  pin.addEventListener("pointerleave", () => pin.matches(":has(:focus-visible)") || pin.classList.remove("shut"));
+  pin.addEventListener("focusout", (event) => pin.contains(event.relatedTarget) || pin.matches(":hover") || pin.classList.remove("shut"));
 }
 document.addEventListener("click", (event) => {
   for (const pin of pins) if (!pin.contains(event.target)) setOpen(pin, false);
 });
 
-// The radio on the rail and the Jukebox cloud play the OST in the demo, or pause it (demo.js).
+// The radio on the rail plays the OST in the demo or pauses it; the Jukebox cloud's Play it!
+// plays it (demo.js).
 const ostPin = pins.find((pin) => pin.hasAttribute("data-ost"));
-/** Whether a click at (clientX, clientY) lands on the radio, in scene pixels around the pin's base. */
+/** The radio in scene pixels, antenna included (forest.js radio(), based at 702, 146). */
+const RADIO = { left: 701, top: 131, right: 717, bottom: 146 };
+/** Whether (clientX, clientY) is on the radio; a finger gets a few pixels more around it. */
 function onRadio({ clientX, clientY }) {
   if (!view || !ostPin || ostPin.hidden) return false;
   const box = hero.getBoundingClientRect();
-  const sx = (clientX - box.left - view.left) / view.s - ostPin.dataset.x;
-  const sy = (clientY - box.top - view.top) / view.s - ostPin.dataset.y;
-  // The radio spans 16 scene pixels from its base up; a finger gets a few more around it.
-  const pad = Math.max(0, 12 / view.s - 4);
-  return sx >= -8 - pad && sx <= 10 + pad && sy >= -17 - pad && sy <= 1 + pad;
+  const sx = (clientX - box.left - view.left) / view.s;
+  const sy = (clientY - box.top - view.top) / view.s;
+  const pad = Math.max(1, 12 / view.s - 4);
+  return sx >= RADIO.left - pad && sx <= RADIO.right + pad && sy >= RADIO.top - pad && sy <= RADIO.bottom + pad;
 }
-const playOst = () => document.dispatchEvent(new CustomEvent("slop-ost"));
-ostPin?.querySelector(".bubble").addEventListener("click", playOst);
-// The marker's button reaches down over the radio: a click there, below the marker and
-// its chip, opens the cloud and plays.
+const askOst = (action) => document.dispatchEvent(new CustomEvent("slop-ost", { detail: action }));
+ostPin?.querySelector(".play").addEventListener("click", () => askOst("play"));
+// The marker's button reaches over the antenna: a click there, off the marker and its
+// chip, is the radio's.
 ostPin?.querySelector("button").addEventListener("click", (event) => {
-  if (event.target === event.currentTarget && onRadio(event)) playOst();
+  if (event.target === event.currentTarget && onRadio(event)) askOst("toggle");
 });
 const elsewhere = (event) => !event.target.closest("a, button, .bubble") && onRadio(event);
-hero.addEventListener("click", (event) => elsewhere(event) && playOst());
+hero.addEventListener("click", (event) => elsewhere(event) && askOst("toggle"));
 hero.addEventListener("pointermove", (event) => {
   hero.style.cursor = elsewhere(event) ? "pointer" : "";
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") for (const pin of pins) setOpen(pin, false);
+  if (event.key === "Escape") for (const pin of pins) if (pin.matches(`.open, ${held}`)) shut(pin);
 });
 // The demo's steps carry markers like the pins', a number on each; the current one is
 // cream, like an open pin. Drawn a little smaller than the pins.

@@ -429,7 +429,7 @@ main {
 .pins li[hidden] {
   display: none;
 }
-.pins button {
+.pins li > button {
   position: absolute;
   left: 0;
   bottom: 0;
@@ -475,17 +475,31 @@ main {
   color: var(--accent-lit);
 }
 .pins li:hover .bubble,
-.pins li:focus-within .bubble,
+.pins li:has(:focus-visible) .bubble,
 .pins li.open .bubble {
   visibility: visible;
 }
-/* The Jukebox cloud plays the OST in the demo (pins.js). */
+.pins li.shut:not(.open) .bubble {
+  visibility: hidden;
+}
+/* The Jukebox cloud holds a Play it! link: it keeps the pointer, so hover lasts the way up. */
 .pins [data-ost] .bubble {
   pointer-events: auto;
+}
+.pins .bubble .play {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
   cursor: pointer;
+  font: inherit;
+  color: var(--accent-lit);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .pins li:hover,
-.pins li:focus-within,
+.pins li:has(:focus-visible),
 .pins li.open {
   z-index: 3;
 }
@@ -494,7 +508,7 @@ main {
   outline-offset: 2px;
 }
 @media (pointer: coarse) {
-  .pins button {
+  .pins li > button {
     min-width: 44px;
     min-height: 48px;
   }
@@ -519,11 +533,11 @@ main {
   font: 12px Jet;
   color: var(--accent-fg);
 }
-.pins button {
+.pins li > button {
   isolation: isolate;
 }
 /* A hard drop shadow of one art pixel under marker and chip. */
-.pins button > canvas,
+.pins li > button > canvas,
 .pins .tag canvas {
   filter: drop-shadow(var(--u) var(--u) 0 #0b110fb3);
 }
