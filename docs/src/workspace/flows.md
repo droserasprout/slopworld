@@ -249,7 +249,11 @@ owns may run only those also in the agent's **Host commands for flows**.
 **Project Edit > Checks > Agent-written flows need your approval** is on by default. An
 agent-written flow then stays Off until you read it and select **Approve** on its page, or
 run `slopctl flow approve NAME --hash HASH`. Approval covers the version you saw: an agent's
-later edit resets it. Dry run needs no approval.
+later edit resets it and stops the flow. You may dry-run an unapproved flow yourself.
+
+When an agent turns such a flow on or to Dry run, the Inbox asks you, naming the version's
+hash. **Approve** approves that version and applies the mode the agent asked for;
+**Reject** leaves the flow as it was. A new save of the flow withdraws the question.
 
 ## Templates
 

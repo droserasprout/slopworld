@@ -84,8 +84,9 @@ pub(crate) struct FlowsQuery {
     project: Option<String>,
 }
 
-/// The flows the caller may see, by project then name. The revision is the content's hash,
-/// so it moves with anything a summary shows (settings, checks, live runs).
+/// The flows the caller may see, by project then name, and the built-in templates
+/// (`flows::templates`). The revision is the content's hash, so it moves with anything a
+/// summary shows (settings, checks, live runs).
 pub(crate) async fn list_flows(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
@@ -99,6 +100,7 @@ pub(crate) async fn list_flows(
         .map_err(flow_error)?;
     let mut reply = wire::FlowsReply {
         flows: views.iter().map(flow_summary).collect(),
+        templates: crate::flows::templates::wire_templates(),
         ..Default::default()
     };
     reply.revision = content_hash(&reply.encode_to_vec());

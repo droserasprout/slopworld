@@ -604,12 +604,27 @@ async fn list_of(
 }
 
 #[tokio::test]
+async fn flow_lists_carry_the_built_in_templates() {
+    let m = app();
+    let listed = list_of(&m, host(), None).await;
+    let names: Vec<&str> = listed.templates.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names.first(), Some(&"deliver"), "Deliver first: {names:?}");
+    let deliver = &listed.templates[0];
+    assert_eq!(deliver.text, crate::flows::templates::all()[0].text);
+    assert!(!deliver.test_text.is_empty() && !deliver.description.is_empty());
+    // An agent that may read no flows (alice: deny) still sees what it could copy.
+    let denied = list_of(&m, scoped("alice"), None).await;
+    assert!(denied.flows.is_empty());
+    assert_eq!(denied.templates, listed.templates);
+}
+
+#[tokio::test]
 async fn flow_lists_are_conditional_on_their_content() {
     let m = app();
     let first = list_of(&m, host(), None).await;
     assert!(first.flows.is_empty() && !first.unchanged);
     let same = list_of(&m, host(), Some(first.revision.clone())).await;
-    assert!(same.unchanged && same.flows.is_empty());
+    assert!(same.unchanged && same.flows.is_empty() && same.templates.is_empty());
     assert_eq!(same.revision, first.revision);
 
     let mut events = m.services.subscribe();
