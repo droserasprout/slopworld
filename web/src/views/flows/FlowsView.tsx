@@ -1,6 +1,7 @@
 //! The Flows view: every flow by project with its mode, owner, approval and runs, and each
-//! project's runs grouped by subject; create a flow or open one in its page (`FlowView`). The
-//! flow list belongs to `FlowsService`, the runs to `RunsService`.
+//! project's runs grouped by subject; create a flow (empty or a copy of a built-in template such
+//! as Deliver) or open one in its page (`FlowView`). The flow list and the templates belong to
+//! `FlowsService`, the runs to `RunsService`.
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
@@ -11,7 +12,7 @@ import {
   flowNameError,
   flowsByProject,
   MODE_LABELS,
-  newFlowText,
+  newFlowSave,
 } from "../../app/services/flows";
 import type { FlowSummary, Project, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Field, Status, TextInput } from "../../ui/kit/Fields";
@@ -101,6 +102,9 @@ function FlowsView(props: ViewProps) {
         <Button onClick={() => void flows.list.refresh()} disabled={loading()}>
           Refresh
         </Button>
+        <Show when={list()?.templates.length}>
+          <Button onClick={() => newFlowDialog(undefined, list()?.templates[0]?.name)}>New from template</Button>
+        </Show>
         <Button kind="primary" onClick={() => newFlowDialog()}>
           New flow
         </Button>
@@ -198,18 +202,24 @@ function FlowRow(props: { flow: FlowSummary }) {
   );
 }
 
-/** Pick a project and a name; the flow is saved from a template and opened. */
-export function newFlowDialog(project?: string): void {
-  openDialog("New flow", (close) => <NewFlowForm close={close} project={project} />);
+/** Pick a project, a name and what to start from; the flow is saved and opened. `template`
+ * preselects a built-in template by name. */
+export function newFlowDialog(project?: string, template?: string): void {
+  openDialog(template ? "New flow from template" : "New flow", (close) => (
+    <NewFlowForm close={close} project={project} template={template} />
+  ));
 }
 
-function NewFlowForm(props: { close: () => void; project?: string }) {
+function NewFlowForm(props: { close: () => void; project?: string; template?: string }) {
   const app = currentApp();
   const { flows, projects } = app.services;
   const catalog = useValue(projects.catalog.value);
   const submit = useSubmission();
   const [project, setProject] = createSignal(() => props.project ?? "");
-  const [name, setName] = createSignal("");
+  const list = useValue(flows.list.value);
+  const [templateName, setTemplateName] = createSignal(() => props.template ?? "");
+  const template = () => list()?.templates.find((each) => each.name === templateName());
+  const [name, setName] = createSignal(() => props.template ?? "");
   const [problem, setProblem] = createSignal<string | null>(null);
   // Opened from the palette, nothing else may be following the projects or the flows.
   onSettled(() => {
@@ -235,7 +245,7 @@ function NewFlowForm(props: { close: () => void; project?: string }) {
     setProblem(error);
     if (error) return;
     void submit.run(
-      () => flows.save({ project: chosen, name: text, text: newFlowText(text) }),
+      () => flows.save(newFlowSave(chosen, text, template())),
       () => {
         props.close();
         openFlow(app, chosen, text);
@@ -258,6 +268,23 @@ function NewFlowForm(props: { close: () => void; project?: string }) {
           onChange={(value) => setProject(value)}
         />
       </Field>
+      <Field label="Start from">
+        <Selector
+          value={templateName}
+          options={[
+            { value: "", label: "An empty flow" },
+            ...(list()?.templates ?? []).map((each) => ({ value: each.name, label: `Template: ${each.name}` })),
+          ]}
+          onChange={(value) => {
+            // A name still equal to the previous template's follows the new choice.
+            if (!name() || name() === templateName()) setName(value);
+            setTemplateName(value);
+          }}
+        />
+      </Field>
+      <Show when={template()?.description}>
+        <p class="flows-template-description">{template()?.description}</p>
+      </Show>
       <Field label="Name" hint="The file name: lowercase letters, digits, - and _." error={problem()}>
         <TextInput
           value={name()}

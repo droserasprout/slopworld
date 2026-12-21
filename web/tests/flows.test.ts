@@ -9,6 +9,7 @@ import {
   flowNameError,
   flowsByProject,
   modeBlocked,
+  newFlowSave,
 } from "../src/app/services/flows";
 import {
   FlowCheckReplySchema,
@@ -292,6 +293,25 @@ describe("flows service", () => {
 });
 
 describe("flow rules", () => {
+  it("copies a template's text and tests into a new flow, else starts a minimal one", () => {
+    const template = {
+      name: "deliver",
+      description: "d",
+      text: "flow(name='Deliver')",
+      testText: "def test_x(): pass",
+    };
+    expect(newFlowSave("p1", "ship", template as never)).toEqual({
+      project: "p1",
+      name: "ship",
+      text: "flow(name='Deliver')",
+      testText: "def test_x(): pass",
+    });
+    expect(newFlowSave("p1", "ship", { ...template, testText: "" } as never).testText).toBeUndefined();
+    const empty = newFlowSave("p1", "ship", undefined);
+    expect(empty.testText).toBeUndefined();
+    expect(empty.text).toContain('name="ship"');
+  });
+
   it("says why a mode is out of reach", () => {
     expect(modeBlocked(summary("a"), "off")).toBeNull();
     expect(modeBlocked(summary("a", { valid: false }), "off")).toBeNull();

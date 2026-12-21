@@ -14,7 +14,13 @@
 import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import type { Value } from "../../hub/value";
-import type { FlowCheckReply, FlowSource, FlowSummary, FlowsReply } from "../../protocol/gen/slopworld_pb";
+import type {
+  FlowCheckReply,
+  FlowSource,
+  FlowSummary,
+  FlowsReply,
+  FlowTemplate,
+} from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
 import { describeError } from "../../protocol/wire";
 import { DaemonHttpError } from "../../transport/types";
@@ -67,7 +73,7 @@ export function flowNameError(name: string, taken: readonly string[] = []): stri
 }
 
 /** A source text for a new flow: an explicit start with a key, and its main function. */
-export function newFlowText(name: string): string {
+function newFlowText(name: string): string {
   return `def run(worktree: Worktree):
     print("started for", worktree.name)
 
@@ -79,6 +85,16 @@ flow(
     main=run,
 )
 `;
+}
+
+/**
+ * The save that creates a new flow: a copy of a built-in template's text and tests (never a
+ * link: later template changes do not reach it), else a minimal flow named `name`.
+ */
+export function newFlowSave(project: string, name: string, template: FlowTemplate | undefined): FlowSave {
+  return template
+    ? { project, name, text: template.text, testText: template.testText || undefined }
+    : { project, name, text: newFlowText(name) };
 }
 
 /** The daemon refused a save: the flow changed since `base_hash` was read. */
