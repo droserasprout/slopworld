@@ -94,9 +94,7 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// Fails a run from outside its flow (a guard): its open decisions go with it.
     async fn fail_parked(&self, row: &RunRow, message: &str) -> Result<()> {
-        if self.finish(row, Finish::Failed(message.to_owned())).await? {
-            self.host.withdraw_run(&row.id).await;
-        }
+        self.finish(row, Finish::Failed(message.to_owned())).await?;
         Ok(())
     }
 
@@ -153,8 +151,13 @@ impl<X: Executor + 'static> Engine<X> {
         event: Option<&WorkspaceEvent>,
     ) -> Result<Resumed> {
         let outcome = match wait.deadline_ms {
-            Some(deadline) if ctx.now_ms >= deadline => match wait.spec {
+            Some(deadline) if ctx.now_ms >= deadline => match &wait.spec {
                 WaitSpec::Sleep => Outcome::Value(Json::Null),
+                WaitSpec::Decision { decision } => {
+                    // The run moves on without the answer: the question goes with it.
+                    self.host.withdraw(decision).await?;
+                    Outcome::Error(timeout_message(&entry.call, wait))
+                }
                 _ => Outcome::Error(timeout_message(&entry.call, wait)),
             },
             _ => match self
@@ -517,8 +520,9 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// After a write failed: whether the run had been ended meanwhile (cancelled while a call
-    /// ran, or finished by a guard). A cancelled run's executor cleanup runs again, for what
-    /// the call just opened. Any other failure is returned.
+    /// ran, or finished by a guard). The run's decisions are withdrawn again and a cancelled
+    /// run's executor cleanup runs again, for what the call just opened. Any other failure is
+    /// returned.
     async fn stopped_by_cancel(
         &self,
         row: &RunRow,
@@ -531,13 +535,16 @@ impl<X: Executor + 'static> Engine<X> {
         let id = row.id.clone();
         let now = self.db(move |db| runs::load_run(db, &id)).await?;
         match now.map(|now| now.status) {
-            Some(RunStatus::Cancelled) => {
-                if let Err(error) = self.executor.cancel(ctx).await {
+            Some(status) if !status.is_live() => {
+                // A decision the call just opened (ask.host) outlived the run's own cleanup.
+                self.host.withdraw_run(&row.id).await;
+                if status == RunStatus::Cancelled
+                    && let Err(error) = self.executor.cancel(ctx).await
+                {
                     tracing::warn!(run = %ctx.run, flow = %ctx.flow, "cleaning up after a cancelled run: {error:#}");
                 }
                 Ok(true)
             }
-            Some(status) if !status.is_live() => Ok(true),
             _ => Err(error),
         }
     }
@@ -564,6 +571,8 @@ impl<X: Executor + 'static> Engine<X> {
         if !ended {
             return Ok(false);
         }
+        // Whatever ended it, no question of the run stays open.
+        self.host.withdraw_run(&row.id).await;
         self.host
             .record_event(crate::application::flow_events::event(
                 row.project.clone(),

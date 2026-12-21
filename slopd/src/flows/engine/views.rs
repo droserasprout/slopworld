@@ -166,11 +166,19 @@ impl<X: Executor + 'static> Engine<X> {
         .await
     }
 
-    /// An agent by name, read in `run`'s scope, for `run reassign`.
+    /// An agent by name, read in `run`'s scope, for `run reassign`. Outside the run's lane,
+    /// so it only reads the grant: failing the run (wall time, owner gone) is the lane's.
     pub(crate) async fn resolve_agent(&self, row: &RunRow, name: &str) -> Result<Json, StartError> {
-        let Some(ctx) = self.guard(row).await? else {
+        if !row.status.is_live() {
             return Err(StartError::Refused(format!("run {} has ended", row.id)));
-        };
+        }
+        let grant = self
+            .host
+            .grant(&row.project, &row.flow)
+            .await
+            .map_err(|error| StartError::Unavailable(format!("{error:#}")))?
+            .map_err(|gone| StartError::Refused(gone.message()))?;
+        let ctx = super::step::context(row, grant, self.host.now_ms());
         let call = Call {
             name: "agent.get".to_owned(),
             args: json!({"name": name}),

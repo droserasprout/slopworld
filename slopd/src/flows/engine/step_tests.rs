@@ -566,3 +566,130 @@ async fn an_uncertain_call_asked_before_a_crash_is_not_asked_again() {
     assert_eq!(view.decision(), Some("d1"), "parked on the first decision");
     assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
 }
+
+const ASKER: &str = r#"
+def main():
+    return ask.host(text="Go?", choices={"yes": "Yes"}, deadline="1h").choice
+
+flow(name="Asker", on=start(), main=main)
+"#;
+
+#[tokio::test]
+async fn a_decision_past_its_deadline_is_withdrawn_with_the_timeout() {
+    let h = Harness::new();
+    h.host.save("asker", ASKER, FlowMode::On);
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d7".to_owned(),
+        },
+        Some(h.host.now_ms() + 3_600_000),
+    );
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::NeedsYou);
+    h.host.advance(3_600_000);
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(row.error.unwrap().contains("timeout after 1h"));
+    assert_eq!(*h.host.withdrawn.lock().unwrap(), ["d7"]);
+    assert_eq!(
+        *h.host.withdrawn_runs.lock().unwrap(),
+        std::slice::from_ref(&run),
+        "and whatever else the run left open"
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_ends_done_withdraws_its_open_decisions() {
+    let h = Harness::new();
+    h.host.save(
+        "quick",
+        r#"
+def main():
+    return 1
+
+flow(name="Quick", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let run = h.start("quick", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+    assert_eq!(
+        *h.host.withdrawn_runs.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
+}
+
+#[tokio::test]
+async fn a_run_failed_while_a_call_opened_a_decision_withdraws_it_after_the_call() {
+    let h = Harness::new();
+    h.host.save("asker", ASKER, FlowMode::On);
+    let (entered, release) = h.exec().hold("ask.host");
+    let engine = h.engine.clone();
+    let started = tokio::spawn(async move {
+        engine
+            .start(super::super::starts::StartRequest {
+                project: super::super::harness::PROJECT.to_owned(),
+                flow: "asker".to_owned(),
+                inputs: json!({}),
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run: false,
+                parent: None,
+                event: None,
+                caller_agent: None,
+            })
+            .await
+            .unwrap()
+            .id
+    });
+    let run = started.await.unwrap();
+    entered.notified().await;
+    // Failed outside the lane while ask.host runs (it opens its decision meanwhile).
+    let id = run.clone();
+    h.engine
+        .db(move |db| {
+            super::super::runs::finish_run(
+                db,
+                &id,
+                &super::super::runs::Finish::Failed("the run exceeded its wall time".into()),
+                0,
+            )
+        })
+        .await
+        .unwrap();
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d7".to_owned(),
+        },
+        None,
+    );
+    release.notify_one();
+    h.settle().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Failed);
+    assert_eq!(
+        *h.host.withdrawn_runs.lock().unwrap(),
+        std::slice::from_ref(&run),
+        "withdrawn after the call that opened it"
+    );
+    assert!(
+        h.exec().cancelled.lock().unwrap().is_empty(),
+        "not cancelled"
+    );
+}
+
+#[tokio::test]
+async fn reassign_reads_its_agent_without_failing_the_run() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    h.exec().wait("task.wait", task_wait(), None);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    // Past its wall time: only the lane may fail it.
+    h.host.advance(8 * 86_400_000);
+    let row = h.run(&run).await;
+    let agent = h.engine.resolve_agent(&row, "slop-2").await.unwrap();
+    assert_eq!(agent["name"], "slop-2");
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    assert!(h.host.withdrawn_runs.lock().unwrap().is_empty());
+}
