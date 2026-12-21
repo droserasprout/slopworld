@@ -6,14 +6,15 @@
 //! - Expected failures are values (`RebaseResult { ok: false }`), never errors.
 //! - Board writes carry a token (run, journal index, edit) so a retried call applies once.
 //! - Dry runs (`FlowMode::DryRun`) read for real, make each write's checks (`authorize`
-//!   per namespace) and answer it with a placeholder (`dry`); a wait on a placeholder is satisfied at once.
+//!   per namespace) and answer it with a placeholder (`dry`); a wait on a placeholder is
+//!   satisfied at once.
 //!
 //! Namespaces: `board` (card.*), `tasks` (task.*, worker.*), `runs` (flows.start, run.*),
 //! `agents` (agent.*), `worktrees` (worktree.*, checks.run), `host` (host.run, prompt),
 //! `inbox` (ask.host, notify.host, through `application::inbox`), `waits` (wait_any, wait_all,
 //! wait_event, sleep, and the re-check of every [`WaitSpec`]; `scans` keeps how far each
-//! event wait has read). `args` decodes the journal's
-//! argument JSON, `refs` the `$ref` values in it.
+//! event wait has read). `args` decodes the journal's argument JSON, `refs` the `$ref`
+//! values in it.
 
 mod agents;
 mod args;
