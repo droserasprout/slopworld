@@ -2096,12 +2096,32 @@ message DecisionChoice {
   string comment = 3;
 }
 
+// A row of a decision: a checkbox with an optional line of text.
+message DecisionItem {
+  string key = 1;
+  string label = 2;
+  string description = 3;
+  // Ticked by default.
+  bool checked = 4;
+  // Whether the row takes text: `none`, `optional`, `required` (only when ticked).
+  string input = 5;
+}
+
+// A row as answered. In a reply, rows left out keep their defaults.
+message DecisionItemAnswer {
+  string key = 1;
+  bool checked = 2;
+  string text = 3;
+}
+
 message DecisionAnswer {
   string choice = 1;
   string comment = 2;
   // `host`, or `deadline` when the default applied.
   string by = 3;
   uint64 at_ms = 4;
+  // Every item of the decision, in the asked order.
+  repeated DecisionItemAnswer items = 5;
 }
 
 message Decision {
@@ -2125,6 +2145,8 @@ message Decision {
   uint64 created_ms = 14;
   // Earlier answered asks of the same run step, oldest first (one Inbox item per thread).
   repeated Decision earlier = 15;
+  // Rows answered with the choice, in the asked order.
+  repeated DecisionItem items = 16;
 }
 
 // Decisions and alerts (pending persistent notifications), newest first.
@@ -2151,10 +2173,14 @@ message DecisionAsk {
   optional string default_choice = 7;
   // References: `worktree:ID`, `card:KEY`, `task:ID`.
   repeated string about = 8;
+  // At most 200; keys unique.
+  repeated DecisionItem items = 9;
 }
 
 // The user's answer; first answer wins, later ones are refused with 409.
 message DecisionReply {
   string choice = 1;
   string comment = 2;
+  // Rows to tick, clear or write on; the rest keep their defaults.
+  repeated DecisionItemAnswer items = 3;
 }

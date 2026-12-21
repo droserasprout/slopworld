@@ -24,7 +24,7 @@ use crate::flows::engine::testing::TestResult;
 use crate::flows::engine::views::LIST_LIMIT;
 use crate::flows::events::{Actor, Outbox};
 use crate::flows::store::FlowMode;
-use crate::flows::store::{CommentRule, DecisionChoice};
+use crate::flows::store::{CommentRule, DecisionChoice, DecisionItem, DecisionItemAnswer};
 use crate::flows::store::{Outcome, RunTrigger};
 use crate::shared::wire;
 use axum::{
@@ -781,11 +781,30 @@ fn comment_rule(text: &str) -> Result<CommentRule, ApiError> {
     })
 }
 
+/// An item's input rule; empty is `optional`, as `item()` defaults it.
+fn input_rule(text: &str) -> Result<CommentRule, ApiError> {
+    let text = text.trim();
+    CommentRule::parse(if text.is_empty() { "optional" } else { text }).ok_or_else(|| {
+        err(
+            StatusCode::BAD_REQUEST,
+            format!("Item input `{text}` is not none, optional or required."),
+        )
+    })
+}
+
 fn link_view(reference: Reference) -> wire::FlowLink {
     wire::FlowLink {
         kind: reference.kind.as_str().to_owned(),
         id: reference.id,
         label: reference.label,
+    }
+}
+
+fn item_answer_view(item: DecisionItemAnswer) -> wire::DecisionItemAnswer {
+    wire::DecisionItemAnswer {
+        key: item.key,
+        checked: item.checked,
+        text: item.text,
     }
 }
 
@@ -797,6 +816,7 @@ fn decision_view(decision: Decision) -> wire::Decision {
             comment: answer.comment,
             by: answer.by.as_str().to_owned(),
             at_ms: answer.at_ms,
+            items: answer.items.into_iter().map(item_answer_view).collect(),
         }),
         about: decision.about.into_iter().map(link_view).collect(),
         choices: decision
@@ -809,6 +829,17 @@ fn decision_view(decision: Decision) -> wire::Decision {
             })
             .collect(),
         comment: decision.comment.as_str().to_owned(),
+        items: decision
+            .items
+            .into_iter()
+            .map(|item| wire::DecisionItem {
+                key: item.key,
+                label: item.label,
+                description: item.description,
+                checked: item.checked,
+                input: item.input.as_str().to_owned(),
+            })
+            .collect(),
         state: decision.state.as_str().to_owned(),
         earlier: decision.earlier.into_iter().map(decision_view).collect(),
         id: decision.id,
@@ -936,6 +967,19 @@ pub(crate) async fn ask_decision(
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
+    let items = q
+        .items
+        .into_iter()
+        .map(|item| {
+            Ok(DecisionItem {
+                input: input_rule(&item.input)?,
+                key: item.key,
+                label: item.label,
+                description: item.description,
+                checked: item.checked,
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
     let about = q
         .about
         .iter()
@@ -953,7 +997,7 @@ pub(crate) async fn ask_decision(
         about,
         choices,
         comment: comment_rule(&q.comment)?,
-        items: Vec::new(),
+        items,
         deadline_ms,
         default_choice: q.default_choice,
     };
@@ -1035,7 +1079,15 @@ pub(crate) async fn answer_decision(
     let reply = Reply {
         choice: q.choice,
         comment: q.comment,
-        items: Vec::new(),
+        items: q
+            .items
+            .into_iter()
+            .map(|item| DecisionItemAnswer {
+                key: item.key,
+                checked: item.checked,
+                text: item.text,
+            })
+            .collect(),
     };
     let decision = Inbox::new(&m)
         .answer(&id, reply)

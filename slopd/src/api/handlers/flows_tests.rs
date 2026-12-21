@@ -95,15 +95,20 @@ async fn withdraw(m: &App, (cap, headers): (Cap, HeaderMap), id: &str) -> ApiRes
 }
 
 async fn answer(m: &App, id: &str, choice: &str, comment: &str) -> ApiResult<wire::Decision> {
-    answer_decision(
-        State(m.clone()),
-        Path(id.into()),
-        Proto(wire::DecisionReply {
+    reply(
+        m,
+        id,
+        wire::DecisionReply {
             choice: choice.into(),
             comment: comment.into(),
-        }),
+            items: Vec::new(),
+        },
     )
     .await
+}
+
+async fn reply(m: &App, id: &str, q: wire::DecisionReply) -> ApiResult<wire::Decision> {
+    answer_decision(State(m.clone()), Path(id.into()), Proto(q)).await
 }
 
 fn status<T: std::fmt::Debug>(result: ApiResult<T>) -> StatusCode {
@@ -1002,5 +1007,104 @@ async fn a_check_in_a_project_loads_its_flows_and_runs_live_checks() {
         pure.diagnostics
             .iter()
             .all(|d| d.code != "unknown-template")
+    );
+}
+
+fn wire_item(key: &str, checked: bool, input: &str) -> wire::DecisionItem {
+    wire::DecisionItem {
+        key: key.into(),
+        label: format!("Row {key}"),
+        description: format!("About {key}"),
+        checked,
+        input: input.into(),
+    }
+}
+
+fn wire_row(key: &str, checked: bool, text: &str) -> wire::DecisionItemAnswer {
+    wire::DecisionItemAnswer {
+        key: key.into(),
+        checked,
+        text: text.into(),
+    }
+}
+
+#[tokio::test]
+async fn items_go_out_with_the_decision_and_come_back_with_every_row_answered() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    let q = wire::DecisionAsk {
+        items: vec![
+            wire_item("logs", true, ""),
+            wire_item("cache", false, "required"),
+            wire_item("tmp", true, "none"),
+        ],
+        ..asking(OWN)
+    };
+    let Proto(asked) = ask(&m, scoped("alice"), q).await.unwrap();
+    assert_eq!(
+        asked.items[0],
+        wire::DecisionItem {
+            // An empty input is optional, as item() defaults it.
+            input: "optional".into(),
+            ..wire_item("logs", true, "")
+        }
+    );
+    assert_eq!(asked.items[1].input, "required");
+    assert_eq!(
+        read(&m, scoped("alice"), &asked.id).await.unwrap().0.items,
+        asked.items
+    );
+
+    let refused = |items: Vec<wire::DecisionItemAnswer>| {
+        let m = m.clone();
+        let id = asked.id.clone();
+        async move {
+            let q = wire::DecisionReply {
+                choice: "land".into(),
+                comment: String::new(),
+                items,
+            };
+            status(reply(&m, &id, q).await)
+        }
+    };
+    assert_eq!(
+        refused(vec![wire_row("nope", true, "")]).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        refused(vec![
+            wire_row("logs", true, ""),
+            wire_row("logs", false, "")
+        ])
+        .await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        refused(vec![wire_row("cache", true, "")]).await,
+        StatusCode::BAD_REQUEST
+    );
+
+    let q = wire::DecisionReply {
+        choice: "land".into(),
+        comment: String::new(),
+        items: vec![wire_row("cache", true, "build only")],
+    };
+    let Proto(answered) = reply(&m, &asked.id, q).await.unwrap();
+    assert_eq!(
+        answered.answer.unwrap().items,
+        vec![
+            wire_row("logs", true, ""),
+            wire_row("cache", true, "build only"),
+            wire_row("tmp", true, ""),
+        ]
+    );
+
+    let bad_input = wire::DecisionAsk {
+        items: vec![wire_item("a", true, "sometimes")],
+        ..asking(OWN)
+    };
+    assert_eq!(
+        status(ask(&m, scoped("alice"), bad_input).await),
+        StatusCode::BAD_REQUEST
     );
 }
