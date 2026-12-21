@@ -265,7 +265,10 @@ async fn cancelling_an_uncertain_call_by_its_decision_cancels_the_run() {
     h.host.answer("d1", "cancel");
     h.recheck().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
-    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
 }
 
 #[tokio::test]
@@ -332,7 +335,10 @@ flow(name="Slow", on=start(), inputs={"wt": param.worktree()}, limits=limits(wal
     let row = h.run(&run).await;
     assert_eq!(row.status, RunStatus::Failed);
     assert_eq!(row.error.as_deref(), Some("the run exceeded its wall time"));
-    assert_eq!(*h.host.withdrawn_runs.lock().unwrap(), [run.clone()]);
+    assert_eq!(
+        *h.host.withdrawn_runs.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
     assert_eq!(h.host.recorded_kinds(), ["run.started", "run.finished"]);
 }
 

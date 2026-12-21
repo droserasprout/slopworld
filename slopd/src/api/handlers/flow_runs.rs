@@ -146,7 +146,7 @@ pub(super) fn start_error(error: StartError) -> ApiError {
         StartError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         StartError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    err(status, error.to_string())
+    err(status, error)
 }
 
 pub(super) fn act_error(error: ActError) -> ApiError {
@@ -156,11 +156,11 @@ pub(super) fn act_error(error: ActError) -> ApiError {
         ActError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         ActError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    err(status, error.to_string())
+    err(status, error)
 }
 
 pub(super) fn internal(error: anyhow::Error) -> ApiError {
-    err(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}"))
+    err(StatusCode::INTERNAL_SERVER_ERROR, error)
 }
 
 /// `inputs_json`: empty is no inputs.

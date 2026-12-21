@@ -284,6 +284,9 @@ impl EngineHost for FakeHost {
 
 // ── Executor ──
 
+/// A held call's signals: `entered` when it starts, `release` to let it return.
+type Held = (Arc<Notify>, Arc<Notify>);
+
 /// A scripted executor: answers per call name, in order, then the default for the name.
 #[derive(Default)]
 pub(crate) struct FakeExecutor {
@@ -297,7 +300,7 @@ pub(crate) struct FakeExecutor {
     pub(crate) checked: Mutex<Vec<(String, Option<i64>)>>,
     pub(crate) cancelled: Mutex<Vec<String>>,
     /// Calls that block until released (a long call during which the run is cancelled).
-    pub(crate) hold: Mutex<HashMap<String, (Arc<Notify>, Arc<Notify>)>>,
+    pub(crate) hold: Mutex<HashMap<String, Held>>,
 }
 
 impl FakeExecutor {
@@ -405,7 +408,8 @@ impl Executor for FakeExecutor {
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
         lock(&self.checked).push((ctx.run.clone(), event.map(|event| event.seq)));
-        match lock(&self.ready).remove(&ctx.run) {
+        let ready = lock(&self.ready).remove(&ctx.run);
+        match ready {
             Some(outcome) => Checked::Ready(outcome),
             None => Checked::Pending,
         }

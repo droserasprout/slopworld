@@ -74,7 +74,7 @@ async fn a_second_start_with_a_live_key_is_refused_naming_the_live_run() {
         .await
         .unwrap();
     waiting(&h);
-    assert!(h.start("waiter", json!({"wt": "w1"})).await.is_ok());
+    h.start("waiter", json!({"wt": "w1"})).await.unwrap();
 }
 
 #[tokio::test]

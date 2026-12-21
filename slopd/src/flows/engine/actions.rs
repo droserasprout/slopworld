@@ -97,7 +97,10 @@ impl<X: Executor + 'static> Engine<X> {
                 let (id, now) = (row.id.clone(), self.host.now_ms());
                 self.db(move |db| runs::set_agent_override(db, &id, Some(&agent), now))
                     .await
-                    .map_err(|_| ActError::Conflict(format!("run {run} has already ended")))?;
+                    .map_err(|error| {
+                        tracing::debug!(run, "reassigning: {error:#}");
+                        ActError::Conflict(format!("run {run} has already ended"))
+                    })?;
                 self.changed(vec![row.id.clone()]);
             }
             RunAction::Retry | RunAction::Skip => {
@@ -108,7 +111,7 @@ impl<X: Executor + 'static> Engine<X> {
                 };
                 let (reply, replied) = oneshot::channel();
                 self.wake(run, Wake::Act(act, reply));
-                replied.await.map_err(|_| {
+                replied.await.map_err(|oneshot::error::RecvError { .. }| {
                     ActError::Unavailable("the flow engine stopped before acting".to_owned())
                 })??;
             }
@@ -199,7 +202,7 @@ impl<X: Executor + 'static> Engine<X> {
                 "run {run} has no uncertain call to retry or skip"
             )));
         };
-        if let Some(wait) = wait.filter(|wait| uncertain_wait(wait))
+        if let Some(wait) = wait.filter(uncertain_wait)
             && let WaitSpec::Decision { decision } = &wait.spec
             && let Err(error) = self.host.withdraw(decision).await
         {

@@ -29,7 +29,10 @@ async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_canc
     let row = h.engine.act(&run, RunAction::Cancel, &by).await.unwrap();
     assert_eq!(row.status, RunStatus::Cancelled);
     assert_eq!(row.error.as_deref(), Some("cancelled by slop-1"));
-    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
     assert_eq!(h.host.recorded_kinds(), ["run.started", "run.finished"]);
     let view = h.engine.run_view(&run).await.unwrap().unwrap();
     assert!(view.wait.is_none(), "the wait went with the run");

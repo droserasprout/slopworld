@@ -52,29 +52,7 @@ impl<X: Executor + 'static> Engine<X> {
             grant,
         } = self.admissible(&request.project, &request.flow).await?;
         let now = self.host.now_ms();
-        let row = RunRow {
-            id: format!("dry-{}", super::runs::new_run_id()),
-            project: flow.project.clone(),
-            flow: flow.name.clone(),
-            entry: String::new(),
-            loads: std::collections::BTreeMap::new(),
-            inputs: Json::Null,
-            trigger: RunTrigger::Start { by: Actor::Host },
-            key: None,
-            subject: None,
-            owner: flow.owner.clone(),
-            mode: FlowMode::DryRun,
-            status: RunStatus::Running,
-            agent_override: None,
-            parent: None,
-            depth: 1,
-            result: None,
-            error: None,
-            evaluations: 0,
-            started_ms: now,
-            updated_ms: now,
-            finished_ms: None,
-        };
+        let row = dry_row(&flow, now);
         let mut ctx = context(&row, grant, now);
         let inputs = Json::Object(
             self.resolve_inputs(
@@ -86,24 +64,10 @@ impl<X: Executor + 'static> Engine<X> {
             .await?,
         );
         let event = match request.event {
-            Some((outbox, seq)) => {
-                let source = self.host.source(outbox);
-                let found = tokio::task::spawn_blocking(move || {
-                    source.read_after(seq.saturating_sub(1), 1)
-                })
-                .await
-                .map_err(anyhow::Error::from)??;
-                let event = found
-                    .into_iter()
-                    .find(|event| event.seq == seq && event.project == flow.project)
-                    .ok_or_else(|| {
-                        StartError::Invalid(format!(
-                            "no recorded event {}:{seq} in this project",
-                            outbox.as_str()
-                        ))
-                    })?;
-                Some(self.host.event_value(&ctx, &event).await?)
-            }
+            Some((outbox, seq)) => Some(
+                self.recorded_event(&ctx, &flow.project, outbox, seq)
+                    .await?,
+            ),
             None => None,
         };
         let meta = RunMeta {
@@ -172,6 +136,58 @@ impl<X: Executor + 'static> Engine<X> {
                 }
             }
         }
+    }
+
+    /// A recorded event of `project` as the flow sees it.
+    async fn recorded_event(
+        &self,
+        ctx: &crate::flows::exec::RunContext,
+        project: &str,
+        outbox: Outbox,
+        seq: i64,
+    ) -> Result<Json, StartError> {
+        let source = self.host.source(outbox);
+        let found =
+            tokio::task::spawn_blocking(move || source.read_after(seq.saturating_sub(1), 1))
+                .await
+                .map_err(anyhow::Error::from)??;
+        let event = found
+            .into_iter()
+            .find(|event| event.seq == seq && event.project == project)
+            .ok_or_else(|| {
+                StartError::Invalid(format!(
+                    "no recorded event {}:{seq} in this project",
+                    outbox.as_str()
+                ))
+            })?;
+        Ok(self.host.event_value(ctx, &event).await?)
+    }
+}
+
+/// The run a dry run pretends to be: never stored.
+fn dry_row(flow: &super::host::FlowEntry, now: u64) -> RunRow {
+    RunRow {
+        id: format!("dry-{}", super::runs::new_run_id()),
+        project: flow.project.clone(),
+        flow: flow.name.clone(),
+        entry: String::new(),
+        loads: std::collections::BTreeMap::new(),
+        inputs: Json::Null,
+        trigger: RunTrigger::Start { by: Actor::Host },
+        key: None,
+        subject: None,
+        owner: flow.owner.clone(),
+        mode: FlowMode::DryRun,
+        status: RunStatus::Running,
+        agent_override: None,
+        parent: None,
+        depth: 1,
+        result: None,
+        error: None,
+        evaluations: 0,
+        started_ms: now,
+        updated_ms: now,
+        finished_ms: None,
     }
 }
 

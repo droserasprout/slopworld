@@ -1,1 +1,214 @@
+use super::*;
+use crate::api::protobuf::Proto;
+use crate::config::{Config, ProjectCfg};
+use crate::flows::api::call::Call;
+use axum::extract::{Extension, Path, Query, State};
+use serde_json::json;
 
+const OWN: &str = "0123456789abcdef";
+
+fn agent(access: FlowAccess) -> FlowCaller {
+    FlowCaller::Agent {
+        name: "alice".into(),
+        identity: "aaaaaaaaaaaaaaaa".into(),
+        project: Some(OWN.into()),
+        access,
+    }
+}
+
+fn owned_by(id: &str) -> Actor {
+    Actor::Agent {
+        id: id.into(),
+        name: "someone".into(),
+    }
+}
+
+#[test]
+fn the_host_reads_and_changes_every_run() {
+    assert!(FlowCaller::Host.reads("any"));
+    FlowCaller::Host.may_change(&Actor::Host, "any").unwrap();
+    assert_eq!(FlowCaller::Host.agent_name(), None);
+}
+
+#[test]
+fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
+    let denied = agent(FlowAccess::Deny);
+    assert!(!denied.reads(OWN));
+    assert_eq!(
+        denied.may_change(&Actor::Host, OWN).unwrap_err().0,
+        StatusCode::FORBIDDEN
+    );
+
+    let own = agent(FlowAccess::Own);
+    assert!(own.reads(OWN));
+    assert!(!own.reads("elsewhere"), "only its own project's runs");
+    own.may_change(&owned_by("aaaaaaaaaaaaaaaa"), OWN).unwrap();
+    let (status, Proto(message)) = own.may_change(&Actor::Host, OWN).unwrap_err();
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        message.error,
+        "Your flows permission covers only flows you own."
+    );
+    assert!(own.may_change(&owned_by("bbbbbbbbbbbbbbbb"), OWN).is_err());
+
+    let project = agent(FlowAccess::Project);
+    project.may_change(&Actor::Host, OWN).unwrap();
+    let (_, Proto(message)) = project.may_change(&Actor::Host, "elsewhere").unwrap_err();
+    assert_eq!(
+        message.error,
+        "Agents act only on flows of their own project."
+    );
+    assert_eq!(project.agent_name().as_deref(), Some("alice"));
+}
+
+#[test]
+fn start_and_action_errors_answer_their_status() {
+    let cases = [
+        (StartError::NotFound("x".into()), StatusCode::NOT_FOUND),
+        (StartError::Refused("x".into()), StatusCode::CONFLICT),
+        (
+            StartError::KeyHeld {
+                run: "r1".into(),
+                key: "w1".into(),
+            },
+            StatusCode::CONFLICT,
+        ),
+        (StartError::Limit("x".into()), StatusCode::TOO_MANY_REQUESTS),
+        (StartError::Invalid("x".into()), StatusCode::BAD_REQUEST),
+        (
+            StartError::Unavailable("x".into()),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+    ];
+    for (error, status) in cases {
+        assert_eq!(start_error(error).0, status);
+    }
+    let (status, Proto(message)) = start_error(StartError::KeyHeld {
+        run: "r1".into(),
+        key: "w1".into(),
+    });
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(message.error, "live run r1 holds key w1");
+    assert_eq!(act_error(ActError::NotFound).0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        act_error(ActError::Conflict("x".into())).0,
+        StatusCode::CONFLICT
+    );
+}
+
+#[test]
+fn inputs_json_is_optional_but_must_parse() {
+    assert_eq!(inputs("  ").unwrap(), Json::Null);
+    assert_eq!(inputs(r#"{"wt": "w1"}"#).unwrap(), json!({"wt": "w1"}));
+    assert_eq!(inputs("{").unwrap_err().0, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn a_call_view_carries_its_outcome_and_the_values_it_references() {
+    let entry = JournalEntry {
+        idx: 2,
+        call: Call {
+            name: "task.send".into(),
+            args: json!({"text": "fix"}),
+        },
+        state: JournalState::Finished,
+        outcome: Some(Outcome::Value(json!({
+            "$type": "Task", "id": "t1", "status": "working",
+        }))),
+        line: Some(7),
+        started_ms: 1,
+        finished_ms: Some(2),
+    };
+    let view = call_view(&entry, false);
+    assert_eq!(view.state, "finished");
+    assert_eq!(view.name, "task.send");
+    assert_eq!(view.line, 7);
+    assert!(!view.error);
+    assert_eq!(view.links.len(), 1, "{:?}", view.links);
+    assert_eq!(view.links[0].kind, "task");
+    assert_eq!(view.links[0].id, "t1");
+    assert_eq!(call_view(&entry, true).state, "planned");
+
+    let failed = JournalEntry {
+        outcome: Some(Outcome::Error("no such task".into())),
+        ..entry
+    };
+    let view = call_view(&failed, false);
+    assert!(view.error);
+    assert_eq!(view.outcome_json, "no such task");
+    assert!(view.links.is_empty());
+}
+
+// ── Routes ──
+
+fn app() -> App {
+    crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("own", "/tmp").with_id(OWN)],
+        ..Default::default()
+    })
+}
+
+fn host() -> (Cap, HeaderMap) {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        crate::shared::protocol::SESSION_HEADER,
+        crate::tasks::HOST.parse().unwrap(),
+    );
+    (Cap::Root, headers)
+}
+
+async fn list(
+    m: &App,
+    query: super::super::flows::RunsQuery,
+) -> crate::api::ApiResult<wire::RunsReply> {
+    let (cap, headers) = host();
+    super::super::flows::list_runs(State(m.clone()), Extension(cap), headers, Query(query)).await
+}
+
+#[tokio::test]
+async fn run_routes_answer_503_until_the_engine_runs() {
+    let m = app();
+    assert_eq!(
+        list(&m, Default::default()).await.unwrap_err().0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test]
+async fn run_routes_read_the_running_engine() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    let Proto(first) = list(&m, Default::default()).await.unwrap();
+    assert!(first.runs.is_empty());
+    assert!(!first.unchanged);
+    let query: super::super::flows::RunsQuery =
+        serde_json::from_value(json!({"since": first.revision})).unwrap();
+    let Proto(again) = list(&m, query).await.unwrap();
+    assert!(again.unchanged, "an unchanged revision answers unchanged");
+
+    let (cap, headers) = host();
+    let missing = super::super::flows::one_run(
+        State(m.clone()),
+        Extension(cap.clone()),
+        headers.clone(),
+        Path("nope".into()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(missing.0, StatusCode::NOT_FOUND);
+    let start = super::super::flows::start_flow(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Path(("own".into(), "deliver".into())),
+        Proto(wire::FlowStart::default()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(start.0, StatusCode::NOT_FOUND, "{}", (start.1).0.error);
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}

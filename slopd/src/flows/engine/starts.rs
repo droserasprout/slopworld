@@ -105,166 +105,12 @@ impl<X: Executor + 'static> Engine<X> {
         request: StartRequest,
     ) -> Result<RunRow, StartError> {
         let admissible = self.admissible(&request.project, &request.flow).await?;
-        let Admissible {
-            flow,
-            declaration,
-            grant,
-        } = admissible;
-        let explicit = matches!(request.trigger, RunTrigger::Start { .. });
-        if explicit && !declaration.triggers.contains(&TriggerSpec::Start) {
-            return Err(StartError::Refused(format!(
-                "flow {} has no start() trigger",
-                flow.name
-            )));
-        }
-        let mode = match flow.mode {
-            FlowMode::Off => {
-                return Err(StartError::Refused(format!("flow {} is off", flow.name)));
-            }
-            FlowMode::DryRun => FlowMode::DryRun,
-            FlowMode::On if request.dry_run => FlowMode::DryRun,
-            FlowMode::On => FlowMode::On,
-        };
-
-        // Stage: guards.
-        let cause = match (&request.parent, &request.event) {
-            (Some(parent), _) => Some(parent.clone()),
-            (None, Some(event)) => event.cause.as_ref().map(|cause| cause.run.clone()),
-            (None, None) => None,
-        };
-        let causing = match &cause {
-            Some(run) => {
-                let id = run.clone();
-                self.db(move |db| runs::load_run(db, &id)).await?
-            }
-            None => None,
-        };
-        let depth = causing
-            .as_ref()
-            .map_or(1, |run| run.depth.saturating_add(1));
-        if depth > MAX_CHAIN_DEPTH {
-            return Err(StartError::Limit(format!(
-                "a chain of runs stops at {MAX_CHAIN_DEPTH}: {} would be run {depth} of its chain",
-                flow.name
-            )));
-        }
-        if request.parent.is_none()
-            && let Some(event) = &request.event
-            && !declaration.self_trigger
-            && own_event(&flow, event.cause.as_ref(), causing.as_ref())
-        {
-            return Err(StartError::Refused(format!(
-                "flow {} does not react to its own runs (flow(self_trigger=True) allows it)",
-                flow.name
-            )));
-        }
-
-        // Stage: inputs, key, subject, meta.
-        let now = self.host.now_ms();
-        let owner = flow.owner.clone();
-        let mut id = runs::new_run_id();
-        let mut ctx = start_context(&flow, &owner, &grant, &id, mode, now);
-        let inputs = self
-            .resolve_inputs(
-                &ctx,
-                &declaration,
-                &request.inputs,
-                request.caller_agent.as_deref(),
-            )
-            .await?;
-        let key = match &declaration.key {
-            Some(name) => Some(key_text(inputs.get(name).unwrap_or(&Json::Null))),
-            None => None,
-        };
-        let subject = subject(&declaration, &inputs);
-        let event = match &request.event {
-            Some(event) => Some(self.host.event_value(&ctx, event).await?),
-            None => None,
-        };
-        let wall = declaration
-            .limits
-            .wall_time
-            .as_deref()
-            .unwrap_or(DEFAULT_WALL_TIME);
-        let wall_seconds = crate::config::timer_trigger::duration(wall).map_err(|error| {
-            StartError::Refused(format!("limits(wall_time={wall:?}): {error:#}"))
-        })?;
-        let stored = meta::store(
-            inputs,
-            &RunMeta {
-                event,
-                wall_ms: Some(now.saturating_add(wall_seconds.saturating_mul(1000))),
-            },
-        );
-
-        // Stage: commit.
-        let (entry, loads) = self.pin_sources(&flow, now).await?;
-        let caps = Caps {
-            live_runs: declaration.limits.live_runs.unwrap_or(DEFAULT_LIVE_RUNS),
-            runs_per_minute: declaration
-                .limits
-                .runs_per_minute
-                .unwrap_or(DEFAULT_RUNS_PER_MINUTE),
-        };
-        let mut attempts = 0;
-        let row = loop {
-            let run = NewRun {
-                id: id.clone(),
-                project: flow.project.clone(),
-                flow: flow.name.clone(),
-                entry: entry.clone(),
-                loads: loads.clone(),
-                inputs: stored.clone(),
-                trigger: request.trigger.clone(),
-                key: key.clone(),
-                subject: subject.clone(),
-                owner: owner.clone(),
-                mode,
-                parent: request.parent.clone(),
-                depth,
-                now_ms: now,
-            };
-            let admitted = self.db(move |db| {
-                let admitted = runs::admit_run(db, &run, caps)?;
-                let row = match &admitted {
-                    Admitted::Created(Created::Run) => runs::load_run(db, &run.id)?,
-                    Admitted::Duplicate { run } => runs::load_run(db, run)?,
-                    _ => None,
-                };
-                Ok((admitted, row))
-            });
-            match admitted.await? {
-                (Admitted::Created(Created::Run), Some(row)) => break row,
-                (Admitted::Duplicate { .. }, Some(row)) => return Ok(row),
-                (Admitted::Created(Created::IdTaken), _) if attempts < ID_ATTEMPTS => {
-                    attempts += 1;
-                    id = runs::new_run_id();
-                    ctx.run.clone_from(&id);
-                }
-                (Admitted::Created(Created::KeyHeld { run }), _) => {
-                    return Err(StartError::KeyHeld {
-                        run,
-                        key: key.unwrap_or_default(),
-                    });
-                }
-                (Admitted::LiveCap { live }, _) => {
-                    return Err(StartError::Limit(format!(
-                        "flow {} has {live} live runs; limits(live_runs={})",
-                        flow.name, caps.live_runs
-                    )));
-                }
-                (Admitted::RateLimited { started }, _) => {
-                    return Err(StartError::Limit(format!(
-                        "flow {} started {started} runs in the last minute; limits(runs_per_minute={})",
-                        flow.name, caps.runs_per_minute
-                    )));
-                }
-                (admitted, _) => {
-                    return Err(StartError::Internal(anyhow::anyhow!(
-                        "starting a run: {admitted:?}"
-                    )));
-                }
-            }
+        let mode = start_mode(&admissible, &request)?;
+        let depth = self.chain_depth(&admissible, &request).await?;
+        let (run, caps) = self.prepare(&admissible, &request, mode, depth).await?;
+        let row = match self.commit(run, caps, &admissible.flow.name).await? {
+            Committed::Created(row) => row,
+            Committed::Duplicate(row) => return Ok(row),
         };
 
         // Stage: publish.
@@ -284,6 +130,176 @@ impl<X: Executor + 'static> Engine<X> {
         self.changed(vec![row.id.clone()]);
         self.wake(&row.id, Wake::Tick);
         Ok(row)
+    }
+
+    /// Guards: the depth of the run in its chain of runs (a parent, or the run whose event
+    /// triggered it), refused past [`MAX_CHAIN_DEPTH`] and for a flow's own events unless
+    /// `self_trigger`.
+    async fn chain_depth(
+        &self,
+        Admissible {
+            flow, declaration, ..
+        }: &Admissible,
+        request: &StartRequest,
+    ) -> Result<u32, StartError> {
+        let cause = match (&request.parent, &request.event) {
+            (Some(parent), _) => Some(parent.clone()),
+            (None, Some(event)) => event.cause.as_ref().map(|cause| cause.run.clone()),
+            (None, None) => None,
+        };
+        let causing = match cause {
+            Some(id) => self.db(move |db| runs::load_run(db, &id)).await?,
+            None => None,
+        };
+        let depth = causing
+            .as_ref()
+            .map_or(1, |run| run.depth.saturating_add(1));
+        if depth > MAX_CHAIN_DEPTH {
+            return Err(StartError::Limit(format!(
+                "a chain of runs stops at {MAX_CHAIN_DEPTH}: {} would be run {depth} of its chain",
+                flow.name
+            )));
+        }
+        if request.parent.is_none()
+            && let Some(event) = &request.event
+            && !declaration.self_trigger
+            && own_event(flow, event.cause.as_ref(), causing.as_ref())
+        {
+            return Err(StartError::Refused(format!(
+                "flow {} does not react to its own runs (flow(self_trigger=True) allows it)",
+                flow.name
+            )));
+        }
+        Ok(depth)
+    }
+
+    /// Resolves inputs, key, subject and the reserved meta (trigger event, wall deadline),
+    /// pins the sources, and plans the row with its caps.
+    async fn prepare(
+        &self,
+        Admissible {
+            flow,
+            declaration,
+            grant,
+        }: &Admissible,
+        request: &StartRequest,
+        mode: FlowMode,
+        depth: u32,
+    ) -> Result<(NewRun, Caps), StartError> {
+        let now = self.host.now_ms();
+        let id = runs::new_run_id();
+        let ctx = start_context(flow, &flow.owner, grant, &id, mode, now);
+        let inputs = self
+            .resolve_inputs(
+                &ctx,
+                declaration,
+                &request.inputs,
+                request.caller_agent.as_deref(),
+            )
+            .await?;
+        let key = declaration
+            .key
+            .as_ref()
+            .map(|name| key_text(inputs.get(name).unwrap_or(&Json::Null)));
+        let subject = subject(declaration, &inputs);
+        let event = match &request.event {
+            Some(event) => Some(self.host.event_value(&ctx, event).await?),
+            None => None,
+        };
+        let wall = declaration
+            .limits
+            .wall_time
+            .as_deref()
+            .unwrap_or(DEFAULT_WALL_TIME);
+        let wall_seconds = crate::config::timer_trigger::duration(wall).map_err(|error| {
+            StartError::Refused(format!("limits(wall_time={wall:?}): {error:#}"))
+        })?;
+        let stored = meta::store(
+            inputs,
+            &RunMeta {
+                event,
+                wall_ms: Some(now.saturating_add(wall_seconds.saturating_mul(1000))),
+            },
+        );
+        let (entry, loads) = self.pin_sources(flow, now).await?;
+        let caps = Caps {
+            live_runs: declaration.limits.live_runs.unwrap_or(DEFAULT_LIVE_RUNS),
+            runs_per_minute: declaration
+                .limits
+                .runs_per_minute
+                .unwrap_or(DEFAULT_RUNS_PER_MINUTE),
+        };
+        let run = NewRun {
+            id,
+            project: flow.project.clone(),
+            flow: flow.name.clone(),
+            entry,
+            loads,
+            inputs: stored,
+            trigger: request.trigger.clone(),
+            key,
+            subject,
+            owner: flow.owner.clone(),
+            mode,
+            parent: request.parent.clone(),
+            depth,
+            now_ms: now,
+        };
+        Ok((run, caps))
+    }
+
+    /// Admits the planned row in one transaction (key, live cap, rate, event dedupe); a taken
+    /// ID is retried with a new one.
+    async fn commit(
+        &self,
+        mut run: NewRun,
+        caps: Caps,
+        flow: &str,
+    ) -> Result<Committed, StartError> {
+        let mut attempts = 0;
+        loop {
+            let planned = run.clone();
+            let admitted = self.db(move |db| {
+                let admitted = runs::admit_run(db, &planned, caps)?;
+                let row = match &admitted {
+                    Admitted::Created(Created::Run) => runs::load_run(db, &planned.id)?,
+                    Admitted::Duplicate { run } => runs::load_run(db, run)?,
+                    _ => None,
+                };
+                Ok((admitted, row))
+            });
+            match admitted.await? {
+                (Admitted::Created(Created::Run), Some(row)) => return Ok(Committed::Created(row)),
+                (Admitted::Duplicate { .. }, Some(row)) => return Ok(Committed::Duplicate(row)),
+                (Admitted::Created(Created::IdTaken), _) if attempts < ID_ATTEMPTS => {
+                    attempts += 1;
+                    run.id = runs::new_run_id();
+                }
+                (Admitted::Created(Created::KeyHeld { run: holder }), _) => {
+                    return Err(StartError::KeyHeld {
+                        run: holder,
+                        key: run.key.unwrap_or_default(),
+                    });
+                }
+                (Admitted::LiveCap { live }, _) => {
+                    return Err(StartError::Limit(format!(
+                        "flow {flow} has {live} live runs; limits(live_runs={})",
+                        caps.live_runs
+                    )));
+                }
+                (Admitted::RateLimited { started }, _) => {
+                    return Err(StartError::Limit(format!(
+                        "flow {flow} started {started} runs in the last minute; limits(runs_per_minute={})",
+                        caps.runs_per_minute
+                    )));
+                }
+                (admitted, _) => {
+                    return Err(StartError::Internal(anyhow::anyhow!(
+                        "starting a run: {admitted:?}"
+                    )));
+                }
+            }
+        }
     }
 
     /// The flow if it may run now: saved, declared, valid, owner able to act.
@@ -446,8 +462,9 @@ impl<X: Executor + 'static> Engine<X> {
                 Json::String(text) => text
                     .trim()
                     .parse::<i64>()
+                    .ok()
                     .map(Json::from)
-                    .map_err(|_| wrong("an integer")),
+                    .ok_or_else(|| wrong("an integer")),
                 _ => Err(wrong("an integer")),
             },
             ParamKind::Bool => match &value {
@@ -636,6 +653,38 @@ fn start_context(
 }
 
 /// Whether an event was caused by a run of this same flow.
+/// What [`Engine::commit`] admitted: a new row, or the row an earlier start of the same
+/// event made.
+enum Committed {
+    Created(RunRow),
+    Duplicate(RunRow),
+}
+
+/// An explicit start needs a `start()` trigger; Off refuses; Dry run (or a dry start) runs
+/// dry.
+fn start_mode(
+    Admissible {
+        flow, declaration, ..
+    }: &Admissible,
+    request: &StartRequest,
+) -> Result<FlowMode, StartError> {
+    let explicit = matches!(request.trigger, RunTrigger::Start { .. });
+    if explicit && !declaration.triggers.contains(&TriggerSpec::Start) {
+        return Err(StartError::Refused(format!(
+            "flow {} has no start() trigger",
+            flow.name
+        )));
+    }
+    Ok(match flow.mode {
+        FlowMode::Off => {
+            return Err(StartError::Refused(format!("flow {} is off", flow.name)));
+        }
+        FlowMode::DryRun => FlowMode::DryRun,
+        FlowMode::On if request.dry_run => FlowMode::DryRun,
+        FlowMode::On => FlowMode::On,
+    })
+}
+
 fn own_event(flow: &FlowEntry, cause: Option<&Cause>, causing: Option<&RunRow>) -> bool {
     match (cause, causing) {
         (_, Some(run)) => run.project == flow.project && run.flow == flow.name,

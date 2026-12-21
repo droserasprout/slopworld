@@ -274,8 +274,12 @@ pub(crate) async fn dry_run_flow(
                     ));
                 }
             };
-            let seq = i64::try_from(q.seq)
-                .map_err(|_| err(StatusCode::BAD_REQUEST, "The event sequence is too large."))?;
+            let seq = i64::try_from(q.seq).map_err(|error| {
+                err(
+                    StatusCode::BAD_REQUEST,
+                    format!("The event sequence: {error}."),
+                )
+            })?;
             Some((outbox, seq))
         }
     };
