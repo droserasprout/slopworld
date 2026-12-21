@@ -1945,7 +1945,7 @@ message FlowCheckRequest {
 }
 
 message FlowLink {
-  // `task`, `worktree`, `agent`, `card`, `run`, `decision`, `check`.
+  // `task`, `worktree`, `agent`, `card`, `run`, `decision`, `check`, `flow` (`PROJECT/NAME`).
   string kind = 1;
   string id = 2;
   string label = 3;

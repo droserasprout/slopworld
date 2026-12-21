@@ -8148,7 +8148,7 @@ export const FlowCheckRequestSchema: GenMessage<FlowCheckRequest> = /*@__PURE__*
  */
 export type FlowLink = Message<"slopworld.FlowLink"> & {
   /**
-   * `task`, `worktree`, `agent`, `card`, `run`, `decision`, `check`.
+   * `task`, `worktree`, `agent`, `card`, `run`, `decision`, `check`, `flow` (`PROJECT/NAME`).
    *
    * @generated from field: string kind = 1;
    */
