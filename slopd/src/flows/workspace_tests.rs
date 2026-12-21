@@ -40,7 +40,7 @@ fn workspace(owner: Owner) -> LiveWorkspace {
 fn host() -> Owner {
     Owner::Present {
         label: "host".into(),
-        grant: Grant::host(&names(&["vm-live"])),
+        grant: Grant::host(),
     }
 }
 
@@ -70,7 +70,13 @@ flow(name="n", on=[start(), card.moved(to="limbo")], inputs={"wt": param.worktre
 fn unknown_templates_agents_columns_and_prompts_are_errors() {
     let found = workspace(host()).check(&facts(NAMES));
     let found = codes(&found);
-    assert!(found.contains(&("unknown-template", "worker.spawn: no agent template `ghost`")), "{found:?}");
+    assert!(
+        found.contains(&(
+            "unknown-template",
+            "worker.spawn: no agent template `ghost`"
+        )),
+        "{found:?}"
+    );
     assert!(found.contains(&("unknown-prompt", "prompt: no Library prompt `missing`")));
     assert!(found.contains(&("unknown-agent", "task.send: no agent `nobody`")));
     assert!(found.contains(&("unknown-agent", "agent.prompt: no agent `carol`")));
@@ -82,10 +88,20 @@ fn unknown_templates_agents_columns_and_prompts_are_errors() {
         "unknown-column",
         "card.moved(to=): the project board has no column `limbo`"
     )));
-    assert_eq!(found.len(), 6, "roles, names and `host` are known: {found:?}");
+    assert_eq!(
+        found.len(),
+        6,
+        "roles, names and `host` are known: {found:?}"
+    );
     let all = workspace(host()).check(&facts(NAMES));
-    assert!(all.iter().all(|d| d.severity == Severity::Error && d.stage == Stage::Workspace));
-    let template = all.iter().find(|d| d.code == "unknown-template").expect("template");
+    assert!(
+        all.iter()
+            .all(|d| d.severity == Severity::Error && d.stage == Stage::Workspace)
+    );
+    let template = all
+        .iter()
+        .find(|d| d.code == "unknown-template")
+        .expect("template");
     assert_eq!((template.path.as_str(), template.range.line), ("f.star", 4));
 }
 
@@ -93,7 +109,11 @@ fn unknown_templates_agents_columns_and_prompts_are_errors() {
 fn a_project_without_a_board_has_its_columns_unchecked() {
     let mut live = workspace(host());
     live.columns = None;
-    assert!(live.check(&facts(NAMES)).iter().all(|d| d.code != "unknown-column"));
+    assert!(
+        live.check(&facts(NAMES))
+            .iter()
+            .all(|d| d.code != "unknown-column")
+    );
 }
 
 const USES: &str = r#"
@@ -110,37 +130,28 @@ flow(name="u", on=start(), inputs={"wt": param.worktree()}, key="wt", main=main,
 "#;
 
 #[test]
-fn the_user_owns_everything_but_ungranted_host_commands() {
+fn the_user_owns_everything_and_runs_every_declared_host_command() {
     assert_eq!(codes(&workspace(host()).check(&facts(USES))), vec![]);
-    let ungranted = Owner::Present {
-        label: "host".into(),
-        grant: Grant::host(&BTreeSet::new()),
-    };
-    let found = workspace(ungranted).check(&facts(USES));
-    assert_eq!(
-        codes(&found),
-        vec![(
-            "owner-permission",
-            "host may not run host commands vm-live: limits(host_commands=) must be within the owner's host_commands"
-        )]
-    );
 }
 
 #[test]
 fn an_owner_lacking_a_permission_the_flow_uses_is_an_error() {
     let agent = Owner::Present {
         label: "alice".into(),
-        grant: Grant {
-            permissions: AgentPermissions {
+        grant: Grant::agent(
+            AgentPermissions {
                 board_access: crate::config::BoardAccess::Read,
                 ..AgentPermissions::default()
             },
-            workers: WorkerPolicy::default(),
-        },
+            WorkerPolicy::default(),
+        ),
     };
     let found = workspace(agent).check(&facts(USES));
     let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
-    assert!(found.iter().all(|d| d.code == "owner-permission"), "{messages:?}");
+    assert!(
+        found.iter().all(|d| d.code == "owner-permission"),
+        "{messages:?}"
+    );
     for expected in [
         "card.update: the flow's owner alice lacks board write access",
         "worker.spawn: the flow's owner alice lacks spawning workers with this template (its worker policy)",
@@ -150,29 +161,36 @@ fn an_owner_lacking_a_permission_the_flow_uses_is_an_error() {
     ] {
         assert!(messages.contains(&expected), "{expected}: {messages:?}");
     }
-    assert!(messages.iter().any(|m| m.starts_with("alice may not run host commands vm-live")));
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("alice may not run host commands vm-live"))
+    );
 
     let granted = Owner::Present {
         label: "alice".into(),
-        grant: Grant {
-            permissions: AgentPermissions {
+        grant: Grant::agent(
+            AgentPermissions {
                 worktrees: true,
                 land: true,
                 host_commands: names(&["vm-live"]),
                 ..AgentPermissions::default()
             },
-            workers: WorkerPolicy {
+            WorkerPolicy {
                 enabled: true,
                 ..WorkerPolicy::default()
             },
-        },
+        ),
     };
     assert_eq!(codes(&workspace(granted).check(&facts(USES))), vec![]);
 }
 
 #[test]
 fn a_gone_owner_makes_the_flow_invalid() {
-    let found = workspace(Owner::Gone { name: "alice".into() }).check(&facts(USES));
+    let found = workspace(Owner::Gone {
+        name: "alice".into(),
+    })
+    .check(&facts(USES));
     assert_eq!(
         codes(&found),
         vec![(

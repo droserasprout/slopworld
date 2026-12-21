@@ -1,10 +1,8 @@
 //! Flow settings in configuration (SW-690): each project's per-flow mode, owner and approval
-//! (`ProjectCfg.flows`, `ProjectCfg.flow_approval`), and the user's own grant for host-owned
-//! flows (`[daemon.flows]`). Flow files live beside them in `<CONFIG>/flows/<project-id>/`
-//! (`flows::library`); who may change either is `application::flows`' policy. These settings
-//! stay off the project and config wire views: they change through the flow routes.
-
-use std::collections::BTreeSet;
+//! (`ProjectCfg.flows`, `ProjectCfg.flow_approval`). Flow files live beside them in
+//! `<CONFIG>/flows/<project-id>/` (`flows::library`); who may change either is
+//! `application::flows`' policy. These settings stay off the project and config wire views:
+//! they change through the flow routes.
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -24,6 +22,10 @@ pub struct FlowSettingsCfg {
     /// edit of the file outside the daemon keeps it.
     #[serde(default)]
     pub approved: bool,
+    /// The owner agent's open request to turn the flow on: a decision in the Inbox. Settled
+    /// by the daemon when the user answers; a save withdraws it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_request: Option<ApprovalRequestCfg>,
 }
 
 impl Default for FlowSettingsCfg {
@@ -32,8 +34,21 @@ impl Default for FlowSettingsCfg {
             mode: FlowMode::Off,
             owner: FlowOwner::Host,
             approved: false,
+            approval_request: None,
         }
     }
+}
+
+/// An agent asked the user to approve a flow and turn it to `mode`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalRequestCfg {
+    /// The decision's ID.
+    pub decision: String,
+    /// sha256 of the saved source the request covers.
+    pub hash: String,
+    /// The mode the agent asked for: `on` or `dry_run`.
+    pub mode: FlowMode,
 }
 
 fn off() -> FlowMode {
@@ -63,22 +78,6 @@ impl FlowOwner {
     }
 }
 
-/// The daemon's flow settings (`[daemon.flows]`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FlowsCfg {
-    /// Programs `host.run` may execute for flows the user owns (exact program names), further
-    /// narrowed by each flow's `limits(host_commands=...)`. Empty by default.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub host_commands: BTreeSet<String>,
-}
-
-impl FlowsCfg {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// `[a-z0-9][a-z0-9_-]*`: the file stem of `<name>.star`. Excludes `NAME_test`, which names
 /// the tests of `NAME`.
 pub(crate) fn valid_flow_name(name: &str) -> bool {
@@ -101,6 +100,14 @@ pub(crate) fn check_flow_settings(project: &super::ProjectCfg) -> Result<()> {
         }
         if let FlowOwner::Agent { id, .. } = &settings.owner {
             super::validate_state_id(id)?;
+        }
+        if let Some(request) = &settings.approval_request
+            && (request.mode == FlowMode::Off || request.decision.is_empty())
+        {
+            bail!(
+                "Project {:?}: the approval request of flow {name:?} needs a decision and the mode `on` or `dry_run`.",
+                project.name
+            );
         }
     }
     Ok(())

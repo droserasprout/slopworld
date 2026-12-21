@@ -21,6 +21,7 @@ use crate::config::{
     WorkerPolicy,
 };
 use crate::flows::api::decl::LimitsSpec;
+use crate::flows::events::Actor;
 use crate::flows::store::FlowMode;
 
 /// Who is asking, resolved from the request's credential.
@@ -55,9 +56,9 @@ pub(crate) enum Refusal {
 impl Refusal {
     pub(crate) fn message(&self) -> &str {
         match self {
-            Refusal::Forbidden(message) | Refusal::Conflict(message) | Refusal::Invalid(message) => {
-                message
-            }
+            Refusal::Forbidden(message)
+            | Refusal::Conflict(message)
+            | Refusal::Invalid(message) => message,
         }
     }
 }
@@ -65,7 +66,11 @@ impl Refusal {
 impl Caller {
     /// The owner a save by this caller gives the flow. `current` is the flow's owner before
     /// (None: a new flow); `owner_exists` whether that owner's agent still exists.
-    pub(crate) fn owner_after_save(&self, current: Option<&FlowOwner>, owner_exists: bool) -> FlowOwner {
+    pub(crate) fn owner_after_save(
+        &self,
+        current: Option<&FlowOwner>,
+        owner_exists: bool,
+    ) -> FlowOwner {
         match (self, current) {
             (Caller::Agent(agent), _) => FlowOwner::Agent {
                 id: agent.identity.clone(),
@@ -93,7 +98,11 @@ impl Caller {
 
     /// Whether the caller may create a flow in `project` (`owner` None) or change, delete,
     /// start or cancel runs of a flow owned by `owner`.
-    pub(crate) fn may_change(&self, project: &str, owner: Option<&FlowOwner>) -> Result<(), Refusal> {
+    pub(crate) fn may_change(
+        &self,
+        project: &str,
+        owner: Option<&FlowOwner>,
+    ) -> Result<(), Refusal> {
         let Caller::Agent(agent) = self else {
             return Ok(());
         };
@@ -107,6 +116,17 @@ impl Caller {
             (FlowAccess::Own, Some(_)) => Err(Refusal::Forbidden(
                 "This agent's flows permission covers only the flows it owns.".to_owned(),
             )),
+        }
+    }
+
+    /// The caller as the author of what it changes.
+    pub(crate) fn actor(&self) -> Actor {
+        match self {
+            Caller::Host => Actor::Host,
+            Caller::Agent(agent) => Actor::Agent {
+                id: agent.identity.clone(),
+                name: agent.name.clone(),
+            },
         }
     }
 
@@ -158,9 +178,8 @@ pub(crate) fn after_save(
     let Some(current) = current else {
         // New flows start Off.
         return FlowSettingsCfg {
-            mode: FlowMode::Off,
             owner: caller.owner_after_save(None, false),
-            approved: false,
+            ..FlowSettingsCfg::default()
         };
     };
     let mut next = FlowSettingsCfg {
@@ -168,6 +187,8 @@ pub(crate) fn after_save(
         owner: caller.owner_after_save(Some(&current.owner), owner_exists),
         // The user's save counts as reviewed, like an edit outside the daemon.
         approved: current.approved && matches!(caller, Caller::Host),
+        // A request to approve covers the version it named; the store withdraws its decision.
+        approval_request: None,
     };
     if let Caller::Agent(agent) = caller {
         turn_off_unreviewed(&mut next, project_requires, &current.owner, &agent.identity);
@@ -186,6 +207,8 @@ pub(crate) fn after_loaded_save(
     let mut next = current.clone();
     if let Caller::Agent(agent) = caller {
         next.approved = false;
+        // A request to approve would approve code it did not show.
+        next.approval_request = None;
         turn_off_unreviewed(&mut next, project_requires, &current.owner, &agent.identity);
     }
     next
@@ -193,7 +216,8 @@ pub(crate) fn after_loaded_save(
 
 /// An agent changed a flow's code. On stays On only for a flow that agent owned before and
 /// that needs no approval: anything else would run the agent's code unreviewed (another
-/// owner's permissions, or an approval given to other code).
+/// owner's permissions, or an approval given to other code). Dry run stays unless the flow
+/// needs approval.
 fn turn_off_unreviewed(
     next: &mut FlowSettingsCfg,
     project_requires: bool,
@@ -201,7 +225,12 @@ fn turn_off_unreviewed(
     agent: &str,
 ) {
     let own_before = owner_before.agent_id() == Some(agent);
-    if next.mode == FlowMode::On && (needs_approval(project_requires, next) || !own_before) {
+    let unreviewed = match next.mode {
+        FlowMode::Off => false,
+        FlowMode::DryRun => needs_approval(project_requires, next),
+        FlowMode::On => needs_approval(project_requires, next) || !own_before,
+    };
+    if unreviewed {
         next.mode = FlowMode::Off;
     }
 }
@@ -226,15 +255,26 @@ pub(crate) struct FlowState<'a> {
     pub(crate) owner_gone: bool,
 }
 
-/// The settings after `change`, or why it is refused. Approving is the user's alone and names
-/// the saved version; turning on (On or Dry run) needs a valid flow with an owner, and On
-/// needs approval where it is required.
+/// What an accepted settings change does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Settled {
+    /// Commit these settings. Any open request to approve is settled by them.
+    Apply(FlowSettingsCfg),
+    /// An agent asks to turn a flow that needs approval to this mode: the user decides in the
+    /// Inbox, and the settings stay until then.
+    Ask(FlowMode),
+}
+
+/// What `change` does, or why it is refused. Approving is the user's alone and names the
+/// saved version; turning on (On or Dry run) needs a valid flow with an owner. Where approval
+/// is required, the user turns an unapproved flow to Dry run but approves it before On; an
+/// agent's request for either asks the user.
 pub(crate) fn change_settings(
     caller: &Caller,
     current: &FlowSettingsCfg,
     state: FlowState,
     change: &SettingsChange,
-) -> Result<FlowSettingsCfg, Refusal> {
+) -> Result<Settled, Refusal> {
     let mut next = current.clone();
     if let Some(approved) = change.approved {
         if caller.agent_id().is_some() {
@@ -280,33 +320,37 @@ pub(crate) fn change_settings(
             ));
         }
     }
-    if mode == FlowMode::On && unapproved {
-        return Err(match caller {
-            Caller::Agent(_) => Refusal::Forbidden(
-                "This flow needs the user's approval before it turns on.".to_owned(),
-            ),
-            Caller::Host => Refusal::Conflict(
+    let turning_on = mode != FlowMode::Off && mode != current.mode;
+    match caller {
+        Caller::Agent(_) if turning_on && unapproved => return Ok(Settled::Ask(mode)),
+        Caller::Host if mode == FlowMode::On && unapproved => {
+            return Err(Refusal::Conflict(
                 "Approve the saved version before turning the flow on.".to_owned(),
-            ),
-        });
+            ));
+        }
+        _ => {}
     }
     next.mode = mode;
-    Ok(next)
+    next.approval_request = None;
+    Ok(Settled::Apply(next))
 }
 
 // ── Run permissions ────────────────────────────────────────────────────
 
 /// What a flow's owner may do now: an agent's current permissions and worker policy, or the
-/// user's, whose `host.run` commands are the daemon's flow grant (`[daemon.flows]`).
+/// user's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Grant {
     pub(crate) permissions: AgentPermissions,
     pub(crate) workers: WorkerPolicy,
+    /// The user's grant: `host.run` may execute every command the flow declares in
+    /// `limits(host_commands=)`. An agent's runs stay within its own `host_commands`.
+    pub(crate) every_command: bool,
 }
 
 impl Grant {
-    /// The user: everything in the run's project, and `host_commands` the daemon's grant.
-    pub(crate) fn host(host_commands: &BTreeSet<String>) -> Self {
+    /// The user: everything in the run's project, and every command the flow declares.
+    pub(crate) fn host() -> Self {
         Self {
             permissions: AgentPermissions {
                 followup: PermissionScope::ProjectAgents,
@@ -320,7 +364,7 @@ impl Grant {
                 worktrees: true,
                 land: true,
                 flows: FlowAccess::Project,
-                host_commands: host_commands.clone(),
+                host_commands: BTreeSet::new(),
             },
             workers: WorkerPolicy {
                 enabled: true,
@@ -328,25 +372,48 @@ impl Grant {
                 recursive: true,
                 ..WorkerPolicy::default()
             },
+            every_command: true,
         }
     }
 
+    /// An agent: its current permissions and worker policy.
+    pub(crate) fn agent(permissions: AgentPermissions, workers: WorkerPolicy) -> Self {
+        Self {
+            permissions,
+            workers,
+            every_command: false,
+        }
+    }
+
+    /// The declared commands this grant does not cover, in declaration order.
+    pub(crate) fn missing_commands<'a>(&self, limits: &'a LimitsSpec) -> Vec<&'a str> {
+        limits
+            .host_commands
+            .iter()
+            .filter(|command| !self.covers(command))
+            .map(String::as_str)
+            .collect()
+    }
+
+    fn covers(&self, command: &str) -> bool {
+        self.every_command || self.permissions.host_commands.contains(command)
+    }
+
     /// A run's permissions: the owner's narrowed by the flow's `limits()`, and the commands
-    /// `host.run` may execute (the owner's grant ∩ `limits(host_commands=)`, sorted).
+    /// `host.run` may execute, sorted: the declared `limits(host_commands=)` for the user, the
+    /// agent's own `host_commands` ∩ the declared ones for an agent.
     pub(crate) fn narrow(&self, limits: &LimitsSpec) -> (AgentPermissions, Vec<String>) {
         let mut permissions = self.permissions.clone();
         if let Some(board) = &limits.board {
             permissions.board_access = permissions.board_access.min(board_limit(board));
         }
-        let declared: BTreeSet<&String> = limits.host_commands.iter().collect();
-        let commands: BTreeSet<String> = self
-            .permissions
+        let commands: BTreeSet<String> = limits
             .host_commands
             .iter()
-            .filter(|command| declared.contains(command))
+            .filter(|command| self.covers(command))
             .cloned()
             .collect();
-        permissions.host_commands = commands.clone();
+        permissions.host_commands.clone_from(&commands);
         (permissions, commands.into_iter().collect())
     }
 }

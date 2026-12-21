@@ -54,10 +54,6 @@ pub struct Daemon {
     /// Which agent and task events notify, and where they appear.
     #[serde(default)]
     pub notifications: NotificationSettings,
-
-    /// Flows the user owns: the commands `host.run` may execute. Off the config wire view.
-    #[serde(default, skip_serializing_if = "super::FlowsCfg::is_default")]
-    pub flows: super::FlowsCfg,
 }
 
 /// Default minimum working time before a finished turn notifies.
@@ -221,7 +217,6 @@ impl Default for Daemon {
             workers: WorkersCfg::default(),
             audio_output: AudioOutputSettings::default(),
             notifications: NotificationSettings::default(),
-            flows: super::FlowsCfg::default(),
         }
     }
 }
@@ -278,7 +273,6 @@ impl std::fmt::Debug for Daemon {
             .field("instructions", &self.instructions)
             .field("workers", &self.workers)
             .field("notifications", &self.notifications)
-            .field("flows", &self.flows)
             .finish()
     }
 }

@@ -15,7 +15,9 @@ use serde_json::Value as Json;
 
 use super::access::Grant;
 use super::api::decl::{FlowDecl, TriggerSpec};
-use super::engine::check::{CallSite, Diagnostic, FlowFacts, Range, Severity, Stage, WorkspaceChecks};
+use super::engine::check::{
+    CallSite, Diagnostic, FlowFacts, Range, Severity, Stage, WorkspaceChecks,
+};
 use super::events::ColumnRef;
 use crate::config::BoardAccess;
 
@@ -78,13 +80,7 @@ impl LiveWorkspace {
                 format!("the flow's owner {name} no longer exists; save the flow to make it yours"),
             ),
             Owner::Present { label, grant } => {
-                let missing: Vec<&str> = decl
-                    .limits
-                    .host_commands
-                    .iter()
-                    .filter(|command| !grant.permissions.host_commands.contains(*command))
-                    .map(String::as_str)
-                    .collect();
+                let missing = grant.missing_commands(&decl.limits);
                 if !missing.is_empty() {
                     push(
                         "owner-permission",
@@ -127,25 +123,15 @@ impl LiveWorkspace {
         };
         let method = site.callee.rsplit('.').next().unwrap_or(&site.callee);
         match site.callee.as_str() {
-            "worker.spawn" => {
-                let template = literal(site.keyword("template"));
-                if let Some(template) = template
-                    && !self.templates.contains(template)
-                {
-                    push(
-                        "unknown-template",
-                        format!("worker.spawn: no agent template `{template}`"),
-                    );
-                }
-                self.owner_may(&mut push, "worker.spawn", |grant| match template {
-                    Some(template) => grant.workers.allows(template),
-                    None => grant.workers.enabled,
-                }, "spawning workers with this template (its worker policy)");
-            }
+            "worker.spawn" => self.spawn(&mut push, site),
             "task.send" => self.agent(&mut push, "task.send", literal(site.keyword("to"))),
             "agent.get" | "agent.prompt" | "agent.stop" => {
                 let name = literal(site.positional.first().or_else(|| {
-                    site.keyword(if site.callee == "agent.get" { "name" } else { "agent" })
+                    site.keyword(if site.callee == "agent.get" {
+                        "name"
+                    } else {
+                        "agent"
+                    })
                 }));
                 self.agent(&mut push, &site.callee, name);
             }
@@ -154,20 +140,14 @@ impl LiveWorkspace {
                 if let Some(name) = name
                     && !self.prompts.contains(name)
                 {
-                    push("unknown-prompt", format!("prompt: no Library prompt `{name}`"));
+                    push(
+                        "unknown-prompt",
+                        format!("prompt: no Library prompt `{name}`"),
+                    );
                 }
             }
             "card.create" | "card.update" | "card.comment" | "card.check_add" | "card.link" => {
-                self.owner_may(&mut push, &site.callee, |grant| {
-                    grant.permissions.board_access >= BoardAccess::Write
-                        && grant.permissions.own_project_board
-                }, "board write access");
-                let column = literal(site.keyword("column"));
-                if let Some(column) = column
-                    && let Some(message) = self.unknown_column(column)
-                {
-                    push("unknown-column", format!("{}: {message}", site.callee));
-                }
+                self.card_write(&mut push, site);
             }
             "card.wait_column" => {
                 let column = literal(site.positional.get(1).or_else(|| site.keyword("column")));
@@ -178,13 +158,23 @@ impl LiveWorkspace {
                 }
             }
             "worktree.create" | "worktree.remove" | "checks.run" => {
-                self.owner_may(&mut push, &site.callee, |grant| grant.permissions.worktrees, "worktrees");
+                self.owner_may(
+                    &mut push,
+                    &site.callee,
+                    |grant| grant.permissions.worktrees,
+                    "worktrees",
+                );
             }
             // `host.run`'s commands: declared (`engine::check`) and within the owner's grant
             // (the declaration's check above).
             // Worktree handle methods: `wt.rebase(...)`, `wt.land()`.
             _ if method == "rebase" && site.callee.contains('.') => {
-                self.owner_may(&mut push, &site.callee, |grant| grant.permissions.worktrees, "worktrees");
+                self.owner_may(
+                    &mut push,
+                    &site.callee,
+                    |grant| grant.permissions.worktrees,
+                    "worktrees",
+                );
             }
             _ if method == "land" && site.callee.contains('.') => {
                 self.owner_may(
@@ -195,6 +185,47 @@ impl LiveWorkspace {
                 );
             }
             _ => {}
+        }
+    }
+
+    /// `worker.spawn`: a known template, within the owner's worker policy.
+    fn spawn(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
+        let template = literal(site.keyword("template"));
+        if let Some(template) = template
+            && !self.templates.contains(template)
+        {
+            push(
+                "unknown-template",
+                format!("worker.spawn: no agent template `{template}`"),
+            );
+        }
+        self.owner_may(
+            push,
+            "worker.spawn",
+            |grant| match template {
+                Some(template) => grant.workers.allows(template),
+                None => grant.workers.enabled,
+            },
+            "spawning workers with this template (its worker policy)",
+        );
+    }
+
+    /// Card writes: board write access, and a known column.
+    fn card_write(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
+        self.owner_may(
+            push,
+            &site.callee,
+            |grant| {
+                grant.permissions.board_access >= BoardAccess::Write
+                    && grant.permissions.own_project_board
+            },
+            "board write access",
+        );
+        let column = literal(site.keyword("column"));
+        if let Some(column) = column
+            && let Some(message) = self.unknown_column(column)
+        {
+            push("unknown-column", format!("{}: {message}", site.callee));
         }
     }
 

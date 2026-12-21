@@ -1,0 +1,266 @@
+use super::super::tests::{
+    FLOW, FLOW_2, OWN, app, caller, flow_dir, hash, refused, save, settings,
+};
+use super::*;
+use crate::application::Application;
+use crate::flows::access::Refusal;
+use crate::flows::decisions::{Decision, Reply};
+
+fn turn(mode: FlowMode) -> SettingsChange {
+    SettingsChange {
+        mode: Some(mode),
+        ..SettingsChange::default()
+    }
+}
+
+/// Alice saves `m` and asks to turn it to `mode`; the open request.
+async fn asked(app: &Application, mode: FlowMode) -> ApprovalRequestCfg {
+    let alice = caller(app, "alice").await;
+    save(app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
+    let view = Flows::new(app)
+        .set_settings(&alice, "own", "m", turn(mode))
+        .await
+        .expect("asks");
+    assert_eq!(
+        (view.settings.mode, view.approval),
+        (FlowMode::Off, "pending"),
+        "the settings wait for the answer"
+    );
+    settings(app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a request")
+}
+
+async fn decision(app: &Application, id: &str) -> Decision {
+    app.services
+        .decisions
+        .get(id)
+        .await
+        .expect("read")
+        .expect("decision")
+}
+
+async fn answer(app: &Application, id: &str, choice: &str) {
+    Inbox::new(app)
+        .answer(
+            id,
+            Reply {
+                choice: choice.into(),
+                comment: String::new(),
+            },
+        )
+        .await
+        .expect("answered");
+}
+
+#[tokio::test]
+async fn an_agent_turning_on_a_flow_needing_approval_asks_and_approval_applies_it() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    assert_eq!(
+        (request.hash.as_str(), request.mode),
+        (hash(FLOW).as_str(), FlowMode::On)
+    );
+    let question = decision(&app, &request.decision).await;
+    assert_eq!(question.state, DecisionState::Open);
+    assert_eq!(question.project, OWN);
+    assert_eq!(question.title, "Turn on flow m?");
+    assert!(question.body.contains(&hash(FLOW)), "{}", question.body);
+    assert_eq!(
+        question
+            .choices
+            .iter()
+            .map(|choice| choice.key.as_str())
+            .collect::<Vec<_>>(),
+        vec![APPROVE, REJECT]
+    );
+    assert_eq!(
+        question
+            .about
+            .iter()
+            .map(|r| (r.kind, r.id.as_str(), r.label.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(RefKind::Flow, "m", "m")]
+    );
+    assert!(matches!(question.asker, Actor::Agent { ref name, .. } if name == "alice"));
+
+    // Asking again for the same version and mode keeps the question.
+    let alice = caller(&app, "alice").await;
+    let flows = Flows::new(&app);
+    flows
+        .set_settings(&alice, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("asks again");
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        Some(request.clone())
+    );
+
+    // Unanswered: the tick waits.
+    flows.maintain().await;
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        Some(request.clone())
+    );
+
+    answer(&app, &request.decision, APPROVE).await;
+    flows.maintain().await;
+    let settled = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (settled.mode, settled.approved, &settled.approval_request),
+        (FlowMode::On, true, &None)
+    );
+    // Settled once: the next tick changes nothing.
+    flows.maintain().await;
+    assert_eq!(settings(&app, "m").await, Some(settled));
+}
+
+#[tokio::test]
+async fn a_rejected_or_withdrawn_request_clears_and_changes_nothing_else() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let request = asked(&app, FlowMode::DryRun).await;
+    assert_eq!(
+        decision(&app, &request.decision).await.title,
+        "Dry-run flow m?"
+    );
+    answer(&app, &request.decision, REJECT).await;
+    flows.maintain().await;
+    let rejected = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (rejected.mode, rejected.approved, rejected.approval_request),
+        (FlowMode::Off, false, None)
+    );
+
+    // The agent takes its own question back.
+    let alice = caller(&app, "alice").await;
+    flows
+        .set_settings(&alice, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    let request = settings(&app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a new request");
+    Inbox::new(&app)
+        .withdraw(&request.decision, alice.actor())
+        .await
+        .expect("withdrawn");
+    flows.maintain().await;
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_new_save_withdraws_the_open_request() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    let request = asked(&app, FlowMode::On).await;
+    save(&app, &alice, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("alice edits");
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        None
+    );
+
+    // The user's save too: the question named the version before.
+    Flows::new(&app)
+        .set_settings(&alice, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    let request = settings(&app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a request");
+    save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW_2)))
+        .await
+        .expect("the user edits");
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+    // An answer that came too late approves nothing.
+    assert!(matches!(
+        Inbox::new(&app)
+            .answer(
+                &request.decision,
+                Reply {
+                    choice: APPROVE.into(),
+                    comment: String::new(),
+                },
+            )
+            .await,
+        Err(DecisionError::Closed(_))
+    ));
+    assert_eq!(settings(&app, "m").await.map(|s| s.approved), Some(false));
+}
+
+#[tokio::test]
+async fn an_edit_on_disk_withdraws_the_open_request_on_the_tick() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    std::fs::write(flow_dir(&app).join("m.star"), FLOW_2).expect("edit on disk");
+    Flows::new(&app).maintain().await;
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+    let settled = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (settled.mode, settled.approved, settled.approval_request),
+        (FlowMode::Off, false, None)
+    );
+}
+
+#[tokio::test]
+async fn the_users_own_approval_settles_the_open_request() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    let approve = SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: Some(true),
+        approved_hash: Some(hash(FLOW)),
+    };
+    let view = Flows::new(&app)
+        .set_settings(&Caller::Host, "own", "m", approve)
+        .await
+        .expect("approved");
+    assert_eq!(
+        (view.settings.mode, view.approval),
+        (FlowMode::On, "approved")
+    );
+    assert_eq!(view.settings.approval_request, None);
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn
+    );
+}
+
+#[tokio::test]
+async fn an_invalid_flow_asks_nobody() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", "flow(\n", None)
+        .await
+        .expect("saved with errors");
+    let refusal = refused(
+        Flows::new(&app)
+            .set_settings(&alice, "own", "m", turn(FlowMode::On))
+            .await,
+    );
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        None
+    );
+}

@@ -5,20 +5,23 @@ use crate::flows::engine::runs::{Created, Finish, NewRun, create_run, finish_run
 use crate::flows::events::Actor;
 use crate::flows::store::RunTrigger;
 
-const OWN: &str = "0123456789abcdef";
+pub(super) const OWN: &str = "0123456789abcdef";
 const OTHER: &str = "fedcba9876543210";
 const ALICE: &str = "aaaaaaaaaaaaaaaa";
 const BOB: &str = "bbbbbbbbbbbbbbbb";
 
-const FLOW: &str = "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n";
-const FLOW_2: &str = "def main():\n    return 2\n\nflow(name=\"M\", on=start(), main=main)\n";
-const TESTS: &str = "def test_returns():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n";
+pub(super) const FLOW: &str =
+    "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n";
+pub(super) const FLOW_2: &str =
+    "def main():\n    return 2\n\nflow(name=\"M\", on=start(), main=main)\n";
+const TESTS: &str =
+    "def test_returns():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n";
 
-fn app() -> Application {
+pub(super) fn app() -> Application {
     app_with(|_| {})
 }
 
-fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
+pub(super) fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
     let agent = |name: &str, state: &str, flows| SessionCfg {
         name: name.into(),
         project: "own".into(),
@@ -45,7 +48,7 @@ fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
     crate::application::test_application(config)
 }
 
-async fn caller(app: &Application, name: &str) -> Caller {
+pub(super) async fn caller(app: &Application, name: &str) -> Caller {
     Flows::new(app).caller(name).await.expect("caller")
 }
 
@@ -59,11 +62,19 @@ fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRequest {
     }
 }
 
-async fn save(app: &Application, who: &Caller, name: &str, text: &str, base: Option<&str>) -> Result<FlowView> {
-    Flows::new(app).save(who, save_request(name, text, base)).await
+pub(super) async fn save(
+    app: &Application,
+    who: &Caller,
+    name: &str,
+    text: &str,
+    base: Option<&str>,
+) -> Result<FlowView> {
+    Flows::new(app)
+        .save(who, save_request(name, text, base))
+        .await
 }
 
-fn flow_dir(app: &Application) -> std::path::PathBuf {
+pub(super) fn flow_dir(app: &Application) -> std::path::PathBuf {
     app.workspace
         .configuration
         .records
@@ -73,7 +84,7 @@ fn flow_dir(app: &Application) -> std::path::PathBuf {
         .join(OWN)
 }
 
-async fn settings(app: &Application, name: &str) -> Option<FlowSettingsCfg> {
+pub(super) async fn settings(app: &Application, name: &str) -> Option<FlowSettingsCfg> {
     app.config_authority
         .snapshot()
         .await
@@ -83,14 +94,14 @@ async fn settings(app: &Application, name: &str) -> Option<FlowSettingsCfg> {
         .and_then(|p| p.flows.get(name).cloned())
 }
 
-fn refused(result: Result<impl std::fmt::Debug>) -> Refusal {
+pub(super) fn refused(result: Result<impl std::fmt::Debug>) -> Refusal {
     match result {
         Err(FlowError::Refused(refusal)) => refusal,
         other => panic!("expected a refusal: {other:?}"),
     }
 }
 
-fn hash(text: &str) -> String {
+pub(super) fn hash(text: &str) -> String {
     sha256_hex(text)
 }
 
@@ -102,7 +113,10 @@ async fn saving_creates_once_and_replaces_only_the_version_it_read() {
     assert_eq!(view.project, OWN);
     assert_eq!(view.report.summary.hash, hash(FLOW));
     assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
-    assert_eq!(std::fs::read_to_string(flow_dir(&app).join("m.star")).unwrap(), FLOW);
+    assert_eq!(
+        std::fs::read_to_string(flow_dir(&app).join("m.star")).unwrap(),
+        FLOW
+    );
 
     let again = refused(save(&app, &host, "m", FLOW_2, None).await);
     assert!(matches!(again, Refusal::Conflict(_)), "{again:?}");
@@ -136,7 +150,9 @@ async fn tests_are_kept_replaced_or_deleted_with_a_save() {
     assert!(view.report.tests[0].passed, "{:?}", view.report.tests);
 
     // Without test_text the tests stay; the replaced flow now fails them.
-    let view = save(&app, &host, "m", FLOW_2, Some(&hash(FLOW))).await.expect("kept");
+    let view = save(&app, &host, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("kept");
     assert_eq!(view.test_text, TESTS);
     assert!(!view.report.tests[0].passed);
     assert!(!view.report.summary.valid, "a failing test blocks enabling");
@@ -154,38 +170,55 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
     let app = app();
     let alice = caller(&app, "alice").await;
     let flows = Flows::new(&app);
-    let view = save(&app, &alice, "m", FLOW, None).await.expect("alice creates");
+    let view = save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice creates");
     assert_eq!(view.settings.mode, FlowMode::Off);
     assert_eq!(view.owner, "alice");
     assert_eq!(view.approval, "pending");
 
-    // Agents never turn on a flow that needs approval, nor approve.
+    // Agents never turn on a flow that needs approval (they ask: `approval`), nor approve.
     let on = SettingsChange {
         mode: Some(FlowMode::On),
         ..SettingsChange::default()
     };
-    assert!(matches!(
-        refused(flows.set_settings(&alice, "own", "m", on.clone()).await),
-        Refusal::Forbidden(_)
-    ));
+    let asked = flows
+        .set_settings(&alice, "own", "m", on.clone())
+        .await
+        .expect("asks");
+    assert_eq!(
+        (asked.settings.mode, asked.approval),
+        (FlowMode::Off, "pending")
+    );
     let approve = |hash: &str| SettingsChange {
         mode: Some(FlowMode::On),
         approved: Some(true),
         approved_hash: Some(hash.to_owned()),
     };
     assert!(matches!(
-        refused(flows.set_settings(&alice, "own", "m", approve(&hash(FLOW))).await),
+        refused(
+            flows
+                .set_settings(&alice, "own", "m", approve(&hash(FLOW)))
+                .await
+        ),
         Refusal::Forbidden(_)
     ));
     assert!(matches!(
-        refused(flows.set_settings(&Caller::Host, "own", "m", approve(&hash("other"))).await),
+        refused(
+            flows
+                .set_settings(&Caller::Host, "own", "m", approve(&hash("other")))
+                .await
+        ),
         Refusal::Conflict(_)
     ));
     let approved = flows
         .set_settings(&Caller::Host, "own", "m", approve(&hash(FLOW)))
         .await
         .expect("the user approves");
-    assert_eq!((approved.settings.mode, approved.approval), (FlowMode::On, "approved"));
+    assert_eq!(
+        (approved.settings.mode, approved.approval),
+        (FlowMode::On, "approved")
+    );
 
     // The user's save keeps the approval; the agent's resets it and turns the flow off.
     save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
@@ -195,7 +228,10 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
     let view = save(&app, &alice, "m", FLOW, Some(&hash(FLOW_2)))
         .await
         .expect("agent edit");
-    assert_eq!((view.settings.mode, view.approval), (FlowMode::Off, "pending"));
+    assert_eq!(
+        (view.settings.mode, view.approval),
+        (FlowMode::Off, "pending")
+    );
 }
 
 #[tokio::test]
@@ -204,8 +240,12 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
     let flows = Flows::new(&app);
     let lib = "def one():\n    return 1\n";
     let user_flow = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
-    save(&app, &Caller::Host, "lib", lib, None).await.expect("lib");
-    let view = save(&app, &Caller::Host, "uses", user_flow, None).await.expect("uses");
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    let view = save(&app, &Caller::Host, "uses", user_flow, None)
+        .await
+        .expect("uses");
     assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
     flows
         .set_settings(
@@ -221,11 +261,21 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
         .expect("on");
 
     let bob = caller(&app, "bob").await;
-    save(&app, &bob, "lib", "def one():\n    return 99\n", Some(&hash(lib)))
-        .await
-        .expect("bob edits the library");
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 99\n",
+        Some(&hash(lib)),
+    )
+    .await
+    .expect("bob edits the library");
     let uses = settings(&app, "uses").await.expect("settings");
-    assert_eq!(uses.mode, FlowMode::Off, "the user's flow would run bob's code");
+    assert_eq!(
+        uses.mode,
+        FlowMode::Off,
+        "the user's flow would run bob's code"
+    );
     assert_eq!(uses.owner, FlowOwner::Host);
 }
 
@@ -233,7 +283,9 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
 async fn agents_reach_flows_by_their_permission() {
     let app = app();
     let flows = Flows::new(&app);
-    save(&app, &Caller::Host, "users", FLOW, None).await.expect("user flow");
+    save(&app, &Caller::Host, "users", FLOW, None)
+        .await
+        .expect("user flow");
     let (alice, bob, dan) = (
         caller(&app, "alice").await,
         caller(&app, "bob").await,
@@ -253,7 +305,10 @@ async fn agents_reach_flows_by_their_permission() {
 
     // own: reads all of its project, changes only its own.
     assert_eq!(flows.list(&alice, None).await.expect("list").len(), 1);
-    flows.read(&alice, "own", "users", None).await.expect("reads");
+    flows
+        .read(&alice, "own", "users", None)
+        .await
+        .expect("reads");
     assert!(matches!(
         refused(save(&app, &alice, "users", FLOW_2, Some(&hash(FLOW))).await),
         Refusal::Forbidden(_)
@@ -262,8 +317,13 @@ async fn agents_reach_flows_by_their_permission() {
         refused(flows.delete(&alice, "own", "users").await),
         Refusal::Forbidden(_)
     ));
-    save(&app, &alice, "mine", FLOW, None).await.expect("creates its own");
-    flows.delete(&alice, "own", "mine").await.expect("deletes its own");
+    save(&app, &alice, "mine", FLOW, None)
+        .await
+        .expect("creates its own");
+    flows
+        .delete(&alice, "own", "mine")
+        .await
+        .expect("deletes its own");
 
     // project: every flow of its project, which it then owns.
     let view = save(&app, &bob, "users", FLOW_2, Some(&hash(FLOW)))
@@ -278,15 +338,36 @@ async fn agents_reach_flows_by_their_permission() {
         refused(flows.save(&bob, elsewhere).await),
         Refusal::Forbidden(_)
     ));
-    assert!(flows.list(&bob, Some("other")).await.expect("list").is_empty());
-    assert!(flows.list(&bob, Some("nowhere")).await.expect("list").is_empty());
-    assert_eq!(flows.list(&Caller::Host, Some(OWN)).await.expect("list").len(), 1);
+    assert!(
+        flows
+            .list(&bob, Some("other"))
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert!(
+        flows
+            .list(&bob, Some("nowhere"))
+            .await
+            .expect("list")
+            .is_empty()
+    );
+    assert_eq!(
+        flows
+            .list(&Caller::Host, Some(OWN))
+            .await
+            .expect("list")
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
 async fn invalid_flows_do_not_turn_on() {
     let app = app();
-    save(&app, &Caller::Host, "bad", "def main(:\n", None).await.expect("saving never refuses");
+    save(&app, &Caller::Host, "bad", "def main(:\n", None)
+        .await
+        .expect("saving never refuses");
     let refusal = refused(
         Flows::new(&app)
             .set_settings(
@@ -305,7 +386,10 @@ async fn invalid_flows_do_not_turn_on() {
 
 async fn start_run(app: &Application, flow: &str) -> String {
     let files = Flows::new(app).files();
-    let entry = files.keep_source(OWN, &flow_file(flow), FLOW).await.expect("source");
+    let entry = files
+        .keep_source(OWN, &flow_file(flow), FLOW)
+        .await
+        .expect("source");
     let id = new_run_id();
     let run = NewRun {
         id: id.clone(),
@@ -343,7 +427,10 @@ async fn deleting_is_refused_while_runs_are_live() {
     request.test_text = Some(TESTS.into());
     flows.save(&Caller::Host, request).await.expect("saved");
     let run = start_run(&app, "m").await;
-    let summary = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
+    let summary = flows
+        .read(&Caller::Host, "own", "m", None)
+        .await
+        .expect("read");
     assert_eq!(summary.live.live, 1);
 
     let refusal = refused(flows.delete(&Caller::Host, "own", "m").await);
@@ -355,13 +442,21 @@ async fn deleting_is_refused_while_runs_are_live() {
     let ended = run.clone();
     tokio::task::spawn_blocking(move || {
         let mut db = crate::flows::store::open(&path)?;
-        finish_run(&mut db, &ended, &Finish::Cancelled("test".into()), crate::clock::unix_ms())
+        finish_run(
+            &mut db,
+            &ended,
+            &Finish::Cancelled("test".into()),
+            crate::clock::unix_ms(),
+        )
     })
     .await
     .unwrap()
     .expect("finished");
 
-    flows.delete(&Caller::Host, "own", "m").await.expect("deleted");
+    flows
+        .delete(&Caller::Host, "own", "m")
+        .await
+        .expect("deleted");
     assert!(!flow_dir(&app).join("m.star").exists());
     assert!(!flow_dir(&app).join("m_test.star").exists());
     assert_eq!(settings(&app, "m").await, None);
@@ -375,8 +470,12 @@ async fn deleting_is_refused_while_runs_are_live() {
 async fn pinned_versions_read_by_hash() {
     let app = app();
     let flows = Flows::new(&app);
-    save(&app, &Caller::Host, "m", FLOW, None).await.expect("v1");
-    save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW))).await.expect("v2");
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("v1");
+    save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("v2");
     let pinned = flows
         .read(&Caller::Host, "own", "m", Some(&hash(FLOW)))
         .await
@@ -384,13 +483,19 @@ async fn pinned_versions_read_by_hash() {
     assert_eq!(pinned.text, FLOW);
     assert_eq!(pinned.report.summary.hash, hash(FLOW));
     assert!(matches!(
-        flows.read(&Caller::Host, "own", "m", Some(&hash("never"))).await,
+        flows
+            .read(&Caller::Host, "own", "m", Some(&hash("never")))
+            .await,
         Err(FlowError::NotFound(_))
     ));
-    save(&app, &Caller::Host, "n", FLOW_2, None).await.expect("n");
+    save(&app, &Caller::Host, "n", FLOW_2, None)
+        .await
+        .expect("n");
     assert!(
         matches!(
-            flows.read(&Caller::Host, "own", "n", Some(&hash(FLOW))).await,
+            flows
+                .read(&Caller::Host, "own", "n", Some(&hash(FLOW)))
+                .await,
             Err(FlowError::NotFound(_))
         ),
         "another flow's version"
@@ -403,7 +508,10 @@ async fn names_and_loads_stay_in_the_project() {
     let flows = Flows::new(&app);
     for name in ["../x", "x/y", "X", "x_test", ""] {
         assert!(
-            matches!(refused(save(&app, &Caller::Host, name, FLOW, None).await), Refusal::Invalid(_)),
+            matches!(
+                refused(save(&app, &Caller::Host, name, FLOW, None).await),
+                Refusal::Invalid(_)
+            ),
             "{name}"
         );
         assert!(matches!(
@@ -415,13 +523,22 @@ async fn names_and_loads_stay_in_the_project() {
     let mut theirs = save_request("lib", "def one():\n    return 1\n", None);
     theirs.project = "other".into();
     flows.save(&Caller::Host, theirs).await.expect("other lib");
-    for load in ["../fedcba9876543210/lib.star", "/etc/passwd.star", "lib.star"] {
+    for load in [
+        "../fedcba9876543210/lib.star",
+        "/etc/passwd.star",
+        "lib.star",
+    ] {
         let text = format!(
             "load(\"{load}\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"L\", on=start(), main=main)\n"
         );
-        let view = save(&app, &Caller::Host, "loads", &text, None).await.expect("saved");
+        let view = save(&app, &Caller::Host, "loads", &text, None)
+            .await
+            .expect("saved");
         assert!(!view.report.summary.valid, "{load}");
-        flows.delete(&Caller::Host, "own", "loads").await.expect("cleanup");
+        flows
+            .delete(&Caller::Host, "own", "loads")
+            .await
+            .expect("cleanup");
     }
 }
 
@@ -429,7 +546,9 @@ async fn names_and_loads_stay_in_the_project() {
 async fn saved_flows_get_the_live_checks() {
     let app = app();
     let text = "def main():\n    worker.spawn(template=\"ghost\", task=\"t\")\n\nflow(name=\"W\", on=start(), main=main)\n";
-    let view = save(&app, &Caller::Host, "w", text, None).await.expect("saved");
+    let view = save(&app, &Caller::Host, "w", text, None)
+        .await
+        .expect("saved");
     assert!(
         view.report
             .diagnostics
@@ -446,7 +565,9 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
     let app = app();
     let flows = Flows::new(&app);
     let alice = caller(&app, "alice").await;
-    save(&app, &alice, "m", FLOW, None).await.expect("alice's flow");
+    save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
     flows
         .set_settings(
             &Caller::Host,
@@ -473,14 +594,28 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
         event.event()
     );
     assert_eq!(
-        flows.files().kept_source(OWN, "m.star", &hash(FLOW_2)).await.unwrap().as_deref(),
+        flows
+            .files()
+            .kept_source(OWN, "m.star", &hash(FLOW_2))
+            .await
+            .unwrap()
+            .as_deref(),
         Some(FLOW_2),
         "the edited version is kept for runs"
     );
-    let view = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
+    let view = flows
+        .read(&Caller::Host, "own", "m", None)
+        .await
+        .expect("read");
     assert_eq!((view.text.as_str(), view.approval), (FLOW_2, "approved"));
-    let added = flows.read(&Caller::Host, "own", "added", None).await.expect("added");
-    assert_eq!((added.owner.as_str(), added.settings.mode), ("host", FlowMode::Off));
+    let added = flows
+        .read(&Caller::Host, "own", "added", None)
+        .await
+        .expect("added");
+    assert_eq!(
+        (added.owner.as_str(), added.settings.mode),
+        ("host", FlowMode::Off)
+    );
 
     // Nothing changed: no push.
     flows.maintain().await;
@@ -489,10 +624,12 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
 
 #[tokio::test]
 async fn a_flow_whose_owner_is_deleted_turns_off() {
-    let app = app();
+    let app = app_with(|config| config.projects[0].flow_approval = false);
     let flows = Flows::new(&app);
     let alice = caller(&app, "alice").await;
-    save(&app, &alice, "m", FLOW, None).await.expect("alice's flow");
+    save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
     flows
         .set_settings(
             &alice,
@@ -504,7 +641,7 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
             },
         )
         .await
-        .expect("dry run needs no approval");
+        .expect("its own flow, approval not required");
     flows.maintain().await;
     assert!(!flows.owner_gone(OWN, "m").await);
     assert_eq!(flows.active().await.expect("active").len(), 1);
@@ -516,13 +653,26 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
     assert!(flows.owner_gone(OWN, "m").await);
     assert!(flows.active().await.expect("active").is_empty());
     flows.maintain().await;
-    assert_eq!(settings(&app, "m").await.map(|s| s.mode), Some(FlowMode::Off));
-    let view = flows.read(&Caller::Host, "own", "m", None).await.expect("read");
-    assert!(view.report.diagnostics.iter().any(|d| d.code == "owner-gone"));
-    assert!(flows.flow_permissions(OWN, "m").await.is_err());
+    assert_eq!(
+        settings(&app, "m").await.map(|s| s.mode),
+        Some(FlowMode::Off)
+    );
+    let view = flows
+        .read(&Caller::Host, "own", "m", None)
+        .await
+        .expect("read");
+    assert!(
+        view.report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "owner-gone")
+    );
+    flows.flow_permissions(OWN, "m").await.unwrap_err();
 
     // The user's save makes it theirs.
-    let view = save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW))).await.expect("adopted");
+    let view = save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW)))
+        .await
+        .expect("adopted");
     assert_eq!(view.owner, "host");
     assert!(view.report.summary.valid);
 }
@@ -530,16 +680,42 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
 #[tokio::test]
 async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
     let app = app_with(|config| {
-        config.daemon.flows.host_commands = ["vm-live".to_owned(), "deploy".to_owned()].into();
+        let bob = config
+            .sessions
+            .iter_mut()
+            .find(|s| s.name == "bob")
+            .expect("bob");
+        bob.permissions.host_commands = ["vm-live".to_owned(), "deploy".to_owned()].into();
     });
     let text = "def main():\n    host.run(\"vm-live\", [\"status\"])\n\nflow(name=\"H\", on=start(), main=main, limits=limits(host_commands=[\"vm-live\", \"rm\"], board=\"read\"))\n";
-    save(&app, &Caller::Host, "h", text, None).await.expect("saved");
+    // The user's flow runs every command it declares.
+    save(&app, &Caller::Host, "h", text, None)
+        .await
+        .expect("saved");
     let (permissions, commands) = Flows::new(&app)
         .flow_permissions(OWN, "h")
         .await
         .expect("permissions");
-    assert_eq!(commands, vec!["vm-live".to_owned()]);
+    assert_eq!(commands, vec!["rm".to_owned(), "vm-live".to_owned()]);
     assert_eq!(permissions.board_access, crate::config::BoardAccess::Read);
+
+    // An agent's flow runs its own host_commands ∩ the declared ones, and the check says
+    // which declared command its owner lacks.
+    let bob = caller(&app, "bob").await;
+    let view = save(&app, &bob, "b", text, None).await.expect("bob's flow");
+    assert!(
+        view.report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "owner-permission" && d.message.contains("commands rm")),
+        "{:?}",
+        view.report.diagnostics
+    );
+    let (_, commands) = Flows::new(&app)
+        .flow_permissions(OWN, "b")
+        .await
+        .expect("permissions");
+    assert_eq!(commands, vec!["vm-live".to_owned()]);
 
     let saved = Flows::new(&app)
         .saved("own", "h")

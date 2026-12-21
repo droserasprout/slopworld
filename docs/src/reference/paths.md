@@ -18,7 +18,8 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `config.toml` | Machine settings, seeded on first run; saves keep comments. `0600`. |
 | `endpoints/local.toml` | Running local daemon's URL and token (`SLOPD_ENDPOINT` overrides). `0600`. |
 | `endpoints/<name>.toml` | Peer URL and key: `slopctl endpoint add`, `--endpoint NAME`. `0600`. |
-| `projects/<id>.toml` | Projects. |
+| `projects/<id>.toml` | Projects; each flow's mode, owner and approval too. |
+| `flows/<project-id>/<name>.star` | A project's flows; `<name>_test.star` holds a flow's tests. Edits here count as the user's. |
 | `prompts/<name>.toml` | Personal prompts. |
 | `file_actions/<name>.toml` | Personal file actions. |
 | `shell_scripts/<name>.toml` | Personal shell scripts. |
@@ -37,6 +38,7 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `worktrees/<id>.toml` | Registered checkouts and phases. |
 | `tasks/<id>.toml` | Task records. |
 | `boards.sqlite3` | Project boards and archives. |
+| `flows.sqlite3` | Flow runs and their journals, every saved flow version by hash, Inbox decisions. `0600`. |
 | `events.sqlite3` | Recent workspace events for flows: tasks, checks, worktrees, decisions. `0600`. |
 | `credentials.toml` | Agent identity credentials. `0600`. |
 | `browser-sessions.json` | Paired browsers' token hashes. `0600`. Delete to sign all browsers out. |

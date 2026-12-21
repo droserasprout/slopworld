@@ -7,9 +7,9 @@ pub(crate) use accepted::DaemonSettings;
 pub(crate) mod catalog;
 mod commands;
 mod daemon;
-mod flows;
 #[cfg(test)]
 pub(crate) mod fixtures;
+mod flows;
 mod library;
 mod model;
 pub(crate) mod timer_trigger;
@@ -25,8 +25,8 @@ mod validation;
 pub(crate) use validation::check_belongs;
 
 pub use daemon::*;
+pub use flows::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg};
 pub(crate) use flows::{check_flow_settings, valid_flow_name};
-pub use flows::{FlowOwner, FlowSettingsCfg, FlowsCfg};
 pub use library::*;
 pub use model::*;
 pub use persistence::{TOKEN_REDACTED, redact_token_text};

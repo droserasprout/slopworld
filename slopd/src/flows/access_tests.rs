@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::ApprovalRequestCfg;
 
 const PROJECT: &str = "0123456789abcdef";
 const OTHER: &str = "fedcba9876543210";
@@ -26,6 +27,15 @@ fn settings(mode: FlowMode, owner: FlowOwner, approved: bool) -> FlowSettingsCfg
         mode,
         owner,
         approved,
+        approval_request: None,
+    }
+}
+
+/// The settings an accepted change commits.
+fn applied(settled: Result<Settled, Refusal>) -> FlowSettingsCfg {
+    match settled {
+        Ok(Settled::Apply(next)) => next,
+        other => panic!("expected settings to apply: {other:?}"),
     }
 }
 
@@ -33,14 +43,23 @@ fn settings(mode: FlowMode, owner: FlowOwner, approved: bool) -> FlowSettingsCfg
 fn the_user_reads_and_changes_every_flow() {
     assert_eq!(Caller::Host.may_read(OTHER), Ok(()));
     assert_eq!(Caller::Host.may_change(OTHER, None), Ok(()));
-    assert_eq!(Caller::Host.may_change(PROJECT, Some(&owned_by(ALICE))), Ok(()));
+    assert_eq!(
+        Caller::Host.may_change(PROJECT, Some(&owned_by(ALICE))),
+        Ok(())
+    );
 }
 
 #[test]
 fn deny_reaches_nothing() {
     let denied = agent(ALICE, FlowAccess::Deny);
-    assert!(matches!(denied.may_read(PROJECT), Err(Refusal::Forbidden(_))));
-    assert!(matches!(denied.may_change(PROJECT, None), Err(Refusal::Forbidden(_))));
+    assert!(matches!(
+        denied.may_read(PROJECT),
+        Err(Refusal::Forbidden(_))
+    ));
+    assert!(matches!(
+        denied.may_change(PROJECT, None),
+        Err(Refusal::Forbidden(_))
+    ));
     assert!(matches!(
         denied.may_change(PROJECT, Some(&owned_by(ALICE))),
         Err(Refusal::Forbidden(_))
@@ -68,21 +87,33 @@ fn project_changes_every_flow_of_its_project_only() {
     let project = agent(ALICE, FlowAccess::Project);
     assert_eq!(project.may_change(PROJECT, Some(&owned_by(BOB))), Ok(()));
     assert_eq!(project.may_change(PROJECT, Some(&FlowOwner::Host)), Ok(()));
-    assert!(matches!(project.may_read(OTHER), Err(Refusal::Forbidden(_))));
-    assert!(matches!(project.may_change(OTHER, None), Err(Refusal::Forbidden(_))));
+    assert!(matches!(
+        project.may_read(OTHER),
+        Err(Refusal::Forbidden(_))
+    ));
+    assert!(matches!(
+        project.may_change(OTHER, None),
+        Err(Refusal::Forbidden(_))
+    ));
     let homeless = Caller::Agent(AgentCaller {
         identity: ALICE.into(),
         name: "alice".into(),
         project: None,
         access: FlowAccess::Project,
     });
-    assert!(matches!(homeless.may_read(PROJECT), Err(Refusal::Forbidden(_))));
+    assert!(matches!(
+        homeless.may_read(PROJECT),
+        Err(Refusal::Forbidden(_))
+    ));
 }
 
 #[test]
 fn new_flows_start_off_owned_by_their_writer() {
     let by_agent = after_save(&agent(ALICE, FlowAccess::Own), true, None, true);
-    assert_eq!(by_agent, settings(FlowMode::Off, owned_by_named(ALICE, "alice"), false));
+    assert_eq!(
+        by_agent,
+        settings(FlowMode::Off, owned_by_named(ALICE, "alice"), false)
+    );
     let by_user = after_save(&Caller::Host, true, None, true);
     assert_eq!(by_user, settings(FlowMode::Off, FlowOwner::Host, false));
 }
@@ -97,15 +128,37 @@ fn owned_by_named(identity: &str, name: &str) -> FlowOwner {
 #[test]
 fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
     let approved_on = settings(FlowMode::On, owned_by_named(ALICE, "alice"), true);
-    let next = after_save(&agent(ALICE, FlowAccess::Own), true, Some(&approved_on), true);
+    let next = after_save(
+        &agent(ALICE, FlowAccess::Own),
+        true,
+        Some(&approved_on),
+        true,
+    );
     assert!(!next.approved);
     assert_eq!(next.mode, FlowMode::Off);
-    // Dry runs touch nothing: they keep running.
+    // A dry run of code nobody approved stops too; without required approval it goes on.
     let approved_dry = settings(FlowMode::DryRun, owned_by_named(ALICE, "alice"), true);
-    let next = after_save(&agent(ALICE, FlowAccess::Own), true, Some(&approved_dry), true);
-    assert_eq!((next.mode, next.approved), (FlowMode::DryRun, false));
+    let next = after_save(
+        &agent(ALICE, FlowAccess::Own),
+        true,
+        Some(&approved_dry),
+        true,
+    );
+    assert_eq!((next.mode, next.approved), (FlowMode::Off, false));
+    let next = after_save(
+        &agent(BOB, FlowAccess::Project),
+        false,
+        Some(&approved_dry),
+        true,
+    );
+    assert_eq!(next.mode, FlowMode::DryRun);
     // Without required approval the owner's own flow stays on.
-    let next = after_save(&agent(ALICE, FlowAccess::Own), false, Some(&approved_on), true);
+    let next = after_save(
+        &agent(ALICE, FlowAccess::Own),
+        false,
+        Some(&approved_on),
+        true,
+    );
     assert_eq!(next.mode, FlowMode::On);
 }
 
@@ -114,7 +167,11 @@ fn an_agent_taking_over_anothers_flow_turns_it_off() {
     let users = settings(FlowMode::On, FlowOwner::Host, false);
     let next = after_save(&agent(BOB, FlowAccess::Project), false, Some(&users), true);
     assert_eq!(next.owner, owned_by_named(BOB, "bob"));
-    assert_eq!(next.mode, FlowMode::Off, "the user's permissions never run an agent's code");
+    assert_eq!(
+        next.mode,
+        FlowMode::Off,
+        "the user's permissions never run an agent's code"
+    );
 }
 
 #[test]
@@ -124,6 +181,17 @@ fn the_users_save_keeps_owner_and_approval_unless_the_owner_is_gone() {
     assert_eq!(next, approved_on);
     let next = after_save(&Caller::Host, true, Some(&approved_on), false);
     assert_eq!(next.owner, FlowOwner::Host);
+    // An open request to approve named the version before: any save settles it.
+    let requested = FlowSettingsCfg {
+        approval_request: Some(ApprovalRequestCfg {
+            decision: "d1".into(),
+            hash: "h0".into(),
+            mode: FlowMode::On,
+        }),
+        ..settings(FlowMode::Off, owned_by(ALICE), false)
+    };
+    let next = after_save(&Caller::Host, true, Some(&requested), true);
+    assert_eq!(next.approval_request, None);
 }
 
 #[test]
@@ -133,13 +201,20 @@ fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
     assert_eq!((next.mode, next.approved), (FlowMode::Off, false));
     let users = settings(FlowMode::On, FlowOwner::Host, false);
     let next = after_loaded_save(&agent(ALICE, FlowAccess::Project), true, &users);
-    assert_eq!(next.mode, FlowMode::Off, "a user's flow loading an agent's code");
+    assert_eq!(
+        next.mode,
+        FlowMode::Off,
+        "a user's flow loading an agent's code"
+    );
     let own = settings(FlowMode::On, owned_by(ALICE), false);
     assert_eq!(
         after_loaded_save(&agent(ALICE, FlowAccess::Own), false, &own).mode,
         FlowMode::On
     );
-    assert_eq!(after_loaded_save(&Caller::Host, true, &approved_on), approved_on);
+    assert_eq!(
+        after_loaded_save(&Caller::Host, true, &approved_on),
+        approved_on
+    );
 }
 
 #[test]
@@ -148,10 +223,19 @@ fn approval_states() {
     assert_eq!(approval_state(true, &agents), "pending");
     assert_eq!(approval_state(false, &agents), "not_required");
     assert_eq!(
-        approval_state(true, &FlowSettingsCfg { approved: true, ..agents.clone() }),
+        approval_state(
+            true,
+            &FlowSettingsCfg {
+                approved: true,
+                ..agents
+            }
+        ),
         "approved"
     );
-    assert_eq!(approval_state(true, &FlowSettingsCfg::default()), "not_required");
+    assert_eq!(
+        approval_state(true, &FlowSettingsCfg::default()),
+        "not_required"
+    );
 }
 
 fn state(valid: bool) -> FlowState<'static> {
@@ -181,36 +265,102 @@ fn only_the_user_approves_and_only_the_saved_version() {
         &change(None, Some(true), Some("h1")),
     );
     assert!(matches!(refused, Err(Refusal::Forbidden(_))));
-    let stale = change_settings(&Caller::Host, &pending, state(true), &change(None, Some(true), Some("h0")));
-    assert!(matches!(stale, Err(Refusal::Conflict(_))));
-    let unnamed = change_settings(&Caller::Host, &pending, state(true), &change(None, Some(true), None));
-    assert!(matches!(unnamed, Err(Refusal::Invalid(_))));
-    let approved = change_settings(
+    let stale = change_settings(
         &Caller::Host,
         &pending,
         state(true),
+        &change(None, Some(true), Some("h0")),
+    );
+    assert!(matches!(stale, Err(Refusal::Conflict(_))));
+    let unnamed = change_settings(
+        &Caller::Host,
+        &pending,
+        state(true),
+        &change(None, Some(true), None),
+    );
+    assert!(matches!(unnamed, Err(Refusal::Invalid(_))));
+    // Approving and turning on at once; it settles an open request.
+    let asked = FlowSettingsCfg {
+        approval_request: Some(ApprovalRequestCfg {
+            decision: "d1".into(),
+            hash: "h1".into(),
+            mode: FlowMode::On,
+        }),
+        ..pending
+    };
+    let approved = applied(change_settings(
+        &Caller::Host,
+        &asked,
+        state(true),
         &change(Some(FlowMode::On), Some(true), Some("h1")),
-    )
-    .expect("approve and turn on at once");
+    ));
+    assert_eq!(approved.approval_request, None);
     assert_eq!((approved.mode, approved.approved), (FlowMode::On, true));
 }
 
 #[test]
-fn agents_never_turn_on_a_flow_needing_approval() {
+fn agents_ask_the_user_to_turn_on_a_flow_needing_approval() {
     let pending = settings(FlowMode::Off, owned_by(ALICE), false);
     let own = agent(ALICE, FlowAccess::Own);
-    let refused = change_settings(&own, &pending, state(true), &change(Some(FlowMode::On), None, None));
-    assert!(matches!(refused, Err(Refusal::Forbidden(_))));
-    // Dry runs need no approval.
-    let dry = change_settings(&own, &pending, state(true), &change(Some(FlowMode::DryRun), None, None))
-        .expect("dry run");
-    assert_eq!(dry.mode, FlowMode::DryRun);
-    // Once approved, its owner turns it on.
-    let approved = FlowSettingsCfg { approved: true, ..pending };
-    let on = change_settings(&own, &approved, state(true), &change(Some(FlowMode::On), None, None))
-        .expect("on");
+    for mode in [FlowMode::On, FlowMode::DryRun] {
+        let asked = change_settings(&own, &pending, state(true), &change(Some(mode), None, None));
+        assert_eq!(asked, Ok(Settled::Ask(mode)));
+    }
+    // An invalid flow is refused before anyone is asked.
+    let invalid = change_settings(
+        &own,
+        &pending,
+        state(false),
+        &change(Some(FlowMode::On), None, None),
+    );
+    assert!(matches!(invalid, Err(Refusal::Conflict(_))));
+    // Without required approval, its owner turns it on.
+    let unbound = change_settings(
+        &own,
+        &pending,
+        FlowState {
+            project_requires: false,
+            ..state(true)
+        },
+        &change(Some(FlowMode::On), None, None),
+    );
+    assert_eq!(applied(unbound).mode, FlowMode::On);
+    // Once approved too.
+    let approved = FlowSettingsCfg {
+        approved: true,
+        ..pending.clone()
+    };
+    let on = applied(change_settings(
+        &own,
+        &approved,
+        state(true),
+        &change(Some(FlowMode::On), None, None),
+    ));
     assert_eq!(on.mode, FlowMode::On);
-    // The user is told to approve first.
+    // Turning off settles its own request.
+    let requested = FlowSettingsCfg {
+        approval_request: Some(ApprovalRequestCfg {
+            decision: "d1".into(),
+            hash: "h1".into(),
+            mode: FlowMode::On,
+        }),
+        ..pending
+    };
+    let off = applied(change_settings(
+        &own,
+        &requested,
+        state(true),
+        &change(Some(FlowMode::Off), None, None),
+    ));
+    assert_eq!((off.mode, off.approval_request), (FlowMode::Off, None));
+    // The user dry-runs an unapproved flow, but approves it before On.
+    let users_dry = change_settings(
+        &Caller::Host,
+        &settings(FlowMode::Off, owned_by(ALICE), false),
+        state(true),
+        &change(Some(FlowMode::DryRun), None, None),
+    );
+    assert_eq!(applied(users_dry).mode, FlowMode::DryRun);
     let users_try = change_settings(
         &Caller::Host,
         &settings(FlowMode::Off, owned_by(ALICE), false),
@@ -224,7 +374,12 @@ fn agents_never_turn_on_a_flow_needing_approval() {
 fn invalid_or_orphaned_flows_do_not_turn_on() {
     let users = FlowSettingsCfg::default();
     for mode in [FlowMode::On, FlowMode::DryRun] {
-        let refused = change_settings(&Caller::Host, &users, state(false), &change(Some(mode), None, None));
+        let refused = change_settings(
+            &Caller::Host,
+            &users,
+            state(false),
+            &change(Some(mode), None, None),
+        );
         assert!(matches!(refused, Err(Refusal::Conflict(_))), "{mode:?}");
     }
     let orphan = FlowState {
@@ -240,52 +395,79 @@ fn invalid_or_orphaned_flows_do_not_turn_on() {
     assert!(matches!(refused, Err(Refusal::Conflict(_))));
     // Turning off always works.
     let on = settings(FlowMode::On, FlowOwner::Host, false);
-    let off = change_settings(&Caller::Host, &on, state(false), &change(Some(FlowMode::Off), None, None))
-        .expect("off");
+    let off = applied(change_settings(
+        &Caller::Host,
+        &on,
+        state(false),
+        &change(Some(FlowMode::Off), None, None),
+    ));
     assert_eq!(off.mode, FlowMode::Off);
 }
 
 #[test]
 fn revoking_approval_turns_an_approval_bound_flow_off() {
     let on = settings(FlowMode::On, owned_by(ALICE), true);
-    let revoked = change_settings(&Caller::Host, &on, state(true), &change(None, Some(false), None))
-        .expect("revoke");
+    let revoked = applied(change_settings(
+        &Caller::Host,
+        &on,
+        state(true),
+        &change(None, Some(false), None),
+    ));
     assert_eq!((revoked.mode, revoked.approved), (FlowMode::Off, false));
 }
 
 #[test]
 fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
-    let grant = Grant::host(&BTreeSet::from(["vm-live".to_owned(), "deploy".to_owned()]));
+    let grant = Grant::host();
     let limits = LimitsSpec {
         host_commands: vec!["vm-live".into(), "rm".into()],
         board: Some("read".into()),
         ..LimitsSpec::default()
     };
     let (permissions, commands) = grant.narrow(&limits);
-    assert_eq!(commands, vec!["vm-live".to_owned()], "owner grant ∩ declared");
-    assert_eq!(permissions.host_commands, BTreeSet::from(["vm-live".to_owned()]));
+    assert_eq!(
+        commands,
+        vec!["rm".to_owned(), "vm-live".to_owned()],
+        "the user's runs execute what the flow declares"
+    );
+    assert_eq!(
+        permissions.host_commands,
+        BTreeSet::from(["rm".to_owned(), "vm-live".to_owned()])
+    );
     assert_eq!(permissions.board_access, BoardAccess::Read);
-    assert!(permissions.land && permissions.worktrees, "the user's runs may land");
+    assert!(
+        permissions.land && permissions.worktrees,
+        "the user's runs may land"
+    );
 
-    // Undeclared: nothing, whatever the owner holds.
+    // Undeclared: nothing.
     let (permissions, commands) = grant.narrow(&LimitsSpec::default());
     assert!(commands.is_empty() && permissions.host_commands.is_empty());
     assert_eq!(permissions.board_access, BoardAccess::Admin);
 
-    // An agent's grant is its own permissions; a limit never widens them.
-    let agent = Grant {
-        permissions: AgentPermissions {
+    // An agent's grant is its own permissions; a limit never widens them, and its commands
+    // are its own host_commands ∩ the declared ones.
+    let agent = Grant::agent(
+        AgentPermissions {
             board_access: BoardAccess::Read,
+            host_commands: BTreeSet::from(["vm-live".to_owned(), "deploy".to_owned()]),
             ..AgentPermissions::default()
         },
-        workers: WorkerPolicy::default(),
-    };
+        WorkerPolicy::default(),
+    );
     let (permissions, commands) = agent.narrow(&LimitsSpec {
-        host_commands: vec!["vm-live".into()],
+        host_commands: vec!["vm-live".into(), "rm".into()],
         board: Some("write".into()),
         ..LimitsSpec::default()
     });
-    assert!(commands.is_empty());
+    assert_eq!(commands, vec!["vm-live".to_owned()]);
+    assert_eq!(
+        agent.missing_commands(&LimitsSpec {
+            host_commands: vec!["vm-live".into(), "rm".into()],
+            ..LimitsSpec::default()
+        }),
+        vec!["rm"]
+    );
     assert_eq!(permissions.board_access, BoardAccess::Read);
     let (permissions, _) = agent.narrow(&LimitsSpec {
         board: Some("bogus".into()),

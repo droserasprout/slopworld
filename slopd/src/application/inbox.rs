@@ -604,7 +604,8 @@ impl<'a> Inbox<'a> {
     }
 
     /// Check each reference against the decision's project and give it its label: the
-    /// worktree's name, the card's title, the task's first line, the run's identity.
+    /// worktree's name, the card's title, the task's first line, the run's identity, the
+    /// flow's name.
     pub(crate) async fn label_references(
         &self,
         project: &str,
@@ -669,6 +670,12 @@ impl<'a> Inbox<'a> {
                     }
                     .ok_or_else(missing)?;
                     reference.label = first_line(&task.body, LABEL_CHARS);
+                }
+                RefKind::Flow => {
+                    if !super::flows::Flows::new(self.app).has_flow(project, &reference.id) {
+                        return Err(missing());
+                    }
+                    reference.label.clone_from(&reference.id);
                 }
                 RefKind::Run => {
                     let (_, flow) = self

@@ -18,8 +18,14 @@ fn write(root: &Path, file: &str, text: &str) {
 
 #[test]
 fn file_names_are_flows_or_their_tests() {
-    assert_eq!(kind_of("deliver.star"), Some(FileKind::Flow("deliver".into())));
-    assert_eq!(kind_of("deliver_test.star"), Some(FileKind::Test("deliver".into())));
+    assert_eq!(
+        kind_of("deliver.star"),
+        Some(FileKind::Flow("deliver".into()))
+    );
+    assert_eq!(
+        kind_of("deliver_test.star"),
+        Some(FileKind::Test("deliver".into()))
+    );
     assert_eq!(kind_of("test.star"), Some(FileKind::Flow("test".into())));
     for refused in [
         "Deliver.star",
@@ -80,7 +86,10 @@ fn loaders_are_found_through_other_files() {
         ],
         &[],
     );
-    assert_eq!(files.loaders_of("lib"), vec!["mid".to_owned(), "top".to_owned()]);
+    assert_eq!(
+        files.loaders_of("lib"),
+        vec!["mid".to_owned(), "top".to_owned()]
+    );
     assert_eq!(files.loaders_of("top"), Vec::<String>::new());
     assert_eq!(files.loaders_of("self"), Vec::<String>::new());
 }
@@ -118,18 +127,36 @@ async fn sources_are_kept_by_hash_for_their_file_only() {
         .unwrap();
     assert_eq!(hash, sha256_hex("x = 1\n"));
     assert_eq!(
-        files.kept_source(PROJECT, "deliver.star", &hash).await.unwrap(),
+        files
+            .kept_source(PROJECT, "deliver.star", &hash)
+            .await
+            .unwrap(),
         Some("x = 1\n".to_owned())
     );
-    assert_eq!(files.kept_source(PROJECT, "lib.star", &hash).await.unwrap(), None);
     assert_eq!(
-        files.kept_source("fedcba9876543210", "deliver.star", &hash).await.unwrap(),
+        files.kept_source(PROJECT, "lib.star", &hash).await.unwrap(),
         None
     );
-    assert_eq!(files.kept_source(PROJECT, "deliver.star", "nope").await.unwrap(), None);
+    assert_eq!(
+        files
+            .kept_source("fedcba9876543210", "deliver.star", &hash)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        files
+            .kept_source(PROJECT, "deliver.star", "nope")
+            .await
+            .unwrap(),
+        None
+    );
     // Idempotent.
     assert_eq!(
-        files.keep_source(PROJECT, "deliver.star", "x = 1\n").await.unwrap(),
+        files
+            .keep_source(PROJECT, "deliver.star", "x = 1\n")
+            .await
+            .unwrap(),
         hash
     );
 }
@@ -159,7 +186,10 @@ fn changes_target_the_project_flow_directory_only() {
         ("not-an-id", "deliver.star"),
     ] {
         assert!(
-            FlowFiles::create(project, file, "x").target.resolve(&binding).is_err(),
+            FlowFiles::create(project, file, "x")
+                .target
+                .resolve(&binding)
+                .is_err(),
             "{project}/{file}"
         );
     }

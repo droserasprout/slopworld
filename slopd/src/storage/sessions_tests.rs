@@ -472,7 +472,10 @@ async fn project_settings_reset_to_defaults_stay_reset() {
     );
     let written = toml::Value::try_from(&project).unwrap();
     for key in written.as_table().unwrap().keys() {
-        assert!(ProjectCfg::fields().contains(&key.as_str()), "{key} is not listed");
+        assert!(
+            ProjectCfg::fields().contains(&key.as_str()),
+            "{key} is not listed"
+        );
     }
 
     let mut f = Fixture::<ProjectCfg>::new();

@@ -1,0 +1,310 @@
+//! Requests to approve a flow (SW-690 M2): an agent that turns a flow needing approval On or
+//! Dry run asks the user through the Inbox instead. The request lives in the flow's settings
+//! (`FlowSettingsCfg.approval_request`) beside a decision (`application::inbox`) with the
+//! choices `approve` and `reject`, about the flow, naming the saved version's hash.
+//!
+//! - Approving approves that version and applies the requested mode, through the same policy
+//!   as the user's own settings change (`flows::access::change_settings`); a flow that can no
+//!   longer turn on keeps the approval and stays as it was.
+//! - A save of the flow, any other settings change, or a file edited on disk settles the
+//!   request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
+//!   the Inbox's when the agent is gone) clears it.
+//! - The maintenance tick settles answered requests; asking and settling hold the store's
+//!   write lock, so a save never races an approval.
+
+use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut, sha256_hex};
+use crate::application::inbox::{Inbox, Viewer};
+use crate::config::transactions::ConfigMutation;
+use crate::config::{ApprovalRequestCfg, FlowSettingsCfg, ProjectCfg};
+use crate::flows::access::{self, AgentCaller, Caller, SettingsChange, Settled};
+use crate::flows::decisions::{AskRequest, DecisionError, RefKind, Reference};
+use crate::flows::events::Actor;
+use crate::flows::store::{CommentRule, DecisionChoice, DecisionState, FlowMode};
+
+/// The decision's choices.
+const APPROVE: &str = "approve";
+const REJECT: &str = "reject";
+
+/// What the tick does with one open request.
+enum Settle {
+    /// The decision is still open on the saved version.
+    Wait,
+    /// Clear the request; withdraw its decision first when it is still open.
+    Clear { withdraw: bool },
+    /// The user approved: commit these settings.
+    Apply(FlowSettingsCfg),
+}
+
+impl Flows {
+    /// Asks the user to approve the saved version (`hash`) of `name` and turn it to `mode`.
+    /// The same request still open is kept; a different one replaces it. The caller holds
+    /// the write lock.
+    pub(super) async fn ask_approval(
+        &self,
+        agent: &AgentCaller,
+        project: &ProjectCfg,
+        name: &str,
+        current: &FlowSettingsCfg,
+        hash: &str,
+        mode: FlowMode,
+    ) -> Result<()> {
+        if current
+            .approval_request
+            .as_ref()
+            .is_some_and(|open| open.hash == hash && open.mode == mode)
+        {
+            return Ok(());
+        }
+        let decision = Inbox::new(&self.app)
+            .ask(question(agent, &project.id, name, hash, mode), Viewer::Any)
+            .await
+            .map_err(|error| match error {
+                DecisionError::Invalid(message) => access::Refusal::Invalid(message).into(),
+                other => super::FlowError::Internal(anyhow::anyhow!("{other}")),
+            })?;
+        let request = ApprovalRequestCfg {
+            decision: decision.id.clone(),
+            hash: hash.to_owned(),
+            mode,
+        };
+        let project_id = project.id.clone();
+        let flow = name.to_owned();
+        let committed = self
+            .configuration()
+            .update_cfg(ConfigMutation::Projects, move |cfg| {
+                let settings = project_mut(cfg, &project_id)?
+                    .flows
+                    .get_mut(&flow)
+                    .ok_or_else(|| anyhow::anyhow!("flow `{flow}` has no settings"))?;
+                settings.approval_request = Some(request);
+                Ok(())
+            })
+            .await;
+        if let Err(error) = committed {
+            // Nothing records the question: take it back.
+            self.withdraw(&decision.id, Actor::Daemon).await;
+            return Err(error.into());
+        }
+        if let Some(replaced) = &current.approval_request {
+            self.withdraw(&replaced.decision, Caller::Agent(agent.clone()).actor())
+                .await;
+        }
+        self.changed(&project.id).await;
+        Ok(())
+    }
+
+    /// Withdraws a request's decision. One already answered, withdrawn or expired stays as it
+    /// is; another failure is logged, and the Inbox shows the question until it is answered.
+    pub(super) async fn withdraw(&self, decision: &str, by: Actor) {
+        match Inbox::new(&self.app).withdraw(decision, by).await {
+            Ok(_) | Err(DecisionError::Closed(_) | DecisionError::NotFound) => {}
+            Err(error) => {
+                tracing::warn!(decision = %decision, "withdrawing a flow approval request failed: {error}");
+            }
+        }
+    }
+
+    /// The tick: settles every request whose decision closed, or whose flow changed on disk.
+    pub(super) async fn settle_requests(&self) -> anyhow::Result<()> {
+        if !has_requests(&*self.config().await) {
+            return Ok(());
+        }
+        let runtime: &FlowsRuntime = self.runtime();
+        let _writes = runtime.writes.lock().await;
+        let mut settled = self.read_requests().await?;
+        settled.retain(|settling| !matches!(settling.settle, Settle::Wait));
+        if settled.is_empty() {
+            return Ok(());
+        }
+        for settling in &settled {
+            if matches!(settling.settle, Settle::Clear { withdraw: true }) {
+                self.withdraw(&settling.decision, Actor::Daemon).await;
+            }
+        }
+        let mut projects: Vec<String> = settled.iter().map(|s| s.project.clone()).collect();
+        self.configuration()
+            .update_cfg(ConfigMutation::Projects, move |cfg| {
+                for settling in &settled {
+                    let Some(settings) = project_mut(cfg, &settling.project)?
+                        .flows
+                        .get_mut(&settling.flow)
+                    else {
+                        continue;
+                    };
+                    // Only the request this tick read.
+                    if settings
+                        .approval_request
+                        .as_ref()
+                        .is_none_or(|request| request.decision != settling.decision)
+                    {
+                        continue;
+                    }
+                    match &settling.settle {
+                        Settle::Apply(next) => next.clone_into(settings),
+                        Settle::Wait | Settle::Clear { .. } => settings.approval_request = None,
+                    }
+                }
+                Ok(())
+            })
+            .await?;
+        projects.dedup();
+        for project in projects {
+            self.changed(&project).await;
+        }
+        Ok(())
+    }
+
+    /// What the tick does with each open request. The caller holds the write lock.
+    async fn read_requests(&self) -> anyhow::Result<Vec<Settling>> {
+        let config = self.config().await;
+        let mut settled = Vec::new();
+        for project in &config.projects {
+            let requested: Vec<(&String, &FlowSettingsCfg, &ApprovalRequestCfg)> = project
+                .flows
+                .iter()
+                .filter_map(|(name, settings)| {
+                    Some((name, settings, settings.approval_request.as_ref()?))
+                })
+                .collect();
+            if requested.is_empty() {
+                continue;
+            }
+            let files = self.files().read(&project.id).await?;
+            for (name, settings, request) in requested {
+                let Some(text) = files.text(name) else {
+                    continue;
+                };
+                let decision = self
+                    .app
+                    .services
+                    .decisions
+                    .get(&request.decision)
+                    .await
+                    .map_err(|error| anyhow::anyhow!("reading a decision: {error}"))?;
+                let settle = match decision {
+                    Some(decision) if decision.state == DecisionState::Open => {
+                        if sha256_hex(text) == request.hash {
+                            Settle::Wait
+                        } else {
+                            Settle::Clear { withdraw: true }
+                        }
+                    }
+                    Some(decision)
+                        if decision.state == DecisionState::Answered
+                            && decision
+                                .answer
+                                .as_ref()
+                                .is_some_and(|answer| answer.choice == APPROVE) =>
+                    {
+                        let saved = self.saved_state(&config, project, &files, name).await;
+                        approved(project, settings, request, &saved)
+                    }
+                    _ => Settle::Clear { withdraw: false },
+                };
+                settled.push(Settling {
+                    project: project.id.clone(),
+                    flow: name.clone(),
+                    decision: request.decision.clone(),
+                    settle,
+                });
+            }
+        }
+        Ok(settled)
+    }
+}
+
+/// One request the tick read.
+struct Settling {
+    project: String,
+    flow: String,
+    decision: String,
+    settle: Settle,
+}
+
+/// Whether any flow has an open request: the tick reads no files or decisions without one.
+fn has_requests(config: &crate::config::Config) -> bool {
+    config.projects.iter().any(|project| {
+        project
+            .flows
+            .values()
+            .any(|settings| settings.approval_request.is_some())
+    })
+}
+
+/// The settings an approval gives: the named version approved and the requested mode, as the
+/// user's own change would; approved alone when the flow can no longer turn on, and nothing
+/// when the version changed.
+fn approved(
+    project: &ProjectCfg,
+    settings: &FlowSettingsCfg,
+    request: &ApprovalRequestCfg,
+    saved: &SavedState,
+) -> Settle {
+    let approve = |mode: Option<FlowMode>| SettingsChange {
+        mode,
+        approved: Some(true),
+        approved_hash: Some(request.hash.clone()),
+    };
+    let state = saved.state(project);
+    match access::change_settings(&Caller::Host, settings, state, &approve(Some(request.mode))) {
+        Ok(Settled::Apply(next)) => Settle::Apply(next),
+        Ok(Settled::Ask(_)) | Err(_) => {
+            match access::change_settings(&Caller::Host, settings, state, &approve(None)) {
+                Ok(Settled::Apply(next)) => Settle::Apply(next),
+                Ok(Settled::Ask(_)) | Err(_) => Settle::Clear { withdraw: false },
+            }
+        }
+    }
+}
+
+/// The question: about the flow, naming the version it approves.
+fn question(
+    agent: &AgentCaller,
+    project: &str,
+    name: &str,
+    hash: &str,
+    mode: FlowMode,
+) -> AskRequest {
+    let (title, turn) = match mode {
+        FlowMode::DryRun => (format!("Dry-run flow {name}?"), "to dry run"),
+        FlowMode::On | FlowMode::Off => (format!("Turn on flow {name}?"), "on"),
+    };
+    let agent_name = &agent.name;
+    let file = flow_file(name);
+    let body = format!(
+        "{agent_name} asks to turn flow `{name}` {turn}. It needs your approval: its runs act \
+         with {agent_name}'s permissions.\n\n\
+         Approving approves version `{hash}` of `{file}` and turns the flow {turn}. Review it \
+         in Flows first; a new save withdraws this question."
+    );
+    AskRequest {
+        project: project.to_owned(),
+        asker: Caller::Agent(agent.clone()).actor(),
+        run: None,
+        idx: None,
+        // Earlier answers about the same flow fold under the new question.
+        thread: Some(format!("flow:{project}/{name}")),
+        title,
+        body,
+        about: vec![Reference::new(RefKind::Flow, name)],
+        choices: vec![
+            DecisionChoice {
+                key: APPROVE.to_owned(),
+                label: "Approve".to_owned(),
+                comment: CommentRule::None,
+            },
+            DecisionChoice {
+                key: REJECT.to_owned(),
+                label: "Reject".to_owned(),
+                comment: CommentRule::Optional,
+            },
+        ],
+        comment: CommentRule::None,
+        deadline_ms: None,
+        default_choice: None,
+    }
+}
+
+#[cfg(test)]
+#[path = "flows_approval_tests.rs"]
+mod tests;

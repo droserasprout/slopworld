@@ -239,7 +239,12 @@ impl FlowFiles {
     // ── Sources ──
 
     /// Keeps `text` of `file` in `sources` and returns its hash.
-    pub(crate) async fn keep_source(&self, project: &str, file: &str, text: &str) -> Result<String> {
+    pub(crate) async fn keep_source(
+        &self,
+        project: &str,
+        file: &str,
+        text: &str,
+    ) -> Result<String> {
         let (project, file, text) = (project.to_owned(), file.to_owned(), text.to_owned());
         self.with_db(move |db| put_source(db, &project, &file, &text, crate::clock::unix_ms()))
             .await

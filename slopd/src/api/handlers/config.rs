@@ -40,7 +40,6 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
     for project in &mut values.projects {
         project.flows.clear();
     }
-    values.daemon.flows = crate::config::FlowsCfg::default();
     let values = config_wire_values(&values)?;
     reply(json!({
         "path": m.workspace.settings_path(),

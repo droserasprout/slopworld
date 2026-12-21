@@ -65,6 +65,15 @@ async fn flow_caller(m: &App, cap: &Cap, headers: &HeaderMap) -> Result<Caller, 
     Flows::new(m).caller(&principal).await.map_err(flow_error)
 }
 
+/// For routes the protocol does not mark `caller` (check, test): a root request without the
+/// session header is the user's.
+async fn flow_caller_or_user(m: &App, cap: &Cap, headers: &HeaderMap) -> Result<Caller, ApiError> {
+    if cap.principal().is_none() && !headers.contains_key(crate::shared::protocol::SESSION_HEADER) {
+        return Ok(Caller::Host);
+    }
+    flow_caller(m, cap, headers).await
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct FlowsQuery {
     /// A revision from an earlier read; an equal one answers `unchanged`.
@@ -92,7 +101,7 @@ pub(crate) async fn list_flows(
         flows: views.iter().map(flow_summary).collect(),
         ..Default::default()
     };
-    reply.revision = crate::flows::engine::evaluate::sha256_hex(&hex(&reply.encode_to_vec()));
+    reply.revision = content_hash(&reply.encode_to_vec());
     if q.since.as_deref() == Some(reply.revision.as_str()) {
         return Ok(Proto(wire::FlowsReply {
             revision: reply.revision,
@@ -103,12 +112,13 @@ pub(crate) async fn list_flows(
     Ok(Proto(reply))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
+/// sha256 of `bytes`, in hex.
+fn content_hash(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub(crate) async fn save_flow(
@@ -233,12 +243,9 @@ pub(crate) async fn check_flow(
             "Flow names are file stems: lowercase letters, digits, `_` and `-`, starting with a letter or digit and not ending in `_test`.",
         ));
     }
-    // Without a resolvable caller (a root request without the session header) the check
-    // stays pure: no project files, no live checks.
-    let caller = match task_principal(&cap, &headers) {
-        Ok(principal) => Flows::new(&m).caller(&principal).await.ok(),
-        Err(_) => None,
-    };
+    // A caller that does not resolve (a session gone meanwhile) checks purely: no project
+    // files, no live checks.
+    let caller = flow_caller_or_user(&m, &cap, &headers).await.ok();
     let report = Flows::new(&m)
         .check_text(
             caller.as_ref(),
@@ -377,7 +384,7 @@ pub(crate) async fn test_flow(
     headers: HeaderMap,
     Path((project, name)): Path<(String, String)>,
 ) -> ApiResult<wire::FlowCheckReply> {
-    let caller = flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_caller_or_user(&m, &cap, &headers).await?;
     let view = Flows::new(&m)
         .test(&caller, &project, &name)
         .await

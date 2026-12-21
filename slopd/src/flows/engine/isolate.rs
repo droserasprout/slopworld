@@ -231,7 +231,9 @@ async fn check_with(
     request: &CheckRequest<'_>,
     workspace: &(dyn WorkspaceChecks + Sync),
 ) -> CheckReport {
-    parts_with(runner, request).await.finish(request.path, workspace)
+    parts_with(runner, request)
+        .await
+        .finish(request.path, workspace)
 }
 
 /// The children's part of a check, not yet finished with the live workspace checks: the flow

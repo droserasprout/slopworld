@@ -35,7 +35,8 @@ const DEADLINE_UNKNOWN: u64 = 0;
 /// `next_deadline` when no open decision has a deadline.
 const NO_DEADLINE: u64 = u64::MAX;
 
-/// What a decision is about: `worktree:ID`, `card:KEY`, `task:ID`, `run:ID`.
+/// What a decision is about: `worktree:ID`, `card:KEY`, `task:ID`, `run:ID`, and
+/// `flow:NAME` (the daemon's own requests to approve a flow, never parsed from a request).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RefKind {
@@ -43,6 +44,7 @@ pub(crate) enum RefKind {
     Card,
     Task,
     Run,
+    Flow,
 }
 
 impl RefKind {
@@ -52,6 +54,7 @@ impl RefKind {
             RefKind::Card => "card",
             RefKind::Task => "task",
             RefKind::Run => "run",
+            RefKind::Flow => "flow",
         }
     }
 
