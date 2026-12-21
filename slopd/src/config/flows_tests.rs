@@ -30,6 +30,7 @@ fn settings_round_trip_through_a_project_record() {
                 name: "alice".into(),
             },
             approved: true,
+            needs_review: true,
             approval_request: Some(crate::config::ApprovalRequestCfg {
                 decision: "0123456789abcdef".into(),
                 hash: "h1".into(),

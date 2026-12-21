@@ -18,7 +18,8 @@ Paths are relative to `slopd/src/`. Module declarations own the file inventory.
 | `agent_templates/`, `prompt/` | Portable templates and prompt substitution. Application owns catalog and launch coordination; see [templates](daemon-agent-templates.md) and [library](daemon-library.md). |
 | `application/boards/` | [Project boards](project-boards.md), card operations and SQLite persistence. |
 | `application/flow_events/` | The flow event journal: the workspace outbox (`events.sqlite3`), task, check, worktree and decision events, actor naming, retention and the wake-up the engine waits on. Card events are written by `application/boards/outbox.rs`. See [flows journal](flows-journal.md). |
-| `flows/` | Flows: the Starlark API, step function, replay, checks, flow tests, evaluation children, the executor behind each call, decisions, diagram and templates. See [flows engine](flows-engine.md). |
+| `flows/` | Flows: the Starlark API, step function, replay, checks, flow tests, evaluation children, the executor behind each call, decisions, diagram, templates, flow files (`library.rs`), flow policy (`access.rs`) and live checks (`workspace.rs`). See [flows engine](flows-engine.md). |
+| `application/flows.rs` | The flow store: write lock, joint file and settings commits, the maintenance tick, approval requests through the Inbox (`flows_approval.rs`) and the engine's reads. See [flows engine](flows-engine.md#flow-store). |
 | `tasks.rs`, `tasks/`, `credentials.rs` | Task policy/persistence and agent identity credentials. See [tasks](agent-tasks.md) and [grants](agent-grants.md). |
 | `emu/`, `tmux/` | Terminal mirror and tmux transport. See [capture](daemon-terminal-capture.md). |
 | `doctor.rs` | Read-only host readiness checks behind `GET /api/doctor`; `slopctl doctor` adds client checks and renders them. See [diagnostics](ops-diagnostics.md). |

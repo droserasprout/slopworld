@@ -124,7 +124,7 @@ pub(crate) struct InboxRuntime {
 pub(crate) type Pause = Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
 
 #[cfg(test)]
-async fn pause_at(pause: &Pause) {
+pub(crate) async fn pause_at(pause: &Pause) {
     let pause = pause
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

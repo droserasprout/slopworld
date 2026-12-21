@@ -678,6 +678,107 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
 }
 
 #[tokio::test]
+async fn the_owner_sweep_spares_a_flow_the_user_took_over_since_its_read() {
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    let flows = Flows::new(&app);
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
+    flows
+        .set_settings(
+            &alice,
+            "own",
+            "m",
+            SettingsChange {
+                mode: Some(FlowMode::DryRun),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("dry run");
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
+        .await
+        .expect("alice removed");
+
+    // The sweep reads alice's flow as orphaned, then waits before its write lock.
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.flows.sweep_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let sweep = tokio::spawn({
+        let app = app.clone();
+        async move { Flows::new(&app).maintain().await }
+    });
+    reached.notified().await;
+    // The user's save takes the flow over and keeps it running.
+    let view = save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("adopted");
+    assert_eq!(
+        (view.owner.as_str(), view.settings.mode),
+        ("host", FlowMode::DryRun)
+    );
+    release.notify_one();
+    sweep.await.expect("sweep");
+    assert_eq!(
+        settings(&app, "m").await.map(|s| (s.owner, s.mode)),
+        Some((FlowOwner::Host, FlowMode::DryRun))
+    );
+}
+
+#[tokio::test]
+async fn a_save_commits_files_and_settings_together_or_neither() {
+    let app = app();
+    save(
+        &app,
+        &Caller::Host,
+        "lib",
+        "def one():\n    return 1\n",
+        None,
+    )
+    .await
+    .expect("lib");
+    // `m.star` appears on disk after the save read the project: its create fails at commit.
+    std::fs::write(flow_dir(&app).join("m.star"), "# written meanwhile\n").expect("appears");
+    let changes = vec![
+        FlowFiles::write(OWN, "lib.star", "def one():\n    return 2\n"),
+        FlowFiles::create(OWN, "m.star", FLOW),
+    ];
+    let committed = crate::application::Configuration::new(&app)
+        .update_cfg_with_files(
+            ConfigMutation::Projects,
+            |cfg| {
+                project_mut(cfg, OWN)?
+                    .flows
+                    .insert("m".into(), FlowSettingsCfg::default());
+                Ok(())
+            },
+            changes,
+        )
+        .await;
+    committed.unwrap_err();
+    assert_eq!(settings(&app, "m").await, None, "settings rolled back");
+    assert_eq!(
+        std::fs::read_to_string(flow_dir(&app).join("lib.star")).unwrap(),
+        "def one():\n    return 1\n",
+        "the other file rolled back"
+    );
+    assert_eq!(
+        std::fs::read_to_string(flow_dir(&app).join("m.star")).unwrap(),
+        "# written meanwhile\n"
+    );
+    let journal = app
+        .workspace
+        .configuration
+        .records
+        .binding
+        .journal()
+        .expect("journal path");
+    assert!(!journal.exists(), "no recovery left pending");
+}
+
+#[tokio::test]
 async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
     let app = app_with(|config| {
         let bob = config

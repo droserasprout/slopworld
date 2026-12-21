@@ -12,7 +12,10 @@
 //!   another owner's code) turns Off. The user's save keeps the owner and the approval, unless
 //!   the owner agent is gone: then the flow becomes the user's.
 //! - Agent-owned flows need the user's approval to turn on when the project asks for it
-//!   (`flow_approval`); approval names the saved version it covers.
+//!   (`flow_approval`); so does any flow loading code an agent changed that is not its own
+//!   (`needs_review`), whatever the project asks. Approval names the saved version it covers.
+//! - An agent turns on (On or Dry run) without asking only its own flows that need no
+//!   approval or have it; otherwise the user decides in the Inbox (`application::flows`).
 
 use std::collections::BTreeSet;
 
@@ -150,9 +153,10 @@ impl AgentCaller {
     }
 }
 
-/// Whether a flow with these settings needs the user's approval to turn on.
+/// Whether a flow with these settings needs the user's approval to turn on: an agent's flow
+/// where the project asks for it, and any flow loading an agent's code it has not reviewed.
 pub(crate) fn needs_approval(project_requires: bool, settings: &FlowSettingsCfg) -> bool {
-    project_requires && matches!(settings.owner, FlowOwner::Agent { .. })
+    settings.needs_review || (project_requires && matches!(settings.owner, FlowOwner::Agent { .. }))
 }
 
 /// `FlowSummary.approval`: `not_required`, `pending` or `approved`.
@@ -187,6 +191,8 @@ pub(crate) fn after_save(
         owner: caller.owner_after_save(Some(&current.owner), owner_exists),
         // The user's save counts as reviewed, like an edit outside the daemon.
         approved: current.approved && matches!(caller, Caller::Host),
+        // So does what it loads; an agent's save leaves code it loads as unreviewed as it was.
+        needs_review: current.needs_review && matches!(caller, Caller::Agent(_)),
         // A request to approve covers the version it named; the store withdraws its decision.
         approval_request: None,
     };
@@ -197,8 +203,9 @@ pub(crate) fn after_save(
 }
 
 /// Settings of a flow that loads a file `caller` just saved: the flow's own code changed
-/// under it. An agent's save resets its approval and turns it Off where it would otherwise
-/// run code nobody approved; the user's save changes nothing.
+/// under it. An agent's save resets its approval, whoever owns it; a flow that is not that
+/// agent's then needs the user's review before it turns on, and turns Off where it would
+/// otherwise run code nobody approved. The user's save changes nothing.
 pub(crate) fn after_loaded_save(
     caller: &Caller,
     project_requires: bool,
@@ -207,6 +214,10 @@ pub(crate) fn after_loaded_save(
     let mut next = current.clone();
     if let Caller::Agent(agent) = caller {
         next.approved = false;
+        if current.owner.agent_id() != Some(&agent.identity) {
+            // Another owner's permissions would run this agent's code.
+            next.needs_review = true;
+        }
         // A request to approve would approve code it did not show.
         next.approval_request = None;
         turn_off_unreviewed(&mut next, project_requires, &current.owner, &agent.identity);
@@ -268,7 +279,8 @@ pub(crate) enum Settled {
 /// What `change` does, or why it is refused. Approving is the user's alone and names the
 /// saved version; turning on (On or Dry run) needs a valid flow with an owner. Where approval
 /// is required, the user turns an unapproved flow to Dry run but approves it before On; an
-/// agent's request for either asks the user.
+/// agent's request for either asks the user, as does its request to turn on a flow it does
+/// not own that the user has not approved.
 pub(crate) fn change_settings(
     caller: &Caller,
     current: &FlowSettingsCfg,
@@ -299,6 +311,9 @@ pub(crate) fn change_settings(
             }
         }
         next.approved = approved;
+        if approved {
+            next.needs_review = false;
+        }
     }
     let unapproved = needs_approval(state.project_requires, &next) && !next.approved;
     let mode = match change.mode {
@@ -322,7 +337,15 @@ pub(crate) fn change_settings(
     }
     let turning_on = mode != FlowMode::Off && mode != current.mode;
     match caller {
-        Caller::Agent(_) if turning_on && unapproved => return Ok(Settled::Ask(mode)),
+        // An agent turns on only its own flows without the user's approval: another's would
+        // run with that owner's permissions on the agent's say.
+        Caller::Agent(agent)
+            if turning_on
+                && (unapproved
+                    || (current.owner.agent_id() != Some(&agent.identity) && !next.approved)) =>
+        {
+            return Ok(Settled::Ask(mode));
+        }
         Caller::Host if mode == FlowMode::On && unapproved => {
             return Err(Refusal::Conflict(
                 "Approve the saved version before turning the flow on.".to_owned(),

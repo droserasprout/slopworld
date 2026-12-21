@@ -22,6 +22,10 @@ pub struct FlowSettingsCfg {
     /// edit of the file outside the daemon keeps it.
     #[serde(default)]
     pub approved: bool,
+    /// An agent changed code this flow loads, and the flow is not that agent's: it needs the
+    /// user's approval to turn on, whoever owns it. The user's approval or save clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_review: bool,
     /// The owner agent's open request to turn the flow on: a decision in the Inbox. Settled
     /// by the daemon when the user answers; a save withdraws it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,6 +38,7 @@ impl Default for FlowSettingsCfg {
             mode: FlowMode::Off,
             owner: FlowOwner::Host,
             approved: false,
+            needs_review: false,
             approval_request: None,
         }
     }

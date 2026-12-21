@@ -91,6 +91,9 @@ pub(crate) struct FlowsRuntime {
     seen: Mutex<Option<Revision>>,
     /// Departures and configuration at the last owner sweep.
     owners_seen: Mutex<Option<(u64, Arc<Config>)>>,
+    /// Test hook: the owner sweep waits here after its read, before the write lock.
+    #[cfg(test)]
+    sweep_pause: super::inbox::Pause,
 }
 
 impl FlowsRuntime {
@@ -102,6 +105,8 @@ impl FlowsRuntime {
             checks: Mutex::new(HashMap::new()),
             seen: Mutex::new(None),
             owners_seen: Mutex::new(None),
+            #[cfg(test)]
+            sweep_pause: Mutex::new(None),
         }
     }
 }
@@ -315,7 +320,9 @@ impl Flows {
     }
 
     /// One flow; with `hash`, the version a run pinned, read-only (404 when the store no
-    /// longer has it).
+    /// longer has it). A pinned version is checked against the project's current files, not
+    /// the versions the run pinned of what it loads (`runs.loads`, the engine's): when a
+    /// loaded file changed since, its diagnostics and `valid` describe it with today's files.
     pub(crate) async fn read(
         &self,
         caller: &Caller,
@@ -718,28 +725,34 @@ impl Flows {
                 return Ok(());
             }
         }
-        let mut gone: Vec<(String, String)> = Vec::new();
+        // (project, flow, the departed owner's identity)
+        let mut gone: Vec<(String, String, String)> = Vec::new();
         for project in &config.projects {
             for (name, settings) in &project.flows {
                 if settings.mode != FlowMode::Off
                     && let FlowOwner::Agent { id, .. } = &settings.owner
                     && !self.agent_exists(id).await
                 {
-                    gone.push((project.id.clone(), name.clone()));
+                    gone.push((project.id.clone(), name.clone(), id.clone()));
                 }
             }
         }
         if !gone.is_empty() {
+            #[cfg(test)]
+            super::inbox::pause_at(&self.runtime().sweep_pause).await;
             let _writes = self.runtime().writes.lock().await;
             let turned_off = gone.clone();
             self.configuration()
                 .update_cfg(ConfigMutation::Projects, move |cfg| {
-                    for (project, name) in &turned_off {
+                    for (project, name, owner) in &turned_off {
+                        // Read before the write lock: a save since may have given the flow
+                        // to the user, who keeps it running.
                         if let Some(settings) = cfg
                             .projects
                             .iter_mut()
                             .find(|p| p.id == *project)
                             .and_then(|p| p.flows.get_mut(name))
+                            && settings.owner.agent_id() == Some(owner.as_str())
                         {
                             settings.mode = FlowMode::Off;
                         }
@@ -747,10 +760,10 @@ impl Flows {
                     Ok(())
                 })
                 .await?;
-            for (project, flow) in &gone {
+            for (project, flow, _) in &gone {
                 tracing::info!(project = %project, flow = %flow, "turned off a flow whose owner is gone");
             }
-            let mut projects: Vec<String> = gone.into_iter().map(|(project, _)| project).collect();
+            let mut projects: Vec<String> = gone.into_iter().map(|(project, ..)| project).collect();
             projects.dedup();
             self.app
                 .services
@@ -958,6 +971,7 @@ impl Flows {
         .await
     }
 
+    /// The pinned text, with the project's current other files (see [`Self::read`]).
     async fn pinned_view(
         &self,
         config: &Config,

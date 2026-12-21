@@ -27,6 +27,7 @@ fn settings(mode: FlowMode, owner: FlowOwner, approved: bool) -> FlowSettingsCfg
         mode,
         owner,
         approved,
+        needs_review: false,
         approval_request: None,
     }
 }
@@ -474,4 +475,113 @@ fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
         ..LimitsSpec::default()
     });
     assert_eq!(permissions.board_access, BoardAccess::Off);
+}
+
+#[test]
+fn an_agents_change_to_code_another_owners_flow_loads_needs_the_users_review() {
+    let bob = agent(BOB, FlowAccess::Project);
+    // The user's flow, in a project that asks no approval of agents' flows.
+    let users = settings(FlowMode::DryRun, FlowOwner::Host, true);
+    let next = after_loaded_save(&bob, false, &users);
+    assert!(next.needs_review && !next.approved);
+    assert_eq!(
+        next.mode,
+        FlowMode::Off,
+        "the user's grant would run bob's code"
+    );
+    assert_eq!(approval_state(false, &next), "pending");
+    // Another agent's flow too; the agent's own flow only loses its approval.
+    let alices = settings(FlowMode::Off, owned_by(ALICE), true);
+    assert!(after_loaded_save(&bob, false, &alices).needs_review);
+    let bobs = settings(FlowMode::On, owned_by(BOB), true);
+    let next = after_loaded_save(&bob, false, &bobs);
+    assert_eq!(
+        (next.needs_review, next.approved, next.mode),
+        (false, false, FlowMode::On)
+    );
+
+    // Turning it on asks, even for the user, who approves first.
+    let reviewing = after_loaded_save(&bob, false, &users);
+    let unbound = FlowState {
+        project_requires: false,
+        ..state(true)
+    };
+    assert_eq!(
+        change_settings(
+            &bob,
+            &reviewing,
+            unbound,
+            &change(Some(FlowMode::On), None, None)
+        ),
+        Ok(Settled::Ask(FlowMode::On))
+    );
+    assert!(matches!(
+        change_settings(
+            &Caller::Host,
+            &reviewing,
+            unbound,
+            &change(Some(FlowMode::On), None, None)
+        ),
+        Err(Refusal::Conflict(_))
+    ));
+    let approved = applied(change_settings(
+        &Caller::Host,
+        &reviewing,
+        unbound,
+        &change(Some(FlowMode::On), Some(true), Some("h1")),
+    ));
+    assert_eq!(
+        (approved.mode, approved.approved, approved.needs_review),
+        (FlowMode::On, true, false)
+    );
+
+    // The user's save reviews it; an agent's save leaves it unreviewed.
+    assert!(!after_save(&Caller::Host, false, Some(&reviewing), true).needs_review);
+    assert!(after_save(&bob, false, Some(&reviewing), true).needs_review);
+}
+
+#[test]
+fn an_agent_asks_to_turn_on_a_flow_it_does_not_own() {
+    let bob = agent(BOB, FlowAccess::Project);
+    let unbound = FlowState {
+        project_requires: false,
+        ..state(true)
+    };
+    for owner in [FlowOwner::Host, owned_by(ALICE)] {
+        let theirs = settings(FlowMode::Off, owner.clone(), false);
+        for mode in [FlowMode::On, FlowMode::DryRun] {
+            assert_eq!(
+                change_settings(&bob, &theirs, unbound, &change(Some(mode), None, None)),
+                Ok(Settled::Ask(mode)),
+                "{owner:?} {mode:?}"
+            );
+        }
+        // Approved by the user: it may.
+        let approved = settings(FlowMode::Off, owner, true);
+        let on = applied(change_settings(
+            &bob,
+            &approved,
+            unbound,
+            &change(Some(FlowMode::On), None, None),
+        ));
+        assert_eq!(on.mode, FlowMode::On);
+        // Turning it off needs nobody.
+        let running = settings(FlowMode::On, on.owner, false);
+        let off = applied(change_settings(
+            &bob,
+            &running,
+            unbound,
+            &change(Some(FlowMode::Off), None, None),
+        ));
+        assert_eq!(off.mode, FlowMode::Off);
+    }
+    // Its own flow, where no approval is asked: no question.
+    let own = settings(FlowMode::Off, owned_by(BOB), false);
+    let on = applied(change_settings(
+        &bob,
+        &own,
+        unbound,
+        &change(Some(FlowMode::On), None, None),
+    ));
+    assert_eq!(on.mode, FlowMode::On);
 }

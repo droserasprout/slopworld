@@ -251,6 +251,10 @@ agent-written flow then stays Off until you read it and select **Approve** on it
 run `slopctl flow approve NAME --hash HASH`. Approval covers the version you saw: an agent's
 later edit resets it and stops the flow. You may dry-run an unapproved flow yourself.
 
+Whatever that setting, a flow that loads a file an agent changed needs your approval again
+unless it is that agent's own, and an agent turns on a flow it does not own only once you
+approved it.
+
 When an agent turns such a flow on or to Dry run, the Inbox asks you, naming the version's
 hash. **Approve** approves that version and applies the mode the agent asked for;
 **Reject** leaves the flow as it was. A new save of the flow withdraws the question.

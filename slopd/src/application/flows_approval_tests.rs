@@ -1,5 +1,5 @@
 use super::super::tests::{
-    FLOW, FLOW_2, OWN, app, caller, flow_dir, hash, refused, save, settings,
+    FLOW, FLOW_2, OWN, app, app_with, caller, flow_dir, hash, refused, save, settings,
 };
 use super::*;
 use crate::application::Application;
@@ -262,5 +262,91 @@ async fn an_invalid_flow_asks_nobody() {
     assert_eq!(
         settings(&app, "m").await.and_then(|s| s.approval_request),
         None
+    );
+}
+
+#[tokio::test]
+async fn an_agents_library_edit_never_runs_under_the_users_grant_unreviewed() {
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    let main = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"Main\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    save(&app, &Caller::Host, "main", main, None)
+        .await
+        .expect("main");
+    flows
+        .set_settings(&Caller::Host, "own", "main", turn(FlowMode::On))
+        .await
+        .expect("the user's flow, on");
+
+    // Bob (`project`) rewrites the library the user's flow loads, then turns it back on.
+    let bob = caller(&app, "bob").await;
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 99\n",
+        Some(&hash(lib)),
+    )
+    .await
+    .expect("bob edits the library");
+    let reviewing = settings(&app, "main").await.expect("settings");
+    assert_eq!(
+        (reviewing.mode, reviewing.needs_review, &reviewing.owner),
+        (FlowMode::Off, true, &crate::config::FlowOwner::Host)
+    );
+    let view = flows
+        .set_settings(&bob, "own", "main", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    assert_eq!(
+        (view.settings.mode, view.approval),
+        (FlowMode::Off, "pending")
+    );
+    assert!(flows.active().await.expect("active").is_empty());
+    let request = settings(&app, "main")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("the user is asked");
+    assert_eq!(request.hash, hash(main));
+
+    // The user approves: the flow is theirs, reviewed and on.
+    answer(&app, &request.decision, APPROVE).await;
+    flows.maintain().await;
+    let approved = settings(&app, "main").await.expect("settings");
+    assert_eq!(
+        (approved.mode, approved.approved, approved.needs_review),
+        (FlowMode::On, true, false)
+    );
+}
+
+#[tokio::test]
+async fn an_agent_asks_before_turning_on_the_users_flow() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("the user's flow");
+    let bob = caller(&app, "bob").await;
+    flows
+        .set_settings(&bob, "own", "m", turn(FlowMode::DryRun))
+        .await
+        .expect("asks");
+    let request = settings(&app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("the user is asked");
+    assert_eq!(
+        (request.mode, settings(&app, "m").await.map(|s| s.mode)),
+        (FlowMode::DryRun, Some(FlowMode::Off))
+    );
+    answer(&app, &request.decision, APPROVE).await;
+    flows.maintain().await;
+    assert_eq!(
+        settings(&app, "m").await.map(|s| (s.mode, s.approved)),
+        Some((FlowMode::DryRun, true))
     );
 }

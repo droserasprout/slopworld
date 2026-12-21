@@ -23,9 +23,23 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `diagram.rs` | The diagram, pure over the AST. |
 | `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
 | `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
+| `library.rs` | The flow files (`<CONFIG>/flows/<project-id>/`): reads, change builders for the config journal, and the source copies kept by hash in `flows.sqlite3`. |
+| `access.rs` | Flow policy, pure: who reads and changes flows, what a save or settings change does to mode, owner and approval, and a run's grant. |
+| `workspace.rs` | The live workspace checks of the check pipeline (owner, templates, agents, prompts, columns, permissions). |
 
 The executor never journals and the engine never touches the workspace: `exec.rs` is the
 only contract between them.
+
+## Flow store
+
+`application/flows.rs` coordinates the store: it holds one write lock from a change's reads to
+its commit, commits a save's files and its settings in one config recovery journal, runs the
+maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
+departed owners turned Off) and serves the engine's reads (`saved`, `active`, `owner_gone`,
+`flow_permissions`). Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
+`needs_review`, `approval_request`), off the project and config wire views. An agent's request
+to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
+`about` a `flow` reference); a save withdraws it.
 
 ## Replay
 
