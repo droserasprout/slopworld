@@ -70,6 +70,7 @@ async fn a_parent_passes_a_worktree_to_its_child_through_the_executor() {
             parent: None,
             event: None,
             caller_agent: None,
+            starter: crate::flows::engine::starts::Starter::Host,
         })
         .await
         .unwrap();

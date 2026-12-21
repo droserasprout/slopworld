@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::{FlowAccess, ProjectCfg, SessionCfg};
 use crate::flows::access::Refusal;
+use crate::flows::api::decl::LimitsSpec;
 use crate::flows::engine::runs::{Created, Finish, NewRun, create_run, finish_run, new_run_id};
 use crate::flows::events::Actor;
 use crate::flows::store::RunTrigger;
@@ -93,6 +94,16 @@ pub(super) async fn settings(app: &Application, name: &str) -> Option<FlowSettin
         .iter()
         .find(|p| p.id == OWN)
         .and_then(|p| p.flows.get(name).cloned())
+}
+
+/// The grant a run started now would act with: the saved flow's snapshot's.
+async fn entry_grant(app: &Application, flow: &str) -> Result<RunGrant, Gone> {
+    Flows::new(app)
+        .saved(OWN, flow)
+        .await
+        .expect("read")
+        .expect("exists")
+        .grant
 }
 
 pub(super) fn refused(result: Result<impl std::fmt::Debug>) -> Refusal {
@@ -974,7 +985,7 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
         .await
         .expect("its own flow, approval not required");
     flows.maintain().await;
-    assert!(matches!(flows.run_grant(OWN, "m").await, Ok(Ok(_))));
+    assert!(entry_grant(&app, "m").await.is_ok());
     assert_eq!(flows.active().await.expect("active").len(), 1);
 
     crate::application::Configuration::new(&app)
@@ -982,8 +993,8 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
         .await
         .expect("alice removed");
     assert!(matches!(
-        flows.run_grant(OWN, "m").await,
-        Ok(Err(Gone::Owner(name))) if name == "alice"
+        entry_grant(&app, "m").await,
+        Err(Gone::Owner(name)) if name == "alice"
     ));
     assert!(flows.active().await.expect("active").is_empty());
     flows.maintain().await;
@@ -1144,11 +1155,7 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
             .and_then(|decl| decl.limits.board.as_deref()),
         Some("read")
     );
-    let grant = flows
-        .run_grant(OWN, "l")
-        .await
-        .expect("grant")
-        .expect("present");
+    let grant = entry_grant(&app, "l").await.expect("present");
     assert_eq!(
         grant.permissions.board_access,
         crate::config::BoardAccess::Read
@@ -1161,11 +1168,7 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
         .expect("saved")
         .expect("exists");
     assert!(library.declaration.is_none() && !library.valid);
-    let gone = flows
-        .run_grant(OWN, "lib")
-        .await
-        .expect("checked")
-        .expect_err("no grant");
+    let gone = library.grant.expect_err("no grant");
     assert_eq!(gone, Gone::Undeclared);
     assert!(!gone.message().contains("deleted"), "{}", gone.message());
 }
@@ -1185,14 +1188,11 @@ async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
     save(&app, &Caller::Host, "h", text, None)
         .await
         .expect("saved");
-    let grant = Flows::new(&app)
-        .run_grant(OWN, "h")
-        .await
-        .expect("grant")
-        .expect("present");
-    assert!(
-        grant.host_commands.is_empty(),
-        "the user's own commands are every command"
+    let grant = entry_grant(&app, "h").await.expect("present");
+    assert_eq!(
+        grant.host_commands,
+        vec!["vm-live".to_owned(), "rm".to_owned()],
+        "the user's own commands are every command the flow declares"
     );
     assert_eq!(
         grant.permissions.host_commands,
@@ -1215,16 +1215,9 @@ async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
         "{:?}",
         view.report.diagnostics
     );
-    // The catalog hands the engine bob's raw commands; the engine narrows them.
-    let grant = Flows::new(&app)
-        .run_grant(OWN, "b")
-        .await
-        .expect("grant")
-        .expect("present");
-    assert_eq!(
-        grant.host_commands,
-        vec!["deploy".to_owned(), "vm-live".to_owned()]
-    );
+    // Bob's commands ∩ the declared ones.
+    let grant = entry_grant(&app, "b").await.expect("present");
+    assert_eq!(grant.host_commands, vec!["vm-live".to_owned()]);
     assert_eq!(
         grant.permissions.host_commands,
         ["vm-live".to_owned()].into()
@@ -1234,15 +1227,6 @@ async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
         .await
         .expect("saved")
         .expect("exists");
-    let limits = &saved.declaration.as_ref().expect("declared").limits;
-    assert_eq!(
-        crate::flows::engine::host::host_commands(
-            &saved.owner,
-            &grant.host_commands,
-            &limits.host_commands
-        ),
-        vec!["vm-live".to_owned()]
-    );
     assert_eq!(saved.entry(), "b.star");
     assert_eq!(saved.sources.get("b.star").map(String::as_str), Some(text));
 }
@@ -1382,20 +1366,21 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
 
     // A restart: the cache is empty and every child slot is taken.
     children_unavailable(&app, true);
-    let error = flows
-        .run_grant(OWN, "m")
+    // A run's step needs no check: its grant is its owner's within its pinned limits.
+    flows
+        .run_grant(HostRunGrant {
+            project: OWN,
+            flow: "m",
+            owner: &Actor::Host,
+            limits: &LimitsSpec::default(),
+        })
         .await
-        .expect_err("a run's guard retries");
-    assert!(format!("{error:#}").contains("try again"), "{error:#}");
+        .expect("read")
+        .expect("granted");
     flows.saved(OWN, "m").await.expect_err("no invalid entry");
     flows.active().await.expect_err("no flow left out");
     // Nothing unsettled was kept: the slots free up and the same reads succeed.
     children_unavailable(&app, false);
-    flows
-        .run_grant(OWN, "m")
-        .await
-        .expect("read")
-        .expect("granted");
     let saved = flows.saved(OWN, "m").await.expect("read").expect("exists");
     assert!(saved.valid && saved.declaration.is_some());
     assert_eq!(flows.active().await.expect("read").len(), 1);
@@ -1405,11 +1390,6 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
         .flows
         .children_unavailable
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    flows
-        .run_grant(OWN, "m")
-        .await
-        .expect("cached")
-        .expect("granted");
     assert!(
         flows
             .saved(OWN, "m")
@@ -1586,4 +1566,178 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
         flows.files().read(OWN).await.expect("readable").on_disk(),
         MAX_FILES - 1
     );
+}
+
+/// alice's (own access) flow `m`, On without approval in a project that asks for none.
+async fn alices_flow_on(app: &Application) {
+    let alice = caller(app, "alice").await;
+    save(app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
+    Flows::new(app)
+        .set_settings(
+            &alice,
+            "own",
+            "m",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("on, approval not required");
+}
+
+#[tokio::test]
+async fn a_project_that_starts_asking_for_approval_holds_back_flows_already_on() {
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    alices_flow_on(&app).await;
+    let flows = Flows::new(&app);
+    let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
+    assert!(!entry.approval_pending);
+
+    app.config_authority
+        .write()
+        .await
+        .projects
+        .iter_mut()
+        .find(|project| project.id == OWN)
+        .expect("project")
+        .flow_approval = true;
+    let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
+    assert_eq!(entry.mode, FlowMode::On, "still On");
+    assert!(entry.approval_pending, "but every start waits for approval");
+    assert!(flows.active().await.expect("active").is_empty());
+}
+
+#[tokio::test]
+async fn a_runs_grant_is_its_own_owners_within_its_pinned_limits() {
+    let app = app_with(|config| {
+        config.projects[0].flow_approval = false;
+        let bob = config
+            .sessions
+            .iter_mut()
+            .find(|s| s.name == "bob")
+            .expect("bob");
+        bob.permissions.host_commands = ["deploy".to_owned()].into();
+    });
+    alices_flow_on(&app).await;
+    let flows = Flows::new(&app);
+    let alice = Actor::Agent {
+        id: ALICE.to_owned(),
+        name: "alice".to_owned(),
+    };
+    let pinned = LimitsSpec {
+        board: Some("read".to_owned()),
+        host_commands: vec!["deploy".to_owned()],
+        ..LimitsSpec::default()
+    };
+    let grant_of = |owner: Actor| {
+        let flows = flows.clone();
+        let pinned = pinned.clone();
+        async move {
+            flows
+                .run_grant(HostRunGrant {
+                    project: OWN,
+                    flow: "m",
+                    owner: &owner,
+                    limits: &pinned,
+                })
+                .await
+                .expect("read")
+        }
+    };
+    let granted = grant_of(alice.clone()).await.expect("alice's");
+    assert_eq!(
+        granted.permissions.board_access,
+        crate::config::BoardAccess::Read
+    );
+    assert!(granted.host_commands.is_empty(), "alice may run no command");
+
+    // Bob, who may deploy, replaces the flow: alice's run keeps alice's permissions.
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "m", FLOW_2, Some(&hash(FLOW)))
+        .await
+        .expect("bob's version");
+    let granted = grant_of(alice.clone()).await.expect("still alice's");
+    assert!(granted.host_commands.is_empty(), "never bob's commands");
+    let bobs = Actor::Agent {
+        id: BOB.to_owned(),
+        name: "bob".to_owned(),
+    };
+    assert_eq!(
+        grant_of(bobs).await.expect("bob's").host_commands,
+        vec!["deploy".to_owned()]
+    );
+
+    // alice goes: her run stops, whoever owns the flow now.
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
+        .await
+        .expect("alice removed");
+    assert_eq!(
+        grant_of(alice).await.expect_err("gone"),
+        Gone::Owner("alice".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_delete_and_a_starts_commit_never_pass_each_other() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    // A start holds the store for its commit: the delete waits for it, then sees the run.
+    let held = flows.hold(OWN, "m").await.expect("held").expect("exists");
+    let deleting = tokio::spawn({
+        let flows = flows.clone();
+        async move { flows.delete(&Caller::Host, "own", "m").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!deleting.is_finished(), "the delete waits for the commit");
+    let run = start_run(&app, "m").await;
+    drop(held);
+    let refusal = refused(deleting.await.expect("joined"));
+    assert!(
+        matches!(&refusal, Refusal::Conflict(message) if message.contains(&run)),
+        "{refusal:?}"
+    );
+
+    // A start whose flow was deleted since its snapshot finds nothing to commit to.
+    save(&app, &Caller::Host, "n", FLOW, None)
+        .await
+        .expect("saved");
+    flows
+        .delete(&Caller::Host, "own", "n")
+        .await
+        .expect("deleted");
+    assert!(flows.hold(OWN, "n").await.expect("read").is_none());
+}
+
+#[tokio::test]
+async fn a_snapshot_waits_for_a_save_under_way() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    // Settings and files are read under the lock a save holds through its commit.
+    let held = flows.hold(OWN, "m").await.expect("held").expect("exists");
+    let reading = tokio::spawn({
+        let flows = flows.clone();
+        async move { flows.saved(OWN, "m").await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(
+        !reading.is_finished(),
+        "no snapshot between a save's reads and commit"
+    );
+    drop(held);
+    let entry = reading
+        .await
+        .expect("joined")
+        .expect("read")
+        .expect("exists");
+    assert_eq!(entry.sources.get("m.star").map(String::as_str), Some(FLOW));
 }

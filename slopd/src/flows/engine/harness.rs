@@ -13,10 +13,12 @@ use tokio::sync::Notify;
 
 use super::evaluate::{Limits, Sources, declare};
 use super::host::{
-    DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, LiveWorker, UncertainAsk,
+    DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, Held as StoreHold, LiveWorker,
+    RunGrant, UncertainAsk,
 };
 use super::service::{Engine, Evaluator};
 use crate::flows::api::call::Call;
+use crate::flows::api::decl::LimitsSpec;
 use crate::flows::events::{
     Actor, Cause, EventKind, EventSource, NewEvent, Outbox, WorkspaceEvent,
 };
@@ -125,7 +127,7 @@ pub(crate) struct FakeHost {
     pub(crate) end_on_ask: Mutex<Option<std::path::PathBuf>>,
     /// Flows whose every `grant` read fails (a broken store row).
     pub(crate) grant_broken: Mutex<Vec<String>>,
-    /// How many next `grant` reads fail (a busy store).
+    /// How many next `grant` or `flow` reads fail (a busy store).
     pub(crate) grant_failures: AtomicU32,
     /// How far the clock moves during each next `grant` read, in order (a slow lookup).
     pub(crate) grant_takes_ms: Mutex<VecDeque<u64>>,
@@ -135,6 +137,10 @@ pub(crate) struct FakeHost {
     pub(crate) grant_reads: AtomicU32,
     /// Holds the `grant` read with this number (from 1) before it answers.
     pub(crate) grant_hold: Mutex<Option<(u32, Held)>>,
+    /// Every run grant asked for: the owner and the limits it named.
+    pub(crate) granted: Mutex<Vec<(Actor, LimitsSpec)>>,
+    /// `hold` finds the flow deleted (a delete between a start's snapshot and its commit).
+    pub(crate) deleted_before_commit: std::sync::atomic::AtomicBool,
 }
 
 impl Default for FakeHost {
@@ -163,6 +169,8 @@ impl Default for FakeHost {
             grant_hold: Mutex::default(),
             grant_broken: Mutex::default(),
             end_on_ask: Mutex::default(),
+            granted: Mutex::default(),
+            deleted_before_commit: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -195,10 +203,23 @@ impl FakeHost {
             valid: true,
             sources,
             declaration: declared.declaration,
+            approval_pending: false,
+            // Read from `grant` and `gone` when the engine reads the flow.
+            grant: Ok(Grant::default()),
         };
         let mut flows = lock(&self.flows);
         flows.retain(|saved| saved.project != project || saved.name != name);
         flows.push(flow);
+    }
+
+    /// Changes the saved entry of `name` as the store would after a save or settings change.
+    pub(crate) fn edit(&self, name: &str, edit: impl Fn(&mut FlowEntry)) {
+        for flow in lock(&self.flows)
+            .iter_mut()
+            .filter(|flow| flow.name == name)
+        {
+            edit(flow);
+        }
     }
 
     pub(crate) fn set_mode(&self, name: &str, mode: FlowMode) {
@@ -208,6 +229,16 @@ impl FakeHost {
         {
             flow.mode = mode;
         }
+    }
+
+    /// Whether this read of `flow` fails: always for a broken one, else while failures last.
+    fn failing(&self, flow: &str) -> bool {
+        let broken = lock(&self.grant_broken).iter().any(|name| name == flow);
+        let failing = broken || self.grant_failures.load(Ordering::Acquire) > 0;
+        if failing && !broken {
+            self.grant_failures.fetch_sub(1, Ordering::AcqRel);
+        }
+        failing
     }
 
     pub(crate) fn answer(&self, decision: &str, choice: &str) {
@@ -262,11 +293,23 @@ impl EngineHost for FakeHost {
         project: &'a str,
         name: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>> {
+        let failing = self.failing(name);
+        let gone = lock(&self.gone).clone();
+        let grant = lock(&self.grant).clone();
         let found = lock(&self.flows)
             .iter()
             .find(|flow| flow.project == project && flow.name == name)
-            .cloned();
-        Box::pin(async move { Ok(found) })
+            .cloned()
+            .map(|mut flow| {
+                flow.grant = gone.map_or(Ok(grant), Err);
+                flow
+            });
+        Box::pin(async move {
+            if failing {
+                anyhow::bail!("database is locked");
+            }
+            Ok(found)
+        })
     }
 
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
@@ -278,19 +321,28 @@ impl EngineHost for FakeHost {
         Box::pin(async move { Ok(active) })
     }
 
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted> {
+    fn hold<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<StoreHold>>> {
+        let exists = !self.deleted_before_commit.load(Ordering::Acquire)
+            && lock(&self.flows)
+                .iter()
+                .any(|saved| saved.project == project && saved.name == flow);
+        Box::pin(async move { Ok(exists.then(|| Box::new(()) as StoreHold)) })
+    }
+
+    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
+        lock(&self.granted).push((run.owner.clone(), run.limits.clone()));
         let exists = lock(&self.flows)
             .iter()
-            .any(|saved| saved.project == project && saved.name == flow);
+            .any(|saved| saved.project == run.project && saved.name == run.flow);
         let gone = lock(&self.gone).clone();
         let grant = lock(&self.grant).clone();
-        let broken = lock(&self.grant_broken).iter().any(|name| name == flow);
         let takes = lock(&self.grant_takes_ms).pop_front().unwrap_or_default();
         self.advance(takes);
-        let failing = broken || self.grant_failures.load(Ordering::Acquire) > 0;
-        if failing && !broken {
-            self.grant_failures.fetch_sub(1, Ordering::AcqRel);
-        }
+        let failing = self.failing(run.flow);
         let read = self.grant_reads.fetch_add(1, Ordering::AcqRel) + 1;
         let held = {
             let mut hold = lock(&self.grant_hold);
@@ -798,6 +850,33 @@ impl Harness {
                 parent: None,
                 event: None,
                 caller_agent: None,
+                starter: crate::flows::engine::starts::Starter::Host,
+            })
+            .await;
+        self.settle().await;
+        started
+    }
+
+    /// Starts `flow` as `starter`, dry when `dry_run`, and waits for the engine to settle.
+    pub(crate) async fn start_as(
+        &self,
+        flow: &str,
+        inputs: Json,
+        starter: super::starts::Starter,
+        dry_run: bool,
+    ) -> Result<super::runs::RunRow, super::starts::StartError> {
+        let started = self
+            .engine
+            .start(super::starts::StartRequest {
+                project: PROJECT.to_owned(),
+                flow: flow.to_owned(),
+                inputs,
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run,
+                parent: None,
+                event: None,
+                caller_agent: None,
+                starter,
             })
             .await;
         self.settle().await;
@@ -816,6 +895,7 @@ impl Harness {
                 parent: None,
                 event: None,
                 caller_agent: None,
+                starter: super::starts::Starter::Host,
             })
             .await
             .unwrap()

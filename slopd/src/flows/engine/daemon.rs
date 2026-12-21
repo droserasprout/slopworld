@@ -12,7 +12,9 @@ use serde_json::Value as Json;
 use tokio::sync::Notify;
 
 use super::actions::UNCERTAIN_CHOICES;
-use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Granted, LiveWorker, UncertainAsk};
+use super::host::{
+    DecisionStatus, EngineHost, FlowEntry, Granted, Held, LiveWorker, RunGrant, UncertainAsk,
+};
 use super::service::{Engine, Evaluator};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::application::{Application, Event};
@@ -27,18 +29,23 @@ pub(crate) type DaemonEngine = Engine<DaemonExecutor<DaemonChildren>>;
 
 /// The flow store's read side, as the engine needs it.
 pub(crate) trait FlowCatalog: Send + Sync {
-    /// A saved flow by project ID and name.
+    /// A saved flow by project ID and name: one snapshot, with its approval and grant.
     fn flow<'a>(
         &'a self,
         project: &'a str,
         name: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
-    /// Every saved flow whose mode is not Off.
+    /// Every saved flow whose runs may start now.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
-    /// The owner's current permissions ∩ the flow's limits, with the
-    /// owner's own `host_commands` permission (the host narrows it to the flow's limits), or why
-    /// its runs can no longer act.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
+    /// The store held against deletes while a start commits; None when the flow is gone.
+    fn hold<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Held>>>;
+    /// A run's owner's current permissions ∩ its pinned limits, `host_commands` per the
+    /// ownership rule ([`super::host::host_commands`]), or why it can no longer act.
+    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted>;
 }
 
 /// The Inbox thread of call `idx`'s uncertainty: one per call, so asking again folds.
@@ -132,26 +139,16 @@ impl EngineHost for DaemonHost {
         self.catalog.active_flows()
     }
 
-    /// The catalog's grant, with `host_commands` per the ownership rule
-    /// ([`super::host::host_commands`]) against the flow's current declaration.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted> {
-        Box::pin(async move {
-            let mut grant = match self.catalog.grant(project, flow).await? {
-                Ok(grant) => grant,
-                Err(gone) => return Ok(Err(gone)),
-            };
-            let Some(entry) = self.catalog.flow(project, flow).await? else {
-                return Ok(Err(Gone::Flow));
-            };
-            let limits = entry
-                .declaration
-                .as_ref()
-                .map(|declaration| declaration.limits.host_commands.as_slice())
-                .unwrap_or_default();
-            grant.host_commands =
-                super::host::host_commands(&entry.owner, &grant.host_commands, limits);
-            Ok(Ok(grant))
-        })
+    fn hold<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Held>>> {
+        self.catalog.hold(project, flow)
+    }
+
+    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
+        self.catalog.grant(run)
     }
 
     /// Workers whose parent is one of this flow's runs (`flow:NAME#RUN`) in its project.

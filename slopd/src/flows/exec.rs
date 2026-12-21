@@ -26,6 +26,9 @@ pub(crate) struct RunContext {
     pub(crate) actor: Actor,
     /// The flow's owner (Host or Agent), whose permissions bound the run.
     pub(crate) owner: Actor,
+    /// The `limits()` the run pinned at its start (`None` for a run from before limits were
+    /// pinned): a queued worker spawn reads its grant at dispatch within these.
+    pub(crate) limits: Option<super::api::decl::LimitsSpec>,
     /// The owner's permissions intersected with the flow's `limits()`.
     pub(crate) permissions: crate::config::AgentPermissions,
     /// Commands `host.run` may execute (owner grant ∩ flow limits).

@@ -75,9 +75,13 @@ pub(crate) struct RunCaller {
     pub label: String,
     /// The project's name, as sessions name it.
     pub project: String,
-    /// The project's ID and the flow's name, which the run's grant is read by.
+    /// The project's ID and the flow's name.
     pub project_id: String,
     pub flow: String,
+    /// The run's owner and the limits it pinned: a queued spawn's grant is read from these,
+    /// as the run's own steps read it, never from the flow's current owner.
+    pub owner: Actor,
+    pub limits: Option<crate::flows::api::decl::LimitsSpec>,
     pub permissions: crate::config::AgentPermissions,
     pub policy: crate::config::WorkerPolicy,
 }
@@ -120,12 +124,21 @@ pub(crate) async fn run_owner_policy(
 }
 
 impl RunCaller {
-    /// The run as it may spawn now, from one read of the flow's grant, as the run's next
-    /// step reads it. A flow or owner that is gone refuses; a grant that cannot be read now
-    /// is [`GrantUnavailable`].
+    /// The run as it may spawn now, from one read of the run's grant, as the run's next
+    /// step reads it: its owner within its pinned limits. A run without pinned limits, or a
+    /// flow or owner that is gone, refuses; a grant that cannot be read now is
+    /// [`GrantUnavailable`].
     async fn current(&self, app: &super::Application) -> Result<Self> {
+        let Some(limits) = &self.limits else {
+            bail!("{}", crate::flows::engine::host::Gone::Unpinned.message());
+        };
         let grant = super::flows::Flows::new(app)
-            .run_grant(&self.project_id, &self.flow)
+            .run_grant(crate::flows::engine::host::RunGrant {
+                project: &self.project_id,
+                flow: &self.flow,
+                owner: &self.owner,
+                limits,
+            })
             .await
             .map_err(|error| GrantUnavailable(format!("{error:#}")))?
             .map_err(|gone| anyhow!("{}", gone.message()))?;

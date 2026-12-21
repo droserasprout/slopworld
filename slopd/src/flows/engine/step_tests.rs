@@ -196,6 +196,7 @@ flow(name="Deployer", on=start(), inputs={"wt": param.worktree()}, main=main)
                 parent: None,
                 event: None,
                 caller_agent: None,
+                starter: crate::flows::engine::starts::Starter::Host,
             })
             .await
             .unwrap()
@@ -290,6 +291,7 @@ async fn a_repeatable_call_cut_off_by_a_crash_runs_again_without_asking() {
                 parent: None,
                 event: None,
                 caller_agent: None,
+                starter: crate::flows::engine::starts::Starter::Host,
             })
             .await
             .unwrap()
@@ -471,6 +473,7 @@ async fn a_cancel_while_a_call_executes_stops_the_run_and_cleans_up_again() {
             parent: None,
             event: None,
             caller_agent: None,
+            starter: crate::flows::engine::starts::Starter::Host,
         })
         .await
         .unwrap()
@@ -636,6 +639,7 @@ async fn a_run_failed_while_a_call_opened_a_decision_withdraws_it_after_the_call
                 parent: None,
                 event: None,
                 caller_agent: None,
+                starter: crate::flows::engine::starts::Starter::Host,
             })
             .await
             .unwrap()

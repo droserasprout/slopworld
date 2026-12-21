@@ -1069,6 +1069,7 @@ async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
                     .into(),
                 test_text: None,
                 base_hash: None,
+                base_tests_hash: None,
             },
         )
         .await

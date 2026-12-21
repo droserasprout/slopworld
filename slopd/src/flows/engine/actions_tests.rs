@@ -99,6 +99,7 @@ flow(name="Deployer", on=start(), main=main)
             parent: None,
             event: None,
             caller_agent: None,
+            starter: crate::flows::engine::starts::Starter::Host,
         })
         .await
         .unwrap()

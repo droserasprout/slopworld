@@ -1727,6 +1727,7 @@ async fn queued_run_spawn(
                 text: text.into(),
                 test_text: None,
                 base_hash: None,
+                base_tests_hash: None,
             },
         )
         .await
@@ -1758,6 +1759,11 @@ async fn queued_run_spawn(
         project: "repo".into(),
         project_id,
         flow: "spawner".into(),
+        owner: crate::flows::events::Actor::Agent {
+            id: "caller-identity".into(),
+            name: "caller".into(),
+        },
+        limits: Some(crate::flows::api::decl::LimitsSpec::default()),
         permissions: owner.permissions,
         policy: owner.workers,
     };

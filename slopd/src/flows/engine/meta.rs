@@ -1,10 +1,12 @@
-//! What a run keeps beside its inputs: the trigger event's value and its wall-time deadline,
-//! both fixed at start. `runs` has no columns for them, so they ride in the stored inputs
+//! What a run keeps beside its inputs: the trigger event's value, its wall-time deadline and
+//! the `limits()` its permissions are narrowed by, all fixed at start. `runs` has no columns for them, so they ride in the stored inputs
 //! object under the reserved key [`META_KEY`], which no flow input can take (input names are
 //! Starlark identifiers). Evaluation and every view see the inputs without it.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
+
+use crate::flows::api::decl::LimitsSpec;
 
 /// The reserved inputs key.
 pub(crate) const META_KEY: &str = "$engine";
@@ -17,6 +19,10 @@ pub(crate) struct RunMeta {
     /// When the run fails for its wall time (`limits(wall_time=)`, default 7 days).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) wall_ms: Option<u64>,
+    /// The started version's `limits()`: every step's grant is its owner's current
+    /// permissions narrowed by these, whatever the flow's file says now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) limits: Option<LimitsSpec>,
 }
 
 /// Stored inputs: the flow's inputs plus the meta record.

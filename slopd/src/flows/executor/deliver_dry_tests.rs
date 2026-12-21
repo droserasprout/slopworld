@@ -118,6 +118,7 @@ async fn dry_deliver(inputs: Json, between: &[&str]) -> Json {
             event: None,
             inputs,
             caller_agent: None,
+            starter: crate::flows::engine::starts::Starter::Host,
         })
         .await
         .unwrap();

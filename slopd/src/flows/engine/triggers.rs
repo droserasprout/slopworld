@@ -24,7 +24,7 @@ use anyhow::Result;
 use super::host::FlowEntry;
 use super::runs;
 use super::service::{Engine, Wake};
-use super::starts::{StartError, StartRequest};
+use super::starts::{StartError, StartRequest, Starter};
 use crate::config::timer_trigger::{Trigger, duration};
 use crate::flows::api::decl::TriggerSpec;
 use crate::flows::events::{EventKind, EventSource, Outbox, WorkspaceEvent};
@@ -248,6 +248,7 @@ impl<X: Executor + 'static> Engine<X> {
             parent: None,
             event: Some(WorkspaceEvent::clone(event)),
             caller_agent: None,
+            starter: Starter::Trigger,
         };
         match self.start(request).await {
             Err(StartError::Internal(error)) => {
@@ -329,6 +330,7 @@ impl<X: Executor + 'static> Engine<X> {
                     parent: None,
                     event: None,
                     caller_agent: None,
+                    starter: Starter::Trigger,
                 };
                 match self.start(request).await {
                     // Not read: the mark stays, so the firing is tried again a minute on.

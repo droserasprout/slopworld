@@ -214,6 +214,7 @@ impl Fixture {
                 run: "r1".into(),
             },
             owner: Actor::Host,
+            limits: Some(crate::flows::api::decl::LimitsSpec::default()),
             permissions: AgentPermissions {
                 followup: PermissionScope::ProjectAgents,
                 cancel: PermissionScope::ProjectAgents,

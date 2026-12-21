@@ -646,6 +646,8 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
         project: project.name.clone(),
         project_id: project.id.clone(),
         flow: ctx.flow.clone(),
+        owner: ctx.owner.clone(),
+        limits: ctx.limits.clone(),
         permissions: ctx.permissions.clone(),
         policy: run_owner_policy(app, &ctx.owner).await?,
     };

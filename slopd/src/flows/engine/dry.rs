@@ -11,7 +11,7 @@ use serde_json::Value as Json;
 use super::meta::RunMeta;
 use super::runs::{JournalEntry, RunRow};
 use super::service::Engine;
-use super::starts::{Admissible, StartError};
+use super::starts::{Admissible, StartError, Starter};
 use super::step::context;
 use super::{MAX_JOURNAL, evaluate::Step};
 use crate::flows::events::{Actor, Outbox};
@@ -27,6 +27,8 @@ pub(crate) struct DryRunRequest {
     pub(crate) event: Option<(Outbox, i64)>,
     pub(crate) inputs: Json,
     pub(crate) caller_agent: Option<String>,
+    /// Who asks: authorized against the snapshot the dry run evaluates.
+    pub(crate) starter: Starter,
 }
 
 /// What a dry run did.
@@ -50,7 +52,9 @@ impl<X: Executor + 'static> Engine<X> {
             flow,
             declaration,
             grant,
-        } = self.admissible(&request.project, &request.flow).await?;
+        } = self
+            .admissible(&request.project, &request.flow, &request.starter)
+            .await?;
         let now = self.host.now_ms();
         let row = dry_row(&flow, now);
         let mut ctx = context(&row, grant, now);
@@ -73,6 +77,7 @@ impl<X: Executor + 'static> Engine<X> {
         let meta = RunMeta {
             event,
             wall_ms: None,
+            limits: Some(declaration.limits.clone()),
         };
         let entry = flow.entry();
         let mut journal: Vec<JournalEntry> = Vec::new();

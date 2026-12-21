@@ -401,3 +401,110 @@ async fn a_run_list_revision_names_the_callers_scope_and_filters() {
     }
     looping.abort();
 }
+
+const STARTABLE: &str = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
+
+/// Starts `flow` of project `own` as `session` (`host` or an agent's name).
+async fn start_as(
+    m: &App,
+    session: &str,
+    flow: &str,
+    dry_run: bool,
+) -> crate::api::ApiResult<wire::RunSummary> {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        crate::shared::protocol::SESSION_HEADER,
+        session.parse().unwrap(),
+    );
+    super::super::flows::start_flow(
+        State(m.clone()),
+        Extension(Cap::Root),
+        headers,
+        Path(("own".into(), flow.into())),
+        Proto(wire::FlowStart {
+            dry_run,
+            ..Default::default()
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn starts_are_judged_on_the_flow_the_engine_starts() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
+    {
+        let mut cfg = m.config_authority.write().await;
+        cfg.projects[0].flow_approval = false;
+    }
+    let flows = crate::application::flows::Flows::new(&m);
+    let save = |name: &str, who: crate::flows::access::Caller| {
+        let flows = flows.clone();
+        let name = name.to_owned();
+        async move {
+            flows
+                .save(
+                    &who,
+                    crate::application::flows::SaveRequest {
+                        project: "own".into(),
+                        name: name.clone(),
+                        text: STARTABLE.into(),
+                        test_text: None,
+                        base_hash: None,
+                        base_tests_hash: None,
+                    },
+                )
+                .await
+                .expect("saved");
+            flows
+                .set_settings(
+                    &who,
+                    "own",
+                    &name,
+                    crate::flows::access::SettingsChange {
+                        mode: Some(crate::flows::store::FlowMode::On),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("on");
+        }
+    };
+    save("users", crate::flows::access::Caller::Host).await;
+    let alice = flows.caller("alice").await.expect("alice");
+    save("alices", alice).await;
+
+    // An own-only agent starts its own flow, never the user's.
+    start_as(&m, "alice", "alices", false).await.expect("hers");
+    let (status, _) = start_as(&m, "alice", "users", false)
+        .await
+        .expect_err("the user's");
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The project starts asking for approval: alice's flow, already On, waits for it.
+    {
+        let mut cfg = m.config_authority.write().await;
+        cfg.projects[0].flow_approval = true;
+    }
+    let (status, Proto(message)) = start_as(&m, "host", "alices", false)
+        .await
+        .expect_err("awaits approval");
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        message.error.contains("awaits the user's approval"),
+        "{}",
+        message.error
+    );
+    let dry = start_as(&m, "host", "alices", true)
+        .await
+        .expect("a dry start");
+    assert_eq!(dry.0.mode, "dry_run");
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}

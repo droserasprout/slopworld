@@ -35,6 +35,7 @@ fn request(flow: &str, event: Option<(Outbox, i64)>) -> DryRunRequest {
         event,
         inputs: json!({"wt": "w1"}),
         caller_agent: None,
+        starter: crate::flows::engine::starts::Starter::Host,
     }
 }
 

@@ -4,7 +4,6 @@
 use anyhow::Result;
 use serde_json::{Value as Json, json};
 
-use super::host::FlowEntry;
 use super::meta;
 use super::runs::{self, JournalEntry, LogLine, RunFilter, RunRow, Wait};
 use super::service::Engine;
@@ -124,11 +123,6 @@ pub(crate) fn references(value: &Json) -> Vec<Json> {
 }
 
 impl<X: Executor + 'static> Engine<X> {
-    /// A saved flow, for the routes' permission checks.
-    pub(crate) async fn flow(&self, project: &str, name: &str) -> Result<Option<FlowEntry>> {
-        self.host.flow(project, name).await
-    }
-
     pub(crate) async fn runs(&self, filter: RunFilter) -> Result<Vec<RunView>> {
         self.db(move |db| {
             runs::list_runs(db, &filter)?
@@ -172,9 +166,9 @@ impl<X: Executor + 'static> Engine<X> {
         if !row.status.is_live() {
             return Err(StartError::Refused(format!("run {} has ended", row.id)));
         }
+        let (_, meta) = super::meta::split(&row.inputs);
         let grant = self
-            .host
-            .grant(&row.project, &row.flow)
+            .run_grant(row, &meta)
             .await
             .map_err(|error| StartError::Unavailable(format!("{error:#}")))?
             .map_err(|gone| StartError::Refused(gone.message()))?;

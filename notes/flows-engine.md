@@ -21,7 +21,7 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
 | `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
 | `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding. `application::inbox` owns notices, card activity and pushes. |
-| `diagram.rs` | The diagram, pure over the AST. |
+| `diagram.rs` | The diagram, pure over the AST; drawn in the check's child. |
 | `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
 | `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
 | `library.rs` | The flow files (`<CONFIG>/flows/<project-id>/`): reads, change builders for the config journal, and the source copies kept by hash in `flows.sqlite3`. |
@@ -37,13 +37,20 @@ only contract between them.
 its commit, commits a save's files and its settings in one config recovery journal, runs the
 maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
 departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
-passes to `engine::daemon::spawn`). A run's grant is the owner's permissions narrowed by the
-saved declaration's limits, with the owner's raw `host_commands` (empty for the user); the
-engine applies `host::host_commands`. A saved file whose check declares no flow is
-`Gone::Undeclared`, never the owner's unnarrowed grant. Check results are kept in memory
-only, so after a restart the engine's reads run checks again; a check that finds no free
-child (`CheckParts.settled` false) makes `saved`, `active` and `run_grant` an `Err`, which the
-engine retries: never a failed run, a dropped event or a paused schedule. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
+passes to `engine::daemon::spawn`). The engine admits a start (explicit, trigger, schedule,
+`flows.start`) or a dry run on one snapshot of the flow, read under the write lock: files,
+settings, approval and the owner's grant within that version's limits. The starter is
+authorized against that snapshot, a flow awaiting approval never starts On, and the run pins
+the snapshot's sources and `limits()` (run meta). The commit holds the write lock again
+(`hold`) and needs the flow to still exist, so a delete, which refuses while runs are live,
+never passes a start. Each step's grant is the run's own owner, found by stable identity,
+with current permissions narrowed by the pinned limits: never the flow's current owner. A
+departed owner or a deleted file fails the run; a run with no pinned limits fails rather
+than act unnarrowed. A saved file whose check declares no flow is `Gone::Undeclared`. Check
+results are kept in memory only, so after a restart the engine's reads run checks again; a
+check that finds no free child (`CheckParts.settled` false) makes `saved` and `active` an
+`Err`, and an approval wait for the next tick: never a failed run, a dropped event, a paused
+schedule or a lost approval. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
 `needs_review`, `approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
 `about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save
@@ -72,7 +79,9 @@ in-process budget bounds them. Checks, tests, steps and dry runs run in `slopd f
 children under `RLIMIT_AS`, `RLIMIT_CPU` and a wall-clock deadline, at most
 `min(CPUs, 4)` at once. A child that hits a limit is a diagnostic or a failed step
 (`Limit`); one the host could not run is retried (`Unavailable`). Live workspace checks
-need daemon state, so the parent runs them on the call sites the child returns.
+need daemon state, so the parent runs them on the call sites the child returns. The daemon
+never parses flow text: diagrams come back with the check, and what each file loads (review
+hashes, loaders) is read in a child and kept by text hash (`library.rs`).
 
 ## Waits
 

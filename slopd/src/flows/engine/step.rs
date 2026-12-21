@@ -1,7 +1,8 @@
 //! One step of a run: from its rows to its next resting point (a wait, an uncertain call, its
 //! end). Stages:
 //!
-//! 1. **Guards**: wall time, then the flow's grant (deleted flow or departed owner fail the
+//! 1. **Guards**: wall time, then the run's grant: the owner it started under, by stable
+//!    identity, narrowed by the limits it pinned (a deleted flow or a departed owner fail the
 //!    run); the grant becomes the [`RunContext`].
 //! 2. **Resume**: a call left `started` is either parked (its wait is re-checked, or timed
 //!    out past its deadline), uncertain (its decision is read back), or was cut off by a
@@ -152,8 +153,8 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     async fn read_grant(&self, row: &RunRow) -> Result<Result<Grant, Gone>> {
-        self.host
-            .grant(&row.project, &row.flow)
+        let (_, meta) = meta::split(&row.inputs);
+        self.run_grant(row, &meta)
             .await
             .map_err(|error| error.context("reading the flow's grant"))
     }
@@ -169,6 +170,22 @@ impl<X: Executor + 'static> Engine<X> {
             Ok(grant) => Guarded::Go(Box::new(context(row, grant, now))),
             Err(gone) => Guarded::Fail(gone.message()),
         }
+    }
+
+    /// The run's grant now: its stored owner's current permissions within the limits it
+    /// pinned at start ([`RunMeta::limits`]).
+    pub(super) async fn run_grant(&self, row: &RunRow, meta: &RunMeta) -> super::host::Granted {
+        let Some(limits) = &meta.limits else {
+            return Ok(Err(super::host::Gone::Unpinned));
+        };
+        self.host
+            .grant(super::host::RunGrant {
+                project: &row.project,
+                flow: &row.flow,
+                owner: &row.owner,
+                limits,
+            })
+            .await
     }
 
     /// Fails a run from outside its flow (a guard): its open decisions go with it.
@@ -961,6 +978,7 @@ pub(super) fn context(row: &RunRow, grant: Grant, now: u64) -> RunContext {
             run: row.id.clone(),
         },
         owner: row.owner.clone(),
+        limits: meta::split(&row.inputs).1.limits,
         permissions: grant.permissions,
         host_commands: grant.host_commands,
         mode: row.mode,

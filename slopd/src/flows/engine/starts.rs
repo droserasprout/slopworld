@@ -1,14 +1,18 @@
 //! Starting runs: explicit starts (the route), event and schedule triggers, and child runs
 //! (`flows.start`, the engine's side of [`ChildRuns`](crate::flows::exec::ChildRuns)). Stages:
 //!
-//! 1. **Admit the flow**: it exists, declares itself, passes its checks, has a `start()`
-//!    trigger for explicit starts, is not Off; its owner can still act (grant).
+//! 1. **Admit the flow**: one snapshot of it from the store (files, settings, owner, approval
+//!    and grant read together). The starter is authorized against that snapshot; it exists,
+//!    declares itself, passes its checks, has a `start()` trigger for explicit starts, is not
+//!    Off, is approved when it runs On, and its owner can still act. Nothing is read again by
+//!    name afterwards: the run pins the snapshot's sources and limits.
 //! 2. **Guards**: chain depth from the causing run (at most `MAX_CHAIN_DEPTH`), no reaction to
 //!    the flow's own runs unless `self_trigger=True`.
 //! 3. **Inputs**: checked against the declaration and resolved to typed values (worktree,
 //!    agent, card read with the run's scope), defaults applied; the key and subject follow.
-//! 4. **Commit**: sources pinned by hash, then one transaction holds the live and per-minute
-//!    caps, the live-key index and the start counter (`runs::admit_run`).
+//! 4. **Commit**: sources pinned by hash, then, holding the store against a delete of the
+//!    flow (`EngineHost::hold`), one transaction holds the live and per-minute caps, the
+//!    live-key index and the start counter (`runs::admit_run`).
 //! 5. **Publish**: `run.started`, `RunsChanged`, and the run's first step.
 
 use std::sync::Arc;
@@ -51,6 +55,85 @@ pub(crate) struct StartRequest {
     pub(crate) event: Option<WorkspaceEvent>,
     /// The calling agent's name: an `agent` input defaulting to `"attached"` takes it.
     pub(crate) caller_agent: Option<String>,
+    /// Who asks, authorized against the snapshot the start admits.
+    pub(crate) starter: Starter,
+}
+
+/// Who starts a run (or a dry run), as the start authorizes it against the flow's snapshot.
+#[derive(Clone, Debug)]
+pub(crate) enum Starter {
+    /// The engine itself: an event or a schedule of an active flow.
+    Trigger,
+    /// The user.
+    Host,
+    /// An agent through the routes or slopctl: its stable identity, its project's ID and its
+    /// `flows` permission.
+    Agent {
+        identity: String,
+        project: Option<String>,
+        access: FlowAccess,
+    },
+    /// A run's `flows.start`: as the run's owner's `flows` permission allows.
+    Run {
+        flow: String,
+        owner: Actor,
+        access: FlowAccess,
+    },
+}
+
+impl Starter {
+    /// Whether this starter may start (or dry-run) `flow`: the user and triggers any flow; an
+    /// agent, or a run of an agent's flow, by its `flows` permission (`deny` nothing, `own`
+    /// the agent's own flows, `project` any flow of its project).
+    fn authorize(&self, flow: &FlowEntry) -> Result<(), StartError> {
+        let (identity, label, access) = match self {
+            Starter::Trigger | Starter::Host => return Ok(()),
+            Starter::Agent {
+                identity,
+                project,
+                access,
+            } => {
+                if project.as_deref() != Some(flow.project.as_str()) {
+                    return Err(StartError::Forbidden(
+                        "Agents act only on flows of their own project.".to_owned(),
+                    ));
+                }
+                (identity, None, *access)
+            }
+            Starter::Run {
+                owner: Actor::Agent { id, name },
+                flow: parent,
+                access,
+            } => (id, Some((parent, name)), *access),
+            // A run of the user's flow starts any flow of its project.
+            Starter::Run { .. } => return Ok(()),
+        };
+        // (no permission, only its own flows) in the starter's words.
+        let (deny, own) = match label {
+            None => (
+                "Running flows needs the flows permission.".to_owned(),
+                "Your flows permission covers only flows you own.".to_owned(),
+            ),
+            Some((parent, name)) => (
+                format!(
+                    "flow {parent} cannot start flow {}: its owner {name} has no flows permission",
+                    flow.name
+                ),
+                format!(
+                    "flow {parent} cannot start flow {}: its owner {name}'s flows permission covers only flows {name} owns",
+                    flow.name
+                ),
+            ),
+        };
+        match access {
+            FlowAccess::Deny => Err(StartError::Forbidden(deny)),
+            FlowAccess::Own => match &flow.owner {
+                Actor::Agent { id, .. } if id == identity => Ok(()),
+                _ => Err(StartError::Forbidden(own)),
+            },
+            FlowAccess::Project => Ok(()),
+        }
+    }
 }
 
 /// Why a start was refused.
@@ -58,6 +141,8 @@ pub(crate) struct StartRequest {
 pub(crate) enum StartError {
     /// No such flow in the project.
     NotFound(String),
+    /// The starter may not start this flow.
+    Forbidden(String),
     /// The flow cannot start now (Off, invalid, no `start()`, owner gone, own event).
     Refused(String),
     /// A live run holds the key value.
@@ -78,6 +163,7 @@ impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StartError::NotFound(message)
+            | StartError::Forbidden(message)
             | StartError::Refused(message)
             | StartError::Limit(message)
             | StartError::Invalid(message)
@@ -107,7 +193,9 @@ impl<X: Executor + 'static> Engine<X> {
         self: &Arc<Self>,
         request: StartRequest,
     ) -> Result<RunRow, StartError> {
-        let admissible = self.admissible(&request.project, &request.flow).await?;
+        let admissible = self
+            .admissible(&request.project, &request.flow, &request.starter)
+            .await?;
         let mode = start_mode(&admissible, &request)?;
         let depth = self.chain_depth(&admissible, &request).await?;
         let (run, caps) = self.prepare(&admissible, &request, mode, depth).await?;
@@ -222,6 +310,7 @@ impl<X: Executor + 'static> Engine<X> {
             &RunMeta {
                 event,
                 wall_ms: Some(now.saturating_add(wall_seconds.saturating_mul(1000))),
+                limits: Some(declaration.limits.clone()),
             },
         );
         let (entry, loads) = self.pin_sources(flow, now).await?;
@@ -252,13 +341,19 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// Admits the planned row in one transaction (key, live cap, rate, event dedupe); a taken
-    /// ID is retried with a new one.
+    /// ID is retried with a new one. The store is held meanwhile, and the flow must still
+    /// exist: a delete checks for live runs under the same hold.
     async fn commit(
         &self,
         mut run: NewRun,
         caps: Caps,
         flow: &str,
     ) -> Result<Committed, StartError> {
+        let _held = self
+            .host
+            .hold(&run.project, flow)
+            .await?
+            .ok_or_else(|| StartError::NotFound(format!("flow {flow} was deleted")))?;
         let mut attempts = 0;
         loop {
             let planned = run.clone();
@@ -305,17 +400,20 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// The flow if it may run now: saved, declared, valid, owner able to act.
+    /// The flow's snapshot if `starter` may start it and it may run now: saved, declared,
+    /// valid, owner able to act. Approval and mode are [`start_mode`]'s, on the same snapshot.
     pub(super) async fn admissible(
         &self,
         project: &str,
         name: &str,
+        starter: &Starter,
     ) -> Result<Admissible, StartError> {
         let flow = self
             .host
             .flow(project, name)
             .await?
             .ok_or_else(|| StartError::NotFound(format!("no flow {name} in this project")))?;
+        starter.authorize(&flow)?;
         let declaration = flow.declaration.clone().ok_or_else(|| {
             StartError::Refused(format!("flow {name} does not declare itself with flow()"))
         })?;
@@ -324,11 +422,9 @@ impl<X: Executor + 'static> Engine<X> {
                 "flow {name} has errors; fix its checks and tests first"
             )));
         }
-        let grant = self
-            .host
-            .grant(project, name)
-            .await
-            .map_err(|error| StartError::Unavailable(format!("{error:#}")))?
+        let grant = flow
+            .grant
+            .clone()
             .map_err(|gone| StartError::Refused(gone.message()))?;
         Ok(Admissible {
             flow,
@@ -575,16 +671,6 @@ impl<X: Executor + 'static> Engine<X> {
         flow: &str,
         inputs: &Json,
     ) -> Outcome {
-        // The run starts flows as its owner may: the `flows` permission the routes apply.
-        match self.host.flow(&ctx.project, flow).await {
-            Ok(Some(child)) => {
-                if let Err(refused) = may_start(ctx, &child) {
-                    return Outcome::Error(refused);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => return Outcome::Error(format!("reading flow {flow}: {error:#}")),
-        }
         let request = StartRequest {
             project: ctx.project.clone(),
             flow: flow.to_owned(),
@@ -596,6 +682,12 @@ impl<X: Executor + 'static> Engine<X> {
             parent: Some(ctx.run.clone()),
             event: None,
             caller_agent: None,
+            // The run starts flows as its owner may: the `flows` permission the routes apply.
+            starter: Starter::Run {
+                flow: ctx.flow.clone(),
+                owner: ctx.owner.clone(),
+                access: ctx.permissions.flows,
+            },
         };
         match self.start(request).await {
             Ok(row) => serde_json::to_value(values::Run {
@@ -675,30 +767,6 @@ fn start_context(
     context(&row, grant.clone(), now)
 }
 
-/// Whether a run may start `child` (`flows.start`): an agent-owned run as its owner's `flows`
-/// permission allows (`deny` nothing, `own` the owner's own flows, `project` any flow of the
-/// project); a host-owned run any flow.
-fn may_start(ctx: &RunContext, child: &FlowEntry) -> Result<(), String> {
-    let Actor::Agent { id, name } = &ctx.owner else {
-        return Ok(());
-    };
-    match ctx.permissions.flows {
-        FlowAccess::Deny => Err(format!(
-            "flow {} cannot start flow {}: its owner {name} has no flows permission",
-            ctx.flow, child.name
-        )),
-        FlowAccess::Own => match &child.owner {
-            Actor::Agent { id: owner, .. } if owner == id => Ok(()),
-            _ => Err(format!(
-                "flow {} cannot start flow {}: its owner {name}'s flows permission covers only \
-                 flows {name} owns",
-                ctx.flow, child.name
-            )),
-        },
-        FlowAccess::Project => Ok(()),
-    }
-}
-
 /// What [`Engine::commit`] admitted: a new row, or the row an earlier start of the same
 /// event made.
 enum Committed {
@@ -707,7 +775,7 @@ enum Committed {
 }
 
 /// An explicit start needs a `start()` trigger; Off refuses; Dry run (or a dry start) runs
-/// dry.
+/// dry; On needs the approval the flow's project asks for.
 fn start_mode(
     Admissible {
         flow, declaration, ..
@@ -721,14 +789,23 @@ fn start_mode(
             flow.name
         )));
     }
-    Ok(match flow.mode {
+    let mode = match flow.mode {
         FlowMode::Off => {
             return Err(StartError::Refused(format!("flow {} is off", flow.name)));
         }
         FlowMode::DryRun => FlowMode::DryRun,
         FlowMode::On if request.dry_run => FlowMode::DryRun,
         FlowMode::On => FlowMode::On,
-    })
+    };
+    // Every real start, whatever asks: a flow turned On before its project required approval
+    // still waits for it. Dry runs act on nothing and need none.
+    if mode == FlowMode::On && flow.approval_pending {
+        return Err(StartError::Refused(format!(
+            "flow {} awaits the user's approval",
+            flow.name
+        )));
+    }
+    Ok(mode)
 }
 
 /// Whether an event was caused by a run of this same flow.

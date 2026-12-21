@@ -648,6 +648,8 @@ fn a_queued_run_spawn_takes_permissions_and_policy_from_one_grant() {
         project: "repo".into(),
         project_id: "p".into(),
         flow: "spawner".into(),
+        owner: crate::flows::events::Actor::Host,
+        limits: Some(crate::flows::api::decl::LimitsSpec::default()),
         permissions: AgentPermissions {
             board_access: BoardAccess::Write,
             ..AgentPermissions::default()

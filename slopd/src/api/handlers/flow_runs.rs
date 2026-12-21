@@ -11,7 +11,7 @@ use crate::config::FlowAccess;
 use crate::flows::engine::actions::ActError;
 use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::runs::JournalEntry;
-use crate::flows::engine::starts::StartError;
+use crate::flows::engine::starts::{StartError, Starter};
 use crate::flows::engine::views::{RunDetailView, RunView, references};
 use crate::flows::events::Actor;
 use crate::flows::store::{JournalState, Outcome};
@@ -101,6 +101,24 @@ impl FlowCaller {
         }
     }
 
+    /// The caller as a start authorizes it, against the snapshot of the flow it admits (never
+    /// against a flow read here first: the flow can change in between).
+    pub(super) fn starter(&self) -> Starter {
+        match self {
+            FlowCaller::Host => Starter::Host,
+            FlowCaller::Agent {
+                identity,
+                project,
+                access,
+                ..
+            } => Starter::Agent {
+                identity: identity.clone(),
+                project: project.clone(),
+                access: *access,
+            },
+        }
+    }
+
     /// The calling agent's name, for `param.agent(default="attached")`.
     pub(super) fn agent_name(&self) -> Option<String> {
         match self {
@@ -163,6 +181,7 @@ pub(super) async fn project_id(m: &App, project: &str) -> Option<String> {
 pub(super) fn start_error(error: StartError) -> ApiError {
     let status = match &error {
         StartError::NotFound(_) => StatusCode::NOT_FOUND,
+        StartError::Forbidden(_) => StatusCode::FORBIDDEN,
         StartError::Refused(_) | StartError::KeyHeld { .. } => StatusCode::CONFLICT,
         StartError::Limit(_) => StatusCode::TOO_MANY_REQUESTS,
         StartError::Invalid(_) => StatusCode::BAD_REQUEST,

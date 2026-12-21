@@ -215,9 +215,9 @@ impl<X: Executor + 'static> Engine<X> {
     /// The context a cancelled run's cleanup acts in. The owner may be gone; cleanup then acts
     /// with no permissions beyond the run's own.
     pub(super) async fn cleanup_context(&self, row: &RunRow) -> RunContext {
+        let (_, meta) = super::meta::split(&row.inputs);
         let grant = self
-            .host
-            .grant(&row.project, &row.flow)
+            .run_grant(row, &meta)
             .await
             .ok()
             .and_then(Result::ok)

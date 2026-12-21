@@ -400,8 +400,7 @@ pub(crate) async fn dry_run_flow(
 ) -> ApiResult<wire::FlowDryRunReply> {
     let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
-    let flow = saved_flow(&m, &engine, &project, &name).await?;
-    caller.may_change(&flow.owner, &flow.project)?;
+    let project_id = known_project(&m, &project, &name).await?;
     let event = match q.outbox.trim() {
         "" => None,
         outbox => {
@@ -426,11 +425,12 @@ pub(crate) async fn dry_run_flow(
     };
     let report = engine
         .dry_run(DryRunRequest {
-            project: flow.project,
-            flow: flow.name,
+            project: project_id,
+            flow: name,
             event,
             inputs: flow_runs::inputs(&q.inputs_json)?,
             caller_agent: caller.agent_name(),
+            starter: caller.starter(),
         })
         .await
         .map_err(flow_runs::start_error)?;
@@ -446,31 +446,20 @@ pub(crate) async fn dry_run_flow(
     }))
 }
 
-/// A saved flow by project ID or name and flow name; 404 when there is none.
-async fn saved_flow(
-    m: &App,
-    engine: &crate::flows::engine::daemon::DaemonEngine,
-    project: &str,
-    name: &str,
-) -> Result<crate::flows::engine::host::FlowEntry, ApiError> {
-    let missing = || {
+/// The ID of `project` (an ID or a name); 404 naming the flow when there is none. Whether the
+/// flow exists, and whether the caller may act on it, the engine decides on its own snapshot.
+async fn known_project(m: &App, project: &str, name: &str) -> Result<String, ApiError> {
+    flow_runs::project_id(m, project).await.ok_or_else(|| {
         err(
             StatusCode::NOT_FOUND,
             format!("No flow `{name}` in project `{project}`."),
         )
-    };
-    let id = flow_runs::project_id(m, project)
-        .await
-        .ok_or_else(missing)?;
-    engine
-        .flow(&id, name)
-        .await
-        .map_err(flow_runs::internal)?
-        .ok_or_else(missing)
+    })
 }
 
-/// Starts a run with typed inputs, as the caller. Refused while the flow is Off; a flow in
-/// Dry run (or `dry_run`) starts a dry run. A live run holding the key answers 409.
+/// Starts a run with typed inputs, as the caller. Refused while the flow is Off or awaits
+/// approval; a flow in Dry run (or `dry_run`) starts a dry run. A live run holding the key
+/// answers 409. The engine authorizes the caller against the snapshot it starts.
 pub(crate) async fn start_flow(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
@@ -481,19 +470,19 @@ pub(crate) async fn start_flow(
     let caller_name = task_principal(&cap, &headers)?;
     let caller = flow_runs::flow_caller(&m, &caller_name).await?;
     let engine = flow_runs::engine(&m)?;
-    let flow = saved_flow(&m, &engine, &project, &name).await?;
-    caller.may_change(&flow.owner, &flow.project)?;
+    let project_id = known_project(&m, &project, &name).await?;
     let by = crate::application::flow_events::admitted(&m.sessions, &cap, &caller_name).await;
     let row = engine
         .start(StartRequest {
-            project: flow.project,
-            flow: flow.name,
+            project: project_id,
+            flow: name,
             inputs: flow_runs::inputs(&q.inputs_json)?,
             trigger: RunTrigger::Start { by },
             dry_run: q.dry_run,
             parent: None,
             event: None,
             caller_agent: caller.agent_name(),
+            starter: caller.starter(),
         })
         .await
         .map_err(flow_runs::start_error)?;

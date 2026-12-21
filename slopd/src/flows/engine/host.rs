@@ -14,12 +14,14 @@ use tokio::sync::Notify;
 
 use super::evaluate::Sources;
 use crate::config::AgentPermissions;
-use crate::flows::api::decl::FlowDecl;
+use crate::flows::api::decl::{FlowDecl, LimitsSpec};
 use crate::flows::events::{Actor, EventSource, NewEvent, Outbox, WorkspaceEvent};
 use crate::flows::exec::RunContext;
 use crate::flows::store::FlowMode;
 
-/// A saved flow as the store holds it now.
+/// A saved flow as the store holds it now: one snapshot, its files and settings read together
+/// under the store's write lock. A start admits exactly this snapshot: its caller, approval,
+/// mode and grant are judged on it, and its sources are what the run pins.
 #[derive(Clone, Debug)]
 pub(crate) struct FlowEntry {
     pub(crate) project: String,
@@ -33,6 +35,11 @@ pub(crate) struct FlowEntry {
     pub(crate) sources: Sources,
     /// The saved version's `flow(...)` declaration; `None` when its top level does not declare.
     pub(crate) declaration: Option<FlowDecl>,
+    /// The flow needs the user's approval to run On and does not have it (dry runs need none).
+    pub(crate) approval_pending: bool,
+    /// What its runs may do: the owner's current permissions narrowed by this version's
+    /// limits, with `host_commands` per [`host_commands`]; or why they cannot act.
+    pub(crate) grant: Result<Grant, Gone>,
 }
 
 impl FlowEntry {
@@ -72,12 +79,29 @@ pub(crate) fn host_commands(
     }
 }
 
+/// A start's hold on the store ([`EngineHost::hold`]): released when dropped.
+pub(crate) type Held = Box<dyn Send>;
+
+/// Whose grant a run acts with: its stored owner and pinned limits.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RunGrant<'a> {
+    pub(crate) project: &'a str,
+    pub(crate) flow: &'a str,
+    /// The owner the run started under: host or an agent by stable identity.
+    pub(crate) owner: &'a Actor,
+    /// The `limits()` of the version the run pinned.
+    pub(crate) limits: &'a LimitsSpec,
+}
+
 /// A grant read: the grant, why runs can no longer act, or (outer `Err`) a failed read.
 pub(crate) type Granted = anyhow::Result<Result<Grant, Gone>>;
 
 /// Why a flow's runs can no longer act: they fail at their next step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Gone {
+    /// The run pinned no limits at its start (a run from before limits were pinned): its
+    /// permissions cannot be narrowed, so it does not act.
+    Unpinned,
     /// The flow was deleted (or its file removed).
     Flow,
     /// Its saved version, checked, declares no flow (`flow(...)` removed or never there).
@@ -89,6 +113,9 @@ pub(crate) enum Gone {
 impl Gone {
     pub(crate) fn message(&self) -> String {
         match self {
+            Gone::Unpinned => {
+                "the run has no pinned limits to act within; start it again".to_owned()
+            }
             Gone::Flow => "the flow was deleted".to_owned(),
             Gone::Undeclared => "the flow's saved version no longer declares a flow".to_owned(),
             Gone::Owner(name) => format!("the flow's owner {name} no longer exists"),
@@ -145,9 +172,20 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// Every saved flow whose mode is not Off.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
 
-    /// What runs of a flow may do now, or why they cannot act at all. The outer `Err` is a
-    /// read that failed (a busy store): the step is retried, never failed.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
+    /// Holds the store's write lock for a start's commit, once `flow` still exists: a delete
+    /// (which refuses while runs are live) cannot pass between the check and the insert. None
+    /// when the flow is gone.
+    fn hold<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<Held>>>;
+
+    /// What a run may do now: the owner it started under (by stable identity, never the
+    /// flow's current owner) with its current permissions, narrowed by `limits` (the version
+    /// the run pinned), or why it cannot act at all. The outer `Err` is a read that failed (a
+    /// busy store): the step is retried, never failed.
+    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted>;
 
     /// Live workers that runs of this flow spawned (for `limits(live_workers=)`), each with
     /// the run that spawned it and its agent's stable identity.
