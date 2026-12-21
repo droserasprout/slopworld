@@ -66,6 +66,28 @@ a follow-up to deliver at once.
 - `slopctl task show ID` keeps every update across daemon restarts until the task is
   removed. See [Task batch operations](../reference/api.md#task-batch-operations).
 
+## Structured results
+
+A task can declare the fields its result must carry, so the sender reads values instead
+of prose:
+
+```sh
+slopctl worker spawn --project repo --template review --result verdict='approve|changes' --result notes=text \
+  "Review the worktree for SW-43."
+```
+
+The worker finishes with `slopctl task finish --field verdict=changes --field notes="..." "Reviewed"`.
+A field is `text`, `int`, `bool` or one of listed choices. The daemon refuses a finish
+that misses a declared field, adds an undeclared one or has a value of the wrong kind.
+[Flows](../workspace/flows.md) declare the same with `result={...}` and read the fields.
+
+## Ask the user
+
+An agent that needs your decision asks in the [Inbox](../workspace/inbox.md) with
+`slopctl decision ask` and waits with `slopctl decision wait`, instead of commenting on
+the card and moving it to Blocked. The answer comes back with any comment you wrote.
+Questions for another agent are tasks with structured results.
+
 ## Credentials and connectivity
 
 Each launch gets `SLOPD_URL` and `SLOPD_TOKEN`, stored in `<DATA>/credentials.toml`.

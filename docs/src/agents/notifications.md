@@ -14,7 +14,7 @@
 Workers that agents spawn, tasks between agents and host terminals do not notify you,
 except a worker that needs input.
 
-A pending event is an alert in the **Inbox** (F8) and marks the session's sidebar row,
+A pending event is an alert in the [Inbox](../workspace/inbox.md) (F8) and marks the session's sidebar row,
 across daemon restarts, until its cause clears or you dismiss it there. Looking at the
 session does not clear it. Stopping an agent, or its going back to work, clears its input
 request; starting it clears its exit notice; reopening or removing a failed task clears its

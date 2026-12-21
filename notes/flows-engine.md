@@ -1,0 +1,81 @@
+# Flows engine
+
+Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
+[Flows](../docs/src/workspace/flows.md); events and outboxes are in
+[flows journal](flows-journal.md).
+
+## Ownership
+
+| Module | Owns |
+| --- | --- |
+| `api/` | The typed Starlark surface: globals, namespaces, value types with strict attributes, `flow(...)` declarations, journal call names and their argument JSON. `call.rs` is the one door out: every workspace call goes through `invoke*` to a `CallHandler`. |
+| `engine/evaluate.rs` | The step function and its per-evaluation guards (operation limit, journal cap). |
+| `engine/replay.rs` | The `CallHandler` that answers from a run's journal. |
+| `engine/check.rs`, `engine/testing.rs` | The save-time check pipeline and `NAME_test.star` runs. |
+| `engine/isolate.rs` | Every evaluation of flow text in a `slopd flows-eval` child. |
+| `engine/runs.rs`, `store/` | Run tables in `flows.sqlite3`; `store` owns the schema and opening. |
+| `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
+| `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
+| `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding. `application::inbox` owns notices, card activity and pushes. |
+| `diagram.rs` | The diagram, pure over the AST. |
+| `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
+| `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
+
+The executor never journals and the engine never touches the workspace: `exec.rs` is the
+only contract between them.
+
+## Replay
+
+starlark-rust cannot suspend an evaluation, so a run never stays in the interpreter.
+`evaluate(sources, entry, inputs, event, handler)` runs `main` from the top. Each API call
+takes the next journal entry: a recorded call must match by name and arguments and answers
+its recorded outcome; the first unrecorded call stops evaluation as `Step::Next(call)`. A
+mismatch is a divergence and fails the run. Between steps a run is only rows.
+
+Determinism rests on Starlark (no clock, randomness, I/O; ordered dicts) and on pinning:
+a run keeps the hashes of its entry file and every `load()`ed file, and replays against
+those texts. Editing a flow never moves live runs. Each new call replays every earlier
+one, so a run costs O(n²) lookups; keep recorded results small.
+
+`print` output is kept only from evaluations that produced a new call, so replays do not
+repeat log lines.
+
+## Isolation
+
+Builtins can allocate or loop inside one operation (`[0] * 2000000000`), so no
+in-process budget bounds them. Checks, tests, steps and dry runs run in `slopd flows-eval`
+children under `RLIMIT_AS`, `RLIMIT_CPU` and a wall-clock deadline, at most
+`min(CPUs, 4)` at once. A child that hits a limit is a diagnostic or a failed step
+(`Limit`); one the host could not run is retried (`Unavailable`). Live workspace checks
+need daemon state, so the parent runs them on the call sites the child returns.
+
+## Waits
+
+A waiting call parks the run with a `WaitSpec`. The executor's `check` reads state, not
+the event that woke it: a task already finished satisfies a task wait. The engine calls
+`check` with the waking event and, on every maintenance tick, with none; event waits then
+scan the outboxes from their own positions (`executor/scans.rs`). A send with `wait=True`
+leaves the task unfinished before it returns, so the next wait cannot see the previous
+result. A timeout is the call's error and fails the run.
+
+## Uncertain calls
+
+The engine records `started` before `execute` and the outcome after, so a call runs at
+most once. A `started` entry without an outcome after a restart makes the run `uncertain`;
+retry or skip is the user's. Board edits carry a write token (`RUN:INDEX:N`), so their
+retry applies once.
+
+## Safety
+
+- A run acts as `flow:NAME#RUN` with its owner's current permissions intersected with the
+  flow's `limits`. `host_commands` is never inherited by an agent-written flow unless the
+  user grants it.
+- `host.run` resolves the program on the daemon's PATH, runs it without a shell, refuses
+  `PATH`, loader and shell-startup variables, and caps output.
+- Chain depth (`MAX_CHAIN_DEPTH = 5`) comes from event causes; a flow ignores its own
+  effects unless `self_trigger=True`.
+- Caps: 1000 journal entries per run, one operation limit per evaluation, wall time 7 days
+  and 20 live runs per flow by default.
+- Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
+  satisfied at once (`executor/dry.rs`).
+- Card text is untrusted input to prompts and commands.

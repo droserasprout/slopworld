@@ -47,7 +47,6 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `profiles/<app>/<name>/` | Agent CLI config homes (`~/.claude`, `~/.claude.json`, `~/.codex`) mounted into agents, logins included: protect like `credentials.toml`. Claude ones hold persistent projects' auto memory in `project-memory/<project-id>/.claude/memory/`. |
 | `librespot/` | librespot Spotify sign-in (`credentials.json`). `0700`. Delete to sign the jukebox out. |
 | `notifications.json` | Pending notifications. |
-| `timer-state.json` | Timer state. |
 | `host/avatar` | Uploaded host avatar. |
 | `jukebox.toml` | Jukebox likes (`[[like]]`). `0600`. |
 

@@ -15,6 +15,8 @@
   - [Files and search](workspace/files-and-search.md)
   - [Git](workspace/review-changes.md)
   - [Board](workspace/board.md)
+  - [Flows](workspace/flows.md)
+  - [Inbox](workspace/inbox.md)
   - [Library and errands](workspace/library.md)
   - [Command presets](workspace/command-presets.md)
 - [Terminals]()

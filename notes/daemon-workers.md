@@ -92,14 +92,14 @@ the folder-trust dialog. Host configuration and templates are not edited.
 Claude has no launch-only form: every sandboxed launch with the Claude profile preset
 marks the project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`),
 keyed on the physical path; temporary projects share the `TEMP_ROOT` entry.
-Automated input (startup, auto-resume, timer prompts, follow-ups) is never typed into an
+Automated input (startup, auto-resume, follow-ups) is never typed into an
 agent selection dialog: `session/dialogs.rs` recognises Claude's permission, question,
 plan-approval and trust lists (a `❯ N.` option row with no composer row below it, or a
 confirm/select/cancel footer as the last line) and Codex's numbered `›` overlays. The paste
 would be dropped and Enter would pick the highlighted option. Delivery waits instead, and
-the input consumer rechecks the screen before a follow-up or timer prompt's Enter, holding
+the input consumer rechecks the screen before a follow-up's Enter, holding
 it (with a warning) if a dialog opened during the paste/Enter gap (SW-573); a
-follow-up fails naming the dialog, a timer logs it as skipped, and an open task's view
+follow-up fails naming the dialog, and an open task's view
 carries `recipient_held` so `task show` and `task wait` say why nothing moves. Transcript
 quoting a dialog has the composer below it and never holds input. SW-498 plans screen
 rules as data to replace this module.

@@ -1,6 +1,6 @@
 # Library items and errands
 
-The Library stores prompts, shell scripts, file actions, Timers and
+The Library stores prompts, shell scripts, file actions and
 [agent templates](../agents/configuring-agents.md#templates). Add items with
 **+ > Library**; right-click one to run it.
 
@@ -11,7 +11,8 @@ The Library stores prompts, shell scripts, file actions, Timers and
 A prompt errand opens a temporary agent terminal with its prompt, using the
 template under **Run using**. **Run location** is a **Saved project**, **Ask when
 running**, or an empty **Temporary project**. **Run using > Reusable text only**
-drops the **Run** action, for prompts used by terminals, Timers and agent startup.
+drops the **Run** action, for prompts used by terminals, [flows](flows.md) and agent
+startup.
 
 Any prompt can be pasted, without Enter, from **Prompts** in an agent terminal's
 context menu.
@@ -53,35 +54,7 @@ kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
 at the end), **Open terminal** (interactive), or **Ask every time** (default;
 offers the last two, unsaved).
 
-## Timers
+## Scheduled work
 
-A Timer (**+ > Library > Timer**) runs while enabled, with no client open. It
-sends a prompt to an existing agent, spawns a one-shot host-owned worker per
-occurrence with the prompt as its task, or runs a shell script with the script's
-settings and location (a script set to **Ask** needs a saved location).
-
-Timers use live Library items, so edits apply to the next occurrence; a missing
-prompt, template, script, project or target withholds the action. Renaming an
-agent keeps its Timers; recreating it does not. **Run now** works while disabled
-and keeps the next deadline.
-
-Delays and intervals (`s`, `min`, `h`, `d`, combined like `1h 30min`, 1 second
-to 366 days) use monotonic time. The first interval fires after a full duration.
-Enabling, changing the trigger, schedule or time zone, or restarting the daemon
-restarts the count. A startup Timer enabled past its deadline runs on the next
-check. A one-shot Timer stays enabled as **Elapsed**; disable and enable to rearm.
-
-Calendar schedules take days as `*`, `Mon..Fri` or `Mon,Wed,Fri` and a 24-hour
-time such as `09:00`. The time zone defaults to your Settings zone (Auto resolves
-to the computer's named zone) and is saved with the Timer. A nonexistent local
-time is skipped; a repeated one fires at its earlier instant. **Preview schedule**
-shows upcoming triggers without saving.
-
-The scheduler checks about once a second. A calendar time still runs if a late
-check is within five minutes; longer gaps and downtime are not replayed. A late
-interval makes one attempt and keeps its cadence.
-
-Prompt actions skip busy, stopped, shell and unready targets, and targets showing
-a permission, question or trust dialog, so Enter never answers one. One pass
-submits at most one prompt per agent. Submitted means queued, not accepted.
-Uncertain actions are not retried.
+Library items run when you run them. For work on a schedule, write a
+[flow](flows.md) with a `schedule()` trigger.

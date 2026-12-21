@@ -1,0 +1,288 @@
+# Flows
+
+A flow is a small program that runs your process: rebase a worktree, run the checks, send
+a review, ask you, land. Flows handle the mechanics; agents handle the judgment. A flow
+reacts to workspace events or starts when you start it, waits for agents and for you,
+and survives daemon restarts.
+
+**F7** opens Flows. It lists each project's flows with their mode, owner, approval, live
+runs and runs that need you. Select one to open its page: the source, its tests, a
+diagram and its runs.
+
+## Modes
+
+| Mode | What the flow does |
+| --- | --- |
+| **Off** | Nothing. Live runs carry on. |
+| **Dry run** | Handles real events and starts, reads for real, and records what it would change without changing it. |
+| **On** | Runs. |
+
+A flow with errors or failing tests cannot be turned on or dry-run. An agent-written flow
+starts Off and may need your [approval](#approval).
+
+## Write a flow
+
+A flow is a [Starlark](https://github.com/bazelbuild/starlark) file, `NAME.star`, in a
+project. Starlark reads like Python but has no clock, randomness, file access, `while` or
+recursion. Each `for` is bounded.
+
+Create one with **New flow** in Flows, from a [template](#templates), or with
+`slopctl flow apply NAME.star`. The editor checks the text as you type and on Save.
+
+```python
+def tidy(event):
+    wt = worktree.get(event.subject)
+    if wt.cards:
+        card.update(wt.cards, column="done")
+    wt.remove()
+
+flow(
+    name="Tidy landed worktrees",
+    on=worktree.landed(),
+    main=tidy,
+)
+```
+
+`flow(...)` declares the flow once, at the top level:
+
+- `name` and `description` show in Flows.
+- `on` takes one trigger or a list: `start()` for explicit starts, `schedule(at=` or
+  `every=)`, or an event such as `card.moved(to="review")`.
+- `inputs` maps names to typed parameters, which the start dialog and
+  `slopctl flow start` ask for.
+- `key` names the input that identifies a run's subject. See [Keys](#keys).
+- `limits` narrows what runs may do. See [Limits and safety](#limits-and-safety).
+- `main` is the function a run calls with its inputs, and with `event` when it takes one.
+
+### Triggers
+
+| Trigger | Fires when |
+| --- | --- |
+| `start()` | You, an agent or another flow starts it. |
+| `schedule(at="Mon..Fri 09:00")` | A calendar time: days as `*`, `Mon..Fri` or `Mon,Wed,Fri`, and a 24-hour time. `timezone=` names a zone. |
+| `schedule(every="1h")` | An interval: `s`, `m`, `h`, `d`, combined like `1h 30m`. |
+| `card.created(column=)`, `card.moved(to=, source=)`, `card.assigned(to=)`, `card.labeled(label=)`, `card.commented()` | A board change. |
+| `task.sent(to=)`, `task.finished(status=)` | A task is sent or ends. |
+| `worktree.created()`, `worktree.removed()`, `worktree.landed()` | A worktree changes. |
+| `checks.finished(passed=)` | A check run ends. |
+
+Filters are optional. Columns match by role (`backlog`, `ready`, `in_progress`, `review`,
+`blocked`, `done`) or by name. A flow does not trigger on its own changes unless it sets
+`self_trigger=True`.
+
+### Inputs
+
+`param.worktree()`, `param.agent()`, `param.card()`, `param.string()`, `param.int()`,
+`param.boolean()` and `param.choice(["a", "b"])` take `default=` and `description=`.
+`param.agent(default="attached")` picks an agent attached to the worktree.
+
+### API by module
+
+Every call that touches the workspace is recorded in the run's journal.
+
+| Module | Calls |
+| --- | --- |
+| `card` | `get(key)`, `create(title, column, description=, labels=, assignee=, link=)`, `update(cards, column=, assignee=, labels=, comment=)`, `comment`, `check_add`, `link`, `wait_column(card, column, timeout=)` |
+| `task` | `send(to, text, link=, result=, wait=, timeout=)`, `followup(task, text, wait=, timeout=)`, `get`, `cancel`, `wait_finished(task, timeout=)`; a task has `.wait(timeout=)` |
+| `worker` | `spawn(template, task, worktree=, one_shot=, result=, wait=, timeout=, name=)`; a worker has `.agent`, `.task`, `.wait()` and `.result(timeout=)` |
+| `agent` | `get`, `prompt(agent, text)`, `stop`, `attached(worktree)` |
+| `worktree` | `get`, `create(name, base, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land()` and `.remove()` |
+| `checks` | `run(worktree, timeout=)`, with `.passed` and `.summary` |
+| `ask` | `host(text, about=, title=, choices=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
+| `notify` | `host(text, about=)` |
+| `host` | `run(command, args, env=, cwd=, timeout=)`, for allowlisted commands only |
+| `flows` | `start(name, **inputs)`, a child run with `.wait()` and `.result()` |
+| core | `prompt(name, **vars)` renders a Library prompt; `wait_any`, `wait_all`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `limits` |
+
+`wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
+passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
+to the agent within the gate's retries first.
+
+`result={"verdict": ["approve", "changes"], "notes": "text"}` declares a task's
+**structured result**: each field is `"text"`, `"int"`, `"bool"` or a list of choices. The
+recipient finishes with `slopctl task finish --field verdict=approve --field notes=...`,
+and the daemon refuses a finish that does not match. `worker.result()` returns the fields.
+
+Expected failures are values, not errors: a rebase conflict is `rebase.ok == False`, failed
+checks are `c.passed == False`, a refused land is `land.ok == False`. A timeout fails the run.
+
+Durations are strings: `"30m"`, `"8h"`, `"7d"`.
+
+### Types and checks
+
+Annotations are optional, and the API is fully typed. The daemon checks every save in
+stages, and the editor and `slopctl flow check` show the same diagnostics:
+
+1. **Syntax**.
+2. **Lint**: unused names, unreachable code, missing returns.
+3. **Types** against the API, so a misspelled attribute fails before any side effect.
+4. **Workspace**: unknown agent templates, agents, columns and Library prompts; a wait
+   without a timeout; an `ask.host` without choices; an explicit start without `key`;
+   `host.run` without `limits(host_commands=)`; an owner without a permission the flow uses.
+5. **Tests**.
+
+Diagnostics never block saving. Errors block turning a flow on.
+
+### Tests
+
+Tests live beside the flow in `NAME_test.star`, in the editor's second tab. Each `test_*`
+function runs the flow against a script of call results, in order, and touches nothing.
+Tests run on save and with **Test**.
+
+```python
+WT = fake.worktree(name="flows", cards=[fake.card(key="SW-1")])
+
+def test_rebase_conflict_sends_a_fix():
+    r = run_flow(
+        inputs={"worktree": WT, "agent": fake.agent(name="slop-1")},
+        script=[
+            expect("worktree.rebase", ok=False, error="conflict in a.ts"),
+            expect("task.send", ok=True),
+            # ...
+        ],
+    )
+    assert_eq(r.calls[:2], ["worktree.rebase", "task.send"])
+```
+
+- `fake.worktree`, `fake.card`, `fake.agent` and `fake.task` build typed values.
+- `expect(CALL, ...)` gives the next call's result fields; `expect_error(CALL, TEXT)`
+  makes it raise; `answer(CHOICE, comment=)` answers an `ask.host`.
+- `run_flow(inputs=, script=, event=)` returns `status` (`done`, `failed`, `waiting` when
+  the script ran out, or `diverged` when a call differs from the script), `value`,
+  `error`, `calls`, `args` and `log`.
+- `assert_eq(a, b, msg=)` and `assert_true(x, msg=)` check them.
+
+### Dry run
+
+**Try** runs the saved flow once against given inputs, or a recorded event, with no side
+effects: reads are real, writes answer placeholders, and waits on placeholders end at once.
+The transcript lists every call it would make. `slopctl flow dry-run NAME` does the same.
+
+## Start a flow
+
+**Start** on a flow's page opens a dialog built from its inputs. The agent input lists the
+worktree's attached agents first. From a shell:
+
+```sh
+slopctl flow start deliver --worktree sandbox-docs
+```
+
+An agent that starts a flow is its default `agent` input. Flows with event or schedule
+triggers start on their own while On or in Dry run.
+
+## Runs
+
+A run is one execution. Its status is **running**, **waiting**, **needs you**,
+**uncertain**, **done**, **failed** or **cancelled**. A flow's page lists its runs, and the
+diagram marks the step each live run is on. A run keeps the version of the flow it started
+on: editing the flow does not change it. Cancel and start again to use the new version.
+
+The run page shows:
+
+- the timeline of calls, with arguments, results and links to tasks, agents, worktrees,
+  cards and decisions;
+- what it waits on and until when;
+- its inputs and its log (`print` output);
+- **Show the source this run follows**, the version it started on.
+
+**Cancel run** withdraws its decisions and cancels open tasks it sent. Agents, worktrees
+and tasks it created stay. **Send fixes to** with **Reassign** sends its fix tasks to
+another agent from now on.
+
+### Waits
+
+A wait checks state, not a single event: waiting for a task that already finished ends at
+once. While a run waits it holds no memory; it is rows on disk until the task, check,
+decision, card move or event arrives. Every wait has a timeout. `wait_any` and `wait_all`
+wait on several tasks, workers or runs at once.
+
+### Uncertain calls
+
+Each call runs at most once. If the daemon stops in the middle of a call, the run cannot
+know whether it happened and becomes **uncertain**. Its page offers **Retry** (run the call
+again) and **Skip** (record it as not done and go on). Reads and board edits retry on their
+own.
+
+## Keys
+
+`key="worktree"` allows one live run per worktree. A second start for the same worktree is
+refused and names the live run.
+
+## Limits and safety
+
+`limits(...)` narrows a flow's runs:
+
+| Limit | Meaning |
+| --- | --- |
+| `host_commands=[...]` | Commands `host.run` may execute. |
+| `workers_per_day`, `live_workers` | Workers the flow may spawn per day and at once. |
+| `runs_per_minute`, `live_runs` | Starts per minute and live runs at once (20 by default). |
+| `wall_time` | How long a run may live (7 days by default). |
+| `board` | The board the flow edits. |
+
+The daemon also stops a chain of runs started by each other's changes at depth 5, caps a
+run at 1000 calls, and bounds the work of each evaluation. Flow code runs in a separate
+process with memory and time limits.
+
+`host.run` runs a program outside the sandbox, by exact name, without a shell. Values
+reach it only as arguments and environment variables. Card text is written by anyone with
+board access: treat it as untrusted when a flow puts it in a prompt or a command.
+
+## Permissions
+
+A run acts as `flow:NAME#RUN`, with its owner's current permissions narrowed by the
+flow's limits. Board activity, task senders and worker parents show that name, and the
+agent tree shows a run's workers under it.
+
+**Edit agent > Permissions** sets two fields for agents:
+
+- **Flows (write, change, start and cancel)**: **Deny** (default), **Flows it owns** or
+  **Project flows**.
+- **Host commands for flows**: the programs `host.run` may execute for flows this agent
+  owns. Empty by default.
+
+A flow you own may run the commands its `limits(host_commands=)` lists. A flow an agent
+owns may run only those also in the agent's **Host commands for flows**.
+
+### Approval
+
+**Project Edit > Checks > Agent-written flows need your approval** is on by default. An
+agent-written flow then stays Off until you read it and select **Approve** on its page, or
+run `slopctl flow approve NAME --hash HASH`. Approval covers the version you saw: an agent's
+later edit resets it. Dry run needs no approval.
+
+## Templates
+
+Templates are built-in flows to copy into a project. The copy is yours to edit; later
+template changes do not reach it. **New from template** in Flows, or:
+
+```sh
+slopctl flow templates
+slopctl flow new deliver --template deliver --project slopworld
+```
+
+### Deliver
+
+Deliver takes a worktree from finished work to landed:
+
+1. Rebase onto `main`. A conflict goes to the agent as a fix task.
+2. If the branch moved, run the project's checks. Failures go to the agent.
+3. Spawn a one-shot reviewer with the `review-worktree` Library prompt. Its structured
+   result is `verdict` (`approve` or `changes`) and `notes`. Changes go to the agent.
+4. Move the cards to Review and ask you in the [Inbox](inbox.md): **Deploy to demo VM**,
+   **Request changes** (with a comment) or **Land**.
+5. **Deploy** runs `vm-live NAME` and asks again, showing your earlier answers. **Land**
+   switches the demo VM back to `main` if this branch is live, then lands. **Request
+   changes** moves the cards back to In progress and sends your comment to the agent.
+6. After a fix, start again at 1. After 6 rounds Deliver moves the cards to Blocked and
+   fails.
+
+Before turning it on, create a `claude-reviewer` agent template, a `review-worktree`
+Library prompt (`{{cards}}` lists the card keys) and, for Deploy, a `vm-live` command on
+the host that you allow in `host_commands`. Without a demo VM, delete the Deploy choice.
+Its tests cover each path above.
+
+## slopctl flow
+
+`slopctl flow` lists, checks, saves, tests, dry-runs, turns on, starts and steers flows
+and runs. See [slopctl](../reference/slopctl.md#flows).

@@ -42,8 +42,7 @@ the system default.
 ## Date and time
 
 **General > Locale** sets formats. The **Auto** time zone is the client's, even with a remote
-daemon. [Calendar timers](../workspace/library.md#timers) keep their own zone; this one
-seeds new timers and formats displayed times.
+daemon. It formats displayed times; a flow's `schedule()` trigger names its own zone.
 
 ## Files and Git
 
@@ -63,6 +62,14 @@ Delegation is set per agent in [Edit agent > Permissions](../agents/agent-collab
 ## Notifications
 
 See [Notifications](../agents/notifications.md) for **Settings > Agents > Notifications**.
+**Decision waiting in the Inbox** switches the notification for new [decisions](../workspace/inbox.md).
+
+## Flows
+
+Flow settings live with each flow and project, not in Settings: the mode on the flow's
+page, **Agent-written flows need your approval** in **Project Edit > Checks**, and the
+**Flows** and **Host commands for flows** permissions in **Edit agent > Permissions**.
+See [Flows](../workspace/flows.md#permissions).
 
 ## Configuration file
 

@@ -74,6 +74,11 @@ The recipient runs `slopctl task show ID`, `task accept --id ID`,
 `task progress --id ID "note"`, then `task finish --id ID "result"` or
 `task fail --id ID "reason"`.
 
+A task can ask for a [structured result](../agents/agent-collaboration.md#structured-results):
+`--result NAME=KIND` on `task delegate` or `worker spawn`, where `KIND` is `text`, `int`,
+`bool` or choices like `approve|changes`. The recipient finishes with
+`task finish --field NAME=VALUE ... "result"`.
+
 Without `--id` (`show`: the positional ID) these act on your one unfinished task,
 which for a durable agent may differ from `SLOPWORLD_TASK_ID`; that is used only when
 none is open. With several open, the command refuses and lists them, like
@@ -186,14 +191,17 @@ a key, earlier key or ID; both are stored as IDs. Unknown targets are refused;
 
 ## Flows
 
-A flow is a project's `NAME.star` program that reacts to workspace events or is started
-with inputs. Commands take a flow name; `--project` defaults to a nonempty
+A [flow](../workspace/flows.md) is a project's `NAME.star` program that reacts to
+workspace events or is started with inputs. Commands take a flow name; `--project` defaults to a nonempty
 `SLOPWORLD_PROJECT`, and without it a name found in one project only is enough. See
 `slopctl flow --help`.
 
 - `flow list` prints each flow's mode (`off`, `dry_run`, `on`), owner, approval,
   validity and live runs; `flow show NAME` adds its triggers, inputs, diagnostics and
   the full source hash.
+- `flow templates` lists the built-in templates. `flow new NAME --template deliver`
+  copies one, with its tests, into a new flow NAME of `--project`; an existing flow
+  NAME is never replaced.
 - `flow check deliver.star` checks a local file and the `deliver_test.star` beside it
   without saving, printing `deliver.star:12:5: error: ... [stage/code]` lines and test
   results; it exits 1 on any error or failed test. `flow test NAME` runs the saved
@@ -222,7 +230,7 @@ with inputs. Commands take a flow name; `--project` defaults to a nonempty
 
 ## Decisions
 
-Decisions are questions to the user in the Inbox. Agents ask, read their own and
+Decisions are questions to the user in the [Inbox](../workspace/inbox.md). Agents ask, read their own and
 withdraw them; only the root token answers. See `slopctl decision --help`.
 
 ```sh
