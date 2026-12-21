@@ -31,5 +31,6 @@ edits. Agent trash is kept at least 14 days; restore with
 - [Library errands](../workspace/library.md) are temporary: no autostart or
   auto-resume, and their private state is removed.
 - [Workers](../reference/slopctl.md#workers-and-templates) stay stopped unless
-  `--one-shot`. A worker's exit or stop fails its unfinished task. Worktrees outlive them.
+  `--one-shot`; a one-shot worker is stopped and removed 10 seconds after its task ends.
+  A worker's exit or stop fails its unfinished task. Worktrees outlive them.
 - Containers: [Sidecar lifecycle](../installation/sidecar.md#lifecycle).

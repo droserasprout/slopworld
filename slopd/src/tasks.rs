@@ -53,7 +53,8 @@ impl Status {
 }
 
 /// Told about each task change once it is on disk, by the blocking writer that made it:
-/// the flow event journal (`application::flow_events`) turns these into task events. An
+/// the flow event journal (`application::flow_events`) turns these into task events, and
+/// `application::one_shot` stops one-shot workers whose task ended. An
 /// observer cannot fail or undo the change; it handles its own errors.
 pub(crate) trait TaskObserver: Send + Sync {
     /// `task` was written by `by`; `before` is its previously accepted status and history

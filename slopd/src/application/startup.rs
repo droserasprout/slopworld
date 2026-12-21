@@ -79,5 +79,6 @@ pub(crate) async fn start_sessions(
         .rearm()
         .await;
     manager.prune_stale_credentials().await;
+    super::one_shot::spawn(&application);
     Ok(application)
 }

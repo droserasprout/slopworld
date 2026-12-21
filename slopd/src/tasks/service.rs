@@ -95,7 +95,7 @@ pub(crate) struct Tasks {
     incarnation: u64,
     reserved: HashSet<String>,
     /// Told about every commit after its disk sync (see [`TaskObserver`]).
-    observer: Option<Arc<dyn TaskObserver>>,
+    observers: Vec<Arc<dyn TaskObserver>>,
 }
 
 impl Index {
@@ -183,7 +183,7 @@ impl Tasks {
             next_order: 0,
             incarnation: 0,
             reserved: HashSet::new(),
-            observer: None,
+            observers: Vec::new(),
         };
         for (order, task) in values {
             {
@@ -202,9 +202,9 @@ impl Tasks {
         Ok(store)
     }
 
-    /// Reports every later commit to `observer`, after its disk sync and publication.
+    /// Also reports every later commit to `observer`, after its disk sync and publication.
     pub(crate) fn observe(&mut self, observer: Arc<dyn TaskObserver>) {
-        self.observer = Some(observer);
+        self.observers.push(observer);
     }
 
     /// The index readers share; the store hands it to them once at construction.
@@ -266,7 +266,7 @@ impl Tasks {
             .map(|e| (e.task.status, e.task.history.len()));
         self.disk.put(&task, order, before.is_some())?;
         self.publish(task.clone(), order)?;
-        if let Some(observer) = &self.observer {
+        for observer in &self.observers {
             observer.persisted(before, &task, by);
         }
         Ok(task)
@@ -286,8 +286,10 @@ impl Tasks {
             }
             old
         };
-        if let (Some(observer), Some(old)) = (&self.observer, old) {
-            observer.retired(&old.task, by);
+        if let Some(old) = old {
+            for observer in &self.observers {
+                observer.retired(&old.task, by);
+            }
         }
         Ok(())
     }

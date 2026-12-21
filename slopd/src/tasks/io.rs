@@ -32,9 +32,10 @@ impl TaskStore {
             .map(Self::new)
     }
 
-    /// Reports every later task commit to `observer` (the flow event journal).
+    /// Also reports every later task commit to `observer` (the flow event journal, the
+    /// one-shot worker reaper).
     pub(crate) fn observe(&self, observer: Arc<dyn crate::tasks::TaskObserver>) {
-        // Called once at startup, before any operation could have poisoned the lock.
+        // Called at startup, before any operation could have poisoned the lock.
         self.writer
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

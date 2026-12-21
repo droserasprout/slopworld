@@ -43,6 +43,7 @@ pub(crate) mod boards;
 pub(crate) mod flow_events;
 pub(crate) mod flows;
 mod maintenance;
+pub(crate) mod one_shot;
 pub(crate) mod startup;
 mod usage;
 mod viewers;
@@ -57,6 +58,8 @@ pub(crate) struct Services {
     pub(crate) boards: boards::Store,
     /// The flow event journal: the board and workspace outboxes and their wake-up.
     pub(crate) flow_events: Arc<flow_events::FlowEvents>,
+    /// One-shot workers whose task ended, for the loop that stops them (`one_shot::spawn`).
+    pub(crate) one_shot_ends: Arc<one_shot::OneShotEnds>,
     pub(crate) catalogs: Arc<catalogs::CatalogState>,
     pub(crate) templates: AgentTemplates,
     pub(crate) client_preferences: client_preferences::Store,
@@ -119,6 +122,8 @@ impl Services {
         let boards = boards::Store::new(data.join("boards.sqlite3")).notifying(appended.clone());
         let flow_events = Arc::new(flow_events::FlowEvents::new(data, &boards, appended));
         tasks.observe(flow_events.workspace.clone());
+        let one_shot_ends = Arc::new(one_shot::OneShotEnds::new());
+        tasks.observe(one_shot_ends.clone());
         // Decision events go to the workspace outbox, after the decision commits.
         let decisions = crate::flows::decisions::DecisionStore::new(
             data.join(crate::flows::store::FILE_NAME),
@@ -132,6 +137,7 @@ impl Services {
             tasks,
             boards,
             flow_events,
+            one_shot_ends,
             catalogs: Arc::new(catalogs::CatalogState::new(None, None)),
             templates,
             browser_sessions: browser_sessions::BrowserSessions::new(

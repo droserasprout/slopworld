@@ -310,7 +310,9 @@ slopctl worker spawn --project repo --template review --worktree ID "Review the 
   tail. Needs worktree management permission; workers check only their own worktree.
 
 A worker's launch task is in `SLOPWORLD_TASK_ID` ([Task commands](#task-commands)).
-Workers stay as stopped sessions; `--one-shot` ones are removed on exit or stop.
+Workers stay as stopped sessions; `--one-shot` ones are removed on exit or stop. A
+one-shot worker is also stopped, and so removed, 10 seconds after its task is done, failed
+or canceled, unless a follow-up reopened the task or it holds another open task.
 Exit, stop, removal or a failed start fails the unfinished task; retry with a new task
 or start the worker by hand. Lifecycle permission lets an agent start, stop, restart
 or resume its workers (`slopctl agent stop NAME`).
