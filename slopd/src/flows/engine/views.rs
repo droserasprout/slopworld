@@ -58,8 +58,13 @@ impl RunView {
             ),
             WaitSpec::Check { runs } => format!("{} check runs", runs.len()),
             WaitSpec::Decision { .. } => "your decision".to_owned(),
-            WaitSpec::CardColumn { cards, column } => {
-                format!("{} in {column}", cards.join(", "))
+            WaitSpec::CardColumn {
+                cards,
+                column,
+                keys,
+            } => {
+                let named = if keys.is_empty() { cards } else { keys };
+                format!("{} in {column}", named.join(", "))
             }
             WaitSpec::Event { trigger, .. } => match trigger {
                 crate::flows::api::decl::TriggerSpec::Event { kind, .. } => {

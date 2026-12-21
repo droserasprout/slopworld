@@ -579,6 +579,7 @@ async fn wait_column(app: &Application, ctx: &RunContext, call: &Call) -> Result
         spec: WaitSpec::CardColumn {
             cards: places.iter().map(|place| place.card.id.clone()).collect(),
             column: args.column,
+            keys: places.iter().map(|place| place.card.key.clone()).collect(),
         },
         deadline_ms: deadline,
         effect: Json::Null,

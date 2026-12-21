@@ -307,6 +307,7 @@ fn waits_are_woken_only_by_events_that_may_satisfy_them() {
     let column = WaitSpec::CardColumn {
         cards: vec!["SW-1".to_owned()],
         column: "review".to_owned(),
+        keys: Vec::new(),
     };
     assert!(relevant(&column, &card_moved));
     let wanted = WaitSpec::Event {

@@ -193,7 +193,8 @@ async fn a_card_column_wait_is_satisfied_at_once_or_once_the_card_moves() {
         spec,
         WaitSpec::CardColumn {
             cards: vec![card.id.clone()],
-            column: "done".into()
+            column: "done".into(),
+            keys: vec![card.key.clone()],
         }
     );
     assert_eq!(deadline_ms, Some(ctx.now_ms + 3_600_000));

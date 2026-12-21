@@ -178,6 +178,9 @@ pub(crate) enum WaitSpec {
     CardColumn {
         cards: Vec<String>,
         column: String,
+        /// The cards' keys, for showing what the run waits on (absent in older waits).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<String>,
     },
     Event {
         trigger: crate::flows::api::decl::TriggerSpec,

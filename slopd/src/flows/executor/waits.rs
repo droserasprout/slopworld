@@ -424,7 +424,7 @@ pub(super) async fn check<R: ChildRuns>(
         }
         WaitSpec::Check { runs: ids } => worktrees::check_runs(app, ids).await,
         WaitSpec::Decision { decision } => inbox::check(app, decision).await,
-        WaitSpec::CardColumn { cards, column } => {
+        WaitSpec::CardColumn { cards, column, .. } => {
             board::check_column(app, ctx, cards, column).await
         }
         WaitSpec::Event {
