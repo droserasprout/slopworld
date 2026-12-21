@@ -519,3 +519,160 @@ fn oversized_arguments_are_refused_and_oversized_results_recorded_as_errors() {
         Some(Outcome::Error("the result larger than 1 MiB".to_owned()))
     );
 }
+
+fn spawn_call() -> Call {
+    Call {
+        name: "worker.spawn".to_owned(),
+        args: json!({"template": "t"}),
+    }
+}
+
+#[test]
+fn a_started_spawn_holds_a_worker_reservation_until_its_outcome_or_spawned_wait() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut db = database(dir.path());
+    for id in ["r1", "r2", "r3"] {
+        assert_eq!(create(&mut db, id, None).expect("create"), Created::Run);
+    }
+    let caps = WorkerCaps {
+        per_day: Some(2),
+        live: Some(5),
+    };
+    let first = record_spawn_started(&mut db, "r1", 0, &spawn_call(), None, caps, 200)
+        .expect("first spawn");
+    assert_eq!(
+        first,
+        Reservation {
+            others: 0,
+            refusal: None
+        }
+    );
+    let second = record_spawn_started(&mut db, "r2", 0, &spawn_call(), None, caps, 200)
+        .expect("second spawn");
+    assert_eq!(second.others, 1, "the first spawn's reservation counts");
+    assert_eq!(second.refusal, None);
+    let third = record_spawn_started(&mut db, "r3", 0, &spawn_call(), None, caps, 200)
+        .expect("third spawn");
+    assert_eq!(third.others, 2);
+    let refusal = third.refusal.expect("two reserved fill workers_per_day=2");
+    assert!(refusal.contains("is spawning 2"), "{refusal}");
+    // The refused spawn's refusal is its outcome: it releases its reservation.
+    record_outcome(&mut db, "r3", 0, &Outcome::Error(refusal), false, 200).expect("refused");
+
+    // A spawn that parked on its wait has spawned: counted, no longer reserved.
+    let wait = Wait {
+        idx: 0,
+        spec: WaitSpec::Sleep,
+        effect: json!(null),
+        deadline_ms: None,
+        since_ms: 200,
+    };
+    park(&mut db, "r1", &wait, RunStatus::Waiting, true, 200).expect("park");
+    let r2 = recheck_spawn(&mut db, "r2", 0, caps, 300).expect("recheck");
+    assert_eq!(
+        r2.others, 0,
+        "its own reservation and r1's spawned wait do not count"
+    );
+    assert!(r2.refusal.is_none(), "one spawn counted, one cap left");
+
+    // An uncertain spawn keeps its reservation.
+    let uncertain = Wait {
+        idx: 0,
+        spec: WaitSpec::Decision {
+            decision: "d1".to_owned(),
+        },
+        effect: json!(UNCERTAIN_EFFECT),
+        deadline_ms: None,
+        since_ms: 300,
+    };
+    park_wait(&db, "r2", &uncertain).expect("uncertain");
+    assert_eq!(create(&mut db, "r4", None).expect("create"), Created::Run);
+    let fourth = record_spawn_started(&mut db, "r4", 0, &spawn_call(), None, caps, 300)
+        .expect("fourth spawn");
+    assert_eq!(fourth.others, 1);
+    assert!(
+        fourth.refusal.is_some(),
+        "one spawned and one uncertain fill the cap"
+    );
+
+    // A spawn's value settles its reservation and counts the worker, together.
+    record_outcome(&mut db, "r2", 0, &Outcome::Value(json!({})), true, 300).expect("spawned");
+    assert_eq!(
+        count_starts(&db, "p", "deliver", Counter::Worker, 0).expect("count"),
+        2
+    );
+    assert_eq!(
+        recheck_spawn(&mut db, "r4", 0, caps, 300)
+            .expect("recheck")
+            .others,
+        0
+    );
+}
+
+#[test]
+fn a_step_write_that_fails_midway_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).expect("create");
+    record_started(&mut db, "r1", 0, &call("ask.host"), None, 200).expect("started");
+    db.execute_batch(
+        "CREATE TEMP TRIGGER crash BEFORE UPDATE OF status ON runs
+         BEGIN SELECT RAISE(ABORT, 'crashed'); END;",
+    )
+    .expect("trigger");
+    let wait = Wait {
+        idx: 0,
+        spec: WaitSpec::Decision {
+            decision: "d1".to_owned(),
+        },
+        effect: json!(null),
+        deadline_ms: None,
+        since_ms: 200,
+    };
+    assert!(park(&mut db, "r1", &wait, RunStatus::NeedsYou, false, 200).is_err());
+    assert_eq!(
+        load_wait(&db, "r1").expect("wait"),
+        None,
+        "no wait without its status"
+    );
+
+    db.execute_batch("DROP TRIGGER crash").expect("drop");
+    park(&mut db, "r1", &wait, RunStatus::NeedsYou, false, 200).expect("park");
+    db.execute_batch(
+        "CREATE TEMP TRIGGER crash BEFORE UPDATE OF status ON runs
+         BEGIN SELECT RAISE(ABORT, 'crashed'); END;",
+    )
+    .expect("trigger");
+    assert!(end_wait(&mut db, "r1", 0, &Outcome::Value(json!(1)), 300).is_err());
+    assert_eq!(
+        load_journal(&db, "r1").expect("journal")[0].state,
+        JournalState::Started
+    );
+    assert!(load_wait(&db, "r1").expect("wait").is_some());
+    assert!(skip_call(&mut db, "r1", 0, 300).is_err());
+    assert!(reopen(&mut db, "r1", 300).is_err());
+    assert!(
+        load_wait(&db, "r1").expect("wait").is_some(),
+        "the wait stays with its status"
+    );
+}
+
+#[test]
+fn cancelling_marks_the_run_s_cleanup_pending_in_the_same_transaction() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).expect("create");
+    create(&mut db, "r2", None).expect("create");
+    finish_run(&mut db, "r1", &Finish::Failed("no".to_owned()), 300).expect("fail");
+    finish_run(
+        &mut db,
+        "r2",
+        &Finish::Cancelled("cancelled by host".to_owned()),
+        300,
+    )
+    .expect("cancel");
+    assert_eq!(
+        crate::flows::store::pending_cleanups(&db).expect("list"),
+        ["r2"]
+    );
+}

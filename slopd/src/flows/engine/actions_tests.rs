@@ -166,13 +166,21 @@ async fn a_failed_cleanup_stays_pending_and_the_recheck_retries_it_until_done() 
         .cancel_failures
         .store(2, std::sync::atomic::Ordering::Release);
 
-    let row = h.engine.act(&run, RunAction::Cancel, &Actor::Host).await.unwrap();
+    let row = h
+        .engine
+        .act(&run, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
     assert_eq!(row.status, RunStatus::Cancelled);
     h.settle().await;
-    assert_eq!(h.pending_cleanups().await, [run.clone()]);
+    assert_eq!(h.pending_cleanups().await, std::slice::from_ref(&run));
 
     h.recheck().await;
-    assert_eq!(h.pending_cleanups().await, [run.clone()], "failed again");
+    assert_eq!(
+        h.pending_cleanups().await,
+        std::slice::from_ref(&run),
+        "failed again"
+    );
     h.recheck().await;
     assert!(h.pending_cleanups().await.is_empty());
     assert_eq!(h.exec().cancelled.lock().unwrap().len(), 3);
@@ -192,15 +200,23 @@ async fn a_crash_between_the_cancel_and_its_cleanup_is_cleaned_up_at_restart() {
     let id = run.clone();
     h.engine
         .db(move |db| {
-            runs::finish_run(db, &id, &Finish::Cancelled("cancelled by host".to_owned()), 1)
+            runs::finish_run(
+                db,
+                &id,
+                &Finish::Cancelled("cancelled by host".to_owned()),
+                1,
+            )
         })
         .await
         .unwrap();
-    assert_eq!(h.pending_cleanups().await, [run.clone()]);
+    assert_eq!(h.pending_cleanups().await, std::slice::from_ref(&run));
     assert!(h.exec().cancelled.lock().unwrap().is_empty());
 
     h.restart().await;
-    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
     assert!(h.pending_cleanups().await.is_empty());
 }
 
@@ -216,12 +232,18 @@ async fn a_cancel_during_a_call_keeps_its_cleanup_pending_until_the_call_returns
         .await
         .unwrap();
     // The call may still open something: the mark outlives the immediate cleanup.
-    assert_eq!(h.pending_cleanups().await, [run.clone()]);
-    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert_eq!(h.pending_cleanups().await, std::slice::from_ref(&run));
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        std::slice::from_ref(&run)
+    );
 
     // The daemon dies before the call returns: recovery cleans up again.
     h.crash().await;
-    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone(), run.clone()]);
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        [run.clone(), run.clone()]
+    );
     assert!(h.pending_cleanups().await.is_empty());
 }
 

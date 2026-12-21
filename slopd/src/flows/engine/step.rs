@@ -509,10 +509,7 @@ impl<X: Executor + 'static> Engine<X> {
             let journaled = Journal::New {
                 line: evaluation.line,
             };
-            match self
-                .dispatch(row, ctx, idx, &call, journaled, caps)
-                .await?
-            {
+            match self.dispatch(row, ctx, idx, &call, journaled, caps).await? {
                 Dispatch::Stopped => return Ok(()),
                 Dispatch::Refused(refusal) => {
                     // The engine's own refusal is the call's error: the script raises it there.
@@ -688,7 +685,8 @@ impl<X: Executor + 'static> Engine<X> {
                 self.host.withdraw_run(&row.id).await;
                 if status == RunStatus::Cancelled {
                     let (id, now) = (row.id.clone(), self.host.now_ms());
-                    self.db(move |db| store::retry_cleanup(db, &id, now)).await?;
+                    self.db(move |db| store::retry_cleanup(db, &id, now))
+                        .await?;
                     self.clean_up_in_lane(row, ctx).await?;
                 }
                 Ok(true)

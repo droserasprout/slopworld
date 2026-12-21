@@ -817,7 +817,11 @@ async fn a_spawn_in_flight_holds_the_flow_s_worker_cap_against_another_run() {
     let error = row.error.unwrap();
     assert!(error.contains("is spawning 1"), "{error}");
     assert!(error.contains("live_workers=1"), "{error}");
-    assert_eq!(spawns(&h), 1, "the refused spawn never reached the executor");
+    assert_eq!(
+        spawns(&h),
+        1,
+        "the refused spawn never reached the executor"
+    );
 
     h.exec().value("worker.spawn", spawned_worker());
     release.notify_one();
@@ -930,8 +934,7 @@ async fn a_wait_parks_with_its_status_or_not_at_all() {
         None,
     );
     // The status write fails after the wait was written (a crash between them).
-    let db = crate::flows::store::open(&h.dir.path().join(crate::flows::store::FILE_NAME))
-        .unwrap();
+    let db = crate::flows::store::open(&h.dir.path().join(crate::flows::store::FILE_NAME)).unwrap();
     db.execute_batch(
         "CREATE TRIGGER crash BEFORE UPDATE OF status ON runs WHEN NEW.status = 'needs_you'
          BEGIN SELECT RAISE(ABORT, 'crashed'); END;",

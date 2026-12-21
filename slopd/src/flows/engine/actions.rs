@@ -132,7 +132,11 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// Ends a live run as cancelled, outside its lane, and cleans up through the executor at
     /// once (a call in flight may run long). False when the run had already ended.
-    pub(super) async fn cancel_run(self: &Arc<Self>, row: &RunRow, by: &Actor) -> anyhow::Result<bool> {
+    pub(super) async fn cancel_run(
+        self: &Arc<Self>,
+        row: &RunRow,
+        by: &Actor,
+    ) -> anyhow::Result<bool> {
         let reason = format!("cancelled by {}", by.label());
         if !self.finish(row, Finish::Cancelled(reason)).await? {
             return Ok(false);
@@ -165,7 +169,11 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// A cancelled run's pending cleanup, from its lane: no call of the run runs meanwhile, so
     /// a cleanup that completed clears the mark. A failed one stays for the next try.
-    pub(super) async fn clean_up_in_lane(&self, row: &RunRow, ctx: &RunContext) -> anyhow::Result<()> {
+    pub(super) async fn clean_up_in_lane(
+        &self,
+        row: &RunRow,
+        ctx: &RunContext,
+    ) -> anyhow::Result<()> {
         if let Some(generation) = self.run_cleanup(row, ctx).await? {
             let id = row.id.clone();
             self.db(move |db| store::finish_cleanup(db, &id, generation))
@@ -186,7 +194,8 @@ impl<X: Executor + 'static> Engine<X> {
             Err(error) => {
                 tracing::warn!(run = %row.id, "cleaning up a cancelled run, retrying later: {error:#}");
                 let (id, now) = (row.id.clone(), self.host.now_ms());
-                self.db(move |db| store::retry_cleanup(db, &id, now)).await?;
+                self.db(move |db| store::retry_cleanup(db, &id, now))
+                    .await?;
                 Ok(None)
             }
         }
@@ -225,7 +234,10 @@ impl<X: Executor + 'static> Engine<X> {
                 drop(reply.send(Err(error)));
                 // The Inbox's answer came first: apply it now.
                 if let Err(error) = self.step(run, None).await {
-                    tracing::warn!(run, "flow run step after an answered decision failed: {error:#}");
+                    tracing::warn!(
+                        run,
+                        "flow run step after an answered decision failed: {error:#}"
+                    );
                 }
                 return;
             }
@@ -266,9 +278,14 @@ impl<X: Executor + 'static> Engine<X> {
         };
         // Read before anything changes: when it cannot be read, nothing did.
         let caps = match act {
-            Act::Retry => self.retry_caps(&row, &entry.call).await?.map_err(|unavailable| {
-                ActError::Unavailable(format!("the flow cannot be evaluated now: {unavailable}"))
-            })?,
+            Act::Retry => self
+                .retry_caps(&row, &entry.call)
+                .await?
+                .map_err(|unavailable| {
+                    ActError::Unavailable(format!(
+                        "the flow cannot be evaluated now: {unavailable}"
+                    ))
+                })?,
             Act::Skip => None,
         };
         if let Some(wait) = wait.filter(uncertain_wait)

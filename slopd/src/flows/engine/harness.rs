@@ -499,7 +499,9 @@ impl Executor for FakeExecutor {
         lock(&self.cancelled).push(ctx.run.clone());
         let failing = self
             .cancel_failures
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
             .is_ok();
         if failing {
             anyhow::bail!("the task store is busy");

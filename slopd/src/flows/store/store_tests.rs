@@ -35,3 +35,35 @@ fn text_enums_round_trip() {
     assert!(!RunStatus::Failed.is_live());
     assert_eq!(FlowMode::parse("dry_run"), Some(FlowMode::DryRun));
 }
+
+#[test]
+fn a_pending_cleanup_clears_only_at_the_generation_an_attempt_read() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = open(&dir.path().join(FILE_NAME)).expect("open");
+    db.execute("INSERT INTO sources VALUES ('h', 'p', 'd.star', '', 0)", [])
+        .expect("source");
+    db.execute(
+        "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status, started_ms, updated_ms)
+         VALUES ('r1', 'p', 'deliver', 'h', '{}', '{}', '{}', 'on', 'cancelled', 0, 0)",
+        [],
+    )
+    .expect("run");
+    assert_eq!(pending_cleanup(&db, "r1").expect("read"), None);
+
+    add_cleanup(&db, "r1", 5).expect("add");
+    add_cleanup(&db, "r1", 6).expect("adding again keeps the mark");
+    assert_eq!(pending_cleanup(&db, "r1").expect("read"), Some(0));
+    assert_eq!(pending_cleanups(&db).expect("list"), ["r1"]);
+
+    // An attempt read generation 0; another failed meanwhile and bumped it.
+    retry_cleanup(&db, "r1", 7).expect("retry");
+    assert!(!finish_cleanup(&db, "r1", 0).expect("stale finish"));
+    assert_eq!(pending_cleanup(&db, "r1").expect("read"), Some(1));
+    assert!(finish_cleanup(&db, "r1", 1).expect("finish"));
+    assert!(pending_cleanups(&db).expect("list").is_empty());
+    assert!(!finish_cleanup(&db, "r1", 1).expect("finishing twice is harmless"));
+
+    // A retry with no mark left (a call in flight at the cancel returned) marks it again.
+    retry_cleanup(&db, "r1", 8).expect("mark again");
+    assert_eq!(pending_cleanup(&db, "r1").expect("read"), Some(0));
+}
