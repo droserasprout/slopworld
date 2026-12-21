@@ -25,16 +25,15 @@ clears, or by explicit `dismiss`:
   the agent prints new output after going idle (`FrameEffects::resumed`, `Live::went_idle`);
   a title-only change is no answer, even though it makes the agent Working again, and
   neither is a render at new dimensions (a resize changes the row count, not the output).
-  A bell's frame commit numbers its prompt (`LivePrompts`) before the screen goes out and
-  before the entry is raised, so the user can answer a prompt that has no entry yet.
-  Resumed work answers every prompt rung at its commit, and resolves the entry pending
-  then; a bell published before those delayed effects keeps its own. User input carries
-  the prompt and the entry pending when it was typed (`QueuedInput::prompt`, `answers`)
-  and answers them only after tmux took it for the same run: a refused or discarded
-  send, or a newer prompt, stays. Publication raises no entry for an answered prompt, and
-  an entry raised while its prompt is answered resolves at once. An answer clears the
-  bell latch when no newer prompt waits, so the next prompt rings anew. An entry restored
-  from before a restart has no prompt; input typed while it is pending resolves it.
+  Every needs-input prompt gets a monotonic per-session ID at the frame commit that
+  latches its bell (`LivePrompts`), before its screen goes out. Each prompt step runs
+  under the live write lock and compares IDs there: publication reads its settings first,
+  then raises only if its ID is the newest and unanswered, and registers the entry in the
+  same critical section; user input carries the ID pending when it was typed
+  (`QueuedInput::prompt`) and, once tmux took it for the same run, answers that ID and
+  earlier ones, resolving their entry and clearing the bell latch only when no newer
+  prompt waits; resumed work answers every ID rung at its commit. An entry restored from
+  before a restart (or moved by a rename) gets an ID at the row's first prompt step.
   Stopping the session also resolves it.
 - Agent exited: the next run's first frame (`revived`); forgetting the session. Renaming
   a stopped agent moves its pending entries to the new name (`rename_session`).
