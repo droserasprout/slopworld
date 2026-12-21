@@ -393,3 +393,61 @@ fn key_text_takes_ids_of_typed_values() {
     );
     assert_eq!(key_text(&json!(3)), "3");
 }
+
+#[tokio::test]
+async fn a_typed_input_from_a_caller_is_read_again_and_only_a_parents_is_trusted() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let forged = json!({"$type": "Worktree", "id": "w9", "name": "forged", "path": "/etc"});
+    let run = h.start("waiter", json!({"wt": forged})).await.unwrap();
+    let read: Vec<Json> = h
+        .exec()
+        .executed
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, _, call)| call.name == "worktree.get")
+        .map(|(_, _, call)| call.args.clone())
+        .collect();
+    assert_eq!(read, [json!({"worktree": "w9"})], "read again by its id");
+    let (inputs, _) = super::super::meta::split(&run.inputs);
+    assert_eq!(
+        inputs["wt"]["name"], "w9",
+        "the read value, not the forged one"
+    );
+    assert_eq!(inputs["wt"].get("path"), None);
+    assert_eq!(run.key.as_deref(), Some("w9"));
+
+    let nameless = h
+        .start("waiter", json!({"wt": {"$type": "Worktree", "name": "x"}}))
+        .await
+        .unwrap_err();
+    assert!(matches!(nameless, StartError::Invalid(_)), "{nameless}");
+
+    // A child start passes values its parent's journal read: taken as they are.
+    h.host.save(
+        "child",
+        r#"
+def main(wt: Worktree):
+    return wt.name
+
+flow(name="Child", on=start(), inputs={"wt": param.worktree()}, main=main)
+"#,
+        FlowMode::On,
+    );
+    h.exec().executed.lock().unwrap().clear();
+    let ctx = super::super::step::context(&run, Default::default(), h.host.now_ms());
+    let typed = super::super::harness::worktree("w5");
+    let started = h
+        .engine
+        .start_child(&ctx, "child", &json!({"wt": typed}))
+        .await;
+    let Outcome::Value(child) = started else {
+        panic!("child refused: {started:?}");
+    };
+    h.settle().await;
+    let child = h.run(child["id"].as_str().unwrap()).await;
+    assert_eq!(child.result, Some(json!("w5")));
+    assert!(h.exec().calls().iter().all(|name| name != "worktree.get"));
+}

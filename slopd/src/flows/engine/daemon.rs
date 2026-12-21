@@ -12,7 +12,7 @@ use serde_json::Value as Json;
 use tokio::sync::Notify;
 
 use super::actions::UNCERTAIN_CHOICES;
-use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Grant, UncertainAsk};
+use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Granted, UncertainAsk};
 use super::service::{Engine, Evaluator};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::application::{Application, Event};
@@ -38,7 +38,7 @@ pub(crate) trait FlowCatalog: Send + Sync {
     /// The owner's current permissions ∩ the flow's limits (`flow_permissions`), with the
     /// owner's own `host_commands` permission (the host narrows it to the flow's limits), or why
     /// its runs can no longer act.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>>;
+    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
 }
 
 /// No flows: the catalog until the flow store registers its own.
@@ -57,12 +57,8 @@ impl FlowCatalog for NoFlows {
         Box::pin(async { Ok(Vec::new()) })
     }
 
-    fn grant<'a>(
-        &'a self,
-        _project: &'a str,
-        _flow: &'a str,
-    ) -> BoxFuture<'a, Result<Grant, Gone>> {
-        Box::pin(async { Err(Gone::Flow) })
+    fn grant<'a>(&'a self, _project: &'a str, _flow: &'a str) -> BoxFuture<'a, Granted> {
+        Box::pin(async { Ok(Err(Gone::Flow)) })
     }
 }
 
@@ -144,18 +140,14 @@ impl EngineHost for DaemonHost {
 
     /// The catalog's grant, with `host_commands` per the ownership rule
     /// ([`super::host::host_commands`]) against the flow's current declaration.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>> {
+    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted> {
         Box::pin(async move {
-            let mut grant = self.catalog.grant(project, flow).await?;
-            let entry = match self.catalog.flow(project, flow).await {
-                Ok(Some(entry)) => entry,
-                Ok(None) => return Err(Gone::Flow),
-                Err(error) => {
-                    // Fail closed: no commands rather than the owner's whole list.
-                    tracing::warn!(project, flow, "reading the flow for its grant: {error:#}");
-                    grant.host_commands.clear();
-                    return Ok(grant);
-                }
+            let mut grant = match self.catalog.grant(project, flow).await? {
+                Ok(grant) => grant,
+                Err(gone) => return Ok(Err(gone)),
+            };
+            let Some(entry) = self.catalog.flow(project, flow).await? else {
+                return Ok(Err(Gone::Flow));
             };
             let limits = entry
                 .declaration
@@ -164,7 +156,7 @@ impl EngineHost for DaemonHost {
                 .unwrap_or_default();
             grant.host_commands =
                 super::host::host_commands(&entry.owner, &grant.host_commands, limits);
-            Ok(grant)
+            Ok(Ok(grant))
         })
     }
 

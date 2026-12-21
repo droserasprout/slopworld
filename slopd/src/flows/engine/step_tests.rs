@@ -512,3 +512,23 @@ async fn a_flow_in_dry_run_starts_dry_runs_whose_calls_execute_dry() {
             .all(|(_, mode, _)| *mode == FlowMode::DryRun)
     );
 }
+
+#[tokio::test]
+async fn a_grant_that_cannot_be_read_retries_the_step_instead_of_failing_the_run() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.host
+        .grant_failures
+        .store(1, std::sync::atomic::Ordering::Release);
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Waiting, "{:?}", row.error);
+    assert!(h.host.withdrawn_runs.lock().unwrap().is_empty());
+
+    // The store answers again: the retry steps it on.
+    h.host.advance(super::super::service::RETRY_MS);
+    h.engine.wake_due(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+}

@@ -68,6 +68,9 @@ pub(crate) fn host_commands(
     }
 }
 
+/// A grant read: the grant, why runs can no longer act, or (outer `Err`) a failed read.
+pub(crate) type Granted = anyhow::Result<Result<Grant, Gone>>;
+
 /// Why a flow's runs can no longer act: they fail at their next step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Gone {
@@ -130,8 +133,9 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// Every saved flow whose mode is not Off.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
 
-    /// What runs of a flow may do now, or why they cannot act at all.
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>>;
+    /// What runs of a flow may do now, or why they cannot act at all. The outer `Err` is a
+    /// read that failed (a busy store): the step is retried, never failed.
+    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
 
     /// Live workers that runs of this flow spawned (for `limits(live_workers=)`).
     fn live_workers<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, u32>;

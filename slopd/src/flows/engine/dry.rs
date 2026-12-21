@@ -60,6 +60,7 @@ impl<X: Executor + 'static> Engine<X> {
                 &declaration,
                 &request.inputs,
                 request.caller_agent.as_deref(),
+                super::starts::Typed::Reread,
             )
             .await?,
         );

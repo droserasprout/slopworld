@@ -137,6 +137,8 @@ impl<X: Executor + 'static> Engine<X> {
             .host
             .grant(&row.project, &row.flow)
             .await
+            .ok()
+            .and_then(Result::ok)
             .unwrap_or_default();
         let ctx = context(row, grant, now);
         if let Err(error) = self.executor.cancel(&ctx).await {

@@ -12,7 +12,7 @@ use serde_json::{Value as Json, json};
 use tokio::sync::Notify;
 
 use super::evaluate::{Limits, Sources, declare};
-use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Grant, UncertainAsk};
+use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, UncertainAsk};
 use super::service::{Engine, Evaluator};
 use crate::flows::api::call::Call;
 use crate::flows::events::{
@@ -99,6 +99,8 @@ pub(crate) struct FakeHost {
     pub(crate) changed: Mutex<Vec<String>>,
     /// What `grant` answers for a saved flow.
     pub(crate) grant: Mutex<Grant>,
+    /// How many next `grant` reads fail (a busy store).
+    pub(crate) grant_failures: AtomicU32,
 }
 
 impl Default for FakeHost {
@@ -118,6 +120,7 @@ impl Default for FakeHost {
             withdrawn_runs: Mutex::default(),
             changed: Mutex::default(),
             grant: Mutex::default(),
+            grant_failures: AtomicU32::new(0),
         }
     }
 }
@@ -206,18 +209,25 @@ impl EngineHost for FakeHost {
         Box::pin(async move { Ok(active) })
     }
 
-    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>> {
+    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted> {
         let exists = lock(&self.flows)
             .iter()
             .any(|saved| saved.project == project && saved.name == flow);
         let gone = lock(&self.gone).clone();
         let grant = lock(&self.grant).clone();
+        let failing = self.grant_failures.load(Ordering::Acquire) > 0;
+        if failing {
+            self.grant_failures.fetch_sub(1, Ordering::AcqRel);
+        }
         Box::pin(async move {
-            match (gone, exists) {
+            if failing {
+                anyhow::bail!("database is locked");
+            }
+            Ok(match (gone, exists) {
                 (Some(gone), _) => Err(gone),
                 (None, false) => Err(Gone::Flow),
                 (None, true) => Ok(grant),
-            }
+            })
         })
     }
 

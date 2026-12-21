@@ -37,7 +37,9 @@ pub(crate) struct StartRequest {
     pub(crate) project: String,
     pub(crate) flow: String,
     /// Input name to a raw value (worktree id or name, agent name, card key, scalar) or a
-    /// typed value (`"$type"` record, from `flows.start`).
+    /// typed value (`"$type"` record). Typed values are taken as they are only from
+    /// `flows.start` (a `parent`, whose journal read them); any other start reads them again
+    /// by id with the run's scope, so a caller cannot forge one.
     pub(crate) inputs: Json,
     pub(crate) trigger: RunTrigger,
     /// Start a dry run even when the flow is On.
@@ -195,6 +197,7 @@ impl<X: Executor + 'static> Engine<X> {
                 declaration,
                 &request.inputs,
                 request.caller_agent.as_deref(),
+                Typed::from_parent(request.parent.is_some()),
             )
             .await?;
         let key = declaration
@@ -325,6 +328,7 @@ impl<X: Executor + 'static> Engine<X> {
             .host
             .grant(project, name)
             .await
+            .map_err(|error| StartError::Unavailable(format!("{error:#}")))?
             .map_err(|gone| StartError::Refused(gone.message()))?;
         Ok(Admissible {
             flow,
@@ -375,6 +379,7 @@ impl<X: Executor + 'static> Engine<X> {
         declaration: &FlowDecl,
         raw: &Json,
         caller_agent: Option<&str>,
+        typed: Typed,
     ) -> Result<Map<String, Json>, StartError> {
         let given = match raw {
             Json::Null => Map::new(),
@@ -407,7 +412,7 @@ impl<X: Executor + 'static> Engine<X> {
                     }
                 },
             };
-            let value = self.resolve_input(ctx, name, spec, value).await?;
+            let value = self.resolve_input(ctx, name, spec, value, typed).await?;
             resolved.insert(name.clone(), value);
         }
         // `param.agent(default="attached")`: the calling agent, else the one agent attached
@@ -434,6 +439,7 @@ impl<X: Executor + 'static> Engine<X> {
         name: &str,
         spec: &ParamSpec,
         value: Json,
+        typed: Typed,
     ) -> Result<Json, StartError> {
         let wrong = |wanted: &str| {
             StartError::Invalid(format!("input {name} must be {wanted}, not {value}"))
@@ -445,10 +451,13 @@ impl<X: Executor + 'static> Engine<X> {
                     ParamKind::Agent => ("Agent", "agent.get", "name"),
                     _ => ("Card", "card.get", "key"),
                 };
-                if value.get("$type").and_then(Json::as_str) == Some(tag) {
-                    return Ok(value);
-                }
-                let Some(text) = value.as_str() else {
+                let text = match value.get("$type").and_then(Json::as_str) {
+                    Some(given) if given == tag && typed == Typed::Trusted => return Ok(value),
+                    // Read again by what names it: the record's fields are not believed.
+                    Some(given) if given == tag => value.get(field_of(tag)).and_then(Json::as_str),
+                    _ => value.as_str(),
+                };
+                let Some(text) = text else {
                     return Err(wrong(&format!("a {} name", tag.to_lowercase())));
                 };
                 self.read(ctx, name, call, json!({ field: text })).await
@@ -652,7 +661,30 @@ fn start_context(
     context(&row, grant.clone(), now)
 }
 
-/// Whether an event was caused by a run of this same flow.
+/// Whether typed (`"$type"`) input values are taken as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Typed {
+    /// From a parent run's journal (`flows.start`): already read with a run's scope.
+    Trusted,
+    /// From a caller (routes, dry runs, events): read again by id.
+    Reread,
+}
+
+impl Typed {
+    fn from_parent(child: bool) -> Self {
+        if child { Self::Trusted } else { Self::Reread }
+    }
+}
+
+/// The field a typed record is read again by: a worktree's id, an agent's name, a card's key.
+fn field_of(tag: &str) -> &'static str {
+    match tag {
+        "Worktree" => "id",
+        "Agent" => "name",
+        _ => "key",
+    }
+}
+
 /// What [`Engine::commit`] admitted: a new row, or the row an earlier start of the same
 /// event made.
 enum Committed {
@@ -685,6 +717,7 @@ fn start_mode(
     })
 }
 
+/// Whether an event was caused by a run of this same flow.
 fn own_event(flow: &FlowEntry, cause: Option<&Cause>, causing: Option<&RunRow>) -> bool {
     match (cause, causing) {
         (_, Some(run)) => run.project == flow.project && run.flow == flow.name,

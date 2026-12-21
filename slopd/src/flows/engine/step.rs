@@ -69,7 +69,7 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Guards ──
 
     /// Fails the run past its wall time or when its flow or owner is gone; otherwise its
-    /// context for this step.
+    /// context for this step. A grant that could not be read is an `Err` and a retry.
     pub(super) async fn guard(&self, row: &RunRow) -> Result<Option<RunContext>> {
         let now = self.host.now_ms();
         let (_, meta) = meta::split(&row.inputs);
@@ -79,10 +79,15 @@ impl<X: Executor + 'static> Engine<X> {
             return Ok(None);
         }
         match self.host.grant(&row.project, &row.flow).await {
-            Ok(grant) => Ok(Some(context(row, grant, now))),
-            Err(gone) => {
+            Ok(Ok(grant)) => Ok(Some(context(row, grant, now))),
+            Ok(Err(gone)) => {
                 self.fail_parked(row, &gone.message()).await?;
                 Ok(None)
+            }
+            // A failed read is no verdict: the run steps again later.
+            Err(error) => {
+                self.retry_later(&row.id);
+                Err(error.context("reading the flow's grant"))
             }
         }
     }
