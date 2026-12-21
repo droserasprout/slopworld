@@ -1130,6 +1130,70 @@ fn a_reopened_task_drops_the_previous_finishs_fields_and_verdict() {
 }
 
 #[test]
+fn an_untaken_reopen_restores_the_previous_fields_and_verdict_after_a_reload() {
+    let mut f = Fixture::new();
+    let worker = f
+        .tasks
+        .create_worker(
+            "host".into(),
+            "worker".into(),
+            "work".into(),
+            "host".into(),
+            true,
+        )
+        .unwrap();
+    let fields =
+        result::Fields::from([("verdict".to_owned(), result::FieldValue::Text("ok".into()))]);
+    let gate = Gate {
+        passed: true,
+        attempts: 1,
+        ..Gate::default()
+    };
+    f.tasks
+        .update_gated(
+            "worker",
+            "worker",
+            &worker.id,
+            Status::Done,
+            Some("first".into()),
+            Some(gate),
+            Some(fields.clone()),
+        )
+        .unwrap();
+    f.tasks
+        .reopen_for_followup(&worker.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    // The daemon restarts while the follow-up is untaken; then the worker exits.
+    let mut reloaded = Tasks::load_records(&f.root).unwrap();
+    let reopened = reloaded.get("host", &worker.id).unwrap();
+    assert_eq!(reopened.fields, None);
+    assert!(!reopened.gate.unwrap().passed);
+    reloaded
+        .fail_worker(&worker.id, "worker", "worker session stopped".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &worker.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Done);
+    assert_eq!(kept.fields, Some(fields));
+    assert!(kept.gate.unwrap().passed);
+    assert_eq!(kept.set_aside, None);
+
+    // A follow-up the worker took leaves nothing set aside to restore.
+    let mut tasks = Tasks::load_records(&f.root).unwrap();
+    tasks
+        .reopen_for_followup(&worker.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    let accepted = tasks
+        .update("worker", "worker", &worker.id, Status::Accepted, None)
+        .unwrap();
+    assert_eq!((accepted.fields, accepted.set_aside), (None, None));
+}
+
+#[test]
 fn only_the_sender_holds_a_task_to_the_gate_and_a_reopen_keeps_the_hold() {
     let mut f = Fixture::new();
     let task = f.create("work");

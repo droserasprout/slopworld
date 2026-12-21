@@ -349,6 +349,7 @@ impl Tasks {
                 fields: None,
                 hold_gate: options.hold_gate,
                 project_id: options.projects.task_project(),
+                set_aside: None,
             },
             self.next_order,
             &by,
@@ -561,11 +562,17 @@ impl Tasks {
         let mut task = previous.clone();
         task.record_update(by.label().into(), Status::Queued, Some(REOPEN_NOTE.into()));
         // The previous finish's values and verdict belong to that finish: a wait on the
-        // reopened task must not read them as the next result.
-        task.fields = None;
-        if let Some(gate) = &mut task.gate {
+        // reopened task must not read them as the next result. They are set aside, and
+        // come back if the recipient exits without taking the follow-up.
+        let passed = task.gate.as_mut().is_some_and(|gate| {
+            let passed = gate.passed;
             gate.passed = false;
-        }
+            passed
+        });
+        task.set_aside = Some(super::SetAside {
+            fields: task.fields.take(),
+            passed,
+        });
         let history = task.history.len();
         self.persist(task, order, &by)?;
         Ok(Some(Reopened {
@@ -665,7 +672,12 @@ impl Tasks {
                 }
                 None => format!("Follow-up not answered ({note}). Kept the earlier result."),
             };
+            let set_aside = task.set_aside.take().unwrap_or_default();
             task.record_update(Writer::DAEMON.into(), result.status, Some(kept));
+            task.fields = set_aside.fields;
+            if let Some(gate) = &mut task.gate {
+                gate.passed = set_aside.passed;
+            }
             return self.persist(task, order, &Writer::Daemon).map(Some);
         }
         task.record_update(Writer::DAEMON.into(), Status::Failed, Some(note));

@@ -197,6 +197,20 @@ pub struct Task {
     /// of either agent does not change it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) project_id: String,
+    /// The finished result a follow-up reopen set aside while the task is queued again: the
+    /// fields and gate verdict come back if the recipient exits without taking the
+    /// follow-up. Any later status change drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) set_aside: Option<SetAside>,
+}
+
+/// A reopened task's previous finish, beyond the status and note its history keeps.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SetAside {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fields: Option<result::Fields>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) passed: bool,
 }
 
 /// What a sender sets on a new task besides its participants and body.
@@ -258,6 +272,7 @@ pub struct Gate {
 
 impl Task {
     fn record_update(&mut self, sender: String, status: Status, note: Option<String>) {
+        self.set_aside = None;
         self.status = status;
         self.note.clone_from(&note);
         // Strictly increasing per task, even when two updates share a millisecond or the
@@ -305,6 +320,7 @@ impl Task {
             fields: self.fields.clone(),
             hold_gate: self.hold_gate,
             project_id: self.project_id.clone(),
+            set_aside: None,
         }
     }
 

@@ -330,6 +330,7 @@ fn summary_keeps_short_bodies_whole_and_cuts_long_ones_on_a_character() {
         fields: None,
         hold_gate: false,
         project_id: String::new(),
+        set_aside: None,
     };
     let short = task("  two\n\tlines  ").summary();
     assert_eq!(short.body, "two lines");
@@ -365,6 +366,7 @@ fn update_times_increase_per_task_on_ties_and_a_clock_behind_the_record() {
         fields: None,
         hold_gate: false,
         project_id: String::new(),
+        set_aside: None,
     };
     task.record_update("bob".into(), Status::Working, None);
     assert_eq!(task.updated_ms, ahead + 1);
