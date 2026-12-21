@@ -19,9 +19,9 @@ use starlark::syntax::AstModule;
 use starlark::syntax::ast::{ArgumentP, AstExpr, AstLiteral, ExprP};
 use starlark::typing::{AstModuleTypecheck, Interface};
 
-use super::CHECK_TEST_DEADLINE;
 use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
 use super::testing::{TestFileError, TestResult, run_tests};
+use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
 use crate::config::timer_trigger::duration;
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
@@ -791,8 +791,10 @@ fn collect(ast: &AstModule, expr: &AstExpr, sites: &mut Vec<CallSite>) {
         let mut keywords = Vec::new();
         for arg in &args.args {
             match &arg.node {
-                ArgumentP::Positional(value) => positional.push(literal(value)),
-                ArgumentP::Named(name, value) => keywords.push((name.node.clone(), literal(value))),
+                ArgumentP::Positional(value) => positional.push(literal(value, 0)),
+                ArgumentP::Named(name, value) => {
+                    keywords.push((name.node.clone(), literal(value, 0)));
+                }
                 ArgumentP::Args(_) | ArgumentP::KwArgs(_) => {}
             }
         }
@@ -821,7 +823,15 @@ fn dotted(expr: &AstExpr) -> Option<String> {
 
 /// A literal argument as JSON: strings, numbers, `True`/`False`/`None`, and lists, tuples and
 /// dicts of literals.
-fn literal(expr: &AstExpr) -> Option<Json> {
+/// A literal argument as JSON; `None` for anything else, a literal nested deeper than
+/// [`MAX_VALUE_DEPTH`] included (it is refused when the flow runs, and the facts stay small
+/// enough to decode).
+fn literal(expr: &AstExpr, depth: usize) -> Option<Json> {
+    let inner = depth.saturating_add(1);
+    let nested = matches!(expr.node, ExprP::List(_) | ExprP::Tuple(_) | ExprP::Dict(_));
+    if nested && inner > MAX_VALUE_DEPTH {
+        return None;
+    }
     match &expr.node {
         ExprP::Literal(AstLiteral::String(text)) => Some(Json::String(text.node.clone())),
         ExprP::Literal(AstLiteral::Int(int)) => {
@@ -835,17 +845,17 @@ fn literal(expr: &AstExpr) -> Option<Json> {
         },
         ExprP::List(items) | ExprP::Tuple(items) => items
             .iter()
-            .map(literal)
+            .map(|item| literal(item, inner))
             .collect::<Option<Vec<_>>>()
             .map(Json::Array),
         ExprP::Dict(pairs) => {
             let mut map = serde_json::Map::new();
             for (key, value) in pairs {
-                let Some(Json::String(key)) = literal(key) else {
+                let Some(Json::String(key)) = literal(key, inner) else {
                     return None;
                 };
                 // A dict value that is not a literal (`choice(...)`) still counts as present.
-                map.insert(key, literal(value).unwrap_or(Json::Null));
+                map.insert(key, literal(value, inner).unwrap_or(Json::Null));
             }
             Some(Json::Object(map))
         }

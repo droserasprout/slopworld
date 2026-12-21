@@ -581,3 +581,23 @@ fn top_level_spin() -> String {
         "R = range(1000)\nX = [0 for a in R for b in R if False]\ndef main():\n    return 1\n{DECLARE}"
     )
 }
+
+#[test]
+fn values_nest_at_most_max_value_depth() {
+    let nested = |levels: usize| (0..levels).fold(json!(1), |inner, _| json!([inner]));
+    assert!(!too_deep(&json!(1)));
+    assert!(!too_deep(&nested(MAX_VALUE_DEPTH)));
+    assert!(too_deep(&nested(MAX_VALUE_DEPTH + 1)));
+    assert!(too_deep(
+        &json!({"a": [1, {"b": nested(MAX_VALUE_DEPTH - 1)}]})
+    ));
+    // Arguments are an object of values; each value has the whole depth.
+    let call = |value| Call {
+        name: "prompt".to_owned(),
+        args: json!({"name": "p", "vars": value}),
+    };
+    assert!(!call_too_deep(&call(nested(MAX_VALUE_DEPTH))));
+    assert!(call_too_deep(&call(nested(MAX_VALUE_DEPTH + 1))));
+    // Far deeper than the limit: checked without recursion.
+    assert!(too_deep(&nested(1_000)));
+}

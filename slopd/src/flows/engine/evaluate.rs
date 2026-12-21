@@ -32,7 +32,7 @@ use starlark::values::{
     FrozenHeapName, FrozenValue, NoSerialize, StarlarkValue, Value, starlark_value,
 };
 
-use super::{MAX_JOURNAL, MAX_OPERATIONS};
+use super::{MAX_JOURNAL, MAX_OPERATIONS, MAX_VALUE_DEPTH};
 use crate::flows::api::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
 use crate::flows::api::decl::{FlowDecl, MAIN};
 use crate::flows::api::values::from_json;
@@ -366,6 +366,9 @@ fn run(
             Ok(value) => with_line(match interrupted(ctx) {
                 Some(step) => step,
                 None => match value.to_json_value() {
+                    Ok(json) if too_deep(&json) => {
+                        failed(format!("main returned a {}", too_deep_message()), None)
+                    }
                     Ok(json) => Step::Done(json),
                     Err(error) => failed(
                         format!("main returned a value that is not data: {error}"),
@@ -468,6 +471,38 @@ fn failed(message: String, line: Option<u32>) -> Step {
     Step::Failed { message, line }
 }
 
+/// The refusal of a value nested deeper than [`MAX_VALUE_DEPTH`].
+pub(crate) fn too_deep_message() -> String {
+    format!("value nested deeper than {MAX_VALUE_DEPTH} levels")
+}
+
+/// Whether `value` nests lists and dicts deeper than [`MAX_VALUE_DEPTH`] (a scalar is 0, `[1]`
+/// is 1). Iterative: the value may be arbitrarily deep.
+pub(crate) fn too_deep(value: &Json) -> bool {
+    let mut pending = vec![(value, 0_usize)];
+    while let Some((value, depth)) = pending.pop() {
+        let children: Vec<&Json> = match value {
+            Json::Array(items) => items.iter().collect(),
+            Json::Object(fields) => fields.values().collect(),
+            _ => continue,
+        };
+        let depth = depth.saturating_add(1);
+        if depth > MAX_VALUE_DEPTH {
+            return true;
+        }
+        pending.extend(children.into_iter().map(|child| (child, depth)));
+    }
+    false
+}
+
+/// Whether any argument of `call` is [`too_deep`].
+pub(crate) fn call_too_deep(call: &Call) -> bool {
+    match &call.args {
+        Json::Object(args) => args.values().any(too_deep),
+        args => too_deep(args),
+    }
+}
+
 pub(crate) fn sha256_hex(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -492,6 +527,10 @@ impl CallHandler for Capped<'_> {
                 "journal cap: a run may make at most {} calls",
                 self.cap
             ));
+        }
+        // Raised at the call's line, before the handler, the journal or a reply sees it.
+        if call_too_deep(call) {
+            return Answer::Error(too_deep_message());
         }
         self.inner.answer(call)
     }

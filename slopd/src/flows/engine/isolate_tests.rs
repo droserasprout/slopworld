@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::flows::api::call::Call;
 use crate::flows::engine::fixtures::{DELIVER, deliver_inputs};
 
 /// The child of every isolated evaluation in unit tests (see `child_command`). Run directly,
@@ -295,5 +296,190 @@ async fn a_child_limits_itself_and_dumps_no_core() {
             ("cpu".to_owned(), EVAL_CPU_SECONDS, EVAL_CPU_SECONDS + 1),
             ("core".to_owned(), 0, 0),
         ]
+    );
+}
+
+/// `[[[...]]]` nested `levels` deep, as Starlark.
+fn nest(levels: usize) -> String {
+    format!("x = []\n    for i in range({levels}):\n        x = [x]")
+}
+
+fn deep_json(levels: usize) -> Json {
+    (0..levels).fold(json!([]), |inner, _| json!([inner]))
+}
+
+#[tokio::test]
+async fn a_deep_value_in_a_step_fails_the_step_at_its_line() {
+    let returned = format!(
+        "def main():\n    {}\n    return x\n\nflow(name=\"m\", on=start(), main=main)\n",
+        nest(130)
+    );
+    let passed = format!(
+        "def main():\n    {}\n    prompt(\"p\", deep=x)\n\nflow(name=\"m\", on=start(), main=main)\n",
+        nest(130)
+    );
+    for (text, message, line) in [
+        (
+            returned,
+            "main returned a value nested deeper than 64 levels",
+            None,
+        ),
+        (passed, "value nested deeper than 64 levels", Some(5)),
+    ] {
+        let sources = Sources::from([("f.star".to_owned(), text)]);
+        let evaluation = evaluate_isolated(&sources, "f.star", &json!({}), None, &[])
+            .await
+            .expect("evaluated, not unavailable");
+        let Step::Failed {
+            message: got,
+            line: got_line,
+        } = &evaluation.step
+        else {
+            panic!("{:?}", evaluation.step)
+        };
+        assert!(got.ends_with(message), "{got}");
+        assert_eq!(*got_line, line, "{got}");
+    }
+    // 64 levels are fine.
+    let fine = format!(
+        "def main():\n    {}\n    return x\n\nflow(name=\"m\", on=start(), main=main)\n",
+        nest(63)
+    );
+    let sources = Sources::from([("f.star".to_owned(), fine)]);
+    let evaluation = evaluate_isolated(&sources, "f.star", &json!({}), None, &[])
+        .await
+        .unwrap();
+    assert_eq!(evaluation.step, Step::Done(deep_json(63)));
+}
+
+#[tokio::test]
+async fn deep_values_in_checked_text_and_tests_report_their_cause() {
+    let others = Sources::new();
+    let deep_literal = format!("[{}]", "[".repeat(130) + &"]".repeat(130));
+    let text = format!(
+        "def main():\n    prompt(\"p\", deep={deep_literal})\n\nflow(name=\"m\", on=start(), main=main)\n"
+    );
+    let report = check_isolated(&request(&text, None, &others), &check::NoWorkspaceChecks).await;
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.code.starts_with("evaluation-")),
+        "{:?}",
+        report.diagnostics
+    );
+    assert_eq!(report.summary.title, "m");
+
+    let test = format!(
+        "def test_args():\n    {}\n    run_flow(script=[expect(\"prompt\", x)])\n\ndef test_flow():\n    r = run_flow(script=[expect(\"prompt\", \"text\")])\n    assert_eq(r.status, \"failed\")\n    assert_eq(r.error, \"prompt: value nested deeper than 64 levels\")\n    assert_eq(r.line, 5)\n",
+        nest(130)
+    );
+    let flow = "def main():\n    x = []\n    for i in range(130):\n        x = [x]\n    prompt(\"p\", deep=x)\n\nflow(name=\"m\", on=start(), main=main)\n";
+    let report = check_isolated(
+        &request(flow, Some(&test), &others),
+        &check::NoWorkspaceChecks,
+    )
+    .await;
+    let messages: Vec<(&str, &str)> = report
+        .tests
+        .iter()
+        .map(|t| (t.name.as_str(), t.message.as_str()))
+        .collect();
+    assert_eq!(messages.len(), 2, "{:?}", report.diagnostics);
+    assert!(
+        messages[0]
+            .1
+            .contains("expect(\"prompt\"): the result is a value nested deeper than 64 levels"),
+        "{messages:?}"
+    );
+    // The flow's own call with the deep argument failed at its line, as test_flow asserts.
+    assert!(report.tests[1].passed, "{messages:?}");
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.code.starts_with("evaluation-")),
+        "{:?}",
+        report.diagnostics
+    );
+}
+
+#[tokio::test]
+async fn deep_step_inputs_fail_the_step_before_any_child() {
+    // An unrunnable child: any spawn would be Unavailable, so a failed step proves none ran.
+    let slots = Semaphore::new(1);
+    let missing = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program: PathBuf::from("/nonexistent/slopd"),
+    };
+    let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    let deep = deep_json(130);
+    let call = Call {
+        name: "notify.host".to_owned(),
+        args: json!({"text": "x"}),
+    };
+    let journal = [JournalEntry {
+        idx: 0,
+        call,
+        state: JournalState::Finished,
+        outcome: Some(Outcome::Value(deep.clone())),
+        line: Some(2),
+        started_ms: 1,
+        finished_ms: Some(2),
+    }];
+    for (inputs, event, journal, what) in [
+        (json!({"x": deep.clone()}), None, &[][..], "a run input"),
+        (json!({}), Some(&deep), &[][..], "the trigger event"),
+        (
+            json!({}),
+            None,
+            &journal[..],
+            "journal entry 0 (notify.host)",
+        ),
+    ] {
+        let evaluation = step_with(&missing, &sources, "f.star", &inputs, event, journal)
+            .await
+            .expect("failed, not unavailable");
+        assert_eq!(
+            evaluation.step,
+            Step::Failed {
+                message: format!("{what} is a value nested deeper than 64 levels"),
+                line: None
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_undecodable_reply_is_a_limit_not_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("child");
+    std::fs::write(
+        &program,
+        format!("#!/bin/sh\ncat >/dev/null\necho '{REPLY_MARKER}{{\"kind\": [[['\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let slots = Semaphore::new(1);
+    let garbled = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program,
+    };
+    let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    let evaluation = step_with(&garbled, &sources, "f.star", &json!({}), None, &[])
+        .await
+        .expect("a limit fails the step; it is not retried");
+    let Step::Failed { message, .. } = &evaluation.step else {
+        panic!("{:?}", evaluation.step)
+    };
+    assert!(
+        message.starts_with(&format!("{LIMIT_MESSAGE}: its result could not be read")),
+        "{message}"
     );
 }

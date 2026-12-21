@@ -29,7 +29,9 @@ use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 
 use super::MAX_TESTS;
-use super::evaluate::{Limits, Operations, Sources, Step, evaluate_metered, line_of};
+use super::evaluate::{
+    Limits, Operations, Sources, Step, evaluate_metered, line_of, too_deep, too_deep_message,
+};
 use crate::flows::api::call::{Answer, Call, CallHandler};
 use crate::flows::api::values::{Agent, Card, Event, Field, Task, Worktree};
 use crate::flows::api::{dialect, modules};
@@ -325,6 +327,12 @@ fn test_module(builder: &mut GlobalsBuilder) {
             Some(result) => result.to_json_value().map_err(starlark::Error::new_other)?,
             None => fields_json(&fields)?,
         };
+        if too_deep(&value) {
+            return Err(other(format!(
+                "expect(\"{name}\"): the result is a {}",
+                too_deep_message()
+            )));
+        }
         Ok(Expect {
             name: name.to_owned(),
             outcome: Outcome::Value(value),

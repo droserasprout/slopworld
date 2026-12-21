@@ -14,8 +14,11 @@
 //!
 //! A child that fails is one of two things ([`ChildFailure`]). `Limit`: the flow's evaluation
 //! was killed, went over a limit or crashed; a check reports it and a step fails with it.
-//! `Unavailable`: the host could not run the evaluation (busy, spawn or pipe failure, an
-//! unreadable reply); a check says to try again and a step is retried, never failed.
+//! `Unavailable`: the host could not run the evaluation (busy, spawn or pipe failure); a
+//! check says to try again and a step is retried, never failed. A reply that does not decode
+//! is `Limit`: the same request would give it again. Values never nest deeper than
+//! `MAX_VALUE_DEPTH` (refused in the child where they are made, and in step requests here),
+//! so replies and requests stay within serde_json's decoding limit.
 //!
 //! The live workspace checks need daemon state, so they stay in the parent and run on the
 //! call sites the child returns (`check::finish_check`).
@@ -35,7 +38,9 @@ use super::check::{
     self, CheckReport, CheckRequest, CheckedText, Diagnostic, Range, Severity, Stage,
     WorkspaceChecks,
 };
-use super::evaluate::{Evaluation, Limits, Sources, Step, evaluate_with};
+use super::evaluate::{
+    Evaluation, Limits, Sources, Step, call_too_deep, evaluate_with, too_deep, too_deep_message,
+};
 use super::replay::Replay;
 use super::runs::JournalEntry;
 use super::testing::{TestFileError, TestResult, run_tests};
@@ -50,6 +55,8 @@ pub(crate) const SUBCOMMAND: &str = "flows-eval";
 pub(crate) const EVAL_MEMORY: u64 = 1 << 30;
 /// CPU seconds of a child (`RLIMIT_CPU`: SIGXCPU, then SIGKILL one second later).
 const EVAL_CPU_SECONDS: u64 = 10;
+/// Stack of the thread that evaluates, inside [`EVAL_MEMORY`].
+const EVAL_STACK: usize = 64 << 20;
 /// Wall-clock life of a child; the parent kills its process group then.
 pub(crate) const EVAL_DEADLINE: Duration = Duration::from_secs(10);
 /// The most reply the parent reads; a larger one (huge call arguments) is refused.
@@ -79,10 +86,10 @@ static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(max_children
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ChildFailure {
     /// The evaluation was killed (deadline, CPU), went over its memory limit, crashed, exited
-    /// without a reply or replied too much: the flow's doing.
+    /// without a reply, replied too much or undecodably: the flow's doing.
     Limit(String),
-    /// The host could not run it: no free slot in time, a spawn or pipe failure, or a reply
-    /// that does not decode. Nothing is known about the flow; try again later.
+    /// The host could not run it: no free slot in time, or a spawn or pipe failure. Nothing is
+    /// known about the flow; try again later.
     Unavailable(String),
 }
 
@@ -298,6 +305,14 @@ async fn step_with(
     trigger_event: Option<&Json>,
     journal: &[JournalEntry],
 ) -> Result<Evaluation, EvalUnavailable> {
+    // The child could not decode values this deep; refusing them here fails the step with
+    // the reason instead of an evaluation that can never run.
+    if let Some(what) = too_deep_input(inputs, trigger_event, journal) {
+        return Ok(failed_evaluation(format!(
+            "{what} is a {}",
+            too_deep_message()
+        )));
+    }
     let asked = EvalRequest::Step {
         sources: sources.clone(),
         entry: entry.to_owned(),
@@ -311,7 +326,34 @@ async fn step_with(
         Err(ChildFailure::Unavailable(message)) => return Err(EvalUnavailable(message)),
         Err(ChildFailure::Limit(message)) => message,
     };
-    Ok(Evaluation {
+    Ok(failed_evaluation(message))
+}
+
+/// What in a step's request nests deeper than `MAX_VALUE_DEPTH`, if anything.
+fn too_deep_input(
+    inputs: &Json,
+    trigger_event: Option<&Json>,
+    journal: &[JournalEntry],
+) -> Option<String> {
+    if too_deep(inputs) {
+        return Some("a run input".to_owned());
+    }
+    if trigger_event.is_some_and(too_deep) {
+        return Some("the trigger event".to_owned());
+    }
+    journal.iter().find_map(|entry| {
+        let outcome = match &entry.outcome {
+            Some(Outcome::Value(value)) => too_deep(value),
+            _ => false,
+        };
+        (call_too_deep(&entry.call) || outcome)
+            .then(|| format!("journal entry {} ({})", entry.idx, entry.call.name))
+    })
+}
+
+/// A step that ran and failed without a position: the run fails with `message`.
+fn failed_evaluation(message: String) -> Evaluation {
+    Evaluation {
         step: Step::Failed {
             message,
             line: None,
@@ -323,7 +365,7 @@ async fn step_with(
         calls: 0,
         operations: 0,
         line: None,
-    })
+    }
 }
 
 /// A check whose child did not reply: one error saying why, and a summary of nothing.
@@ -441,8 +483,12 @@ impl Runner<'_> {
                 None => format!("{LIMIT_MESSAGE} ({})", output.status),
             }));
         };
+        // The same request always gives the same undecodable reply: the flow's doing (a
+        // value past a limit), so retrying would never end.
         serde_json::from_str(reply).map_err(|error| {
-            ChildFailure::Unavailable(format!("reading the evaluation's result: {error}"))
+            ChildFailure::Limit(format!(
+                "{LIMIT_MESSAGE}: its result could not be read: {error}"
+            ))
         })
     }
 }
@@ -495,7 +541,22 @@ pub(crate) fn serve() -> anyhow::Result<()> {
     std::io::stdin().read_to_string(&mut input)?;
     let request: EvalRequest = serde_json::from_str(&input)?;
     drop(input);
-    let reply = answer(request)?;
+    // Parsing, typechecking and value conversion recurse with nesting: a stack of its own,
+    // the same whoever calls (a test harness thread has 2 MiB). Past it the child aborts,
+    // which is a limit like any other.
+    let reply = std::thread::Builder::new()
+        .name("flows-eval".to_owned())
+        .stack_size(EVAL_STACK)
+        .spawn(move || answer(request))?
+        .join()
+        .map_err(|panic| {
+            let why = panic
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            anyhow::anyhow!("the evaluation panicked: {why}")
+        })??;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(REPLY_MARKER.as_bytes())?;
     serde_json::to_writer(&mut stdout, &reply)?;

@@ -31,6 +31,11 @@ pub(crate) const MAX_JOURNAL: usize = 1000;
 /// spends about 3 000; the limit stops loops and comprehensions that make no API calls.
 pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
 
+/// How deep a value crossing the API may nest (lists and dicts): call arguments, `main`'s
+/// result, recorded outcomes and run inputs. Deeper values are refused where they are made, so
+/// every value fits serde_json's decoding limit (128) inside a `flows-eval` reply.
+pub(crate) const MAX_VALUE_DEPTH: usize = 64;
+
 /// `test_*` functions one flow test file may have.
 pub(crate) const MAX_TESTS: usize = 100;
 
