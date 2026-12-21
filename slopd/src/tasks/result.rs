@@ -96,8 +96,8 @@ fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Checks a declaration: valid unique names, known kinds, choices only (and at least two
-/// distinct ones) for a choice.
+/// Checks a declaration: valid unique names, known kinds, choices only (at least two
+/// distinct ones, without surrounding whitespace) for a choice.
 pub(crate) fn validate_declaration(fields: &[ResultField]) -> Result<()> {
     ensure!(
         fields.len() <= MAX_FIELDS,
@@ -120,11 +120,14 @@ pub(crate) fn validate_declaration(fields: &[ResultField]) -> Result<()> {
                     "result field {} needs at least two distinct choices",
                     field.name
                 );
+                // A finish trims the submitted value before matching, so a choice with
+                // surrounding whitespace could never be selected.
                 ensure!(
                     field.choices.iter().all(|choice| !choice.trim().is_empty()
+                        && choice.trim() == choice
                         && !choice.contains('|')
                         && choice.len() <= 64),
-                    "result field {} has an empty or invalid choice",
+                    "result field {} has an empty or invalid choice (no surrounding spaces)",
                     field.name
                 );
             }

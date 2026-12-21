@@ -61,6 +61,17 @@ fn flow_declarations_map_lists_to_choices() {
 }
 
 #[test]
+fn choices_with_surrounding_whitespace_are_refused() {
+    // A finish trims what it is given, so " yes " could never match a submitted value.
+    let error = declaration_from_json(&serde_json::json!({"ok": [" yes ", " no "]})).unwrap_err();
+    assert!(error.to_string().contains("invalid choice"), "{error}");
+    declaration_from_json(&serde_json::json!({"ok": ["yes", "no "]})).unwrap_err();
+    let fields = declaration_from_json(&serde_json::json!({"ok": ["yes", "no"]})).unwrap();
+    let parsed = parse_fields(&fields, &given(&[("ok", " no ")])).unwrap();
+    assert_eq!(parsed["ok"], FieldValue::Text("no".into()));
+}
+
+#[test]
 fn a_complete_finish_parses_typed_values() {
     let fields = parse_fields(
         &declared(),
