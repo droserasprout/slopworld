@@ -251,19 +251,55 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
         attempts: 1,
         ..Gate::default()
     };
-    for (name, args, status, gate, ok) in [
-        ("task.send", &send, Status::Done, Some(passed.clone()), true),
+    let once = Gate {
+        attempts: 1,
+        ..Gate::default()
+    };
+    let skipped = Gate {
+        skipped: "no time".into(),
+        ..Gate::default()
+    };
+    // `end` finishes with the note "result".
+    for (name, args, status, gate, error) in [
+        ("task.send", &send, Status::Done, Some(passed.clone()), ""),
         (
             "task.send",
             &send,
             Status::Done,
             Some(exhausted.clone()),
-            false,
+            "checks failed after 3 attempts",
         ),
-        ("task.send", &send, Status::Failed, None, false),
-        ("task.send", &send, Status::Canceled, None, false),
-        ("worker.spawn", &spawn, Status::Done, Some(passed), true),
-        ("worker.spawn", &spawn, Status::Done, Some(exhausted), false),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            Some(once),
+            "checks failed after 1 attempt",
+        ),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            Some(skipped),
+            "gate skipped: no time",
+        ),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            None,
+            "checks did not pass",
+        ),
+        ("task.send", &send, Status::Failed, None, "failed: result"),
+        ("task.send", &send, Status::Canceled, None, "cancelled"),
+        ("worker.spawn", &spawn, Status::Done, Some(passed), ""),
+        (
+            "worker.spawn",
+            &spawn,
+            Status::Done,
+            Some(exhausted),
+            "checks failed after 3 attempts",
+        ),
     ] {
         let Executed::Wait { spec, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
         else {
@@ -281,8 +317,22 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
         };
         assert_eq!(task_value["id"], task.as_str(), "{name} {status:?}");
         assert_eq!(task_value["status"], status.name(), "{name} {status:?}");
-        assert_eq!(task_value["ok"], ok, "{name} {status:?}");
+        assert_eq!(task_value["ok"], error.is_empty(), "{name} {status:?}");
+        assert_eq!(task_value["error"], error, "{name} {status:?}");
     }
+
+    // An open task is not ok yet, and says so.
+    let Executed::Wait { effect, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    let open = fixture
+        .value(&ctx, "task.get", json!({"task": effect["id"]}))
+        .await;
+    assert_eq!(
+        (open["ok"].as_bool(), open["error"].as_str()),
+        (Some(false), Some("not finished: queued"))
+    );
 }
 
 #[tokio::test]

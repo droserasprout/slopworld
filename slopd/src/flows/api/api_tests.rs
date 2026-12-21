@@ -261,6 +261,39 @@ fn recorded_results_decode_typed_and_reach_the_next_call() {
 }
 
 #[test]
+fn a_tasks_error_is_a_string_and_old_journals_read_it_as_empty() {
+    assert!(typecheck("def f():\n    e: str = task.get('t1').error\n    return e\n").is_empty());
+    assert_eq!(
+        typecheck("def f():\n    return task.get('t1').eror\n").len(),
+        1
+    );
+    let source = "def main():\n    a = task.get(\"t1\")\n    b = task.get(\"t2\")\n    return [a.ok, a.error, b.ok, b.error]\n\nflow(name=\"T\", on=start(), main=main)\n";
+    let task = |id: &str| json!({"$type": "Task", "id": id, "status": "done", "sender": "host", "recipient": "a", "fields": {}});
+    let mut old = task("t1");
+    old["ok"] = json!(true);
+    let mut failed = task("t2");
+    failed["ok"] = json!(false);
+    failed["error"] = json!("checks failed after 3 attempts");
+    let script = Script {
+        // A journal written before `error` existed, then one with it.
+        results: vec![("task.get".into(), old), ("task.get".into(), failed)],
+        calls: RefCell::new(Vec::new()),
+    };
+    let (value, _) = evaluate(source, &json!({}), &script);
+    assert_eq!(
+        value.expect("ran"),
+        json!([true, "", false, "checks failed after 3 attempts"])
+    );
+    // Encoding keeps the field, so a journal written now reads it back.
+    let encoded = serde_json::to_value(super::values::Task {
+        error: "cancelled".into(),
+        ..super::values::Task::default()
+    })
+    .expect("encodes");
+    assert_eq!(encoded["error"], "cancelled");
+}
+
+#[test]
 fn divergence_is_reported_through_the_context() {
     let script = Script {
         results: vec![("checks.run".into(), json!({}))],

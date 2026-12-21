@@ -153,11 +153,13 @@ fn agent_write(ctx: &RunContext, call: &Call) -> Result<Executed> {
                 status: "queued".to_owned(),
                 sender: ctx.actor.label(),
                 fields: Json::Object(Map::new()),
+                error: "not finished: queued".to_owned(),
                 ..values::Task::default()
             };
             if args["wait"].as_bool().unwrap_or(false) {
                 "done".clone_into(&mut task.status);
                 task.ok = true;
+                task.error.clear();
             }
             let note = format!("would follow up on task {}", task.id);
             noted(task, note)
@@ -378,6 +380,7 @@ fn task(ctx: &RunContext, declared: &[ResultField], to: &str, wait: bool) -> val
         sender: ctx.actor.label(),
         recipient: to.to_owned(),
         fields: Json::Object(Map::new()),
+        error: "not finished: queued".to_owned(),
         ..values::Task::default()
     };
     if wait {

@@ -99,13 +99,19 @@ passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failure
 to the agent within the gate's retries first. A task that ends any other way (failed,
 cancelled, or its checks still failing after the retries) returns with `ok` false.
 
+A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `error`.
+`error` is empty when `ok` is true. Otherwise it is one line saying why: `failed: NOTE`,
+`cancelled`, `checks failed after N attempts`, `gate skipped: REASON` or
+`not finished: STATUS`.
+
 `result={"verdict": ["approve", "changes"], "notes": "text"}` declares a task's
 **structured result**: each field is `"text"`, `"int"`, `"bool"` or a list of choices. The
 recipient finishes with `slopctl task finish --field verdict=approve --field notes=...`,
 and the daemon refuses a finish that does not match. `worker.result()` returns the fields.
 
 Expected failures are values, not errors: a rebase conflict is `rebase.ok == False`, failed
-checks are `c.passed == False`, a refused land is `land.ok == False`. A timeout fails the run.
+checks are `c.passed == False`, a refused land is `land.ok == False`, a task that did not
+pass is `t.ok == False` with `t.error`. A timeout fails the run.
 
 Durations are strings: `"30m"`, `"8h"`, `"7d"`.
 

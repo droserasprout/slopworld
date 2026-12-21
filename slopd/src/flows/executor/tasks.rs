@@ -52,6 +52,7 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
 pub(super) fn task_value(task: &Task, gated: bool, has_checks: bool) -> values::Task {
     let done = task.status == Status::Done;
     let passed = task.gate.as_ref().is_some_and(|gate| gate.passed);
+    let ok = done && (!gated || !has_checks || passed);
     values::Task {
         id: task.id.clone(),
         status: task.status.name().to_owned(),
@@ -63,7 +64,33 @@ pub(super) fn task_value(task: &Task, gated: bool, has_checks: bool) -> values::
             .as_ref()
             .filter(|_| done)
             .map_or_else(|| Json::Object(Map::new()), fields_json),
-        ok: done && (!gated || !has_checks || passed),
+        ok,
+        error: if ok { String::new() } else { not_ok(task) },
+    }
+}
+
+/// Why a task is not `ok`, in one line.
+fn not_ok(task: &Task) -> String {
+    let note = task
+        .note
+        .as_deref()
+        .map(|note| note.lines().next().unwrap_or_default().trim())
+        .filter(|note| !note.is_empty());
+    match (task.status, &task.gate) {
+        (Status::Failed, _) => {
+            note.map_or_else(|| "failed".to_owned(), |note| format!("failed: {note}"))
+        }
+        (Status::Canceled, _) => "cancelled".to_owned(),
+        (Status::Done, Some(gate)) if !gate.skipped.is_empty() => {
+            format!("gate skipped: {}", gate.skipped)
+        }
+        (Status::Done, Some(gate)) if gate.attempts > 0 => format!(
+            "checks failed after {} attempt{}",
+            gate.attempts,
+            if gate.attempts == 1 { "" } else { "s" }
+        ),
+        (Status::Done, _) => "checks did not pass".to_owned(),
+        (status, _) => format!("not finished: {}", status.name()),
     }
 }
 
