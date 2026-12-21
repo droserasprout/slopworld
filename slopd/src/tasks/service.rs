@@ -533,13 +533,19 @@ impl Tasks {
         let order = entry.order;
         let mut gate = task.gate.clone().unwrap_or_default();
         gate.passed = matches!(settle, GateSettle::Passed(_));
+        gate.reason.clear();
         let (status, note) = match settle {
             GateSettle::Retry(note) => {
                 gate.attempts = gate.attempts.saturating_add(1);
                 (Status::Working, note)
             }
             GateSettle::Passed(verdict) => (Status::Done, kept_result(&gate, verdict)),
-            GateSettle::Settle(status, verdict) => (status, kept_result(&gate, verdict)),
+            // The verdict's reason is recorded on its own: the note also carries the
+            // worker's kept result, and a later restore rewrites the note.
+            GateSettle::Settle(status, verdict) => {
+                gate.reason = Gate::headline(&verdict);
+                (status, kept_result(&gate, verdict))
+            }
         };
         gate.runs.clear();
         task.gate = Some(gate);
@@ -572,14 +578,16 @@ impl Tasks {
         // The previous finish's values and verdict belong to that finish: a wait on the
         // reopened task must not read them as the next result. They are set aside, and
         // come back if the recipient exits without taking the follow-up.
-        let passed = task.gate.as_mut().is_some_and(|gate| {
-            let passed = gate.passed;
-            gate.passed = false;
-            passed
+        let (passed, reason) = task.gate.as_mut().map_or_else(Default::default, |gate| {
+            (
+                std::mem::take(&mut gate.passed),
+                std::mem::take(&mut gate.reason),
+            )
         });
         task.set_aside = Some(super::SetAside {
             fields: task.fields.take(),
             passed,
+            reason,
         });
         let history = task.history.len();
         self.persist(task, order, &by)?;
@@ -685,6 +693,7 @@ impl Tasks {
             task.fields = set_aside.fields;
             if let Some(gate) = &mut task.gate {
                 gate.passed = set_aside.passed;
+                gate.reason = set_aside.reason;
             }
             return self.persist(task, order, &Writer::Daemon).map(Some);
         }

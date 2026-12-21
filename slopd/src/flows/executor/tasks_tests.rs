@@ -9,7 +9,7 @@ use crate::flows::executor::tests::{
     AGENT, ELSEWHERE, Fixture, OTHER, PROJECT, STRANGER, agent_ref, ready,
 };
 use crate::flows::store::{Outcome, WaitSpec};
-use crate::tasks::{Gate, Status, Writer, result::FieldValue};
+use crate::tasks::{Gate, GateSettle, Status, Writer, result::FieldValue};
 
 /// Ends task `id` as its recipient would, with a gate record and fields.
 async fn end(
@@ -1052,57 +1052,102 @@ async fn a_multiline_skip_reason_is_one_line_in_the_error() {
     assert_eq!(value["error"], "gate skipped: no time CI is down");
 }
 
+/// How a failed gated task came to end, for the reason test.
+enum Failure {
+    /// The gate settled a round as failed.
+    Gate(&'static str),
+    /// The gate failed the finish, a follow-up reopened it and the worker exited before
+    /// taking it, so the earlier result was restored under a rewritten note.
+    Restored(&'static str),
+    /// The worker failed it itself.
+    Worker(&'static str),
+}
+
 #[tokio::test]
 async fn a_failure_states_the_gates_reason_not_the_workers_note() {
     let fixture = Fixture::new(&["true"]).await;
     let ctx = fixture.ctx();
     let send = json!({"to": "agent", "text": "Fix", "wait": true});
-    // The finish gate keeps the worker's note ("Built it.") before its verdict.
-    let kept = |verdict: &str| format!("Built it.\n\n{verdict}");
-    let gate = Gate {
-        finish_note: "Built it.".into(),
-        project_id: PROJECT.into(),
-        ..Gate::default()
-    };
-    for (note, gate, error) in [
-        // Checks that could not start.
+    let (_, sent) = held(&fixture, "agent").await;
+    let sender = fixture.task(&sent).await.from_id;
+    for (failure, error) in [
         (
-            kept("Checks did not run: the worktree is relocating.\nmore detail"),
-            Some(gate.clone()),
+            Failure::Gate("Checks did not run: the worktree is relocating.\nmore detail"),
             "failed: Checks did not run: the worktree is relocating.",
         ),
-        // Checks that failed after the worker exited.
         (
-            kept("Worker exited; checks failed: client exit 1.\n--- client ---\nboom"),
-            Some(gate),
+            Failure::Gate("Worker exited; checks failed: client exit 1.\n--- client ---\nboom"),
             "failed: Worker exited; checks failed: client exit 1.",
         ),
-        // An ordinary failure: the worker's own note, first line.
         (
-            "Tests are red\nsee the log".to_owned(),
-            None,
+            Failure::Restored("Checks did not run: the worktree is relocating.\nmore detail"),
+            "failed: Checks did not run: the worktree is relocating.",
+        ),
+        (
+            Failure::Worker("Tests are red\nsee the log"),
             "failed: Tests are red",
         ),
     ] {
-        let (spec, task) = held(&fixture, "agent").await;
-        let (id, recipient) = (task.clone(), fixture.task(&task).await.to_id);
-        fixture
+        let sender = sender.clone();
+        let id = fixture
             .app
             .sessions
             .task_store()
             .run(move |tasks| {
-                tasks.update_gated(
-                    &recipient,
-                    Writer::Daemon,
-                    &id,
-                    Status::Failed,
-                    Some(note),
-                    gate,
-                    None,
-                )
+                let task = tasks.create_worker(
+                    sender.clone(),
+                    "worker".into(),
+                    "Fix".into(),
+                    sender,
+                    true,
+                )?;
+                let id = task.id;
+                let fail = |tasks: &mut crate::tasks::Tasks, verdict: &str| {
+                    let gate = Gate {
+                        finish_note: "Built it.".into(),
+                        project_id: PROJECT.into(),
+                        ..Gate::default()
+                    };
+                    let note = Some("Built it.".to_owned());
+                    let checking = Status::Checking;
+                    tasks.update_gated(
+                        "worker",
+                        "worker",
+                        &id,
+                        checking,
+                        note,
+                        Some(gate),
+                        None,
+                    )?;
+                    tasks.set_gate_runs(&id, vec!["run-1".into()])?;
+                    let settle = GateSettle::Settle(Status::Failed, verdict.into());
+                    tasks.settle_gate(&id, &["run-1".into()], settle)
+                };
+                match failure {
+                    Failure::Gate(verdict) => {
+                        fail(tasks, verdict)?;
+                    }
+                    Failure::Restored(verdict) => {
+                        fail(tasks, verdict)?;
+                        tasks.reopen_for_followup(&id, "worker", "worker")?;
+                        let restored =
+                            tasks.fail_worker(&id, "worker", "worker session stopped".into())?;
+                        let note = restored.and_then(|task| task.note).unwrap_or_default();
+                        assert!(note.starts_with("Follow-up not answered"), "{note}");
+                    }
+                    Failure::Worker(note) => {
+                        let failed = Status::Failed;
+                        tasks.update("worker", "worker", &id, failed, Some(note.into()))?;
+                    }
+                }
+                anyhow::Ok(id)
             })
             .await
             .unwrap();
+        let spec = WaitSpec::Task {
+            task: id,
+            gated: true,
+        };
         let value = ready(fixture.check(&ctx, "task.send", send.clone(), &spec).await);
         assert_eq!(value["error"], error);
     }

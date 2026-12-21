@@ -294,7 +294,14 @@ async fn a_failure_the_worker_cannot_receive_fails_the_task() {
         failed = fixture.get(&task.id).await;
     }
     assert_eq!(failed.status, Status::Failed, "{:?}", failed.note);
-    assert_eq!(failed.gate.unwrap().attempts, 1);
+    let gate = failed.gate.clone().unwrap();
+    assert_eq!(gate.attempts, 1);
+    // The gate failed this finish, so its record keeps why.
+    assert!(
+        gate.reason
+            .starts_with("Checks failed and could not reach the worker:"),
+        "{gate:?}"
+    );
     let retried = failed
         .history
         .iter()
@@ -325,6 +332,10 @@ async fn a_worker_that_exited_while_checking_fails_on_failed_checks() {
         .unwrap();
     let failed = fixture.settled(&task.id).await;
     assert_eq!(failed.status, Status::Failed);
+    assert_eq!(
+        failed.gate.clone().unwrap().reason,
+        "Worker exited; checks failed: client exit 1."
+    );
     assert!(
         failed
             .note

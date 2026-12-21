@@ -103,7 +103,9 @@ A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `
 `error` is empty when `ok` is true. Otherwise it is one line saying why: `failed: NOTE`,
 `cancelled`, `checks failed after N attempts`, `gate skipped: REASON`,
 `not finished: STATUS`, or `task gone` when the task was removed before the call read it. A
-recorded gate verdict is final, even if the project's checks change afterwards.
+task the finish gate failed says the gate's reason (`failed: Checks did not run: ...`) rather
+than the worker's note. A recorded gate verdict is final, even if the project's checks change
+afterwards.
 
 `result={"verdict": ["approve", "changes"], "notes": "text"}` declares a task's
 **structured result**: each field is `"text"`, `"int"`, `"bool"` or a list of choices. The

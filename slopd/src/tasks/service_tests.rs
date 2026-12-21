@@ -1194,6 +1194,40 @@ fn an_untaken_reopen_restores_the_previous_fields_and_verdict_after_a_reload() {
 }
 
 #[test]
+fn a_gate_failures_reason_is_set_aside_by_a_reopen_and_restored_after_a_reload() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "Built it.", &["run-1"]);
+    let verdict = "Checks did not run: the worktree is relocating.\nmore detail";
+    let settle = GateSettle::Settle(Status::Failed, verdict.into());
+    let failed = f
+        .tasks
+        .settle_gate(&task.id, &["run-1".into()], settle)
+        .unwrap()
+        .unwrap();
+    let reason = "Checks did not run: the worktree is relocating.";
+    assert_eq!(failed.gate.unwrap().reason, reason);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    // The reopened task carries no verdict of its own; the earlier one waits, persisted.
+    let mut reloaded = Tasks::load_records(&f.root).unwrap();
+    let reopened = reloaded.get("host", &task.id).unwrap();
+    assert_eq!(reopened.gate.unwrap().reason, "");
+    assert_eq!(reopened.set_aside.unwrap().reason, reason);
+    reloaded
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap();
+    let kept = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(kept.status, Status::Failed);
+    assert!(kept.note.unwrap().starts_with("Follow-up not answered"));
+    assert_eq!(kept.gate.unwrap().reason, reason);
+}
+
+#[test]
 fn only_the_sender_holds_a_task_to_the_gate_and_a_reopen_keeps_the_hold() {
     let mut f = Fixture::new();
     let task = f.create("work");

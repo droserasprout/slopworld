@@ -211,6 +211,8 @@ pub(crate) struct SetAside {
     pub(crate) fields: Option<result::Fields>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) passed: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) reason: String,
 }
 
 /// What a sender sets on a new task besides its participants and body.
@@ -268,6 +270,22 @@ pub struct Gate {
     /// checks were skipped or still failed after the retries.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passed: bool,
+    /// Why the gate failed this finish: its verdict's headline, one line. Empty unless the
+    /// gate settled the task without passing (failed, or done with the checks exhausted).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+impl Gate {
+    /// The headline of a settled round's verdict, for `reason`.
+    pub(crate) fn headline(verdict: &str) -> String {
+        verdict
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    }
 }
 
 impl Task {

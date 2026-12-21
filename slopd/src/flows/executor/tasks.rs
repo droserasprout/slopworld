@@ -92,14 +92,18 @@ fn one_line(text: &str) -> String {
 /// worker that exited while they failed), the gate's verdict follows the worker's own note
 /// in the task's note, and that verdict wins over the note.
 fn not_ok(task: &Task) -> String {
-    let note = task.note.as_deref().map(|note| gate_verdict(task, note));
-    let note = note
-        .map(|note| note.lines().next().unwrap_or_default().trim())
-        .filter(|note| !note.is_empty());
     match (task.status, &task.gate) {
-        (Status::Failed, _) => {
-            note.map_or_else(|| "failed".to_owned(), |note| format!("failed: {note}"))
+        // A failure the gate recorded states the gate's reason. The note is only for a
+        // failure without one: it may carry the worker's kept result, and a restore after an
+        // untaken follow-up rewrites it.
+        (Status::Failed, Some(gate)) if !gate.reason.is_empty() => {
+            format!("failed: {}", gate.reason)
         }
+        (Status::Failed, _) => task
+            .note
+            .as_deref()
+            .and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()))
+            .map_or_else(|| "failed".to_owned(), |note| format!("failed: {note}")),
         (Status::Canceled, _) => "cancelled".to_owned(),
         (Status::Done, Some(gate)) if !gate.skipped.is_empty() => {
             format!("gate skipped: {}", gate.skipped)
@@ -116,18 +120,6 @@ fn not_ok(task: &Task) -> String {
         (Status::Done, None) => "checks did not pass".to_owned(),
         (status, _) => format!("not finished: {}", status.name()),
     }
-}
-
-/// `note` without the worker's finish note the gate kept before its verdict
-/// (`FINISH_NOTE\n\nVERDICT`); the whole note when there is none.
-fn gate_verdict<'a>(task: &Task, note: &'a str) -> &'a str {
-    task.gate
-        .as_ref()
-        .map(|gate| gate.finish_note.as_str())
-        .filter(|kept| !kept.trim().is_empty())
-        .and_then(|kept| note.strip_prefix(kept))
-        .and_then(|rest| rest.strip_prefix("\n\n"))
-        .unwrap_or(note)
 }
 
 /// The run as a task participant: its label is its identity.

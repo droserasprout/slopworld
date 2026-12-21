@@ -412,8 +412,24 @@ impl Watcher {
                 if !waiting {
                     return Ok(None);
                 }
+                // The gate fails this finish: its record keeps why, as a settled round's does.
+                let gate = tasks
+                    .get_any(&id)
+                    .and_then(|task| task.gate)
+                    .map(|gate| Gate {
+                        reason: Gate::headline(&note),
+                        ..gate
+                    });
                 tasks
-                    .update(&identity, Writer::Daemon, &id, Status::Failed, Some(note))
+                    .update_gated(
+                        &identity,
+                        Writer::Daemon,
+                        &id,
+                        Status::Failed,
+                        Some(note),
+                        gate,
+                        None,
+                    )
                     .map(Some)
             })
             .await?;
