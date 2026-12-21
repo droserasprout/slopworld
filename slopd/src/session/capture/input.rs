@@ -35,19 +35,16 @@ impl SessionRuntime {
     }
 
     /// Input the user typed or pasted from a client. Once the session's current run
-    /// receives it, it answers the needs-input entry pending now and the input prompt
-    /// pending now, which its frame commit numbered before its entry is raised; an empty
-    /// input answers nothing, and a failed or discarded one leaves both pending.
+    /// receives it, it answers the needs-input prompt pending now, which its frame commit
+    /// numbered before its entry is raised; an empty input answers nothing, and a failed
+    /// or discarded one leaves the prompt pending.
     pub(crate) async fn queue_user_input(self: &Arc<Self>, name: &str, command: Input) {
         let mut item = QueuedInput::new(command);
         if item.command.types_something() {
-            item.prompt = self
-                .live
-                .read()
-                .await
-                .get(name)
-                .and_then(|l| l.prompts.pending());
-            item.answers.extend(self.notifications.needs_input(name));
+            let mut live = self.live.write().await;
+            item.prompt = live
+                .get_mut(name)
+                .and_then(|l| self.prompts(name, l).pending());
         }
         self.queue_item(name, item).await;
     }
@@ -190,7 +187,6 @@ impl SessionRuntime {
             }
             return true;
         }
-        let answers = std::mem::take(&mut item.answers);
         let prompt = item.prompt.take();
         #[cfg(test)]
         let sink = self.input_sink.lock().unwrap().clone();
@@ -203,28 +199,18 @@ impl SessionRuntime {
         };
         #[cfg(not(test))]
         let delivered = Self::send_input(&self.tmux, name, item).await;
-        if delivered {
-            self.answered(name, (identity, run_id), prompt, &answers)
-                .await;
+        if delivered && let Some(prompt) = prompt {
+            self.answered(name, (identity, run_id), prompt).await;
         }
         true
     }
 
-    /// The user's input reached run `run`: `prompt` and every earlier one are answered,
-    /// and the entries it answers resolve with the one raised for those prompts. When no
-    /// newer prompt waits, the bell latch clears so the next prompt rings anew; a newer
-    /// prompt keeps its entry and its latch.
-    async fn answered(
-        self: &Arc<Self>,
-        name: &str,
-        (identity, run_id): (&str, u64),
-        prompt: Option<u64>,
-        entries: &[u64],
-    ) {
-        if prompt.is_none() && entries.is_empty() {
-            return;
-        }
-        let (raised, cleared) = {
+    /// The user's input reached run `run`: `prompt` and every earlier one are answered
+    /// and their entry resolves; when no newer prompt waits, the bell latch clears so the
+    /// next prompt rings anew. All under the live lock that orders prompt steps: a newer
+    /// prompt, published or not, keeps its entry and its latch.
+    async fn answered(&self, name: &str, (identity, run_id): (&str, u64), prompt: u64) {
+        let cleared = {
             let mut live = self.live.write().await;
             let Some(l) = live
                 .get_mut(name)
@@ -232,18 +218,14 @@ impl SessionRuntime {
             else {
                 return;
             };
-            let (raised, settled) = prompt.map_or((None, false), |prompt| l.prompts.answer(prompt));
-            // Under the lock that answered: a bell latched after it is a newer prompt's.
-            (raised, settled && std::mem::take(&mut l.bell))
+            let (entry, settled) = self.prompts(name, l).answer(prompt);
+            if let Some(entry) = entry {
+                self.notifications.resolve_ids(&[entry]);
+            }
+            settled && std::mem::take(&mut l.bell)
         };
-        let resolved = self
-            .notifications
-            .resolve_ids(&entries.iter().copied().chain(raised).collect::<Vec<_>>());
         if cleared {
             self.announce_sessions().await;
-        } else if prompt.is_none() && resolved > 0 {
-            // An entry no prompt of this run numbers (restored from before a restart).
-            self.clear_bell(name).await;
         }
     }
 

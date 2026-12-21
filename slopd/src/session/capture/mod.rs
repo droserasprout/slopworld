@@ -6,23 +6,59 @@ use anyhow::anyhow;
 mod exit;
 mod images;
 
-/// The input prompts (latched bells) of a live row and what answered them. A prompt is
-/// numbered at the frame commit that latches its bell, before its screen is published, so
-/// input the user sends on seeing that screen is tracked against it even while the
-/// prompt's needs-input entry is still being raised. Delivered input and resumed work
-/// answer prompts under the live lock; publication raises no entry for an answered prompt
-/// and resolves one raised meanwhile.
+/// The needs-input prompts of a live row: monotonic IDs and what answered them. A bell's
+/// frame commit numbers its prompt before its screen is published, so input the user
+/// sends on seeing that screen is tracked against it before its entry exists. Every step
+/// runs under the live write lock and compares IDs there (`SessionRuntime::prompts`):
+/// a notice raises only for the newest unanswered prompt and registers its entry in the
+/// same critical section; delivered input answers the prompt it was queued against,
+/// resolving the registered entry and updating the bell latch; resumed work answers every
+/// prompt rung at its commit. An entry pending for the session that no prompt tracks
+/// (restored from before a restart, or moved here by a rename) is numbered at the row's
+/// first prompt step, before any later bell.
 #[derive(Default)]
 pub(super) struct LivePrompts {
     /// The newest prompt numbered; 0: none yet.
     rung: u64,
     /// The newest prompt answered; every earlier one is answered too.
     answered: u64,
-    /// The needs-input entry raised for an unanswered prompt, as (prompt, entry).
+    /// The needs-input entry of an unanswered prompt, as (prompt, entry).
     entry: Option<(u64, u64)>,
 }
 
+/// The prompt a needs-input notice is for: the row's identity and run, and its ID there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::session) struct PromptRef {
+    identity: String,
+    run: u64,
+    id: u64,
+}
+
+impl PromptRef {
+    pub(in crate::session) fn new(l: &Live, id: u64) -> Self {
+        Self {
+            identity: l.cfg.state_id.clone(),
+            run: l.run_id,
+            id,
+        }
+    }
+
+    fn names(&self, l: &Live) -> bool {
+        self.identity == l.cfg.state_id && self.run == l.run_id
+    }
+}
+
 impl LivePrompts {
+    /// Number `pending`, the session's needs-input entry, unless it is the tracked one.
+    fn adopt(&mut self, pending: Option<u64>) {
+        if let Some(entry) = pending
+            && self.entry.is_none_or(|(_, tracked)| tracked != entry)
+        {
+            self.rung += 1;
+            self.entry = Some((self.rung, entry));
+        }
+    }
+
     /// Number a newly latched bell's prompt.
     fn ring(&mut self) -> u64 {
         self.rung += 1;
@@ -31,17 +67,26 @@ impl LivePrompts {
 
     /// The prompt input typed now answers once delivered: the newest one, when it is
     /// still unanswered.
-    pub(super) fn pending(&self) -> Option<u64> {
+    fn pending(&self) -> Option<u64> {
         (self.rung > self.answered).then_some(self.rung)
     }
 
-    /// Answer `prompt` and every earlier one. Returns the entry raised for one of them, to
-    /// resolve after the lock, and whether no newer prompt is waiting (the bell latch then
-    /// belongs to an answered prompt).
-    fn answer(&mut self, prompt: u64) -> (Option<u64>, bool) {
-        self.answered = self.answered.max(prompt);
+    /// Whether a notice for prompt `id` may raise: it is the newest, and unanswered.
+    fn may_raise(&self, id: u64) -> bool {
+        id == self.rung && id > self.answered
+    }
+
+    fn raised(&mut self, id: u64, entry: u64) {
+        self.entry = Some((id, entry));
+    }
+
+    /// Answer prompt `id` and every earlier one. Returns the entry of one of them, to
+    /// resolve under the same lock, and whether no newer prompt waits (the bell latch
+    /// then belongs to an answered prompt). A newer prompt keeps its entry.
+    fn answer(&mut self, id: u64) -> (Option<u64>, bool) {
+        self.answered = self.answered.max(id);
         let entry = match self.entry {
-            Some((raised, entry)) if raised <= self.answered => {
+            Some((tracked, entry)) if tracked <= self.answered => {
                 self.entry = None;
                 Some(entry)
             }
@@ -49,19 +94,14 @@ impl LivePrompts {
         };
         (entry, self.answered >= self.rung)
     }
+}
 
-    fn is_answered(&self, prompt: u64) -> bool {
-        prompt <= self.answered
-    }
-
-    /// The entry raised for `prompt`: kept for a later answer, or returned when the
-    /// prompt was answered while it was being raised.
-    fn raised(&mut self, prompt: u64, entry: u64) -> Option<u64> {
-        if self.is_answered(prompt) {
-            return Some(entry);
-        }
-        self.entry = Some((prompt, entry));
-        None
+impl SessionRuntime {
+    /// The row's prompts for one step under the live write lock, with an untracked
+    /// pending entry numbered first.
+    fn prompts<'a>(&self, name: &str, l: &'a mut Live) -> &'a mut LivePrompts {
+        l.prompts.adopt(self.notifications.needs_input(name));
+        &mut l.prompts
     }
 }
 

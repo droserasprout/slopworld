@@ -286,7 +286,7 @@ async fn delivered_user_input_resolves_only_the_prompt_it_answered() {
     // Typed while the prompt is pending, but tmux refuses it: the prompt stays.
     manager.send_keys("agent", typed(&["y"]), true).await;
     let refused = queued.try_recv().unwrap();
-    assert_eq!(refused.answers, vec![first]);
+    assert_eq!(refused.prompt, Some(1));
     manager
         .dispatch_queued_input("agent", &identity, run, refused)
         .await;
@@ -317,12 +317,12 @@ async fn delivered_user_input_resolves_only_the_prompt_it_answered() {
 
     // Empty keys and daemon pastes answer nothing; a user's paste does.
     manager.send_keys("agent", Vec::new(), true).await;
-    assert!(queued.try_recv().unwrap().answers.is_empty());
+    assert!(queued.try_recv().unwrap().prompt.is_none());
     manager.paste("agent", "startup prompt").await.unwrap();
-    assert!(queued.try_recv().unwrap().answers.is_empty());
+    assert!(queued.try_recv().unwrap().prompt.is_none());
     manager.paste_typed("agent", "yes").await.unwrap();
     let answer = queued.try_recv().unwrap();
-    assert_eq!(answer.answers, vec![second]);
+    assert_eq!(answer.prompt, Some(2));
 
     // Delivered to a replaced run, it is discarded and answers nothing.
     manager
@@ -331,7 +331,7 @@ async fn delivered_user_input_resolves_only_the_prompt_it_answered() {
             &identity,
             run + 1,
             QueuedInput {
-                answers: vec![second],
+                prompt: Some(2),
                 ..QueuedInput::new(Input::Keys {
                     keys: typed(&["y"]),
                     literal: true,
@@ -1184,8 +1184,10 @@ async fn input_delivered_before_its_prompt_publishes_answers_it() {
     // The user answers in that gap: no entry is pending yet, the prompt is.
     manager.send_keys("agent", vec!["y".into()], true).await;
     let answer = queued.try_recv().unwrap();
-    assert!(answer.answers.is_empty());
-    assert!(answer.prompt.is_some());
+    assert!(
+        answer.prompt.is_some(),
+        "the prompt is pending before its entry exists"
+    );
     manager
         .dispatch_queued_input("agent", &identity, run, answer)
         .await;
@@ -1272,26 +1274,142 @@ async fn input_typed_before_a_newer_prompt_leaves_that_prompt_pending() {
     assert!(manager.bell_for_test("agent").await);
 }
 
-#[test]
-fn a_prompt_answered_while_its_entry_is_raised_resolves_that_entry() {
-    let mut prompts = LivePrompts::default();
-    assert_eq!(prompts.pending(), None);
-    let first = prompts.ring();
-    assert_eq!(prompts.pending(), Some(first));
-    // Raised, then answered: the answer takes the entry.
-    assert_eq!(prompts.raised(first, 7), None);
-    assert_eq!(prompts.answer(first), (Some(7), true));
-    assert_eq!(prompts.pending(), None);
-    // Answered while its entry was being raised: checking it in hands it back.
-    let second = prompts.ring();
-    assert_eq!(prompts.answer(second), (None, true));
-    assert_eq!(prompts.raised(second, 8), Some(8));
-    // An answer to an older prompt leaves a newer one, and its entry, pending.
-    let third = prompts.ring();
-    assert_eq!(prompts.raised(third, 9), None);
-    assert_eq!(prompts.answer(second), (None, false));
-    assert_eq!(prompts.pending(), Some(third));
-    // Answering again is harmless.
-    assert_eq!(prompts.answer(third), (Some(9), true));
-    assert_eq!(prompts.answer(third), (None, true));
+/// Commit a frame for `agent` without publishing it.
+async fn commit_only(manager: &SessionRuntime, frame: Frame) -> super::frame::FrameEffects {
+    let previous = manager.frame_snapshot("agent").await.unwrap();
+    manager
+        .apply_captured_frame("agent", frame, None, previous)
+        .await
+        .unwrap()
+}
+
+/// Needs-input notifications emitted so far.
+fn needs_input_events(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<crate::application::EventMessage>>,
+) -> usize {
+    let mut count = 0;
+    while let Ok(message) = events.try_recv() {
+        if matches!(message.event(), Event::Notification { notification }
+            if notification.kind == crate::application::notifications::NotificationKind::NeedsInput)
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn input_delivered_while_a_prompt_reads_its_settings_raises_no_alert() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    let mut events = manager.application.subscribe();
+    let mut prompt = commit_only(&manager, agent_frame("Allow edit?", "agent", true)).await;
+    let notice = prompt.take_notices().pop().unwrap();
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+
+    // The notice waits for its settings.
+    let settings = manager.config_authority.write().await;
+    let raising = tokio::spawn({
+        let manager = manager.clone();
+        async move { manager.raise_session_notice(notice).await }
+    });
+    tokio::task::yield_now().await;
+    // Meanwhile the answer is delivered (its announcement may wait for the config too).
+    let delivering = tokio::spawn({
+        let manager = manager.clone();
+        async move {
+            manager
+                .dispatch_queued_input("agent", &identity, run, answer)
+                .await
+        }
+    });
+    while manager.bell_for_test("agent").await {
+        tokio::task::yield_now().await;
+    }
+    delivered.try_recv().unwrap();
+    drop(settings);
+    raising.await.unwrap();
+    delivering.await.unwrap();
+
+    assert_eq!(needs_input_events(&mut events), 0, "no alert went out");
+    assert_eq!(needs_input_entry(&manager), None);
+}
+
+#[tokio::test]
+async fn an_older_prompt_published_after_a_newer_one_raises_nothing() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    let older = commit_only(&manager, agent_frame("Allow edit?", "agent", true)).await;
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    // A subscription clears the latch without answering; the agent rings again.
+    manager.clear_bell("agent").await;
+    let newer = commit_only(&manager, agent_frame("Allow write?", "agent", true)).await;
+    manager.publish_frame_effects("agent", newer).await;
+    let alert = needs_input_entry(&manager).unwrap();
+
+    manager.publish_frame_effects("agent", older).await;
+    assert_eq!(
+        needs_input_entry(&manager),
+        Some(alert),
+        "the newer alert stays"
+    );
+    // Input typed for the older prompt leaves the newer one waiting.
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+    assert_eq!(needs_input_entry(&manager), Some(alert));
+    assert!(manager.bell_for_test("agent").await);
+}
+
+#[tokio::test]
+async fn input_for_a_restored_alert_leaves_a_fresh_prompt_and_its_latch() {
+    use crate::application::notifications::{NotificationDraft, NotificationKind};
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    // An alert restored from before a restart: no prompt of this row raised it.
+    let restored = manager
+        .notifications()
+        .raise(
+            &crate::config::NotificationSettings::default(),
+            NotificationDraft {
+                kind: NotificationKind::NeedsInput,
+                session: "agent".into(),
+                title: "agent needs input".into(),
+                body: String::new(),
+                task_id: String::new(),
+                decision: None,
+            },
+        )
+        .unwrap();
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    assert!(
+        answer.prompt.is_some(),
+        "the restored alert has a prompt ID"
+    );
+
+    // A fresh prompt commits before that input is delivered.
+    let fresh = commit_only(&manager, agent_frame("Allow write?", "agent", true)).await;
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+    assert_eq!(
+        needs_input_entry(&manager),
+        None,
+        "the restored alert resolved"
+    );
+    assert!(
+        manager.bell_for_test("agent").await,
+        "the fresh prompt keeps its latch"
+    );
+
+    manager.publish_frame_effects("agent", fresh).await;
+    let alert = needs_input_entry(&manager).unwrap();
+    assert_ne!(alert, restored);
+    // Its latch holds: a repeated bell raises no second alert.
+    manager
+        .apply_frame("agent", agent_frame("Allow write? ", "agent", true))
+        .await;
+    assert_eq!(needs_input_entry(&manager), Some(alert));
 }

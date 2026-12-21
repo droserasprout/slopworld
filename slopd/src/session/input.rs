@@ -34,13 +34,9 @@ pub(crate) enum Input {
 pub(crate) struct QueuedInput {
     pub(crate) command: Input,
     pub(crate) traces: Vec<Arc<crate::latency::InputTrace>>,
-    /// Needs-input entries this input answers once delivered: those pending for the
-    /// session when the user typed it, including one restored from before a restart that
-    /// no prompt of this run numbers. A prompt raised after that has its own entry.
-    pub(crate) answers: Vec<u64>,
-    /// The input prompt this input answers once delivered, with every earlier one: the
-    /// session's unanswered prompt when the user typed it (`LivePrompts`), whose entry
-    /// may not be raised yet. A prompt rung after that waits for its own answer.
+    /// The needs-input prompt this input answers once delivered, with every earlier one:
+    /// the session's unanswered prompt when the user typed it (`LivePrompts`), whose
+    /// entry may not be raised yet. A prompt rung after that waits for its own answer.
     pub(crate) prompt: Option<u64>,
 }
 
@@ -49,7 +45,6 @@ impl QueuedInput {
         Self {
             command,
             traces: Vec::new(),
-            answers: Vec::new(),
             prompt: None,
         }
     }
@@ -59,7 +54,6 @@ impl QueuedInput {
         Self {
             command,
             traces: vec![trace],
-            answers: Vec::new(),
             prompt: None,
         }
     }
@@ -113,7 +107,6 @@ pub(super) fn merge_input(items: Vec<QueuedInput>) -> Vec<QueuedInput> {
             };
             if merged {
                 previous.traces.append(&mut item.traces);
-                previous.answers.append(&mut item.answers);
                 previous.prompt = previous.prompt.max(item.prompt);
             }
             merged

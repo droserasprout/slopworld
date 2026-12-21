@@ -18,7 +18,7 @@ pub(super) enum SessionNotice {
         label: String,
         detail: String,
         /// The prompt the bell's frame commit numbered (`LivePrompts`).
-        prompt: u64,
+        prompt: super::capture::PromptRef,
     },
 }
 
@@ -60,7 +60,7 @@ impl SessionNotice {
     /// Agent-spawned workers raise it too: their parent cannot answer a permission prompt.
     pub(super) fn bell(name: &str, l: &Live, prompt: u64) -> Option<Self> {
         is_agent(l).then(|| Self::NeedsInput {
-            prompt,
+            prompt: super::capture::PromptRef::new(l, prompt),
             name: name.to_owned(),
             label: label(name, l),
             detail: l
@@ -131,8 +131,7 @@ fn died_body(reason: &str, screen: Option<&[String]>) -> String {
 }
 
 impl SessionRuntime {
-    /// Raise the notice; returns its notification entry, None when it raised none.
-    pub(super) async fn raise_session_notice(&self, notice: SessionNotice) -> Option<u64> {
+    pub(super) async fn raise_session_notice(&self, notice: SessionNotice) {
         let draft = match notice {
             SessionNotice::TurnEnded {
                 name,
@@ -147,7 +146,7 @@ impl SessionRuntime {
                     .notifications
                     .min_work_secs;
                 if worked_ms < min_secs.saturating_mul(1000) {
-                    return None;
+                    return;
                 }
                 NotificationDraft {
                     kind: NotificationKind::TurnEnded,
@@ -162,17 +161,20 @@ impl SessionRuntime {
                 name,
                 label,
                 detail,
-                prompt: _,
-            } => NotificationDraft {
-                kind: NotificationKind::NeedsInput,
-                session: name,
-                title: format!("{label} needs input"),
-                body: detail,
-                task_id: String::new(),
-                decision: None,
-            },
+                prompt,
+            } => {
+                let draft = NotificationDraft {
+                    kind: NotificationKind::NeedsInput,
+                    session: name,
+                    title: format!("{label} needs input"),
+                    body: detail,
+                    task_id: String::new(),
+                    decision: None,
+                };
+                return self.raise_prompt(&prompt, draft).await;
+            }
         };
-        self.notify(draft).await
+        self.notify(draft).await;
     }
 
     /// An agent's process ended without a stop request. `screen` is the dead pane's last
