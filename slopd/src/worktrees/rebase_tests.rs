@@ -228,3 +228,19 @@ async fn a_rebase_that_times_out_is_aborted_and_refused() {
     let retried = fixture.rebase().await;
     assert!(retried.ok && retried.moved, "{retried:?}");
 }
+
+#[tokio::test]
+async fn update_refs_in_the_config_moves_only_the_worktree_branch() {
+    let fixture = Fixture::new().await;
+    // Another branch (checked out nowhere) inside the replayed range.
+    let intermediate = fixture.head();
+    run_git(&fixture.worktree, &["branch", "intermediate", &intermediate]);
+    commit(&fixture.worktree, "more.txt", "more\n");
+    run_git(&fixture.checkout, &["config", "rebase.updateRefs", "true"]);
+    commit(&fixture.checkout, "other.txt", "other\n");
+    let rebased = fixture.rebase().await;
+    assert!(rebased.ok, "{}", rebased.error);
+    assert!(rebased.moved);
+    let after = run_git(&fixture.worktree, &["rev-parse", "intermediate"]);
+    assert_eq!(after.trim(), intermediate, "intermediate branch moved");
+}

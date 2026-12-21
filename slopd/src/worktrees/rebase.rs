@@ -136,6 +136,11 @@ async fn replay(
                 "rebase.autoStash=false",
                 "-c",
                 "core.editor=true",
+                // Only the worktree's branch moves: with updateRefs Git would also move
+                // other branches pointing into the replayed range, which the operation
+                // neither selected nor reports.
+                "-c",
+                "rebase.updateRefs=false",
                 "rebase",
                 "--no-autostash",
                 "--no-verify",
