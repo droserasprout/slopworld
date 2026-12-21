@@ -6,8 +6,9 @@
 //! Expected failures are outcomes, not errors: a dirty worktree, a detached HEAD, an unknown
 //! target, a conflict and a timeout each return `ok: false` with the reason, and a stopped
 //! replay is aborted so the worktree is left as it was (a timeout first lets Git remove its
-//! lock files, and the files its stopped checkout had begun to add are removed). Commits are rewritten unsigned: a signing helper
-//! cannot be forked under the restrictions, and land re-signing is the publisher's choice.
+//! lock files, and the files its stopped checkout had begun to add are removed). Commits are
+//! rewritten unsigned: a signing helper cannot be forked under the restrictions, and
+//! re-signing on land is the publisher's choice.
 use super::land::GitLog;
 use anyhow::Result;
 use std::path::Path;

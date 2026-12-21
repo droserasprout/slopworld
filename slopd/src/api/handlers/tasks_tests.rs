@@ -1674,9 +1674,18 @@ async fn finish_with(
     id: &str,
     fields: &[(&str, &str)],
 ) -> Result<wire::Task, crate::api::protobuf::ApiError> {
+    finish_as(m, "bob", id, fields).await
+}
+
+async fn finish_as(
+    m: &App,
+    who: &str,
+    id: &str,
+    fields: &[(&str, &str)],
+) -> Result<wire::Task, crate::api::protobuf::ApiError> {
     update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(scoped(who)),
         HeaderMap::new(),
         Path(id.to_owned()),
         Proto(wire::UpdateTaskReq {
@@ -1782,6 +1791,46 @@ async fn declared_results_are_kept_and_a_finish_is_checked_against_them() {
         .unwrap();
     assert_eq!(stored.result.len(), 2);
     assert!(stored.fields.is_some());
+}
+
+#[tokio::test]
+async fn a_finish_with_fields_by_anyone_but_the_recipient_shows_nothing_of_the_declaration() {
+    let m = mailbox_manager();
+    let Proto(created) = create_task(
+        State(m.clone()),
+        Extension(Cap::Root),
+        caller("alice"),
+        Proto(wire::CreateTaskReq {
+            to: Some("bob".into()),
+            body: Some("review it".into()),
+            result: vec![result_field("verdict", "choice", &["approve", "changes"])],
+        }),
+    )
+    .await
+    .unwrap();
+    let task = created.task.unwrap();
+    let (unknown, _) = finish_as(&m, "carol", "0000000000000000", &[("extra", "y")])
+        .await
+        .unwrap_err();
+    let (plain, plain_error) = finish_as(&m, "carol", &task.id, &[]).await.unwrap_err();
+    for fields in [vec![("extra", "y")], vec![("verdict", "maybe")]] {
+        for who in ["carol", "alice"] {
+            let (status, error) = finish_as(&m, who, &task.id, &fields).await.unwrap_err();
+            assert_eq!(status, unknown);
+            assert_eq!(status, plain);
+            // The same refusal as a finish without fields: no field names, no choices.
+            assert_eq!(error.0.error, plain_error.0.error);
+            assert!(!error.0.error.contains("verdict"), "{}", error.0.error);
+        }
+    }
+    let open = m
+        .sessions
+        .task_store()
+        .task_any_async(&task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(open.status, crate::tasks::Status::Queued);
 }
 
 #[tokio::test]

@@ -424,10 +424,17 @@ impl Tasks {
     /// task that declares a result must carry them; a task without one takes none.
     pub(crate) fn finish_fields(
         &self,
+        who: &str,
         id: &str,
         given: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<super::result::Fields>> {
         let entry = self.entry(id).context("Task does not exist")?;
+        // The recipient first, as `update_gated` does: a refusal of the fields would show
+        // anyone the task's declaration.
+        ensure!(
+            entry.task.recipient_is(who),
+            "Only the recipient can update this task."
+        );
         let fields = super::result::parse_fields(&entry.task.result, given)?;
         Ok((!entry.task.result.is_empty()).then_some(fields))
     }

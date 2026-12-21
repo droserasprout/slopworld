@@ -218,10 +218,13 @@ async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
 }
 
 /// Re-checks a `Decision` wait: the answer once given (by the user, or by the deadline's
-/// default), pending while open, an error once withdrawn or gone.
+/// default), pending while open, an error once withdrawn or gone. A failed read is the
+/// caller's to retry.
 pub(super) async fn check(app: &Application, decision: &str) -> Result<Checked> {
     if super::dry::is_placeholder(decision) {
-        bail!("decision {decision} exists only in a dry run");
+        return Ok(Checked::Ready(Outcome::Error(format!(
+            "decision {decision} exists only in a dry run"
+        ))));
     }
     let found = app
         .services

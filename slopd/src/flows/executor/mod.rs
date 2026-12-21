@@ -104,7 +104,18 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
         let checking = waits::check(&self.app, &self.runs, &self.scans, ctx, call, spec, event);
         match Box::pin(checking).await {
             Ok(checked) => checked,
-            Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
+            // Definitive answers (a task or decision gone, a member that failed, a refused
+            // scope) come back as `Ready(Error)`. An error here failed to reach the state (a
+            // busy database, a read): the wait stays parked and the next check retries.
+            Err(error) => {
+                tracing::warn!(
+                    run = %ctx.run,
+                    index = ctx.index,
+                    call = %call.name,
+                    "re-checking a flow wait failed; it stays parked: {error:#}"
+                );
+                Checked::Pending
+            }
         }
     }
 

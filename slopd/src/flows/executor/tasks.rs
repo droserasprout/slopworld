@@ -15,6 +15,7 @@ use serde_json::{Map, Value as Json};
 use super::args::decode;
 use super::board::Boards;
 use super::refs::{AgentRef, Subject};
+use super::waits::Member;
 use super::{deadline, done, dry, nothing, project, require};
 use crate::application::Application;
 use crate::application::workers::{RunCaller, WorkerCheckout, WorkerRequest, Workers};
@@ -650,7 +651,9 @@ pub(super) async fn check(
     gated: bool,
 ) -> Result<Checked> {
     if dry::is_placeholder(id) {
-        return Ok(Checked::Ready(ended(call, id)?));
+        return Ok(Checked::Ready(
+            ended(call, id).unwrap_or_else(|error| Outcome::Error(format!("{error:#}"))),
+        ));
     }
     let Some(task) = app.sessions.task_store().task_any_async(id).await? else {
         return Ok(Checked::Ready(Outcome::Error(format!(
@@ -664,14 +667,11 @@ pub(super) async fn check(
     Ok(Checked::Ready(shape(app, call, &task, gated).await?))
 }
 
-/// A task's final value in a group wait (`Task` for tasks and workers), None while open.
-pub(super) async fn group_member(
-    app: &Application,
-    ctx: &RunContext,
-    id: &str,
-) -> Result<Option<Json>> {
+/// A task as a group-wait member: its `Task` value once ended, failed when it is gone or
+/// the run may not read it. A failed read is the caller's to retry.
+pub(super) async fn group_member(app: &Application, ctx: &RunContext, id: &str) -> Result<Member> {
     if let Some(task) = dry::finished(id) {
-        return Ok(Some(serde_json::to_value(task)?));
+        return Ok(Member::Ended(serde_json::to_value(task)?));
     }
     let Some(task) = app
         .sessions
@@ -681,42 +681,58 @@ pub(super) async fn group_member(
         .filter(|task| readable(ctx, task))
     else {
         // One answer for gone and unreadable tasks, as `task.get` gives.
-        bail!("no task {id}");
+        return Ok(Member::Failed(format!("no task {id}")));
     };
     if !task.status.is_terminal() {
-        return Ok(None);
+        return Ok(Member::Open);
     }
     let value = value_of(app, &task, task.hold_gate).await;
-    Ok(Some(serde_json::to_value(value)?))
+    Ok(Member::Ended(serde_json::to_value(value)?))
 }
 
 /// The open tasks the run sent, cancelled (`Executor::cancel`). Agents and worktrees it
 /// created stay.
 pub(super) async fn cancel_sent(app: &Application, ctx: &RunContext) -> Result<()> {
     let label = ctx.actor.label();
-    let open: Vec<String> = app
-        .sessions
-        .task_store()
-        .all_tasks_async()
-        .await?
-        .into_iter()
-        .filter(|task| task.from_id == label && !task.status.is_terminal())
-        .map(|task| task.id)
-        .collect();
-    if open.is_empty() {
-        return Ok(());
-    }
     // The run's cancellation is its owner's: the run supervises every task it sent.
     let by = Writer::from(&participant(ctx));
+    // Listed and cancelled under one store lock, so no task ends in between.
     let result = app
         .sessions
         .task_store()
-        .run(move |tasks| tasks.cancel_supervised(&label, by, &open, false, &open))
+        .run(move |tasks| {
+            let open: Vec<String> = tasks
+                .all()
+                .into_iter()
+                .filter(|task| task.from_id == label && !task.status.is_terminal())
+                .map(|task| task.id)
+                .collect();
+            cancel_still_open(tasks, &label, by, open)
+        })
         .await?;
     match result.failed.first() {
         Some(failure) => bail!("task {}: {}", failure.id, failure.error),
         None => Ok(()),
     }
+}
+
+/// Cancels the `listed` tasks that are still open now: one that ended since it was listed
+/// keeps its result, and the batch never fails on it.
+fn cancel_still_open(
+    tasks: &mut crate::tasks::Tasks,
+    label: &str,
+    by: Writer,
+    mut listed: Vec<String>,
+) -> Result<crate::tasks::BatchResult> {
+    listed.retain(|id| {
+        tasks
+            .get_any(id)
+            .is_some_and(|task| !task.status.is_terminal())
+    });
+    if listed.is_empty() {
+        return Ok(crate::tasks::BatchResult::default());
+    }
+    tasks.cancel_supervised(label, by, &listed, false, &listed)
 }
 
 impl Boards {

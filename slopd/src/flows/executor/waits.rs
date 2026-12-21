@@ -86,21 +86,30 @@ async fn group<R: ChildRuns>(
     })
 }
 
-/// A member's final value (`Task` for tasks and workers, `RunOutcome` for runs), None
-/// while it is open. A member that no longer exists ends the wait with an error.
+/// Where one member of a group wait stands.
+pub(super) enum Member {
+    Open,
+    /// Its final value: `Task` for tasks and workers, `RunOutcome` for runs.
+    Ended(Json),
+    /// It no longer exists, the run may not read it, or the child run failed: the group
+    /// ends with this error.
+    Failed(String),
+}
+
+/// A member as it stands now. An `Err` failed to read it and is retried.
 async fn member<R: ChildRuns>(
     app: &Application,
     runs: &R,
     ctx: &RunContext,
     member: &Waitable,
-) -> Result<Option<Json>> {
+) -> Result<Member> {
     match member {
         Waitable::Task(id) | Waitable::Worker(id) => tasks::group_member(app, ctx, id).await,
-        Waitable::Run(id) => match runs::ended(runs, id).await {
-            None => Ok(None),
-            Some(Outcome::Value(value)) => Ok(Some(value)),
-            Some(Outcome::Error(error)) => Err(anyhow!(error)),
-        },
+        Waitable::Run(id) => Ok(match runs::ended(runs, id).await {
+            None => Member::Open,
+            Some(Outcome::Value(value)) => Member::Ended(value),
+            Some(Outcome::Error(error)) => Member::Failed(error),
+        }),
     }
 }
 
@@ -115,19 +124,16 @@ async fn settle<R: ChildRuns>(
 ) -> Result<Checked> {
     let mut values = Vec::with_capacity(members.len());
     for (index, waitable) in members.iter().enumerate() {
-        let value = match member(app, runs, ctx, waitable).await {
-            Ok(value) => value,
-            Err(error) => return Ok(Checked::Ready(Outcome::Error(format!("{error:#}")))),
-        };
-        match (value, all) {
-            (Some(value), false) => {
+        match (member(app, runs, ctx, waitable).await?, all) {
+            (Member::Failed(error), _) => return Ok(Checked::Ready(Outcome::Error(error))),
+            (Member::Ended(value), false) => {
                 return Ok(Checked::Ready(Outcome::Value(
                     json!({"index": index, "value": value}),
                 )));
             }
-            (Some(value), true) => values.push(value),
-            (None, true) => return Ok(Checked::Pending),
-            (None, false) => {}
+            (Member::Ended(value), true) => values.push(value),
+            (Member::Open, true) => return Ok(Checked::Pending),
+            (Member::Open, false) => {}
         }
     }
     Ok(if all {

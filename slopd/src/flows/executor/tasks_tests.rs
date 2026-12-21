@@ -609,3 +609,37 @@ async fn a_followup_wait_holds_the_task_before_delivering_the_text() {
     // Held before the delivery; the failed delivery leaves the previous result.
     assert_eq!((after.status, after.hold_gate), (Status::Done, true));
 }
+
+#[tokio::test]
+async fn a_task_that_ends_while_its_run_is_cancelled_keeps_its_result() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let first = id(&fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "One"}))
+        .await);
+    let second = id(&fixture
+        .value(&ctx, "task.send", json!({"to": "agent", "text": "Two"}))
+        .await);
+    // Listed while both were open; the first finishes before the cancel commits.
+    let listed = vec![first.clone(), second.clone()];
+    end(&fixture, &first, Status::Done, None, &[]).await;
+    let label = ctx.actor.label();
+    let by = Writer::Participant {
+        name: label.clone(),
+        identity: label.clone(),
+    };
+    let result = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| super::cancel_still_open(tasks, &label, by, listed))
+        .await
+        .unwrap();
+    assert!(result.failed.is_empty());
+    assert_eq!(fixture.task(&first).await.status, Status::Done);
+    assert_eq!(fixture.task(&second).await.status, Status::Canceled);
+    // The run's cancel, run again, finds nothing open and succeeds.
+    crate::flows::exec::Executor::cancel(&fixture.executor, &ctx)
+        .await
+        .unwrap();
+}

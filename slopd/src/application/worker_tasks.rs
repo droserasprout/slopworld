@@ -350,10 +350,10 @@ pub(crate) async fn update(
     }
     // Checked before the gate: a finish the declaration refuses never starts checks.
     let fields = if status == Status::Done {
-        let id = id.to_owned();
+        let (identity, id) = (who.identity.clone(), id.to_owned());
         m.sessions
             .task_store()
-            .run(move |tasks| tasks.finish_fields(&id, &fields))
+            .run(move |tasks| tasks.finish_fields(&identity, &id, &fields))
             .await
             .map_err(|e| err(Failure::Invalid, e))?
     } else {

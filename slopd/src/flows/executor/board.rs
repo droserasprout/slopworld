@@ -188,20 +188,32 @@ impl Boards {
         app: &Application,
         references: &[String],
     ) -> Result<Vec<Placed>> {
+        self.find(app, references)
+            .await?
+            .map_err(|missing| anyhow!(missing))
+    }
+
+    /// [`cards`](Self::cards), telling a failed read (the outer error) from a card that is
+    /// not there or not visible (the inner one, a definitive answer).
+    async fn find(
+        &self,
+        app: &Application,
+        references: &[String],
+    ) -> Result<std::result::Result<Vec<Placed>, String>> {
         if references.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Ok(Vec::new()));
         }
         let mut found = placed(self.read(app, references.to_vec()).await?);
-        references
+        Ok(references
             .iter()
             .map(|reference| {
                 let index = found
                     .iter()
                     .position(|place| names(&place.card, reference))
-                    .ok_or_else(|| anyhow!("no card {reference}"))?;
+                    .ok_or_else(|| format!("no card {reference}"))?;
                 Ok(found.swap_remove(index))
             })
-            .collect()
+            .collect())
     }
 
     /// Every card of the run's project board that links `kind`/`target`.
@@ -556,10 +568,14 @@ pub(super) async fn check_column(
     cards: &[String],
     column: &str,
 ) -> Result<Checked> {
-    let boards = Boards::open(app, ctx, BoardAccess::Read).await?;
-    let places = match boards.cards(app, cards).await {
+    // A refused permission or a card gone ends the wait; a failed read is retried.
+    let boards = match Boards::open(app, ctx, BoardAccess::Read).await {
+        Ok(boards) => boards,
+        Err(refused) => return Ok(Checked::Ready(Outcome::Error(format!("{refused:#}")))),
+    };
+    let places = match boards.find(app, cards).await? {
         Ok(places) => places,
-        Err(error) => return Ok(Checked::Ready(Outcome::Error(format!("{error:#}")))),
+        Err(missing) => return Ok(Checked::Ready(Outcome::Error(missing))),
     };
     Ok(match in_column(&places, column) {
         Some(card) => Checked::Ready(Outcome::Value(serde_json::to_value(card)?)),

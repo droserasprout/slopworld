@@ -201,6 +201,36 @@ async fn a_withdrawn_or_unknown_decision_ends_the_wait_with_an_error() {
 }
 
 #[tokio::test]
+async fn a_recheck_that_cannot_read_its_decision_stays_parked() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = review(&Json::Null);
+    let (id, spec, _) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    // The store cannot be read: the decision is neither open nor gone.
+    let db = crate::flows::store::open(fixture.app.services.decisions.path()).unwrap();
+    db.execute("ALTER TABLE decisions RENAME TO decisions_away", [])
+        .unwrap();
+    let checked = fixture.check(&ctx, "ask.host", args.clone(), &spec).await;
+    assert_eq!(checked, Checked::Pending);
+
+    // Once it reads again the same wait ends on the answer.
+    db.execute("ALTER TABLE decisions_away RENAME TO decisions", [])
+        .unwrap();
+    Inbox::new(&fixture.app)
+        .answer(
+            &id,
+            Reply {
+                choice: "land".into(),
+                comment: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    let answer = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
+    assert_eq!(answer["choice"], "land");
+}
+
+#[tokio::test]
 async fn malformed_questions_are_refused_before_anything_is_asked() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();

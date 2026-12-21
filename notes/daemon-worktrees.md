@@ -110,3 +110,12 @@ check's current command (`checks::verdicts`); a run on a dirty worktree records 
 so it never counts. Root may skip them with a reason, which goes on the cards.
 `require_signed` (default off) refuses commits without a signature header, and a range
 longer than the 100 commits land inspects.
+
+Rebase (`application/worktrees.rs` `rebase_worktree` coordinates, `worktrees/rebase.rs`
+runs Git) replays a ready worktree's branch onto another commit for a flow's
+`wt.rebase(onto=)`. It runs as an owned operation and takes the same gate-free `landing`
+mutex with neither the session boundary nor the gate held, so it never overlaps a land.
+A dirty tree, detached HEAD, unknown target, conflict or timeout is an `ok: false` outcome.
+A stopped replay is aborted; on timeout Git first gets a SIGTERM grace to drop its locks,
+and files its stopped checkout had begun to add are removed. Only a rebase that moved the
+branch appends `worktree.rebased`. Rewritten commits are unsigned.
