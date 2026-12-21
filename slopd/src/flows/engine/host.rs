@@ -76,6 +76,8 @@ pub(crate) type Granted = anyhow::Result<Result<Grant, Gone>>;
 pub(crate) enum Gone {
     /// The flow was deleted (or its file removed).
     Flow,
+    /// Its saved version, checked, declares no flow (`flow(...)` removed or never there).
+    Undeclared,
     /// The owning agent no longer exists under any name.
     Owner(String),
 }
@@ -84,6 +86,7 @@ impl Gone {
     pub(crate) fn message(&self) -> String {
         match self {
             Gone::Flow => "the flow was deleted".to_owned(),
+            Gone::Undeclared => "the flow's saved version no longer declares a flow".to_owned(),
             Gone::Owner(name) => format!("the flow's owner {name} no longer exists"),
         }
     }

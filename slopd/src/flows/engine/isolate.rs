@@ -434,6 +434,15 @@ fn failed_evaluation(message: String) -> Evaluation {
     }
 }
 
+/// The parts of a check whose child was unavailable (a busy host), for the flow store's tests.
+#[cfg(test)]
+pub(crate) fn unavailable_parts(request: &CheckRequest) -> CheckParts {
+    stopped_parts(
+        request,
+        &ChildFailure::Unavailable("no free evaluation slot".to_owned()),
+    )
+}
+
 /// A check whose child did not reply: one error saying why, and a summary of nothing.
 fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
     let code = match failure {

@@ -97,6 +97,9 @@ pub(crate) struct FlowsRuntime {
     /// Test hook: the owner sweep waits here after its read, before the write lock.
     #[cfg(test)]
     sweep_pause: super::inbox::Pause,
+    /// Test hook: checks the cache does not hold find no free child, as on a busy host.
+    #[cfg(test)]
+    children_unavailable: std::sync::atomic::AtomicBool,
 }
 
 impl FlowsRuntime {
@@ -110,6 +113,8 @@ impl FlowsRuntime {
             owners_seen: Mutex::new(None),
             #[cfg(test)]
             sweep_pause: Mutex::new(None),
+            #[cfg(test)]
+            children_unavailable: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -130,6 +135,9 @@ pub(crate) struct FlowView {
     pub(crate) text: String,
     /// Empty when the flow has no tests (and for a pinned version).
     pub(crate) test_text: String,
+    /// False when a check child was unavailable (a busy host): the report then says nothing
+    /// about the flow, and the engine must read it again rather than act on it.
+    pub(crate) settled: bool,
     /// The `flow(...)` declaration this check read; None for a library or a flow that does
     /// not evaluate.
     pub(crate) declaration: Option<FlowDecl>,
@@ -928,14 +936,22 @@ impl Flows {
         }
         let path = flow_file(name);
         let others = files.others(name);
-        let parts = check_parts_isolated(&CheckRequest {
+        let request = CheckRequest {
             path: &path,
             text,
             test_text,
             run_tests: true,
             others: &others,
-        })
-        .await;
+        };
+        #[cfg(test)]
+        if self
+            .runtime()
+            .children_unavailable
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return crate::flows::engine::isolate::unavailable_parts(&request);
+        }
+        let parts = check_parts_isolated(&request).await;
         if parts.settled {
             let mut checks = self
                 .runtime()
@@ -1029,6 +1045,7 @@ impl Flows {
             .facts
             .as_ref()
             .and_then(|facts| facts.declaration.clone());
+        let settled = parts.settled;
         let report = parts.finish(&flow_file(name), &workspace);
         FlowView {
             project: project.id.clone(),
@@ -1040,6 +1057,7 @@ impl Flows {
             report,
             text,
             test_text,
+            settled,
             declaration,
             // Set by the caller, which holds the project's files.
             review_hash: String::new(),
@@ -1102,12 +1120,14 @@ impl Flows {
         if files.text(flow).is_none() {
             return Ok(None);
         }
-        Ok(Some(self.saved_flow(&config, project, &files, flow).await))
+        Ok(Some(self.saved_flow(&config, project, &files, flow).await?))
     }
 
     /// Every flow whose runs may start now: mode On or Dry run, its owner present, and
     /// approved where approval is required. Invalid flows are included with `valid` false;
-    /// the engine does not start them.
+    /// the engine does not start them. A check that could not run makes the whole read an
+    /// `Err`, which the engine retries: a flow left out would drop its events and pause its
+    /// schedules.
     pub(crate) async fn active(&self) -> Result<Vec<FlowEntry>> {
         let config = self.config().await;
         let mut active = Vec::new();
@@ -1133,7 +1153,7 @@ impl Flows {
                     FlowOwner::Host => true,
                 };
                 if approved && present {
-                    active.push(self.saved_flow(&config, project, &files, name).await);
+                    active.push(self.saved_flow(&config, project, &files, name).await?);
                 }
             }
         }
@@ -1143,8 +1163,10 @@ impl Flows {
     /// What a run of `flow` may do now: its owner's current permissions narrowed by the saved
     /// flow's `limits()`, with the owner's own `host_commands` (the engine narrows them to the
     /// limits; empty for the user, whose runs execute what the flow declares). A deleted
-    /// flow, or one whose saved version no longer declares itself, is [`Gone::Flow`]: never
-    /// the owner's unnarrowed permissions. A departed owner is [`Gone::Owner`].
+    /// flow is [`Gone::Flow`]; one whose checked saved version declares no flow is
+    /// [`Gone::Undeclared`], never the owner's unnarrowed permissions. A departed owner is
+    /// [`Gone::Owner`]. A check that could not run (no free child) is an `Err`: the engine
+    /// steps the run again later, never fails it on that.
     pub(crate) async fn run_grant(&self, project: &str, flow: &str) -> Granted {
         let config = self.config().await;
         let Ok(project) = resolve(&config, project) else {
@@ -1171,7 +1193,11 @@ impl Flows {
             )
             .await;
         let Some(declaration) = parts.checked.facts.and_then(|facts| facts.declaration) else {
-            return Ok(Err(Gone::Flow));
+            // Only a check that ran says the flow declares nothing; a busy host says nothing.
+            if !parts.settled {
+                return Err(unavailable(flow));
+            }
+            return Ok(Err(Gone::Undeclared));
         };
         let owner_commands = if grant.every_command {
             Vec::new()
@@ -1184,19 +1210,23 @@ impl Flows {
         }))
     }
 
-    /// The saved flow as the engine reads it.
+    /// The saved flow as the engine reads it; `Err` when its check could not run, since an
+    /// unsettled check would read as an invalid flow the engine refuses to start.
     async fn saved_flow(
         &self,
         config: &Config,
         project: &ProjectCfg,
         files: &ProjectFiles,
         flow: &str,
-    ) -> FlowEntry {
+    ) -> Result<FlowEntry> {
         let live = BTreeMap::new();
         // The declaration comes with the check it was read in: the cache may be cleared
         // between two lookups.
         let view = self.view(config, project, files, flow, &live, false).await;
-        FlowEntry {
+        if !view.settled {
+            return Err(unavailable(flow).into());
+        }
+        Ok(FlowEntry {
             project: project.id.clone(),
             name: flow.to_owned(),
             mode: view.settings.mode,
@@ -1211,8 +1241,13 @@ impl Flows {
             valid: view.report.summary.valid && view.declaration.is_some(),
             sources: files.sources().clone(),
             declaration: view.declaration,
-        }
+        })
     }
+}
+
+/// A check of `flow` found no free child: no verdict on the flow, so the engine tries again.
+fn unavailable(flow: &str) -> anyhow::Error {
+    anyhow::anyhow!("checking flow {flow}: evaluation unavailable, try again")
 }
 
 /// The flow store as the engine's [`FlowCatalog`].

@@ -1114,10 +1114,13 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
         .expect("saved")
         .expect("exists");
     assert!(library.declaration.is_none() && !library.valid);
-    assert!(matches!(
-        flows.run_grant(OWN, "lib").await,
-        Ok(Err(Gone::Flow))
-    ));
+    let gone = flows
+        .run_grant(OWN, "lib")
+        .await
+        .expect("checked")
+        .expect_err("no grant");
+    assert_eq!(gone, Gone::Undeclared);
+    assert!(!gone.message().contains("deleted"), "{}", gone.message());
 }
 
 #[tokio::test]
@@ -1288,6 +1291,165 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
     assert_eq!(run.owner, Actor::Host);
     assert_eq!(run.mode, FlowMode::On);
     assert_eq!(run.entry, hash(text));
+
+    engine.shutdown().await;
+    looping.abort();
+}
+
+fn children_unavailable(app: &Application, unavailable: bool) {
+    app.services
+        .flows
+        .children_unavailable
+        .store(unavailable, std::sync::atomic::Ordering::SeqCst);
+    app.services.flows.checks.lock().unwrap().clear();
+}
+
+#[tokio::test]
+async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let text = "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n";
+    // With tests: a check whose tests could not run settles nothing either.
+    flows
+        .save(
+            &Caller::Host,
+            SaveRequest {
+                test_text: Some("def test_m():\n    pass\n".to_owned()),
+                ..save_request("m", text, None)
+            },
+        )
+        .await
+        .expect("saved");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "m",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("turned on");
+
+    // A restart: the cache is empty and every child slot is taken.
+    children_unavailable(&app, true);
+    let error = flows
+        .run_grant(OWN, "m")
+        .await
+        .expect_err("a run's guard retries");
+    assert!(format!("{error:#}").contains("try again"), "{error:#}");
+    flows.saved(OWN, "m").await.expect_err("no invalid entry");
+    flows.active().await.expect_err("no flow left out");
+    // Nothing unsettled was kept: the slots free up and the same reads succeed.
+    children_unavailable(&app, false);
+    flows
+        .run_grant(OWN, "m")
+        .await
+        .expect("read")
+        .expect("granted");
+    let saved = flows.saved(OWN, "m").await.expect("read").expect("exists");
+    assert!(saved.valid && saved.declaration.is_some());
+    assert_eq!(flows.active().await.expect("read").len(), 1);
+
+    // A settled check stays served from the cache while children are busy.
+    app.services
+        .flows
+        .children_unavailable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    flows
+        .run_grant(OWN, "m")
+        .await
+        .expect("cached")
+        .expect("granted");
+    assert!(
+        flows
+            .saved(OWN, "m")
+            .await
+            .expect("cached")
+            .expect("exists")
+            .valid
+    );
+}
+
+#[tokio::test]
+async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
+    use crate::flows::engine::runs::{RunFilter, saved_position};
+    use crate::flows::events::{EventKind, NewEvent, Outbox};
+    let app = app();
+    let flows = Flows::new(&app);
+    let text = "def main(event):\n    return event.seq\n\nflow(name=\"OnTask\", on=task.finished(), main=main)\n";
+    save(&app, &Caller::Host, "on_task", text, None)
+        .await
+        .expect("saved");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "on_task",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("turned on");
+    let looping =
+        crate::flows::engine::daemon::spawn(&app, std::sync::Arc::new(StoreCatalog::new(&app)));
+    let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
+    let position = || async {
+        engine
+            .db(|db| saved_position(db, Outbox::Workspace))
+            .await
+            .expect("position")
+    };
+    eventually("the engine's first read", || async {
+        position().await.is_some()
+    })
+    .await;
+    let before = position().await;
+
+    children_unavailable(&app, true);
+    app.services
+        .flow_events
+        .workspace
+        .record_async(NewEvent {
+            project: OWN.to_owned(),
+            actor: Actor::Host,
+            cause: None,
+            at_ms: crate::clock::unix_ms(),
+            kind: EventKind::TaskFinished {
+                task: "t1".to_owned(),
+                status: "done".to_owned(),
+            },
+        })
+        .await;
+    let runs = || async {
+        engine
+            .runs(RunFilter {
+                project: Some(OWN.to_owned()),
+                flow: Some("on_task".to_owned()),
+                live: false,
+                limit: 10,
+            })
+            .await
+            .expect("runs")
+    };
+    // Past a few of the engine's one-second ticks: nothing started, and the event is not
+    // passed over.
+    tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
+    assert!(runs().await.is_empty());
+    assert_eq!(position().await, before, "the event is read again");
+
+    children_unavailable(&app, false);
+    eventually("the held event's run", || async {
+        !runs().await.is_empty()
+    })
+    .await;
+    let started = runs().await;
+    assert_eq!(started.len(), 1, "one event, one run");
+    assert!(matches!(started[0].row.trigger, RunTrigger::Event { .. }));
 
     engine.shutdown().await;
     looping.abort();

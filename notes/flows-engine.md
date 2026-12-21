@@ -38,8 +38,11 @@ maintenance tick (disk edits reloaded as the user's, approval requests settled, 
 departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
 passes to `engine::daemon::spawn`). A run's grant is the owner's permissions narrowed by the
 saved declaration's limits, with the owner's raw `host_commands` (empty for the user); the
-engine applies `host::host_commands`. A saved file that declares no flow is `Gone::Flow`,
-never the owner's unnarrowed grant. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
+engine applies `host::host_commands`. A saved file whose check declares no flow is
+`Gone::Undeclared`, never the owner's unnarrowed grant. Check results are kept in memory
+only, so after a restart the engine's reads run checks again; a check that finds no free
+child (`CheckParts.settled` false) makes `saved`, `active` and `run_grant` an `Err`, which the
+engine retries: never a failed run, a dropped event or a paused schedule. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
 `needs_review`, `approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
 `about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save
