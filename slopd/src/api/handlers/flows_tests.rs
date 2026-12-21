@@ -679,6 +679,37 @@ async fn flow_lists_are_conditional_on_their_content() {
 }
 
 #[tokio::test]
+async fn a_stale_tests_only_save_answers_409() {
+    let m = app();
+    let save = |q: wire::FlowSave| {
+        let m = m.clone();
+        async move {
+            let (cap, headers) = host();
+            save_flow(State(m), Extension(cap), headers, Proto(q)).await
+        }
+    };
+    let mut created = flow_save("s", SIMPLE, None);
+    created.test_text = Some("def test_a():\n    pass\n".into());
+    let Proto(read) = save(created).await.expect("created");
+    let summary = read.summary.expect("summary");
+    assert_eq!(summary.tests_hash.len(), 64);
+
+    let edit = |tests: &str| wire::FlowSave {
+        test_text: Some(tests.into()),
+        base_tests_hash: Some(summary.tests_hash.clone()),
+        ..flow_save("s", SIMPLE, Some(summary.hash.clone()))
+    };
+    let Proto(first) = save(edit("def test_b():\n    pass\n"))
+        .await
+        .expect("first editor");
+    assert_ne!(first.summary.expect("summary").tests_hash, summary.tests_hash);
+    let (status, _) = save(edit("def test_c():\n    pass\n"))
+        .await
+        .expect_err("stale tests");
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
 async fn flow_routes_answer_with_statuses() {
     let m = app();
     let (cap, headers) = host();

@@ -6,6 +6,7 @@ import { FlowsService } from "../src/app/services/flows";
 import {
   FlowCheckReplySchema,
   FlowCheckRequestSchema,
+  FlowSaveSchema,
   FlowSettingsSchema,
   FlowSourceSchema,
   FlowSummarySchema,
@@ -76,9 +77,11 @@ class FakeEditor implements DraftEditor {
 }
 
 /** A flow page on a fake daemon whose saved source is `saved`, read on every GET. */
-async function openPage(first = { text: "A", hash: "a" }) {
+async function openPage(
+  first: { text: string; hash: string; fields?: Record<string, unknown> } = { text: "A", hash: "a" },
+) {
   const daemon = await routedHub();
-  let saved: { text: string; hash: string; fields?: Record<string, unknown> } = first;
+  let saved = first;
   let readFailure: string | null = null;
   daemon.route("GET /api/flows/p1/deliver", () => {
     if (readFailure) throw refusal(500, readFailure);
@@ -339,6 +342,28 @@ describe("flow page replies", () => {
     expect(state().baseHash).toBe("a2");
     expect(state().saved?.text).toBe("A2");
     expect(editor.current.text).toBe("A2");
+  });
+
+  it("saves tests against the tests the draft started from, and counts a tests-only save as newer", async () => {
+    const { daemon, page, editor, state, saveElsewhere } = await openPage({
+      text: "A",
+      hash: "a",
+      fields: { testsHash: "t1" },
+    });
+    expect(state().baseTestsHash).toBe("t1");
+    daemon.route("POST /api/flows", () => source("A2", "a2", { testsHash: "t2" }));
+    daemon.route("POST /api/flows/check", () => checked("ok"));
+    editor.type("A2");
+    await page.save();
+    const sent = fromBinary(FlowSaveSchema, daemon.to("POST /api/flows")[0]!.body!);
+    expect(sent.baseHash).toBe("a");
+    expect(sent.baseTestsHash).toBe("t1");
+    expect(state().baseTestsHash).toBe("t2");
+
+    // Another editor saves only the tests: the draft no longer stands on the saved version.
+    editor.type("A3");
+    await saveElsewhere("A2", "a2", { testsHash: "t3" });
+    expect(newerSaved(state())).toBe(true);
   });
 });
 

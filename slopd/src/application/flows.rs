@@ -155,6 +155,8 @@ pub(crate) struct FlowView {
     /// What an approval covers: this text and every file it loads
     /// (`ProjectFiles::review_hash`).
     pub(crate) review_hash: String,
+    /// The saved tests' revision ([`tests_hash`]); empty for a pinned version.
+    pub(crate) tests_hash: String,
 }
 
 /// A save (`POST /api/flows`).
@@ -168,6 +170,9 @@ pub(crate) struct SaveRequest {
     pub(crate) test_text: Option<String>,
     /// None creates; otherwise the hash of the version this replaces.
     pub(crate) base_hash: Option<String>,
+    /// With `test_text` and `base_hash`: the [`tests_hash`] the edit started from (empty when
+    /// the flow had no tests).
+    pub(crate) base_tests_hash: Option<String>,
 }
 
 impl SaveRequest {
@@ -212,9 +217,25 @@ impl SaveRequest {
         Ok(())
     }
 
-    /// A create finds no file; a replace names the version on disk.
-    fn check_base(&self, on_disk: Option<&str>) -> Result<(), Refusal> {
+    /// A create finds no file; a replace names the version on disk, and when it replaces
+    /// the tests too, the tests on disk (`tests`).
+    fn check_base(&self, on_disk: Option<&str>, tests: Option<&str>) -> Result<(), Refusal> {
         let name = &self.name;
+        if self.test_text.is_some() && self.base_hash.is_some() && on_disk.is_some() {
+            match self.base_tests_hash.as_deref() {
+                None => {
+                    return Err(Refusal::Conflict(format!(
+                        "Replacing the tests of flow `{name}` needs base_tests_hash, the tests_hash the edit started from."
+                    )));
+                }
+                Some(base) if base != tests_hash(tests) => {
+                    return Err(Refusal::Conflict(format!(
+                        "The tests of flow `{name}` changed since that version; read them again and reapply the edit."
+                    )));
+                }
+                Some(_) => {}
+            }
+        }
         match (&self.base_hash, on_disk) {
             (None, Some(_)) => Err(Refusal::Conflict(format!(
                 "Flow `{name}` exists; replace it with base_hash."
@@ -502,7 +523,7 @@ impl Flows {
             &project.id,
             on_disk.map(|_| current.as_ref().map_or(&FlowOwner::Host, |s| &s.owner)),
         )?;
-        request.check_base(on_disk)?;
+        request.check_base(on_disk, files.test_text(name))?;
         let owner_exists = match current.as_ref().map(|s| &s.owner) {
             Some(FlowOwner::Agent { id, .. }) => self.agent_exists(id).await,
             _ => true,
@@ -1030,6 +1051,7 @@ impl Flows {
         let review_hash = files.review_hash(name, &text);
         FlowView {
             review_hash,
+            tests_hash: tests_hash(test_text.as_deref()),
             ..self
                 .finish_view(
                     config,
@@ -1108,6 +1130,7 @@ impl Flows {
             declaration,
             // Set by the caller, which holds the project's files.
             review_hash: String::new(),
+            tests_hash: String::new(),
         }
     }
 }
@@ -1371,6 +1394,12 @@ fn check_key(
         "others": others,
     });
     sha256_hex(&key.to_string())
+}
+
+/// The saved tests' revision (`FlowSummary.tests_hash`): sha256 of `NAME_test.star`, empty when
+/// there is none.
+pub(crate) fn tests_hash(tests: Option<&str>) -> String {
+    tests.map(sha256_hex).unwrap_or_default()
 }
 
 /// A project by ID or name (ID first).

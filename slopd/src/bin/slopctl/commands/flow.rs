@@ -458,7 +458,9 @@ impl Flows<'_> {
     }
 
     /// Create the flow, or replace exactly the version read here: the daemon refuses a
-    /// stale `base_hash`, so a version saved in between is never silently replaced.
+    /// stale `base_hash`, so a version saved in between is never silently replaced. Local
+    /// tests replace the saved ones only as read here too (`base_tests_hash`, the read's
+    /// `tests_hash`: empty when it had none).
     fn apply(&self, project: Option<String>, file: &Path) -> Result<(), String> {
         let local = LocalFlow::read(file)?;
         let project = project.ok_or_else(|| {
@@ -472,24 +474,28 @@ impl Flows<'_> {
             None,
             TIMEOUTS,
         );
-        let base_hash = match read {
-            Ok(value) => Some(
-                decode::<FlowSource>(value)?
-                    .summary
-                    .map(|summary| summary.hash)
-                    .unwrap_or_default(),
-            ),
+        // (base_hash, base_tests_hash) of the version read; None creates.
+        let base = match read {
+            Ok(value) => {
+                let summary = decode::<FlowSource>(value)?.summary.unwrap_or_default();
+                Some((summary.hash, summary.tests_hash))
+            }
             Err(error) if error.kind == FailureKind::Refused(404) => None,
             Err(error) => return Err(error.message),
         };
-        let created = base_hash.is_none();
-        let body = json!({
+        let created = base.is_none();
+        let mut body = json!({
             "project": project,
             "name": local.name,
             "text": local.text,
             "test_text": local.test_text,
-            "base_hash": base_hash,
         });
+        if let Some((hash, tests_hash)) = base {
+            body["base_hash"] = json!(hash);
+            if local.test_text.is_some() {
+                body["base_tests_hash"] = json!(tests_hash);
+            }
+        }
         let saved = match send(
             self.endpoint,
             self.session,

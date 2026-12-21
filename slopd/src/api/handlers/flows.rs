@@ -130,6 +130,8 @@ pub(crate) async fn save_flow(
                 text: q.text,
                 test_text: q.test_text,
                 base_hash: q.base_hash.filter(|hash| !hash.is_empty()),
+                // Empty names "no tests", a revision of its own.
+                base_tests_hash: q.base_tests_hash,
             },
         )
         .await
@@ -357,6 +359,7 @@ fn flow_summary(view: &FlowView) -> wire::FlowSummary {
         live_runs: view.live.live,
         needs_you: view.live.needs_you,
         review_hash: view.review_hash.clone(),
+        tests_hash: view.tests_hash.clone(),
         ..summary(&view.project, &view.name, &view.report.summary)
     }
 }

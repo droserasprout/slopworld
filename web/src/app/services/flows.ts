@@ -208,7 +208,7 @@ export class FlowsService {
   /**
    * Create or replace a flow's source. Diagnostics never block saving. Without `baseHash` it
    * only creates, refused when the flow exists (`FlowExists`); with it, refused when the flow
-   * was saved since then (`FlowConflict`).
+   * was saved since then (`FlowConflict`), its tests included (`baseTestsHash`).
    */
   async save(body: FlowSave): Promise<FlowSource> {
     const ticket = this.#begin(body.project ?? "", body.name ?? "");

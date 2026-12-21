@@ -25,7 +25,13 @@ import type { FlowsService, HeldFlow } from "../../app/services/flows";
 import { FlowConflict, FlowExists } from "../../app/services/flows";
 import type { Hub } from "../../hub/hub";
 import { Value } from "../../hub/value";
-import type { FlowDiagnostic, FlowDiagram, FlowSource, FlowTestResult } from "../../protocol/gen/slopworld_pb";
+import type {
+  FlowDiagnostic,
+  FlowDiagram,
+  FlowSource,
+  FlowSummary,
+  FlowTestResult,
+} from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 
 export interface FlowTexts {
@@ -64,6 +70,8 @@ export interface FlowPageState {
   readonly revision: number;
   /** The saved version the draft started from; a save sends it. */
   readonly baseHash: string;
+  /** The saved tests the draft started from (`tests_hash`, empty for none); a save sends it. */
+  readonly baseTestsHash: string;
   /** The last save was refused: the flow changed elsewhere, or (creating) exists. */
   readonly conflict: boolean;
   readonly error: string | null;
@@ -91,6 +99,7 @@ const INITIAL: FlowPageState = {
   dirty: false,
   revision: 0,
   baseHash: "",
+  baseTestsHash: "",
   conflict: false,
   error: null,
   checkError: null,
@@ -147,9 +156,13 @@ const drawn = (diagram: FlowDiagram | undefined) => (diagram?.nodes.length ? dia
 /** The editor may send requests: it is mounted and its text belongs to this daemon. */
 export const operable = (state: FlowPageState) => state.attached && !state.stale;
 
-/** The saved version moved on under a draft: saving it will be refused. */
+/** The saved version the draft started from: its source and its tests. */
+const isBase = (state: FlowPageState, summary: FlowSummary) =>
+  summary.hash === state.baseHash && summary.testsHash === state.baseTestsHash;
+
+/** The saved version (source or tests) moved on under a draft: saving it will be refused. */
 export const newerSaved = (state: FlowPageState) =>
-  operable(state) && state.dirty && !!state.saved?.summary?.hash && state.saved.summary.hash !== state.baseHash;
+  operable(state) && state.dirty && !!state.saved?.summary?.hash && !isBase(state, state.saved.summary);
 
 /** The editor shows exactly the saved version the daemon holds, read without error. */
 export const showsSaved = (state: FlowPageState) =>
@@ -158,7 +171,7 @@ export const showsSaved = (state: FlowPageState) =>
   !state.loading &&
   !state.loadError &&
   !!state.saved?.summary &&
-  state.saved.summary.hash === state.baseHash;
+  isBase(state, state.saved.summary);
 
 /** Approve only what the user sees: a loaded, current, unchanged pending version. */
 export const canApprove = (state: FlowPageState) =>
@@ -282,7 +295,8 @@ export class FlowPage {
     if (!this.#editor || state.dirty) return;
     const saved = this.#adoptable();
     if (!saved) return;
-    if (!state.stale && saved.summary?.hash === state.baseHash && sameTexts(textsOf(saved), this.#baseline)) return;
+    if (!state.stale && saved.summary && isBase(state, saved.summary) && sameTexts(textsOf(saved), this.#baseline))
+      return;
     this.#adopt(saved);
   }
 
@@ -298,6 +312,7 @@ export class FlowPage {
       dirty: false,
       revision: state.revision + 1,
       baseHash: value.summary?.hash ?? "",
+      baseTestsHash: value.summary?.testsHash ?? "",
       conflict: false,
       diagnostics: checkStages(value.diagnostics),
       testDiagnostics: { list: testStage(value.diagnostics), revision: state.revision + 1 },
@@ -457,6 +472,8 @@ export class FlowPage {
         ...draft,
         // Always the version the draft started from: without one the daemon only creates.
         baseHash: state.baseHash,
+        // The draft carries its tests, so they replace only the tests it started from.
+        baseTestsHash: state.baseTestsHash,
       });
       // Nothing adopted while saving (it waits), so the epoch moves only on a daemon switch.
       if (ticket.epoch === this.#epoch && ticket.endpoint === this.hub.endpointIdentity.get()) {
@@ -467,7 +484,13 @@ export class FlowPage {
         const checked = this.#accept(ticket, this.#checks)
           ? { diagnostics: checkStages(reply.diagnostics), ...this.#drew(reply.diagram, draft.text) }
           : this.#cleanDiagram(dirty);
-        this.#patch({ baseHash: reply.summary?.hash ?? "", conflict: false, dirty, ...checked });
+        this.#patch({
+          baseHash: reply.summary?.hash ?? "",
+          baseTestsHash: reply.summary?.testsHash ?? "",
+          conflict: false,
+          dirty,
+          ...checked,
+        });
         saved = true;
       }
     } catch (failure) {
@@ -505,7 +528,8 @@ export class FlowPage {
       }
       const now = this.state.get();
       // Nothing to replace: keep the editor's undo history.
-      if (!now.dirty && value.summary?.hash === now.baseHash && sameTexts(textsOf(value), this.#baseline)) return;
+      if (!now.dirty && value.summary && isBase(now, value.summary) && sameTexts(textsOf(value), this.#baseline))
+        return;
       this.#adopt(value);
     } catch (failure) {
       if (!this.#disposed) this.#patch({ error: `Could not load the saved version: ${describeError(failure)}` });

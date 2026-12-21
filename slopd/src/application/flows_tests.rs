@@ -59,6 +59,7 @@ fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRequest {
         text: text.into(),
         test_text: None,
         base_hash: base.map(str::to_owned),
+        base_tests_hash: None,
     }
 }
 
@@ -166,12 +167,57 @@ async fn tests_are_kept_replaced_or_deleted_with_a_save() {
     assert!(!view.report.tests[0].passed);
     assert!(!view.report.summary.valid, "a failing test blocks enabling");
 
+    assert_eq!(view.tests_hash, hash(TESTS));
+
     let mut request = save_request("m", FLOW_2, Some(&hash(FLOW_2)));
     request.test_text = Some(String::new());
+    request.base_tests_hash = Some(hash(TESTS));
     let view = flows.save(&host, request).await.expect("deleted tests");
     assert_eq!(view.test_text, "");
+    assert_eq!(view.tests_hash, "", "no tests: the empty revision");
     assert!(!flow_dir(&app).join("m_test.star").exists());
     assert!(view.report.summary.valid);
+}
+
+#[tokio::test]
+async fn a_stale_tests_only_save_is_refused() {
+    let app = app();
+    let host = Caller::Host;
+    let flows = Flows::new(&app);
+    let mut request = save_request("m", FLOW, None);
+    request.test_text = Some(TESTS.into());
+    let read = flows.save(&host, request).await.expect("created");
+    let tests_base = read.tests_hash.clone();
+
+    // Two editors change only the tests from the same read: the second is refused.
+    let mut first = save_request("m", FLOW, Some(&hash(FLOW)));
+    first.test_text = Some(format!("{TESTS}# first\n"));
+    first.base_tests_hash = Some(tests_base.clone());
+    flows.save(&host, first).await.expect("first editor");
+    let mut second = save_request("m", FLOW, Some(&hash(FLOW)));
+    second.test_text = Some(format!("{TESTS}# second\n"));
+    second.base_tests_hash = Some(tests_base);
+    let refusal = refused(flows.save(&host, second.clone()).await);
+    assert!(
+        matches!(&refusal, Refusal::Conflict(message) if message.contains("tests")),
+        "{refusal:?}"
+    );
+    // Without base_tests_hash replacing tests is refused too.
+    second.base_tests_hash = None;
+    assert!(matches!(
+        refused(flows.save(&host, second).await),
+        Refusal::Conflict(_)
+    ));
+    let saved = flows.read(&host, "own", "m", None).await.expect("read");
+    assert_eq!(saved.test_text, format!("{TESTS}# first\n"));
+
+    // A flow without tests is replaced against the empty revision.
+    save(&app, &host, "n", FLOW, None).await.expect("created");
+    let mut tests = save_request("n", FLOW, Some(&hash(FLOW)));
+    tests.test_text = Some(TESTS.into());
+    tests.base_tests_hash = Some(String::new());
+    let view = flows.save(&host, tests).await.expect("tests added");
+    assert_eq!(view.tests_hash, hash(TESTS));
 }
 
 #[tokio::test]

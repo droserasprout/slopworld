@@ -187,6 +187,68 @@ fn apply_creates_a_new_flow_with_the_tests_beside_it() {
     assert_eq!(body["text"], "flow()");
     assert_eq!(body["test_text"], "def test_x(): pass");
     assert!(body.get("base_hash").is_none(), "{body}");
+    assert!(body.get("base_tests_hash").is_none(), "{body}");
+}
+
+/// A saved flow with tests: its summary carries their revision.
+const SOURCE_WITH_TESTS: &str = r#"{"summary":{"project":"p-1","name":"deliver","mode":"off",
+  "hash":"h1","tests_hash":"t1"},"text":"flow()","test_text":"def test_x(): pass"}"#;
+
+#[test]
+fn apply_replaces_tests_only_as_read() {
+    let dir = flow_dir(&[
+        ("deliver.star", "flow()"),
+        ("deliver_test.star", "def test_y(): pass"),
+    ]);
+    let file = dir.path().join("deliver.star");
+    let apply = |endpoint: &crate::http::Endpoint| {
+        run(
+            endpoint,
+            HOST,
+            true,
+            FlowArgs::Apply {
+                project: Some("p-1".into()),
+                file: file.clone(),
+            },
+        )
+    };
+    // Replaced: the read's tests_hash goes with the new tests.
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", SOURCE_WITH_TESTS.to_owned()),
+        ("200 OK", SOURCE_WITH_TESTS.to_owned()),
+    ]);
+    apply(&endpoint).unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    let body = body_of(requests(&recorded)[1]);
+    assert_eq!(body["base_hash"], "h1");
+    assert_eq!(body["test_text"], "def test_y(): pass");
+    assert_eq!(body["base_tests_hash"], "t1");
+
+    // A flow without tests: the empty revision, not a missing one.
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", SOURCE.to_owned()),
+        ("200 OK", SOURCE.to_owned()),
+    ]);
+    apply(&endpoint).unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    let body = body_of(requests(&recorded)[1]);
+    assert_eq!(body["base_tests_hash"], "", "{body}");
+
+    // Tests saved by someone else since the read: nothing saved, and why.
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", SOURCE_WITH_TESTS.to_owned()),
+        (
+            "409 Conflict",
+            r#"{"error":"The tests of flow `deliver` changed since that version"}"#.to_owned(),
+        ),
+    ]);
+    let error = apply(&endpoint).unwrap_err();
+    assert!(
+        error.starts_with("Nothing saved: flow deliver was saved again"),
+        "{error}"
+    );
+    assert!(error.contains("tests of flow"), "{error}");
+    server.join().unwrap().unwrap();
 }
 
 #[test]
@@ -212,6 +274,7 @@ fn apply_replaces_only_the_version_it_read_and_reports_a_newer_save() {
     assert_eq!(body["base_hash"], "h1");
     // No local tests: the saved ones are kept, not cleared.
     assert!(body.get("test_text").is_none(), "{body}");
+    assert!(body.get("base_tests_hash").is_none(), "{body}");
 
     let (endpoint, server) = serve_sequence(vec![
         ("200 OK", SOURCE.to_owned()),
