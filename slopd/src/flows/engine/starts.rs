@@ -195,6 +195,7 @@ impl<X: Executor + 'static> Engine<X> {
         let admissible = self
             .admissible(&request.project, &request.flow, &request.starter)
             .await?;
+        still_triggered(&admissible, &request)?;
         let mode = start_mode(&admissible, &request)?;
         let depth = self.chain_depth(&admissible, &request).await?;
         let (run, caps) = self.prepare(&admissible, &request, mode, depth).await?;
@@ -805,6 +806,32 @@ fn start_mode(
         )));
     }
     Ok(mode)
+}
+
+/// An event start re-matches its event against the snapshot it starts: the event was matched
+/// on an earlier read of the flow, and a save since may have dropped the trigger. A refusal is
+/// final, so the event counts as consumed for this flow.
+fn still_triggered(
+    Admissible {
+        flow, declaration, ..
+    }: &Admissible,
+    request: &StartRequest,
+) -> Result<(), StartError> {
+    let (RunTrigger::Event { .. }, Some(event)) = (&request.trigger, &request.event) else {
+        return Ok(());
+    };
+    if declaration
+        .triggers
+        .iter()
+        .any(|trigger| crate::flows::filter::matches(trigger, event))
+    {
+        return Ok(());
+    }
+    Err(StartError::Refused(format!(
+        "flow {} no longer declares a trigger matching {}",
+        flow.name,
+        event.kind.name()
+    )))
 }
 
 /// Whether an event was caused by a run of this same flow.

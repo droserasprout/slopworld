@@ -620,3 +620,27 @@ async fn a_real_task_finished_between_the_projects_agents_starts_its_flow_and_on
     assert_eq!(runs.len(), 1, "only the project's own task");
     assert_eq!(runs[0].result, Some(json!(started_on.unwrap())));
 }
+
+#[tokio::test]
+async fn an_event_matched_on_an_earlier_read_starts_only_if_the_snapshot_still_matches() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    // The engine matched on this read; a save since moved the trigger to `done`.
+    let before = h.host.flows.lock().unwrap().clone();
+    *h.host.stale_active.lock().unwrap() = Some(before);
+    h.host.save(
+        "on_review",
+        &ON_REVIEW.replace("to=\"review\"", "to=\"done\""),
+        FlowMode::On,
+    );
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert!(runs_of(&h, "on_review").await.is_empty(), "nothing started");
+    let saved = h
+        .engine
+        .db(|db| super::super::runs::saved_position(db, Outbox::Board))
+        .await
+        .unwrap();
+    assert_eq!(saved, Some(1), "the event is consumed, not retried");
+}

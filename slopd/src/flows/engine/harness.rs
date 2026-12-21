@@ -141,6 +141,8 @@ pub(crate) struct FakeHost {
     pub(crate) granted: Mutex<Vec<(Actor, LimitsSpec)>>,
     /// `hold` finds the flow deleted (a delete between a start's snapshot and its commit).
     pub(crate) deleted_before_commit: std::sync::atomic::AtomicBool,
+    /// What `active_flows` answers instead of the saved flows: a read from before a save.
+    pub(crate) stale_active: Mutex<Option<Vec<FlowEntry>>>,
 }
 
 impl Default for FakeHost {
@@ -171,6 +173,7 @@ impl Default for FakeHost {
             end_on_ask: Mutex::default(),
             granted: Mutex::default(),
             deleted_before_commit: std::sync::atomic::AtomicBool::new(false),
+            stale_active: Mutex::default(),
         }
     }
 }
@@ -313,11 +316,13 @@ impl EngineHost for FakeHost {
     }
 
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
-        let active = lock(&self.flows)
-            .iter()
-            .filter(|flow| flow.mode != FlowMode::Off)
-            .cloned()
-            .collect();
+        let active = lock(&self.stale_active).clone().unwrap_or_else(|| {
+            lock(&self.flows)
+                .iter()
+                .filter(|flow| flow.mode != FlowMode::Off)
+                .cloned()
+                .collect()
+        });
         Box::pin(async move { Ok(active) })
     }
 
