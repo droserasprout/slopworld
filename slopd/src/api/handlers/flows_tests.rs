@@ -850,7 +850,11 @@ async fn an_unavailable_evaluation_answers_503_not_500() {
     .await
     .expect_err("unchecked");
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(message.error.contains("evaluation unavailable, try again"), "{}", message.error);
+    assert!(
+        message.error.contains("evaluation unavailable, try again"),
+        "{}",
+        message.error
+    );
 }
 
 #[tokio::test]
