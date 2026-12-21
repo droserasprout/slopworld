@@ -126,18 +126,20 @@ pub(super) async fn value_of(app: &Application, task: &Task, gated: bool) -> val
 
 // ── Recipients ─────────────────────────────────────────────────────────
 
-/// Whether the run may direct work at `session`: its owner, its own worker, or an agent its
-/// `followup` scope reaches (the permission an agent caller needs for another's session).
+/// Whether the run may direct work at `session`, whose project ID is `session_project`: its
+/// owner, its own worker, or an agent its `followup` scope reaches (the permission an agent
+/// caller needs for another's session). The run's project is its stable ID, never a name
+/// looked up again, so renaming a project or reusing its name moves no authorization.
 fn reaches(
     ctx: &RunContext,
     session: &SessionCfg,
-    project_name: &str,
+    session_project: &str,
     permission: &str,
 ) -> Result<()> {
     let owner =
         matches!(&ctx.owner, Actor::Agent { id, .. } if !id.is_empty() && *id == session.state_id);
     let own = session.worker && session.parent_id == ctx.actor.label();
-    let same_project = !session.project.is_empty() && session.project == project_name;
+    let same_project = !session_project.is_empty() && session_project == ctx.project;
     let scope = match permission {
         "cancel" => ctx.permissions.cancel,
         "terminal" => ctx.permissions.terminal,
@@ -147,14 +149,28 @@ fn reaches(
     require(owner || scope.allows(own, same_project), permission)
 }
 
-/// `reaches` with the run's project read now.
+/// `reaches`, resolving the session's project name to its ID in the configuration read
+/// now (the run's project must still exist); answers that ID, empty for no project.
 pub(super) async fn reaches_session(
     app: &Application,
     ctx: &RunContext,
     session: &SessionCfg,
     permission: &str,
-) -> Result<()> {
-    reaches(ctx, session, &project(app, ctx).await?.name, permission)
+) -> Result<String> {
+    let config = app.config_authority.read_config().await.clone();
+    if !config
+        .projects
+        .iter()
+        .any(|project| project.id == ctx.project)
+    {
+        bail!("the run's project {} no longer exists", ctx.project);
+    }
+    let session_project = config
+        .project(&session.project)
+        .map(|project| project.id.clone())
+        .unwrap_or_default();
+    reaches(ctx, session, &session_project, permission)?;
+    Ok(session_project)
 }
 
 /// An agent's session by stable identity (when known), else by name.
@@ -186,39 +202,39 @@ struct Recipient {
     project: Option<String>,
 }
 
+/// Authorizes under the session boundary, so no rename, name reuse or move lands between
+/// reading the session and resolving its project.
 async fn recipient(app: &Application, ctx: &RunContext, to: &Json) -> Result<Recipient> {
     let agent = match &ctx.agent_override {
         Some(replacement) if AgentRef::by_value(to) => AgentRef::parse(replacement)?,
         _ => AgentRef::parse(to)?,
     };
-    let Some(session) = session(app, &agent).await? else {
-        return Ok(Recipient {
-            participant: Participant {
-                name: crate::tasks::HOST.to_owned(),
-                identity: crate::tasks::HOST.to_owned(),
-            },
-            project: None,
-        });
-    };
-    let project = project(app, ctx).await?;
-    reaches(ctx, &session, &project.name, "followup")?;
-    if session.state_id.is_empty() {
-        bail!("agent {} has no stable identity", session.name);
-    }
-    let in_project = app
-        .config_authority
-        .read_config()
+    let (app, ctx) = (app.clone(), ctx.clone());
+    app.sessions
+        .clone()
+        .owned_session_read_operation(async move {
+            let Some(session) = session(&app, &agent).await? else {
+                return Ok(Recipient {
+                    participant: Participant {
+                        name: crate::tasks::HOST.to_owned(),
+                        identity: crate::tasks::HOST.to_owned(),
+                    },
+                    project: None,
+                });
+            };
+            let in_project = reaches_session(&app, &ctx, &session, "followup").await?;
+            if session.state_id.is_empty() {
+                bail!("agent {} has no stable identity", session.name);
+            }
+            Ok(Recipient {
+                participant: Participant {
+                    name: session.name,
+                    identity: session.state_id,
+                },
+                project: Some(in_project),
+            })
+        })
         .await
-        .project(&session.project)
-        .map(|project| project.id.clone())
-        .unwrap_or_default();
-    Ok(Recipient {
-        participant: Participant {
-            name: session.name,
-            identity: session.state_id,
-        },
-        project: Some(in_project),
-    })
 }
 
 /// Sends the task under the session boundary, held through its commit, so no agent moves
@@ -412,7 +428,7 @@ async fn followable(app: &Application, ctx: &RunContext, id: &str) -> Result<Tas
         .session_cfg(&recipient.name)
         .await
         .ok_or_else(|| anyhow!("the recipient of task {} no longer exists", task.id))?;
-    reaches(ctx, &session, &project(app, ctx).await?.name, "followup")?;
+    reaches_session(app, ctx, &session, "followup").await?;
     Ok(task)
 }
 
@@ -478,7 +494,7 @@ async fn cancellable(app: &Application, ctx: &RunContext, id: &str) -> Result<Ta
             .session_cfg_by_identity(&task.to_id)
             .await
             .ok_or_else(|| anyhow!("the run may not cancel task {}", task.id))?;
-        reaches(ctx, &session, &project(app, ctx).await?.name, "cancel")?;
+        reaches_session(app, ctx, &session, "cancel").await?;
     }
     Ok(task)
 }

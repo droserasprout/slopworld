@@ -692,3 +692,37 @@ async fn a_recipient_that_moves_after_its_authorization_is_refused_with_no_task_
         .await;
     assert!(error.contains("`followup`"), "{error}");
 }
+
+#[tokio::test]
+async fn renaming_the_runs_project_and_reusing_its_name_does_not_move_the_authorization() {
+    use crate::flows::executor::tests::PROJECT;
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.permissions.followup = PermissionScope::ProjectAgents;
+    {
+        // The run's project becomes `old` (its agents with it); the other project takes `repo`.
+        let mut config = fixture.manager.config_authority.write().await;
+        for project in &mut config.projects {
+            project.name = if project.id == PROJECT { "old" } else { "repo" }.into();
+        }
+        for session in &mut config.sessions {
+            session.project = if session.state_id == STRANGER {
+                "repo"
+            } else {
+                "old"
+            }
+            .into();
+        }
+    }
+    // An agent of the project named `repo` now is still outside the run's project.
+    let error = fixture
+        .error(&ctx, "task.send", json!({"to": "stranger", "text": "x"}))
+        .await;
+    assert!(error.contains("`followup`"), "{error}");
+    // The run's own agents are reached under the new name, and their tasks are in it.
+    let sent = fixture
+        .value(&ctx, "task.send", json!({"to": "other", "text": "x"}))
+        .await;
+    let task = fixture.task(sent["id"].as_str().unwrap()).await;
+    assert_eq!(task.project_id, PROJECT);
+}

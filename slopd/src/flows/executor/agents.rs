@@ -130,7 +130,9 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
         return Ok(());
     }
     let session = visible(app, ctx, &agent).await?;
-    reaches_session(app, ctx, &session, permission).await
+    reaches_session(app, ctx, &session, permission)
+        .await
+        .map(drop)
 }
 
 /// Types `text` into the agent's prompt and submits it, as a follow-up delivers: prepared
