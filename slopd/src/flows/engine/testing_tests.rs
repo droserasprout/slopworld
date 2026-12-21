@@ -421,3 +421,20 @@ fn a_passed_deadline_stops_the_tests() {
         assert!(result.message.starts_with("deadline"), "{}", result.message);
     }
 }
+
+#[test]
+fn oversized_values_fail_in_flow_tests_too() {
+    let flow = "def main():\n    prompt(\"p\", text=\"x\" * 2000000)\n\nflow(name=\"b\", on=start(), main=main)\n";
+    let sources = Sources::from([("b.star".to_owned(), flow.to_owned())]);
+    let test = "def test_call():\n    r = run_flow(script=[expect(\"prompt\", \"t\")])\n    assert_eq(r.status, \"failed\")\n    assert_eq(r.error, \"prompt: arguments larger than 1 MiB\")\n    assert_eq(r.calls, [])\n\ndef test_expect():\n    expect(\"prompt\", \"x\" * 2000000)\n";
+    let results = run_tests(&sources, "b.star", "b_test.star", test, Limits::default()).unwrap();
+    assert!(results[0].passed, "{}", results[0].message);
+    assert!(!results[1].passed);
+    assert!(
+        results[1]
+            .message
+            .contains("expect(\"prompt\"): the result larger than 1 MiB"),
+        "{}",
+        results[1].message
+    );
+}

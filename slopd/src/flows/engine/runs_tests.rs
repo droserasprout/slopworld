@@ -493,3 +493,29 @@ fn a_malformed_live_run_does_not_hide_the_others() {
     .unwrap();
     assert_eq!(list_live_runs(&db).unwrap().broken.len(), 1);
 }
+
+#[test]
+fn oversized_arguments_are_refused_and_oversized_results_recorded_as_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    let big = Call {
+        name: "prompt".to_owned(),
+        args: json!({"text": "x".repeat(MAX_VALUE_BYTES)}),
+    };
+    let refused = record_started(&mut db, "r1", 0, &big, None, 1).unwrap_err();
+    assert!(
+        refused.to_string().ends_with("arguments larger than 1 MiB"),
+        "{refused}"
+    );
+    assert!(load_journal(&db, "r1").unwrap().is_empty());
+
+    record_started(&mut db, "r1", 0, &call("a"), None, 1).unwrap();
+    let huge = Outcome::Value(json!("x".repeat(MAX_VALUE_BYTES)));
+    record_finished(&db, "r1", 0, &huge, 2).unwrap();
+    let journal = load_journal(&db, "r1").unwrap();
+    assert_eq!(
+        journal[0].outcome,
+        Some(Outcome::Error("the result larger than 1 MiB".to_owned()))
+    );
+}

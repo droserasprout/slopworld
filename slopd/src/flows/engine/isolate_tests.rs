@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::flows::api::call::Call;
+use crate::flows::engine::MAX_VALUE_BYTES;
 use crate::flows::engine::fixtures::{DELIVER, deliver_inputs};
 
 /// The child of every isolated evaluation in unit tests (see `child_command`). Run directly,
@@ -482,4 +483,86 @@ async fn an_undecodable_reply_is_a_limit_not_unavailable() {
         message.starts_with(&format!("{LIMIT_MESSAGE}: its result could not be read")),
         "{message}"
     );
+}
+
+/// A fake child: a shell script with `body`, run in place of `slopd flows-eval`.
+fn fake_child(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+    let program = dir.join(name);
+    std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    program
+}
+
+#[tokio::test]
+async fn a_step_request_past_the_cap_fails_the_run_before_any_child() {
+    let slots = Semaphore::new(1);
+    let missing = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program: PathBuf::from("/nonexistent/slopd"),
+    };
+    let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    // 40 calls with results just under the per-value cap: over 32 MiB in all.
+    let result = "x".repeat(MAX_VALUE_BYTES - 100);
+    let journal: Vec<JournalEntry> = (0..40)
+        .map(|idx| JournalEntry {
+            idx,
+            call: Call {
+                name: "prompt".to_owned(),
+                args: json!({"name": "p", "vars": {}}),
+            },
+            state: JournalState::Finished,
+            outcome: Some(Outcome::Value(json!(result))),
+            line: Some(2),
+            started_ms: 1,
+            finished_ms: Some(2),
+        })
+        .collect();
+    let evaluation = step_with(&missing, &sources, "f.star", &json!({}), None, &journal)
+        .await
+        .expect("a limit fails the step; it is not retried");
+    let Step::Failed { message, .. } = &evaluation.step else {
+        panic!("{:?}", evaluation.step)
+    };
+    assert_eq!(
+        message,
+        &format!("{LIMIT_MESSAGE}: its input (sources, inputs and journal) is larger than 32 MiB")
+    );
+}
+
+#[tokio::test]
+async fn a_child_that_stops_reading_is_a_limit_only_when_killed() {
+    let dir = tempfile::tempdir().unwrap();
+    // A request larger than a pipe's buffer, so the write meets the closed end.
+    let sources = Sources::from([
+        ("f.star".to_owned(), FLOW.to_owned()),
+        ("big.star".to_owned(), "x".repeat(2 << 20)),
+    ]);
+    let slots = Semaphore::new(1);
+    let run = |program| Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program,
+    };
+    let left = run(fake_child(dir.path(), "exits", "exit 3"));
+    let step = step_with(&left, &sources, "f.star", &json!({}), None, &[]).await;
+    let EvalUnavailable(message) = step.unwrap_err();
+    assert!(
+        message.contains("closed its input early (exit status: 3)"),
+        "{message}"
+    );
+
+    let killed = run(fake_child(dir.path(), "aborts", "kill -ABRT $$"));
+    let evaluation = step_with(&killed, &sources, "f.star", &json!({}), None, &[])
+        .await
+        .expect("killed by a signal: a limit");
+    let Step::Failed { message, .. } = &evaluation.step else {
+        panic!("{:?}", evaluation.step)
+    };
+    assert!(message.starts_with(LIMIT_MESSAGE), "{message}");
+    assert!(message.contains("SIGABRT"), "{message}");
 }

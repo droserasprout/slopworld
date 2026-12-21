@@ -36,6 +36,15 @@ pub(crate) const MAX_OPERATIONS: u64 = 1_000_000;
 /// every value fits serde_json's decoding limit (128) inside a `flows-eval` reply.
 pub(crate) const MAX_VALUE_DEPTH: usize = 64;
 
+/// Serialized size of one call's arguments, one recorded outcome and `main`'s result. Refused
+/// where they are made (a Starlark error at the call), so a journal grows by at most this much
+/// per call.
+pub(crate) const MAX_VALUE_BYTES: usize = 1 << 20;
+
+/// Serialized size of one `flows-eval` request (a step's sources, inputs and whole journal).
+/// A larger one fails the run: it would only grow.
+pub(crate) const MAX_REQUEST_BYTES: usize = 32 << 20;
+
 /// `test_*` functions one flow test file may have.
 pub(crate) const MAX_TESTS: usize = 100;
 

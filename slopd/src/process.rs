@@ -20,6 +20,9 @@ pub(crate) struct BoundedOutput {
     pub(crate) stderr: Vec<u8>,
     pub(crate) stdout_truncated: bool,
     pub(crate) stderr_truncated: bool,
+    /// The child closed stdin before taking all input (only with
+    /// [`run_bounded_with_stdin_until_exit`]; elsewhere that is an error).
+    pub(crate) stdin_broken: bool,
 }
 
 #[derive(Debug)]
@@ -66,7 +69,20 @@ pub(crate) async fn run_bounded_graceful(
     limits: CaptureLimits,
 ) -> Result<BoundedOutput> {
     let child = spawn_child(command, false)?;
-    capture_child_with_grace(child, None, timeout, Some(grace), limits).await
+    capture_child_with_grace(child, None, timeout, Some(grace), limits, false).await
+}
+
+/// Like [`run_bounded_with_stdin`], but a child that exits before reading all input is still
+/// reaped and reported (`stdin_broken`, with its exit status) instead of failing the call:
+/// the caller needs to know how the child died.
+pub(crate) async fn run_bounded_with_stdin_until_exit(
+    command: &mut Command,
+    input: &[u8],
+    timeout: Duration,
+    limits: CaptureLimits,
+) -> Result<BoundedOutput> {
+    let child = spawn_child(command, true)?;
+    capture_child_with_grace(child, Some(input), timeout, None, limits, true).await
 }
 
 async fn run_bounded_with_input(
@@ -135,7 +151,7 @@ async fn capture_child(
     timeout: Duration,
     limits: CaptureLimits,
 ) -> Result<BoundedOutput> {
-    capture_child_with_grace(owned, input, timeout, None, limits).await
+    capture_child_with_grace(owned, input, timeout, None, limits, false).await
 }
 
 /// `grace`: on timeout, SIGTERM the group and keep draining this long before SIGKILL.
@@ -145,6 +161,7 @@ async fn capture_child_with_grace(
     timeout: Duration,
     grace: Option<Duration>,
     limits: CaptureLimits,
+    allow_broken_stdin: bool,
 ) -> Result<BoundedOutput> {
     let group = owned.group;
     let child = &mut owned.child;
@@ -157,12 +174,17 @@ async fn capture_child_with_grace(
         anyhow::bail!("capturing stdin");
     }
 
+    // `true` when the child closed stdin early and the caller allows it.
     let write_stdin = async move {
         match (stdin, input) {
-            (Some(mut stdin), Some(input)) => {
-                stdin.write_all(input).await.map_err(anyhow::Error::from)
-            }
-            (Some(_), None) | (None, None) => Ok(()),
+            (Some(mut stdin), Some(input)) => match stdin.write_all(input).await {
+                Ok(()) => Ok(false),
+                Err(error) if allow_broken_stdin && error.kind() == io::ErrorKind::BrokenPipe => {
+                    Ok(true)
+                }
+                Err(error) => Err(anyhow::Error::from(error)),
+            },
+            (Some(_), None) | (None, None) => Ok(false),
             (None, Some(_)) => anyhow::bail!("capturing stdin"),
         }
     };
@@ -171,7 +193,7 @@ async fn capture_child_with_grace(
     let (result, reaped) = {
         let collect = async {
             // Stop waiting as soon as any pipe fails; the outer owner terminates and reaps.
-            let (stdout, stderr, ()) = tokio::try_join!(
+            let (stdout, stderr, stdin_broken) = tokio::try_join!(
                 async {
                     read_bounded(stdout, limits.stdout)
                         .await
@@ -195,6 +217,7 @@ async fn capture_child_with_grace(
                 stderr,
                 stdout_truncated,
                 stderr_truncated,
+                stdin_broken,
             })
         };
         tokio::pin!(collect);

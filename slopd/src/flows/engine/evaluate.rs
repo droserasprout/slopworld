@@ -32,7 +32,7 @@ use starlark::values::{
     FrozenHeapName, FrozenValue, NoSerialize, StarlarkValue, Value, starlark_value,
 };
 
-use super::{MAX_JOURNAL, MAX_OPERATIONS, MAX_VALUE_DEPTH};
+use super::{MAX_JOURNAL, MAX_OPERATIONS, MAX_VALUE_BYTES, MAX_VALUE_DEPTH};
 use crate::flows::api::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
 use crate::flows::api::decl::{FlowDecl, MAIN};
 use crate::flows::api::values::from_json;
@@ -369,6 +369,10 @@ fn run(
                     Ok(json) if too_deep(&json) => {
                         failed(format!("main returned a {}", too_deep_message()), None)
                     }
+                    Ok(json) if larger_than(&json, MAX_VALUE_BYTES) => failed(
+                        format!("main returned a {}", too_large_message("value")),
+                        None,
+                    ),
                     Ok(json) => Step::Done(json),
                     Err(error) => failed(
                         format!("main returned a value that is not data: {error}"),
@@ -495,6 +499,34 @@ pub(crate) fn too_deep(value: &Json) -> bool {
     false
 }
 
+/// Whether `value` serializes to more than `cap` bytes; stops writing at the cap.
+pub(crate) fn larger_than(value: &impl Serialize, cap: usize) -> bool {
+    /// Counts bytes and fails once past the cap, which ends serialization early.
+    struct Counter {
+        written: usize,
+        cap: usize,
+    }
+    impl std::io::Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.written = self.written.saturating_add(bytes.len());
+            if self.written > self.cap {
+                return Err(std::io::Error::other("past the cap"));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter { written: 0, cap };
+    serde_json::to_writer(&mut counter, value).is_err()
+}
+
+/// The refusal of a value larger than [`MAX_VALUE_BYTES`] serialized.
+pub(crate) fn too_large_message(what: &str) -> String {
+    format!("{what} larger than {} MiB", MAX_VALUE_BYTES >> 20)
+}
+
 /// Whether any argument of `call` is [`too_deep`].
 pub(crate) fn call_too_deep(call: &Call) -> bool {
     match &call.args {
@@ -531,6 +563,9 @@ impl CallHandler for Capped<'_> {
         // Raised at the call's line, before the handler, the journal or a reply sees it.
         if call_too_deep(call) {
             return Answer::Error(too_deep_message());
+        }
+        if larger_than(&call.args, MAX_VALUE_BYTES) {
+            return Answer::Error(too_large_message("arguments"));
         }
         self.inner.answer(call)
     }

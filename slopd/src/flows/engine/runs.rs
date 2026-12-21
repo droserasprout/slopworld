@@ -13,7 +13,8 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::Value as Json;
 
-use super::evaluate::{Sources, sha256_hex};
+use super::MAX_VALUE_BYTES;
+use super::evaluate::{Sources, larger_than, sha256_hex, too_large_message};
 use crate::flows::api::call::Call;
 use crate::flows::events::{Actor, Outbox};
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, RunTrigger, WaitSpec};
@@ -464,7 +465,8 @@ pub(crate) fn load_journal(db: &Connection, run: &str) -> Result<Vec<JournalEntr
 }
 
 /// Records a call as started before it executes. `idx` must be the next position, and the
-/// previous call must have an outcome: one call is in flight per run.
+/// previous call must have an outcome: one call is in flight per run. Arguments past
+/// `MAX_VALUE_BYTES` are refused (evaluation already raises at such a call).
 pub(crate) fn record_started(
     db: &mut Connection,
     run: &str,
@@ -473,6 +475,13 @@ pub(crate) fn record_started(
     line: Option<u32>,
     now_ms: u64,
 ) -> Result<()> {
+    if larger_than(&call.args, MAX_VALUE_BYTES) {
+        bail!(
+            "run {run}: call {idx} ({}) has {}",
+            call.name,
+            too_large_message("arguments")
+        );
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_live(&tx, run)?;
     let (count, in_flight): (i64, i64) = tx.query_row(
@@ -503,7 +512,9 @@ pub(crate) fn record_started(
     Ok(())
 }
 
-/// Records the outcome of the call in flight at `idx`.
+/// Records the outcome of the call in flight at `idx`. A value past `MAX_VALUE_BYTES` is
+/// recorded as an error the flow sees at the call (executor results are summaries; a larger
+/// one would make every later step's request grow), so replay stays deterministic.
 pub(crate) fn record_finished(
     db: &Connection,
     run: &str,
@@ -511,6 +522,13 @@ pub(crate) fn record_finished(
     outcome: &Outcome,
     now_ms: u64,
 ) -> Result<()> {
+    let capped;
+    let outcome = if larger_than(outcome, MAX_VALUE_BYTES) {
+        capped = Outcome::Error(too_large_message("the result"));
+        &capped
+    } else {
+        outcome
+    };
     settle(
         db,
         run,

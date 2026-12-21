@@ -601,3 +601,40 @@ fn values_nest_at_most_max_value_depth() {
     // Far deeper than the limit: checked without recursion.
     assert!(too_deep(&nested(1_000)));
 }
+
+#[test]
+fn call_arguments_and_results_are_at_most_max_value_bytes() {
+    let big = |size: usize| {
+        format!(
+            "def main():\n    prompt(\"p\", text=\"x\" * {size})\n    return \"x\" * {size}\n{DECLARE}"
+        )
+    };
+    // The call fits; the result too.
+    let handler = Answers::new(vec![Answer::Value(json!("t"))]);
+    let fits = eval(&one(&big(1000)), &json!({}), &handler);
+    assert!(matches!(fits.step, Step::Done(_)), "{:?}", fits.step);
+
+    // An argument past the cap raises at its call; the handler never sees it.
+    let handler = Answers::new(Vec::new());
+    let result = eval(&one(&big(MAX_VALUE_BYTES)), &json!({}), &handler);
+    assert_eq!(
+        result.step,
+        Step::Failed {
+            message: "prompt: arguments larger than 1 MiB".to_owned(),
+            line: Some(2)
+        }
+    );
+    assert!(handler.calls.borrow().is_empty());
+
+    let result_only = format!("def main():\n    return \"x\" * {MAX_VALUE_BYTES}\n{DECLARE}");
+    let result = eval(&one(&result_only), &json!({}), &Always(Cell::new(0)));
+    assert_eq!(
+        result.step,
+        Step::Failed {
+            message: "main returned a value larger than 1 MiB".to_owned(),
+            line: None
+        }
+    );
+    assert!(larger_than(&json!("x".repeat(10)), 11));
+    assert!(!larger_than(&json!("x".repeat(10)), 12));
+}

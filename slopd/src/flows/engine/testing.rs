@@ -28,10 +28,11 @@ use starlark::values::list::{AllocList, ListRef};
 use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 
-use super::MAX_TESTS;
 use super::evaluate::{
-    Limits, Operations, Sources, Step, evaluate_metered, line_of, too_deep, too_deep_message,
+    Limits, Operations, Sources, Step, evaluate_metered, larger_than, line_of, too_deep,
+    too_deep_message, too_large_message,
 };
+use super::{MAX_TESTS, MAX_VALUE_BYTES};
 use crate::flows::api::call::{Answer, Call, CallHandler};
 use crate::flows::api::values::{Agent, Card, Event, Field, Task, Worktree};
 use crate::flows::api::{dialect, modules};
@@ -331,6 +332,12 @@ fn test_module(builder: &mut GlobalsBuilder) {
             return Err(other(format!(
                 "expect(\"{name}\"): the result is a {}",
                 too_deep_message()
+            )));
+        }
+        if larger_than(&value, MAX_VALUE_BYTES) {
+            return Err(other(format!(
+                "expect(\"{name}\"): {}",
+                too_large_message("the result")
             )));
         }
         Ok(Expect {

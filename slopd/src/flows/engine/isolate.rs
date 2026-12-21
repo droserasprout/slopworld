@@ -34,19 +34,22 @@ use tokio::sync::Semaphore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
+use super::MAX_REQUEST_BYTES;
 use super::check::{
     self, CheckReport, CheckRequest, CheckedText, Diagnostic, Range, Severity, Stage,
     WorkspaceChecks,
 };
 use super::evaluate::{
-    Evaluation, Limits, Sources, Step, call_too_deep, evaluate_with, too_deep, too_deep_message,
+    Evaluation, Limits, Sources, Step, call_too_deep, evaluate_with, larger_than, too_deep,
+    too_deep_message,
 };
 use super::replay::Replay;
 use super::runs::JournalEntry;
 use super::testing::{TestFileError, TestResult, run_tests};
 use crate::flows::api::call::Call;
 use crate::flows::store::{JournalState, Outcome};
-use crate::process::{CaptureLimits, TimedOut, run_bounded_with_stdin};
+use crate::process::{CaptureLimits, TimedOut, run_bounded_with_stdin_until_exit};
+use std::os::unix::process::ExitStatusExt;
 
 /// The hidden subcommand: `slopd flows-eval`.
 pub(crate) const SUBCOMMAND: &str = "flows-eval";
@@ -85,11 +88,13 @@ static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(max_children
 /// Why a child gave no usable reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ChildFailure {
-    /// The evaluation was killed (deadline, CPU), went over its memory limit, crashed, exited
-    /// without a reply, replied too much or undecodably: the flow's doing.
+    /// The evaluation was killed (deadline, CPU, a signal while reading its request), went
+    /// over its memory limit, crashed, exited without a reply, replied too much or
+    /// undecodably, or its request is over `MAX_REQUEST_BYTES`: the flow's doing.
     Limit(String),
-    /// The host could not run it: no free slot in time, or a spawn or pipe failure. Nothing is
-    /// known about the flow; try again later.
+    /// The host could not run it: no free slot in time, a spawn or pipe failure, or a child
+    /// that stopped reading its request without being killed. Nothing is known about the
+    /// flow; try again later.
     Unavailable(String),
 }
 
@@ -430,11 +435,18 @@ impl Runner<'_> {
     }
 
     async fn run_child(&self, request: &EvalRequest) -> Result<EvalReply, ChildFailure> {
+        // Measured before it is built: a request this large would only grow with the run.
+        if larger_than(request, MAX_REQUEST_BYTES) {
+            return Err(ChildFailure::Limit(format!(
+                "{LIMIT_MESSAGE}: its input (sources, inputs and journal) is larger than {} MiB",
+                MAX_REQUEST_BYTES >> 20
+            )));
+        }
         let input = serde_json::to_vec(request).map_err(|error| {
             ChildFailure::Unavailable(format!("encoding the evaluation request: {error}"))
         })?;
         let mut command = child_command(&self.program);
-        let output = match run_bounded_with_stdin(
+        let output = match run_bounded_with_stdin_until_exit(
             &mut command,
             &input,
             self.deadline,
@@ -459,6 +471,14 @@ impl Runner<'_> {
                 )));
             }
         };
+        // The child stopped reading its request. Killed by a signal (the memory limit aborts):
+        // the request's doing. Otherwise it went away for a reason of the host's.
+        if output.stdin_broken && output.status.signal().is_none() {
+            return Err(ChildFailure::Unavailable(format!(
+                "the evaluation process closed its input early ({})",
+                output.status
+            )));
+        }
         if output.stdout_truncated {
             return Err(ChildFailure::Limit(format!(
                 "the evaluation's result is larger than {} MiB",
