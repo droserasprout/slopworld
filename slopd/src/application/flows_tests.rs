@@ -1366,21 +1366,25 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
 
     // A restart: the cache is empty and every child slot is taken.
     children_unavailable(&app, true);
-    // A run's step needs no check: its grant is its owner's within its pinned limits.
-    flows
-        .run_grant(HostRunGrant {
-            project: OWN,
-            flow: "m",
-            owner: &Actor::Host,
-            limits: &LimitsSpec::default(),
-        })
+    // A run's guard reads the declaration of its flow's cached check: none settled, so it
+    // retries, never fails the run as undeclared.
+    let limits = LimitsSpec::default();
+    let run = HostRunGrant {
+        project: OWN,
+        flow: "m",
+        owner: &Actor::Host,
+        limits: &limits,
+    };
+    let error = flows
+        .run_grant(run)
         .await
-        .expect("read")
-        .expect("granted");
+        .expect_err("a run's guard retries");
+    assert!(format!("{error:#}").contains("try again"), "{error:#}");
     flows.saved(OWN, "m").await.expect_err("no invalid entry");
     flows.active().await.expect_err("no flow left out");
     // Nothing unsettled was kept: the slots free up and the same reads succeed.
     children_unavailable(&app, false);
+    flows.run_grant(run).await.expect("read").expect("granted");
     let saved = flows.saved(OWN, "m").await.expect("read").expect("exists");
     assert!(saved.valid && saved.declaration.is_some());
     assert_eq!(flows.active().await.expect("read").len(), 1);

@@ -237,6 +237,22 @@ impl FakeHost {
         }
     }
 
+    /// Counts one grant read (a step's guard, or admission's snapshot): advances the clock by
+    /// its `grant_takes_ms` and returns the hold set for this read, if any.
+    fn count_grant_read(&self) -> Option<Held> {
+        let takes = lock(&self.grant_takes_ms).pop_front().unwrap_or_default();
+        self.advance(takes);
+        let read = self.grant_reads.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut hold = lock(&self.grant_hold);
+        match hold.take() {
+            Some((nth, held)) if nth == read => Some(held),
+            other => {
+                *hold = other;
+                None
+            }
+        }
+    }
+
     /// Whether this read of `flow` fails: always for a broken one, else while failures last.
     fn failing(&self, flow: &str) -> bool {
         let broken = lock(&self.grant_broken).iter().any(|name| name == flow);
@@ -302,6 +318,8 @@ impl EngineHost for FakeHost {
         let failing = self.failing(name);
         let gone = lock(&self.gone).clone();
         let grant = lock(&self.grant).clone();
+        // The snapshot's grant is admission's grant read: it counts, takes and holds as one.
+        let held = self.count_grant_read();
         let found = lock(&self.flows)
             .iter()
             .find(|flow| flow.project == project && flow.name == name)
@@ -311,6 +329,10 @@ impl EngineHost for FakeHost {
                 flow
             });
         Box::pin(async move {
+            if let Some((entered, release)) = held {
+                entered.notify_one();
+                release.notified().await;
+            }
             if failing {
                 anyhow::bail!("database is locked");
             }
@@ -354,20 +376,8 @@ impl EngineHost for FakeHost {
             .any(|saved| saved.project == run.project && saved.name == run.flow);
         let gone = lock(&self.gone).clone();
         let grant = lock(&self.grant).clone();
-        let takes = lock(&self.grant_takes_ms).pop_front().unwrap_or_default();
-        self.advance(takes);
         let failing = self.failing(run.flow);
-        let read = self.grant_reads.fetch_add(1, Ordering::AcqRel) + 1;
-        let held = {
-            let mut hold = lock(&self.grant_hold);
-            match hold.take() {
-                Some((nth, held)) if nth == read => Some(held),
-                other => {
-                    *hold = other;
-                    None
-                }
-            }
-        };
+        let held = self.count_grant_read();
         let jitter = self.jitter.load(Ordering::Acquire);
         Box::pin(async move {
             if let Some((entered, release)) = held {
