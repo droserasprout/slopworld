@@ -12,6 +12,7 @@ fn summary() -> FlowSummary {
         valid: true,
         hash: "0123456789abcdef".into(),
         review_hash: "fedcba9876543210".into(),
+        tests_hash: String::new(),
         description: "Rebase, check, review and land a worktree.\nSecond line.".into(),
         key: Some("worktree".into()),
         live_runs: 2,

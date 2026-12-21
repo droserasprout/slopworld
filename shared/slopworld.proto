@@ -1877,6 +1877,8 @@ message FlowSummary {
   // sha256 over the saved source and every file it loads (transitively, by path): what an
   // approval covers.
   string review_hash = 15;
+  // sha256 of the saved tests file (`NAME_test.star`); empty when the flow has none.
+  string tests_hash = 16;
 }
 
 message FlowsReply {
@@ -1929,13 +1931,17 @@ message FlowSource {
 
 // Create or replace a flow's source (and tests). Diagnostics never block saving; they block
 // enabling. Without `base_hash` it only creates: 409 when the flow exists. A stale `base_hash`
-// is refused with 409. The daemon stores the text as sent (no formatter).
+// is refused with 409. Replacing the tests of an existing flow (`test_text` with `base_hash`)
+// also needs `base_tests_hash`, the `tests_hash` the edit started from: missing or stale is
+// refused with 409. Without `test_text` the tests stay as they are. The daemon stores the text
+// as sent (no formatter).
 message FlowSave {
   string project = 1;
   string name = 2;
   string text = 3;
   optional string test_text = 4;
   optional string base_hash = 5;
+  optional string base_tests_hash = 6;
 }
 
 // Check unsaved text (the editor's diagnostics as you type); writes nothing.

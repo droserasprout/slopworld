@@ -581,6 +581,7 @@ fn flow_save(name: &str, text: &str, base: Option<String>) -> wire::FlowSave {
         text: text.into(),
         test_text: None,
         base_hash: base,
+        base_tests_hash: None,
     }
 }
 
