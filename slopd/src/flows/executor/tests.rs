@@ -642,3 +642,6 @@ async fn cancelling_a_run_cancels_its_open_tasks_and_withdraws_its_decisions() {
         crate::flows::store::DecisionState::Withdrawn
     );
 }
+
+#[path = "deliver_dry_tests.rs"]
+mod deliver_dry;

@@ -5,7 +5,7 @@
     not(test),
     expect(
         dead_code,
-        reason = "the flow engine fires schedule() triggers (SW-690); only duration() has callers"
+        reason = "the flow engine fires calendar schedules; the startup, active and interval kinds and previews have no callers yet"
     )
 )]
 use anyhow::{Result, bail, ensure};

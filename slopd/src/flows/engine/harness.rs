@@ -97,6 +97,8 @@ pub(crate) struct FakeHost {
     pub(crate) withdrawn: Mutex<Vec<String>>,
     pub(crate) withdrawn_runs: Mutex<Vec<String>>,
     pub(crate) changed: Mutex<Vec<String>>,
+    /// What `grant` answers for a saved flow.
+    pub(crate) grant: Mutex<Grant>,
 }
 
 impl Default for FakeHost {
@@ -115,6 +117,7 @@ impl Default for FakeHost {
             withdrawn: Mutex::default(),
             withdrawn_runs: Mutex::default(),
             changed: Mutex::default(),
+            grant: Mutex::default(),
         }
     }
 }
@@ -126,6 +129,11 @@ impl FakeHost {
 
     /// Saves (or replaces) a flow from its text; valid unless its top level fails.
     pub(crate) fn save(&self, name: &str, text: &str, mode: FlowMode) {
+        self.save_in(PROJECT, name, text, mode);
+    }
+
+    /// [`Self::save`] in another project.
+    pub(crate) fn save_in(&self, project: &str, name: &str, text: &str, mode: FlowMode) {
         let entry = format!("{name}.star");
         let sources = Sources::from([(entry.clone(), text.to_owned())]);
         let declared = declare(&sources, &entry, Limits::default());
@@ -135,7 +143,7 @@ impl FakeHost {
             declared.failure
         );
         let flow = FlowEntry {
-            project: PROJECT.to_owned(),
+            project: project.to_owned(),
             name: name.to_owned(),
             mode,
             owner: Actor::Host,
@@ -144,7 +152,7 @@ impl FakeHost {
             declaration: declared.declaration,
         };
         let mut flows = lock(&self.flows);
-        flows.retain(|saved| saved.name != name);
+        flows.retain(|saved| saved.project != project || saved.name != name);
         flows.push(flow);
     }
 
@@ -203,11 +211,12 @@ impl EngineHost for FakeHost {
             .iter()
             .any(|saved| saved.project == project && saved.name == flow);
         let gone = lock(&self.gone).clone();
+        let grant = lock(&self.grant).clone();
         Box::pin(async move {
             match (gone, exists) {
                 (Some(gone), _) => Err(gone),
                 (None, false) => Err(Gone::Flow),
-                (None, true) => Ok(Grant::default()),
+                (None, true) => Ok(grant),
             }
         })
     }
