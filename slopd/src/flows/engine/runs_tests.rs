@@ -121,6 +121,35 @@ fn a_live_key_is_refused_naming_its_holder_until_the_run_ends() {
 }
 
 #[test]
+fn a_held_key_is_refused_before_the_caps_with_its_holder() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let caps = Caps {
+        live_runs: 1,
+        runs_per_minute: 1,
+    };
+    let first = new_run(&db, "r1", Some("w1"));
+    assert_eq!(
+        admit_run(&mut db, &first, caps).unwrap(),
+        Admitted::Created(Created::Run)
+    );
+    // Both caps are full; the same key still names its holder rather than a limit.
+    let second = new_run(&db, "r2", Some("w1"));
+    assert_eq!(
+        admit_run(&mut db, &second, caps).unwrap(),
+        Admitted::Created(Created::KeyHeld {
+            run: "r1".to_owned()
+        })
+    );
+    // Another key meets the live cap.
+    let other = new_run(&db, "r3", Some("w2"));
+    assert_eq!(
+        admit_run(&mut db, &other, caps).unwrap(),
+        Admitted::LiveCap { live: 1 }
+    );
+}
+
+#[test]
 fn the_journal_keeps_one_call_in_flight_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = database(dir.path());

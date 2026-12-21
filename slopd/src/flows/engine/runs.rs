@@ -201,6 +201,21 @@ pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result
     if let Some(earlier) = earlier {
         return Ok(Admitted::Duplicate { run: earlier });
     }
+    // A held key is the contracted 409 naming its holder, whatever the caps say: a start
+    // that could never run while the holder lives is not a limit to wait out.
+    if let Some(key) = &run.key
+        && let Some(holder) = tx
+            .query_row(
+                &format!(
+                    "SELECT id FROM runs WHERE project = ?1 AND flow = ?2 AND key = ?3 AND {LIVE}"
+                ),
+                params![run.project, run.flow, key],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+    {
+        return Ok(Admitted::Created(Created::KeyHeld { run: holder }));
+    }
     let live: i64 = tx.query_row(
         &format!("SELECT COUNT(*) FROM runs WHERE project = ?1 AND flow = ?2 AND {LIVE}"),
         params![run.project, run.flow],
