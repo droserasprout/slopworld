@@ -161,3 +161,42 @@ async fn retired_timer_items_are_dropped_with_one_warning_each() {
         "the files stay for the user"
     );
 }
+
+/// A daemon from before Timers were retired crashed mid-rename (`Nightly` to `Evening`): its
+/// undo journal names `timers/*.toml`. Startup restores the original, drops the half-written
+/// rename, retires the journal and then warns about the restored Timer as usual.
+#[tokio::test]
+async fn an_interrupted_timer_rename_from_before_the_upgrade_recovers_at_startup() {
+    let f = Fixture::new();
+    let timers = f.binding.config.join("timers");
+    std::fs::create_dir_all(&timers).unwrap();
+    let nightly = "name = 'Nightly'\nkind = 'timer'\n[timer]\nschedule = '1h'\n";
+    std::fs::write(
+        timers.join("Evening.toml"),
+        nightly.replace("Nightly", "Evening"),
+    )
+    .unwrap();
+    let journal = serde_json::json!({
+        "version": 1,
+        "binding": f.binding,
+        "files": [
+            {"target": {"root": "config", "path": "timers/Nightly.toml"}, "text": nightly},
+            {"target": {"root": "config", "path": "timers/Evening.toml"}, "text": null},
+        ],
+    });
+    std::fs::create_dir_all(&f.binding.data).unwrap();
+    std::fs::write(f.binding.journal().unwrap(), journal.to_string()).unwrap();
+
+    let (_guard, logs) = crate::test_support::capture_logs();
+    let loaded = load(&f.binding).await.unwrap();
+    assert!(loaded.config.library.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(timers.join("Nightly.toml")).unwrap(),
+        nightly
+    );
+    assert!(!timers.join("Evening.toml").exists());
+    assert!(!f.binding.journal().unwrap().exists());
+    let warnings = logs.lines("Timers are no longer supported");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("timer=Nightly "), "{warnings:?}");
+}

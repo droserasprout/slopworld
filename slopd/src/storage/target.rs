@@ -45,6 +45,16 @@ impl StorageBinding {
     }
 }
 
+/// Which journal stage resolves a target. A commit writes only stores the daemon still
+/// has. Undo recovery also restores records of a retired store
+/// ([`crate::config::catalog::RETIRED_TIMERS_DIR`]): a journal an older daemon left
+/// mid-rename must not stop startup before that store's warnings run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Commit,
+    Recovery,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "root", content = "path", rename_all = "snake_case")]
 pub(crate) enum Target {
@@ -54,7 +64,16 @@ pub(crate) enum Target {
 }
 
 impl Target {
+    /// The path a commit may write.
     pub(crate) fn resolve(&self, binding: &StorageBinding) -> Result<PathBuf> {
+        self.resolve_for(binding, Purpose::Commit)
+    }
+
+    pub(crate) fn resolve_for(
+        &self,
+        binding: &StorageBinding,
+        purpose: Purpose,
+    ) -> Result<PathBuf> {
         let (root, relative): (&Path, &Path) = match self {
             Self::Settings => return Ok(binding.settings.clone()),
             Self::Config(path) => (&binding.config, path),
@@ -69,7 +88,7 @@ impl Target {
         );
         let parts: Vec<_> = relative.iter().map(|part| part.to_str()).collect();
         ensure!(
-            self.allowed(&parts),
+            self.allowed(&parts, purpose),
             "unsupported storage target {}",
             relative.display()
         );
@@ -84,9 +103,12 @@ impl Target {
         Ok(path)
     }
 
-    fn allowed(&self, parts: &[Option<&str>]) -> bool {
+    fn allowed(&self, parts: &[Option<&str>], purpose: Purpose) -> bool {
         match (self, parts) {
             (Self::Config(_), [Some("projects"), Some(name)]) => opaque_file(name),
+            (Self::Config(_), [Some(crate::config::catalog::RETIRED_TIMERS_DIR), Some(name)]) => {
+                purpose == Purpose::Recovery && catalog_file(name)
+            }
             (Self::Config(_), [Some(directory), Some(name)])
                 if crate::config::LibraryItemKind::from_config_dir(directory).is_some() =>
             {

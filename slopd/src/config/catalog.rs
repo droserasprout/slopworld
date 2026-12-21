@@ -89,7 +89,9 @@ pub(super) async fn load_library(
 
 /// The directory that held Timer items before flows' `schedule()` replaced them. Nothing
 /// loads it; startup names each item it still holds so the user can move it to a flow.
-const RETIRED_TIMERS_DIR: &str = "timers";
+/// `storage::target` still lets undo recovery restore records here (a journal written by an
+/// older daemon mid-rename), never a new commit.
+pub(crate) const RETIRED_TIMERS_DIR: &str = "timers";
 
 /// Logs one warning per `.toml` file under the retired Timers directory. Never fails: an
 /// unreadable directory is one warning, and startup goes on.

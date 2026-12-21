@@ -21,7 +21,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OwnedMutexGuard;
 
-use super::target::{StorageBinding, Target};
+use super::target::{Purpose, StorageBinding, Target};
 
 #[derive(Clone)]
 pub(crate) enum Mutation {
@@ -73,7 +73,11 @@ impl Undo {
         );
         // Validate every target before the first write. Journal metadata is never
         // passed to resolve; only the current, independently resolved mapping is.
-        let paths = validate_targets(current, self.files.iter().map(|file| &file.target))?;
+        let paths = validate_targets(
+            current,
+            self.files.iter().map(|file| &file.target),
+            Purpose::Recovery,
+        )?;
         for (file, path) in self.files.iter().zip(paths) {
             if read_optional(&path).await? != file.text {
                 restore_file(&path, file.text.as_deref()).await?;
@@ -102,7 +106,11 @@ pub(super) async fn commit_files(
     changes: Vec<Change>,
     before_write: impl Fn(usize) -> Result<()>,
 ) -> Result<()> {
-    let paths = validate_targets(binding, changes.iter().map(|change| &change.target))?;
+    let paths = validate_targets(
+        binding,
+        changes.iter().map(|change| &change.target),
+        Purpose::Commit,
+    )?;
     if changes.len() <= 1 {
         for (change, path) in changes.iter().zip(&paths) {
             before_write(0)?;
@@ -155,12 +163,13 @@ pub(super) async fn commit_files(
 fn validate_targets<'a>(
     binding: &StorageBinding,
     targets: impl Iterator<Item = &'a Target>,
+    purpose: Purpose,
 ) -> Result<Vec<PathBuf>> {
     let journal = binding.journal()?;
     let mut seen = HashSet::new();
     targets
         .map(|target| {
-            let path = target.resolve(binding)?;
+            let path = target.resolve_for(binding, purpose)?;
             ensure!(path != journal, "transaction cannot target its own journal");
             ensure!(
                 seen.insert(path.clone()),
@@ -216,7 +225,11 @@ pub(crate) async fn recovery_settings(binding: &StorageBinding) -> Result<Option
         undo.version == 1 && undo.binding == *binding,
         "workspace journal belongs to different storage roots or settings filename; restore the original mapping before recovery"
     );
-    validate_targets(binding, undo.files.iter().map(|file| &file.target))?;
+    validate_targets(
+        binding,
+        undo.files.iter().map(|file| &file.target),
+        Purpose::Recovery,
+    )?;
     Ok(undo
         .files
         .into_iter()
