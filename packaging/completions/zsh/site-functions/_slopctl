@@ -1471,6 +1471,27 @@ _arguments "${_arguments_options[@]}" : \
 ':file -- The flow file, NAME.star:_files' \
 && ret=0
 ;;
+(templates)
+_arguments "${_arguments_options[@]}" : \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(new)
+_arguments "${_arguments_options[@]}" : \
+'--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
+'--template=[The template'\''s name, from \`flow templates\`]:TEMPLATE:_default' \
+'--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--json[Print JSON instead of human-readable output]' \
+'--sidecar[Select the sidecar endpoint and log sources]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- The new flow'\''s name (\[a-z0-9\]\[a-z0-9_-\]*):_default' \
+&& ret=0
+;;
 (check)
 _arguments "${_arguments_options[@]}" : \
 '--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
@@ -1696,6 +1717,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(templates)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(new)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2695,6 +2724,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(templates)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(new)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -3766,6 +3803,8 @@ _slopctl__subcmd__flow_commands() {
 'list:List flows\: mode, owner, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'templates:List the built-in flow templates (Deliver first)' \
+'new:Create the project'\''s flow NAME as a copy of a built-in template, with its tests' \
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
@@ -3815,6 +3854,8 @@ _slopctl__subcmd__flow__subcmd__help_commands() {
 'list:List flows\: mode, owner, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'templates:List the built-in flow templates (Deliver first)' \
+'new:Create the project'\''s flow NAME as a copy of a built-in template, with its tests' \
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
@@ -3868,6 +3909,11 @@ _slopctl__subcmd__flow__subcmd__help__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl flow help list commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__new_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__new_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help new commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__run_commands] )) ||
 _slopctl__subcmd__flow__subcmd__help__subcmd__run_commands() {
     local commands; commands=(
@@ -3919,6 +3965,11 @@ _slopctl__subcmd__flow__subcmd__help__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl flow help start commands' commands "$@"
 }
+(( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__templates_commands] )) ||
+_slopctl__subcmd__flow__subcmd__help__subcmd__templates_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow help templates commands' commands "$@"
+}
 (( $+functions[_slopctl__subcmd__flow__subcmd__help__subcmd__test_commands] )) ||
 _slopctl__subcmd__flow__subcmd__help__subcmd__test_commands() {
     local commands; commands=()
@@ -3928,6 +3979,11 @@ _slopctl__subcmd__flow__subcmd__help__subcmd__test_commands() {
 _slopctl__subcmd__flow__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl flow list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__new_commands] )) ||
+_slopctl__subcmd__flow__subcmd__new_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow new commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__flow__subcmd__run_commands] )) ||
 _slopctl__subcmd__flow__subcmd__run_commands() {
@@ -4022,6 +4078,11 @@ _slopctl__subcmd__flow__subcmd__show_commands() {
 _slopctl__subcmd__flow__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl flow start commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__flow__subcmd__templates_commands] )) ||
+_slopctl__subcmd__flow__subcmd__templates_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl flow templates commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__flow__subcmd__test_commands] )) ||
 _slopctl__subcmd__flow__subcmd__test_commands() {
@@ -4439,6 +4500,8 @@ _slopctl__subcmd__help__subcmd__flow_commands() {
 'list:List flows\: mode, owner, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
+'templates:List the built-in flow templates (Deliver first)' \
+'new:Create the project'\''s flow NAME as a copy of a built-in template, with its tests' \
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
@@ -4485,6 +4548,11 @@ _slopctl__subcmd__help__subcmd__flow__subcmd__enable_commands() {
 _slopctl__subcmd__help__subcmd__flow__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help flow list commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__new_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__new_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow new commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__run_commands] )) ||
 _slopctl__subcmd__help__subcmd__flow__subcmd__run_commands() {
@@ -4536,6 +4604,11 @@ _slopctl__subcmd__help__subcmd__flow__subcmd__show_commands() {
 _slopctl__subcmd__help__subcmd__flow__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'slopctl help flow start commands' commands "$@"
+}
+(( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__templates_commands] )) ||
+_slopctl__subcmd__help__subcmd__flow__subcmd__templates_commands() {
+    local commands; commands=()
+    _describe -t commands 'slopctl help flow templates commands' commands "$@"
 }
 (( $+functions[_slopctl__subcmd__help__subcmd__flow__subcmd__test_commands] )) ||
 _slopctl__subcmd__help__subcmd__flow__subcmd__test_commands() {

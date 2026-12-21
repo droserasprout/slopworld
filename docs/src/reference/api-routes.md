@@ -44,8 +44,6 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `POST` | `/api/profiles` | `root-only` | `CreateProfileReq` | `Ack` |
 | `DELETE` | `/api/profiles/:app/:name` | `root-only` | `Empty` | `Ack` |
 | `POST` | `/api/profiles/:app/:name/import` | `root-only` | `Empty` | `Ack` |
-| `POST` | `/api/timers/:name/run` | `root-only` | `Empty` | `Ack` |
-| `POST` | `/api/timers/preview` | `root-only` | `TimerConfig` | `TimerPreview` |
 | `GET` | `/api/usage` | `scoped` | `Empty` | `UsageSnapshot` |
 | `POST` | `/api/web/pair` | `root-only` | `Empty` | `BrowserPairing` |
 | `GET` | `/api/web/sessions` | `root-only` | `Empty` | `BrowserSessions` |
