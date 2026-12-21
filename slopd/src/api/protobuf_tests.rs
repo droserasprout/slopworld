@@ -121,7 +121,6 @@ async fn read_only_session_routes_and_root_previews_share_the_session_boundary()
         get("/api/workers/queue"),
         preview("/api/settings/preview"),
         preview("/api/projects/preview"),
-        preview("/api/timers/preview"),
     ] {
         let path = request.uri().to_string();
         let response = tokio::time::timeout(

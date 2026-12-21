@@ -36,9 +36,8 @@ renames update library references in the shared journaled transaction, retaining
 library revision checks. User procedures belong to
 [Library items and errands](../docs/src/workspace/library.md).
 
-## Retired Timers
+## Timer files
 
-Timers were a Library kind; flows' `schedule()` triggers replace them. `config/timer_trigger.rs`
-stays as the schedule and duration parser the flow API uses. A config root that still has a
-`timers/` directory loads: `config::catalog::warn_retired_timers` logs one warning per file
-and the files stay on disk.
+`config_root/timers/*.toml` is not loaded: `config::catalog::warn_retired_timers` logs one
+warning per file at startup and leaves the files on disk. `config/timer_trigger.rs` is the
+schedule and duration parser for flows.

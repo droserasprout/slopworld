@@ -11,7 +11,8 @@ export class LibraryService {
   readonly busy = new Value(false);
 
   constructor(readonly hub: Hub) {
-    // A push carries the same list as a read (`Services::library`), so it applies directly.
+    // A push and a read both carry the configuration's Library items (`Library::announce_library`,
+    // `Library::library`), so a push applies directly.
     this.items = new Resource<LibraryItem[]>(hub, {
       refreshOn: ["library"],
       applyPush: (_, pushed) => (pushed as LibraryReply).library,

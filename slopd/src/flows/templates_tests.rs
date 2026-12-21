@@ -1,19 +1,9 @@
-//! Templates are valid flows: they parse, typecheck against the API, declare their limits and
-//! ship tests.
+//! Templates are valid flows: they pass the whole check pipeline with their own tests,
+//! declare their limits and ship tests.
 
 use super::*;
-use crate::flows::api::{dialect, globals};
-use starlark::syntax::AstModule;
-use starlark::typing::AstModuleTypecheck;
-
-fn typecheck(path: &str, text: &str) -> Vec<String> {
-    let ast = AstModule::parse(path, text.to_owned(), &dialect()).expect("parses");
-    let (errors, ..) = ast.typecheck(&globals(), &Default::default());
-    errors
-        .into_iter()
-        .map(|error| error.without_diagnostic().to_string())
-        .collect()
-}
+use crate::flows::engine::check::{CheckRequest, NoWorkspaceChecks, check};
+use crate::flows::engine::evaluate::Sources;
 
 #[test]
 fn deliver_comes_first_and_every_template_has_a_valid_name_and_tests() {
@@ -37,14 +27,52 @@ fn deliver_comes_first_and_every_template_has_a_valid_name_and_tests() {
 }
 
 #[test]
-fn every_template_typechecks_against_the_flow_api() {
+fn every_template_passes_the_check_pipeline_and_all_its_tests() {
     for template in all() {
+        let path = format!("{}.star", template.name);
+        let report = check(
+            &CheckRequest {
+                path: &path,
+                text: template.text,
+                test_text: Some(template.test_text),
+                run_tests: true,
+                others: &Sources::new(),
+            },
+            &NoWorkspaceChecks,
+        );
+        // Not even a warning: a user copies this text as the start of their own flow.
+        let diagnostics: Vec<String> = report
+            .diagnostics
+            .iter()
+            .map(|d| {
+                format!(
+                    "{}:{} {} {}: {}",
+                    path,
+                    d.range.line,
+                    d.stage.as_str(),
+                    d.code,
+                    d.message
+                )
+            })
+            .collect();
+        assert_eq!(diagnostics, Vec::<String>::new());
+        assert!(report.summary.valid, "{}", template.name);
+
+        let declared = template.test_text.matches("\ndef test_").count();
+        assert!(declared > 0, "{}", template.name);
         assert_eq!(
-            typecheck(&format!("{}.star", template.name), template.text),
-            Vec::<String>::new(),
-            "{}",
+            report.tests.len(),
+            declared,
+            "{}: every test_* runs",
             template.name
         );
+        let failed: Vec<String> = report
+            .tests
+            .iter()
+            .filter(|t| !t.passed)
+            .map(|t| format!("{} (line {:?}): {}", t.name, t.line, t.message))
+            .collect();
+        assert_eq!(failed, Vec::<String>::new(), "{}", template.name);
     }
 }
 
