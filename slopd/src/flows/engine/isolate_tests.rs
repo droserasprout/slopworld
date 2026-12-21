@@ -566,3 +566,49 @@ async fn a_child_that_stops_reading_is_a_limit_only_when_killed() {
     assert!(message.starts_with(LIMIT_MESSAGE), "{message}");
     assert!(message.contains("SIGABRT"), "{message}");
 }
+
+#[tokio::test]
+async fn a_child_that_fails_its_setup_is_unavailable_whatever_the_request_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let slots = Semaphore::new(1);
+    let small = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
+    let large = Sources::from([
+        ("f.star".to_owned(), FLOW.to_owned()),
+        ("big.star".to_owned(), "x".repeat(2 << 20)),
+    ]);
+    // As serve() does when setrlimit is refused: before reading the request.
+    let refused = fake_child(
+        dir.path(),
+        "setup",
+        &format!("echo 'flows-eval setup: Operation not permitted' >&2\nexit {SETUP_FAILED}"),
+    );
+    for sources in [&small, &large] {
+        let runner = Runner {
+            slots: &slots,
+            deadline: Duration::from_secs(5),
+            program: refused.clone(),
+        };
+        let step = step_with(&runner, sources, "f.star", &json!({}), None, &[]).await;
+        assert_eq!(
+            step.unwrap_err(),
+            EvalUnavailable(
+                "the evaluation process could not start: flows-eval setup: Operation not permitted"
+                    .to_owned()
+            )
+        );
+    }
+    // Any other exit without a reply on a small request is still the flow's limit.
+    let other = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(5),
+        program: fake_child(dir.path(), "other", "cat >/dev/null\nexit 1"),
+    };
+    let evaluation = step_with(&other, &small, "f.star", &json!({}), None, &[])
+        .await
+        .unwrap();
+    assert!(
+        matches!(evaluation.step, Step::Failed { .. }),
+        "{:?}",
+        evaluation.step
+    );
+}

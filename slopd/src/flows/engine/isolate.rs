@@ -66,6 +66,10 @@ pub(crate) const EVAL_DEADLINE: Duration = Duration::from_secs(10);
 const REPLY_LIMIT: usize = 64 << 20;
 const STDERR_LIMIT: usize = 16 << 10;
 
+/// The child's exit code when it failed before evaluating (`EX_TEMPFAIL`): setting its
+/// limits, reading or decoding the request, or starting its thread. Always `Unavailable`.
+pub(crate) const SETUP_FAILED: i32 = 75;
+
 /// Precedes the reply (one line of JSON), so output before it (a test harness's banner, on
 /// the same line too) is skipped.
 const REPLY_MARKER: &str = "slopd-flows-eval-reply ";
@@ -92,9 +96,9 @@ pub(crate) enum ChildFailure {
     /// over its memory limit, crashed, exited without a reply, replied too much or
     /// undecodably, or its request is over `MAX_REQUEST_BYTES`: the flow's doing.
     Limit(String),
-    /// The host could not run it: no free slot in time, a spawn or pipe failure, or a child
-    /// that stopped reading its request without being killed. Nothing is known about the
-    /// flow; try again later.
+    /// The host could not run it: no free slot in time, a spawn or pipe failure, a child that
+    /// exited with [`SETUP_FAILED`], or one that stopped reading its request without being
+    /// killed. Nothing is known about the flow; try again later.
     Unavailable(String),
 }
 
@@ -471,6 +475,15 @@ impl Runner<'_> {
                 )));
             }
         };
+        // The child could not start evaluating: the host's problem, whatever the request.
+        if output.status.code() == Some(SETUP_FAILED) {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let why = stderr.lines().map(str::trim).find(|line| !line.is_empty());
+            return Err(ChildFailure::Unavailable(format!(
+                "the evaluation process could not start: {}",
+                why.unwrap_or("no reason given")
+            )));
+        }
         // The child stopped reading its request. Killed by a signal (the memory limit aborts):
         // the request's doing. Otherwise it went away for a reason of the host's.
         if output.stdin_broken && output.status.signal().is_none() {
@@ -556,6 +569,33 @@ fn own_binary() -> PathBuf {
 /// `slopd flows-eval`: limit this process, read one request from stdin, write the reply.
 /// Called from `main` before any runtime or thread starts.
 pub(crate) fn serve() -> anyhow::Result<()> {
+    // Before the request is evaluated, a failure is the host's (a hard rlimit below ours, a
+    // broken pipe, no thread): exit with SETUP_FAILED so the parent retries, not blames.
+    let evaluating = match setup() {
+        Ok(evaluating) => evaluating,
+        Err(error) => {
+            drop(writeln!(std::io::stderr(), "flows-eval setup: {error:#}"));
+            std::process::exit(SETUP_FAILED);
+        }
+    };
+    let reply = evaluating.join().map_err(|panic| {
+        let why = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        anyhow::anyhow!("the evaluation panicked: {why}")
+    })??;
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(REPLY_MARKER.as_bytes())?;
+    serde_json::to_writer(&mut stdout, &reply)?;
+    stdout.write_all(b"\n")?;
+    stdout.flush()?;
+    Ok(())
+}
+
+/// Limits this process, reads the request and starts evaluating it.
+fn setup() -> anyhow::Result<std::thread::JoinHandle<anyhow::Result<EvalReply>>> {
     limit_self()?;
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input)?;
@@ -564,25 +604,10 @@ pub(crate) fn serve() -> anyhow::Result<()> {
     // Parsing, typechecking and value conversion recurse with nesting: a stack of its own,
     // the same whoever calls (a test harness thread has 2 MiB). Past it the child aborts,
     // which is a limit like any other.
-    let reply = std::thread::Builder::new()
+    Ok(std::thread::Builder::new()
         .name("flows-eval".to_owned())
         .stack_size(EVAL_STACK)
-        .spawn(move || answer(request))?
-        .join()
-        .map_err(|panic| {
-            let why = panic
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_owned())
-                .or_else(|| panic.downcast_ref::<String>().cloned())
-                .unwrap_or_default();
-            anyhow::anyhow!("the evaluation panicked: {why}")
-        })??;
-    let mut stdout = std::io::stdout().lock();
-    stdout.write_all(REPLY_MARKER.as_bytes())?;
-    serde_json::to_writer(&mut stdout, &reply)?;
-    stdout.write_all(b"\n")?;
-    stdout.flush()?;
-    Ok(())
+        .spawn(move || answer(request))?)
 }
 
 fn limit_self() -> anyhow::Result<()> {
