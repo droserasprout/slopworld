@@ -73,7 +73,10 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
     };
   });
 
+  // Inputs the user set: a dry run on an event leaves the others to the event.
+  const touched = new Set<string>();
   const set = (name: string, value: string | boolean) => {
+    touched.add(name);
     // Choosing a worktree prefills agent inputs that default to its attached agent.
     setDraft((current) => prefillAttached(inputs(), { ...current, [name]: value }, sessions()));
     setProblems((current) => {
@@ -120,8 +123,8 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       setEventProblem("Name a recorded event as board:SEQ or workspace:SEQ.");
       return;
     }
-    // With an event, inputs it carries may be left empty: send only what was filled in.
-    const mapping = startInputs(inputs(), draft());
+    // With an event, inputs it carries may be left empty: send only what was filled in or set.
+    const mapping = startInputs(inputs(), draft(), recorded ? touched : undefined);
     const problems = recorded ? {} : mapping.problems;
     setProblems(problems);
     if (Object.keys(problems).length) return;

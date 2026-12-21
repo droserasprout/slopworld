@@ -5,9 +5,9 @@ import {
   LiveKeyRefusal,
   parseRunLabel,
   RunsService,
-  refusedBy,
   runLabel,
   runsBySubject,
+  statedLiveRun,
 } from "../src/app/services/runs";
 import {
   DecisionSchema,
@@ -25,13 +25,15 @@ import {
   RunsReplySchema,
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
+import { DaemonHttpError } from "../src/transport/types";
 import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine } from "../src/views/flows/diagramLayout";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
+import { runMenuItems } from "../src/views/flows/FlowDiagramView";
 import { runsNeedingYou } from "../src/views/flows/FlowsButton";
-import { startBlocked } from "../src/views/flows/FlowView";
+import { forVersion, startBlocked } from "../src/views/flows/FlowView";
 import { shownRuns } from "../src/views/flows/RunsList";
-import { callDuration, deadlineText, jsonGist, prettyJson } from "../src/views/flows/RunView";
+import { agoText, callDuration, deadlineText, jsonGist, prettyJson } from "../src/views/flows/RunView";
 import { parseEvent } from "../src/views/flows/StartDialog";
 import { attachedAgents, initialDraft, prefillAttached, startInputs } from "../src/views/flows/startInputs";
 import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
@@ -207,46 +209,47 @@ describe("runs service", () => {
     expect(JSON.parse(body.inputsJson)).toEqual({ worktree: "wt-z", rounds: 3, quick: true });
     expect(body.dryRun).toBe(false);
 
-    refuse = "worktree wt-b already has a live run r2";
-    const byId = await service.start("p1", "deliver", { worktree: "wt-b" }, "worktree").catch((e: unknown) => e);
-    expect(byId).toBeInstanceOf(LiveKeyRefusal);
-    expect((byId as LiveKeyRefusal).run?.id).toBe("r2");
+    // The daemon's wording names the run: no extra read.
+    const reads = daemon.to("GET /api/runs").length;
+    refuse = "live run r2 holds key wt-b";
+    const stated = await service.start("p1", "deliver", { worktree: "wt-b" }, "worktree").catch((e: unknown) => e);
+    expect(stated).toBeInstanceOf(LiveKeyRefusal);
+    expect((stated as LiveKeyRefusal).run.id).toBe("r2");
+    expect(daemon.to("GET /api/runs")).toHaveLength(reads);
+
+    // Other wording: the one live run holding the key's value.
+    refuse = "a run with this key is live";
+    const byKey = (await service
+      .start("p1", "deliver", { worktree: "wt-a" }, "worktree")
+      .catch((e) => e)) as LiveKeyRefusal;
+    expect(byKey).toBeInstanceOf(LiveKeyRefusal);
+    expect(byKey.run.id).toBe("r1");
+    expect(byKey.message).toBe("a run with this key is live");
     expect(Object.fromEntries(daemon.to("GET /api/runs").at(-1)!.query)).toEqual({
       project: "p1",
       flow: "deliver",
       live: "true",
     });
 
-    refuse = "a run with this key is live";
-    const byKey = (await service
-      .start("p1", "deliver", { worktree: "wt-a" }, "worktree")
-      .catch((e) => e)) as LiveKeyRefusal;
-    expect(byKey.run?.id).toBe("r1");
-    expect(byKey.message).toBe("a run with this key is live");
-
-    refuse = "refused";
-    const unknown = (await service
-      .start("p1", "deliver", { worktree: "elsewhere" }, "worktree")
-      .catch((e) => e)) as LiveKeyRefusal;
-    expect(unknown).toBeInstanceOf(LiveKeyRefusal);
-    expect(unknown.run).toBeUndefined();
+    // Any other conflict is no key refusal: it passes through as it came.
+    refuse = "too many live runs of deliver";
+    const capped = await service.start("p1", "deliver", { worktree: "elsewhere" }, "worktree").catch((e) => e);
+    expect(capped).not.toBeInstanceOf(LiveKeyRefusal);
+    expect(capped).toBeInstanceOf(DaemonHttpError);
+    const noKey = await service.start("p1", "deliver", {}, "worktree").catch((e) => e);
+    expect(noKey).not.toBeInstanceOf(LiveKeyRefusal);
   });
 
-  it("passes other start failures through and keeps r1 from matching r10", async () => {
+  it("passes other start failures through and reads the run the daemon names", async () => {
     const daemon = await routedHub();
     daemon.route("POST /api/flows/p1/deliver/start", () => {
       throw refusal(400, "Flow deliver needs --worktree");
     });
     const service = new RunsService(daemon.hub);
     await expect(service.start("p1", "deliver", {})).rejects.toThrow("Flow deliver needs --worktree");
-    const live = [run("r1"), run("r10")];
-    expect(refusedBy("live run r10 holds the key", live, undefined)?.id).toBe("r10");
-    expect(refusedBy("live run r1.", live, undefined)?.id).toBe("r1");
-    expect(refusedBy("nothing named", live, undefined)).toBeUndefined();
-    // The daemon's own wording: its ID wins over the key, and stands alone when the list missed it.
-    const keyed = [run("r1"), Object.assign(run("r10"), { key: "wt" })];
-    expect(refusedBy("live run r1 holds key wt", keyed, "wt")?.id).toBe("r1");
-    expect(refusedBy("live run r77 holds key wt", [], "wt")?.id).toBe("r77");
+    expect(statedLiveRun("live run r10 holds key wt")).toBe("r10");
+    expect(statedLiveRun("live run r1 holds key a b")).toBe("r1");
+    expect(statedLiveRun("a live run r1 exists")).toBeUndefined();
   });
 
   it("reads a pinned source by hash and reports a dropped version as null", async () => {
@@ -321,6 +324,9 @@ describe("run helpers", () => {
     expect(deadlineText(undefined)).toBeNull();
     expect(deadlineText(500n, 1_000)).toBe("deadline passed");
     expect(deadlineText(BigInt(1_000 + 2 * 3_600_000), 1_000)).toMatch(/^times out in /);
+    expect(deadlineText(1_500n, 1_000)).toBe("times out now");
+    expect(agoText(1_000n, 1_000)).toBe("just now");
+    expect(agoText(1_000n, 301_000)).toBe("5m ago");
     expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
     expect(prettyJson("not json")).toBe("not json");
     expect(jsonGist('{ "a": "xxxxxxxxxx" }', 10)).toBe('{"a":"xxx…');
@@ -333,6 +339,27 @@ describe("run helpers", () => {
     // The decision ID comes only from its own field, never from task_id.
     expect(notifiedDecision(notice({ taskId: "d1" }))).toBeUndefined();
     expect(notifiedDecision(create(NotificationSchema, { kind: "task_failed", taskId: "t1" }))).toBeUndefined();
+  });
+
+  it("lists every run on a diagram node, each opening its own run", () => {
+    const opened: string[] = [];
+    const items = runMenuItems(
+      [run("r1", { status: "running" }), run("r2", { status: "needs_you", waitingOn: "you" })],
+      (r) => opened.push(r.id),
+    );
+    expect(items.map((item) => item.label)).toEqual(["#r1", "#r2"]);
+    expect(items[1]!.tip).toBe("waiting on you");
+    items[1]!.run!();
+    items[0]!.run!();
+    expect(opened).toEqual(["r2", "r1"]);
+  });
+
+  it("shows a saved version's test outcome only while that version is saved", () => {
+    const outcome = { hash: "h1", value: "all passed" };
+    expect(forVersion(outcome, "h1")).toBe("all passed");
+    expect(forVersion(outcome, "h2")).toBeNull();
+    expect(forVersion(outcome, undefined)).toBeNull();
+    expect(forVersion(null, "h1")).toBeNull();
   });
 
   it("counts runs needing you and says why Start is off", () => {
@@ -406,6 +433,10 @@ describe("start inputs", () => {
     expect(startInputs([input("n", "int")], { n: "99999999999999999999" }).problems.n).toMatch(/whole number/);
     // An unknown kind is text.
     expect(startInputs([input("x", "mystery")], { x: "v" }).inputs).toEqual({ x: "v" });
+    // On a recorded event, a bool the user never set is the event's to give.
+    const flags = [input("quick", "bool"), input("dry", "bool")];
+    expect(startInputs(flags, { quick: false, dry: false }).inputs).toEqual({ quick: false, dry: false });
+    expect(startInputs(flags, { quick: false, dry: false }, new Set(["dry"])).inputs).toEqual({ dry: false });
   });
 
   it("prefills an attached-agent input from the chosen worktree", () => {

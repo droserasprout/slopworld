@@ -10,6 +10,7 @@ import { isLive, statusLabel } from "../../app/services/runs";
 import { compactAge } from "../../app/services/tasks";
 import type { FlowCallView, FlowLink, FlowSource, RunDetail, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
+import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { confirmDialog } from "../../ui/kit/prompts";
@@ -64,7 +65,14 @@ export function deadlineText(deadlineMs: bigint | undefined, nowMs = Date.now())
   if (deadlineMs === undefined) return null;
   const left = Number(deadlineMs) - nowMs;
   if (left <= 0) return "deadline passed";
-  return `times out in ${compactAge(nowMs - left, nowMs)}`;
+  const age = compactAge(nowMs - left, nowMs);
+  return age === "now" ? "times out now" : `times out in ${age}`;
+}
+
+/** How long ago a moment was: "5m ago", or "just now". */
+export function agoText(thenMs: bigint | number, nowMs = Date.now()): string {
+  const age = compactAge(thenMs, nowMs);
+  return age === "now" ? "just now" : `${age} ago`;
 }
 
 const when = (ms: bigint | undefined) => (ms ? new Date(Number(ms)).toLocaleString() : "");
@@ -196,7 +204,8 @@ function RunPageBody(props: {
   onFlow: () => void;
   onDecision: (id: string) => void;
 }) {
-  const now = () => Date.now();
+  // Deadlines count down on the shared clock while the page stays open.
+  const now = useMinuteClock();
   const [agent, setAgent] = createSignal("");
   const uncertain = () => props.run?.status === "uncertain";
   const lastCall = () => props.detail?.calls.at(-1);
@@ -391,6 +400,8 @@ function RunPageBody(props: {
 }
 
 export function CallRow(props: { call: FlowCallView; project?: string }) {
+  // A running call's duration grows on the shared clock.
+  const now = useMinuteClock();
   const failed = () => props.call.error;
   return (
     <li class={["run-call", `state-${props.call.state}`, { failed: failed() }]}>
@@ -401,7 +412,7 @@ export function CallRow(props: { call: FlowCallView; project?: string }) {
         <Show when={props.call.line}>
           <span class="flows-dim">line {props.call.line}</span>
         </Show>
-        <span class="flows-dim">{callDuration(props.call)}</span>
+        <span class="flows-dim">{callDuration(props.call, now())}</span>
       </div>
       <Show when={props.call.argsJson && props.call.argsJson !== "{}"}>
         <details class="run-call-part">

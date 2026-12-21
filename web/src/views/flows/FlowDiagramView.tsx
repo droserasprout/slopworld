@@ -5,6 +5,7 @@
 import { createMemo, For, Show } from "solid-js";
 import { statusLabel } from "../../app/services/runs";
 import type { FlowDiagram, RunSummary } from "../../protocol/gen/slopworld_pb";
+import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, type PlacedNode } from "./diagramLayout";
 
 /** Characters of a label that fit a node; the full label is the node's tooltip. */
@@ -32,12 +33,27 @@ function tooltip(placed: PlacedNode): string {
   return lines.filter(Boolean).join("\n");
 }
 
+/** The runs on one diagram node as menu rows, each opening its run. */
+export function runMenuItems(runs: readonly RunSummary[], onRun: (run: RunSummary) => void): MenuItem[] {
+  return runs.map((run) => ({
+    label: `#${run.id}`,
+    detail: statusLabel(run.status),
+    tip: run.waitingOn ? `waiting on ${run.waitingOn}` : undefined,
+    run: () => onRun(run),
+  }));
+}
+
 export function FlowDiagramView(props: {
   diagram: FlowDiagram;
   runs: readonly RunSummary[];
   onJump: (line: number) => void;
   onRun: (run: RunSummary) => void;
 }) {
+  // One run opens at once; several are listed under the marker, each reachable.
+  const openRuns = (marker: Element, runs: readonly RunSummary[]) => {
+    if (runs.length === 1) props.onRun(runs[0]!);
+    else openMenuUnder(marker, runMenuItems(runs, props.onRun));
+  };
   const layout = createMemo(() => layoutDiagram(props.diagram, props.runs));
   return (
     <Show
@@ -107,9 +123,23 @@ export function FlowDiagramView(props: {
                 <Show when={placed().runs.length}>
                   <g
                     class={["flow-diagram-runs", `status-${placed().runs[0]!.status}`]}
+                    role="button"
+                    tabindex="0"
+                    aria-label={
+                      placed().runs.length === 1
+                        ? `Open run ${placed().runs[0]!.id}`
+                        : `${placed().runs.length} runs here`
+                    }
+                    aria-haspopup={placed().runs.length > 1 ? "menu" : undefined}
                     onClick={(event) => {
                       event.stopPropagation();
-                      props.onRun(placed().runs[0]!);
+                      openRuns(event.currentTarget, placed().runs);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      openRuns(event.currentTarget, placed().runs);
                     }}
                   >
                     <circle cx={placed().x + NODE_WIDTH - 2} cy={placed().y + 2} r="9" />

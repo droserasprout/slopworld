@@ -101,9 +101,10 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
   const heldRuns = runs.watchRuns({ project: untrack(() => props.project), flow: untrack(() => props.name) });
   const runList = useValue(heldRuns.value);
   const runsError = useValue(heldRuns.error);
-  const [savedTests, setSavedTests] = createSignal<FlowCheckReply | null>(null);
+  // Both carry the saved hash they are about; a new saved version hides them.
+  const [savedTests, setSavedTests] = createSignal<ForVersion<FlowCheckReply> | null>(null);
   const [savedTesting, setSavedTesting] = createSignal(false);
-  const [savedTestError, setSavedTestError] = createSignal<string | null>(null);
+  const [savedTestError, setSavedTestError] = createSignal<ForVersion<string> | null>(null);
   const page = new FlowPage(
     flows,
     app.hub,
@@ -204,20 +205,25 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
     widget()?.show(next);
   }
 
-  /** Run the saved version's tests (`flow_test`); a reply for another daemon is dropped. */
+  /**
+   * Run the saved version's tests (`flow_test`). The outcome is tagged with the saved hash it
+   * tested; one from another daemon, or from a version saved over while it ran, is dropped.
+   */
   function testSaved(): void {
     if (savedTesting()) return;
     const endpoint = app.hub.endpointIdentity.get();
+    const hash = summary()?.hash ?? "";
+    const current = () => !disposed && endpoint === app.hub.endpointIdentity.get() && hash === (summary()?.hash ?? "");
     setSavedTesting(true);
     setSavedTestError(null);
     void runs
       .test(page.project, page.name)
       .then(
         (reply) => {
-          if (!disposed && endpoint === app.hub.endpointIdentity.get()) setSavedTests(reply);
+          if (current()) setSavedTests({ hash, value: reply });
         },
         (failure: unknown) => {
-          if (!disposed) setSavedTestError(describeError(failure));
+          if (current()) setSavedTestError({ hash, value: describeError(failure) });
         },
       )
       .finally(() => {
@@ -439,10 +445,10 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
           </section>
         )}
       </Show>
-      <Show when={savedTestError()}>
-        <div class="status-line error">Testing the saved version failed: {savedTestError()}</div>
+      <Show when={forVersion(savedTestError(), summary()?.hash)}>
+        {(message) => <div class="status-line error">Testing the saved version failed: {message()}</div>}
       </Show>
-      <Show when={savedTests()}>
+      <Show when={forVersion(savedTests(), summary()?.hash)}>
         {(reply) => (
           <section class="flow-tests" aria-label="Saved version's tests">
             <h2>
@@ -511,4 +517,15 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
       </section>
     </section>
   );
+}
+
+/** An outcome about one saved version of a flow, by its hash. */
+interface ForVersion<T> {
+  readonly hash: string;
+  readonly value: T;
+}
+
+/** The outcome while `hash` is still the saved version, else null. */
+export function forVersion<T>(outcome: ForVersion<T> | null, hash: string | undefined): T | null {
+  return outcome && outcome.hash === (hash ?? "") ? outcome.value : null;
 }

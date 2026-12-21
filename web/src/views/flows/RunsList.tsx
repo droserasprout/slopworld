@@ -5,11 +5,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { isLive, runsBySubject, statusLabel } from "../../app/services/runs";
-import { compactAge } from "../../app/services/tasks";
 import type { RunSummary } from "../../protocol/gen/slopworld_pb";
+import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState } from "../../ui/kit/Fields";
 import { openDecision, openRun } from "../inbox/links";
-import { deadlineText } from "./RunView";
+import { agoText, deadlineText } from "./RunView";
 
 /** Ended runs shown before "Show all". */
 const ENDED_SHOWN = 10;
@@ -53,7 +53,7 @@ export function RunsList(props: { runs: readonly RunSummary[]; showFlow?: boolea
 
 function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
   const app = useApp();
-  const now = Date.now();
+  const now = useMinuteClock();
   return (
     <li class={["run-item", `status-${props.run.status}`]}>
       <button type="button" class="run-item-main" onClick={() => openRun(app, props.run.id)}>
@@ -68,7 +68,7 @@ function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
         <Show when={isLive(props.run) && props.run.waitingOn}>
           <span class="run-wait">waiting on {props.run.waitingOn}</span>
         </Show>
-        <Show when={isLive(props.run) && deadlineText(props.run.deadlineMs, now)}>
+        <Show when={isLive(props.run) && deadlineText(props.run.deadlineMs, now())}>
           {(text) => <span class="flows-dim">{text()}</span>}
         </Show>
         <Show when={!isLive(props.run) && props.run.error}>
@@ -82,10 +82,10 @@ function RunRow(props: { run: RunSummary; showFlow?: boolean }) {
           </Show>
           <span>{props.run.calls === 1 ? "1 call" : `${props.run.calls} calls`}</span>
           <span title={new Date(Number(props.run.startedMs)).toLocaleString()}>
-            started {compactAge(props.run.startedMs, now)} ago
+            started {agoText(props.run.startedMs, now())}
           </span>
           <span title={new Date(Number(props.run.updatedMs)).toLocaleString()}>
-            updated {compactAge(props.run.updatedMs, now)} ago
+            updated {agoText(props.run.updatedMs, now())}
           </span>
         </span>
       </button>

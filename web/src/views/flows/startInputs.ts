@@ -98,15 +98,19 @@ export interface StartMapping {
   readonly problems: Readonly<Record<string, string>>;
 }
 
-/** The inputs object for a start, or the problems that stop it. */
-export function startInputs(declared: readonly FlowInput[], draft: Draft): StartMapping {
+/**
+ * The inputs object for a start, or the problems that stop it. Given `touched` (a dry run on a
+ * recorded event, which may carry inputs itself), a bool the user never set is left out, as empty
+ * fields are, so the event's own value stands.
+ */
+export function startInputs(declared: readonly FlowInput[], draft: Draft, touched?: ReadonlySet<string>): StartMapping {
   const inputs: Record<string, string | number | boolean> = {};
   const problems: Record<string, string> = {};
   for (const input of declared) {
     const kind = inputKind(input);
     const raw = draft[input.name];
     if (kind === "bool") {
-      inputs[input.name] = raw === true;
+      if (!touched || touched.has(input.name)) inputs[input.name] = raw === true;
       continue;
     }
     const text = typeof raw === "string" ? raw.trim() : "";

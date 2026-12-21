@@ -10,7 +10,7 @@
 //! the connection the action ran on, never on a later one, where its outcome is unknown.
 //!
 //! Starting a flow with a key value that already has a live run is refused (409); the refusal
-//! names the live run when the client can tell which (`LiveKeyRefusal`).
+//! names the live run (`LiveKeyRefusal`); any other conflict passes through as the daemon sent it.
 
 import { create } from "@bufbuild/protobuf";
 import type { Hub } from "../../hub/hub";
@@ -97,35 +97,17 @@ export function runsBySubject(runs: readonly RunSummary[]): { key: string; label
 export class LiveKeyRefusal extends Error {
   constructor(
     message: string,
-    /** The live run, when the refusal or the live runs name it. */
-    readonly run: RunSummary | undefined,
+    /** The live run holding the key. */
+    readonly run: RunSummary,
   ) {
     super(message);
   }
 }
 
-/**
- * The run a key refusal is about. The daemon says `live run RUN_ID holds key KEY`: that ID wins,
- * as listed among the live runs or, when the list missed it, as the ID alone. Other wording falls
- * back to a live run whose ID the message names, else the live one with the key's value.
- */
-export function refusedBy(
-  message: string,
-  live: readonly RunSummary[],
-  keyValue: string | undefined,
-): RunSummary | undefined {
-  const stated = /\blive run (\S+) holds key\b/.exec(message)?.[1];
-  if (stated) return live.find((run) => run.id === stated) ?? create(RunSummarySchema, { id: stated });
-  const named = live.filter(
-    (run) => run.id && new RegExp(`(^|[^\\w-])${escapeRegExp(run.id)}([^\\w-]|$)`).test(message),
-  );
-  if (named.length === 1) return named[0];
-  if (keyValue === undefined) return undefined;
-  const keyed = live.filter((run) => run.key === keyValue);
-  return keyed.length === 1 ? keyed[0] : undefined;
+/** The run a refusal names in the daemon's wording, `live run RUN_ID holds key KEY`. */
+export function statedLiveRun(message: string): string | undefined {
+  return /\blive run (\S+) holds key\b/.exec(message)?.[1];
 }
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A run's held detail. */
 export interface HeldRun {
@@ -252,8 +234,9 @@ export class RunsService {
   }
 
   /**
-   * Start a flow with typed inputs. A live run with the same key value refuses it
-   * (`LiveKeyRefusal`, naming that run when it can be told).
+   * Start a flow with typed inputs. A live run with the same key value refuses it: that is a
+   * `LiveKeyRefusal` naming the run when the daemon's text names it or one live run holds the key;
+   * every other failure passes through unchanged.
    */
   async start(project: string, name: string, inputs: StartInputs, keyInput?: string): Promise<RunSummary> {
     const generation = requireConnection(this.hub);
@@ -268,18 +251,18 @@ export class RunsService {
     } catch (error) {
       if (!(error instanceof DaemonHttpError) || error.status !== 409) throw error;
       const message = describeError(error);
+      const stated = statedLiveRun(message);
+      if (stated) throw new LiveKeyRefusal(message, create(RunSummarySchema, { id: stated }));
+      // Other wording: a key refusal only when exactly one live run holds this key's value. Any
+      // other conflict (a cap on live runs, say) passes through as it came.
       const keyValue = keyInput !== undefined && keyInput in inputs ? String(inputs[keyInput]) : undefined;
-      const live =
-        this.hub.generation === generation
-          ? await this.hub
-              .call("flowRuns", "GET", { query: { project, flow: name, live: "true" }, caller: HOST })
-              .then((reply) => reply.runs)
-              .catch(() => [])
-          : [];
-      throw new LiveKeyRefusal(
-        message,
-        this.hub.generation === generation ? refusedBy(message, live, keyValue) : undefined,
-      );
+      if (keyValue === undefined || this.hub.generation !== generation) throw error;
+      const live = await this.hub
+        .call("flowRuns", "GET", { query: { project, flow: name, live: "true" }, caller: HOST })
+        .then((reply) => reply.runs.filter((run) => run.key === keyValue))
+        .catch(() => []);
+      if (live.length === 1 && this.hub.generation === generation) throw new LiveKeyRefusal(message, live[0]!);
+      throw error;
     } finally {
       this.#refreshAfter(generation);
     }
