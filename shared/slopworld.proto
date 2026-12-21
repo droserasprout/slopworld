@@ -1874,6 +1874,9 @@ message FlowSummary {
   string hash = 13;
   // Declared name from `flow(name=...)`, for display.
   string title = 14;
+  // sha256 over the saved source and every file it loads (transitively, by path): what an
+  // approval covers.
+  string review_hash = 15;
 }
 
 message FlowsReply {
@@ -1986,7 +1989,8 @@ message FlowCheckReply {
 message FlowSettings {
   optional string mode = 1;
   optional bool approved = 2;
-  // With `approved`: the source hash the user reviewed; 409 when it is not the saved version.
+  // With `approved`: the `review_hash` the user reviewed; 409 when the flow or a file it loads
+  // changed since.
   optional string approved_hash = 3;
 }
 
