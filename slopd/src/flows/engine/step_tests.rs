@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::super::harness::{Harness, WAITER, task};
-use super::super::host::{EngineHost, Gone};
+use super::super::host::{DecisionStatus, EngineHost, Gone};
 use crate::flows::events::Actor;
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, WaitSpec};
 
@@ -692,4 +692,258 @@ async fn reassign_reads_its_agent_without_failing_the_run() {
     assert_eq!(agent["name"], "slop-2");
     assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
     assert!(h.host.withdrawn_runs.lock().unwrap().is_empty());
+}
+
+// ── Guards between effects ──
+
+/// Reads two tasks, then returns the second's id.
+const READER: &str = r#"
+def main():
+    a = task.get("t1")
+    b = task.get("t2")
+    return b.id
+
+flow(name="Reader", on=start(), main=main)
+"#;
+
+/// Reads one task and returns its id.
+const ONE_READ: &str = r#"
+def main():
+    a = task.get("t1")
+    return a.id
+
+flow(name="OneRead", on=start(), main=main)
+"#;
+
+/// Starts `flow` with its first `task.get` held; `change` runs while the call executes.
+async fn across_a_long_call(h: &Harness, flow: &str, change: impl FnOnce(&Harness)) -> String {
+    let (entered, release) = h.exec().hold("task.get");
+    let run = h.begin(flow, json!({})).await;
+    entered.notified().await;
+    change(h);
+    release.notify_one();
+    h.settle().await;
+    run
+}
+
+#[tokio::test]
+async fn a_long_call_past_the_wall_time_fails_the_run_before_its_next_call() {
+    let h = Harness::new();
+    h.host.save("reader", READER, FlowMode::On);
+    let run = across_a_long_call(&h, "reader", |h| h.host.advance(8 * 86_400_000)).await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(row.error.as_deref(), Some("the run exceeded its wall time"));
+    assert_eq!(h.exec().calls(), ["task.get"], "the next call never ran");
+}
+
+#[tokio::test]
+async fn a_long_call_past_the_wall_time_fails_the_run_instead_of_succeeding() {
+    let h = Harness::new();
+    h.host.save("one", ONE_READ, FlowMode::On);
+    let run = across_a_long_call(&h, "one", |h| h.host.advance(8 * 86_400_000)).await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(row.error.as_deref(), Some("the run exceeded its wall time"));
+    assert_eq!(row.result, None);
+}
+
+#[tokio::test]
+async fn an_owner_gone_during_a_long_call_fails_the_run_before_its_next_call() {
+    let h = Harness::new();
+    h.host.save("reader", READER, FlowMode::On);
+    let run = across_a_long_call(&h, "reader", |h| {
+        *h.host.gone.lock().unwrap() = Some(Gone::Owner("slop-9".to_owned()));
+    })
+    .await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(
+        row.error.as_deref(),
+        Some("the flow's owner slop-9 no longer exists")
+    );
+    assert_eq!(h.exec().calls(), ["task.get"], "the next call never ran");
+}
+
+#[tokio::test]
+async fn permissions_changed_during_a_long_call_reach_the_next_call() {
+    let h = Harness::new();
+    h.host.save("reader", READER, FlowMode::On);
+    let run = across_a_long_call(&h, "reader", |h| {
+        h.host.grant.lock().unwrap().host_commands = vec!["deploy".to_owned()];
+    })
+    .await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+    let executed = h.exec().executed.lock().unwrap().clone();
+    assert_eq!(executed.len(), 2);
+    let commands = h.exec().commands.lock().unwrap().clone();
+    assert_eq!(commands, [Vec::<String>::new(), vec!["deploy".to_owned()]]);
+}
+
+// ── Worker reservations ──
+
+const SPAWNER_ONE_LIVE: &str = r#"
+def main(wt: Worktree):
+    w = worker.spawn(template="t", worktree=wt, task="go")
+    return w.agent.name
+
+flow(name="Spawner", on=start(), inputs={"wt": param.worktree()}, limits=limits(live_workers=1), main=main)
+"#;
+
+fn spawned_worker() -> serde_json::Value {
+    json!({"$type": "Worker", "agent": {"$type": "Agent", "id": "a", "name": "w-1"}, "task": task("t", "queued")})
+}
+
+fn spawns(h: &Harness) -> usize {
+    h.exec()
+        .calls()
+        .iter()
+        .filter(|name| *name == "worker.spawn")
+        .count()
+}
+
+#[tokio::test]
+async fn a_spawn_in_flight_holds_the_flow_s_worker_cap_against_another_run() {
+    let h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    let (entered, release) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+
+    // The host counts no live worker yet: only the reservation holds the cap.
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    let row = h.until_ended(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    let error = row.error.unwrap();
+    assert!(error.contains("is spawning 1"), "{error}");
+    assert!(error.contains("live_workers=1"), "{error}");
+    assert_eq!(spawns(&h), 1, "the refused spawn never reached the executor");
+
+    h.exec().value("worker.spawn", spawned_worker());
+    release.notify_one();
+    h.settle().await;
+    assert_eq!(h.run(&first).await.status, RunStatus::Done);
+}
+
+#[tokio::test]
+async fn a_retried_uncertain_spawn_is_held_against_the_worker_cap() {
+    let mut h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    let (entered, _release) = h.exec().hold("worker.spawn");
+    let run = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.crash().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+
+    h.host
+        .live_workers
+        .store(1, std::sync::atomic::Ordering::Release);
+    h.exec().value("worker.spawn", spawned_worker());
+    h.host.answer("d1", "retry");
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("live_workers=1"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(spawns(&h), 1, "the retry was refused, not executed");
+}
+
+// ── Decisions past their deadline ──
+
+#[tokio::test]
+async fn an_answer_stored_before_the_deadline_wins_over_the_timeout_after_a_restart() {
+    let mut h = Harness::new();
+    h.host.save("asker", ASKER, FlowMode::On);
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d1".to_owned(),
+        },
+        Some(h.host.now_ms() + 3_600_000),
+    );
+    h.host
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("d1".to_owned(), DecisionStatus::Open);
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::NeedsYou);
+
+    // Answered in time, but the daemon is down until after the deadline.
+    h.host.answer("d1", "yes");
+    h.exec().ready(
+        &run,
+        Outcome::Value(
+            json!({"$type": "Answer", "decision": "d1", "choice": "yes", "comment": ""}),
+        ),
+    );
+    h.host.advance(2 * 3_600_000);
+    h.restart().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(row.result, Some(json!("yes")));
+}
+
+#[tokio::test]
+async fn an_open_decision_past_the_deadline_is_withdrawn_and_times_out() {
+    let h = Harness::new();
+    h.host.save("asker", ASKER, FlowMode::On);
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d1".to_owned(),
+        },
+        Some(h.host.now_ms() + 3_600_000),
+    );
+    h.host
+        .decisions
+        .lock()
+        .unwrap()
+        .insert("d1".to_owned(), DecisionStatus::Open);
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    h.host.advance(3_600_000);
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(row.error.unwrap().contains("timeout after 1h"));
+    assert_eq!(
+        h.host.decisions.lock().unwrap().get("d1"),
+        Some(&DecisionStatus::Closed)
+    );
+}
+
+// ── Parking ──
+
+#[tokio::test]
+async fn a_wait_parks_with_its_status_or_not_at_all() {
+    let mut h = Harness::new();
+    h.host.save("asker", ASKER, FlowMode::On);
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "d7".to_owned(),
+        },
+        None,
+    );
+    // The status write fails after the wait was written (a crash between them).
+    let db = crate::flows::store::open(&h.dir.path().join(crate::flows::store::FILE_NAME))
+        .unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER crash BEFORE UPDATE OF status ON runs WHEN NEW.status = 'needs_you'
+         BEGIN SELECT RAISE(ABORT, 'crashed'); END;",
+    )
+    .unwrap();
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert!(view.wait.is_none(), "no wait without its status");
+    assert_eq!(view.row.status, RunStatus::Running);
+
+    db.execute_batch("DROP TRIGGER crash").unwrap();
+    h.restart().await;
+    // The ask is in flight without a wait: whether it happened is the user's call.
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
 }

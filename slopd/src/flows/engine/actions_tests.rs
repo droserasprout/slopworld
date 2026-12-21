@@ -153,3 +153,120 @@ async fn reassign_sets_the_agent_the_next_calls_see() {
         "kept for the run's life"
     );
 }
+
+// ── Pending cleanup ──
+
+#[tokio::test]
+async fn a_failed_cleanup_stays_pending_and_the_recheck_retries_it_until_done() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    h.exec()
+        .cancel_failures
+        .store(2, std::sync::atomic::Ordering::Release);
+
+    let row = h.engine.act(&run, RunAction::Cancel, &Actor::Host).await.unwrap();
+    assert_eq!(row.status, RunStatus::Cancelled);
+    h.settle().await;
+    assert_eq!(h.pending_cleanups().await, [run.clone()]);
+
+    h.recheck().await;
+    assert_eq!(h.pending_cleanups().await, [run.clone()], "failed again");
+    h.recheck().await;
+    assert!(h.pending_cleanups().await.is_empty());
+    assert_eq!(h.exec().cancelled.lock().unwrap().len(), 3);
+
+    // Done: later re-checks leave the run alone.
+    h.recheck().await;
+    assert_eq!(h.exec().cancelled.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_crash_between_the_cancel_and_its_cleanup_is_cleaned_up_at_restart() {
+    let mut h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    // The cancel committed; the daemon died before the executor's cleanup.
+    let id = run.clone();
+    h.engine
+        .db(move |db| {
+            runs::finish_run(db, &id, &Finish::Cancelled("cancelled by host".to_owned()), 1)
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.pending_cleanups().await, [run.clone()]);
+    assert!(h.exec().cancelled.lock().unwrap().is_empty());
+
+    h.restart().await;
+    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert!(h.pending_cleanups().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_cancel_during_a_call_keeps_its_cleanup_pending_until_the_call_returns() {
+    let mut h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    let (entered, _release) = h.exec().hold("task.get");
+    let run = h.begin("waiter", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.engine
+        .act(&run, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    // The call may still open something: the mark outlives the immediate cleanup.
+    assert_eq!(h.pending_cleanups().await, [run.clone()]);
+    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+
+    // The daemon dies before the call returns: recovery cleans up again.
+    h.crash().await;
+    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone(), run.clone()]);
+    assert!(h.pending_cleanups().await.is_empty());
+}
+
+// ── Answers racing actions ──
+
+#[tokio::test]
+async fn an_inbox_answer_stored_first_refuses_the_route_s_retry_and_is_applied() {
+    let mut h = Harness::new();
+    h.host.save(
+        "deployer",
+        r#"
+def main():
+    return host.run("vm-live", ["main"]).ok
+
+flow(name="Deployer", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let (entered, _release) = h.exec().hold("host.run");
+    let run = h.begin("deployer", json!({})).await;
+    entered.notified().await;
+    h.crash().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+
+    h.host.answer("d1", "skip");
+    let refused = h
+        .engine
+        .act(&run, RunAction::Retry, &Actor::Host)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("already answered: skip"),
+        "{refused}"
+    );
+    h.settle().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(row.error.unwrap().contains("skipped by the user"));
+    assert_eq!(
+        h.exec()
+            .calls()
+            .iter()
+            .filter(|name| *name == "host.run")
+            .count(),
+        1,
+        "never retried"
+    );
+}

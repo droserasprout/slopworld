@@ -367,9 +367,13 @@ pub(crate) struct FakeExecutor {
     pub(crate) ready: Mutex<HashMap<String, Outcome>>,
     /// Calls executed: (run, mode, call).
     pub(crate) executed: Mutex<Vec<(String, FlowMode, Call)>>,
+    /// The `host_commands` each executed call's context carried.
+    pub(crate) commands: Mutex<Vec<Vec<String>>>,
     /// Events `check` saw.
     pub(crate) checked: Mutex<Vec<(String, Option<i64>)>>,
     pub(crate) cancelled: Mutex<Vec<String>>,
+    /// How many next `cancel` cleanups fail.
+    pub(crate) cancel_failures: AtomicU32,
     /// Calls that block until released (a long call during which the run is cancelled).
     pub(crate) hold: Mutex<HashMap<String, Held>>,
 }
@@ -460,6 +464,7 @@ pub(crate) fn task(id: &str, status: &str) -> Json {
 impl Executor for FakeExecutor {
     async fn execute(&self, ctx: &RunContext, call: &Call) -> Executed {
         lock(&self.executed).push((ctx.run.clone(), ctx.mode, call.clone()));
+        lock(&self.commands).push(ctx.host_commands.clone());
         let held = lock(&self.hold).remove(&call.name);
         if let Some((entered, release)) = held {
             entered.notify_one();
@@ -492,6 +497,13 @@ impl Executor for FakeExecutor {
 
     async fn cancel(&self, ctx: &RunContext) -> anyhow::Result<()> {
         lock(&self.cancelled).push(ctx.run.clone());
+        let failing = self
+            .cancel_failures
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
+            .is_ok();
+        if failing {
+            anyhow::bail!("the task store is busy");
+        }
         Ok(())
     }
 }
@@ -641,6 +653,44 @@ impl Harness {
             .await;
         self.settle().await;
         started
+    }
+
+    /// Starts `flow` explicitly without waiting for its lane (a call of it may be held).
+    pub(crate) async fn begin(&self, flow: &str, inputs: Json) -> String {
+        self.engine
+            .start(super::starts::StartRequest {
+                project: PROJECT.to_owned(),
+                flow: flow.to_owned(),
+                inputs,
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run: false,
+                parent: None,
+                event: None,
+                caller_agent: None,
+            })
+            .await
+            .unwrap()
+            .id
+    }
+
+    /// Waits until run `id` has ended (while another run's lane may stay busy).
+    pub(crate) async fn until_ended(&self, id: &str) -> super::runs::RunRow {
+        for _ in 0..2000 {
+            let row = self.run(id).await;
+            if !row.status.is_live() {
+                return row;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        panic!("run {id} did not end");
+    }
+
+    /// The runs whose cleanup is pending.
+    pub(crate) async fn pending_cleanups(&self) -> Vec<String> {
+        self.engine
+            .db(|db| crate::flows::store::pending_cleanups(db))
+            .await
+            .unwrap()
     }
 
     /// Wakes every live run (the periodic re-check) and settles.
