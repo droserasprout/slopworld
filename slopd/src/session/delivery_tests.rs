@@ -997,12 +997,12 @@ async fn task_worker_delivery_fixture() -> (
 
 #[tokio::test]
 async fn worker_followup_delivers_verbatim_without_changing_task_history() {
-    assert_followup_delivery(true).await;
+    Box::pin(assert_followup_delivery(true)).await;
 }
 
 #[tokio::test]
 async fn project_agent_followup_delivers_verbatim_without_changing_task_history() {
-    assert_followup_delivery(false).await;
+    Box::pin(assert_followup_delivery(false)).await;
 }
 
 async fn project_agent_delivery_fixture() -> (

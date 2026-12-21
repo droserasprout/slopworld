@@ -204,8 +204,8 @@ impl SessionRuntime {
         #[cfg(not(test))]
         let delivered = Self::send_input(&self.tmux, name, item).await;
         if delivered {
-            // Boxed: every input send awaits this future, and an answer is rare.
-            Box::pin(self.answered(name, (identity, run_id), prompt, &answers)).await;
+            self.answered(name, (identity, run_id), prompt, &answers)
+                .await;
         }
         true
     }
