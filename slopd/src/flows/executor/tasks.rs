@@ -18,8 +18,10 @@ use super::refs::{AgentRef, Subject};
 use super::waits::Member;
 use super::{deadline, done, dry, nothing, project, require};
 use crate::application::Application;
-use crate::application::workers::{RunCaller, WorkerCheckout, WorkerRequest, Workers};
-use crate::config::{BoardAccess, SessionCfg, WorkerPolicy};
+use crate::application::workers::{
+    RunCaller, WorkerCheckout, WorkerRequest, Workers, run_owner_policy,
+};
+use crate::config::{BoardAccess, SessionCfg};
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
 use crate::flows::events::Actor;
@@ -338,7 +340,7 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
         }
         "worker.spawn" => {
             let args: SpawnArgs = decode(call)?;
-            let policy = owner_policy(app, ctx).await?;
+            let policy = run_owner_policy(app, &ctx.owner).await?;
             require(
                 policy.allows(&args.template),
                 &format!("workers: {}", args.template),
@@ -572,26 +574,6 @@ struct SpawnArgs {
     name: Option<String>,
 }
 
-/// The owner's worker policy now: an agent's from its session, the host's all templates.
-/// `RunContext` carries permissions but no policy (reported as a contract gap).
-async fn owner_policy(app: &Application, ctx: &RunContext) -> Result<WorkerPolicy> {
-    match &ctx.owner {
-        Actor::Host => Ok(WorkerPolicy {
-            enabled: true,
-            all_templates: true,
-            recursive: true,
-            ..WorkerPolicy::default()
-        }),
-        Actor::Agent { id, name } => app
-            .sessions
-            .session_cfg_by_identity(id)
-            .await
-            .map(|session| session.workers)
-            .ok_or_else(|| anyhow!("the flow's owner {name} no longer exists")),
-        Actor::Run { .. } | Actor::Daemon => bail!("a flow is owned by the host or an agent"),
-    }
-}
-
 async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: SpawnArgs = decode(call)?;
     let deadline = deadline(ctx, args.timeout.as_deref())?;
@@ -605,8 +587,11 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
     let run = RunCaller {
         label: ctx.actor.label(),
         project: project.name.clone(),
+        project_id: project.id.clone(),
+        flow: ctx.flow.clone(),
+        owner: ctx.owner.clone(),
         permissions: ctx.permissions.clone(),
-        policy: owner_policy(app, ctx).await?,
+        policy: run_owner_policy(app, &ctx.owner).await?,
     };
     let request = WorkerRequest {
         name: args.name.unwrap_or_default(),

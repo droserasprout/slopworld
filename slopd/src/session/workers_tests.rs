@@ -1705,6 +1705,144 @@ async fn queued_own_board_revocation_survives_a_parent_switch_to_the_checkbox() 
     .await;
 }
 
+/// A flow `spawner` in `repo`, saved by the user and owned by `caller` (whose identity
+/// `add_agent_caller` fixes), with one worker running and a one-shot worker its run spawned
+/// queued behind it.
+async fn queued_run_spawn(
+    manager: &Arc<SessionRuntime>,
+    workers: &Workers,
+) -> (WorkerSpawn, WorkerSpawn) {
+    use crate::application::flows::{Flows, SaveRequest};
+    use crate::application::workers::RunCaller;
+    use crate::flows::events::Actor;
+
+    add_agent_caller(manager).await;
+    let app = crate::application::Application::from_runtime(manager);
+    let text = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
+    Flows::new(&app)
+        .save(
+            &crate::flows::access::Caller::Host,
+            SaveRequest {
+                project: "repo".into(),
+                name: "spawner".into(),
+                text: text.into(),
+                test_text: None,
+                base_hash: None,
+            },
+        )
+        .await
+        .unwrap();
+    let project_id = {
+        let mut config = manager.config_authority.write().await;
+        let project = config
+            .projects
+            .iter_mut()
+            .find(|project| project.name == "repo")
+            .unwrap();
+        project.flows.entry("spawner".into()).or_default().owner =
+            crate::config::FlowOwner::Agent {
+                id: "caller-identity".into(),
+                name: "caller".into(),
+            };
+        project.id.clone()
+    };
+    let owner = manager.session_cfg("caller").await.unwrap();
+    let running = workers
+        .create_worker(worker_request(
+            false,
+            WorkerCheckout::Existing(String::new()),
+        ))
+        .await
+        .unwrap();
+    let run = RunCaller {
+        label: "flow:spawner#r1".into(),
+        project: "repo".into(),
+        project_id,
+        flow: "spawner".into(),
+        owner: Actor::Agent {
+            id: "caller-identity".into(),
+            name: "caller".into(),
+        },
+        permissions: owner.permissions,
+        policy: owner.workers,
+    };
+    let queued = workers
+        .create_worker(WorkerRequest {
+            caller: run.label.clone(),
+            run: Some(run),
+            ..worker_request(false, WorkerCheckout::Existing(String::new()))
+        })
+        .await
+        .unwrap();
+    assert_eq!(queued.queued_ahead, Some(0));
+    (running, queued)
+}
+
+async fn edit_caller(manager: &Arc<SessionRuntime>, edit: impl FnOnce(&mut SessionCfg)) {
+    edit(
+        manager
+            .config_authority
+            .write()
+            .await
+            .sessions
+            .iter_mut()
+            .find(|session| session.name == "caller")
+            .unwrap(),
+    );
+}
+
+#[tokio::test]
+async fn a_queued_run_spawn_fails_when_its_owner_lost_the_spawn_permission() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) = queued_run_spawn(&manager, &workers).await;
+    // The owner may no longer spawn workers by the time a slot frees.
+    edit_caller(&manager, |caller| caller.workers.enabled = false).await;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.application.worker_queue.is_empty());
+    assert!(!manager.tmux.exists(&queued.session).await);
+    let task = manager
+        .task_store()
+        .task_any_async(&queued.task.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.status, crate::tasks::Status::Failed);
+    let note = task.note.unwrap_or_default();
+    assert!(note.contains("cannot spawn workers"), "{note}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_queued_run_spawn_starts_with_its_owners_current_access() {
+    use crate::config::BoardAccess;
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) = queued_run_spawn(&manager, &workers).await;
+    let before = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(before.permissions.board_access, BoardAccess::Write);
+    // The owner's board access narrows while the worker waits.
+    edit_caller(&manager, |caller| {
+        caller.permissions.board_access = BoardAccess::Read;
+    })
+    .await;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions.board_access, BoardAccess::Read);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[tokio::test]
 async fn queued_spawn_fails_when_its_parent_name_now_names_another_agent() {
     let Some(_) = isolated_worker_runtime() else {

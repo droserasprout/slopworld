@@ -7,6 +7,7 @@ use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
 use crate::config::transactions::ConfigMutation;
 use crate::config::{Config, NetworkMode, SessionCfg};
+use crate::flows::events::Actor;
 use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
@@ -67,17 +68,62 @@ pub(crate) struct WorkerRequest {
 
 /// A flow run spawning a worker (SW-693). A run is no session: it acts in its own project
 /// with its owner's permissions and worker policy, captured by the engine, and the worker
-/// records the run's label (`flow:NAME#RUN`) as its parent and parent identity.
+/// records the run's label (`flow:NAME#RUN`) as its parent and parent identity. A queued
+/// spawn reads the grant and policy again at dispatch ([`RunCaller::current`]).
 #[derive(Clone, Debug)]
 pub(crate) struct RunCaller {
     pub label: String,
     /// The project's name, as sessions name it.
     pub project: String,
+    /// The project's ID and the flow's name, which the run's grant is read by.
+    pub project_id: String,
+    pub flow: String,
+    /// The run's owner by stable identity, whose worker policy bounds the spawn.
+    pub owner: Actor,
     pub permissions: crate::config::AgentPermissions,
     pub policy: crate::config::WorkerPolicy,
 }
 
+/// The worker policy of a run's owner now, resolved by its stable identity: an agent's from
+/// its session (a departed owner refuses), the host's all templates.
+pub(crate) async fn run_owner_policy(
+    app: &super::Application,
+    owner: &Actor,
+) -> Result<crate::config::WorkerPolicy> {
+    match owner {
+        Actor::Host => Ok(crate::config::WorkerPolicy {
+            enabled: true,
+            all_templates: true,
+            recursive: true,
+            ..crate::config::WorkerPolicy::default()
+        }),
+        Actor::Agent { id, name } => app
+            .sessions
+            .session_cfg_by_identity(id)
+            .await
+            .map(|session| session.workers)
+            .ok_or_else(|| anyhow!("the flow's owner {name} no longer exists")),
+        Actor::Run { .. } | Actor::Daemon => bail!("a flow is owned by the host or an agent"),
+    }
+}
+
 impl RunCaller {
+    /// The run as it may spawn now: the flow's current grant (its owner's permissions
+    /// narrowed by its limits, as the run's next step reads them) and the owner's current
+    /// worker policy. A flow or owner that is gone, or a grant that cannot be read, refuses.
+    async fn current(&self, app: &super::Application) -> Result<Self> {
+        let grant = super::flows::Flows::new(app)
+            .run_grant(&self.project_id, &self.flow)
+            .await
+            .context("reading the flow's grant")?
+            .map_err(|gone| anyhow!("{}", gone.message()))?;
+        Ok(Self {
+            permissions: grant.permissions,
+            policy: run_owner_policy(app, &self.owner).await?,
+            ..self.clone()
+        })
+    }
+
     /// The run as a spawning agent: the same project, template and access checks.
     fn caller(&self) -> Caller {
         Caller::Agent {
@@ -1151,21 +1197,13 @@ impl Workers {
         session: &SessionCfg,
     ) -> Result<()> {
         let sessions = &self.app.sessions;
-        // A run parent is no session: recheck it against the access captured at spawn.
+        // A run parent is no session: its grant and its owner's policy are read again now.
         if let Some(run) = &entry.request.run {
-            let templates = self.app.services.templates.list().await;
-            let current = prepare(config, &run.caller(), &templates, entry.request.clone())?;
-            anyhow::ensure!(
-                current.session.project == entry.project,
-                "Worker project changed."
-            );
-            let project = config
-                .project(&entry.project)
-                .context("Worker project disappeared.")?;
-            sessions
-                .resolve_worktree(project, &session.worktree)
-                .await?;
-            return Ok(());
+            let run = run.current(&self.app).await?;
+            let mut request = entry.request.clone();
+            let context = run.caller();
+            request.run = Some(run);
+            return self.apply_current(config, entry, session, &context, request).await;
         }
         // Resolve the parent by identity: a name can now belong to another agent.
         let parent = match entry.root_generation {
@@ -1190,10 +1228,25 @@ impl Workers {
             (Caller::Agent { identity, .. }, None) if *identity == session.parent_id => {}
             _ => bail!("The worker's parent changed while the worker was queued."),
         }
-        let templates = self.app.services.templates.list().await;
         let mut request = entry.request.clone();
         request.caller = parent;
-        let current = prepare(config, &context, &templates, request)?;
+        self.apply_current(config, entry, session, &context, request)
+            .await
+    }
+
+    /// Prepares the spawn again as `context` would make it now and gives the worker that
+    /// access, keeping the worker editor's narrowing edits made during the wait.
+    async fn apply_current(
+        &self,
+        config: &Config,
+        entry: &QueuedStart,
+        session: &SessionCfg,
+        context: &Caller,
+        request: WorkerRequest,
+    ) -> Result<()> {
+        let sessions = &self.app.sessions;
+        let templates = self.app.services.templates.list().await;
+        let current = prepare(config, context, &templates, request)?;
         anyhow::ensure!(
             current.session.project == entry.project,
             "Worker project changed."
