@@ -326,6 +326,112 @@ async fn an_agents_library_edit_marks_a_disk_written_loader_for_review() {
 }
 
 #[tokio::test]
+async fn the_users_save_of_a_loader_keeps_it_awaiting_review() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    let deliver = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"D\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    save(&app, &Caller::Host, "deliver", deliver, None)
+        .await
+        .expect("deliver");
+    let bob = caller(&app, "bob").await;
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 99\n",
+        Some(&hash(lib)),
+    )
+    .await
+    .expect("bob edits the library");
+
+    // The user fixes a typo in deliver.star: lib.star is still bob's, unreviewed.
+    let fixed = deliver.replace("name=\"D\"", "name=\"Deliver\"");
+    let view = save(&app, &Caller::Host, "deliver", &fixed, Some(&hash(deliver)))
+        .await
+        .expect("the user's save");
+    assert!(view.settings.needs_review);
+    assert_eq!(view.approval, "pending");
+    let on = |approved: Option<bool>| SettingsChange {
+        mode: Some(FlowMode::On),
+        approved,
+        approved_hash: approved.map(|_| hash(&fixed)),
+    };
+    let refusal = refused(
+        flows
+            .set_settings(&Caller::Host, "own", "deliver", on(None))
+            .await,
+    );
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+    // Only the approval clears it.
+    let approved = flows
+        .set_settings(&Caller::Host, "own", "deliver", on(Some(true)))
+        .await
+        .expect("approved");
+    assert_eq!(approved.settings.mode, FlowMode::On);
+    assert!(!approved.settings.needs_review);
+}
+
+#[tokio::test]
+async fn an_agents_save_resets_a_loader_that_does_not_parse() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    let deliver = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"D\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    save(&app, &Caller::Host, "deliver", deliver, None)
+        .await
+        .expect("deliver");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "deliver",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("on");
+    // The user's edit on disk leaves deliver.star unparsable for a while.
+    std::fs::write(flow_dir(&app).join("deliver.star"), "def (:\n").expect("broken");
+    flows.maintain().await;
+
+    let bob = caller(&app, "bob").await;
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 99\n",
+        Some(&hash(lib)),
+    )
+    .await
+    .expect("bob edits the library");
+    let marked = settings(&app, "deliver").await.expect("settings");
+    assert_eq!(
+        (marked.mode, marked.needs_review, marked.approved),
+        (FlowMode::Off, true, false),
+        "its loads are unknown: it is reset like any loader"
+    );
+
+    // The user's fix on disk keeps it awaiting review.
+    std::fs::write(flow_dir(&app).join("deliver.star"), deliver).expect("fixed");
+    flows.maintain().await;
+    assert_eq!(
+        settings(&app, "deliver")
+            .await
+            .map(|s| (s.mode, s.needs_review)),
+        Some((FlowMode::Off, true))
+    );
+}
+
+#[tokio::test]
 async fn agents_reach_flows_by_their_permission() {
     let app = app();
     let flows = Flows::new(&app);

@@ -107,10 +107,12 @@ impl ProjectFiles {
             .collect()
     }
 
-    /// Flows (other than `name`) that load `name.star`, directly or through other files. Files
-    /// that do not parse load nothing.
+    /// Flows (other than `name`) that load `name.star`, directly or through other files. A
+    /// file that does not parse counts as loading every other file: its loads are unknown, and
+    /// a fix outside the daemon would otherwise run what changed under it unreviewed.
     pub(crate) fn loaders_of(&self, name: &str) -> Vec<String> {
-        let loads: BTreeMap<&str, BTreeSet<String>> = self
+        // None: does not parse.
+        let loads: BTreeMap<&str, Option<BTreeSet<String>>> = self
             .flows
             .iter()
             .map(|(file, text)| (file.as_str(), loads_of(file, text)))
@@ -121,7 +123,10 @@ impl ProjectFiles {
         loop {
             let before = found.len();
             for (file, loaded) in &loads {
-                if loaded.iter().any(|path| found.contains(path)) {
+                let reaches = loaded
+                    .as_ref()
+                    .is_none_or(|loaded| loaded.iter().any(|path| found.contains(path)));
+                if reaches {
                     found.insert((*file).to_owned());
                 }
             }
@@ -153,15 +158,16 @@ impl ProjectFiles {
 }
 
 /// The paths a file `load()`s. Parsing runs no flow code.
-fn loads_of(file: &str, text: &str) -> BTreeSet<String> {
+/// The files `text` loads; None when it does not parse.
+fn loads_of(file: &str, text: &str) -> Option<BTreeSet<String>> {
     AstModule::parse(file, text.to_owned(), &dialect())
+        .ok()
         .map(|ast| {
             ast.loads()
                 .iter()
                 .map(|load| load.module_id.to_owned())
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Path, size and modification time of every flow file, by project ID. Membership and each

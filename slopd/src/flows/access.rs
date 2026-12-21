@@ -191,8 +191,9 @@ pub(crate) fn after_save(
         owner: caller.owner_after_save(Some(&current.owner), owner_exists),
         // The user's save counts as reviewed, like an edit outside the daemon.
         approved: current.approved && matches!(caller, Caller::Host),
-        // So does what it loads; an agent's save leaves code it loads as unreviewed as it was.
-        needs_review: current.needs_review && matches!(caller, Caller::Agent(_)),
+        // A save shows only this file, not the agent's code it loads: only an approval
+        // clears this.
+        needs_review: current.needs_review,
         // A request to approve covers the version it named; the store withdraws its decision.
         approval_request: None,
     };

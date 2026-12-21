@@ -23,7 +23,8 @@ pub struct FlowSettingsCfg {
     #[serde(default)]
     pub approved: bool,
     /// An agent changed code this flow loads, and the flow is not that agent's: it needs the
-    /// user's approval to turn on, whoever owns it. The user's approval or save clears it.
+    /// user's approval to turn on, whoever owns it. Only the user's approval clears it; a save
+    /// of the flow shows the user only its own file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_review: bool,
     /// The owner agent's open request to turn the flow on: a decision in the Inbox. Settled

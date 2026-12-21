@@ -86,12 +86,14 @@ fn loaders_are_found_through_other_files() {
         ],
         &[],
     );
+    // `broken` does not parse: it counts as loading every other file.
     assert_eq!(
         files.loaders_of("lib"),
-        vec!["mid".to_owned(), "top".to_owned()]
+        vec!["broken".to_owned(), "mid".to_owned(), "top".to_owned()]
     );
-    assert_eq!(files.loaders_of("top"), Vec::<String>::new());
-    assert_eq!(files.loaders_of("self"), Vec::<String>::new());
+    assert_eq!(files.loaders_of("top"), vec!["broken".to_owned()]);
+    assert_eq!(files.loaders_of("self"), vec!["broken".to_owned()]);
+    assert_eq!(files.loaders_of("broken"), Vec::<String>::new());
 }
 
 #[tokio::test]

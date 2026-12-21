@@ -535,8 +535,8 @@ fn an_agents_change_to_code_another_owners_flow_loads_needs_the_users_review() {
         (FlowMode::On, true, false)
     );
 
-    // The user's save reviews it; an agent's save leaves it unreviewed.
-    assert!(!after_save(&Caller::Host, false, Some(&reviewing), true).needs_review);
+    // No save reviews it, the user's included: a save shows only the flow's own file.
+    assert!(after_save(&Caller::Host, false, Some(&reviewing), true).needs_review);
     assert!(after_save(&bob, false, Some(&reviewing), true).needs_review);
 }
 
