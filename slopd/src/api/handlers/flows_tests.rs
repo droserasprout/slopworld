@@ -644,6 +644,9 @@ async fn flow_lists_are_conditional_on_their_content() {
     );
     assert_eq!(summary.approval, "not_required");
     assert!(summary.valid);
+    // What an approval names: the source and what it loads, not the entry's hash alone.
+    assert_eq!(summary.review_hash.len(), 64);
+    assert_ne!(summary.review_hash, summary.hash);
     assert!(!saved.diagram.expect("diagram").nodes.is_empty());
     let pushed = events.try_recv().expect("flows push");
     assert!(matches!(

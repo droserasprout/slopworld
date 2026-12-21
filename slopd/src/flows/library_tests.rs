@@ -198,3 +198,48 @@ fn changes_target_the_project_flow_directory_only() {
 }
 
 use crate::flows::engine::evaluate::sha256_hex;
+
+#[test]
+fn the_review_hash_covers_the_flow_and_what_it_loads() {
+    let flow = "load(\"mid.star\", \"f\")\n";
+    let files = |lib: &str, other: &str| {
+        ProjectFiles::with(
+            &[
+                ("top", flow),
+                ("mid", "load(\"lib.star\", \"f\")\n"),
+                ("lib", lib),
+                ("other", other),
+            ],
+            &[],
+        )
+    };
+    let base = files("def f():\n    pass\n", "x = 1\n").review_hash("top", flow);
+    assert_eq!(base.len(), 64);
+    assert_ne!(base, sha256_hex(flow), "not the entry's hash alone");
+    // A file loaded through another changes it; one it does not load does not.
+    assert_ne!(
+        files("def f():\n    return 2\n", "x = 1\n").review_hash("top", flow),
+        base
+    );
+    assert_eq!(
+        files("def f():\n    pass\n", "x = 2\n").review_hash("top", flow),
+        base
+    );
+    // So does another entry text (a pinned version).
+    let pinned = "load(\"mid.star\", \"f\")\nx = 1\n";
+    assert_ne!(
+        files("def f():\n    pass\n", "x = 1\n").review_hash("top", pinned),
+        base
+    );
+    // An entry that does not parse covers every file; a missing load counts as missing.
+    let broken = files("def f():\n    pass\n", "x = 1\n").review_hash("top", "def (:\n");
+    assert_ne!(
+        files("def f():\n    pass\n", "x = 2\n").review_hash("top", "def (:\n"),
+        broken
+    );
+    let missing = "load(\"gone.star\", \"f\")\n";
+    let without = ProjectFiles::with(&[("m", missing)], &[]).review_hash("m", missing);
+    let with = ProjectFiles::with(&[("m", missing), ("gone", "def f():\n    pass\n")], &[])
+        .review_hash("m", missing);
+    assert_ne!(without, with, "creating a loaded file changes it");
+}

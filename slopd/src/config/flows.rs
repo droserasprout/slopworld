@@ -51,7 +51,7 @@ impl Default for FlowSettingsCfg {
 pub struct ApprovalRequestCfg {
     /// The decision's ID.
     pub decision: String,
-    /// sha256 of the saved source the request covers.
+    /// The review hash the request covers: the saved source and every file it loads.
     pub hash: String,
     /// The mode the agent asked for: `on` or `dry_run`.
     pub mode: FlowMode,

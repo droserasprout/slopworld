@@ -105,6 +105,15 @@ pub(super) fn hash(text: &str) -> String {
     sha256_hex(text)
 }
 
+/// The saved flow's review hash: what an approval names.
+pub(super) async fn review(app: &Application, name: &str) -> String {
+    Flows::new(app)
+        .read(&Caller::Host, OWN, name, None)
+        .await
+        .expect("read")
+        .review_hash
+}
+
 #[tokio::test]
 async fn saving_creates_once_and_replaces_only_the_version_it_read() {
     let app = app();
@@ -212,7 +221,7 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
         Refusal::Conflict(_)
     ));
     let approved = flows
-        .set_settings(&Caller::Host, "own", "m", approve(&hash(FLOW)))
+        .set_settings(&Caller::Host, "own", "m", approve(&review(&app, "m").await))
         .await
         .expect("the user approves");
     assert_eq!(
@@ -355,10 +364,11 @@ async fn the_users_save_of_a_loader_keeps_it_awaiting_review() {
         .expect("the user's save");
     assert!(view.settings.needs_review);
     assert_eq!(view.approval, "pending");
+    let reviewed = review(&app, "deliver").await;
     let on = |approved: Option<bool>| SettingsChange {
         mode: Some(FlowMode::On),
         approved,
-        approved_hash: approved.map(|_| hash(&fixed)),
+        approved_hash: approved.map(|_| reviewed.clone()),
     };
     let refusal = refused(
         flows
@@ -428,6 +438,80 @@ async fn an_agents_save_resets_a_loader_that_does_not_parse() {
             .await
             .map(|s| (s.mode, s.needs_review)),
         Some((FlowMode::Off, true))
+    );
+}
+
+#[tokio::test]
+async fn an_approval_names_the_loaded_files_as_the_user_reviewed_them() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    let deliver = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"D\", on=start(), main=main)\n";
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    save(&app, &Caller::Host, "deliver", deliver, None)
+        .await
+        .expect("deliver");
+    let bob = caller(&app, "bob").await;
+    let lib_2 = "def one():\n    return 2\n";
+    save(&app, &bob, "lib", lib_2, Some(&hash(lib)))
+        .await
+        .expect("bob's lib v2");
+
+    // The user reads deliver and the lib v2 it loads...
+    let read = flows
+        .read(&Caller::Host, OWN, "deliver", None)
+        .await
+        .expect("read");
+    assert!(read.settings.needs_review);
+    let approve = |hash: &str| SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: Some(true),
+        approved_hash: Some(hash.to_owned()),
+    };
+    // (the entry's own hash never approves: an approval covers what it loads)
+    let entry_only = refused(
+        flows
+            .set_settings(&Caller::Host, "own", "deliver", approve(&hash(deliver)))
+            .await,
+    );
+    assert!(matches!(entry_only, Refusal::Conflict(_)), "{entry_only:?}");
+    // ...and bob saves lib v3 before the approval arrives.
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 3\n",
+        Some(&hash(lib_2)),
+    )
+    .await
+    .expect("bob's lib v3");
+    let late = refused(
+        flows
+            .set_settings(&Caller::Host, "own", "deliver", approve(&read.review_hash))
+            .await,
+    );
+    assert!(matches!(late, Refusal::Conflict(_)), "{late:?}");
+    let unchanged = settings(&app, "deliver").await.expect("settings");
+    assert_eq!(
+        (unchanged.mode, unchanged.approved, unchanged.needs_review),
+        (FlowMode::Off, false, true)
+    );
+
+    // Approving what is saved now works.
+    let approved = flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "deliver",
+            approve(&review(&app, "deliver").await),
+        )
+        .await
+        .expect("approved");
+    assert_eq!(
+        (approved.settings.mode, approved.settings.needs_review),
+        (FlowMode::On, false)
     );
 }
 
@@ -775,7 +859,7 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
             "m",
             SettingsChange {
                 approved: Some(true),
-                approved_hash: Some(hash(FLOW)),
+                approved_hash: Some(review(&app, "m").await),
                 ..SettingsChange::default()
             },
         )

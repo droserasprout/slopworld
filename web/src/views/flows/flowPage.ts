@@ -477,14 +477,15 @@ export class FlowPage {
   }
 
   /**
-   * Change the saved version's mode, or approve it as shown: an approval names the hash of
-   * the version on screen, and the daemon refuses it (409) when the saved version is another.
+   * Change the saved version's mode, or approve it as shown: an approval names the review hash
+   * of the version on screen (its source and every file it loads), and the daemon refuses it
+   * (409) when the flow or a file it loads changed since.
    */
   async settings(body: { mode?: string; approved?: boolean }): Promise<void> {
     const state = this.state.get();
     if (state.settingsBusy || !operable(state) || !state.saved) return;
     if (body.approved && !canApprove(state)) return;
-    const approvedHash = body.approved ? state.saved.summary?.hash : undefined;
+    const approvedHash = body.approved ? state.saved.summary?.reviewHash : undefined;
     const endpoint = this.hub.endpointIdentity.get();
     this.#patch({ settingsBusy: true, error: null });
     try {

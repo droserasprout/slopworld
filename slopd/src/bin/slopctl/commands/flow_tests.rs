@@ -383,7 +383,7 @@ fn a_version_replaced_before_approve_starts_is_not_approved() {
     .unwrap_err();
     assert!(
         error.starts_with(&format!(
-            "Nothing approved: the saved version of flow deliver is not {FULL_HASH}"
+            "Nothing approved: flow deliver or a file it loads is no longer {FULL_HASH}"
         )),
         "{error}"
     );
@@ -398,7 +398,7 @@ fn approve_without_a_full_hash_is_refused_locally() {
         ("flow approve --project p-1 deliver", "needs --hash HASH"),
         (
             "flow approve --project p-1 --hash 0123456789ab deliver",
-            "is not a full source hash",
+            "is not a full review hash",
         ),
     ] {
         let error = run(&endpoint, HOST, false, flow_command(command)).unwrap_err();

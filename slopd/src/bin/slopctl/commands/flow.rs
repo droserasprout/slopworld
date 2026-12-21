@@ -96,14 +96,14 @@ pub(crate) enum FlowArgs {
     },
     /// Turn a flow off; live runs continue
     Disable(FlowName),
-    /// Approve the version of a flow you reviewed, named by its full hash (requires the root token)
+    /// Approve the version of a flow you reviewed, named by its review hash (requires the root token)
     #[command(
-        after_help = "Review the source first (`slopctl flow show NAME` prints the full hash), then pass that hash. If the saved version is no longer the one with that hash, nothing is approved."
+        after_help = "Review the source and the files it loads first (`slopctl flow show NAME` prints the review hash as `review`), then pass that hash. If the flow or a file it loads changed since, nothing is approved."
     )]
     Approve {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: Option<String>,
-        /// The full source hash of the reviewed version, from `flow show`
+        /// The review hash of the reviewed version (its source and every file it loads), from `flow show`
         #[arg(long, value_name = "HASH")]
         hash: Option<String>,
         /// Flow name
@@ -675,20 +675,20 @@ impl Flows<'_> {
         Ok(())
     }
 
-    /// Approve exactly the version the user reviewed, named by its full hash: the daemon
-    /// refuses when the saved source is another version, so a replacement made before or
-    /// during the review is never approved in its place.
+    /// Approve exactly the version the user reviewed, named by its review hash (the source and
+    /// every file it loads): the daemon refuses when either changed, so a replacement made
+    /// before or during the review is never approved in its place.
     fn approve(&self, flow: &FlowName, hash: Option<&str>) -> Result<(), String> {
         let hash = hash.map(str::trim).unwrap_or_default();
         if hash.is_empty() {
             return Err(format!(
-                "flow approve needs --hash HASH, the full hash `slopctl flow show {}` prints for the version you reviewed.",
+                "flow approve needs --hash HASH, the review hash `slopctl flow show {}` prints for the version you reviewed.",
                 flow.name
             ));
         }
         if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(format!(
-                "`{hash}` is not a full source hash; pass the 64-character hash `slopctl flow show {}` prints.",
+                "`{hash}` is not a full review hash; pass the 64-character `review` hash `slopctl flow show {}` prints.",
                 flow.name
             ));
         }
@@ -709,7 +709,7 @@ impl Flows<'_> {
                 Ok(())
             }
             Err(error) if error.kind == FailureKind::Refused(409) => Err(format!(
-                "Nothing approved: the saved version of flow {} is not {hash} ({}). Review it again with `slopctl flow show {}`.",
+                "Nothing approved: flow {} or a file it loads is no longer {hash} ({}). Review it again with `slopctl flow show {}`.",
                 flow.name, error.message, flow.name
             )),
             Err(error) => Err(error.message),

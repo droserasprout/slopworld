@@ -1,5 +1,5 @@
 use super::super::tests::{
-    FLOW, FLOW_2, OWN, app, app_with, caller, flow_dir, hash, refused, save, settings,
+    FLOW, FLOW_2, OWN, app, app_with, caller, flow_dir, hash, refused, review, save, settings,
 };
 use super::*;
 use crate::application::Application;
@@ -61,14 +61,14 @@ async fn an_agent_turning_on_a_flow_needing_approval_asks_and_approval_applies_i
     let app = app();
     let request = asked(&app, FlowMode::On).await;
     assert_eq!(
-        (request.hash.as_str(), request.mode),
-        (hash(FLOW).as_str(), FlowMode::On)
+        (request.hash.clone(), request.mode),
+        (review(&app, "m").await, FlowMode::On)
     );
     let question = decision(&app, &request.decision).await;
     assert_eq!(question.state, DecisionState::Open);
     assert_eq!(question.project, OWN);
     assert_eq!(question.title, "Turn on flow m?");
-    assert!(question.body.contains(&hash(FLOW)), "{}", question.body);
+    assert!(question.body.contains(&request.hash), "{}", question.body);
     assert_eq!(
         question
             .choices
@@ -236,7 +236,7 @@ async fn the_users_own_approval_settles_the_open_request() {
     let approve = SettingsChange {
         mode: Some(FlowMode::On),
         approved: Some(true),
-        approved_hash: Some(hash(FLOW)),
+        approved_hash: Some(review(&app, "m").await),
     };
     let view = Flows::new(&app)
         .set_settings(&Caller::Host, "own", "m", approve)
@@ -318,7 +318,7 @@ async fn an_agents_library_edit_never_runs_under_the_users_grant_unreviewed() {
         .await
         .and_then(|s| s.approval_request)
         .expect("the user is asked");
-    assert_eq!(request.hash, hash(main));
+    assert_eq!(request.hash, review(&app, "main").await);
 
     // The user approves: the flow is theirs, reviewed and on.
     answer(&app, &request.decision, APPROVE).await;
@@ -448,5 +448,40 @@ async fn a_save_that_drops_a_deleted_flows_settings_withdraws_its_request() {
     assert_eq!(
         decision(&app, &request.decision).await.state,
         DecisionState::Withdrawn
+    );
+}
+
+#[tokio::test]
+async fn a_loaded_file_edited_on_disk_withdraws_the_open_request_on_the_tick() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    let lib = "def one():\n    return 1\n";
+    save(&app, &alice, "lib", lib, None).await.expect("lib");
+    let flow = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"M\", on=start(), main=main)\n";
+    save(&app, &alice, "m", flow, None)
+        .await
+        .expect("alice's flow");
+    Flows::new(&app)
+        .set_settings(&alice, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    let request = settings(&app, "m")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a request");
+    std::fs::write(
+        flow_dir(&app).join("lib.star"),
+        "def one():\n    return 2\n",
+    )
+    .expect("edited on disk");
+    Flows::new(&app).maintain().await;
+    assert_eq!(
+        decision(&app, &request.decision).await.state,
+        DecisionState::Withdrawn,
+        "the question showed other code"
+    );
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        None
     );
 }

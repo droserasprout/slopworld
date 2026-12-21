@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use starlark::syntax::AstModule;
 
 use super::api::dialect;
-use super::engine::evaluate::Sources;
+use super::engine::evaluate::{Sources, sha256_hex};
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
 use crate::storage::target::Target;
@@ -105,6 +105,45 @@ impl ProjectFiles {
             .filter(|(file, _)| **file != own)
             .map(|(file, text)| (file.clone(), text.clone()))
             .collect()
+    }
+
+    /// What an approval of `name` covers, with `text` as its entry (the saved one, or a
+    /// pinned version): sha256 over the path and text hash of the entry and every file it
+    /// loads, transitively, one `PATH\0HASH\n` line each in path order. A file that does not
+    /// parse counts as loading every other file; a load of a file that does not exist counts
+    /// as `missing`, so creating it changes the hash too.
+    pub(crate) fn review_hash(&self, name: &str, text: &str) -> String {
+        let entry = flow_file(name);
+        let text_of = |file: &str| {
+            if file == entry {
+                Some(text)
+            } else {
+                self.flows.get(file).map(String::as_str)
+            }
+        };
+        let mut covered: BTreeSet<String> = BTreeSet::new();
+        let mut pending = vec![entry.clone()];
+        while let Some(file) = pending.pop() {
+            if !covered.insert(file.clone()) {
+                continue;
+            }
+            let Some(source) = text_of(&file) else {
+                continue;
+            };
+            match loads_of(&file, source) {
+                Some(loads) => pending.extend(loads),
+                None => pending.extend(self.flows.keys().cloned()),
+            }
+        }
+        let mut lines = String::new();
+        for file in &covered {
+            let hash = text_of(file).map_or_else(|| "missing".to_owned(), sha256_hex);
+            lines.push_str(file);
+            lines.push('\0');
+            lines.push_str(&hash);
+            lines.push('\n');
+        }
+        sha256_hex(&lines)
     }
 
     /// Flows (other than `name`) that load `name.star`, directly or through other files. A

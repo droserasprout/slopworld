@@ -76,7 +76,7 @@ fn a_flow_shows_its_summary_triggers_inputs_and_diagnostics() {
         "{text}"
     );
     assert!(
-        text.contains("source    valid\nhash      0123456789abcdef\n"),
+        text.contains("source    valid\nhash      0123456789abcdef\nreview    fedcba9876543210\n"),
         "{text}"
     );
     assert!(text.contains("key       worktree (one live run per value)\n"));

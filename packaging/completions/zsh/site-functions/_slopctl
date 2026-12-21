@@ -1552,7 +1552,7 @@ _arguments "${_arguments_options[@]}" : \
 (approve)
 _arguments "${_arguments_options[@]}" : \
 '--project=[Project ID or name; an agent'\''s own project by default]:PROJECT:_default' \
-'--hash=[The full source hash of the reviewed version, from \`flow show\`]:HASH:_default' \
+'--hash=[The review hash of the reviewed version (its source and every file it loads), from \`flow show\`]:HASH:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -3810,7 +3810,7 @@ _slopctl__subcmd__flow_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \
@@ -3861,7 +3861,7 @@ _slopctl__subcmd__flow__subcmd__help_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \
@@ -4507,7 +4507,7 @@ _slopctl__subcmd__help__subcmd__flow_commands() {
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
 'enable:Turn a flow on; it must be valid and, when required, approved' \
 'disable:Turn a flow off; live runs continue' \
-'approve:Approve the version of a flow you reviewed, named by its full hash (requires the root token)' \
+'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
 'runs:List runs, newest first; with NAME, only that flow'\''s' \
 'run:Inspect and steer one run' \

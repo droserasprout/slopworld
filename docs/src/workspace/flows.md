@@ -248,16 +248,18 @@ owns may run only those also in the agent's **Host commands for flows**.
 
 **Project Edit > Checks > Agent-written flows need your approval** is on by default. An
 agent-written flow then stays Off until you read it and select **Approve** on its page, or
-run `slopctl flow approve NAME --hash HASH`. Approval covers the version you saw: an agent's
-later edit resets it and stops the flow. You may dry-run an unapproved flow yourself.
+run `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints.
+Approval covers the version you saw and every file it loads: if any of them changed since you
+read it, nothing is approved. An agent's later edit resets it and stops the flow. You may dry-run an unapproved flow yourself.
 
 Whatever that setting, a flow that loads a file an agent changed needs your approval again
 unless it is that agent's own, and an agent turns on a flow it does not own only once you
 approved it.
 
 When an agent turns such a flow on or to Dry run, the Inbox asks you, naming the version's
-hash. **Approve** approves that version and applies the mode the agent asked for;
-**Reject** leaves the flow as it was. A new save of the flow withdraws the question.
+review hash. **Approve** approves that version and applies the mode the agent asked for;
+**Reject** leaves the flow as it was. A change to the flow or a file it loads withdraws the
+question.
 
 ## Templates
 

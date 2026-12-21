@@ -130,6 +130,9 @@ pub(crate) struct FlowView {
     /// The `flow(...)` declaration this check read; None for a library or a flow that does
     /// not evaluate.
     pub(crate) declaration: Option<FlowDecl>,
+    /// What an approval covers: this text and every file it loads
+    /// (`ProjectFiles::review_hash`).
+    pub(crate) review_hash: String,
 }
 
 /// A save (`POST /api/flows`).
@@ -654,7 +657,7 @@ impl Flows {
                         "only an agent's request asks the user"
                     )));
                 };
-                self.ask_approval(agent, &project, name, &current, &saved.hash, mode)
+                self.ask_approval(agent, &project, name, &current, &saved.review_hash, mode)
                     .await?;
             }
         }
@@ -987,16 +990,21 @@ impl Flows {
         let parts = self
             .parts(&project.id, files, name, &text, test_text.as_deref(), fresh)
             .await;
-        self.finish_view(
-            config,
-            project,
-            name,
-            parts,
-            text,
-            test_text.unwrap_or_default(),
-            live,
-        )
-        .await
+        let review_hash = files.review_hash(name, &text);
+        FlowView {
+            review_hash,
+            ..self
+                .finish_view(
+                    config,
+                    project,
+                    name,
+                    parts,
+                    text,
+                    test_text.unwrap_or_default(),
+                    live,
+                )
+                .await
+        }
     }
 
     /// The pinned text, with the project's current other files (see [`Self::read`]).
@@ -1012,8 +1020,13 @@ impl Flows {
         let parts = self
             .parts(&project.id, files, name, &text, None, false)
             .await;
-        self.finish_view(config, project, name, parts, text, String::new(), live)
-            .await
+        let review_hash = files.review_hash(name, &text);
+        FlowView {
+            review_hash,
+            ..self
+                .finish_view(config, project, name, parts, text, String::new(), live)
+                .await
+        }
     }
 
     #[expect(
@@ -1054,14 +1067,16 @@ impl Flows {
             text,
             test_text,
             declaration,
+            // Set by the caller, which holds the project's files.
+            review_hash: String::new(),
         }
     }
 }
 
 /// The saved flow as a settings change sees it.
 struct SavedState {
-    /// sha256 of the saved source.
-    hash: String,
+    /// The saved flow's review hash: what an approval names.
+    review_hash: String,
     /// It passes every check, live ones included, and every test.
     valid: bool,
     owner_gone: bool,
@@ -1071,7 +1086,7 @@ impl SavedState {
     fn state(&self, project: &ProjectCfg) -> FlowState<'_> {
         FlowState {
             project_requires: project.flow_approval,
-            hash: &self.hash,
+            review_hash: &self.review_hash,
             valid: self.valid,
             owner_gone: self.owner_gone,
         }
@@ -1093,7 +1108,7 @@ impl Flows {
             FlowOwner::Host => false,
         };
         SavedState {
-            hash: view.report.summary.hash,
+            review_hash: view.review_hash,
             valid: view.report.summary.valid,
             owner_gone,
         }

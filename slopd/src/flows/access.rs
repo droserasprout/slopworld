@@ -259,8 +259,8 @@ pub(crate) struct SettingsChange {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlowState<'a> {
     pub(crate) project_requires: bool,
-    /// sha256 of the saved source.
-    pub(crate) hash: &'a str,
+    /// The saved flow's review hash: its source and every file it loads.
+    pub(crate) review_hash: &'a str,
     /// The saved source passed every check and test.
     pub(crate) valid: bool,
     /// The owner agent no longer exists.
@@ -302,9 +302,9 @@ pub(crate) fn change_settings(
                         "Approving names the reviewed version: set approved_hash.".to_owned(),
                     ));
                 }
-                Some(hash) if hash != state.hash => {
+                Some(hash) if hash != state.review_hash => {
                     return Err(Refusal::Conflict(
-                        "The flow changed since that version; review the saved version and approve it."
+                        "The flow or a file it loads changed since that version; review the saved version and approve it."
                             .to_owned(),
                     ));
                 }

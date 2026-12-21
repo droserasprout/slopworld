@@ -365,6 +365,7 @@ fn flow_summary(view: &FlowView) -> wire::FlowSummary {
         approval: view.approval.to_owned(),
         live_runs: view.live.live,
         needs_you: view.live.needs_you,
+        review_hash: view.review_hash.clone(),
         ..summary(&view.project, &view.name, &view.report.summary)
     }
 }

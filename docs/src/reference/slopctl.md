@@ -197,8 +197,9 @@ workspace events or is started with inputs. Commands take a flow name; `--projec
 `slopctl flow --help`.
 
 - `flow list` prints each flow's mode (`off`, `dry_run`, `on`), owner, approval,
-  validity and live runs; `flow show NAME` adds its triggers, inputs, diagnostics and
-  the full source hash.
+  validity and live runs; `flow show NAME` adds its triggers, inputs, diagnostics, the
+  full source hash (`hash`) and the review hash (`review`: the source and every file it
+  loads).
 - `flow templates` lists the built-in templates. `flow new NAME --template deliver`
   copies one, with its tests, into a new flow NAME of `--project`; an existing flow
   NAME is never replaced.
@@ -212,8 +213,8 @@ workspace events or is started with inputs. Commands take a flow name; `--projec
   saved tests stay. Diagnostics never block saving; errors block turning a flow on.
 - `flow enable NAME` turns it on (`--dry-run` records what it would do instead),
   `flow disable NAME` off. `flow approve NAME --hash HASH` (root token) approves the
-  version you reviewed, named by the full hash `flow show` printed; if the saved
-  source is another version, nothing is approved.
+  version you reviewed, named by the review hash `flow show` printed; if the flow or a
+  file it loads changed since, nothing is approved.
 - `flow start NAME --worktree W` starts a run. Every word after the name is one of the
   flow's own inputs (`--INPUT VALUE` or `--INPUT=VALUE`; a bare flag is `true`), even
   one named like a slopctl option; options such as `--project` and `--json` go before

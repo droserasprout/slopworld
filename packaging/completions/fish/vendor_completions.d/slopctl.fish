@@ -621,7 +621,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "dry-run" -d 'Run a saved flow against a recorded event or given inputs, with no side effects'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "enable" -d 'Turn a flow on; it must be valid and, when required, approved'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "disable" -d 'Turn a flow off; live runs continue'
-complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its full hash (requires the root token)'
+complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its review hash (requires the root token)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "start" -d 'Start a flow; its inputs are flags after NAME'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "runs" -d 'List runs, newest first; with NAME, only that flow\'s'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and not __fish_seen_subcommand_from list show apply templates new check test dry-run enable disable approve start runs run help" -f -a "run" -d 'Inspect and steer one run'
@@ -679,7 +679,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from disable" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from disable" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l project -d 'Project ID or name; an agent\'s own project by default' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l hash -d 'The full source hash of the reviewed version, from `flow show`' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l hash -d 'The review hash of the reviewed version (its source and every file it loads), from `flow show`' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from approve" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -715,7 +715,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "dry-run" -d 'Run a saved flow against a recorded event or given inputs, with no side effects'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "enable" -d 'Turn a flow on; it must be valid and, when required, approved'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "disable" -d 'Turn a flow off; live runs continue'
-complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its full hash (requires the root token)'
+complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its review hash (requires the root token)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "start" -d 'Start a flow; its inputs are flags after NAME'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "runs" -d 'List runs, newest first; with NAME, only that flow\'s'
 complete -c slopctl -n "__fish_slopctl_using_subcommand flow; and __fish_seen_subcommand_from help" -f -a "run" -d 'Inspect and steer one run'
@@ -977,7 +977,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "dry-run" -d 'Run a saved flow against a recorded event or given inputs, with no side effects'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "enable" -d 'Turn a flow on; it must be valid and, when required, approved'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "disable" -d 'Turn a flow off; live runs continue'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its full hash (requires the root token)'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "approve" -d 'Approve the version of a flow you reviewed, named by its review hash (requires the root token)'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "start" -d 'Start a flow; its inputs are flags after NAME'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "runs" -d 'List runs, newest first; with NAME, only that flow\'s'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from flow" -f -a "run" -d 'Inspect and steer one run'

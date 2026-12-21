@@ -125,9 +125,13 @@ fn summary_lines(out: &mut Lines, summary: &FlowSummary) {
             "invalid (errors block enabling)"
         }
     ));
-    // In full: `flow approve NAME --hash HASH` takes it back to name the version reviewed.
     if !summary.hash.is_empty() {
         out.line(format!("hash      {}", summary.hash));
+    }
+    // In full: `flow approve NAME --hash REVIEW` takes it back to name what was reviewed, the
+    // source and every file it loads.
+    if !summary.review_hash.is_empty() {
+        out.line(format!("review    {}", summary.review_hash));
     }
     if let Some(key) = &summary.key {
         out.line(format!("key       {key} (one live run per value)"));
@@ -259,6 +263,9 @@ pub(super) fn saved(source: &FlowSource, created: bool) -> String {
         ));
         if !summary.hash.is_empty() {
             out.line(format!("hash      {}", summary.hash));
+        }
+        if !summary.review_hash.is_empty() {
+            out.line(format!("review    {}", summary.review_hash));
         }
     }
     diagnostic_lines(&mut out, &source.diagnostics, "");

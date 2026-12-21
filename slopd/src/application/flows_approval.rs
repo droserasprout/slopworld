@@ -1,7 +1,8 @@
 //! Requests to approve a flow (SW-690 M2): an agent that turns a flow needing approval On or
 //! Dry run asks the user through the Inbox instead. The request lives in the flow's settings
 //! (`FlowSettingsCfg.approval_request`) beside a decision (`application::inbox`) with the
-//! choices `approve` and `reject`, about the flow, naming the saved version's hash.
+//! choices `approve` and `reject`, about the flow, naming the saved version's review hash (its
+//! source and every file it loads).
 //!
 //! - Approving approves that version and applies the requested mode, through the same policy
 //!   as the user's own settings change (`flows::access::change_settings`); a flow that can no
@@ -12,7 +13,7 @@
 //! - The maintenance tick settles answered requests; asking and settling hold the store's
 //!   write lock, so a save never races an approval.
 
-use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut, sha256_hex};
+use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
 use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
@@ -36,7 +37,8 @@ enum Settle {
 }
 
 impl Flows {
-    /// Asks the user to approve the saved version (`hash`) of `name` and turn it to `mode`.
+    /// Asks the user to approve the saved version of `name` and what it loads (`hash`, its
+    /// review hash) and turn it to `mode`.
     /// The same request still open is kept; a different one replaces it. The caller holds
     /// the write lock.
     pub(super) async fn ask_approval(
@@ -196,7 +198,8 @@ impl Flows {
                     .map_err(|error| anyhow::anyhow!("reading a decision: {error}"))?;
                 let settle = match decision {
                     Some(decision) if decision.state == DecisionState::Open => {
-                        if sha256_hex(text) == request.hash {
+                        // The flow or a file it loads changed: the question shows other code.
+                        if files.review_hash(name, text) == request.hash {
                             Settle::Wait
                         } else {
                             Settle::Clear { withdraw: true }
@@ -296,8 +299,9 @@ fn question(
     let body = format!(
         "{agent_name} asks to turn flow `{name}` {turn}. It needs your approval: its runs act \
          with {permissions}.\n\n\
-         Approving approves version `{hash}` of `{file}` and turns the flow {turn}. Review it \
-         in Flows first; a new save withdraws this question."
+         Approving approves `{file}` and every file it loads as they are now (review hash \
+         `{hash}`) and turns the flow {turn}. Review them in Flows first; a new save of any of \
+         them withdraws this question."
     );
     AskRequest {
         project: project.to_owned(),

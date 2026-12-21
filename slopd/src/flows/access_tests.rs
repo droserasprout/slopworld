@@ -242,7 +242,7 @@ fn approval_states() {
 fn state(valid: bool) -> FlowState<'static> {
     FlowState {
         project_requires: true,
-        hash: "h1",
+        review_hash: "h1",
         valid,
         owner_gone: false,
     }

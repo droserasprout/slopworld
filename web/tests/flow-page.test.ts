@@ -172,7 +172,7 @@ describe("flow page draft", () => {
     // Nothing loaded, no editor: nothing to approve.
     expect(canApprove(page.state.get())).toBe(false);
     await page.settings({ approved: true });
-    read.resolve(source("A", "a"));
+    read.resolve(source("A", "a", { reviewHash: "review-a" }));
     await tick();
     expect(canApprove(page.state.get())).toBe(false);
     const editor = new FakeEditor(page);
@@ -185,9 +185,10 @@ describe("flow page draft", () => {
     editor.type("A");
     await page.settings({ approved: true });
     expect(daemon.to("PUT /api/flows/p1/deliver/settings")).toHaveLength(1);
-    // The approval names the version on screen, so the daemon refuses it for any other.
+    // The approval names the review hash of the version on screen (with what it loads), so the
+    // daemon refuses it once the flow or a loaded file changed; never the entry's own hash.
     const sent = fromBinary(FlowSettingsSchema, daemon.to("PUT /api/flows/p1/deliver/settings")[0]!.body!);
-    expect(sent).toMatchObject({ approved: true, approvedHash: "a" });
+    expect(sent).toMatchObject({ approved: true, approvedHash: "review-a" });
     await page.settings({ mode: "dry_run" });
     const mode = fromBinary(FlowSettingsSchema, daemon.to("PUT /api/flows/p1/deliver/settings")[1]!.body!);
     expect(mode.approvedHash).toBeUndefined();
