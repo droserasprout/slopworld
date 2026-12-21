@@ -98,6 +98,8 @@ fn check_replies_list_diagnostics_and_tests_and_count_failures() {
         diagnostics: vec![
             diagnostic("error", 12, 5, ""),
             diagnostic("warning", 0, 0, "wait-without-timeout"),
+            // The test list carries this one: it is neither printed nor counted twice.
+            diagnostic("error", 30, 0, "test-failed"),
         ],
         tests: vec![
             FlowTestResult {
@@ -123,8 +125,8 @@ fn check_replies_list_diagnostics_and_tests_and_count_failures() {
          \x20 FAILED  test_retries (line 30): diverged at task.send\n\
          1 errors, 1 warnings; 1 of 2 tests passed"
     );
-    assert_eq!(check_failures(&reply), 2);
-    assert_eq!(check_failures(&FlowCheckReply::default()), 0);
+    assert_eq!(check_failures(&reply), (1, 1));
+    assert_eq!(check_failures(&FlowCheckReply::default()), (0, 0));
 }
 
 fn run_summary_value() -> RunSummary {

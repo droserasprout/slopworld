@@ -200,19 +200,33 @@ fn diagnostic_lines(out: &mut Lines, diagnostics: &[FlowDiagnostic], fallback_pa
     }
 }
 
-/// Error diagnostics plus failed tests; any makes `check` and `test` exit 1.
-pub(super) fn check_failures(reply: &FlowCheckReply) -> usize {
+/// The diagnostics besides failed tests, which the reply's test list already carries.
+fn own_diagnostics(reply: &FlowCheckReply) -> Vec<FlowDiagnostic> {
     reply
         .diagnostics
         .iter()
+        .filter(|diagnostic| !(diagnostic.code == "test-failed" && !reply.tests.is_empty()))
+        .cloned()
+        .collect()
+}
+
+/// Error diagnostics and failed tests, each counted once; either makes `check` and `test`
+/// exit 1.
+pub(super) fn check_failures(reply: &FlowCheckReply) -> (usize, usize) {
+    let errors = own_diagnostics(reply)
+        .iter()
         .filter(|diagnostic| diagnostic.severity == "error")
-        .count()
-        + reply.tests.iter().filter(|test| !test.passed).count()
+        .count();
+    (
+        errors,
+        reply.tests.iter().filter(|test| !test.passed).count(),
+    )
 }
 
 pub(super) fn check_reply(reply: &FlowCheckReply, fallback_path: &str) -> String {
     let mut out = Lines::default();
-    diagnostic_lines(&mut out, &reply.diagnostics, fallback_path);
+    let diagnostics = own_diagnostics(reply);
+    diagnostic_lines(&mut out, &diagnostics, fallback_path);
     for test in &reply.tests {
         if test.passed {
             out.line(format!("  ok      {}", test.name));
@@ -225,13 +239,8 @@ pub(super) fn check_reply(reply: &FlowCheckReply, fallback_path: &str) -> String
             out.line(format!("  FAILED  {}{line}: {}", test.name, test.message));
         }
     }
-    let errors = reply
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.severity == "error")
-        .count();
-    let warnings = reply.diagnostics.len() - errors;
-    let failed = reply.tests.iter().filter(|test| !test.passed).count();
+    let (errors, failed) = check_failures(reply);
+    let warnings = diagnostics.len() - errors;
     let mut verdict = format!("{errors} errors, {warnings} warnings");
     if !reply.tests.is_empty() {
         verdict.push_str(&format!(

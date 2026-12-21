@@ -79,15 +79,18 @@ Filters are optional. Columns match by role (`backlog`, `ready`, `in_progress`, 
 
 Every call that touches the workspace is recorded in the run's journal.
 
+Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, not
+`card.create("Fix it")`.
+
 | Module | Calls |
 | --- | --- |
-| `card` | `get(key)`, `create(title, column, description=, labels=, assignee=, link=)`, `update(cards, column=, assignee=, labels=, comment=)`, `comment`, `check_add`, `link`, `wait_column(card, column, timeout=)` |
-| `task` | `send(to, text, link=, result=, wait=, timeout=)`, `followup(task, text, wait=, timeout=)`, `get`, `cancel`, `wait_finished(task, timeout=)`; a task has `.wait(timeout=)` |
-| `worker` | `spawn(template, task, worktree=, one_shot=, result=, wait=, timeout=, name=)`; a worker has `.agent`, `.task`, `.wait()` and `.result(timeout=)` |
-| `agent` | `get`, `prompt(agent, text)`, `stop`, `attached(worktree)` |
-| `worktree` | `get`, `create(name, base, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land()` and `.remove()` |
+| `card` | `get(key)`, `create(title=, column=, description=, labels=, assignee=, link=)`, `update(cards, column=, assignee=, labels=, comment=)`, `comment(cards, text)`, `check_add(card, text)`, `link(cards, target)`, `wait_column(card, column, timeout=)` |
+| `task` | `send(to=, text=, link=, result=, wait=, timeout=)`, `followup(task, text, wait=, timeout=)`, `get(id)`, `cancel(task)`, `wait_finished(task, timeout=)`; a task has `.wait(timeout=)` |
+| `worker` | `spawn(template=, task=, worktree=, one_shot=, result=, wait=, timeout=, name=)`; a worker has `.agent`, `.task`, `.wait()` and `.result(timeout=)` |
+| `agent` | `get(name)`, `prompt(agent, text)`, `stop(agent)`, `attached(worktree)` |
+| `worktree` | `get(id)`, `create(name=, base=, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land()` and `.remove()` |
 | `checks` | `run(worktree, timeout=)`, with `.passed` and `.summary` |
-| `ask` | `host(text, about=, title=, choices=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
+| `ask` | `host(text=, about=, title=, choices=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
 | `notify` | `host(text, about=)` |
 | `host` | `run(command, args, env=, cwd=, timeout=)`, for allowlisted commands only |
 | `flows` | `start(name, **inputs)`, a child run with `.wait()` and `.result()` |

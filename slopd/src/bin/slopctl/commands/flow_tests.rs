@@ -335,7 +335,7 @@ fn check_sends_the_local_text_and_tests_and_fails_on_errors() {
         },
     )
     .unwrap_err();
-    assert_eq!(error, "flow deliver: 1 error or failed test");
+    assert_eq!(error, "flow deliver: 1 error");
     let recorded = server.join().unwrap().unwrap();
     assert!(recorded.starts_with("POST /api/flows/check "), "{recorded}");
     assert_eq!(
@@ -370,7 +370,7 @@ fn test_fails_on_a_failed_flow_test() {
         flow_command("flow test --project p-1 deliver"),
     )
     .unwrap_err();
-    assert_eq!(error, "flow deliver: 1 error or failed test");
+    assert_eq!(error, "flow deliver: 1 failed test");
     let recorded = server.join().unwrap().unwrap();
     assert!(
         recorded.starts_with("POST /api/flows/p-1/deliver/test "),

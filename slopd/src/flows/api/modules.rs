@@ -294,7 +294,8 @@ pub(crate) fn core(builder: &mut GlobalsBuilder) {
 
     /// Render a Library prompt with `{{name}}` variables.
     fn prompt<'v>(
-        name: &str,
+        // Positional only, so a prompt may have a `{{name}}` variable.
+        #[starlark(require = pos)] name: &str,
         #[starlark(kwargs)] vars: DictRef<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<String> {
@@ -662,7 +663,8 @@ pub(crate) fn flow_module(builder: &mut GlobalsBuilder) {
     /// Start a child run of a flow in the same project; inputs by name. The namespace is `flows`
     /// because `flow(...)` is the declaration.
     fn start<'v>(
-        name: &str,
+        // Positional only, so a flow may have an input called `name`.
+        #[starlark(require = pos)] name: &str,
         #[starlark(kwargs)] inputs: DictRef<'v>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Run> {

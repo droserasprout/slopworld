@@ -773,10 +773,23 @@ impl Flows<'_> {
 
 /// Exit 1 when the check found errors or tests failed, after the report is printed.
 fn check_verdict(reply: &FlowCheckReply, name: &str) -> Result<(), String> {
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     match text::check_failures(reply) {
-        0 => Ok(()),
-        1 => Err(format!("flow {name}: 1 error or failed test")),
-        n => Err(format!("flow {name}: {n} errors or failed tests")),
+        (0, 0) => Ok(()),
+        (errors, 0) => Err(format!(
+            "flow {name}: {}",
+            plural(errors, "error", "errors")
+        )),
+        (0, failed) => Err(format!(
+            "flow {name}: {}",
+            plural(failed, "failed test", "failed tests")
+        )),
+        (errors, failed) => Err(format!(
+            "flow {name}: {}, {}",
+            plural(errors, "error", "errors"),
+            plural(failed, "failed test", "failed tests")
+        )),
     }
 }
 

@@ -113,6 +113,13 @@ fn typecheck_catches_attribute_typos_on_typed_results() {
 }
 
 #[test]
+fn a_prompt_or_child_flow_may_take_a_variable_called_name() {
+    let source =
+        "def f():\n    prompt('greet', name='ann')\n    flows.start('child', name='bob')\n";
+    assert_eq!(typecheck(source), Vec::<String>::new());
+}
+
+#[test]
 fn typecheck_catches_wrong_arguments() {
     let cases = [
         "def f(a: Agent):\n    task.send(to=a, text=1)\n",
