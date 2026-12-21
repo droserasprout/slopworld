@@ -1848,6 +1848,9 @@ _arguments "${_arguments_options[@]}" : \
 (answer)
 _arguments "${_arguments_options[@]}" : \
 '--comment=[The answer'\''s comment]:TEXT:_default' \
+'*--check=[Tick an item; repeatable]:KEY:_default' \
+'*--uncheck=[Clear an item; repeatable]:KEY:_default' \
+'*--item-text=[Write a line of text on an item; repeatable]:KEY=TEXT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1860,6 +1863,7 @@ _arguments "${_arguments_options[@]}" : \
 (ask)
 _arguments "${_arguments_options[@]}" : \
 '*--choice=[A choice the user can pick; repeatable]:KEY[=LABEL]:_default' \
+'*--item=[A row with a checkbox and a text field, answered with the choice; repeatable]:KEY=LABEL[::DESCRIPTION]:_default' \
 '--title=[Short title for the Inbox]:TITLE:_default' \
 '*--about=[What the question is about\: worktree\:ID, card\:KEY or task\:ID; repeatable]:REF:_default' \
 '--comment=[Whether the answer takes a comment]:COMMENT:(optional required)' \

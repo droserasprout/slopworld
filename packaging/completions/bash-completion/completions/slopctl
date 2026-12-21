@@ -3061,13 +3061,25 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__decision__subcmd__answer)
-            opts="-h --comment --json --sidecar --endpoint --help"
+            opts="-h --comment --check --uncheck --item-text --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --comment)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --check)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --uncheck)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --item-text)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3083,13 +3095,17 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__decision__subcmd__ask)
-            opts="-h --choice --title --about --comment --deadline --default --project --json --sidecar --endpoint --help"
+            opts="-h --choice --item --title --about --comment --deadline --default --project --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --choice)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --item)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

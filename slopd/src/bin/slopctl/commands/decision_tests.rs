@@ -44,10 +44,15 @@ fn ask_parses_choices_links_deadline_and_default() {
         "24h",
         "--default",
         "land",
+        "--item",
+        "logs=Old logs::3 GiB, a week old",
+        "--item",
+        "tmp",
     ]);
     let DecisionArgs::Ask {
         text,
         choices,
+        items,
         title,
         about,
         comment,
@@ -61,6 +66,7 @@ fn ask_parses_choices_links_deadline_and_default() {
     let body = ask_body(Ask {
         text,
         choices,
+        items,
         title,
         about,
         comment,
@@ -83,6 +89,12 @@ fn ask_parses_choices_links_deadline_and_default() {
             "deadline": "24h",
             "default_choice": "land",
             "about": ["worktree:wt-a"],
+            "items": [
+                {"key": "logs", "label": "Old logs", "description": "3 GiB, a week old",
+                 "checked": true, "input": "optional"},
+                {"key": "tmp", "label": "tmp", "description": "", "checked": true,
+                 "input": "optional"},
+            ],
         })
     );
     // A deadline without a default (and the reverse) is a usage error.
@@ -97,6 +109,7 @@ fn ask(text: &str, choices: &[&str], comment: Option<&str>, default: Option<&str
     Ask {
         text: text.into(),
         choices: choices.iter().map(|choice| (*choice).to_owned()).collect(),
+        items: Vec::new(),
         title: None,
         about: Vec::new(),
         comment: comment.map(str::to_owned),
@@ -222,7 +235,7 @@ fn a_refused_answer_sends_nothing_and_an_accepted_one_posts_choice_and_comment()
     );
     assert_eq!(
         body_of(&recorded),
-        json!({"choice": "land", "comment": "ship it"})
+        json!({"choice": "land", "comment": "ship it", "items": []})
     );
 }
 
@@ -660,4 +673,138 @@ fn wait_prints_choice_keys_that_look_like_the_label_unchanged() {
             "{key:?}: {text}"
         );
     }
+}
+
+const WITH_ITEMS: &str = r#"{"id":"d3","project":"p-1","asker":"worker-1","title":"Clean up?","state":"open",
+  "choices":[{"key":"go","label":"Go","comment":"none"}],
+  "items":[{"key":"logs","label":"Old logs","description":"3 GiB","checked":true,"input":"none"},
+           {"key":"cache","label":"Cache","checked":false,"input":"required"},
+           {"key":"tmp","label":"tmp","checked":true,"input":"optional"}]}"#;
+
+fn flags(check: &[&str], uncheck: &[&str], text: &[&str]) -> ItemFlags {
+    let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    ItemFlags {
+        check: owned(check),
+        uncheck: owned(uncheck),
+        text: owned(text),
+    }
+}
+
+#[test]
+fn item_flags_send_only_the_rows_they_change_and_refuse_what_the_daemon_would() {
+    let asked = decision(WITH_ITEMS);
+    assert_eq!(
+        item_answers(&asked, &ItemFlags::default()).unwrap(),
+        Vec::new()
+    );
+    let rows = item_answers(
+        &asked,
+        &flags(&["cache"], &["logs"], &["cache=build only", "tmp= keep "]),
+    )
+    .unwrap();
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|row| (row.key.as_str(), row.checked, row.text.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("logs", false, ""),
+            ("cache", true, "build only"),
+            // Text alone keeps the row's default tick.
+            ("tmp", true, "keep"),
+        ]
+    );
+    for (bad, expected) in [
+        (
+            flags(&["nope"], &[], &[]),
+            "has no item `nope`; its items are logs, cache, tmp",
+        ),
+        (flags(&["tmp"], &["tmp"], &[]), "both --check and --uncheck"),
+        (flags(&["cache"], &[], &[]), "needs --item-text cache=TEXT"),
+        (flags(&[], &[], &["logs=why"]), "takes no text"),
+        (flags(&[], &[], &["tmp"]), "use KEY=TEXT"),
+        (flags(&[], &[], &["tmp=a", "tmp=b"]), "given twice"),
+    ] {
+        let error = item_answers(&asked, &bad).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    assert!(
+        item_answers(&decision(OPEN), &flags(&["a"], &[], &[]))
+            .unwrap_err()
+            .contains("has no items")
+    );
+}
+
+#[test]
+fn an_answer_posts_the_item_rows_its_flags_name() {
+    let (endpoint, server) = serve_sequence(vec![
+        ("200 OK", WITH_ITEMS.to_owned()),
+        ("200 OK", ANSWERED.to_owned()),
+    ]);
+    run(
+        &endpoint,
+        HOST_FOR_TESTS,
+        false,
+        decision_command(&[
+            "decision",
+            "answer",
+            "d3",
+            "go",
+            "--check",
+            "cache",
+            "--item-text",
+            "cache=build only",
+            "--uncheck",
+            "tmp",
+        ]),
+    )
+    .unwrap();
+    let recorded = server.join().unwrap().unwrap();
+    assert_eq!(
+        body_of(&recorded),
+        json!({"choice": "go", "comment": "", "items": [
+            {"key": "cache", "checked": true, "text": "build only"},
+            {"key": "tmp", "checked": false, "text": ""},
+        ]})
+    );
+}
+
+#[test]
+fn a_decision_shows_its_items_then_how_each_was_answered() {
+    let text = render_decision(&decision(WITH_ITEMS));
+    assert!(
+        text.contains(
+            "items\n  [x] logs  Old logs\n      3 GiB\n  [ ] cache  Cache  (text required when ticked)\n  [x] tmp  (text optional)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "CHOICE [--comment TEXT] [--check KEY] [--uncheck KEY] [--item-text KEY=TEXT]"
+        ),
+        "{text}"
+    );
+    let mut answered: Value = serde_json::from_str(WITH_ITEMS).unwrap();
+    answered["state"] = json!("answered");
+    answered["answer"] = json!({"choice": "go", "comment": "", "by": "host", "at_ms": 1, "items": [
+        {"key": "logs", "checked": true, "text": ""},
+        {"key": "cache", "checked": true, "text": "build only\nnot the deps"},
+        {"key": "tmp", "checked": false, "text": ""},
+    ]});
+    let answered: Decision = serde_json::from_value(answered).unwrap();
+    let expected =
+        "[x] logs  Old logs\n  [x] cache  Cache\n      build only\n      not the deps\n  [ ] tmp";
+    let text = render_decision(&answered);
+    assert!(text.contains(&format!("\n  {expected}")), "{text}");
+    assert!(
+        !text.contains("(text"),
+        "the asked rules are not repeated: {text}"
+    );
+    // `wait` prints the same rows under the answer.
+    let waited = answer_text(&answered);
+    assert!(
+        waited.contains("\n[x] logs  Old logs\n[x] cache  Cache\n    build only\n"),
+        "{waited}"
+    );
 }

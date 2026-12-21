@@ -781,6 +781,21 @@ fn comment_rule(text: &str) -> Result<CommentRule, ApiError> {
     })
 }
 
+fn asked_items(items: Vec<wire::DecisionItem>) -> Result<Vec<DecisionItem>, ApiError> {
+    items
+        .into_iter()
+        .map(|item| {
+            Ok(DecisionItem {
+                input: input_rule(&item.input)?,
+                key: item.key,
+                label: item.label,
+                description: item.description,
+                checked: item.checked,
+            })
+        })
+        .collect()
+}
+
 /// An item's input rule; empty is `optional`, as `item()` defaults it.
 fn input_rule(text: &str) -> Result<CommentRule, ApiError> {
     let text = text.trim();
@@ -967,19 +982,7 @@ pub(crate) async fn ask_decision(
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    let items = q
-        .items
-        .into_iter()
-        .map(|item| {
-            Ok(DecisionItem {
-                input: input_rule(&item.input)?,
-                key: item.key,
-                label: item.label,
-                description: item.description,
-                checked: item.checked,
-            })
-        })
-        .collect::<Result<Vec<_>, ApiError>>()?;
+    let items = asked_items(q.items)?;
     let about = q
         .about
         .iter()

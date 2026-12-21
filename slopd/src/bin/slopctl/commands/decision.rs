@@ -1,8 +1,9 @@
 //! Decision requests: list, show, answer, ask, wait and withdraw. Decisions are questions to
 //! the user in the Inbox; the daemon owns who may ask, see and answer them, deadlines and
 //! the first-answer-wins rule. This module owns the argument schema, the local refusals the
-//! CLI can make from what it already read (a missing required comment, an unknown choice),
-//! and `wait`, which polls like `task wait` and reports the outcome as an exit status.
+//! CLI can make from what it already read (a missing required comment or item text, an
+//! unknown choice or item), and `wait`, which polls like `task wait` and reports the
+//! outcome as an exit status.
 
 use super::super::TASK_WAIT_INTERVAL;
 use super::super::format::{age, one_line, print_json, relative};
@@ -12,7 +13,7 @@ use super::common::encode_component;
 use super::flow_text::{Lines, link_text};
 use super::task::{WAIT_HEARTBEAT, backoff, rotated_before};
 use crate::shared::protocol::routes;
-use crate::shared::wire::{Decision, DecisionsReply};
+use crate::shared::wire::{Decision, DecisionAnswer, DecisionItemAnswer, DecisionsReply};
 use serde_json::{Value, json};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -35,7 +36,7 @@ pub(crate) enum DecisionArgs {
     Show { id: String },
     /// Answer a decision (requires the root token); the first answer wins
     #[command(
-        after_help = "CHOICE is one of the decision's choice keys; an open question takes no CHOICE, only --comment.\nA choice that requires a comment is refused without --comment."
+        after_help = "CHOICE is one of the decision's choice keys; an open question takes no CHOICE, only --comment.\nA choice that requires a comment is refused without --comment.\nItems you do not name keep their defaults; a ticked item that requires text is refused without --item-text."
     )]
     Answer {
         id: String,
@@ -44,10 +45,19 @@ pub(crate) enum DecisionArgs {
         /// The answer's comment
         #[arg(long, value_name = "TEXT")]
         comment: Option<String>,
+        /// Tick an item; repeatable
+        #[arg(long = "check", value_name = "KEY")]
+        check: Vec<String>,
+        /// Clear an item; repeatable
+        #[arg(long = "uncheck", value_name = "KEY")]
+        uncheck: Vec<String>,
+        /// Write a line of text on an item; repeatable
+        #[arg(long = "item-text", value_name = "KEY=TEXT")]
+        item_text: Vec<String>,
     },
     /// Ask the user a question in the Inbox and print its ID
     #[command(
-        after_help = "Each --choice is KEY or KEY=LABEL. Without --choice the question is open: the user answers with a comment.\n--comment applies to every choice, or to the open question (default: none for choices, required for an open question).\nWith --deadline D (such as 24h), --default KEY is the answer when D passes.\nKeep the ID and run `slopctl decision wait ID`; do not poll decision show."
+        after_help = "Each --choice is KEY or KEY=LABEL. Without --choice the question is open: the user answers with a comment.\n--comment applies to every choice, or to the open question (default: none for choices, required for an open question).\nEach --item is a row the user ticks or clears and may write a line on; it starts ticked.\nWith --deadline D (such as 24h), --default KEY is the answer when D passes.\nKeep the ID and run `slopctl decision wait ID`; do not poll decision show."
     )]
     Ask {
         /// The question, in Markdown; its first line is the title unless --title is given
@@ -55,6 +65,9 @@ pub(crate) enum DecisionArgs {
         /// A choice the user can pick; repeatable
         #[arg(long = "choice", value_name = "KEY[=LABEL]")]
         choices: Vec<String>,
+        /// A row with a checkbox and a text field, answered with the choice; repeatable
+        #[arg(long = "item", value_name = "KEY=LABEL[::DESCRIPTION]")]
+        items: Vec<String>,
         /// Short title for the Inbox
         #[arg(long)]
         title: Option<String>,
@@ -104,10 +117,21 @@ pub(super) fn run(
             id,
             choice,
             comment,
-        } => answer(endpoint, session, json_output, &id, choice, comment)?,
+            check,
+            uncheck,
+            item_text,
+        } => {
+            let items = ItemFlags {
+                check,
+                uncheck,
+                text: item_text,
+            };
+            answer(endpoint, session, json_output, &id, choice, comment, &items)?;
+        }
         DecisionArgs::Ask {
             text,
             choices,
+            items,
             title,
             about,
             comment,
@@ -118,6 +142,7 @@ pub(super) fn run(
             let body = ask_body(Ask {
                 text,
                 choices,
+                items,
                 title,
                 about,
                 comment,
@@ -262,6 +287,9 @@ fn render_decision(decision: &Decision) -> String {
             out.line(format!("  {}{label}{comment}", choice.key));
         }
     }
+    if decision.answer.is_none() {
+        asked_items(&mut out, decision);
+    }
     if !decision.about.is_empty() {
         out.line(format!(
             "about     {}",
@@ -289,6 +317,7 @@ fn render_decision(decision: &Decision) -> String {
         for line in answer.comment.trim().lines() {
             out.line(format!("  {line}"));
         }
+        answered_items(&mut out, decision, answer, "  ");
     }
     if !decision.earlier.is_empty() {
         out.line("earlier");
@@ -299,23 +328,86 @@ fn render_decision(decision: &Decision) -> String {
                     for line in answer.comment.trim().lines() {
                         out.line(format!("    {line}"));
                     }
+                    answered_items(&mut out, earlier, answer, "    ");
                 }
                 None => out.line(format!("  [{}] {}", earlier.state, earlier.title)),
             }
         }
     }
     if decision.state == "open" {
-        let usage = if decision.choices.is_empty() {
-            format!("slopctl decision answer {} --comment TEXT", decision.id)
-        } else {
-            format!(
-                "slopctl decision answer {} CHOICE [--comment TEXT]",
-                decision.id
-            )
-        };
-        out.line(format!("answer    {usage}"));
+        out.line(format!("answer    {}", answer_usage(decision)));
     }
     out.text()
+}
+
+/// How to answer an open decision.
+fn answer_usage(decision: &Decision) -> String {
+    let mut usage = if decision.choices.is_empty() {
+        format!("slopctl decision answer {} --comment TEXT", decision.id)
+    } else {
+        format!(
+            "slopctl decision answer {} CHOICE [--comment TEXT]",
+            decision.id
+        )
+    };
+    if !decision.items.is_empty() {
+        usage.push_str(" [--check KEY] [--uncheck KEY] [--item-text KEY=TEXT]");
+    }
+    usage
+}
+
+/// The asked items with their default ticks, input rules and descriptions.
+fn asked_items(out: &mut Lines, decision: &Decision) {
+    if decision.items.is_empty() {
+        return;
+    }
+    out.line("items");
+    for item in &decision.items {
+        let label = if item.label.is_empty() || item.label == item.key {
+            String::new()
+        } else {
+            format!("  {}", item.label)
+        };
+        let input = match item.input.as_str() {
+            "optional" => "  (text optional)",
+            "required" => "  (text required when ticked)",
+            _ => "",
+        };
+        out.line(format!(
+            "  {} {}{label}{input}",
+            tick(item.checked),
+            item.key
+        ));
+        for line in item.description.trim().lines() {
+            out.line(format!("      {line}"));
+        }
+    }
+}
+
+fn tick(checked: bool) -> &'static str {
+    if checked { "[x]" } else { "[ ]" }
+}
+
+/// Each answered item: its tick, key and label, then its text indented under it.
+fn answered_items(out: &mut Lines, decision: &Decision, answer: &DecisionAnswer, indent: &str) {
+    for item in &answer.items {
+        let label = decision
+            .items
+            .iter()
+            .find(|asked| asked.key == item.key)
+            .map(|asked| asked.label.as_str())
+            .filter(|label| !label.is_empty() && *label != item.key)
+            .map(|label| format!("  {label}"))
+            .unwrap_or_default();
+        out.line(format!(
+            "{indent}{} {}{label}",
+            tick(item.checked),
+            item.key
+        ));
+        for line in item.text.trim().lines() {
+            out.line(format!("{indent}    {line}"));
+        }
+    }
 }
 
 /// `answer    land by host 2m ago` or `by the deadline's default`.
@@ -374,6 +466,97 @@ fn check_answer(
     Ok(())
 }
 
+/// `answer`'s item flags as given.
+#[derive(Debug, Default)]
+struct ItemFlags {
+    check: Vec<String>,
+    uncheck: Vec<String>,
+    /// `KEY=TEXT`.
+    text: Vec<String>,
+}
+
+/// The rows the flags change, in the decision's order, checked locally as the daemon would:
+/// unknown keys, a key both ticked and cleared, text on a row that takes none, and a ticked
+/// row that requires text without it. Rows the flags leave alone are not sent.
+fn item_answers(decision: &Decision, flags: &ItemFlags) -> Result<Vec<DecisionItemAnswer>, String> {
+    let id = &decision.id;
+    let mut texts: Vec<(&str, &str)> = Vec::new();
+    for given in &flags.text {
+        let Some((key, text)) = given.split_once('=') else {
+            return Err(format!("--item-text `{given}` has no `=`; use KEY=TEXT."));
+        };
+        let key = key.trim();
+        if texts.iter().any(|(known, _)| *known == key) {
+            return Err(format!("--item-text {key} is given twice."));
+        }
+        texts.push((key, text.trim()));
+    }
+    let named = flags
+        .check
+        .iter()
+        .chain(&flags.uncheck)
+        .map(|key| key.trim())
+        .chain(texts.iter().map(|(key, _)| *key));
+    for key in named {
+        if !decision.items.iter().any(|item| item.key == key) {
+            return Err(if decision.items.is_empty() {
+                format!("Decision {id} has no items; `{key}` is not one.")
+            } else {
+                format!(
+                    "Decision {id} has no item `{key}`; its items are {}.",
+                    decision
+                        .items
+                        .iter()
+                        .map(|item| item.key.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            });
+        }
+    }
+    let mut rows = Vec::new();
+    for item in &decision.items {
+        let ticked = flags.check.iter().any(|key| key.trim() == item.key);
+        let cleared = flags.uncheck.iter().any(|key| key.trim() == item.key);
+        let text = texts
+            .iter()
+            .find(|(key, _)| *key == item.key)
+            .map(|(_, text)| *text);
+        if ticked && cleared {
+            return Err(format!(
+                "Item `{}` is given both --check and --uncheck.",
+                item.key
+            ));
+        }
+        let checked = if ticked || cleared {
+            ticked
+        } else {
+            item.checked
+        };
+        let text = text.unwrap_or_default();
+        if item.input == "none" && !text.is_empty() {
+            return Err(format!(
+                "Item `{}` of decision {id} takes no text.",
+                item.key
+            ));
+        }
+        if item.input == "required" && checked && text.is_empty() {
+            return Err(format!(
+                "Item `{}` of decision {id} is ticked and needs --item-text {}=TEXT.",
+                item.key, item.key
+            ));
+        }
+        if ticked || cleared || !text.is_empty() {
+            rows.push(DecisionItemAnswer {
+                key: item.key.clone(),
+                checked,
+                text: text.to_owned(),
+            });
+        }
+    }
+    Ok(rows)
+}
+
 fn choice_keys(decision: &Decision) -> String {
     decision
         .choices
@@ -390,10 +573,12 @@ fn answer(
     id: &str,
     choice: Option<String>,
     comment: Option<String>,
+    flags: &ItemFlags,
 ) -> Result<(), String> {
     let path = decision_path(id);
     let decision: Decision = decode(request(endpoint, session, "GET", &path, None)?)?;
     check_answer(&decision, choice.as_deref(), comment.as_deref())?;
+    let items = item_answers(&decision, flags)?;
     let value = request(
         endpoint,
         session,
@@ -402,6 +587,7 @@ fn answer(
         Some(json!({
             "choice": choice.unwrap_or_default(),
             "comment": comment.unwrap_or_default(),
+            "items": items,
         })),
     )?;
     emit(json_output, value, render_decision)
@@ -412,6 +598,7 @@ fn answer(
 struct Ask {
     text: String,
     choices: Vec<String>,
+    items: Vec<String>,
     title: Option<String>,
     about: Vec<String>,
     comment: Option<String>,
@@ -476,6 +663,7 @@ fn ask_body(ask: Ask) -> Result<Value, String> {
     } else {
         "none"
     };
+    let items = ask_items(&ask.items)?;
     Ok(json!({
         "project": ask.project.unwrap_or_default(),
         "title": title,
@@ -485,7 +673,37 @@ fn ask_body(ask: Ask) -> Result<Value, String> {
         "deadline": ask.deadline,
         "default_choice": ask.default,
         "about": ask.about,
+        "items": items,
     }))
+}
+
+/// `--item KEY=LABEL[::DESCRIPTION]` rows: ticked, with optional text.
+fn ask_items(given: &[String]) -> Result<Vec<Value>, String> {
+    let mut keys: Vec<&str> = Vec::new();
+    let mut items = Vec::with_capacity(given.len());
+    for item in given {
+        let (key, rest) = item.split_once('=').unwrap_or((item, ""));
+        let (label, description) = rest.split_once("::").unwrap_or((rest, ""));
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(format!(
+                "--item `{item}` has no key; use KEY=LABEL[::DESCRIPTION]."
+            ));
+        }
+        if keys.contains(&key) {
+            return Err(format!("--item {key} is given twice."));
+        }
+        keys.push(key);
+        let label = label.trim();
+        items.push(json!({
+            "key": key,
+            "label": if label.is_empty() { key } else { label },
+            "description": description.trim(),
+            "checked": true,
+            "input": "optional",
+        }));
+    }
+    Ok(items)
 }
 
 /// How a wait ended.
@@ -690,6 +908,7 @@ fn answer_text(decision: &Decision) -> String {
             for line in answer.comment.trim().lines() {
                 out.line(format!("  {line}"));
             }
+            answered_items(&mut out, decision, answer, "");
         }
         None => out.line(&decision.state),
     }

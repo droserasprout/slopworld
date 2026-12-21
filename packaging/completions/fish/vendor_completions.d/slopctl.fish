@@ -741,11 +741,15 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from show" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from show" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l comment -d 'The answer\'s comment' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l check -d 'Tick an item; repeatable' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l uncheck -d 'Clear an item; repeatable' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l item-text -d 'Write a line of text on an item; repeatable' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from answer" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from ask" -l choice -d 'A choice the user can pick; repeatable' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from ask" -l item -d 'A row with a checkbox and a text field, answered with the choice; repeatable' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from ask" -l title -d 'Short title for the Inbox' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from ask" -l about -d 'What the question is about: worktree:ID, card:KEY or task:ID; repeatable' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand decision; and __fish_seen_subcommand_from ask" -l comment -d 'Whether the answer takes a comment' -r -f -a "optional\t''
