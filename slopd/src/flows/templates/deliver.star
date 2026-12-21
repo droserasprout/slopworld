@@ -12,7 +12,8 @@ TARGET = "main"
 ROUNDS = 6
 
 def fix(agent: Agent, wt: Worktree, text: str):
-    # Done only on a head that passed the checks; the finish gate sends failures back itself.
+    # Done only on a head that passed the checks; the finish gate sends failures back itself,
+    # and a task that ends without passing fails the run.
     task.send(to=agent, link=wt, text=text, wait=True, timeout="8h")
 
 def review(wt: Worktree, notes: str) -> Answer:

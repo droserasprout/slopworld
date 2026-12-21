@@ -188,17 +188,18 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
         Checked::Pending
     );
 
-    // Done with the gate skipped: ended, but not ok.
+    // Done with the gate skipped: the waiting call's error, naming the task and why.
     let skipped = Gate {
         skipped: "no time".into(),
         ..Gate::default()
     };
     end(&fixture, &task, Status::Done, Some(skipped), &[]).await;
-    let value = ready(fixture.check(&ctx, "task.send", args.clone(), &spec).await);
-    assert_eq!(
-        (value["status"].as_str(), value["ok"].as_bool()),
-        (Some("done"), Some(false))
-    );
+    let Checked::Ready(Outcome::Error(error)) =
+        fixture.check(&ctx, "task.send", args.clone(), &spec).await
+    else {
+        panic!("expected the call's error");
+    };
+    assert!(error.contains(&task) && error.contains("no time"), "{error}");
 
     // Done on a passed gate: ok.
     let second = fixture.execute(&ctx, "task.send", args.clone()).await;
@@ -213,10 +214,57 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
     let value = ready(fixture.check(&ctx, "task.send", args, &spec).await);
     assert_eq!(value["ok"], true);
 
-    // The task is held, so every read of the skipped one agrees it is not ok.
+    // The task is held, so every read of the skipped one agrees it is not ok; a plain wait
+    // still resumes with the task.
     for name in ["task.wait", "task.get"] {
         let read = fixture.value(&ctx, name, json!({"task": task})).await;
         assert_eq!(read["ok"], false, "{name}");
+    }
+    let plain = WaitSpec::Task {
+        task: task.clone(),
+        gated: false,
+    };
+    let waited = ready(
+        fixture
+            .check(&ctx, "task.wait", json!({"task": task}), &plain)
+            .await,
+    );
+    assert_eq!((waited["status"].as_str(), waited["ok"].as_bool()), (Some("done"), Some(false)));
+}
+
+#[tokio::test]
+async fn a_gated_wait_that_ends_without_passing_is_the_calls_error() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    // A spawned worker's task is held the same way (no tmux here to start one, so the
+    // spawn's wait is checked on a sent task).
+    let spawn = json!({"template": "reviewer", "task": "Review", "wait": true});
+    let exhausted = Gate {
+        attempts: 3,
+        ..Gate::default()
+    };
+    for (name, args, status, gate, expected) in [
+        ("task.send", &send, Status::Done, Some(exhausted.clone()), "still failed after 3 attempts"),
+        ("task.send", &send, Status::Failed, None, "ended failed"),
+        ("task.send", &send, Status::Canceled, None, "ended canceled"),
+        ("worker.spawn", &spawn, Status::Done, Some(exhausted), "still failed after 3 attempts"),
+    ] {
+        let Executed::Wait { spec, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
+        else {
+            panic!("expected a wait");
+        };
+        let WaitSpec::Task { task, .. } = &spec else {
+            panic!("expected a task wait");
+        };
+        end(&fixture, task, status, gate, &[]).await;
+        let Checked::Ready(Outcome::Error(error)) =
+            fixture.check(&ctx, name, args.clone(), &spec).await
+        else {
+            panic!("{name} {status:?}: expected the call's error");
+        };
+        assert!(error.contains(task.as_str()), "{error}");
+        assert!(error.contains(expected), "{error}");
     }
 }
 
@@ -577,9 +625,10 @@ async fn a_gated_tasks_ok_follows_its_recipients_project_checks_not_the_runs() {
         ..Gate::default()
     };
     end(&fixture, &id(&effect), Status::Done, Some(failed), &[]).await;
-    assert_eq!(
-        ready(fixture.check(&ctx, "task.send", args, &spec).await)["ok"],
-        false
+    let checked = fixture.check(&ctx, "task.send", args, &spec).await;
+    assert!(
+        matches!(&checked, Checked::Ready(Outcome::Error(error)) if error.contains("did not pass")),
+        "{checked:?}"
     );
 }
 

@@ -730,8 +730,35 @@ pub(super) async fn check(
     if !task.status.is_terminal() {
         return Ok(Checked::Pending);
     }
+    // `wait=True` resumes only on a passed gate: done, and the checks passed where they
+    // apply. Any other end is the call's error. A plain wait resumes on any end.
+    if gated && !value_of(app, &task, true).await.ok {
+        return Ok(Checked::Ready(Outcome::Error(gate_failure(&task))));
+    }
     let gated = gated || task.hold_gate;
     Ok(Checked::Ready(shape(app, call, &task, gated).await?))
+}
+
+/// Why a `wait=True` task did not pass its gate, naming the task.
+fn gate_failure(task: &Task) -> String {
+    let why = match (&task.status, &task.gate) {
+        (Status::Done, Some(gate)) if !gate.skipped.is_empty() => {
+            format!("finished without its checks ({})", gate.skipped)
+        }
+        (Status::Done, Some(gate)) if gate.attempts > 0 => format!(
+            "finished but its checks still failed after {} attempt{}",
+            gate.attempts,
+            if gate.attempts == 1 { "" } else { "s" }
+        ),
+        (Status::Done, _) => "finished but its checks did not pass".to_owned(),
+        (status, _) => format!("ended {}", status.name()),
+    };
+    let note = task
+        .note
+        .as_deref()
+        .map(|note| format!(": {note}"))
+        .unwrap_or_default();
+    format!("task {} {why}{note}", task.id)
 }
 
 /// A task as a group-wait member: its `Task` value once ended, failed when it is gone or

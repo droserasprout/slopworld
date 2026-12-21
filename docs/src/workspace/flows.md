@@ -96,7 +96,9 @@ Every call that touches the workspace is recorded in the run's journal.
 
 `wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
 passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
-to the agent within the gate's retries first.
+to the agent within the gate's retries first. A task that ends any other way (failed,
+cancelled, or its checks still failing after the retries) is the call's error, which fails
+the run.
 
 `result={"verdict": ["approve", "changes"], "notes": "text"}` declares a task's
 **structured result**: each field is `"text"`, `"int"`, `"bool"` or a list of choices. The
