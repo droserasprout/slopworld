@@ -100,6 +100,7 @@ pub(crate) trait ChildRuns: Send + Sync {
     ) -> impl Future<Output = Outcome> + Send;
 
     /// The child's final outcome once it ended (`RunOutcome` value: id, status, ok, value,
-    /// error), None while it is live. Unknown run: an error outcome.
-    fn ended(&self, run: &str) -> impl Future<Output = Option<Outcome>> + Send;
+    /// error), None while it is live. Unknown run, or one of another project than the calling
+    /// run's (`ctx`): an error outcome.
+    fn ended(&self, ctx: &RunContext, run: &str) -> impl Future<Output = Option<Outcome>> + Send;
 }

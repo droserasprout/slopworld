@@ -368,17 +368,22 @@ flow(name="Child", on=start(), inputs={"n": param.int()}, main=main)
     let child = h.run(&id).await;
     assert_eq!(child.parent.as_deref(), Some(parent.id.as_str()));
     assert_eq!(child.depth, 2);
-    let ended = h.engine.ended(&id).await.unwrap();
+    let ended = h.engine.ended(PROJECT, &id).await.unwrap();
     let Outcome::Value(outcome) = ended else {
         panic!("{ended:?}");
     };
     assert_eq!(outcome["$type"], "RunOutcome");
     assert_eq!(outcome["ok"], true);
     assert_eq!(outcome["value"], 42);
-    assert_eq!(h.engine.ended(&parent.id).await, None, "live");
+    assert_eq!(h.engine.ended(PROJECT, &parent.id).await, None, "live");
     assert_eq!(
-        h.engine.ended("missing").await,
+        h.engine.ended(PROJECT, "missing").await,
         Some(Outcome::Error("unknown run missing".to_owned()))
+    );
+    assert_eq!(
+        h.engine.ended("elsewhere", &id).await,
+        Some(Outcome::Error(format!("unknown run {id}"))),
+        "another project's run is unknown to the asking run"
     );
     let refused = h.engine.start_child(&ctx, "nope", &json!({})).await;
     assert!(matches!(refused, Outcome::Error(_)));

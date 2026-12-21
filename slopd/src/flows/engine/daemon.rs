@@ -107,12 +107,12 @@ impl ChildRuns for DaemonChildren {
         started
     }
 
-    fn ended(&self, run: &str) -> impl Future<Output = Option<Outcome>> + Send {
+    fn ended(&self, ctx: &RunContext, run: &str) -> impl Future<Output = Option<Outcome>> + Send {
         let engine = self.0.upgrade();
-        let run = run.to_owned();
+        let (project, run) = (ctx.project.clone(), run.to_owned());
         let ended: BoxFuture<'static, Option<Outcome>> = Box::pin(async move {
             match engine {
-                Some(engine) => engine.ended(&run).await,
+                Some(engine) => engine.ended(&project, &run).await,
                 None => None,
             }
         });

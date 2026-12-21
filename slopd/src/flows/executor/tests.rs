@@ -54,7 +54,7 @@ impl ChildRuns for FakeRuns {
         )
     }
 
-    async fn ended(&self, run: &str) -> Option<Outcome> {
+    async fn ended(&self, _ctx: &RunContext, run: &str) -> Option<Outcome> {
         if run == "unknown" {
             return Some(Outcome::Error("no run unknown".into()));
         }

@@ -50,7 +50,7 @@ struct WaitArgs {
 async fn wait<R: ChildRuns>(runs: &R, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: WaitArgs = decode(call)?;
     let deadline = deadline(ctx, args.timeout.as_deref())?;
-    match ended(runs, &args.run).await {
+    match ended(runs, ctx, &args.run).await {
         Some(outcome) => Ok(Executed::Done(shape(call, outcome))),
         None => Ok(Executed::Wait {
             spec: WaitSpec::Run { run: args.run },
@@ -62,14 +62,14 @@ async fn wait<R: ChildRuns>(runs: &R, ctx: &RunContext, call: &Call) -> Result<E
 
 /// The child's final outcome (`RunOutcome`), None while it is live. A dry run's placeholder
 /// child has ended as soon as it is asked.
-pub(super) async fn ended<R: ChildRuns>(runs: &R, run: &str) -> Option<Outcome> {
+pub(super) async fn ended<R: ChildRuns>(runs: &R, ctx: &RunContext, run: &str) -> Option<Outcome> {
     if let Some(outcome) = dry::run_outcome(run) {
         return Some(
             serde_json::to_value(outcome)
                 .map_or_else(|error| Outcome::Error(error.to_string()), Outcome::Value),
         );
     }
-    runs.ended(run).await
+    runs.ended(ctx, run).await
 }
 
 /// `run.result` answers the child's value, or raises unless it ended done; `run.wait` and
@@ -96,8 +96,13 @@ pub(super) fn shape(call: &Call, outcome: Outcome) -> Outcome {
     }
 }
 
-pub(super) async fn check<R: ChildRuns>(runs: &R, call: &Call, run: &str) -> Checked {
-    match ended(runs, run).await {
+pub(super) async fn check<R: ChildRuns>(
+    runs: &R,
+    ctx: &RunContext,
+    call: &Call,
+    run: &str,
+) -> Checked {
+    match ended(runs, ctx, run).await {
         Some(outcome) => Checked::Ready(shape(call, outcome)),
         None => Checked::Pending,
     }

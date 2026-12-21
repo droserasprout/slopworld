@@ -595,8 +595,9 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// A child's final outcome (`RunOutcome`), None while it is live.
-    pub(crate) async fn ended(&self, run: &str) -> Option<Outcome> {
+    /// A child's final outcome (`RunOutcome`), None while it is live. Runs of another project
+    /// than the asking run's are unknown to it.
+    pub(crate) async fn ended(&self, project: &str, run: &str) -> Option<Outcome> {
         let id = run.to_owned();
         let row = match self.db(move |db| runs::load_run(db, &id)).await {
             Ok(row) => row,
@@ -606,7 +607,7 @@ impl<X: Executor + 'static> Engine<X> {
                 return None;
             }
         };
-        let Some(row) = row else {
+        let Some(row) = row.filter(|row| row.project == project) else {
             return Some(Outcome::Error(format!("unknown run {run}")));
         };
         if row.status.is_live() {

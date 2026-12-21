@@ -105,7 +105,7 @@ async fn member<R: ChildRuns>(
 ) -> Result<Member> {
     match member {
         Waitable::Task(id) | Waitable::Worker(id) => tasks::group_member(app, ctx, id).await,
-        Waitable::Run(id) => Ok(match runs::ended(runs, id).await {
+        Waitable::Run(id) => Ok(match runs::ended(runs, ctx, id).await {
             None => Member::Open,
             Some(Outcome::Value(value)) => Member::Ended(value),
             Some(Outcome::Error(error)) => Member::Failed(error),
@@ -448,7 +448,7 @@ pub(super) async fn check<R: ChildRuns>(
                 None => Ok(Checked::Pending),
             }
         }
-        WaitSpec::Run { run } => Ok(runs::check(runs, call, run).await),
+        WaitSpec::Run { run } => Ok(runs::check(runs, ctx, call, run).await),
         // Only the deadline ends a sleep; the engine records it.
         WaitSpec::Sleep => Ok(Checked::Pending),
     }
