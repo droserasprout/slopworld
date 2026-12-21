@@ -188,20 +188,16 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
         Checked::Pending
     );
 
-    // Done with the gate skipped: the waiting call's error, naming the task and why.
+    // Done with the gate skipped: ended, but not ok.
     let skipped = Gate {
         skipped: "no time".into(),
         ..Gate::default()
     };
     end(&fixture, &task, Status::Done, Some(skipped), &[]).await;
-    let Checked::Ready(Outcome::Error(error)) =
-        fixture.check(&ctx, "task.send", args.clone(), &spec).await
-    else {
-        panic!("expected the call's error");
-    };
-    assert!(
-        error.contains(&task) && error.contains("no time"),
-        "{error}"
+    let value = ready(fixture.check(&ctx, "task.send", args.clone(), &spec).await);
+    assert_eq!(
+        (value["status"].as_str(), value["ok"].as_bool()),
+        (Some("done"), Some(false))
     );
 
     // Done on a passed gate: ok.
@@ -239,7 +235,7 @@ async fn a_gated_wait_holds_the_task_and_is_ok_only_on_a_passed_gate() {
 }
 
 #[tokio::test]
-async fn a_gated_wait_that_ends_without_passing_is_the_calls_error() {
+async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
     let fixture = Fixture::new(&["true"]).await;
     let ctx = fixture.ctx();
     let send = json!({"to": "agent", "text": "Fix", "wait": true});
@@ -250,23 +246,18 @@ async fn a_gated_wait_that_ends_without_passing_is_the_calls_error() {
         attempts: 3,
         ..Gate::default()
     };
-    for (name, args, status, gate, expected) in [
-        (
-            "task.send",
-            &send,
-            Status::Done,
-            Some(exhausted.clone()),
-            "still failed after 3 attempts",
-        ),
-        ("task.send", &send, Status::Failed, None, "ended failed"),
-        ("task.send", &send, Status::Canceled, None, "ended canceled"),
-        (
-            "worker.spawn",
-            &spawn,
-            Status::Done,
-            Some(exhausted),
-            "still failed after 3 attempts",
-        ),
+    let passed = Gate {
+        passed: true,
+        attempts: 1,
+        ..Gate::default()
+    };
+    for (name, args, status, gate, ok) in [
+        ("task.send", &send, Status::Done, Some(passed.clone()), true),
+        ("task.send", &send, Status::Done, Some(exhausted.clone()), false),
+        ("task.send", &send, Status::Failed, None, false),
+        ("task.send", &send, Status::Canceled, None, false),
+        ("worker.spawn", &spawn, Status::Done, Some(passed), true),
+        ("worker.spawn", &spawn, Status::Done, Some(exhausted), false),
     ] {
         let Executed::Wait { spec, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
         else {
@@ -276,13 +267,15 @@ async fn a_gated_wait_that_ends_without_passing_is_the_calls_error() {
             panic!("expected a task wait");
         };
         end(&fixture, task, status, gate, &[]).await;
-        let Checked::Ready(Outcome::Error(error)) =
-            fixture.check(&ctx, name, args.clone(), &spec).await
-        else {
-            panic!("{name} {status:?}: expected the call's error");
+        let value = ready(fixture.check(&ctx, name, args.clone(), &spec).await);
+        let task_value = if name == "worker.spawn" {
+            &value["task"]
+        } else {
+            &value
         };
-        assert!(error.contains(task.as_str()), "{error}");
-        assert!(error.contains(expected), "{error}");
+        assert_eq!(task_value["id"], task.as_str(), "{name} {status:?}");
+        assert_eq!(task_value["status"], status.name(), "{name} {status:?}");
+        assert_eq!(task_value["ok"], ok, "{name} {status:?}");
     }
 }
 
@@ -643,10 +636,9 @@ async fn a_gated_tasks_ok_follows_its_recipients_project_checks_not_the_runs() {
         ..Gate::default()
     };
     end(&fixture, &id(&effect), Status::Done, Some(failed), &[]).await;
-    let checked = fixture.check(&ctx, "task.send", args, &spec).await;
-    assert!(
-        matches!(&checked, Checked::Ready(Outcome::Error(error)) if error.contains("did not pass")),
-        "{checked:?}"
+    assert_eq!(
+        ready(fixture.check(&ctx, "task.send", args, &spec).await)["ok"],
+        false
     );
 }
 

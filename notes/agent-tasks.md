@@ -58,7 +58,7 @@ answer never reads as the new one; it keeps them in `set_aside` and restores the
 recipient exits without taking the follow-up (any other status change drops them). `hold_gate` (set by the sender only, e.g. a flow's
 `wait=True`, before a follow-up delivers; a finished task can be held for its next finish) gates the task when the project has checks; the gate record's `passed` says
 whether the round passed, which is what a gated waiter reads as `ok`; a flow's `wait=True`
-call resumes only on `ok` and errors on any other end.
+call returns the task on any end, with `ok` false unless it passed.
 
 Flow runs act through `flows/executor/` with the same store calls and permission checks as
 an agent, sending as `flow:NAME#RUN`. Their board edits carry a `run:index:seq` token
