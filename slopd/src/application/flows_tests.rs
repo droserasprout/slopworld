@@ -1455,3 +1455,83 @@ async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
     engine.shutdown().await;
     looping.abort();
 }
+
+/// Writes `count` library files `lNNNN.star` into the project's directory, as on disk.
+fn fill_on_disk(app: &Application, from: usize, count: usize) {
+    let dir = flow_dir(app);
+    std::fs::create_dir_all(&dir).expect("dir");
+    for n in from..from + count {
+        std::fs::write(dir.join(format!("l{n:04}.star")), "x = 1\n").expect("file");
+    }
+}
+
+#[tokio::test]
+async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overfull_one() {
+    let app = app();
+    let flows = Flows::new(&app);
+    // The flow and its tests take the directory to the limit exactly.
+    fill_on_disk(&app, 0, MAX_FILES - 2);
+    let mut request = save_request("m", FLOW, None);
+    request.test_text = Some(TESTS.into());
+    flows.save(&Caller::Host, request).await.expect("saved at the limit");
+    let refusal = refused(save(&app, &Caller::Host, "n", FLOW, None).await);
+    assert!(
+        matches!(&refusal, Refusal::Invalid(message) if message.contains("at most")),
+        "{refusal:?}"
+    );
+    assert!(!flow_dir(&app).join("n.star").exists());
+    // A replace adds no file.
+    let edited = format!("{FLOW}# edited\n");
+    save(&app, &Caller::Host, "m", &edited, Some(&hash(FLOW)))
+        .await
+        .expect("replaced at the limit");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "m",
+            SettingsChange {
+                mode: Some(FlowMode::DryRun),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("dry run");
+    let mut other = save_request("o", FLOW, None);
+    other.project = "other".into();
+    flows.save(&Caller::Host, other).await.expect("other's flow");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "other",
+            "o",
+            SettingsChange {
+                mode: Some(FlowMode::DryRun),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("dry run");
+
+    // Grown past it on disk: the project reads as overfull, the others still run.
+    fill_on_disk(&app, MAX_FILES, 1);
+    assert!(flows.read(&Caller::Host, "own", "m", None).await.is_err());
+    let active = flows.active().await.expect("the other project's flows");
+    let names: Vec<&str> = active.iter().map(|flow| flow.name.as_str()).collect();
+    assert_eq!(names, ["o"]);
+    let listed = flows.list(&Caller::Host, None).await.expect("listed");
+    assert!(listed.iter().all(|view| view.project == OTHER));
+    assert!(flows.list(&Caller::Host, Some("own")).await.is_err());
+
+    // Deleting needs no whole read, and brings it back within the limit.
+    flows
+        .delete(&Caller::Host, "own", "m")
+        .await
+        .expect("deleted in an overfull directory");
+    assert!(!flow_dir(&app).join("m.star").exists());
+    assert!(!flow_dir(&app).join("m_test.star").exists());
+    assert_eq!(
+        flows.files().read(OWN).await.expect("readable").on_disk(),
+        MAX_FILES - 1
+    );
+}

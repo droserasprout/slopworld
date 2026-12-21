@@ -36,7 +36,7 @@ use crate::flows::engine::isolate::{CheckParts, check_isolated, check_parts_isol
 use crate::flows::events::Actor;
 use crate::flows::events::ColumnRef;
 use crate::flows::library::{
-    FlowFiles, LiveCount, MAX_FILE_BYTES, ProjectFiles, Revision, SharedDb, flow_file, test_file,
+    FlowFiles, LiveCount, MAX_FILE_BYTES, MAX_FILES, ProjectFiles, TooManyFiles, Revision, SharedDb, flow_file, test_file,
 };
 use crate::flows::store::FlowMode;
 use crate::flows::workspace::{LiveWorkspace, Owner};
@@ -189,6 +189,29 @@ impl SaveRequest {
         Ok(())
     }
 
+    /// The directory stays within [`MAX_FILES`] after the save: its new flow file and tests
+    /// count. A save that adds no file is never refused for the count.
+    fn check_count(&self, files: &ProjectFiles) -> Result<(), Refusal> {
+        let name = &self.name;
+        let before = files.on_disk();
+        let mut after = before;
+        if files.text(name).is_none() {
+            after += 1;
+        }
+        match self.test_text.as_deref() {
+            None => {}
+            Some("") => after -= usize::from(files.test_text(name).is_some()),
+            Some(_) => after += usize::from(files.test_text(name).is_none()),
+        }
+        if after > MAX_FILES && after > before {
+            return Err(Refusal::Invalid(format!(
+                "The project holds {before} flow and test files; a project holds at most \
+                 {MAX_FILES}. Delete flows to make room."
+            )));
+        }
+        Ok(())
+    }
+
     /// A create finds no file; a replace names the version on disk.
     fn check_base(&self, on_disk: Option<&str>) -> Result<(), Refusal> {
         let name = &self.name;
@@ -297,7 +320,8 @@ impl Flows {
         project: Option<&str>,
     ) -> Result<Vec<FlowView>> {
         let config = self.config().await;
-        let projects: Vec<&ProjectCfg> = match project.filter(|p| !p.is_empty()) {
+        let project_filter = project.filter(|p| !p.is_empty());
+        let projects: Vec<&ProjectCfg> = match project_filter {
             Some(wanted) => find_project(&config, wanted).into_iter().collect(),
             None => config.projects.iter().collect(),
         };
@@ -306,7 +330,16 @@ impl Flows {
             if caller.may_read(&project.id).is_err() {
                 continue;
             }
-            let files = self.files().read(&project.id).await?;
+            let files = match self.files().read(&project.id).await {
+                Ok(files) => files,
+                // One overfull directory hides its own flows, not every project's; asked
+                // for by name, it answers why.
+                Err(error) if project_filter.is_none() && too_many(&error) => {
+                    tracing::warn!("listing flows: {error:#}");
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
             let live = self.files().live_counts(&project.id).await?;
             for name in files.names() {
                 views.push(
@@ -475,6 +508,7 @@ impl Flows {
             _ => true,
         };
         let loaders = files.loaders_of(name);
+        request.check_count(&files)?;
 
         // Plan: the files, and every settings entry the save changes.
         let file = flow_file(name);
@@ -564,10 +598,12 @@ impl Flows {
         let _writes = self.runtime().writes.lock().await;
         let config = self.config().await;
         let project = resolve(&config, project)?.clone();
-        let files = self.files().read(&project.id).await?;
-        if files.text(name).is_none() {
+        // The two files alone, not the directory: a directory grown past `MAX_FILES` on disk
+        // reads as nothing else, and deleting is how it recovers.
+        if !self.files().has_file(&project.id, &flow_file(name)).await? {
             return Err(no_flow(name));
         }
+        let has_tests = self.files().has_file(&project.id, &test_file(name)).await?;
         let owner = project
             .flows
             .get(name)
@@ -580,7 +616,7 @@ impl Flows {
             .into());
         }
         let mut changes = vec![FlowFiles::retire(&project.id, &flow_file(name))];
-        if files.test_text(name).is_some() {
+        if has_tests {
             changes.push(FlowFiles::retire(&project.id, &test_file(name)));
         }
         let request = project
@@ -1151,7 +1187,16 @@ impl Flows {
             if candidates.is_empty() {
                 continue;
             }
-            let files = self.files().read(&project.id).await?;
+            let files = match self.files().read(&project.id).await {
+                Ok(files) => files,
+                // An overfull directory stays so until the user deletes flows: retrying
+                // would stall every other project's flows, so its own wait for the fix.
+                Err(error) if too_many(&error) => {
+                    tracing::warn!("reading active flows: {error:#}");
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
             for (name, settings) in candidates {
                 if files.text(name).is_none() {
                     continue;
@@ -1255,6 +1300,11 @@ impl Flows {
             declaration: view.declaration,
         })
     }
+}
+
+/// A read refused for a directory past [`MAX_FILES`].
+fn too_many(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<TooManyFiles>().is_some()
 }
 
 /// A check of `flow` found no free child: no verdict on the flow, so the engine tries again.

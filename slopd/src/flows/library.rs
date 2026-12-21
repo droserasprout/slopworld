@@ -34,8 +34,25 @@ pub(crate) const DIRECTORY: &str = "flows";
 pub(crate) const MAX_FILE_BYTES: usize = 1 << 20;
 
 /// Files read from one project directory, by more than this, are refused (a flow `load()`s
-/// among them; a directory this full is not a set of flows).
-const MAX_FILES: usize = 1000;
+/// among them; a directory this full is not a set of flows). Saves keep a directory within it;
+/// one grown past it on disk reads as [`TooManyFiles`], and deleting flows recovers it.
+pub(crate) const MAX_FILES: usize = 1000;
+
+/// A project directory holds more than [`MAX_FILES`] flow files: no read of it is whole.
+#[derive(Debug)]
+pub(crate) struct TooManyFiles(pub(crate) PathBuf);
+
+impl std::fmt::Display for TooManyFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} holds more than {MAX_FILES} flow files; delete flows to read it again",
+            self.0.display()
+        )
+    }
+}
+
+impl std::error::Error for TooManyFiles {}
 
 /// `deliver` → `deliver.star`.
 pub(crate) fn flow_file(name: &str) -> String {
@@ -72,6 +89,9 @@ pub(crate) struct ProjectFiles {
     flows: Sources,
     /// Test texts by flow name.
     tests: BTreeMap<String, String>,
+    /// Flow and test files on disk, those too large or not UTF-8 to read included: what
+    /// [`MAX_FILES`] counts.
+    on_disk: usize,
 }
 
 impl ProjectFiles {
@@ -86,6 +106,11 @@ impl ProjectFiles {
 
     pub(crate) fn text(&self, name: &str) -> Option<&str> {
         self.flows.get(&flow_file(name)).map(String::as_str)
+    }
+
+    /// Flow and test files the directory holds, as [`MAX_FILES`] counts them.
+    pub(crate) fn on_disk(&self) -> usize {
+        self.on_disk
     }
 
     pub(crate) fn test_text(&self, name: &str) -> Option<&str> {
@@ -192,6 +217,7 @@ impl ProjectFiles {
                 .iter()
                 .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
                 .collect(),
+            on_disk: flows.len() + tests.len(),
         }
     }
 }
@@ -247,6 +273,19 @@ impl FlowFiles {
         tokio::task::spawn_blocking(move || read_dir(&dir))
             .await
             .context("reading flow files stopped")?
+    }
+
+    /// Whether `file` of `project` is on disk as a plain file, as [`Self::read`] would find it.
+    /// Reads no directory listing, so it answers in a directory past [`MAX_FILES`] too.
+    pub(crate) async fn has_file(&self, project: &str, file: &str) -> Result<bool> {
+        let path = self.project_dir(project).join(file);
+        tokio::task::spawn_blocking(move || match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => Ok(metadata.is_file()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
+        })
+        .await
+        .context("reading a flow file stopped")?
     }
 
     /// The stamps of every project's flow files.
@@ -426,11 +465,10 @@ fn read_dir(dir: &Path) -> Result<ProjectFiles> {
             continue;
         }
         count += 1;
-        anyhow::ensure!(
-            count <= MAX_FILES,
-            "{} holds more than {MAX_FILES} flow files",
-            dir.display()
-        );
+        if count > MAX_FILES {
+            return Err(TooManyFiles(dir.to_owned()).into());
+        }
+        files.on_disk = count;
         if usize::try_from(metadata.len()).map_or(true, |len| len > MAX_FILE_BYTES) {
             tracing::warn!(
                 "skipping flow file {}: larger than {} KiB",
