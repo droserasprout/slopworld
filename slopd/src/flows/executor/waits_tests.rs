@@ -405,3 +405,70 @@ async fn an_event_shows_only_what_the_run_may_read() {
     assert!(event.card.is_none());
     assert_eq!(event.details, json!({}));
 }
+
+#[tokio::test]
+async fn each_tick_scans_only_what_was_appended_since_the_last() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.index = 5;
+    let args = json!({"trigger": {"type": "event", "kind": "worktree.created", "filter": {}}});
+    let (spec, _) = wait(fixture.execute(&ctx, "wait_event", args.clone()).await);
+    let WaitSpec::Event {
+        after_board,
+        after_workspace,
+        ..
+    } = spec.clone()
+    else {
+        panic!("expected an event wait");
+    };
+    let log = &fixture.app.services.flow_events.workspace;
+    let scans = &fixture.executor.scans;
+    assert_eq!(scans.get("r1", 5), None);
+
+    // A tick over unrelated events remembers how far it read.
+    log.record(created(ELSEWHERE, "elsewhere"));
+    log.record(created(ELSEWHERE, "again"));
+    assert_eq!(
+        fixture.check(&ctx, "wait_event", args.clone(), &spec).await,
+        Checked::Pending
+    );
+    let read = scans.get("r1", 5).unwrap();
+    assert_eq!(
+        (read.board, read.workspace),
+        (after_board, after_workspace + 2)
+    );
+    // The next tick starts there: a position past an event means it is not read again.
+    // (Shown by placing the position beyond a matching event.)
+    log.record(created(PROJECT, "skipped"));
+    let skipped = crate::flows::executor::scans::Positions {
+        board: read.board,
+        workspace: read.workspace + 1,
+    };
+    scans.record("r1", 5, skipped, ctx.now_ms);
+    assert_eq!(
+        fixture.check(&ctx, "wait_event", args.clone(), &spec).await,
+        Checked::Pending
+    );
+    assert_eq!(scans.get("r1", 5), Some(skipped));
+    log.record(created(PROJECT, "found"));
+    let found = ready(fixture.check(&ctx, "wait_event", args.clone(), &spec).await);
+    assert_eq!(found["worktree"]["name"], "found");
+    // Satisfied: the wait's positions are gone.
+    assert_eq!(scans.get("r1", 5), None);
+
+    // A restarted executor knows no positions: its first tick catches up from the wait's
+    // own start and finds the first match there.
+    let restarted = crate::flows::executor::DaemonExecutor::new(
+        &fixture.app,
+        super::super::tests::FakeRuns::default(),
+    );
+    let caught = restarted
+        .check(&ctx, &call("wait_event", args.clone()), &spec, None)
+        .await;
+    assert_eq!(ready(caught)["worktree"]["name"], "skipped");
+
+    // Cancelling the run drops what its waits had read.
+    scans.record("r1", 5, read, ctx.now_ms);
+    fixture.executor.cancel(&ctx).await.unwrap();
+    assert_eq!(scans.get("r1", 5), None);
+}

@@ -1,7 +1,7 @@
 //! The core waits (`wait_any`, `wait_all`, `wait_event`, `sleep`) and the re-check of every
 //! [`WaitSpec`]. A check reads state, not just the event that woke it: a task that already
 //! ended, a card already in its column. An event wait matches the event the engine passes;
-//! without one (the tick after a restart) it scans once from the wait's positions.
+//! without one (every maintenance tick) it scans the outboxes incrementally (`scans`).
 //!
 //! Group waits answer in the order the script listed its operands, read from the waiting
 //! call's `of`.
@@ -14,6 +14,7 @@ use serde_json::{Value as Json, json};
 use super::args::decode;
 use super::board::Boards;
 use super::refs::Waitable;
+use super::scans::{Positions, ScanPositions};
 use super::{board, deadline, inbox, runs, tasks, worktrees};
 use crate::application::Application;
 use crate::config::BoardAccess;
@@ -185,42 +186,48 @@ fn wanted(
         && crate::flows::filter::matches(trigger, event)
 }
 
-/// The first matching event after the wait's positions, reading both outboxes.
+/// The first matching event after `from`, reading both outboxes, and how far the scan
+/// read (its new positions when nothing matched). `after_*` are the wait's own start.
 async fn first_match(
     app: &Application,
     ctx: &RunContext,
     trigger: &TriggerSpec,
-    after_board: i64,
-    after_workspace: i64,
-) -> Result<Option<WorkspaceEvent>> {
+    (after_board, after_workspace): (i64, i64),
+    from: Positions,
+) -> Result<(Option<WorkspaceEvent>, Positions)> {
     let sources: [(Arc<dyn EventSource>, i64); 2] = [
-        (app.services.flow_events.board.clone(), after_board),
-        (app.services.flow_events.workspace.clone(), after_workspace),
+        (app.services.flow_events.board.clone(), from.board),
+        (app.services.flow_events.workspace.clone(), from.workspace),
     ];
-    for (source, after) in sources {
+    let mut reached = [from.board, from.workspace];
+    for (slot, (source, after)) in sources.into_iter().enumerate() {
         let (ctx, trigger) = (ctx.clone(), trigger.clone());
-        let found = tokio::task::spawn_blocking(move || {
+        let (found, position) = tokio::task::spawn_blocking(move || {
             let mut position = after;
             loop {
                 let page = source.read_after(position, PAGE)?;
                 let Some(last) = page.last() else {
-                    return anyhow::Ok(None);
+                    return anyhow::Ok((None, position));
                 };
                 position = last.seq;
                 if let Some(event) = page
                     .into_iter()
                     .find(|event| wanted(&ctx, &trigger, after_board, after_workspace, event))
                 {
-                    return Ok(Some(event));
+                    return Ok((Some(event), position));
                 }
             }
         })
         .await??;
         if found.is_some() {
-            return Ok(found);
+            return Ok((found, from));
+        }
+        if let Some(reached) = reached.get_mut(slot) {
+            *reached = position;
         }
     }
-    Ok(None)
+    let [board, workspace] = reached;
+    Ok((None, Positions { board, workspace }))
 }
 
 /// A workspace event as a flow reads it, its subjects read now (a removed subject keeps
@@ -367,6 +374,7 @@ fn sleep(ctx: &RunContext, call: &Call) -> Result<Executed> {
 pub(super) async fn check<R: ChildRuns>(
     app: &Application,
     runs: &R,
+    scans: &ScanPositions,
     ctx: &RunContext,
     call: &Call,
     spec: &WaitSpec,
@@ -402,16 +410,32 @@ pub(super) async fn check<R: ChildRuns>(
             after_board,
             after_workspace,
         } => {
-            // The engine passes the event that woke the wait; only the tick after a
-            // restart comes without one, and then one catch-up scan from the wait's
-            // positions finds what was appended while the engine was down.
+            // A waking event is checked alone. The tick (no event) scans from where this
+            // wait's last scan stopped (after a restart: from the wait's own start), so each
+            // event is read once per wait.
             let found = match event {
                 Some(event) => wanted(ctx, trigger, *after_board, *after_workspace, event)
                     .then(|| event.clone()),
-                None => first_match(app, ctx, trigger, *after_board, *after_workspace).await?,
+                None => {
+                    let from = scans.start(
+                        &ctx.run,
+                        ctx.index,
+                        Positions {
+                            board: *after_board,
+                            workspace: *after_workspace,
+                        },
+                    );
+                    let start = (*after_board, *after_workspace);
+                    let (found, reached) = first_match(app, ctx, trigger, start, from).await?;
+                    if found.is_none() {
+                        scans.record(&ctx.run, ctx.index, reached, ctx.now_ms);
+                    }
+                    found
+                }
             };
             match found {
                 Some(event) => {
+                    scans.forget(&ctx.run, ctx.index);
                     let value = event_value(app, ctx, &event).await?;
                     Ok(Checked::Ready(Outcome::Value(serde_json::to_value(value)?)))
                 }

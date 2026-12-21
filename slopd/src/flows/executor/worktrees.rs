@@ -124,11 +124,26 @@ struct CreateArgs {
     cards: Json,
 }
 
+/// The permissions a worktree write needs, checked before its effect (and by a dry run,
+/// which then fails where the real call would).
+pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
+    match call.name.as_str() {
+        "worktree.create" | "worktree.rebase" | "worktree.remove" | "checks.run" => {
+            require(ctx.permissions.worktrees, "worktrees")
+        }
+        "worktree.land" => {
+            require(ctx.permissions.worktrees, "worktrees")?;
+            require(ctx.permissions.land, "land")
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Creates a managed worktree and links the given cards to it. The cards are read first,
 /// so an unknown card refuses before anything exists.
 async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: CreateArgs = decode(call)?;
-    require(ctx.permissions.worktrees, "worktrees")?;
+    authorize(ctx, call)?;
     let project = project(app, ctx).await?;
     let references = refs::cards(&args.cards)?;
     let linked = if references.is_empty() {
@@ -165,7 +180,7 @@ async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
 
 async fn rebase(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: WorktreeArgs = decode(call)?;
-    require(ctx.permissions.worktrees, "worktrees")?;
+    authorize(ctx, call)?;
     dry::worktree(&args.worktree)?;
     let onto = args.onto.unwrap_or_else(|| "main".to_owned());
     let rebased = Worktrees::new(app)
@@ -182,8 +197,7 @@ async fn rebase(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
 /// Lands as the run: no overrides (those are the root token's), attached sessions stay.
 async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: WorktreeArgs = decode(call)?;
-    require(ctx.permissions.worktrees, "worktrees")?;
-    require(ctx.permissions.land, "land")?;
+    authorize(ctx, call)?;
     dry::worktree(&args.worktree)?;
     let project = project(app, ctx).await?;
     let request = LandRequest {
@@ -239,7 +253,7 @@ fn refusal(report: &crate::application::landing::LandReport) -> String {
 
 async fn remove(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: WorktreeArgs = decode(call)?;
-    require(ctx.permissions.worktrees, "worktrees")?;
+    authorize(ctx, call)?;
     dry::worktree(&args.worktree)?;
     let project = project(app, ctx).await?;
     let removed = Box::pin(Worktrees::new(app).remove_worktree(
@@ -266,7 +280,7 @@ async fn remove(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
 /// to run is a pass at once.
 async fn run_checks(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: WorktreeArgs = decode(call)?;
-    require(ctx.permissions.worktrees, "worktrees")?;
+    authorize(ctx, call)?;
     let deadline = deadline(ctx, args.timeout.as_deref())?;
     let project = project(app, ctx).await?;
     let worktree = record(app, &project, &args.worktree)?;

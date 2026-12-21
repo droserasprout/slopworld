@@ -162,7 +162,7 @@ pub(crate) async fn followup_destination(
     }
     let may_reopen = cap.may_create()
         || m.sessions
-            .task_participant(caller)
+            .sender_participant(caller)
             .await
             .is_ok_and(|caller| caller.identity == task.from_id);
     Ok(FollowupDestination {
@@ -219,7 +219,7 @@ pub(crate) async fn followup(
             // The sender's identity now, under this admission, for the reopen's record.
             let by = Writer::from(
                 &m.sessions
-                    .task_participant(&sender)
+                    .sender_participant(&sender)
                     .await
                     .map_err(|e| err(Failure::Invalid, e))?,
             );

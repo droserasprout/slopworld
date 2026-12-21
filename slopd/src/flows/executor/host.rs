@@ -1,22 +1,22 @@
 //! `host.run` and `prompt`.
 //!
 //! `host.run` executes an allowlisted program outside the sandbox: the command must equal
-//! an entry of `ctx.host_commands` (the owner's grant narrowed by the flow's limits), runs
-//! without a shell (values reach it only as arguments and environment variables), in a
-//! worktree of the run's project or the project checkout, with a timeout (default 10m) and
-//! each output stream capped at [`OUTPUT_CAP`]. A non-zero exit or a timeout is a value.
+//! an entry of `ctx.host_commands` (the owner's grant narrowed by the flow's limits), is
+//! resolved on the daemon's PATH before the script's environment applies, and runs without
+//! a shell (values reach it only as arguments and environment variables; `PATH`, loader and
+//! shell startup variables are refused), in a worktree of the run's project or the project
+//! checkout, in its own process group with a timeout (default 10m) and each output stream
+//! capped at [`OUTPUT_CAP`]. A non-zero exit or a timeout is a value.
 //!
 //! `prompt` renders a Library prompt (kind `prompt`) with `{{name}}` placeholders, the
 //! syntax Library prompts already use (`prompt::render_vars`).
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::Value as Json;
-use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::args::decode;
 use super::worktrees::record;
@@ -26,6 +26,7 @@ use crate::config::LibraryItemKind;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
 use crate::flows::exec::{Executed, RunContext};
+use crate::process::{CaptureLimits, TimedOut};
 
 /// Bytes kept of each of stdout and stderr.
 pub(super) const OUTPUT_CAP: usize = 64 * 1024;
@@ -60,12 +61,59 @@ fn env_value(value: &Json) -> String {
     }
 }
 
-async fn run(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
-    let args: RunArgs = decode(call)?;
+/// Environment variables a script may not set: they change which program runs or what it
+/// loads before its own code (the program search path, the dynamic loader, shell startup
+/// files), which would get around the exact-program allowlist.
+fn forbidden_env(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    matches!(upper.as_str(), "PATH" | "BASH_ENV" | "ENV")
+        || upper.starts_with("LD_")
+        || upper.starts_with("DYLD_")
+}
+
+/// The allowlisted program as an absolute path, found before the script's environment
+/// applies: an absolute entry as it is, a bare name on the daemon's own PATH (absolute
+/// directories only, so neither the working directory nor a script-chosen PATH decides it).
+fn program(command: &str) -> Result<PathBuf> {
+    let path = std::path::Path::new(command);
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    if command.contains('/') {
+        bail!("host command {command:?} must be a bare program name or an absolute path");
+    }
+    let search = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&search)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(command))
+        .find(|candidate| crate::runtime::is_executable(candidate))
+        .ok_or_else(|| anyhow!("host command {command:?} is not on the daemon's PATH"))
+}
+
+/// The program `host.run` may execute for `args`: allowlisted, with an environment that
+/// cannot change which program runs. A dry run checks the same.
+fn allowed_program(ctx: &RunContext, args: &RunArgs) -> Result<PathBuf> {
     require(
         ctx.host_commands.contains(&args.command),
         &format!("host_commands: {}", args.command),
     )?;
+    if let Some(name) = args.env.keys().find(|name| forbidden_env(name)) {
+        bail!("host.run may not set {name}: it changes which program runs or what it loads");
+    }
+    program(&args.command)
+}
+
+/// `host.run`'s checks before its effect, for a dry run.
+pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
+    if call.name == "host.run" {
+        allowed_program(ctx, &decode(call)?)?;
+    }
+    Ok(())
+}
+
+async fn run(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: RunArgs = decode(call)?;
+    let program = allowed_program(ctx, &args)?;
     let timeout =
         crate::config::timer_trigger::duration(args.timeout.as_deref().unwrap_or(DEFAULT_TIMEOUT))
             .map_err(|error| anyhow!("timeout: {error:#}"))?;
@@ -74,69 +122,43 @@ async fn run(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         None | Some("") => PathBuf::from(crate::config::expand(&project.dir)),
         Some(selector) => PathBuf::from(record(app, &project, selector)?.path),
     };
-    let mut command = tokio::process::Command::new(&args.command);
+    let mut command = tokio::process::Command::new(program);
     command
         .args(&args.args)
         .envs(args.env.iter().map(|(key, value)| (key, env_value(value))))
-        .current_dir(&cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .current_dir(&cwd);
     done(execute_command(command, Duration::from_secs(timeout)).await?)
 }
 
-/// Runs `command` to its end or `timeout`, keeping the first [`OUTPUT_CAP`] bytes of each
-/// stream and draining the rest, so a chatty program never blocks on a full pipe.
+/// Runs `command` in its own process group to its end or `timeout`, keeping the first
+/// [`OUTPUT_CAP`] bytes of each stream and draining the rest (`crate::process`). On timeout
+/// the whole group is killed, so a script's own children do not outlive it.
 pub(super) async fn execute_command(
     mut command: tokio::process::Command,
     timeout: Duration,
 ) -> Result<values::CommandResult> {
-    let mut child = command.spawn().context("starting the command")?;
-    let stdout = child.stdout.take().context("command stdout")?;
-    let stderr = child.stderr.take().context("command stderr")?;
-    let finished = async {
-        let (stdout, stderr, status) = tokio::join!(capped(stdout), capped(stderr), child.wait());
-        (stdout, stderr, status)
+    let limits = CaptureLimits {
+        stdout: OUTPUT_CAP,
+        stderr: OUTPUT_CAP,
     };
-    let Ok((stdout, stderr, status)) = tokio::time::timeout(timeout, finished).await else {
-        // `kill_on_drop` ends the program with the dropped child; reap it here as well.
-        if let Err(error) = child.start_kill() {
-            tracing::debug!("killing a timed-out host command: {error}");
+    let output = match crate::process::run_bounded(&mut command, timeout, limits).await {
+        Ok(output) => output,
+        Err(error) if error.is::<TimedOut>() => {
+            return Ok(values::CommandResult {
+                ok: false,
+                code: -1,
+                stdout: String::new(),
+                stderr: format!("timed out after {}s", timeout.as_secs()),
+            });
         }
-        if let Err(error) = child.wait().await {
-            tracing::debug!("reaping a timed-out host command: {error}");
-        }
-        return Ok(values::CommandResult {
-            ok: false,
-            code: -1,
-            stdout: String::new(),
-            stderr: format!("timed out after {}s", timeout.as_secs()),
-        });
+        Err(error) => return Err(error.context("running the command")),
     };
-    let status = status.context("waiting for the command")?;
-    let code = status.code().map_or(-1, i64::from);
     Ok(values::CommandResult {
-        ok: status.success(),
-        code,
-        stdout: stdout?,
-        stderr: stderr?,
+        ok: output.status.success(),
+        code: output.status.code().map_or(-1, i64::from),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
-}
-
-async fn capped(mut stream: impl AsyncRead + Unpin) -> Result<String> {
-    let mut kept = Vec::new();
-    // On the heap: two of these inside the command's future would make it large.
-    let mut buffer = vec![0_u8; 8192];
-    loop {
-        let read = stream.read(&mut buffer).await?;
-        if read == 0 {
-            break;
-        }
-        let room = OUTPUT_CAP.saturating_sub(kept.len());
-        kept.extend_from_slice(buffer.get(..read.min(room)).unwrap_or_default());
-    }
-    Ok(String::from_utf8_lossy(&kept).into_owned())
 }
 
 #[derive(Deserialize)]

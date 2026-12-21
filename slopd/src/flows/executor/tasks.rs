@@ -238,6 +238,51 @@ async fn link_cards(
 
 // ── Calls ──────────────────────────────────────────────────────────────
 
+/// The checks a task or worker write makes before its effect, for a dry run to fail where
+/// the real call would. Placeholders a dry run made earlier (tasks, agents) pass.
+pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) -> Result<()> {
+    let placeholder = |key: &str| {
+        call.args
+            .get(key)
+            .and_then(Json::as_str)
+            .is_some_and(dry::is_placeholder)
+    };
+    match call.name.as_str() {
+        "task.send" => {
+            let args: SendArgs = decode(call)?;
+            let to_placeholder = args
+                .to
+                .get("id")
+                .and_then(Json::as_str)
+                .is_some_and(dry::is_placeholder);
+            if !to_placeholder {
+                recipient(app, ctx, &args.to).await?;
+            }
+            if !Subject::list(&args.link)?.is_empty() {
+                Boards::open(app, ctx, BoardAccess::Write).await?;
+            }
+        }
+        "task.followup" if !placeholder("task") => {
+            let args: FollowupArgs = decode(call)?;
+            followable(app, ctx, &args.task).await?;
+        }
+        "task.cancel" if !placeholder("task") => {
+            let args: TaskArgs = decode(call)?;
+            cancellable(app, ctx, &args.task).await?;
+        }
+        "worker.spawn" => {
+            let args: SpawnArgs = decode(call)?;
+            let policy = owner_policy(app, ctx).await?;
+            require(
+                policy.allows(&args.template),
+                &format!("workers: {}", args.template),
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct SendArgs {
     to: Json,
@@ -297,14 +342,11 @@ struct FollowupArgs {
     timeout: Option<String>,
 }
 
-/// Follows up on a task the run sent, reopening it when finished (before the delivery
-/// returns), so the next wait does not see the previous result.
-async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
-    let args: FollowupArgs = decode(call)?;
-    let deadline = deadline(ctx, args.timeout.as_deref())?;
-    let label = ctx.actor.label();
-    let task = task(app, &args.task).await?;
-    if task.from_id != label {
+/// A task the run may follow up on: one it sent, whose live recipient its `followup` scope
+/// reaches.
+async fn followable(app: &Application, ctx: &RunContext, id: &str) -> Result<Task> {
+    let task = task(app, id).await?;
+    if task.from_id != ctx.actor.label() {
         bail!(
             "a run follows up only on tasks it sent; task {} is not one",
             task.id
@@ -323,6 +365,16 @@ async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Ex
         .await
         .ok_or_else(|| anyhow!("the recipient of task {} no longer exists", task.id))?;
     reaches(ctx, &session, &project(app, ctx).await?.name, "followup")?;
+    Ok(task)
+}
+
+/// Follows up on a task the run sent, reopening it when finished (before the delivery
+/// returns), so the next wait does not see the previous result.
+async fn followup(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: FollowupArgs = decode(call)?;
+    let deadline = deadline(ctx, args.timeout.as_deref())?;
+    let label = ctx.actor.label();
+    followable(app, ctx, &args.task).await?;
     // `wait=True` holds the task before the reopen and the delivery: a recipient finishing
     // right after the text arrives is then already gated. A failed delivery leaves the hold,
     // which only gates the sender's own task more.
@@ -368,13 +420,11 @@ struct TaskArgs {
     timeout: Option<String>,
 }
 
-/// Cancels a task whose recipient the run's `cancel` scope reaches (as an agent caller
-/// supervises its workers), or a task the run sent to the host.
-async fn cancel(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
-    let args: TaskArgs = decode(call)?;
-    let task = task(app, &args.task).await?;
-    let label = ctx.actor.label();
-    if !(task.from_id == label && task.to_id == crate::tasks::HOST) {
+/// A task the run may cancel: its recipient within the `cancel` scope, or one the run sent
+/// to the host.
+async fn cancellable(app: &Application, ctx: &RunContext, id: &str) -> Result<Task> {
+    let task = task(app, id).await?;
+    if !(task.from_id == ctx.actor.label() && task.to_id == crate::tasks::HOST) {
         let session = app
             .sessions
             .session_cfg_by_identity(&task.to_id)
@@ -382,6 +432,15 @@ async fn cancel(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
             .ok_or_else(|| anyhow!("the run may not cancel task {}", task.id))?;
         reaches(ctx, &session, &project(app, ctx).await?.name, "cancel")?;
     }
+    Ok(task)
+}
+
+/// Cancels a task whose recipient the run's `cancel` scope reaches (as an agent caller
+/// supervises its workers), or a task the run sent to the host.
+async fn cancel(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
+    let args: TaskArgs = decode(call)?;
+    let task = cancellable(app, ctx, &args.task).await?;
+    let label = ctx.actor.label();
     let by = Writer::from(&participant(ctx));
     let ids = vec![task.id.clone()];
     let result = app

@@ -67,6 +67,31 @@ fn comment_rule(text: Option<&str>) -> Result<CommentRule> {
         .ok_or_else(|| anyhow!("comment must be none, optional or required, not {text:?}"))
 }
 
+/// `ask.host` and `notify.host`'s checks before their effect, for a dry run: the
+/// arguments an ask refuses and the subjects the run may not read.
+pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) -> Result<()> {
+    match call.name.as_str() {
+        "ask.host" => {
+            let args: AskArgs = decode(call)?;
+            comment_rule(args.comment.as_deref())?;
+            for choice in &args.choices {
+                comment_rule(choice.comment.as_deref())?;
+            }
+            if args.default.is_some() && args.deadline.is_none() {
+                bail!("a default answers at the deadline; set deadline too");
+            }
+            deadline(ctx, args.deadline.as_deref())?;
+            references(app, ctx, &args.about, true).await?;
+        }
+        "notify.host" => {
+            let args: NotifyArgs = decode(call)?;
+            references(app, ctx, &args.about, true).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Asks and parks on the decision. A deadline with a default is the Inbox's (the default
 /// answers when it passes); a deadline without one is the wait's, which then times out.
 async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
@@ -87,7 +112,7 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         bail!("a default answers at the deadline; set deadline too");
     }
     let deadline = deadline(ctx, args.deadline.as_deref())?;
-    let about = references(app, ctx, &args.about).await?;
+    let about = references(app, ctx, &args.about, false).await?;
     let request = AskRequest {
         project: ctx.project.clone(),
         asker: ctx.actor.clone(),
@@ -115,10 +140,19 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
     })
 }
 
-/// The decision's `about`, each subject one the run may read.
-async fn references(app: &Application, ctx: &RunContext, about: &Json) -> Result<Vec<Reference>> {
+/// The decision's `about`, each subject one the run may read. A dry run's placeholders
+/// (`dry`) pass unchecked; a real run has none.
+async fn references(
+    app: &Application,
+    ctx: &RunContext,
+    about: &Json,
+    dry: bool,
+) -> Result<Vec<Reference>> {
     let mut references = Vec::new();
     for subject in Subject::list(about)? {
+        if dry && super::dry::is_placeholder(subject.link().1) {
+            continue;
+        }
         references.push(match subject {
             Subject::Worktree(id) => Reference::new(RefKind::Worktree, id),
             Subject::Card(card) => {
@@ -155,7 +189,7 @@ struct NotifyArgs {
 async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: NotifyArgs = decode(call)?;
     // Checked like an ask's subjects, though a notice only names them.
-    references(app, ctx, &args.about).await?;
+    references(app, ctx, &args.about, false).await?;
     let settings = app
         .config_authority
         .read_config()

@@ -116,6 +116,23 @@ struct PromptArgs {
     text: String,
 }
 
+/// `agent.prompt` and `agent.stop`'s checks before their effect, for a dry run (an agent
+/// a dry run spawned is a placeholder and passes).
+pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) -> Result<()> {
+    let permission = match call.name.as_str() {
+        "agent.prompt" => "followup",
+        "agent.stop" => "lifecycle",
+        _ => return Ok(()),
+    };
+    let agent = call.args.get("agent").cloned().unwrap_or_default();
+    let agent = AgentRef::parse(&agent)?;
+    if matches!(&agent, AgentRef::Agent { id: Some(id), .. } if super::dry::is_placeholder(id)) {
+        return Ok(());
+    }
+    let session = visible(app, ctx, &agent).await?;
+    reaches_session(app, ctx, &session, permission).await
+}
+
 /// Types `text` into the agent's prompt and submits it, as a follow-up delivers: prepared
 /// under admission, readiness awaited outside it, submitted under the session operation.
 async fn prompt(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {

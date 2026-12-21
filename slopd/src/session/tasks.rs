@@ -46,13 +46,10 @@ impl SessionRuntime {
             .await
     }
 
-    /// Call under the session boundary, after transport authorization.
+    /// A task's sender or recipient: the host or a session. Call under the session
+    /// boundary, after transport authorization.
     pub(crate) async fn task_participant(&self, name: &str) -> Result<Participant> {
-        // A flow run is no session: its label is its identity (`flow:NAME#RUN`), which no
-        // session name can take, so an agent cannot pass for a run.
-        let identity = if name == crate::tasks::HOST
-            || crate::flows::events::Actor::run_label(name).is_some()
-        {
+        let identity = if name == crate::tasks::HOST {
             name.to_string()
         } else {
             let session = self
@@ -69,6 +66,19 @@ impl SessionRuntime {
             name: name.to_string(),
             identity,
         })
+    }
+
+    /// A sender acting on its own tasks, which may also be a flow run: the executor sends,
+    /// spawns and follows up as `flow:NAME#RUN`, the run's identity, which no session name
+    /// can take. Never a recipient: tasks go to sessions and the host only.
+    pub(crate) async fn sender_participant(&self, name: &str) -> Result<Participant> {
+        if crate::flows::events::Actor::run_label(name).is_some() {
+            return Ok(Participant {
+                name: name.to_string(),
+                identity: name.to_string(),
+            });
+        }
+        self.task_participant(name).await
     }
 }
 

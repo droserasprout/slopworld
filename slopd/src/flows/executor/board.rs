@@ -288,6 +288,28 @@ impl Boards {
     }
 }
 
+/// A card write's checks before its effect, for a dry run: write access, the project
+/// board for a new card, and each named card on a board the run may see (a dry run's
+/// placeholder cards pass).
+pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) -> Result<()> {
+    let boards = Boards::open(app, ctx, BoardAccess::Write).await?;
+    match call.name.as_str() {
+        "card.create" => {
+            boards.project_board(app, ctx).await?;
+        }
+        "card.update" | "card.comment" | "card.check_add" | "card.link" => {
+            let named = refs::cards(call.args.get("cards").unwrap_or(&Json::Null))?;
+            let real: Vec<String> = named
+                .into_iter()
+                .filter(|card| !super::dry::is_placeholder(card))
+                .collect();
+            boards.cards(app, &real).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// A card edit on `place`'s board.
 fn card_edit(place: &Placed, action: &str, text: impl Into<String>) -> wire::BoardEdit {
     wire::BoardEdit {

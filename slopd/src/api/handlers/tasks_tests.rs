@@ -710,6 +710,49 @@ async fn unknown_task_endpoints_fail_before_persistence() {
     }
 }
 
+#[tokio::test]
+async fn a_flow_run_label_is_no_task_endpoint() {
+    let m = mailbox_manager();
+    for (from, to) in [("host", "flow:deliver#r1"), ("flow:deliver#r1", "alice")] {
+        let result = create_task(
+            State(m.clone()),
+            Extension(Cap::Root),
+            caller(from),
+            Proto(wire::CreateTaskReq {
+                to: Some(to.into()),
+                body: Some("work".into()),
+                result: Vec::new(),
+            }),
+        )
+        .await;
+        let (status, _) = result.unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{from} -> {to}");
+    }
+    assert!(
+        m.sessions
+            .task_store()
+            .all_tasks_async()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // Only the executor's sender paths take a run's label as an identity.
+    assert!(
+        m.sessions
+            .task_participant("flow:deliver#r1")
+            .await
+            .is_err()
+    );
+    let run = m
+        .sessions
+        .sender_participant("flow:deliver#r1")
+        .await
+        .unwrap();
+    assert_eq!(run.identity, "flow:deliver#r1");
+    let alice = m.sessions.sender_participant("alice").await.unwrap();
+    assert_eq!(alice.identity, mailbox_identity("alice"));
+}
+
 fn mailbox_manager() -> App {
     crate::application::test_application(crate::config::Config {
         projects: vec![crate::config::ProjectCfg {

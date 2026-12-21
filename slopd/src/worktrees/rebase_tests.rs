@@ -157,3 +157,74 @@ async fn a_dirty_worktree_detached_head_or_unknown_target_is_refused() {
         detached.error
     );
 }
+
+/// Holds up a Git that needs `blob`: its loose object is a FIFO with no writer, so reading
+/// the content blocks; `restore` puts the object back.
+struct StalledObject {
+    path: PathBuf,
+    kept: PathBuf,
+}
+
+impl StalledObject {
+    fn new(common_dir: &Path, blob: &str) -> Self {
+        let (fan, rest) = blob.split_at_checked(2).unwrap();
+        let path = common_dir.join("objects").join(fan).join(rest);
+        let kept = path.with_extension("kept");
+        std::fs::rename(&path, &kept).unwrap();
+        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        Self { path, kept }
+    }
+
+    fn restore(&self) {
+        std::fs::rename(&self.kept, &self.path).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_rebase_that_times_out_is_aborted_and_refused() {
+    let fixture = Fixture::new().await;
+    let target = commit(&fixture.checkout, "target.txt", "target\n");
+    let blob = run_git(&fixture.checkout, &["rev-parse", "HEAD:target.txt"])
+        .trim()
+        .to_owned();
+    let before = fixture.head();
+    // Git may not fork helpers here, so the replay is held up by what it reads: checking out
+    // the target needs its new file's content, a FIFO, after the rebase state was written.
+    // The abort returns to the branch, which never needs that blob.
+    let common =
+        PathBuf::from(run_git(&fixture.checkout, &["rev-parse", "--absolute-git-dir"]).trim());
+    let stalled = StalledObject::new(&common, &blob);
+
+    let started = std::time::Instant::now();
+    let rebased = replay(
+        &mut GitLog::default(),
+        &fixture.worktree,
+        &fixture.main,
+        &target,
+        before.clone(),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap();
+    stalled.restore();
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(!rebased.ok && !rebased.moved, "{rebased:?}");
+    assert!(rebased.error.contains("timed out"), "{}", rebased.error);
+    assert_eq!(rebased.head, before);
+
+    // As it was: on its branch at the same commit, no rebase state, no lock, clean.
+    assert_eq!(fixture.head(), before);
+    assert_eq!(
+        run_git(&fixture.worktree, &["symbolic-ref", "--short", "HEAD"]).trim(),
+        "feature"
+    );
+    let git_dir =
+        PathBuf::from(run_git(&fixture.worktree, &["rev-parse", "--absolute-git-dir"]).trim());
+    assert!(!git_dir.join("rebase-merge").exists());
+    assert!(!git_dir.join("rebase-apply").exists());
+    assert!(!git_dir.join("index.lock").exists());
+    assert_eq!(run_git(&fixture.worktree, &["status", "--porcelain"]), "");
+    // A later rebase goes through.
+    let retried = fixture.rebase().await;
+    assert!(retried.ok && retried.moved, "{retried:?}");
+}

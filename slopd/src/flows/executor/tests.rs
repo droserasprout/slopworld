@@ -472,6 +472,90 @@ async fn a_dry_run_reads_for_real_and_answers_writes_with_placeholders() {
 }
 
 #[tokio::test]
+async fn a_dry_run_is_refused_where_the_real_run_would_be() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Real", "ready").await;
+    let mut ctx = fixture.ctx();
+    ctx.mode = FlowMode::DryRun;
+    ctx.permissions.land = false;
+    ctx.permissions.board_access = crate::config::BoardAccess::Read;
+    ctx.permissions.followup = PermissionScope::Deny;
+    ctx.host_commands = vec!["echo".into()];
+    for (name, args, expected) in [
+        ("host.run", json!({"command": "rm"}), "`host_commands: rm`"),
+        (
+            "host.run",
+            json!({"command": "echo", "env": {"PATH": "/tmp"}}),
+            "may not set PATH",
+        ),
+        ("worktree.land", json!({"worktree": TREE}), "`land`"),
+        (
+            "card.create",
+            json!({"title": "New"}),
+            "board_access: write",
+        ),
+        (
+            "card.comment",
+            json!({"cards": [card.key], "text": "hi"}),
+            "board_access: write",
+        ),
+        (
+            "task.send",
+            json!({"to": "other", "text": "Fix"}),
+            "`followup`",
+        ),
+        (
+            "agent.prompt",
+            json!({"agent": "other", "text": "Hi"}),
+            "`followup`",
+        ),
+    ] {
+        let refused = fixture.error(&ctx, name, args).await;
+        assert!(refused.contains(expected), "{name}: {refused}");
+    }
+    // What the real run allows, the dry run answers with a placeholder; a placeholder from
+    // an earlier dry write passes the checks of the next.
+    let mut ctx = fixture.ctx();
+    ctx.mode = FlowMode::DryRun;
+    ctx.host_commands = vec!["echo".into()];
+    let ran = fixture
+        .value(&ctx, "host.run", json!({"command": "echo", "args": ["hi"]}))
+        .await;
+    assert!(
+        ran["$dry_run"]
+            .as_str()
+            .unwrap()
+            .contains("would run echo hi")
+    );
+    let worker = fixture
+        .value(
+            &ctx,
+            "worker.spawn",
+            json!({"template": "reviewer", "task": "Review"}),
+        )
+        .await;
+    let sent = fixture
+        .value(
+            &ctx,
+            "task.send",
+            json!({"to": {"$ref": "agent", "id": worker["agent"]["id"], "name": "w"}, "text": "More"}),
+        )
+        .await;
+    assert!(sent["$dry_run"].is_string());
+    let created = fixture
+        .value(&ctx, "card.create", json!({"title": "New"}))
+        .await;
+    let commented = fixture
+        .value(
+            &ctx,
+            "card.comment",
+            json!({"cards": [created["id"]], "text": "hi"}),
+        )
+        .await;
+    assert!(commented["$dry_run"].is_string());
+}
+
+#[tokio::test]
 async fn cancelling_a_run_cancels_its_open_tasks_and_withdraws_its_decisions() {
     let fixture = Fixture::new(&[]).await;
     let mut ctx = fixture.ctx();

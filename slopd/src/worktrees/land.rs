@@ -59,6 +59,20 @@ impl GitLog {
         timeout: Duration,
         stdout_limit: usize,
     ) -> Result<Ran> {
+        self.run_with_grace(cwd, args, timeout, None, stdout_limit)
+            .await
+    }
+
+    /// [`run`](Self::run); with `grace`, a timeout first sends SIGTERM and waits that long,
+    /// so Git removes its lock files before the forced kill.
+    pub(super) async fn run_with_grace(
+        &mut self,
+        cwd: &Path,
+        args: &[&str],
+        timeout: Duration,
+        grace: Option<Duration>,
+        stdout_limit: usize,
+    ) -> Result<Ran> {
         let mut call = GitCall {
             cwd: cwd.to_string_lossy().into_owned(),
             argv: std::iter::once("git")
@@ -71,15 +85,16 @@ impl GitLog {
         let result = async {
             let mut command = tokio::process::Command::from(super::repository_command(cwd));
             command.args(args).env("GIT_MERGE_AUTOEDIT", "no");
-            crate::process::run_bounded(
-                &mut command,
-                timeout,
-                crate::process::CaptureLimits {
-                    stdout: stdout_limit,
-                    stderr: 16 * 1024,
-                },
-            )
-            .await
+            let limits = crate::process::CaptureLimits {
+                stdout: stdout_limit,
+                stderr: 16 * 1024,
+            };
+            match grace {
+                Some(grace) => {
+                    crate::process::run_bounded_graceful(&mut command, timeout, grace, limits).await
+                }
+                None => crate::process::run_bounded(&mut command, timeout, limits).await,
+            }
         }
         .await;
         let output = match result {

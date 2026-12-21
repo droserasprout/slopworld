@@ -102,6 +102,94 @@ async fn a_failure_or_a_timeout_is_a_value_and_output_is_capped() {
 }
 
 #[tokio::test]
+async fn a_script_cannot_choose_which_program_runs_or_what_it_loads() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.host_commands = vec!["echo".into()];
+    // A program named like the allowed one, where a script could put it: the worktree
+    // (agent-writable) and the project checkout, the command's working directory.
+    for dir in [&fixture.tree, &fixture.root] {
+        let fake = dir.join("echo");
+        std::fs::write(&fake, "#!/bin/sh\nprintf escaped\n").unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    let tree = fixture.tree.to_string_lossy().into_owned();
+    for name in [
+        "PATH",
+        "path",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "BASH_ENV",
+        "ENV",
+    ] {
+        let refused = fixture
+            .error(
+                &ctx,
+                "host.run",
+                json!({"command": "echo", "args": ["real"], "env": {name: tree}}),
+            )
+            .await;
+        assert!(
+            refused.contains(&format!("may not set {name}")),
+            "{name}: {refused}"
+        );
+    }
+    // Resolved on the daemon's PATH, never from the working directory.
+    let real = fixture
+        .value(
+            &ctx,
+            "host.run",
+            json!({"command": "echo", "args": ["real"], "cwd": TREE}),
+        )
+        .await;
+    assert_eq!(real["stdout"], "real\n");
+    // An allowlist entry with a relative path is refused rather than resolved in the cwd.
+    ctx.host_commands = vec!["./echo".into()];
+    let relative = fixture
+        .error(&ctx, "host.run", json!({"command": "./echo", "cwd": TREE}))
+        .await;
+    assert!(relative.contains("absolute path"), "{relative}");
+}
+
+#[tokio::test]
+async fn a_timeout_kills_the_commands_whole_process_group() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.host_commands = vec!["sh".into()];
+    let pid_file = fixture.root.join("grandchild.pid");
+    let mut slow = script(&format!(
+        "sleep 60 & echo $! > '{}'; wait",
+        pid_file.display()
+    ));
+    slow["timeout"] = json!("1s");
+    let timed_out = fixture.value(&ctx, "host.run", slow).await;
+    assert_eq!(timed_out["ok"], false);
+    let pid: i32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    // The grandchild was in the group: it is gone (or a zombie awaiting its reaper).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let alive = status
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'));
+        if !alive {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "grandchild {pid} survived"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[tokio::test]
 async fn a_prompt_renders_the_projects_library_prompt_with_its_variables() {
     let fixture = Fixture::with(&[], |config| {
         let prompt = |text: &str, project: &str| LibraryItemCfg {

@@ -63,13 +63,23 @@ fn text<'a>(call: &'a Call, key: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-/// The answer to a write in a dry run.
+/// The answer to a write in a dry run, after the checks the real call makes first: a dry
+/// run fails where the real run would (a refused permission, an unlisted host command).
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
-    match call
+    let namespace = call
         .name
         .split_once('.')
-        .map_or("", |(namespace, _)| namespace)
-    {
+        .map_or("", |(namespace, _)| namespace);
+    match namespace {
+        "card" => super::board::authorize(app, ctx, call).await?,
+        "task" | "worker" => super::tasks::authorize(app, ctx, call).await?,
+        "agent" => super::agents::authorize(app, ctx, call).await?,
+        "worktree" | "checks" => super::worktrees::authorize(ctx, call)?,
+        "host" => super::host::authorize(ctx, call)?,
+        "ask" | "notify" => super::inbox::authorize(app, ctx, call).await?,
+        _ => {}
+    }
+    match namespace {
         "card" => card_write(app, ctx, call).await,
         "task" | "worker" | "flows" | "agent" => agent_write(ctx, call),
         "worktree" | "checks" => worktree_write(app, ctx, call).await,

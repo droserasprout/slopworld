@@ -725,7 +725,7 @@ impl Workers {
         };
         let task = sessions
             .create_task_with(
-                sessions.task_participant(&caller).await?,
+                sessions.sender_participant(&caller).await?,
                 crate::tasks::Participant {
                     name: session.name.clone(),
                     identity: session.state_id.clone(),

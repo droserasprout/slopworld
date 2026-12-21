@@ -5,13 +5,14 @@
 //!   bounded by `ctx.permissions`; a refusal is an error outcome naming the permission.
 //! - Expected failures are values (`RebaseResult { ok: false }`), never errors.
 //! - Board writes carry a token (run, journal index, edit) so a retried call applies once.
-//! - Dry runs (`FlowMode::DryRun`) read for real and answer writes with placeholders
-//!   (`dry`); a wait on a placeholder is satisfied at once.
+//! - Dry runs (`FlowMode::DryRun`) read for real, make each write's checks (`authorize`
+//!   per namespace) and answer it with a placeholder (`dry`); a wait on a placeholder is satisfied at once.
 //!
 //! Namespaces: `board` (card.*), `tasks` (task.*, worker.*), `runs` (flows.start, run.*),
 //! `agents` (agent.*), `worktrees` (worktree.*, checks.run), `host` (host.run, prompt),
 //! `inbox` (ask.host, notify.host, through `application::inbox`), `waits` (wait_any, wait_all,
-//! wait_event, sleep, and the re-check of every [`WaitSpec`]). `args` decodes the journal's
+//! wait_event, sleep, and the re-check of every [`WaitSpec`]; `scans` keeps how far each
+//! event wait has read). `args` decodes the journal's
 //! argument JSON, `refs` the `$ref` values in it.
 
 mod agents;
@@ -22,6 +23,7 @@ mod host;
 mod inbox;
 mod refs;
 mod runs;
+mod scans;
 mod tasks;
 mod waits;
 mod worktrees;
@@ -41,6 +43,8 @@ use crate::config::ProjectCfg;
 pub(crate) struct DaemonExecutor<R> {
     app: Application,
     runs: R,
+    /// How far each parked event wait has scanned the outboxes.
+    scans: scans::ScanPositions,
 }
 
 impl<R: ChildRuns> DaemonExecutor<R> {
@@ -48,6 +52,7 @@ impl<R: ChildRuns> DaemonExecutor<R> {
         Self {
             app: app.clone(),
             runs,
+            scans: scans::ScanPositions::default(),
         }
     }
 
@@ -95,7 +100,7 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
         spec: &WaitSpec,
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
-        let checking = waits::check(&self.app, &self.runs, ctx, call, spec, event);
+        let checking = waits::check(&self.app, &self.runs, &self.scans, ctx, call, spec, event);
         match Box::pin(checking).await {
             Ok(checked) => checked,
             Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
@@ -112,6 +117,7 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
     async fn cancel(&self, ctx: &RunContext) -> Result<()> {
         // Both halves run even when one fails, so a cancelled run leaves as little open as
         // it can; the first error is reported.
+        self.scans.forget_run(&ctx.run);
         let decisions = inbox::withdraw_for_run(&self.app, ctx).await;
         let tasks = tasks::cancel_sent(&self.app, ctx).await;
         decisions.and(tasks)
