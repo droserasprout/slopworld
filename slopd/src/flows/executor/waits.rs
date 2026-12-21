@@ -239,7 +239,7 @@ async fn first_match(
 /// A workspace event as a flow reads it, its subjects read now (a removed subject keeps
 /// what the event named). The run's read scope applies as it does to `card.get` and
 /// `task.get`: a card event shows its card and details only when the run may read that
-/// board, and a task the run may not read stays a bare ID.
+/// board, and a task the run may not read stays a bare ID in both the task and the details.
 pub(crate) async fn event_value(
     app: &Application,
     ctx: &RunContext,
@@ -250,6 +250,16 @@ pub(crate) async fn event_value(
         ctx.permissions.board_access >= BoardAccess::Read
             && ctx.permissions.sees_board(&card.board, Some(&ctx.project))
     });
+    // A task event's subject, read now when the run may read it; otherwise its details
+    // (status, parties) are withheld like the task itself.
+    let task = match task_of(&event.kind) {
+        Some(id) => {
+            let found = app.sessions.task_store().task_any_async(id).await?;
+            Some((id, found.filter(|found| tasks::readable(ctx, found))))
+        }
+        None => None,
+    };
+    let sees_task = task.as_ref().is_none_or(|(_, found)| found.is_some());
     let mut value = values::Event {
         seq: event.seq,
         source: match event.outbox {
@@ -260,10 +270,10 @@ pub(crate) async fn event_value(
         kind: event.kind.name().to_owned(),
         project: event.project.clone(),
         actor: event.actor.label(),
-        details: if sees_card {
-            serde_json::to_value(&event.kind)?
-        } else {
-            Json::Object(serde_json::Map::new())
+        details: match &task {
+            _ if !sees_card => Json::Object(serde_json::Map::new()),
+            Some((id, _)) if !sees_task => serde_json::json!({ "task": id }),
+            _ => serde_json::to_value(&event.kind)?,
         },
         ..values::Event::default()
     };
@@ -283,20 +293,16 @@ pub(crate) async fn event_value(
             ..values::Card::default()
         }));
     }
+    if let Some((id, found)) = task {
+        value.task = Some(match found {
+            Some(found) => tasks::value_of(app, &found, found.hold_gate).await,
+            None => values::Task {
+                id: id.clone(),
+                ..values::Task::default()
+            },
+        });
+    }
     match &event.kind {
-        EventKind::TaskSent { task, .. }
-        | EventKind::TaskStatus { task, .. }
-        | EventKind::TaskFinished { task, .. }
-        | EventKind::TaskRemoved { task } => {
-            let found = app.sessions.task_store().task_any_async(task).await?;
-            value.task = Some(match found.filter(|found| tasks::readable(ctx, found)) {
-                Some(found) => tasks::value_of(app, &found, found.hold_gate).await,
-                None => values::Task {
-                    id: task.clone(),
-                    ..values::Task::default()
-                },
-            });
-        }
         EventKind::WorktreeCreated { worktree, name }
         | EventKind::WorktreeRemoved { worktree, name } => {
             value.worktree = Some(values::Worktree {
@@ -353,6 +359,16 @@ fn card_of(kind: &EventKind) -> Option<&crate::flows::events::CardRef> {
         | EventKind::CardUpdated { card, .. }
         | EventKind::CardArchived { card, .. }
         | EventKind::CardRemoved { card } => Some(card),
+        _ => None,
+    }
+}
+
+fn task_of(kind: &EventKind) -> Option<&String> {
+    match kind {
+        EventKind::TaskSent { task, .. }
+        | EventKind::TaskStatus { task, .. }
+        | EventKind::TaskFinished { task, .. }
+        | EventKind::TaskRemoved { task } => Some(task),
         _ => None,
     }
 }

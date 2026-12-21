@@ -390,6 +390,13 @@ async fn an_event_shows_only_what_the_run_may_read() {
         .unwrap();
     assert_eq!(task.id, theirs.id);
     assert!(task.recipient.is_empty() && task.status.is_empty() && task.note.is_none());
+    // ... in the details too, which keep only the ID ...
+    let event = super::event_value(app, &owned, &finished).await.unwrap();
+    assert_eq!(event.kind, "task.finished");
+    assert_eq!(event.details, json!({"task": theirs.id}));
+    // ... while the run that may read it sees the status there.
+    let event = super::event_value(app, &ctx, &finished).await.unwrap();
+    assert_eq!(event.details["status"], "queued");
 
     // ... and a run without board access sees no card and no details of a card event.
     let mut blind = fixture.ctx();
