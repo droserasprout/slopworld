@@ -339,6 +339,11 @@ async fn a_start_that_fails_to_read_keeps_its_event_for_the_next_read() {
         .store(1, std::sync::atomic::Ordering::Release);
     h.read_events().await;
     assert!(runs_of(&h, "on_review").await.is_empty(), "nothing started");
+    h.read_events().await;
+    assert!(
+        runs_of(&h, "on_review").await.is_empty(),
+        "not before its retry time"
+    );
     let saved = h
         .engine
         .db(|db| super::super::runs::saved_position(db, Outbox::Board))
@@ -346,6 +351,7 @@ async fn a_start_that_fails_to_read_keeps_its_event_for_the_next_read() {
         .unwrap();
     assert_eq!(saved, Some(1), "stopped before the event that failed");
 
+    h.host.advance(EVENT_RETRY_MS);
     h.read_events().await;
     let runs = runs_of(&h, "on_review").await;
     let mut seqs: Vec<i64> = runs
@@ -396,7 +402,7 @@ async fn an_outbox_stuck_on_a_broken_flow_does_not_hold_back_the_other() {
 }
 
 #[tokio::test]
-async fn an_event_whose_start_keeps_failing_is_given_up_after_its_attempts() {
+async fn a_flow_whose_start_keeps_failing_is_given_up_after_attempts_over_a_minute() {
     let h = Harness::new();
     h.host.save("on_review", ON_REVIEW, FlowMode::On);
     h.read_events().await;
@@ -412,12 +418,22 @@ async fn an_event_whose_start_keeps_failing_is_given_up_after_its_attempts() {
             .await
             .unwrap()
     };
-    for _ in 1..EVENT_ATTEMPTS {
+    // Reads in quick succession (appends, ticks) spend no attempts.
+    for _ in 0..20 {
         h.read_events().await;
-        assert_eq!(position().await, Some(0), "held for another attempt");
     }
-    h.read_events().await;
-    assert_eq!(position().await, Some(1), "given up and passed");
+    assert_eq!(
+        position().await,
+        Some(0),
+        "a burst of reads does not give it up"
+    );
+    // Attempts 2..5, 15 s apart: the fifth is at 60 s, a minute after the first.
+    for attempt in 2..=EVENT_ATTEMPTS {
+        h.host.advance(EVENT_RETRY_MS);
+        h.read_events().await;
+        let expected = if attempt < EVENT_ATTEMPTS { 0 } else { 1 };
+        assert_eq!(position().await, Some(expected), "after attempt {attempt}");
+    }
 
     h.host.grant_broken.lock().unwrap().clear();
     h.host.board.push(moved("review"), None);
@@ -425,6 +441,43 @@ async fn an_event_whose_start_keeps_failing_is_given_up_after_its_attempts() {
     let runs = runs_of(&h, "on_review").await;
     assert_eq!(runs.len(), 1, "later events start again");
     assert!(matches!(runs[0].trigger, RunTrigger::Event { seq: 2, .. }));
+}
+
+#[tokio::test]
+async fn a_broken_flow_does_not_keep_another_flow_from_starting_on_the_same_event() {
+    let h = Harness::new();
+    // Saved first, so tried first.
+    h.host.save("broken", ON_REVIEW, FlowMode::On);
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    h.host
+        .grant_broken
+        .lock()
+        .unwrap()
+        .push("broken".to_owned());
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert_eq!(
+        runs_of(&h, "on_review").await.len(),
+        1,
+        "started on the first pass"
+    );
+    assert!(runs_of(&h, "broken").await.is_empty());
+
+    // Its attempts do not start the healthy flow twice; once mended, the broken one starts.
+    h.host.advance(EVENT_RETRY_MS);
+    h.read_events().await;
+    h.host.grant_broken.lock().unwrap().clear();
+    h.host.advance(EVENT_RETRY_MS);
+    h.read_events().await;
+    assert_eq!(runs_of(&h, "on_review").await.len(), 1);
+    assert_eq!(runs_of(&h, "broken").await.len(), 1);
+    let saved = h
+        .engine
+        .db(|db| super::super::runs::saved_position(db, Outbox::Board))
+        .await
+        .unwrap();
+    assert_eq!(saved, Some(1), "the event passed");
 }
 
 #[tokio::test]

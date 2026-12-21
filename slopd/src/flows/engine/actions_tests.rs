@@ -106,6 +106,8 @@ flow(name="Deployer", on=start(), main=main)
 
     h.exec()
         .value("host.run", json!({"$type": "CommandResult", "ok": true}));
+    // Held, so the answer is seen before the re-executed call returns.
+    let (_, retried) = h.exec().hold("host.run");
     let row = h
         .engine
         .act(&run, RunAction::Retry, &Actor::Host)
@@ -116,6 +118,7 @@ flow(name="Deployer", on=start(), main=main)
         RunStatus::Running,
         "answered before the call re-executes"
     );
+    retried.notify_one();
     h.settle().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Done);
     assert_eq!(*h.host.withdrawn.lock().unwrap(), ["d1"]);

@@ -2,9 +2,10 @@
 //! event starts the runs of the project's active flows whose event trigger matches it, and
 //! wakes the parked runs whose wait it may satisfy. The position advances after a page's starts
 //! commit; an event read twice after a crash finds its run already started (`runs::admit_run`
-//! refuses the duplicate), so a restart neither loses nor doubles a start. A start that fails
-//! to read (store or I/O) holds the outbox at that event for the next read, at most
-//! [`EVENT_ATTEMPTS`] times; each outbox is read on its own.
+//! refuses the duplicate), so a restart neither loses nor doubles a start. Every flow an event
+//! matches is tried on its own: one whose start fails to read (store or I/O) holds the outbox
+//! at that event and is tried again later, while the others start; it is given up only after
+//! [`EVENT_ATTEMPTS`] attempts over at least a minute. Each outbox is read on its own.
 //!
 //! The first time the engine reads an outbox it starts at its end: flows react to what happens
 //! after the engine first ran, never to retained history.
@@ -34,9 +35,13 @@ use crate::flows::store::{RunTrigger, WaitSpec};
 /// Events read per page.
 const PAGE: usize = 256;
 
-/// Failed starts of one event before it is given up (logged and skipped), so one broken
-/// flow cannot hold back an outbox for good.
+/// A flow's start on an event is given up (logged and skipped) after this many failed
+/// attempts spread over at least [`EVENT_GIVE_UP_MS`], so one broken flow cannot hold back an
+/// outbox for good and a short outage loses nothing.
 const EVENT_ATTEMPTS: u32 = 5;
+const EVENT_GIVE_UP_MS: u64 = 60_000;
+/// How long a flow's failed start on an event waits before its next attempt.
+const EVENT_RETRY_MS: u64 = 15_000;
 /// How long a schedule whose start failed to read waits before it tries again.
 const SCHEDULE_RETRY_MS: u64 = 60_000;
 
@@ -46,10 +51,32 @@ pub(crate) struct TriggerState {
     /// Whether a schedule pass has run, and which schedules were active in it.
     passed: bool,
     active: HashSet<String>,
-    /// Failed start attempts per event.
-    event_attempts: HashMap<(Outbox, i64), u32>,
+    /// Failed starts per (event, flow), while their event holds its outbox.
+    event_attempts: HashMap<EventFlow, Attempts>,
     /// Schedules whose start failed to read: not before this time.
     schedule_retry: HashMap<String, u64>,
+}
+
+/// One flow's start on one event: (outbox, seq, project, flow).
+type EventFlow = (Outbox, i64, String, String);
+
+/// A flow's failed starts on one event.
+#[derive(Clone, Copy, Debug)]
+struct Attempts {
+    count: u32,
+    first_ms: u64,
+    /// No attempt before this time.
+    retry_at: u64,
+    /// Given up: skipped until its event passes.
+    given_up: bool,
+}
+
+/// What became of an event's starts this pass.
+enum EventStarts {
+    /// Every matching flow started, was refused for good, or was given up.
+    Passed,
+    /// A flow's start is to be tried again: the event holds its outbox.
+    Held,
 }
 
 impl<X: Executor + 'static> Engine<X> {
@@ -92,34 +119,13 @@ impl<X: Executor + 'static> Engine<X> {
             let mut handled = position;
             for event in page {
                 let event = Arc::new(event);
-                let mut retry = None;
-                for flow in active.iter().filter(|flow| starts_on(flow, &event)) {
-                    if let Err(error) = self.start_on_event(flow, &event).await {
-                        retry = Some(error);
-                        break;
-                    }
+                if let EventStarts::Held = self.start_flows_on(active, &event).await {
+                    // The position stops before this event: the next read starts it again
+                    // (starts it already made are refused as duplicates).
+                    self.db(move |db| runs::save_position(db, outbox, handled))
+                        .await?;
+                    return Ok(());
                 }
-                if let Some(error) = retry {
-                    let attempts = {
-                        let mut state = self.state();
-                        let attempts = state.event_attempts.entry((outbox, event.seq)).or_default();
-                        *attempts += 1;
-                        *attempts
-                    };
-                    if attempts < EVENT_ATTEMPTS {
-                        // The position stops before this event: the next read starts it again
-                        // (starts it already made are refused as duplicates).
-                        self.db(move |db| runs::save_position(db, outbox, handled))
-                            .await?;
-                        return Err(error);
-                    }
-                    tracing::error!(
-                        outbox = outbox.as_str(),
-                        seq = event.seq,
-                        "giving up on starting flows on an event after {attempts} attempts: {error:#}"
-                    );
-                }
-                self.state().event_attempts.remove(&(outbox, event.seq));
                 for (run, wait) in &waits {
                     if relevant(&wait.spec, &event) {
                         self.wake(run, Wake::Event(Arc::clone(&event)));
@@ -131,6 +137,76 @@ impl<X: Executor + 'static> Engine<X> {
                 .await?;
             position = last;
         }
+    }
+
+    /// Tries every active flow `event` starts, each on its own: a flow whose start fails to
+    /// read is tried again after [`EVENT_RETRY_MS`] and given up after [`EVENT_ATTEMPTS`]
+    /// attempts over at least [`EVENT_GIVE_UP_MS`]; the others start meanwhile.
+    async fn start_flows_on(
+        self: &Arc<Self>,
+        active: &[FlowEntry],
+        event: &Arc<WorkspaceEvent>,
+    ) -> EventStarts {
+        let mut held = false;
+        for flow in active.iter().filter(|flow| starts_on(flow, event)) {
+            let key = (
+                event.outbox,
+                event.seq,
+                flow.project.clone(),
+                flow.name.clone(),
+            );
+            let now = self.host.now_ms();
+            let earlier = self.state().event_attempts.get(&key).copied();
+            match earlier {
+                Some(attempts) if attempts.given_up => continue,
+                Some(attempts) if attempts.retry_at > now => {
+                    held = true;
+                    continue;
+                }
+                _ => {}
+            }
+            let Err(error) = self.start_on_event(flow, event).await else {
+                self.state().event_attempts.remove(&key);
+                continue;
+            };
+            let mut attempts = earlier.unwrap_or(Attempts {
+                count: 0,
+                first_ms: now,
+                retry_at: now,
+                given_up: false,
+            });
+            attempts.count += 1;
+            attempts.retry_at = now.saturating_add(EVENT_RETRY_MS);
+            attempts.given_up = attempts.count >= EVENT_ATTEMPTS
+                && now.saturating_sub(attempts.first_ms) >= EVENT_GIVE_UP_MS;
+            if attempts.given_up {
+                tracing::error!(
+                    project = %flow.project,
+                    flow = %flow.name,
+                    outbox = event.outbox.as_str(),
+                    seq = event.seq,
+                    "giving up on starting a flow on an event after {} attempts: {error:#}",
+                    attempts.count
+                );
+            } else {
+                held = true;
+                tracing::warn!(
+                    project = %flow.project,
+                    flow = %flow.name,
+                    outbox = event.outbox.as_str(),
+                    seq = event.seq,
+                    "starting a flow on an event failed, trying again: {error:#}"
+                );
+            }
+            self.state().event_attempts.insert(key, attempts);
+        }
+        if held {
+            return EventStarts::Held;
+        }
+        self.state()
+            .event_attempts
+            .retain(|(outbox, seq, ..), _| (*outbox, *seq) != (event.outbox, event.seq));
+        EventStarts::Passed
     }
 
     /// The outbox's last sequence, saved as the starting position.
