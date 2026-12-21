@@ -2047,6 +2047,8 @@ message RunSummary {
   optional string decision = 17;
   // Source line of the current call, for the diagram.
   uint32 line = 18;
+  // sha256 of the flow source the run is pinned to (as `RunDetail.source_hash`).
+  string source_hash = 19;
 }
 
 message RunsReply {

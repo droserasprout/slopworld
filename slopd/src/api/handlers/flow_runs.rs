@@ -215,6 +215,7 @@ pub(super) fn summary(view: &RunView) -> wire::RunSummary {
         calls: u32::try_from(view.calls).unwrap_or(u32::MAX),
         decision: view.decision().map(str::to_owned),
         line: view.line.unwrap_or(0),
+        source_hash: row.entry.clone(),
     }
 }
 
