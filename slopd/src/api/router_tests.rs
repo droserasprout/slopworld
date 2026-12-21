@@ -402,3 +402,75 @@ async fn flow_changes_are_admitted_exclusively_and_commit_through_the_router() {
     send("DELETE", "/api/flows/own/m", Vec::new()).await;
     assert_eq!(mode(&*owner.config_authority.snapshot().await), None);
 }
+
+/// A save's check and tests run in evaluation children before its commit, and the router
+/// holds no session boundary for them: while they run (paused here, as tests that spin
+/// would), shared requests and exclusive session work go on.
+#[tokio::test]
+async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_run() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let owner = crate::application::test_application(Config {
+        projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
+        .layer(middleware::from_fn(
+            super::super::protobuf::normalize_errors,
+        ));
+    let request = |method: &str, path: &str, body: Vec<u8>| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(TOKEN_HEADER, "test-root-token")
+            .header(crate::shared::protocol::SESSION_HEADER, crate::tasks::HOST)
+            .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *owner.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let saving = tokio::spawn(app.clone().oneshot(request(
+        "POST",
+        "/api/flows",
+        wire::FlowSave {
+            project: "own".into(),
+            name: "m".into(),
+            text: "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n".into(),
+            test_text: Some(
+                "def test_one():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n"
+                    .into(),
+            ),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )));
+    reached.notified().await;
+
+    let listed = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        app.clone()
+            .oneshot(request("GET", "/api/flows", Vec::new())),
+    )
+    .await
+    .expect("a shared request goes on while the save's tests run")
+    .unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        owner.sessions.session_operation(async {}),
+    )
+    .await
+    .expect("exclusive session work goes on while the save's tests run");
+
+    release.notify_one();
+    let saved = tokio::time::timeout(std::time::Duration::from_secs(10), saving)
+        .await
+        .expect("the save ends")
+        .expect("joined")
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+}

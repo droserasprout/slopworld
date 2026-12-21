@@ -16,7 +16,8 @@
 //!   unchanged since preparation, or it prepares again), commit and publication, whatever
 //!   happens to the request that asked for it. Replies are built after both are released,
 //!   from what was prepared. A settlement takes them only when something settles. The router
-//!   admits save, delete and settings exclusively. A save commits its files and its settings
+//!   admits save and settings staged (no boundary while they prepare; the commit
+//!   revalidates the caller) and delete exclusively. A save commits its files and its settings
 //!   in one recovery journal (`Configuration::update_cfg_with_files`), so a crash leaves both
 //!   or neither, and nothing fallible runs after the commit.
 //! - Check results are kept by the texts checked (the flow, its tests and the project's other
@@ -721,6 +722,7 @@ impl Flows {
         request: &SaveRequest,
         prepared: &SavePrepared,
     ) -> Result<Option<Vec<String>>> {
+        self.still_caller(caller).await?;
         let config = self.config().await;
         let project = resolve(&config, &request.project)?.clone();
         if project.id != prepared.project || !self.unchanged(&project.id, &prepared.files).await? {
@@ -802,6 +804,24 @@ impl Flows {
             .await?;
         self.changed(&project.id).await;
         Ok(Some(settled))
+    }
+
+    /// Under the exclusive boundary: the agent a staged change was admitted as is still that
+    /// agent, with the same project and `flows` permission. Its request held no boundary
+    /// while it prepared, so a session renamed, removed or narrowed meanwhile refuses it.
+    async fn still_caller(&self, caller: &Caller) -> Result<()> {
+        let Caller::Agent(agent) = caller else {
+            return Ok(());
+        };
+        match self.caller(&agent.name).await {
+            Ok(now) if now == *caller => Ok(()),
+            _ => Err(Refusal::Forbidden(format!(
+                "Session `{}` or its flows permission changed while the change was prepared; \
+                 try again.",
+                agent.name
+            ))
+            .into()),
+        }
     }
 
     /// Under the write lock: whether the project's flow and test texts are still `prepared`'s
@@ -933,6 +953,7 @@ impl Flows {
         change: &SettingsChange,
         prepared: SettingsPrepared,
     ) -> Result<Option<Option<String>>> {
+        self.still_caller(caller).await?;
         let config = self.config().await;
         let Some(project) = find_project(&config, &prepared.project).cloned() else {
             return Ok(None);
@@ -1128,7 +1149,7 @@ impl Flows {
     /// write lock, both held until `change` ends. Cancelling the caller's future leaves the
     /// task running, so neither is released before the change's commit and publication end.
     /// Inside a shared boundary this panics (`owned_session_operation`): the router admits
-    /// changes exclusively.
+    /// changes staged (no boundary) or exclusively, never shared.
     async fn exclusive<T, F, Fut>(&self, change: F) -> T
     where
         F: FnOnce(Flows) -> Fut + Send + 'static,

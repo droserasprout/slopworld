@@ -141,9 +141,9 @@ fn board_routes(m: App) -> Router<App> {
         ))
 }
 
-// Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save, delete
-// and settings change are admitted exclusively (`flow_request`); handlers check the `flows`
-// permission and run ownership themselves. Answering is root-only (in `root_routes`).
+// Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save and
+// settings change are staged and its delete exclusive (`flow_request`); handlers check the
+// `flows` permission and run ownership themselves. Answering is root-only (in `root_routes`).
 fn flow_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::FLOWS, get(list_flows).post(save_flow))
@@ -163,20 +163,55 @@ fn flow_routes(m: App) -> Router<App> {
         .layer(middleware::from_fn_with_state(m, flow_request))
 }
 
-/// A flow's save, delete or settings change writes configuration: exclusive admission, so the
-/// store takes the exclusive boundary before its write lock (`application::flows`). Every
-/// other flow route is shared.
+/// How `flow_routes` admits a request.
+enum FlowAdmission {
+    Shared,
+    /// A delete: no evaluation, so the whole handler holds the exclusive boundary.
+    Exclusive,
+    /// A save or settings change: checks and tests run in evaluation children first, holding
+    /// no boundary; the store takes the exclusive boundary for the commit alone
+    /// (`application::flows`).
+    Staged,
+}
+
 async fn flow_request(State(m): State<App>, req: Request, next: Next) -> Response {
-    let changes_flow = req
+    let admission = match req.extensions().get::<axum::extract::MatchedPath>() {
+        Some(path) => {
+            let (path, method) = (path.as_str(), req.method());
+            if (path == routes::FLOWS && method == axum::http::Method::POST)
+                || (path == routes::FLOW_SETTINGS && method == axum::http::Method::PUT)
+            {
+                FlowAdmission::Staged
+            } else if path == routes::FLOW && method == axum::http::Method::DELETE {
+                FlowAdmission::Exclusive
+            } else {
+                FlowAdmission::Shared
+            }
+        }
+        None => FlowAdmission::Shared,
+    };
+    match admission {
+        FlowAdmission::Shared => bounded_request(m, req, next, true).await,
+        FlowAdmission::Exclusive => bounded_request(m, req, next, false).await,
+        FlowAdmission::Staged => staged_request(m, req, next).await,
+    }
+}
+
+/// Admission for work whose stages take the session boundary themselves: the credential is
+/// rechecked and the configuration refreshed, but no boundary is held for the handler. Its
+/// commit takes the boundary and revalidates the caller there.
+async fn staged_request(m: App, req: Request, next: Next) -> Response {
+    if req
         .extensions()
-        .get::<axum::extract::MatchedPath>()
-        .is_some_and(|path| {
-            let method = req.method();
-            (path.as_str() == routes::FLOWS && method == axum::http::Method::POST)
-                || (path.as_str() == routes::FLOW && method == axum::http::Method::DELETE)
-                || (path.as_str() == routes::FLOW_SETTINGS && method == axum::http::Method::PUT)
-        });
-    bounded_request(m, req, next, !changes_flow).await
+        .get::<Cap>()
+        .is_some_and(|cap| !m.config_authority.still_admits(cap, root_generation(&req)))
+    {
+        return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
+    }
+    crate::application::Configuration::new(&m)
+        .reload_if_stale()
+        .await;
+    next.run(req).await
 }
 
 fn root_routes(m: App) -> Router<App> {

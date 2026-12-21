@@ -42,7 +42,8 @@ then save, delete, settings change, settlement and owner sweep each commit as on
 (`Flows::exclusive`) holding the exclusive boundary and the write lock through revalidation
 (texts unchanged since preparation, or prepare again), commit and publication, so a cancelled
 request cannot release them early. Replies are built after both are released; a tick with
-only open approval requests takes neither. The router admits save, delete and settings
+only open approval requests takes neither. The router admits save and settings staged,
+holding no boundary while they prepare (the commit revalidates the caller), and delete
 exclusively (`flow_request`). It commits a save's files and its settings in one config
 recovery journal (the reply is the prepared files' view), runs the
 maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
