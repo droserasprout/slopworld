@@ -406,6 +406,24 @@ main {
     font-size: 11px;
   }
 }
+@media (max-width: 900px) {
+  /* Room for the four steps beside Replay and Expand. */
+  .bar [role="status"] {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  /* Four named steps, Replay and Expand need some 390 px: only the current step keeps its
+   * name on screen, the others their number. */
+  .scenes button:not([aria-pressed="true"]) .t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 @media (max-width: 400px) {
   nav .docs {
     display: none;

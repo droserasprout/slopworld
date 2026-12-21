@@ -64,17 +64,17 @@ export function ostPlayback(): LocalPlayback {
   return new LocalPlayback(undefined, undefined, undefined, relay);
 }
 
-/** `{ type: OST_MESSAGE, action }` from the page: the hero's jukebox was clicked. */
+/** `{ type: OST_MESSAGE }` from the page: the hero's jukebox was clicked. */
 const OST_MESSAGE = "slop-demo-ost";
 
-/** The hero's jukebox plays the OST in the demo's own player: `play` starts it unless it
- * plays already, `toggle` also pauses it. A click before the catalog is in plays once it arrives. */
+/** The hero's jukebox plays the OST in the demo's own player, or pauses it; a click before
+ * the catalog is in plays once it arrives. */
 export function answerJukebox(jukebox: JukeboxService): void {
   addEventListener("message", (event) => {
-    const data = event.data as { type?: unknown; action?: unknown } | null;
+    const data = event.data as { type?: unknown } | null;
     if (event.origin !== location.origin || data?.type !== OST_MESSAGE) return;
     if (["playing", "starting"].includes(jukebox.playback.get().phase)) {
-      if (data.action === "toggle") jukebox.pause();
+      jukebox.pause();
       return;
     }
     if (jukebox.catalog.value.get()) {

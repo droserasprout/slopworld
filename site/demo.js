@@ -38,15 +38,15 @@ addEventListener("message", (event) => {
     demo.classList.add("ready");
 });
 
-// The hero's jukebox (pins.js): "play" or "toggle" the OST in the demo; a click before the
+// The hero's jukebox (pins.js) plays the OST in the demo or pauses it; a click before the
 // client is up goes once it is.
-let ost = "";
+let ost = false;
 function sendOst() {
-  frame.contentWindow.postMessage({ type: "slop-demo-ost", action: ost }, location.origin);
-  ost = "";
+  frame.contentWindow.postMessage({ type: "slop-demo-ost" }, location.origin);
+  ost = false;
 }
-document.addEventListener("slop-ost", (event) => {
-  ost = event.detail;
+document.addEventListener("slop-ost", () => {
+  ost = true;
   if (loaded) sendOst();
 });
 

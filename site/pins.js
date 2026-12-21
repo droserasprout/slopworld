@@ -256,8 +256,8 @@ document.addEventListener("click", (event) => {
   for (const pin of pins) if (!pin.contains(event.target)) setOpen(pin, false);
 });
 
-// The radio on the rail plays the OST in the demo or pauses it; the Jukebox cloud's Play it!
-// plays it (demo.js).
+// The radio on the rail and the Jukebox cloud's Play it! play the OST in the demo or pause it
+// (demo.js).
 const ostPin = pins.find((pin) => pin.hasAttribute("data-ost"));
 /** The radio in scene pixels, antenna included (forest.js radio(), based at 702, 146). */
 const RADIO = { left: 701, top: 131, right: 717, bottom: 146 };
@@ -270,15 +270,15 @@ function onRadio({ clientX, clientY }) {
   const pad = Math.max(1, 12 / view.s - 4);
   return sx >= RADIO.left - pad && sx <= RADIO.right + pad && sy >= RADIO.top - pad && sy <= RADIO.bottom + pad;
 }
-const askOst = (action) => document.dispatchEvent(new CustomEvent("slop-ost", { detail: action }));
-ostPin?.querySelector(".play").addEventListener("click", () => askOst("play"));
+const askOst = () => document.dispatchEvent(new CustomEvent("slop-ost"));
+ostPin?.querySelector(".play").addEventListener("click", askOst);
 // The marker's button reaches over the antenna: a click there, off the marker and its
 // chip, is the radio's.
 ostPin?.querySelector("button").addEventListener("click", (event) => {
-  if (event.target === event.currentTarget && onRadio(event)) askOst("toggle");
+  if (event.target === event.currentTarget && onRadio(event)) askOst();
 });
 const elsewhere = (event) => !event.target.closest("a, button, .bubble") && onRadio(event);
-hero.addEventListener("click", (event) => elsewhere(event) && askOst("toggle"));
+hero.addEventListener("click", (event) => elsewhere(event) && askOst());
 hero.addEventListener("pointermove", (event) => {
   hero.style.cursor = elsewhere(event) ? "pointer" : "";
 });
