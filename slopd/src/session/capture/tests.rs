@@ -1413,3 +1413,68 @@ async fn input_for_a_restored_alert_leaves_a_fresh_prompt_and_its_latch() {
         .await;
     assert_eq!(needs_input_entry(&manager), Some(alert));
 }
+
+#[tokio::test]
+async fn an_os_only_prompt_leaves_the_older_inbox_alert_tracked() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    manager
+        .apply_frame("agent", agent_frame("Allow edit?", "agent", true))
+        .await;
+    let older = needs_input_entry(&manager).unwrap();
+    // Needs-input goes to the OS only; a subscription clears the latch; a fresh bell.
+    manager
+        .config_authority
+        .write()
+        .await
+        .daemon
+        .notifications
+        .needs_input
+        .in_app = false;
+    manager.clear_bell("agent").await;
+    let fresh = commit_only(&manager, agent_frame("Allow write?", "agent", true)).await;
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    manager.publish_frame_effects("agent", fresh).await;
+    assert_eq!(
+        needs_input_entry(&manager),
+        Some(older),
+        "an OS notice is transient"
+    );
+
+    // The answer to the newest prompt answers the older alert too, and frees the latch.
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+    assert_eq!(needs_input_entry(&manager), None);
+    assert!(!manager.bell_for_test("agent").await);
+}
+
+#[tokio::test]
+async fn host_shell_input_leaves_its_bell_latch_alone() {
+    let manager = crate::session::test_manager(Config::default());
+    let (tx, mut queued) = tokio::sync::mpsc::unbounded_channel();
+    let mut live = Live::new(SessionCfg::named("shell"));
+    live.role = SessionRole::HostShell;
+    live.input.sender = Some(tx);
+    manager.live.write().await.insert("shell".into(), live);
+    let (sink, mut delivered) = tokio::sync::mpsc::unbounded_channel();
+    *manager.input_sink.lock().unwrap() = Some(sink);
+    manager
+        .apply_frame("shell", agent_frame("$ make", "shell", true))
+        .await;
+    assert!(manager.bell_for_test("shell").await);
+    let (identity, run) = {
+        let live = manager.live.read().await;
+        (live["shell"].cfg.state_id.clone(), live["shell"].run_id)
+    };
+
+    manager.send_keys("shell", vec!["ls".into()], true).await;
+    let typed = queued.try_recv().unwrap();
+    assert_eq!(typed.prompt, None, "a shell bell is no prompt");
+    manager
+        .dispatch_queued_input("shell", &identity, run, typed)
+        .await;
+    delivered.try_recv().unwrap();
+    assert!(manager.bell_for_test("shell").await, "the bell mark stays");
+}

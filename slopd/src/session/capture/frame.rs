@@ -293,11 +293,9 @@ impl SessionRuntime {
         if !previous.owns(l) {
             // The bell went to this capture only; a newer frame supersedes just the rows.
             if delta.bell && !l.bell && previous.same_mirror(l) {
-                l.bell = true;
-                let prompt = self.prompts(name, l).ring();
                 return FrameCommit::Applied(FrameEffects {
                     announce: true,
-                    notices: SessionNotice::bell(name, l, prompt).into_iter().collect(),
+                    notices: self.latch_bell(name, l).into_iter().collect(),
                     ..FrameEffects::default()
                 });
             }
@@ -363,12 +361,21 @@ impl SessionRuntime {
         effects.title_moved =
             shown_before.is_some_and(|before| before != super::super::views::shown_title(l));
         if delta.bell && !l.bell {
-            l.bell = true;
             effects.announce = true;
-            let prompt = self.prompts(name, l).ring();
-            effects.notices.extend(SessionNotice::bell(name, l, prompt));
+            effects.notices.extend(self.latch_bell(name, l));
         }
         FrameCommit::Applied(effects)
+    }
+
+    /// Latch a new bell. An agent's numbers a needs-input prompt and raises its notice; a
+    /// host shell's only latches, so its input never answers or clears it.
+    fn latch_bell(&self, name: &str, l: &mut Live) -> Option<SessionNotice> {
+        l.bell = true;
+        if !matches!(l.role, SessionRole::Agent(_)) {
+            return None;
+        }
+        let prompt = self.prompts(name, l).ring();
+        SessionNotice::bell(name, l, prompt)
     }
 
     pub(super) async fn publish_frame_effects(&self, name: &str, effects: FrameEffects) {
@@ -439,7 +446,11 @@ impl SessionRuntime {
         if !prompts.may_raise(prompt.id) {
             return;
         }
-        if let Some(entry) = self.notifications.raise(&settings, draft) {
+        // Only a persistent Inbox entry is tracked: an OS-only notice is transient, and
+        // tracking its ID would leave the session's pending entry untracked.
+        if let Some(entry) = self.notifications.raise(&settings, draft)
+            && self.notifications.needs_input(&name) == Some(entry)
+        {
             prompts.raised(prompt.id, entry);
         }
     }
