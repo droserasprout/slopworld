@@ -22,7 +22,7 @@ use starlark::typing::{AstModuleTypecheck, Interface};
 use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
 use super::testing::{TestFileError, TestResult, run_tests};
 use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
-use crate::config::timer_trigger::duration;
+use crate::config::timer_trigger::{Trigger, duration};
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
 
@@ -645,6 +645,7 @@ fn declaration_rules(
                     .to_owned(),
             );
         }
+        schedule_rules(decl, calls, push);
         if let Some(kind) = &declared.main_not_function {
             push(
                 Severity::Error,
@@ -664,6 +665,69 @@ fn declaration_rules(
                     names.join(", ")
                 ),
             );
+        }
+    }
+}
+
+/// The evaluated `schedule()` triggers, through the parser the engine fires them with: a
+/// calendar or time zone it cannot read, or a schedule with neither `at` nor `every`, would
+/// never fire. A literal `every` is already a `duration` diagnostic at its call.
+fn schedule_rules(
+    decl: &FlowDecl,
+    calls: &[CallSite],
+    push: &mut impl FnMut(Severity, &str, Range, String),
+) {
+    let literal_every: Vec<&str> = calls
+        .iter()
+        .filter(|site| site.callee == "schedule")
+        .filter_map(|site| match site.keyword("every") {
+            Some(Some(Json::String(text))) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let range = calls
+        .iter()
+        .find(|site| site.callee == "schedule")
+        .map_or_else(|| flow_range(calls), |site| site.range);
+    for trigger in &decl.triggers {
+        let TriggerSpec::Schedule {
+            at,
+            every,
+            timezone,
+        } = trigger
+        else {
+            continue;
+        };
+        let mut error = |message: String| push(Severity::Error, "schedule", range, message);
+        let zone = timezone.as_deref().filter(|zone| !zone.is_empty());
+        if let Some(zone) = zone
+            && let Err(failure) = jiff::tz::TimeZone::get(zone)
+        {
+            error(format!(
+                "schedule(timezone={zone:?}) is not a time zone: {failure}"
+            ));
+        }
+        if let Some(at) = at {
+            // The zone was checked above; a valid stand-in checks the calendar alone.
+            let zone = zone
+                .filter(|zone| jiff::tz::TimeZone::get(zone).is_ok())
+                .unwrap_or("UTC");
+            if let Err(failure) = Trigger::parse("calendar", at, zone) {
+                error(format!(
+                    "schedule(at={at:?}) is not a calendar: {failure:#}"
+                ));
+            }
+        }
+        if let Some(every) = every
+            && !literal_every.contains(&every.as_str())
+            && let Err(failure) = duration(every)
+        {
+            error(format!(
+                "schedule(every={every:?}) is not a duration: {failure:#}"
+            ));
+        }
+        if at.is_none() && every.is_none() {
+            error("schedule() needs at= or every=; it would never fire".to_owned());
         }
     }
 }

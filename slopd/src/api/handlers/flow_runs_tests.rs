@@ -353,9 +353,12 @@ async fn a_run_list_revision_names_the_callers_scope_and_filters() {
     seed_run(&m, OTHER, "theirs", 2_000).await;
 
     // Another filter with no run changed between: a fresh list, not `unchanged`.
-    let Proto(own) = list(&m, serde_json::from_value(json!({"project": "own"})).unwrap())
-        .await
-        .unwrap();
+    let Proto(own) = list(
+        &m,
+        serde_json::from_value(json!({"project": "own"})).unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(own.runs.len(), 1);
     let Proto(other) = list(
         &m,

@@ -1519,7 +1519,10 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
     fill_on_disk(&app, 0, MAX_FILES - 2);
     let mut request = save_request("m", FLOW, None);
     request.test_text = Some(TESTS.into());
-    flows.save(&Caller::Host, request).await.expect("saved at the limit");
+    flows
+        .save(&Caller::Host, request)
+        .await
+        .expect("saved at the limit");
     let refusal = refused(save(&app, &Caller::Host, "n", FLOW, None).await);
     assert!(
         matches!(&refusal, Refusal::Invalid(message) if message.contains("at most")),
@@ -1545,7 +1548,10 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
         .expect("dry run");
     let mut other = save_request("o", FLOW, None);
     other.project = "other".into();
-    flows.save(&Caller::Host, other).await.expect("other's flow");
+    flows
+        .save(&Caller::Host, other)
+        .await
+        .expect("other's flow");
     flows
         .set_settings(
             &Caller::Host,

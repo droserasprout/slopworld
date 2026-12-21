@@ -729,3 +729,43 @@ def test_an_event_without_a_worktree_does_nothing():
     assert_eq!(report.tests.len(), 2);
     assert!(report.tests.iter().all(|t| t.passed), "{:?}", report.tests);
 }
+
+#[test]
+fn schedules_the_engine_cannot_fire_are_errors() {
+    let flow = |on: &str| {
+        format!(
+            "def main():\n    return 1\n\nZONE = \"Mars/Olympus\"\n\nflow(name=\"m\", on={on}, main=main)\n"
+        )
+    };
+    let schedule_errors = |on: &str| -> Vec<String> {
+        run("f.star", &flow(on), &Sources::new())
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.code == "schedule")
+            .inspect(|d| assert_eq!((d.stage, d.severity), (Stage::Workspace, Severity::Error)))
+            .map(|d| d.message)
+            .collect()
+    };
+    let bad_calendar = schedule_errors("schedule(at=\"Someday 25:00\")");
+    assert_eq!(bad_calendar.len(), 1, "{bad_calendar:?}");
+    assert!(bad_calendar[0].starts_with("schedule(at=\"Someday 25:00\") is not a calendar"));
+    // An evaluated zone, not a literal: the declaration is what is checked.
+    let bad_zone = schedule_errors("schedule(at=\"09:00\", timezone=ZONE)");
+    assert_eq!(bad_zone.len(), 1, "{bad_zone:?}");
+    assert!(bad_zone[0].starts_with("schedule(timezone=\"Mars/Olympus\") is not a time zone"));
+    assert_eq!(
+        schedule_errors("schedule()"),
+        ["schedule() needs at= or every=; it would never fire"]
+    );
+    let every = "\"1\" + \"fortnight\"";
+    let computed = schedule_errors(&format!("schedule(every={every})"));
+    assert_eq!(computed.len(), 1, "{computed:?}");
+    assert!(
+        schedule_errors("schedule(at=\"Mon..Fri 09:00\", timezone=\"Europe/Berlin\")").is_empty()
+    );
+    assert!(schedule_errors("[start(), schedule(every=\"1h\")]").is_empty());
+    // A literal duration is the call's `duration` diagnostic, not a second one here.
+    let literal = run("f.star", &flow("schedule(every=\"soon\")"), &Sources::new());
+    assert!(literal.diagnostics.iter().all(|d| d.code != "schedule"));
+    assert!(literal.diagnostics.iter().any(|d| d.code == "duration"));
+}

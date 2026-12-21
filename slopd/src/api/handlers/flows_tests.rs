@@ -702,7 +702,10 @@ async fn a_stale_tests_only_save_answers_409() {
     let Proto(first) = save(edit("def test_b():\n    pass\n"))
         .await
         .expect("first editor");
-    assert_ne!(first.summary.expect("summary").tests_hash, summary.tests_hash);
+    assert_ne!(
+        first.summary.expect("summary").tests_hash,
+        summary.tests_hash
+    );
     let (status, _) = save(edit("def test_c():\n    pass\n"))
         .await
         .expect_err("stale tests");
