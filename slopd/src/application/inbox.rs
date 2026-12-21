@@ -323,14 +323,7 @@ impl<'a> Inbox<'a> {
         .await
     }
 
-    /// Withdraw a cancelled run's open decisions.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the flow engine (SW-690 M2) calls it when it cancels a run"
-        )
-    )]
+    /// Withdraw a cancelled or failed run's open decisions.
     pub(crate) async fn withdraw_for_run(
         &self,
         run: &str,

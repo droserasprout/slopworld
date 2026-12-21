@@ -244,6 +244,13 @@ impl CallSite {
 /// The whole pipeline in this process. The daemon never calls it on user text: it runs
 /// [`check_text`] and the tests in `flows-eval` children (`super::isolate`) and only
 /// [`finish_check`] itself.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the daemon checks in children (`isolate::check_isolated`)"
+    )
+)]
 pub(crate) fn check(request: &CheckRequest, workspace: &dyn WorkspaceChecks) -> CheckReport {
     let checked = check_text(request.path, request.text, request.others);
     let tests = match (request.run_tests, request.test_text, &checked.facts) {

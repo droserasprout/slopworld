@@ -1,0 +1,327 @@
+use std::collections::BTreeMap;
+
+use serde_json::json;
+
+use super::super::harness::{Harness, WAITER, task};
+use super::super::host::EngineHost;
+use super::*;
+use crate::flows::events::{CardRef, ColumnRef};
+use crate::flows::store::{FlowMode, Outcome, RunStatus};
+
+const ON_REVIEW: &str = r#"
+def main(event):
+    return event.seq
+
+flow(name="OnReview", on=card.moved(to="review"), main=main)
+"#;
+
+fn moved(to: &str) -> EventKind {
+    let column = |name: &str| ColumnRef {
+        id: name.to_owned(),
+        name: name.to_owned(),
+        role: Some(name.to_owned()),
+    };
+    EventKind::CardMoved {
+        card: CardRef {
+            id: "c1".to_owned(),
+            key: "SW-1".to_owned(),
+            board: super::super::harness::PROJECT.to_owned(),
+        },
+        from: column("ready"),
+        to: column(to),
+    }
+}
+
+async fn runs_of(h: &Harness, flow: &str) -> Vec<super::super::runs::RunRow> {
+    h.engine
+        .runs(super::super::runs::RunFilter {
+            flow: Some(flow.to_owned()),
+            limit: 100,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|view| view.row)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_first_read_starts_at_the_end_of_each_outbox() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert!(
+        runs_of(&h, "on_review").await.is_empty(),
+        "history is not replayed"
+    );
+
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    let started = runs_of(&h, "on_review").await;
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].status, RunStatus::Done);
+    assert_eq!(
+        started[0].result,
+        Some(json!(2)),
+        "main read the trigger event"
+    );
+    assert!(matches!(
+        started[0].trigger,
+        RunTrigger::Event {
+            seq: 2,
+            outbox: Outbox::Board,
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn matching_events_start_runs_once_across_restarts() {
+    let mut h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    h.host.board.push(moved("review"), None);
+    h.host.board.push(moved("done"), None);
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert_eq!(
+        runs_of(&h, "on_review").await.len(),
+        2,
+        "only moves to review"
+    );
+
+    h.read_events().await;
+    h.restart().await;
+    h.read_events().await;
+    assert_eq!(
+        runs_of(&h, "on_review").await.len(),
+        2,
+        "nothing read twice"
+    );
+
+    // A crash after the starts but before the position was saved reads the page again: the
+    // duplicates are refused.
+    h.engine
+        .db(|db| super::super::runs::save_position(db, Outbox::Board, 0))
+        .await
+        .unwrap();
+    h.read_events().await;
+    assert_eq!(runs_of(&h, "on_review").await.len(), 2, "no doubled starts");
+}
+
+#[tokio::test]
+async fn only_active_flows_of_the_events_project_start() {
+    let h = Harness::new();
+    h.host.save("on_review", ON_REVIEW, FlowMode::Off);
+    h.read_events().await;
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert!(
+        runs_of(&h, "on_review").await.is_empty(),
+        "Off starts nothing"
+    );
+
+    h.host.set_mode("on_review", FlowMode::DryRun);
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    let runs = runs_of(&h, "on_review").await;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(
+        runs[0].mode,
+        FlowMode::DryRun,
+        "a dry-run flow starts dry runs"
+    );
+}
+
+#[tokio::test]
+async fn a_relevant_event_wakes_a_waiting_run_with_the_event() {
+    let h = Harness::new();
+    h.read_events().await;
+    h.host.save("waiter", WAITER, FlowMode::On);
+    h.exec().wait(
+        "task.wait",
+        WaitSpec::Task {
+            task: "t1".to_owned(),
+            gated: false,
+        },
+        None,
+    );
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    h.host.workspace.push(
+        EventKind::TaskFinished {
+            task: "t9".to_owned(),
+            status: "done".to_owned(),
+        },
+        None,
+    );
+    h.read_events().await;
+    assert!(
+        h.exec().checked.lock().unwrap().is_empty(),
+        "another task's event"
+    );
+
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    let event = h.host.workspace.push(
+        EventKind::TaskFinished {
+            task: "t1".to_owned(),
+            status: "done".to_owned(),
+        },
+        None,
+    );
+    h.read_events().await;
+    assert_eq!(
+        *h.exec().checked.lock().unwrap(),
+        [(run.clone(), Some(event.seq))]
+    );
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+}
+
+#[tokio::test]
+async fn an_interval_schedule_fires_once_per_interval_and_catches_up_once_after_a_restart() {
+    let mut h = Harness::new();
+    h.host.save(
+        "hourly",
+        r#"
+def main():
+    return "tick"
+
+flow(name="Hourly", on=schedule(every="1h"), main=main)
+"#,
+        FlowMode::On,
+    );
+    let now = h.host.now_ms();
+    h.engine.fire_schedules(now).await.unwrap();
+    h.settle().await;
+    assert!(
+        runs_of(&h, "hourly").await.is_empty(),
+        "a new schedule counts from now"
+    );
+
+    h.host.advance(30 * 60_000);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    assert!(runs_of(&h, "hourly").await.is_empty());
+
+    h.host.advance(30 * 60_000);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    let runs = runs_of(&h, "hourly").await;
+    assert_eq!(runs.len(), 1);
+    assert!(matches!(runs[0].trigger, RunTrigger::Schedule { .. }));
+
+    // Down for five hours: one catch-up firing, not five.
+    h.restart().await;
+    h.host.advance(5 * 3_600_000);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert_eq!(runs_of(&h, "hourly").await.len(), 2);
+
+    // Off for a while, then on again: it counts from when it came back.
+    h.host.set_mode("hourly", FlowMode::Off);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.host.advance(3 * 3_600_000);
+    h.host.set_mode("hourly", FlowMode::On);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert_eq!(runs_of(&h, "hourly").await.len(), 2);
+}
+
+#[test]
+fn calendar_and_interval_schedules_compute_their_next_firing() {
+    let anchor = 1_800_000_000_000;
+    let hourly = next_firing(None, Some("1h"), None, anchor).unwrap();
+    assert_eq!(hourly, anchor + 3_600_000);
+    let daily = next_firing(Some("09:00"), None, Some("UTC"), anchor).unwrap();
+    assert!(daily > anchor && daily - anchor <= 86_400_000);
+    assert_eq!(daily % 86_400_000, 9 * 3_600_000, "09:00 UTC");
+    let berlin = next_firing(Some("09:00"), None, Some("Europe/Berlin"), anchor).unwrap();
+    assert_eq!(
+        berlin % 86_400_000,
+        8 * 3_600_000,
+        "09:00 in Berlin is 08:00 UTC in January"
+    );
+    let both = next_firing(Some("09:00"), Some("1h"), Some("UTC"), anchor).unwrap();
+    assert_eq!(both, hourly.min(daily));
+    assert_eq!(
+        next_firing(Some("nonsense"), None, Some("UTC"), anchor),
+        None
+    );
+    assert_eq!(next_firing(None, None, None, anchor), None);
+}
+
+#[test]
+fn waits_are_woken_only_by_events_that_may_satisfy_them() {
+    let event = |kind| WorkspaceEvent {
+        outbox: Outbox::Workspace,
+        seq: 1,
+        project: "p".to_owned(),
+        actor: crate::flows::events::Actor::Host,
+        cause: None,
+        at_ms: 0,
+        kind,
+    };
+    let finished = event(EventKind::TaskFinished {
+        task: "t1".to_owned(),
+        status: "done".to_owned(),
+    });
+    let task = |id: &str| WaitSpec::Task {
+        task: id.to_owned(),
+        gated: true,
+    };
+    assert!(relevant(&task("t1"), &finished));
+    assert!(!relevant(&task("t2"), &finished));
+    let group = WaitSpec::Group {
+        all: true,
+        tasks: vec!["t1".to_owned()],
+        runs: vec!["r1".to_owned()],
+    };
+    assert!(relevant(&group, &finished));
+    let run_done = event(EventKind::RunFinished {
+        run: "r1".to_owned(),
+        flow: "f".to_owned(),
+        status: "done".to_owned(),
+    });
+    assert!(relevant(&group, &run_done));
+    assert!(relevant(
+        &WaitSpec::Run {
+            run: "r1".to_owned()
+        },
+        &run_done
+    ));
+    let answered = event(EventKind::DecisionAnswered {
+        decision: "d1".to_owned(),
+        choice: "x".to_owned(),
+        by: "host".to_owned(),
+    });
+    assert!(relevant(
+        &WaitSpec::Decision {
+            decision: "d1".to_owned()
+        },
+        &answered
+    ));
+    assert!(!relevant(&WaitSpec::Sleep, &answered));
+    let card_moved = event(moved("review"));
+    let column = WaitSpec::CardColumn {
+        cards: vec!["SW-1".to_owned()],
+        column: "review".to_owned(),
+    };
+    assert!(relevant(&column, &card_moved));
+    let wanted = WaitSpec::Event {
+        trigger: TriggerSpec::Event {
+            kind: "card.moved".to_owned(),
+            filter: BTreeMap::from([("to".to_owned(), json!("done"))]),
+        },
+        after_board: 0,
+        after_workspace: 0,
+    };
+    assert!(!relevant(&wanted, &card_moved));
+    assert!(!relevant(
+        &WaitSpec::Check {
+            runs: vec!["c1".to_owned()]
+        },
+        &finished
+    ));
+}

@@ -13,7 +13,8 @@
 //! - `service`: the engine loop: lanes that step runs one at a time each, the tick, shutdown.
 //!   `step` moves one run; `starts` admits new runs (route, triggers, child runs);
 //!   `triggers` dispatches events and schedules; `actions` applies cancel, retry, skip and
-//!   reassign; `dry` makes a stored-nothing dry run; `meta` keeps a run's event and wall time.
+//!   reassign; `dry` makes a stored-nothing dry run; `meta` keeps a run's event and wall time;
+//!   `views` reads runs for the routes.
 //! - `host`: what the loop needs from the daemon (flow store, decisions, outboxes, clock);
 //!   `daemon` implements it and registers the engine.
 //!
@@ -34,9 +35,12 @@ pub(crate) mod starts;
 pub(crate) mod step;
 pub(crate) mod testing;
 pub(crate) mod triggers;
+pub(crate) mod views;
 
 #[cfg(test)]
 pub(crate) mod fixtures;
+#[cfg(test)]
+pub(crate) mod harness;
 
 /// Journal entries one run may record; the next call fails the run.
 pub(crate) const MAX_JOURNAL: usize = 1000;

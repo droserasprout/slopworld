@@ -23,7 +23,7 @@ use super::starts::{StartError, StartRequest};
 use crate::config::TimerCfg;
 use crate::config::timer_trigger::{Trigger, duration};
 use crate::flows::api::decl::TriggerSpec;
-use crate::flows::events::{EventKind, Outbox, WorkspaceEvent};
+use crate::flows::events::{EventKind, EventSource, Outbox, WorkspaceEvent};
 use crate::flows::exec::Executor;
 use crate::flows::filter;
 use crate::flows::store::{RunTrigger, WaitSpec};
@@ -42,13 +42,13 @@ impl<X: Executor + 'static> Engine<X> {
     /// Reads both outboxes to their end.
     pub(crate) async fn read_events(self: &Arc<Self>) -> Result<()> {
         for outbox in Outbox::ALL {
-            self.read_outbox(outbox).await?;
+            self.read_outbox(self.host.source(outbox)).await?;
         }
         Ok(())
     }
 
-    async fn read_outbox(self: &Arc<Self>, outbox: Outbox) -> Result<()> {
-        let source = self.host.source(outbox);
+    async fn read_outbox(self: &Arc<Self>, source: Arc<dyn EventSource>) -> Result<()> {
+        let outbox = source.outbox();
         let mut position = match self.db(move |db| runs::saved_position(db, outbox)).await? {
             Some(position) => position,
             None => self.skip_to_end(outbox).await?,
@@ -127,7 +127,10 @@ impl<X: Executor + 'static> Engine<X> {
         let flows = self.host.active_flows().await?;
         let mut active = HashSet::new();
         let (passed, before) = {
-            let schedules = self.schedules.lock().unwrap_or_else(PoisonError::into_inner);
+            let schedules = self
+                .schedules
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             (schedules.passed, schedules.active.clone())
         };
         for flow in &flows {
@@ -162,7 +165,8 @@ impl<X: Executor + 'static> Engine<X> {
                         .await?;
                     continue;
                 };
-                let Some(due) = next_firing(at.as_deref(), every.as_deref(), timezone.as_deref(), anchor)
+                let Some(due) =
+                    next_firing(at.as_deref(), every.as_deref(), timezone.as_deref(), anchor)
                 else {
                     continue;
                 };
@@ -185,7 +189,10 @@ impl<X: Executor + 'static> Engine<X> {
                 log_refusal(flow, "schedule", self.start(request).await.err());
             }
         }
-        let mut schedules = self.schedules.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut schedules = self
+            .schedules
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         schedules.passed = true;
         schedules.active = active;
         Ok(())
@@ -278,8 +285,11 @@ pub(crate) fn relevant(spec: &WaitSpec, event: &WorkspaceEvent) -> bool {
             | EventKind::DecisionWithdrawn { decision: id } => id == decision,
             _ => false,
         },
-        WaitSpec::CardColumn { cards, .. } => card_of(&event.kind)
-            .is_some_and(|card| cards.iter().any(|wanted| *wanted == card.id || *wanted == card.key)),
+        WaitSpec::CardColumn { cards, .. } => card_of(&event.kind).is_some_and(|card| {
+            cards
+                .iter()
+                .any(|wanted| *wanted == card.id || *wanted == card.key)
+        }),
         WaitSpec::Event { trigger, .. } => filter::matches(trigger, event),
         WaitSpec::Run { run } => run_of(&event.kind) == Some(run),
         WaitSpec::Sleep => false,

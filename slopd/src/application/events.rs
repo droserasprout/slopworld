@@ -96,10 +96,6 @@ pub enum Event {
         projects: Vec<String>,
     },
     /// These runs changed status, wait or journal; root connections only.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "emitted once the flows service lands (SW-690)")
-    )]
     RunsChanged {
         runs: Vec<String>,
     },

@@ -1,0 +1,395 @@
+use serde_json::json;
+
+use super::super::harness::{Harness, PROJECT, WAITER};
+use super::super::runs;
+use super::*;
+use crate::flows::engine::host::EngineHost;
+use crate::flows::store::{RunStatus, WaitSpec};
+
+fn waiting(h: &Harness) {
+    h.exec().wait(
+        "task.wait",
+        WaitSpec::Task {
+            task: "t1".to_owned(),
+            gated: false,
+        },
+        None,
+    );
+}
+
+fn event_request(flow: &str, event: WorkspaceEvent) -> StartRequest {
+    StartRequest {
+        project: PROJECT.to_owned(),
+        flow: flow.to_owned(),
+        inputs: Json::Null,
+        trigger: RunTrigger::Event {
+            outbox: event.outbox,
+            seq: event.seq,
+            kind: event.kind.name().to_owned(),
+        },
+        dry_run: false,
+        parent: None,
+        event: Some(event),
+        caller_agent: None,
+    }
+}
+
+const ON_TASK: &str = r#"
+def main(event):
+    return event.kind
+
+flow(name="OnTask", on=task.finished(), main=main)
+"#;
+
+#[tokio::test]
+async fn a_second_start_with_a_live_key_is_refused_naming_the_live_run() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let first = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
+    assert_eq!(first.key.as_deref(), Some("w1"));
+    assert_eq!(
+        first.subject,
+        Some(json!({"$ref": "worktree", "id": "w1", "label": "w1"}))
+    );
+
+    let refused = h.start("waiter", json!({"wt": "w1"})).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        format!("live run {} holds key w1", first.id)
+    );
+    assert!(matches!(refused, StartError::KeyHeld { .. }));
+
+    waiting(&h);
+    let other = h.start("waiter", json!({"wt": "w2"})).await;
+    assert!(other.is_ok(), "another key starts");
+
+    // Once the holder ends, the key is free again.
+    h.engine
+        .act(
+            &first.id,
+            super::super::actions::RunAction::Cancel,
+            &Actor::Host,
+        )
+        .await
+        .unwrap();
+    waiting(&h);
+    assert!(h.start("waiter", json!({"wt": "w1"})).await.is_ok());
+}
+
+#[tokio::test]
+async fn live_runs_per_flow_are_capped() {
+    let h = Harness::new();
+    h.host.save(
+        "capped",
+        &WAITER.replace("key=\"wt\",", "limits=limits(live_runs=1),"),
+        FlowMode::On,
+    );
+    waiting(&h);
+    h.start("capped", json!({"wt": "w1"})).await.unwrap();
+    let refused = h.start("capped", json!({"wt": "w2"})).await.unwrap_err();
+    assert!(matches!(refused, StartError::Limit(_)));
+    assert!(refused.to_string().contains("live_runs=1"), "{refused}");
+}
+
+#[tokio::test]
+async fn starts_per_minute_are_rate_limited() {
+    let h = Harness::new();
+    h.host.save(
+        "quick",
+        r#"
+def main():
+    return 1
+
+flow(name="Quick", on=start(), limits=limits(runs_per_minute=2), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.start("quick", json!({})).await.unwrap();
+    h.start("quick", json!({})).await.unwrap();
+    let refused = h.start("quick", json!({})).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("runs_per_minute=2"),
+        "{refused}"
+    );
+    h.host.advance(60_001);
+    assert!(h.start("quick", json!({})).await.is_ok(), "a minute later");
+}
+
+#[tokio::test]
+async fn a_chain_of_runs_stops_at_its_depth() {
+    let h = Harness::new();
+    h.host.save("on_task", ON_TASK, FlowMode::On);
+    // A run four deep caused the event: the started run is fifth, the limit.
+    let mut causing = Vec::new();
+    for depth in [MAX_CHAIN_DEPTH - 1, MAX_CHAIN_DEPTH] {
+        let id = format!("cause{depth}");
+        let run = runs::NewRun {
+            id: id.clone(),
+            project: PROJECT.to_owned(),
+            flow: "other".to_owned(),
+            entry: String::new(),
+            loads: Default::default(),
+            inputs: json!({}),
+            trigger: RunTrigger::Start { by: Actor::Host },
+            key: None,
+            subject: None,
+            owner: Actor::Host,
+            mode: FlowMode::On,
+            parent: None,
+            depth,
+            now_ms: h.host.now_ms(),
+        };
+        h.engine
+            .db(move |db| {
+                let entry = runs::put_source(db, PROJECT, "other.star", "x", 1)?;
+                runs::create_run(db, &NewRun { entry, ..run })?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        causing.push(id);
+    }
+    let event = |run: &str| {
+        h.host.workspace.push(
+            EventKind::TaskFinished {
+                task: "t".to_owned(),
+                status: "done".to_owned(),
+            },
+            Some(Cause {
+                run: run.to_owned(),
+                flow: "other".to_owned(),
+            }),
+        )
+    };
+    let fifth = h
+        .engine
+        .start(event_request("on_task", event(&causing[0])))
+        .await
+        .unwrap();
+    assert_eq!(fifth.depth, MAX_CHAIN_DEPTH);
+    let refused = h
+        .engine
+        .start(event_request("on_task", event(&causing[1])))
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, StartError::Limit(_)));
+    assert!(refused.to_string().contains("stops at 5"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_flow_does_not_react_to_its_own_runs_unless_it_opts_in() {
+    let h = Harness::new();
+    h.host.save("on_task", ON_TASK, FlowMode::On);
+    let own = h
+        .engine
+        .start(event_request(
+            "on_task",
+            h.host.workspace.push(
+                EventKind::TaskFinished {
+                    task: "t".to_owned(),
+                    status: "done".to_owned(),
+                },
+                None,
+            ),
+        ))
+        .await
+        .unwrap();
+    h.settle().await;
+    let caused = |h: &Harness| {
+        h.host.workspace.push(
+            EventKind::TaskFinished {
+                task: "t2".to_owned(),
+                status: "done".to_owned(),
+            },
+            Some(Cause {
+                run: own.id.clone(),
+                flow: "on_task".to_owned(),
+            }),
+        )
+    };
+    let refused = h
+        .engine
+        .start(event_request("on_task", caused(&h)))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("own runs"), "{refused}");
+
+    h.host.save(
+        "on_task",
+        &ON_TASK.replace("main=main)", "main=main, self_trigger=True)"),
+        FlowMode::On,
+    );
+    let started = h.engine.start(event_request("on_task", caused(&h))).await;
+    assert!(started.is_ok(), "{:?}", started.err());
+}
+
+#[tokio::test]
+async fn an_off_or_invalid_flow_does_not_start_and_explicit_starts_need_start() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::Off);
+    let refused = h.start("waiter", json!({"wt": "w1"})).await.unwrap_err();
+    assert_eq!(refused.to_string(), "flow waiter is off");
+
+    h.host.save("waiter", WAITER, FlowMode::On);
+    h.host.flows.lock().unwrap()[0].valid = false;
+    let refused = h.start("waiter", json!({"wt": "w1"})).await.unwrap_err();
+    assert!(refused.to_string().contains("has errors"), "{refused}");
+
+    h.host.save("on_task", ON_TASK, FlowMode::On);
+    let refused = h.start("on_task", json!({})).await.unwrap_err();
+    assert_eq!(refused.to_string(), "flow on_task has no start() trigger");
+
+    let missing = h.start("nope", json!({})).await.unwrap_err();
+    assert!(matches!(missing, StartError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn inputs_are_checked_resolved_and_stored_typed() {
+    let h = Harness::new();
+    h.host.save(
+        "typed",
+        r#"
+def main(wt: Worktree, agent: Agent, n: int, fast: bool, how: str):
+    return [wt.name, agent.name, n, fast, how]
+
+flow(
+    name="Typed",
+    on=start(),
+    inputs={
+        "wt": param.worktree(),
+        "agent": param.agent(default="attached"),
+        "n": param.int(default=3),
+        "fast": param.boolean(default=False),
+        "how": param.choice(["quick", "slow"]),
+    },
+    main=main,
+)
+"#,
+        FlowMode::On,
+    );
+    let bad = h
+        .start("typed", json!({"wt": "w1", "how": "fast"}))
+        .await
+        .unwrap_err();
+    assert!(
+        bad.to_string()
+            .contains("input how must be one of quick, slow"),
+        "{bad}"
+    );
+    let unknown = h
+        .start("typed", json!({"wt": "w1", "how": "quick", "x": 1}))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.to_string(), "flow Typed has no input x");
+    let missing = h.start("typed", json!({"how": "quick"})).await.unwrap_err();
+    assert_eq!(missing.to_string(), "input wt is required");
+    let not_int = h
+        .start("typed", json!({"wt": "w1", "how": "quick", "n": "many"}))
+        .await
+        .unwrap_err();
+    assert!(
+        not_int.to_string().contains("must be an integer"),
+        "{not_int}"
+    );
+
+    let run = h
+        .start(
+            "typed",
+            json!({"wt": "w1", "how": "quick", "n": "7", "fast": "true"}),
+        )
+        .await
+        .unwrap();
+    let row = h.run(&run.id).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(row.result, Some(json!(["w1", "slop-1", 7, true, "quick"])));
+    // The agent defaulted to the one attached to the worktree, read through the executor.
+    assert!(h.exec().calls().contains(&"agent.attached".to_owned()));
+    let (inputs, meta) = super::super::meta::split(&row.inputs);
+    assert_eq!(inputs["wt"]["$type"], "Worktree");
+    assert!(meta.wall_ms.is_some());
+}
+
+#[tokio::test]
+async fn a_calling_agent_is_the_attached_default() {
+    let h = Harness::new();
+    h.host.save(
+        "fixer",
+        r#"
+def main(wt: Worktree, agent: Agent):
+    return agent.name
+
+flow(name="Fixer", on=start(), inputs={"wt": param.worktree(), "agent": param.agent(default="attached")}, main=main)
+"#,
+        FlowMode::On,
+    );
+    let run = h
+        .engine
+        .start(StartRequest {
+            project: PROJECT.to_owned(),
+            flow: "fixer".to_owned(),
+            inputs: json!({"wt": "w1"}),
+            trigger: RunTrigger::Start { by: Actor::Host },
+            dry_run: false,
+            parent: None,
+            event: None,
+            caller_agent: Some("slop-7".to_owned()),
+        })
+        .await
+        .unwrap();
+    h.settle().await;
+    assert_eq!(h.run(&run.id).await.result, Some(json!("slop-7")));
+}
+
+#[tokio::test]
+async fn child_runs_start_in_the_parents_project_one_level_deeper_and_report_their_end() {
+    let h = Harness::new();
+    h.host.save(
+        "child",
+        r#"
+def main(n: int):
+    return n * 2
+
+flow(name="Child", on=start(), inputs={"n": param.int()}, main=main)
+"#,
+        FlowMode::On,
+    );
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
+    let ctx = super::super::step::context(&parent, Default::default(), h.host.now_ms());
+    let started = h.engine.start_child(&ctx, "child", &json!({"n": 21})).await;
+    let Outcome::Value(run) = started else {
+        panic!("child refused: {started:?}");
+    };
+    assert_eq!(run["$type"], "Run");
+    let id = run["id"].as_str().unwrap().to_owned();
+    h.settle().await;
+    let child = h.run(&id).await;
+    assert_eq!(child.parent.as_deref(), Some(parent.id.as_str()));
+    assert_eq!(child.depth, 2);
+    let ended = h.engine.ended(&id).await.unwrap();
+    let Outcome::Value(outcome) = ended else {
+        panic!("{ended:?}");
+    };
+    assert_eq!(outcome["$type"], "RunOutcome");
+    assert_eq!(outcome["ok"], true);
+    assert_eq!(outcome["value"], 42);
+    assert_eq!(h.engine.ended(&parent.id).await, None, "live");
+    assert_eq!(
+        h.engine.ended("missing").await,
+        Some(Outcome::Error("unknown run missing".to_owned()))
+    );
+    let refused = h.engine.start_child(&ctx, "nope", &json!({})).await;
+    assert!(matches!(refused, Outcome::Error(_)));
+}
+
+#[test]
+fn key_text_takes_ids_of_typed_values() {
+    assert_eq!(key_text(&json!("main")), "main");
+    assert_eq!(
+        key_text(&json!({"$type": "Worktree", "id": "w1", "name": "x"})),
+        "w1"
+    );
+    assert_eq!(key_text(&json!(3)), "3");
+}

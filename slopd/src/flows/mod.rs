@@ -13,12 +13,6 @@
 //!
 //! Contracts live here; the engine, the executor, the Inbox and the API handlers build on them.
 
-// Contracts land before their consumers; each wave removes this as it wires them in (M7 at latest).
-#![allow(
-    dead_code,
-    reason = "contracts land before the engine, executor and handlers that use them"
-)]
-
 pub(crate) mod api;
 pub(crate) mod decisions;
 pub(crate) mod diagram;

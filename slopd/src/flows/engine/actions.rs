@@ -185,9 +185,10 @@ impl<X: Executor + 'static> Engine<X> {
         ),
         ActError,
     > {
-        let row = self.load_live(run).await?.ok_or_else(|| {
-            ActError::Conflict(format!("run {run} has already ended"))
-        })?;
+        let row = self
+            .load_live(run)
+            .await?
+            .ok_or_else(|| ActError::Conflict(format!("run {run} has already ended")))?;
         let id = row.id.clone();
         let (last, wait) = self
             .db(move |db| Ok((runs::last_entry(db, &id)?, runs::load_wait(db, &id)?)))
@@ -202,7 +203,11 @@ impl<X: Executor + 'static> Engine<X> {
             && let WaitSpec::Decision { decision } = &wait.spec
             && let Err(error) = self.host.withdraw(decision).await
         {
-            tracing::warn!(run, decision, "withdrawing an uncertain call's decision: {error:#}");
+            tracing::warn!(
+                run,
+                decision,
+                "withdrawing an uncertain call's decision: {error:#}"
+            );
         }
         let Some(mut ctx) = self.guard(&row).await? else {
             return Err(ActError::Conflict(format!("run {run} has ended")));

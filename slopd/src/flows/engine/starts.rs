@@ -58,7 +58,10 @@ pub(crate) enum StartError {
     /// The flow cannot start now (Off, invalid, no `start()`, owner gone, own event).
     Refused(String),
     /// A live run holds the key value.
-    KeyHeld { run: String, key: String },
+    KeyHeld {
+        run: String,
+        key: String,
+    },
     /// A cap: live runs, runs per minute, chain depth.
     Limit(String),
     /// The inputs do not match the declaration or do not resolve.
@@ -97,7 +100,10 @@ pub(super) struct Admissible {
 
 impl<X: Executor + 'static> Engine<X> {
     /// Starts a run; returns its row.
-    pub(crate) async fn start(self: &Arc<Self>, request: StartRequest) -> Result<RunRow, StartError> {
+    pub(crate) async fn start(
+        self: &Arc<Self>,
+        request: StartRequest,
+    ) -> Result<RunRow, StartError> {
         let admissible = self.admissible(&request.project, &request.flow).await?;
         let Admissible {
             flow,
@@ -133,7 +139,9 @@ impl<X: Executor + 'static> Engine<X> {
             }
             None => None,
         };
-        let depth = causing.as_ref().map_or(1, |run| run.depth.saturating_add(1));
+        let depth = causing
+            .as_ref()
+            .map_or(1, |run| run.depth.saturating_add(1));
         if depth > MAX_CHAIN_DEPTH {
             return Err(StartError::Limit(format!(
                 "a chain of runs stops at {MAX_CHAIN_DEPTH}: {} would be run {depth} of its chain",
@@ -157,7 +165,12 @@ impl<X: Executor + 'static> Engine<X> {
         let mut id = runs::new_run_id();
         let mut ctx = start_context(&flow, &owner, &grant, &id, mode, now);
         let inputs = self
-            .resolve_inputs(&ctx, &declaration, &request.inputs, request.caller_agent.as_deref())
+            .resolve_inputs(
+                &ctx,
+                &declaration,
+                &request.inputs,
+                request.caller_agent.as_deref(),
+            )
             .await?;
         let key = match &declaration.key {
             Some(name) => Some(key_text(inputs.get(name).unwrap_or(&Json::Null))),
@@ -173,8 +186,9 @@ impl<X: Executor + 'static> Engine<X> {
             .wall_time
             .as_deref()
             .unwrap_or(DEFAULT_WALL_TIME);
-        let wall_seconds = crate::config::timer_trigger::duration(wall)
-            .map_err(|error| StartError::Refused(format!("limits(wall_time={wall:?}): {error:#}")))?;
+        let wall_seconds = crate::config::timer_trigger::duration(wall).map_err(|error| {
+            StartError::Refused(format!("limits(wall_time={wall:?}): {error:#}"))
+        })?;
         let stored = meta::store(
             inputs,
             &RunMeta {
@@ -273,7 +287,11 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// The flow if it may run now: saved, declared, valid, owner able to act.
-    pub(super) async fn admissible(&self, project: &str, name: &str) -> Result<Admissible, StartError> {
+    pub(super) async fn admissible(
+        &self,
+        project: &str,
+        name: &str,
+    ) -> Result<Admissible, StartError> {
         let flow = self
             .host
             .flow(project, name)
@@ -380,8 +398,14 @@ impl<X: Executor + 'static> Engine<X> {
         // to the run's worktree input.
         for name in attached {
             let value = match caller_agent {
-                Some(agent) => self.read(ctx, &name, "agent.get", json!({"name": agent})).await?,
-                None => self.attached_agent(ctx, declaration, &resolved, &name).await?,
+                Some(agent) => {
+                    self.read(ctx, &name, "agent.get", json!({"name": agent}))
+                        .await?
+                }
+                None => {
+                    self.attached_agent(ctx, declaration, &resolved, &name)
+                        .await?
+                }
             };
             resolved.insert(name, value);
         }
@@ -462,7 +486,12 @@ impl<X: Executor + 'static> Engine<X> {
                 ))
             })?;
         let agents = self
-            .read(ctx, name, "agent.attached", json!({"worktree": worktree.id}))
+            .read(
+                ctx,
+                name,
+                "agent.attached",
+                json!({"worktree": worktree.id}),
+            )
             .await?;
         match agents.as_array().map(Vec::as_slice) {
             Some([agent]) => Ok(agent.clone()),

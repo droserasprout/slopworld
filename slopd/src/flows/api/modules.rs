@@ -95,6 +95,10 @@ union_arg!(SubjectArg, [Worktree, Card, Task, Run], strings: false, lists: true)
 // `wait_any` / `wait_all` operands.
 union_arg!(WaitableArg, [Task, Worker, Run], strings: false, lists: true);
 
+#[expect(
+    dead_code,
+    reason = "no API function passes an optional value through it yet"
+)]
 fn opt_json<T: serde::Serialize>(value: Option<T>) -> Json {
     value.map_or(Json::Null, |value| {
         serde_json::to_value(value).unwrap_or(Json::Null)

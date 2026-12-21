@@ -99,6 +99,13 @@ pub(crate) fn read_after(
 
 /// Drops events with `seq <= upto`. `AUTOINCREMENT` never reissues a pruned sequence,
 /// so a saved read position stays valid after any prune.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "dry runs replay recorded events, so the engine leaves them to retention"
+    )
+)]
 pub(crate) fn prune(db: &Connection, table: &str, upto: i64) -> Result<usize> {
     Ok(db
         .prepare_cached(&format!("DELETE FROM {table} WHERE seq<=?"))?

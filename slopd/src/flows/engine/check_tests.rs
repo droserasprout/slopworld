@@ -47,8 +47,6 @@ fn deliver_with_limits() -> String {
     )
 }
 
-const MINIMAL: &str = "def main(wt: Worktree):\n    return wt.name\n\nflow(name=\"m\", on=start(), inputs={\"wt\": param.worktree()}, key=\"wt\", main=main)\n";
-
 #[test]
 fn deliver_needs_its_host_command_declared() {
     let report = run("deliver.star", &DELIVER, &Sources::new());

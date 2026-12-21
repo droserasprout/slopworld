@@ -291,6 +291,13 @@ pub(crate) trait EventSource: Send + Sync {
     /// Events with `seq > after`, oldest first, at most `limit`.
     fn read_after(&self, after: i64, limit: usize) -> anyhow::Result<Vec<WorkspaceEvent>>;
     /// Drop events with `seq <= upto` (after every consumer has passed them).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "dry runs replay recorded events, so the engine leaves them to retention"
+        )
+    )]
     fn prune(&self, upto: i64) -> anyhow::Result<()>;
 }
 

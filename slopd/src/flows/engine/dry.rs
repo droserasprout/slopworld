@@ -114,7 +114,13 @@ impl<X: Executor + 'static> Engine<X> {
         let mut journal: Vec<JournalEntry> = Vec::new();
         loop {
             let evaluation = self
-                .evaluate(&flow.sources, &entry, &inputs, meta.event.as_ref(), &journal)
+                .evaluate(
+                    &flow.sources,
+                    &entry,
+                    &inputs,
+                    meta.event.as_ref(),
+                    &journal,
+                )
                 .await
                 .map_err(|unavailable| StartError::Unavailable(unavailable.to_string()))?;
             let report = |calls, outcome, error| DryRunReport {
@@ -136,7 +142,11 @@ impl<X: Executor + 'static> Engine<X> {
             };
             let idx = journal.len();
             if idx >= MAX_JOURNAL {
-                return Ok(report(journal, "failed", "the journal cap was reached".to_owned()));
+                return Ok(report(
+                    journal,
+                    "failed",
+                    "the journal cap was reached".to_owned(),
+                ));
             }
             ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
             ctx.now_ms = self.host.now_ms();
@@ -164,3 +174,7 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dry_tests.rs"]
+mod tests;

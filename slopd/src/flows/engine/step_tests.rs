@@ -1,0 +1,508 @@
+use serde_json::json;
+
+use super::super::harness::{Harness, WAITER, task};
+use super::super::host::{EngineHost, Gone};
+use crate::flows::events::Actor;
+use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, WaitSpec};
+
+fn task_wait() -> WaitSpec {
+    WaitSpec::Task {
+        task: "t1".to_owned(),
+        gated: false,
+    }
+}
+
+async fn parked_waiter(h: &Harness) -> String {
+    h.host.save("waiter", WAITER, FlowMode::On);
+    h.exec()
+        .wait("task.wait", task_wait(), Some(h.host.now_ms() + 3_600_000));
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
+    assert_eq!(h.run(&run.id).await.status, RunStatus::Waiting);
+    run.id
+}
+
+#[tokio::test]
+async fn a_run_steps_to_its_wait_and_finishes_when_the_wait_is_ready() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    assert_eq!(h.exec().calls(), ["worktree.get", "task.get", "task.wait"]);
+    let journal = h.journal(&run).await;
+    assert_eq!(journal.len(), 2);
+    assert_eq!(
+        journal[1].state,
+        JournalState::Started,
+        "a parked call stays in flight"
+    );
+
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.recheck().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done);
+    assert_eq!(row.result, Some(json!("done")));
+    assert_eq!(h.host.recorded_kinds(), ["run.started", "run.finished"]);
+    let log: Vec<String> = h
+        .engine
+        .run_detail(&run)
+        .await
+        .unwrap()
+        .unwrap()
+        .log
+        .into_iter()
+        .map(|line| line.line)
+        .collect();
+    assert_eq!(
+        log,
+        ["waiting on t1", "finished done"],
+        "each print is kept once"
+    );
+}
+
+#[tokio::test]
+async fn a_restart_mid_wait_resumes_the_wait_without_repeating_its_effect() {
+    let mut h = Harness::new();
+    let run = parked_waiter(&h).await;
+    let before = h.exec().calls().len();
+
+    h.restart().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting, "still parked");
+    assert_eq!(h.exec().calls().len(), before, "nothing executed again");
+
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+    assert_eq!(
+        h.exec().calls().len(),
+        before,
+        "the wait's outcome came from a check"
+    );
+}
+
+#[tokio::test]
+async fn a_wait_past_its_deadline_times_out_and_fails_the_run_at_the_call() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    h.host.advance(3_600_001);
+    h.engine.wake_due(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("timeout after 1h"),
+        "{:?}",
+        row.error
+    );
+    let journal = h.journal(&run).await;
+    assert_eq!(
+        journal[1].outcome,
+        Some(Outcome::Error("timeout after 1h".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_sleep_past_its_deadline_completes_with_none() {
+    let h = Harness::new();
+    h.host.save(
+        "sleeper",
+        r#"
+def main():
+    sleep("10m")
+    return "awake"
+
+flow(name="Sleeper", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.exec()
+        .wait("sleep", WaitSpec::Sleep, Some(h.host.now_ms() + 600_000));
+    let run = h.start("sleeper", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    h.recheck().await;
+    assert_eq!(
+        h.run(&run).await.status,
+        RunStatus::Waiting,
+        "not before its deadline"
+    );
+
+    h.host.advance(600_000);
+    h.engine.wake_due(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done);
+    assert_eq!(row.result, Some(json!("awake")));
+}
+
+#[tokio::test]
+async fn a_decision_wait_parks_the_run_as_needing_you() {
+    let h = Harness::new();
+    h.host.save(
+        "asker",
+        r#"
+def main():
+    a = ask.host(text="ship?", choices={"yes": "Yes", "no": "No"})
+    return a.choice
+
+flow(name="Asker", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.exec().wait(
+        "ask.host",
+        WaitSpec::Decision {
+            decision: "dx".to_owned(),
+        },
+        None,
+    );
+    let run = h.start("asker", json!({})).await.unwrap().id;
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert_eq!(view.row.status, RunStatus::NeedsYou);
+    assert_eq!(view.decision(), Some("dx"));
+    assert_eq!(view.waiting_on(), "your decision");
+
+    h.exec().ready(
+        &run,
+        Outcome::Value(
+            json!({"$type": "Answer", "decision": "dx", "choice": "yes", "comment": ""}),
+        ),
+    );
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.result, Some(json!("yes")));
+}
+
+/// A non-repeatable call recorded `started` with no wait: the daemon stopped mid-call.
+async fn crashed_mid_call(h: &Harness, name: &str) -> String {
+    h.host.save(
+        "deployer",
+        r#"
+def main(wt: Worktree):
+    r = host.run("vm-live", [wt.name])
+    return r.ok
+
+flow(name="Deployer", on=start(), inputs={"wt": param.worktree()}, main=main)
+"#,
+        FlowMode::On,
+    );
+    let (entered, _release) = h.exec().hold(name);
+    let engine = h.engine.clone();
+    let start = tokio::spawn(async move {
+        engine
+            .start(super::super::starts::StartRequest {
+                project: super::super::harness::PROJECT.to_owned(),
+                flow: "deployer".to_owned(),
+                inputs: json!({"wt": "w1"}),
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run: false,
+                parent: None,
+                event: None,
+                caller_agent: None,
+            })
+            .await
+            .unwrap()
+            .id
+    });
+    let run = start.await.unwrap();
+    entered.notified().await;
+    run
+}
+
+#[tokio::test]
+async fn a_call_cut_off_by_a_crash_makes_the_run_uncertain_and_retry_reexecutes_it() {
+    let mut h = Harness::new();
+    let run = crashed_mid_call(&h, "host.run").await;
+    // The daemon dies with the call in flight: a new engine over the same rows.
+    h.crash().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Uncertain);
+    let asked = h.host.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].title, "host.run may or may not have happened");
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert_eq!(view.waiting_on(), "your decision on an uncertain call");
+    assert_eq!(view.decision(), Some("d1"));
+
+    // Still open: re-checks change nothing.
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+    assert_eq!(h.host.asked.lock().unwrap().len(), 1, "asked once");
+
+    h.exec().value(
+        "host.run",
+        json!({"$type": "CommandResult", "ok": true, "stdout": "", "stderr": "", "code": 0}),
+    );
+    h.host.answer("d1", "retry");
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(row.result, Some(json!(true)));
+    let runs: Vec<String> = h.exec().calls();
+    assert_eq!(
+        runs.iter().filter(|name| *name == "host.run").count(),
+        2,
+        "executed again on retry"
+    );
+}
+
+#[tokio::test]
+async fn skipping_an_uncertain_call_raises_skipped_at_it() {
+    let mut h = Harness::new();
+    let run = crashed_mid_call(&h, "host.run").await;
+    h.crash().await;
+    h.host.answer("d1", "skip");
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(row.error.unwrap().contains("skipped by the user"));
+    assert_eq!(h.journal(&run).await[0].state, JournalState::Skipped);
+}
+
+#[tokio::test]
+async fn cancelling_an_uncertain_call_by_its_decision_cancels_the_run() {
+    let mut h = Harness::new();
+    let run = crashed_mid_call(&h, "host.run").await;
+    h.crash().await;
+    h.host.answer("d1", "cancel");
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
+    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+}
+
+#[tokio::test]
+async fn a_repeatable_call_cut_off_by_a_crash_runs_again_without_asking() {
+    let mut h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    h.exec().wait("task.wait", task_wait(), None);
+    // Hold the second read (task.get): the first one resolves the input.
+    let (entered, _release) = h.exec().hold("task.get");
+    let engine = h.engine.clone();
+    let run = tokio::spawn(async move {
+        engine
+            .start(super::super::starts::StartRequest {
+                project: super::super::harness::PROJECT.to_owned(),
+                flow: "waiter".to_owned(),
+                inputs: json!({"wt": "w1"}),
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run: false,
+                parent: None,
+                event: None,
+                caller_agent: None,
+            })
+            .await
+            .unwrap()
+            .id
+    })
+    .await
+    .unwrap();
+    entered.notified().await;
+    h.crash().await;
+
+    assert!(
+        h.host.asked.lock().unwrap().is_empty(),
+        "a read is retried, not asked"
+    );
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    let journal = h.journal(&run).await;
+    assert_eq!(journal[0].state, JournalState::Finished);
+    assert_eq!(journal[0].call.name, "task.get");
+}
+
+#[tokio::test]
+async fn a_run_past_its_wall_time_fails_and_its_decisions_are_withdrawn() {
+    let h = Harness::new();
+    h.host.save(
+        "slow",
+        r#"
+def main(wt: Worktree):
+    t = task.get("t1")
+    return task.wait_finished(t, timeout="30d").status
+
+flow(name="Slow", on=start(), inputs={"wt": param.worktree()}, limits=limits(wall_time="2h"), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.exec().wait("task.wait", task_wait(), None);
+    let run = h.start("slow", json!({"wt": "w1"})).await.unwrap().id;
+    h.host.advance(3_600_000);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+
+    h.host.advance(3_600_000);
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(row.error.as_deref(), Some("the run exceeded its wall time"));
+    assert_eq!(*h.host.withdrawn_runs.lock().unwrap(), [run.clone()]);
+    assert_eq!(h.host.recorded_kinds(), ["run.started", "run.finished"]);
+}
+
+#[tokio::test]
+async fn a_run_whose_owner_is_gone_fails_at_its_next_step() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    *h.host.gone.lock().unwrap() = Some(Gone::Owner("slop-9".to_owned()));
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(
+        row.error.as_deref(),
+        Some("the flow's owner slop-9 no longer exists")
+    );
+}
+
+#[tokio::test]
+async fn turning_a_flow_off_keeps_its_live_runs_but_deleting_it_fails_them() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    h.host.set_mode("waiter", FlowMode::Off);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.recheck().await;
+    assert_eq!(
+        h.run(&run).await.status,
+        RunStatus::Done,
+        "an Off flow's run continues"
+    );
+
+    let second = {
+        h.host.set_mode("waiter", FlowMode::On);
+        h.exec().wait("task.wait", task_wait(), None);
+        h.start("waiter", json!({"wt": "w2"})).await.unwrap().id
+    };
+    h.host.flows.lock().unwrap().clear();
+    h.recheck().await;
+    let row = h.run(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert_eq!(row.error.as_deref(), Some("the flow was deleted"));
+}
+
+#[tokio::test]
+async fn worker_limits_fail_the_spawn_at_its_call() {
+    let h = Harness::new();
+    h.host.save(
+        "spawner",
+        r#"
+def main(wt: Worktree):
+    w = worker.spawn(template="t", worktree=wt, task="go")
+    return w.agent.name
+
+flow(name="Spawner", on=start(), inputs={"wt": param.worktree()}, limits=limits(workers_per_day=1, live_workers=3), main=main)
+"#,
+        FlowMode::On,
+    );
+    let worker = json!({"$type": "Worker", "agent": {"$type": "Agent", "id": "a", "name": "w-1"}, "task": task("t", "queued")});
+    h.exec().value("worker.spawn", worker.clone());
+    let first = h.start("spawner", json!({"wt": "w1"})).await.unwrap().id;
+    assert_eq!(h.run(&first).await.status, RunStatus::Done);
+
+    h.exec().value("worker.spawn", worker);
+    let second = h.start("spawner", json!({"wt": "w2"})).await.unwrap().id;
+    let row = h.run(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("workers_per_day=1"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(
+        h.exec()
+            .calls()
+            .iter()
+            .filter(|name| *name == "worker.spawn")
+            .count(),
+        1,
+        "the refused spawn never reached the executor"
+    );
+
+    // Live workers, counted by the host.
+    h.host.advance(25 * 3_600_000);
+    h.host
+        .live_workers
+        .store(3, std::sync::atomic::Ordering::Release);
+    let third = h.start("spawner", json!({"wt": "w3"})).await.unwrap().id;
+    assert!(
+        h.run(&third)
+            .await
+            .error
+            .unwrap()
+            .contains("live_workers=3")
+    );
+}
+
+#[tokio::test]
+async fn a_script_error_fails_the_run_with_its_line() {
+    let h = Harness::new();
+    h.host.save(
+        "broken",
+        r#"
+def main():
+    fail("nope")
+
+flow(name="Broken", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let run = h.start("broken", json!({})).await.unwrap().id;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    let error = row.error.unwrap();
+    assert!(error.starts_with("line 3:"), "{error}");
+    assert!(error.contains("nope"), "{error}");
+}
+
+#[tokio::test]
+async fn a_cancel_while_a_call_executes_stops_the_run_and_cleans_up_again() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    let (entered, release) = h.exec().hold("task.get");
+    let engine = h.engine.clone();
+    let run = engine
+        .start(super::super::starts::StartRequest {
+            project: super::super::harness::PROJECT.to_owned(),
+            flow: "waiter".to_owned(),
+            inputs: json!({"wt": "w1"}),
+            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+            dry_run: false,
+            parent: None,
+            event: None,
+            caller_agent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    entered.notified().await;
+    h.engine
+        .act(&run, super::super::actions::RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    release.notify_one();
+    h.settle().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Cancelled);
+    assert_eq!(row.error.as_deref(), Some("cancelled by host"));
+    assert_eq!(
+        *h.exec().cancelled.lock().unwrap(),
+        [run.clone(), run.clone()],
+        "cleanup ran at the cancel and again after the call that was in flight"
+    );
+    assert_eq!(h.journal(&run).await[0].state, JournalState::Started);
+}
+
+#[tokio::test]
+async fn a_flow_in_dry_run_starts_dry_runs_whose_calls_execute_dry() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::DryRun);
+    h.exec().wait("task.wait", task_wait(), None);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
+    assert_eq!(run.mode, FlowMode::DryRun);
+    assert!(
+        h.exec()
+            .executed
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(_, mode, _)| *mode == FlowMode::DryRun)
+    );
+}

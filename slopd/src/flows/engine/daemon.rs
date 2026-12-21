@@ -28,12 +28,16 @@ pub(crate) type DaemonEngine = Engine<DaemonExecutor<DaemonChildren>>;
 /// The flow store's read side, as the engine needs it.
 pub(crate) trait FlowCatalog: Send + Sync {
     /// A saved flow by project ID and name.
-    fn flow<'a>(&'a self, project: &'a str, name: &'a str)
-    -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
+    fn flow<'a>(
+        &'a self,
+        project: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
     /// Every saved flow whose mode is not Off.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
-    /// The owner's current permissions ∩ the flow's limits (`flow_permissions`), or why its
-    /// runs can no longer act.
+    /// The owner's current permissions ∩ the flow's limits (`flow_permissions`), with the
+    /// owner's own `host_commands` permission (the host narrows it to the flow's limits), or why
+    /// its runs can no longer act.
     fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>>;
 }
 
@@ -53,7 +57,11 @@ impl FlowCatalog for NoFlows {
         Box::pin(async { Ok(Vec::new()) })
     }
 
-    fn grant<'a>(&'a self, _project: &'a str, _flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>> {
+    fn grant<'a>(
+        &'a self,
+        _project: &'a str,
+        _flow: &'a str,
+    ) -> BoxFuture<'a, Result<Grant, Gone>> {
         Box::pin(async { Err(Gone::Flow) })
     }
 }
@@ -134,8 +142,30 @@ impl EngineHost for DaemonHost {
         self.catalog.active_flows()
     }
 
+    /// The catalog's grant, with `host_commands` per the ownership rule
+    /// ([`super::host::host_commands`]) against the flow's current declaration.
     fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>> {
-        self.catalog.grant(project, flow)
+        Box::pin(async move {
+            let mut grant = self.catalog.grant(project, flow).await?;
+            let entry = match self.catalog.flow(project, flow).await {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return Err(Gone::Flow),
+                Err(error) => {
+                    // Fail closed: no commands rather than the owner's whole list.
+                    tracing::warn!(project, flow, "reading the flow for its grant: {error:#}");
+                    grant.host_commands.clear();
+                    return Ok(grant);
+                }
+            };
+            let limits = entry
+                .declaration
+                .as_ref()
+                .map(|declaration| declaration.limits.host_commands.as_slice())
+                .unwrap_or_default();
+            grant.host_commands =
+                super::host::host_commands(&entry.owner, &grant.host_commands, limits);
+            Ok(grant)
+        })
     }
 
     /// Workers whose parent is one of this flow's runs (`flow:NAME#RUN`) in its project.
@@ -159,7 +189,9 @@ impl EngineHost for DaemonHost {
                 .await
                 .iter()
                 .filter(|session| {
-                    session.worker && session.project == name && session.parent_id.starts_with(&prefix)
+                    session.worker
+                        && session.project == name
+                        && session.parent_id.starts_with(&prefix)
                 })
                 .count();
             u32::try_from(count).unwrap_or(u32::MAX)

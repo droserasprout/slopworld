@@ -100,6 +100,13 @@ pub(crate) struct Evaluation {
 }
 
 /// The step function of the contract: `evaluate(sources, entry, inputs, trigger_event, handler)`.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "runs step in children (`isolate::evaluate_isolated`)"
+    )
+)]
 pub(crate) fn evaluate(
     sources: &Sources,
     entry: &str,

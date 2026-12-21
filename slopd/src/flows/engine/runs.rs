@@ -128,7 +128,8 @@ pub(crate) fn new_run_id() -> String {
 }
 
 /// Creates a run as `running`. The live-key index refuses a second live run with the same key;
-/// the reply then names the run holding it.
+/// the reply then names the run holding it. The engine admits runs with [`admit_run`].
+#[cfg(test)]
 pub(crate) fn create_run(db: &mut Connection, run: &NewRun) -> Result<Created> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let created = insert_run(&tx, run)?;
@@ -153,12 +154,18 @@ pub(crate) struct Caps {
 pub(crate) enum Admitted {
     Created(Created),
     /// The flow already has `live` live runs.
-    LiveCap { live: u64 },
+    LiveCap {
+        live: u64,
+    },
     /// The flow started `started` runs in the last minute.
-    RateLimited { started: u64 },
+    RateLimited {
+        started: u64,
+    },
     /// An event-triggered run of this flow for the same event exists (the event was read
     /// again after a restart before its position was saved).
-    Duplicate { run: String },
+    Duplicate {
+        run: String,
+    },
 }
 
 /// Creates a run within the flow's caps and counts its start, in one transaction: the live
@@ -420,8 +427,9 @@ pub(crate) fn set_agent_override(
 /// The ids of every live run, oldest first: what the engine wakes after a restart and on its
 /// periodic re-check.
 pub(crate) fn live_run_ids(db: &Connection) -> Result<Vec<String>> {
-    let mut statement =
-        db.prepare(&format!("SELECT id FROM runs WHERE {LIVE} ORDER BY started_ms, id"))?;
+    let mut statement = db.prepare(&format!(
+        "SELECT id FROM runs WHERE {LIVE} ORDER BY started_ms, id"
+    ))?;
     let ids = statement
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<Vec<String>>>()?;
@@ -909,9 +917,11 @@ pub(crate) fn append_log(
 
 /// Lines a run's log holds.
 pub(crate) fn log_len(db: &Connection, run: &str) -> Result<usize> {
-    let count: i64 = db.query_row("SELECT COUNT(*) FROM run_log WHERE run = ?1", [run], |row| {
-        row.get(0)
-    })?;
+    let count: i64 = db.query_row(
+        "SELECT COUNT(*) FROM run_log WHERE run = ?1",
+        [run],
+        |row| row.get(0),
+    )?;
     Ok(usize::try_from(count).unwrap_or_default())
 }
 
@@ -933,6 +943,7 @@ pub(crate) fn read_log(db: &Connection, run: &str) -> Result<Vec<LogLine>> {
 // ── Event read positions ───────────────────────────────────────────────
 
 /// The last event sequence the engine handled from an outbox (0 before any).
+#[cfg(test)]
 pub(crate) fn read_position(db: &Connection, outbox: Outbox) -> Result<i64> {
     Ok(db
         .query_row(
@@ -979,9 +990,11 @@ fn schedule_key(key: &str) -> String {
 
 fn load_mark(db: &Connection, key: &str) -> Result<Option<i64>> {
     Ok(db
-        .query_row("SELECT seq FROM positions WHERE outbox = ?1", [key], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT seq FROM positions WHERE outbox = ?1",
+            [key],
+            |row| row.get(0),
+        )
         .optional()?)
 }
 

@@ -1,0 +1,594 @@
+//! Test fakes for the engine loop: an in-memory host (flows, grants, outboxes, decisions,
+//! clock) and a scripted executor. The engine under test is real: its database, lanes, steps
+//! and starts; flow text evaluates in process (`Evaluator::InProcess`).
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use serde_json::{Value as Json, json};
+use tokio::sync::Notify;
+
+use super::evaluate::{Limits, Sources, declare};
+use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Grant, UncertainAsk};
+use super::service::{Engine, Evaluator};
+use crate::flows::api::call::Call;
+use crate::flows::events::{
+    Actor, Cause, EventKind, EventSource, NewEvent, Outbox, WorkspaceEvent,
+};
+use crate::flows::exec::{Checked, Executed, Executor, RunContext};
+use crate::flows::store::{FlowMode, Outcome, WaitSpec};
+
+pub(crate) const PROJECT: &str = "p1";
+pub(crate) const START_MS: u64 = 1_800_000_000_000;
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap()
+}
+
+// ── Outboxes ──
+
+#[derive(Default)]
+pub(crate) struct MemoryOutbox {
+    outbox: Option<Outbox>,
+    events: Mutex<Vec<WorkspaceEvent>>,
+}
+
+impl MemoryOutbox {
+    fn new(outbox: Outbox) -> Self {
+        Self {
+            outbox: Some(outbox),
+            events: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn push(&self, kind: EventKind, cause: Option<Cause>) -> WorkspaceEvent {
+        let mut events = lock(&self.events);
+        let event = WorkspaceEvent {
+            outbox: self.outbox.unwrap_or(Outbox::Workspace),
+            seq: i64::try_from(events.len()).unwrap() + 1,
+            project: PROJECT.to_owned(),
+            actor: Actor::Host,
+            cause,
+            at_ms: START_MS,
+            kind,
+        };
+        events.push(event.clone());
+        event
+    }
+}
+
+impl EventSource for MemoryOutbox {
+    fn outbox(&self) -> Outbox {
+        self.outbox.unwrap_or(Outbox::Workspace)
+    }
+
+    fn read_after(&self, after: i64, limit: usize) -> anyhow::Result<Vec<WorkspaceEvent>> {
+        Ok(lock(&self.events)
+            .iter()
+            .filter(|event| event.seq > after)
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    fn prune(&self, upto: i64) -> anyhow::Result<()> {
+        lock(&self.events).retain(|event| event.seq > upto);
+        Ok(())
+    }
+}
+
+// ── Host ──
+
+pub(crate) struct FakeHost {
+    pub(crate) now: AtomicU64,
+    pub(crate) flows: Mutex<Vec<FlowEntry>>,
+    pub(crate) gone: Mutex<Option<Gone>>,
+    pub(crate) live_workers: AtomicU32,
+    pub(crate) board: Arc<MemoryOutbox>,
+    pub(crate) workspace: Arc<MemoryOutbox>,
+    appended: Arc<Notify>,
+    /// `run.started` / `run.finished` the engine recorded.
+    pub(crate) recorded: Mutex<Vec<NewEvent>>,
+    pub(crate) asked: Mutex<Vec<UncertainAsk>>,
+    pub(crate) decisions: Mutex<HashMap<String, DecisionStatus>>,
+    pub(crate) withdrawn: Mutex<Vec<String>>,
+    pub(crate) withdrawn_runs: Mutex<Vec<String>>,
+    pub(crate) changed: Mutex<Vec<String>>,
+}
+
+impl Default for FakeHost {
+    fn default() -> Self {
+        Self {
+            now: AtomicU64::new(START_MS),
+            flows: Mutex::default(),
+            gone: Mutex::default(),
+            live_workers: AtomicU32::new(0),
+            board: Arc::new(MemoryOutbox::new(Outbox::Board)),
+            workspace: Arc::new(MemoryOutbox::new(Outbox::Workspace)),
+            appended: Arc::default(),
+            recorded: Mutex::default(),
+            asked: Mutex::default(),
+            decisions: Mutex::default(),
+            withdrawn: Mutex::default(),
+            withdrawn_runs: Mutex::default(),
+            changed: Mutex::default(),
+        }
+    }
+}
+
+impl FakeHost {
+    pub(crate) fn advance(&self, ms: u64) {
+        self.now.fetch_add(ms, Ordering::AcqRel);
+    }
+
+    /// Saves (or replaces) a flow from its text; valid unless its top level fails.
+    pub(crate) fn save(&self, name: &str, text: &str, mode: FlowMode) {
+        let entry = format!("{name}.star");
+        let sources = Sources::from([(entry.clone(), text.to_owned())]);
+        let declared = declare(&sources, &entry, Limits::default());
+        assert!(
+            declared.failure.is_none(),
+            "test flow {name} declares: {:?}",
+            declared.failure
+        );
+        let flow = FlowEntry {
+            project: PROJECT.to_owned(),
+            name: name.to_owned(),
+            mode,
+            owner: Actor::Host,
+            valid: true,
+            sources,
+            declaration: declared.declaration,
+        };
+        let mut flows = lock(&self.flows);
+        flows.retain(|saved| saved.name != name);
+        flows.push(flow);
+    }
+
+    pub(crate) fn set_mode(&self, name: &str, mode: FlowMode) {
+        for flow in lock(&self.flows)
+            .iter_mut()
+            .filter(|flow| flow.name == name)
+        {
+            flow.mode = mode;
+        }
+    }
+
+    pub(crate) fn answer(&self, decision: &str, choice: &str) {
+        lock(&self.decisions).insert(
+            decision.to_owned(),
+            DecisionStatus::Answered(choice.to_owned()),
+        );
+    }
+
+    pub(crate) fn recorded_kinds(&self) -> Vec<String> {
+        lock(&self.recorded)
+            .iter()
+            .map(|event| event.kind.name().to_owned())
+            .collect()
+    }
+}
+
+impl EngineHost for FakeHost {
+    fn now_ms(&self) -> u64 {
+        self.now.load(Ordering::Acquire)
+    }
+
+    fn flow<'a>(
+        &'a self,
+        project: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>> {
+        let found = lock(&self.flows)
+            .iter()
+            .find(|flow| flow.project == project && flow.name == name)
+            .cloned();
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
+        let active = lock(&self.flows)
+            .iter()
+            .filter(|flow| flow.mode != FlowMode::Off)
+            .cloned()
+            .collect();
+        Box::pin(async move { Ok(active) })
+    }
+
+    fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Result<Grant, Gone>> {
+        let exists = lock(&self.flows)
+            .iter()
+            .any(|saved| saved.project == project && saved.name == flow);
+        let gone = lock(&self.gone).clone();
+        Box::pin(async move {
+            match (gone, exists) {
+                (Some(gone), _) => Err(gone),
+                (None, false) => Err(Gone::Flow),
+                (None, true) => Ok(Grant::default()),
+            }
+        })
+    }
+
+    fn live_workers<'a>(&'a self, _project: &'a str, _flow: &'a str) -> BoxFuture<'a, u32> {
+        let live = self.live_workers.load(Ordering::Acquire);
+        Box::pin(async move { live })
+    }
+
+    fn source(&self, outbox: Outbox) -> Arc<dyn EventSource> {
+        match outbox {
+            Outbox::Board => Arc::clone(&self.board) as Arc<dyn EventSource>,
+            Outbox::Workspace => Arc::clone(&self.workspace) as Arc<dyn EventSource>,
+        }
+    }
+
+    fn appended(&self) -> Arc<Notify> {
+        Arc::clone(&self.appended)
+    }
+
+    fn record_event(&self, event: NewEvent) -> BoxFuture<'_, ()> {
+        lock(&self.recorded).push(event);
+        Box::pin(async {})
+    }
+
+    fn event_value<'a>(
+        &'a self,
+        _ctx: &'a RunContext,
+        event: &'a WorkspaceEvent,
+    ) -> BoxFuture<'a, anyhow::Result<Json>> {
+        let value = json!({
+            "$type": "Event",
+            "seq": event.seq,
+            "source": event.outbox.as_str(),
+            "kind": event.kind.name(),
+            "project": event.project,
+            "actor": event.actor.label(),
+            "details": serde_json::to_value(&event.kind).unwrap(),
+        });
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn ask(&self, ask: UncertainAsk) -> BoxFuture<'_, anyhow::Result<String>> {
+        let mut asked = lock(&self.asked);
+        let id = format!("d{}", asked.len() + 1);
+        asked.push(ask);
+        lock(&self.decisions).insert(id.clone(), DecisionStatus::Open);
+        Box::pin(async move { Ok(id) })
+    }
+
+    fn decision<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<DecisionStatus>> {
+        let status = lock(&self.decisions)
+            .get(id)
+            .cloned()
+            .unwrap_or(DecisionStatus::Closed);
+        Box::pin(async move { Ok(status) })
+    }
+
+    fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        lock(&self.withdrawn).push(id.to_owned());
+        lock(&self.decisions).insert(id.to_owned(), DecisionStatus::Closed);
+        Box::pin(async { Ok(()) })
+    }
+
+    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, ()> {
+        lock(&self.withdrawn_runs).push(run.to_owned());
+        Box::pin(async {})
+    }
+
+    fn runs_changed(&self, runs: Vec<String>) {
+        lock(&self.changed).extend(runs);
+    }
+}
+
+// ── Executor ──
+
+/// A scripted executor: answers per call name, in order, then the default for the name.
+#[derive(Default)]
+pub(crate) struct FakeExecutor {
+    /// Queued answers by call name.
+    pub(crate) answers: Mutex<HashMap<String, VecDeque<Executed>>>,
+    /// What `check` answers for a run's wait (default `Pending`).
+    pub(crate) ready: Mutex<HashMap<String, Outcome>>,
+    /// Calls executed: (run, mode, call).
+    pub(crate) executed: Mutex<Vec<(String, FlowMode, Call)>>,
+    /// Events `check` saw.
+    pub(crate) checked: Mutex<Vec<(String, Option<i64>)>>,
+    pub(crate) cancelled: Mutex<Vec<String>>,
+    /// Calls that block until released (a long call during which the run is cancelled).
+    pub(crate) hold: Mutex<HashMap<String, (Arc<Notify>, Arc<Notify>)>>,
+}
+
+impl FakeExecutor {
+    pub(crate) fn answer(&self, name: &str, executed: Executed) {
+        lock(&self.answers)
+            .entry(name.to_owned())
+            .or_default()
+            .push_back(executed);
+    }
+
+    pub(crate) fn value(&self, name: &str, value: Json) {
+        self.answer(name, Executed::Done(Outcome::Value(value)));
+    }
+
+    pub(crate) fn wait(&self, name: &str, spec: WaitSpec, deadline_ms: Option<u64>) {
+        self.answer(
+            name,
+            Executed::Wait {
+                spec,
+                deadline_ms,
+                effect: Json::Null,
+            },
+        );
+    }
+
+    pub(crate) fn ready(&self, run: &str, outcome: Outcome) {
+        lock(&self.ready).insert(run.to_owned(), outcome);
+    }
+
+    pub(crate) fn calls(&self) -> Vec<String> {
+        lock(&self.executed)
+            .iter()
+            .map(|(_, _, call)| call.name.clone())
+            .collect()
+    }
+
+    /// Holds the next `name` call until the returned `release` is notified; `entered` fires
+    /// when it starts.
+    pub(crate) fn hold(&self, name: &str) -> (Arc<Notify>, Arc<Notify>) {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        lock(&self.hold).insert(
+            name.to_owned(),
+            (Arc::clone(&entered), Arc::clone(&release)),
+        );
+        (entered, release)
+    }
+}
+
+/// Default answers for reads the tests do not script.
+fn default_answer(call: &Call) -> Executed {
+    let value = match call.name.as_str() {
+        "worktree.get" => {
+            let id = call.args["worktree"].as_str().unwrap_or("w").to_owned();
+            worktree(&id)
+        }
+        "agent.get" => agent(call.args["name"].as_str().unwrap_or("agent")),
+        "agent.attached" => json!([agent("slop-1")]),
+        "card.get" => {
+            json!({"$type": "Card", "id": "c1", "key": call.args["key"], "column": "ready"})
+        }
+        "task.get" => task(call.args["task"].as_str().unwrap_or("t"), "working"),
+        _ => Json::Null,
+    };
+    Executed::Done(Outcome::Value(value))
+}
+
+pub(crate) fn worktree(id: &str) -> Json {
+    json!({
+        "$type": "Worktree", "id": id, "name": id, "project": PROJECT, "branch": id,
+        "base": "main", "head": "abc", "cards": [{"$type": "Card", "id": "c1", "key": "SW-1"}],
+    })
+}
+
+pub(crate) fn agent(name: &str) -> Json {
+    json!({"$type": "Agent", "id": format!("id-{name}"), "name": name})
+}
+
+pub(crate) fn task(id: &str, status: &str) -> Json {
+    json!({
+        "$type": "Task", "id": id, "status": status, "sender": "host", "recipient": "slop-1",
+        "fields": {}, "ok": status == "done",
+    })
+}
+
+impl Executor for FakeExecutor {
+    async fn execute(&self, ctx: &RunContext, call: &Call) -> Executed {
+        lock(&self.executed).push((ctx.run.clone(), ctx.mode, call.clone()));
+        let held = lock(&self.hold).remove(&call.name);
+        if let Some((entered, release)) = held {
+            entered.notify_one();
+            release.notified().await;
+        }
+        let queued = lock(&self.answers)
+            .get_mut(&call.name)
+            .and_then(VecDeque::pop_front);
+        queued.unwrap_or_else(|| default_answer(call))
+    }
+
+    async fn check(
+        &self,
+        ctx: &RunContext,
+        _call: &Call,
+        _spec: &WaitSpec,
+        event: Option<&WorkspaceEvent>,
+    ) -> Checked {
+        lock(&self.checked).push((ctx.run.clone(), event.map(|event| event.seq)));
+        match lock(&self.ready).remove(&ctx.run) {
+            Some(outcome) => Checked::Ready(outcome),
+            None => Checked::Pending,
+        }
+    }
+
+    fn repeatable(&self, call: &Call) -> bool {
+        call.name.ends_with(".get")
+    }
+
+    async fn cancel(&self, ctx: &RunContext) -> anyhow::Result<()> {
+        lock(&self.cancelled).push(ctx.run.clone());
+        Ok(())
+    }
+}
+
+// ── The engine under test ──
+
+pub(crate) struct Harness {
+    pub(crate) dir: tempfile::TempDir,
+    /// Evaluate in `slopd flows-eval` children (the test binary) instead of in process.
+    isolated: bool,
+    pub(crate) host: Arc<FakeHost>,
+    pub(crate) executor_calls: Arc<FakeExecutor>,
+    pub(crate) engine: Arc<Engine<Arc<FakeExecutor>>>,
+}
+
+impl Executor for Arc<FakeExecutor> {
+    fn execute(&self, ctx: &RunContext, call: &Call) -> impl Future<Output = Executed> + Send {
+        FakeExecutor::execute(self, ctx, call)
+    }
+
+    fn check(
+        &self,
+        ctx: &RunContext,
+        call: &Call,
+        spec: &WaitSpec,
+        event: Option<&WorkspaceEvent>,
+    ) -> impl Future<Output = Checked> + Send {
+        FakeExecutor::check(self, ctx, call, spec, event)
+    }
+
+    fn repeatable(&self, call: &Call) -> bool {
+        FakeExecutor::repeatable(self, call)
+    }
+
+    fn cancel(&self, ctx: &RunContext) -> impl Future<Output = anyhow::Result<()>> + Send {
+        FakeExecutor::cancel(self, ctx)
+    }
+}
+
+impl Harness {
+    pub(crate) fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FakeHost::default());
+        let executor = Arc::new(FakeExecutor::default());
+        let engine = Self::engine_over(&dir, &host, &executor, false);
+        Self {
+            dir,
+            isolated: false,
+            host,
+            executor_calls: executor,
+            engine,
+        }
+    }
+
+    /// The same engine evaluating in isolated children, as the daemon does.
+    pub(crate) fn isolated() -> Self {
+        let mut harness = Self::new();
+        harness.isolated = true;
+        harness.engine = harness.fresh_engine();
+        harness
+    }
+
+    fn engine_over(
+        dir: &tempfile::TempDir,
+        host: &Arc<FakeHost>,
+        executor: &Arc<FakeExecutor>,
+        isolated: bool,
+    ) -> Arc<Engine<Arc<FakeExecutor>>> {
+        Arc::new(Engine::new(
+            dir.path().join(crate::flows::store::FILE_NAME),
+            Arc::clone(host) as Arc<dyn EngineHost>,
+            Arc::clone(executor),
+            if isolated {
+                Evaluator::Isolated
+            } else {
+                Evaluator::InProcess
+            },
+        ))
+    }
+
+    fn fresh_engine(&self) -> Arc<Engine<Arc<FakeExecutor>>> {
+        Self::engine_over(&self.dir, &self.host, &self.executor_calls, self.isolated)
+    }
+
+    /// The daemon dies with a call in flight: the old engine is abandoned mid-call (its
+    /// held call never returns) and a new one starts over the same rows.
+    pub(crate) async fn crash(&mut self) {
+        self.engine = self.fresh_engine();
+        self.engine.resume().await;
+        self.settle().await;
+    }
+
+    /// A new engine over the same database, host and executor: a daemon restart.
+    pub(crate) async fn restart(&mut self) {
+        self.settle().await;
+        self.engine.shutdown().await;
+        self.engine = self.fresh_engine();
+        self.engine.resume().await;
+        self.settle().await;
+    }
+
+    pub(crate) fn exec(&self) -> &FakeExecutor {
+        &self.executor_calls
+    }
+
+    /// Waits until no lane is queued or stepping.
+    pub(crate) async fn settle(&self) {
+        for _ in 0..2000 {
+            if !self.engine.busy() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        panic!("the engine did not settle");
+    }
+
+    pub(crate) async fn run(&self, id: &str) -> super::runs::RunRow {
+        self.engine.run_row(id).await.unwrap().expect("run")
+    }
+
+    pub(crate) async fn journal(&self, id: &str) -> Vec<super::runs::JournalEntry> {
+        let id = id.to_owned();
+        self.engine
+            .db(move |db| super::runs::load_journal(db, &id))
+            .await
+            .unwrap()
+    }
+
+    /// Starts `flow` explicitly with `inputs` and waits for the engine to settle.
+    pub(crate) async fn start(
+        &self,
+        flow: &str,
+        inputs: Json,
+    ) -> Result<super::runs::RunRow, super::starts::StartError> {
+        let started = self
+            .engine
+            .start(super::starts::StartRequest {
+                project: PROJECT.to_owned(),
+                flow: flow.to_owned(),
+                inputs,
+                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                dry_run: false,
+                parent: None,
+                event: None,
+                caller_agent: None,
+            })
+            .await;
+        self.settle().await;
+        started
+    }
+
+    /// Wakes every live run (the periodic re-check) and settles.
+    pub(crate) async fn recheck(&self) {
+        self.engine.wake_all().await.unwrap();
+        self.settle().await;
+    }
+
+    /// Reads the outboxes as the loop does and settles.
+    pub(crate) async fn read_events(&self) {
+        self.engine.read_events().await.unwrap();
+        self.settle().await;
+    }
+}
+
+/// A flow that waits on a task, then returns its status.
+pub(crate) const WAITER: &str = r#"
+def main(wt: Worktree):
+    t = task.get("t1")
+    print("waiting on", t.id)
+    done = task.wait_finished(t, timeout="1h")
+    print("finished", done.status)
+    return done.status
+
+flow(name="Waiter", on=start(), inputs={"wt": param.worktree()}, key="wt", main=main)
+"#;

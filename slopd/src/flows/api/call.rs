@@ -149,6 +149,10 @@ fn answer(eval: &mut Evaluator, name: &str, args: Json) -> starlark::Result<Json
 }
 
 /// Allocates a typed result; kept beside `invoke_as` so API functions read alike.
+#[expect(
+    dead_code,
+    reason = "no API function allocates its result through it yet"
+)]
 pub(crate) fn alloc<'v, T: AllocValue<'v>>(eval: &Evaluator<'v, '_, '_>, value: T) -> Value<'v> {
     eval.heap().alloc(value)
 }

@@ -16,6 +16,7 @@ pub(crate) use config::config_patch;
 mod boards;
 mod client_preferences;
 mod files;
+mod flow_runs;
 mod flows;
 mod host_avatar;
 mod jukebox;

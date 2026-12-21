@@ -33,6 +33,10 @@ impl<'j> Replay<'j> {
     /// Entries consumed so far. After a `Step::Next`, the journal position of the next call:
     /// equal to the journal length for a new call, or the index of a `started` entry the engine
     /// must resolve as uncertain instead of executing again.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the engine reads positions from the journal rows")
+    )]
     pub(crate) fn position(&self) -> usize {
         self.position.get()
     }

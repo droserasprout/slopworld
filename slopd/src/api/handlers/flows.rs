@@ -1,9 +1,11 @@
 //! Flows, runs and Inbox HTTP routes (SW-690). Wire shapes are the contract in
 //! `shared/slopworld.proto`; these handlers own authorization and projection only. Checking
-//! (`check_flow`) runs the engine's check pipeline. Each stub below answers 501 until its
-//! milestone replaces it: flows and runs (M2/M3). Decisions and the Inbox (M4) go through
+//! (`check_flow`) runs the engine's check pipeline; starts, dry runs and runs go through the
+//! engine (`flows::engine`, callers and projection in `flow_runs`). Each stub below answers
+//! 501 until its milestone replaces it: flow storage (M2 wave 2a). Decisions and the Inbox (M4) go through
 //! `application::inbox`. Callers resolve their task identity first, so `caller: true` routes
 //! keep the same admission once implemented.
+use super::flow_runs;
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
@@ -12,13 +14,18 @@ use crate::config::FlowAccess;
 use crate::config::ProjectCfg;
 use crate::credentials::Cap;
 use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
+use crate::flows::engine::actions::RunAction;
 use crate::flows::engine::check;
+use crate::flows::engine::dry::DryRunRequest;
 use crate::flows::engine::evaluate::Sources;
 use crate::flows::engine::isolate::check_isolated;
+use crate::flows::engine::runs::RunFilter;
+use crate::flows::engine::starts::StartRequest;
 use crate::flows::engine::testing::TestResult;
-use crate::flows::events::Actor;
-use crate::flows::store::Outcome;
+use crate::flows::engine::views::LIST_LIMIT;
+use crate::flows::events::{Actor, Outbox};
 use crate::flows::store::{CommentRule, DecisionChoice};
+use crate::flows::store::{Outcome, RunTrigger};
 use crate::shared::wire;
 use axum::{
     Extension,
@@ -241,58 +248,252 @@ pub(crate) async fn test_flow(
     pending("Testing flows")
 }
 
+/// One dry run of the saved flow against a recorded event (`outbox` and `seq`) or none:
+/// the calls it would make, storing nothing. Same permission as starting it.
 pub(crate) async fn dry_run_flow(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path((_project, _name)): Path<(String, String)>,
-    Proto(_q): Proto<wire::FlowDryRun>,
+    Path((project, name)): Path<(String, String)>,
+    Proto(q): Proto<wire::FlowDryRun>,
 ) -> ApiResult<wire::FlowDryRunReply> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Dry runs")
+    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let engine = flow_runs::engine(&m)?;
+    let flow = saved_flow(&m, &engine, &project, &name).await?;
+    caller.may_change(&flow.owner, &flow.project)?;
+    let event = match q.outbox.trim() {
+        "" => None,
+        outbox => {
+            let outbox = match outbox {
+                "board" => Outbox::Board,
+                "workspace" => Outbox::Workspace,
+                other => {
+                    return Err(err(
+                        StatusCode::BAD_REQUEST,
+                        format!("Outbox `{other}` is not board or workspace."),
+                    ));
+                }
+            };
+            let seq = i64::try_from(q.seq)
+                .map_err(|_| err(StatusCode::BAD_REQUEST, "The event sequence is too large."))?;
+            Some((outbox, seq))
+        }
+    };
+    let report = engine
+        .dry_run(DryRunRequest {
+            project: flow.project,
+            flow: flow.name,
+            event,
+            inputs: flow_runs::inputs(&q.inputs_json)?,
+            caller_agent: caller.agent_name(),
+        })
+        .await
+        .map_err(flow_runs::start_error)?;
+    Ok(Proto(wire::FlowDryRunReply {
+        calls: report
+            .calls
+            .iter()
+            .map(|entry| flow_runs::call_view(entry, true))
+            .collect(),
+        outcome: report.outcome.to_owned(),
+        error: report.error,
+        log: report.log,
+    }))
 }
 
+/// A saved flow by project ID or name and flow name; 404 when there is none.
+async fn saved_flow(
+    m: &App,
+    engine: &crate::flows::engine::daemon::DaemonEngine,
+    project: &str,
+    name: &str,
+) -> Result<crate::flows::engine::host::FlowEntry, ApiError> {
+    let missing = || {
+        err(
+            StatusCode::NOT_FOUND,
+            format!("No flow `{name}` in project `{project}`."),
+        )
+    };
+    let id = flow_runs::project_id(m, project)
+        .await
+        .ok_or_else(missing)?;
+    engine
+        .flow(&id, name)
+        .await
+        .map_err(flow_runs::internal)?
+        .ok_or_else(missing)
+}
+
+/// Starts a run with typed inputs, as the caller. Refused while the flow is Off; a flow in
+/// Dry run (or `dry_run`) starts a dry run. A live run holding the key answers 409.
 pub(crate) async fn start_flow(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path((_project, _name)): Path<(String, String)>,
-    Proto(_q): Proto<wire::FlowStart>,
+    Path((project, name)): Path<(String, String)>,
+    Proto(q): Proto<wire::FlowStart>,
 ) -> ApiResult<wire::RunSummary> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Starting flows")
+    let (caller_name, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let engine = flow_runs::engine(&m)?;
+    let flow = saved_flow(&m, &engine, &project, &name).await?;
+    caller.may_change(&flow.owner, &flow.project)?;
+    let by = crate::application::flow_events::admitted(&m.sessions, &cap, &caller_name).await;
+    let row = engine
+        .start(StartRequest {
+            project: flow.project,
+            flow: flow.name,
+            inputs: flow_runs::inputs(&q.inputs_json)?,
+            trigger: RunTrigger::Start { by },
+            dry_run: q.dry_run,
+            parent: None,
+            event: None,
+            caller_agent: caller.agent_name(),
+        })
+        .await
+        .map_err(flow_runs::start_error)?;
+    let view = engine
+        .run_view(&row.id)
+        .await
+        .map_err(flow_runs::internal)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "The run is gone."))?;
+    Ok(Proto(flow_runs::summary(&view)))
 }
 
 // ── Runs ──
 
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct RunsQuery {
+    /// A revision from an earlier read; an equal one answers `unchanged`.
+    #[serde(default)]
+    since: Option<String>,
+    /// A project ID or name.
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    flow: Option<String>,
+    #[serde(default)]
+    live: Option<bool>,
+}
+
+/// Runs newest first, filtered by project, flow and liveness. Agents see the runs of their
+/// own project when their `flows` permission is not `deny`. Unknown filter values match
+/// nothing.
 pub(crate) async fn list_runs(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
+    Query(q): Query<RunsQuery>,
 ) -> ApiResult<wire::RunsReply> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Listing runs")
+    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let engine = flow_runs::engine(&m)?;
+    let revision = engine.revision();
+    if q.since.as_deref() == Some(revision.as_str()) {
+        return Ok(Proto(wire::RunsReply {
+            revision,
+            unchanged: true,
+            ..Default::default()
+        }));
+    }
+    let project = match q.project.as_deref().filter(|project| !project.is_empty()) {
+        Some(project) => match flow_runs::project_id(&m, project).await {
+            Some(id) => Some(id),
+            None => {
+                return Ok(Proto(wire::RunsReply {
+                    revision,
+                    ..Default::default()
+                }));
+            }
+        },
+        None => None,
+    };
+    let filter = RunFilter {
+        project,
+        flow: q.flow.filter(|flow| !flow.is_empty()),
+        live: q.live.unwrap_or(false),
+        limit: LIST_LIMIT,
+    };
+    let runs = engine.runs(filter).await.map_err(flow_runs::internal)?;
+    Ok(Proto(wire::RunsReply {
+        runs: runs
+            .iter()
+            .filter(|view| caller.reads(&view.row.project))
+            .map(flow_runs::summary)
+            .collect(),
+        revision,
+        unchanged: false,
+    }))
 }
 
+/// A run's timeline, log, inputs and what it created; 404 when the caller may not read it.
 pub(crate) async fn one_run(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path(_id): Path<String>,
+    Path(id): Path<String>,
 ) -> ApiResult<wire::RunDetail> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Reading runs")
+    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let engine = flow_runs::engine(&m)?;
+    let detail = engine
+        .run_detail(&id)
+        .await
+        .map_err(flow_runs::internal)?
+        .filter(|detail| caller.reads(&detail.view.row.project))
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
+    Ok(Proto(flow_runs::detail(&detail)))
 }
 
+/// `cancel`, `retry` or `skip` an uncertain call, `reassign` fix tasks to `agent`.
 pub(crate) async fn act_on_run(
-    State(_m): State<App>,
+    State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Path(_id): Path<String>,
-    Proto(_q): Proto<wire::RunAction>,
+    Path(id): Path<String>,
+    Proto(q): Proto<wire::RunAction>,
 ) -> ApiResult<wire::RunSummary> {
-    let _caller = task_principal(&cap, &headers)?;
-    pending("Run actions")
+    let (caller_name, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let engine = flow_runs::engine(&m)?;
+    let row = engine
+        .run_row(&id)
+        .await
+        .map_err(flow_runs::internal)?
+        .filter(|row| caller.reads(&row.project))
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
+    caller.may_change(&row.owner, &row.project)?;
+    let action = match q.action.trim() {
+        "cancel" => RunAction::Cancel,
+        "retry" => RunAction::Retry,
+        "skip" => RunAction::Skip,
+        "reassign" => {
+            let agent = q
+                .agent
+                .as_deref()
+                .map(str::trim)
+                .filter(|agent| !agent.is_empty())
+                .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Reassign needs an agent."))?;
+            let agent = engine
+                .resolve_agent(&row, agent)
+                .await
+                .map_err(flow_runs::start_error)?;
+            RunAction::Reassign(agent)
+        }
+        other => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                format!("Run action `{other}` is not cancel, retry, skip or reassign."),
+            ));
+        }
+    };
+    let by = crate::application::flow_events::admitted(&m.sessions, &cap, &caller_name).await;
+    engine
+        .act(&id, action, &by)
+        .await
+        .map_err(flow_runs::act_error)?;
+    let view = engine
+        .run_view(&id)
+        .await
+        .map_err(flow_runs::internal)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
+    Ok(Proto(flow_runs::summary(&view)))
 }
 
 // ── Inbox ──

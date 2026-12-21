@@ -263,9 +263,7 @@ impl<X: Executor + 'static> Engine<X> {
         journal: &[JournalEntry],
     ) -> Result<Evaluation, EvalUnavailable> {
         match self.evaluator {
-            Evaluator::Isolated => {
-                evaluate_isolated(sources, entry, inputs, event, journal).await
-            }
+            Evaluator::Isolated => evaluate_isolated(sources, entry, inputs, event, journal).await,
             #[cfg(test)]
             Evaluator::InProcess => Ok(super::evaluate::evaluate_with(
                 sources,

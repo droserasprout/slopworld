@@ -1,0 +1,149 @@
+use serde_json::json;
+
+use super::super::harness::{Harness, WAITER, agent};
+use super::*;
+use crate::flows::store::{FlowMode, Outcome};
+
+fn waiting(h: &Harness) {
+    h.exec().wait(
+        "task.wait",
+        WaitSpec::Task {
+            task: "t1".to_owned(),
+            gated: false,
+        },
+        None,
+    );
+}
+
+#[tokio::test]
+async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_cancel() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+
+    let by = Actor::Agent {
+        id: "a1".to_owned(),
+        name: "slop-1".to_owned(),
+    };
+    let row = h.engine.act(&run, RunAction::Cancel, &by).await.unwrap();
+    assert_eq!(row.status, RunStatus::Cancelled);
+    assert_eq!(row.error.as_deref(), Some("cancelled by slop-1"));
+    assert_eq!(*h.exec().cancelled.lock().unwrap(), [run.clone()]);
+    assert_eq!(h.host.recorded_kinds(), ["run.started", "run.finished"]);
+    let view = h.engine.run_view(&run).await.unwrap().unwrap();
+    assert!(view.wait.is_none(), "the wait went with the run");
+
+    // A wait answered later changes nothing.
+    h.exec().ready(&run, Outcome::Value(json!(null)));
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
+
+    let again = h
+        .engine
+        .act(&run, RunAction::Cancel, &by)
+        .await
+        .unwrap_err();
+    assert!(matches!(again, ActError::Conflict(_)));
+    let missing = h
+        .engine
+        .act("nope", RunAction::Cancel, &by)
+        .await
+        .unwrap_err();
+    assert!(matches!(missing, ActError::NotFound));
+}
+
+#[tokio::test]
+async fn retry_and_skip_apply_only_to_an_uncertain_call() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    for action in [RunAction::Retry, RunAction::Skip] {
+        let refused = h.engine.act(&run, action, &Actor::Host).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("no uncertain call"),
+            "{refused}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_route_retries_an_uncertain_call_and_withdraws_its_decision() {
+    let mut h = Harness::new();
+    h.host.save(
+        "deployer",
+        r#"
+def main():
+    return host.run("vm-live", ["main"]).ok
+
+flow(name="Deployer", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let (entered, _release) = h.exec().hold("host.run");
+    let run = h
+        .engine
+        .start(super::super::starts::StartRequest {
+            project: super::super::harness::PROJECT.to_owned(),
+            flow: "deployer".to_owned(),
+            inputs: json!({}),
+            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+            dry_run: false,
+            parent: None,
+            event: None,
+            caller_agent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    entered.notified().await;
+    h.crash().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
+
+    h.exec()
+        .value("host.run", json!({"$type": "CommandResult", "ok": true}));
+    let row = h
+        .engine
+        .act(&run, RunAction::Retry, &Actor::Host)
+        .await
+        .unwrap();
+    assert_eq!(
+        row.status,
+        RunStatus::Running,
+        "answered before the call re-executes"
+    );
+    h.settle().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+    assert_eq!(*h.host.withdrawn.lock().unwrap(), ["d1"]);
+}
+
+#[tokio::test]
+async fn reassign_sets_the_agent_the_next_calls_see() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    let row = h.run(&run).await;
+    let resolved = h.engine.resolve_agent(&row, "slop-2").await.unwrap();
+    assert_eq!(resolved, agent("slop-2"));
+    let row = h
+        .engine
+        .act(&run, RunAction::Reassign(resolved.clone()), &Actor::Host)
+        .await
+        .unwrap();
+    assert_eq!(row.agent_override, Some(resolved.clone()));
+
+    h.exec().ready(
+        &run,
+        Outcome::Value(super::super::harness::task("t1", "done")),
+    );
+    h.recheck().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done);
+    assert_eq!(
+        row.agent_override,
+        Some(resolved),
+        "kept for the run's life"
+    );
+}

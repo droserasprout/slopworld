@@ -50,12 +50,37 @@ pub(crate) struct Grant {
     pub(crate) host_commands: Vec<String>,
 }
 
+/// The commands a flow's `host.run` may execute: a host-owned flow's own
+/// `limits(host_commands=)`; an agent-owned flow's owner's `host_commands` permission ∩ those
+/// limits. `owner_commands` is what the flow store exposes for the owner (ignored for the host).
+pub(crate) fn host_commands(
+    owner: &Actor,
+    owner_commands: &[String],
+    limits: &[String],
+) -> Vec<String> {
+    match owner {
+        Actor::Host => limits.to_vec(),
+        _ => limits
+            .iter()
+            .filter(|command| owner_commands.contains(command))
+            .cloned()
+            .collect(),
+    }
+}
+
 /// Why a flow's runs can no longer act: they fail at their next step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Gone {
     /// The flow was deleted (or its file removed).
     Flow,
     /// The owning agent no longer exists under any name.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the flow store (M2 wave 2a) reports departed owners"
+        )
+    )]
     Owner(String),
 }
 
@@ -96,8 +121,11 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     // ── Flow store ──
 
     /// A saved flow by project ID and name; `None` when there is none.
-    fn flow<'a>(&'a self, project: &'a str, name: &'a str)
-    -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
+    fn flow<'a>(
+        &'a self,
+        project: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
 
     /// Every saved flow whose mode is not Off.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
@@ -145,3 +173,7 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// These runs changed (status, wait, journal): `RunsChanged` for root sockets.
     fn runs_changed(&self, runs: Vec<String>);
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

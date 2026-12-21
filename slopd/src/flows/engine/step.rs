@@ -18,12 +18,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde_json::{Value as Json, json};
 
+use super::DEFAULT_WALL_TIME;
 use super::evaluate::Step;
 use super::host::{DecisionStatus, UncertainAsk};
 use super::meta::{self, RunMeta};
 use super::runs::{self, Counter, Finish, JournalEntry, RunRow, Wait};
 use super::service::Engine;
-use super::DEFAULT_WALL_TIME;
 use crate::flows::api::call::Call;
 use crate::flows::events::{Actor, EventKind, WorkspaceEvent};
 use crate::flows::exec::{Checked, Executed, Executor, RunContext};
@@ -42,7 +42,11 @@ pub(super) enum Resumed {
 
 impl<X: Executor + 'static> Engine<X> {
     /// Steps `run` once; `event` is the workspace event that woke it, if any.
-    pub(super) async fn step(self: &Arc<Self>, run: &str, event: Option<&WorkspaceEvent>) -> Result<()> {
+    pub(super) async fn step(
+        self: &Arc<Self>,
+        run: &str,
+        event: Option<&WorkspaceEvent>,
+    ) -> Result<()> {
         let Some(row) = self.load_live(run).await? else {
             return Ok(());
         };
@@ -70,7 +74,8 @@ impl<X: Executor + 'static> Engine<X> {
         let now = self.host.now_ms();
         let (_, meta) = meta::split(&row.inputs);
         if now >= wall_deadline(row, &meta) {
-            self.fail_parked(row, "the run exceeded its wall time").await?;
+            self.fail_parked(row, "the run exceeded its wall time")
+                .await?;
             return Ok(None);
         }
         match self.host.grant(&row.project, &row.flow).await {
@@ -112,7 +117,9 @@ impl<X: Executor + 'static> Engine<X> {
         };
         ctx.index = u32::try_from(last.idx).unwrap_or(u32::MAX);
         match wait.filter(|wait| wait.idx == last.idx) {
-            Some(wait) if is_uncertain(&wait) => self.resolve_uncertain(row, ctx, &last, &wait).await,
+            Some(wait) if is_uncertain(&wait) => {
+                self.resolve_uncertain(row, ctx, &last, &wait).await
+            }
             Some(wait) => self.recheck(row, ctx, &last, &wait, event).await,
             None if row.status == RunStatus::Uncertain => {
                 // Uncertain, but its decision was never parked (a crash in between).
@@ -145,7 +152,11 @@ impl<X: Executor + 'static> Engine<X> {
                 WaitSpec::Sleep => Outcome::Value(Json::Null),
                 _ => Outcome::Error(timeout_message(&entry.call, wait)),
             },
-            _ => match self.executor.check(ctx, &entry.call, &wait.spec, event).await {
+            _ => match self
+                .executor
+                .check(ctx, &entry.call, &wait.spec, event)
+                .await
+            {
                 Checked::Pending => return Ok(Resumed::Stopped),
                 Checked::Ready(outcome) => outcome,
             },
@@ -294,7 +305,11 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Advance ──
 
     /// Evaluates and executes until the run parks or ends.
-    pub(super) async fn advance(self: &Arc<Self>, row: &RunRow, ctx: &mut RunContext) -> Result<()> {
+    pub(super) async fn advance(
+        self: &Arc<Self>,
+        row: &RunRow,
+        ctx: &mut RunContext,
+    ) -> Result<()> {
         let pinned = row.clone();
         let (entry, sources) = self.db(move |db| runs::run_sources(db, &pinned)).await?;
         let (inputs, meta) = meta::split(&row.inputs);
@@ -495,7 +510,7 @@ impl<X: Executor + 'static> Engine<X> {
         match now.map(|now| now.status) {
             Some(RunStatus::Cancelled) => {
                 if let Err(error) = self.executor.cancel(ctx).await {
-                    tracing::warn!(run = %row.id, "cleaning up after a cancelled run: {error:#}");
+                    tracing::warn!(run = %ctx.run, flow = %ctx.flow, "cleaning up after a cancelled run: {error:#}");
                 }
                 Ok(true)
             }
@@ -582,7 +597,8 @@ pub(super) fn context(row: &RunRow, grant: super::host::Grant, now: u64) -> RunC
 /// When the run fails for its wall time: fixed at start, or the default from its start.
 pub(super) fn wall_deadline(row: &RunRow, meta: &RunMeta) -> u64 {
     meta.wall_ms.unwrap_or_else(|| {
-        let seconds = crate::config::timer_trigger::duration(DEFAULT_WALL_TIME).unwrap_or(7 * 86_400);
+        let seconds =
+            crate::config::timer_trigger::duration(DEFAULT_WALL_TIME).unwrap_or(7 * 86_400);
         row.started_ms.saturating_add(seconds.saturating_mul(1000))
     })
 }

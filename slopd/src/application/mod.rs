@@ -76,8 +76,7 @@ pub(crate) struct Services {
     pub(crate) checks: checks::CheckState,
     pub(crate) projects_push: projects::CatalogPush,
     /// The flow engine, registered once its loop starts (`flows::engine::daemon::spawn`).
-    pub(crate) flow_engine:
-        std::sync::OnceLock<Arc<crate::flows::engine::daemon::DaemonEngine>>,
+    pub(crate) flow_engine: std::sync::OnceLock<Arc<crate::flows::engine::daemon::DaemonEngine>>,
 }
 
 impl Services {

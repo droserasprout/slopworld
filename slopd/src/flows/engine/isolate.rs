@@ -253,6 +253,10 @@ async fn check_with(
 }
 
 /// The flow `entry`'s test file in a child; a child that did not reply is a test-file error.
+#[expect(
+    dead_code,
+    reason = "the flow store's test route (M2 wave 2a) runs saved tests"
+)]
 pub(crate) async fn run_tests_isolated(
     sources: &Sources,
     entry: &str,
