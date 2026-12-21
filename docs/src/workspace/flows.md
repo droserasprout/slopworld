@@ -90,11 +90,11 @@ Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, n
 | `agent` | `get(name)`, `prompt(agent, text)`, `stop(agent)`, `attached(worktree)` |
 | `worktree` | `get(id)`, `create(name=, base=, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land()` and `.remove()` |
 | `checks` | `run(worktree, timeout=)`, with `.passed` and `.summary` |
-| `ask` | `host(text=, about=, title=, choices=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
+| `ask` | `host(text=, about=, title=, choices=, items=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
 | `notify` | `host(text, about=)` |
 | `host` | `run(command, args, env=, cwd=, timeout=)`, for allowlisted commands only |
 | `flows` | `start(name, **inputs)`, a child run with `.wait()` and `.result()` |
-| core | `prompt(name, **vars)` renders a Library prompt; `wait_any`, `wait_all`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `limits` |
+| core | `prompt(name, **vars)` renders a Library prompt; `wait_any`, `wait_all`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `item`, `limits` |
 
 `wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
 passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
@@ -119,6 +119,34 @@ checks are `c.passed == False`, a refused land is `land.ok == False`, a task tha
 pass is `t.ok == False` with `t.error`. A timeout fails the run.
 
 Durations are strings: `"30m"`, `"8h"`, `"7d"`.
+
+#### Asking with items
+
+`ask.host(items=[...])` adds rows to the question. Each row has a checkbox and, unless it
+takes none, a line of text. Build rows with `item(key, label, description, checked,
+input)`: `description` defaults to empty, `checked` (ticked at first) to `True`, and
+`input` to `"optional"`. `input` is `"none"` (no text field), `"optional"` or
+`"required"`; a required row needs text only while it is ticked. An ask has at most 200
+rows with unique keys; labels are at most 200 characters and descriptions 2000.
+
+The choices still answer the question; the rows come back with whichever choice the user
+picks. `Answer.items` lists every row in the order asked, each an `ItemAnswer` with `key`,
+`checked` and `text`:
+
+```python
+def main():
+    a = ask.host(
+        text="These branches look merged. Remove them?",
+        choices={"go": "Remove ticked", "skip": "Keep all"},
+        items=[item(b, b, "merged 3 weeks ago") for b in ["old-ui", "spike-x"]],
+    )
+    if a.choice == "go":
+        for row in a.items:
+            if row.checked:
+                print("remove", row.key, row.text)
+```
+
+A deadline's default answer and a dry run leave every row as asked, with no text.
 
 ### Types and checks
 
@@ -158,7 +186,11 @@ def test_rebase_conflict_sends_a_fix():
 
 - `fake.worktree`, `fake.card`, `fake.agent` and `fake.task` build typed values.
 - `expect(CALL, ...)` gives the next call's result fields; `expect_error(CALL, TEXT)`
-  makes it raise; `answer(CHOICE, comment=)` answers an `ask.host`.
+  makes it raise; `answer(CHOICE, comment=, items=)` answers an `ask.host`. `items` maps
+  row keys to `True` (ticked), `False` (cleared), `"text"` (ticked with that text) or
+  `[ticked, "text"]`; rows it does not name keep their defaults. A key the ask has no row
+  for, a ticked required row without text, or text on a row that takes none diverges, as
+  the Inbox would refuse it.
 - `run_flow(inputs=, script=, event=)` returns `status` (`done`, `failed`, `waiting` when
   the script ran out, or `diverged` when a call differs from the script), `value`,
   `error`, `calls`, `args` and `log`.

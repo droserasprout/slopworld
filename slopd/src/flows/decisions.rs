@@ -1042,7 +1042,7 @@ impl Row {
             .with_context(|| format!("decision {id} has state `{}`", self.state))?;
         let items: Vec<DecisionItem> =
             serde_json::from_str(&self.items).with_context(|| format!("decision {id} items"))?;
-        // An answer recorded before decisions had items has none; any row then has its default.
+        // NULL when no answer recorded the rows: each then reads as asked.
         let answer_items = match &self.answer_items {
             Some(text) => serde_json::from_str(text)
                 .with_context(|| format!("decision {id} answered items"))?,

@@ -244,7 +244,9 @@ slopctl decision wait "$id"
 the question is open and the answer is a comment. `--comment optional|required` sets
 every choice's comment rule, or the open question's (required by default).
 `--deadline D` needs `--default KEY`, the answer when `D` passes. `--title` defaults to
-the text's first line; `--about` repeats.
+the text's first line; `--about` repeats. Each `--item KEY=LABEL[::DESCRIPTION]` adds a
+row the user ticks or clears and may write a line on; rows start ticked and their text is
+optional.
 
 `decision wait ID` prints the answer when one comes and exits 0, also for a deadline's
 default; 1 when the question was withdrawn; 2 when `--timeout D` passes first, which
@@ -252,9 +254,12 @@ also bounds each request, so an answer arriving later counts as the timeout. Lik
 `task wait` it rides out daemon restarts and prints progress on stderr.
 
 `decision list` shows open decisions (`--all`: also closed ones), `decision show ID`
-the question, choices, links, deadline and answer. `decision answer ID CHOICE
-[--comment TEXT]` answers; an open question takes `--comment TEXT` alone. A missing
-required comment or an unknown choice is refused before sending. `decision withdraw
+the question, choices, items, links, deadline and answer, with each item's tick and text
+once answered. `decision answer ID CHOICE [--comment TEXT]` answers; an open question
+takes `--comment TEXT` alone. `--check KEY`, `--uncheck KEY` and `--item-text KEY=TEXT`
+set items, which repeat; items not named keep their first tick. A missing required comment
+or item text, an unknown choice or item, or text on an item that takes none is refused
+before sending. `decision withdraw
 ID` takes a question back.
 
 The human output of `flow`, `decision` and `prime` escapes control characters in text

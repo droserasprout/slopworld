@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     answered_by TEXT,                 -- host | deadline
     answered_ms INTEGER,
     created_ms INTEGER NOT NULL,
-    -- Added after the first release; older files gain them in store::migrate (SW-716).
+    -- Columns added to an existing table are also listed in store::ADDED_COLUMNS.
     items TEXT NOT NULL DEFAULT '[]', -- JSON [{"key","label","description","checked","input"}]
     answer_items TEXT                 -- JSON [{"key","checked","text"}] once answered
 );
