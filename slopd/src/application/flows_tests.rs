@@ -1343,7 +1343,7 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
     looping.abort();
 }
 
-fn children_unavailable(app: &Application, unavailable: bool) {
+pub(super) fn children_unavailable(app: &Application, unavailable: bool) {
     app.services
         .flows
         .children_unavailable

@@ -11,7 +11,8 @@
 //!   settles the request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
 //!   the Inbox's when the agent is gone) clears it.
 //! - The maintenance tick settles answered requests; asking and settling hold the store's
-//!   write lock, so a save never races an approval.
+//!   write lock, so a save never races an approval. An approval whose check could not run (no
+//!   free child) waits for a later tick: an unsettled check is never a verdict.
 
 use super::{Flows, FlowsRuntime, Result, SavedState, flow_file, project_mut};
 use crate::application::inbox::{Inbox, Viewer};
@@ -213,7 +214,13 @@ impl Flows {
                                 .is_some_and(|answer| answer.choice == APPROVE) =>
                     {
                         let saved = self.saved_state(&config, project, &files, name).await;
-                        approved(project, settings, request, &saved)
+                        if saved.settled {
+                            approved(project, settings, request, &saved)
+                        } else {
+                            // No child checked it (a busy host): no verdict, so the request
+                            // and its mode wait for the next tick.
+                            Settle::Wait
+                        }
                     }
                     _ => Settle::Clear { withdraw: false },
                 };

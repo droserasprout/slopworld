@@ -684,7 +684,13 @@ impl Flows {
         let current = project.flows.get(name).cloned().unwrap_or_default();
         caller.may_change(&project.id, Some(&current.owner))?;
         let saved = self.saved_state(&config, &project, &files, name).await;
-        match access::change_settings(caller, &current, saved.state(&project), &change)? {
+        let settled =
+            match access::change_settings(caller, &current, saved.state(&project), &change) {
+                // An unchecked flow is no invalid one: the caller tries again, nothing is refused.
+                Err(_) if !saved.settled => return Err(unavailable(name).into()),
+                settled => settled?,
+            };
+        match settled {
             Settled::Apply(next) => {
                 if next != current || !project.flows.contains_key(name) {
                     let project_id = project.id.clone();
@@ -1144,6 +1150,9 @@ struct SavedState {
     /// It passes every check, live ones included, and every test.
     valid: bool,
     owner_gone: bool,
+    /// False when no child could check it (a busy host): `valid` then says nothing, and what
+    /// depends on it waits for a check that ran.
+    settled: bool,
 }
 
 impl SavedState {
@@ -1175,6 +1184,7 @@ impl Flows {
             review_hash: view.review_hash,
             valid: view.report.summary.valid,
             owner_gone,
+            settled: view.settled,
         }
     }
 }

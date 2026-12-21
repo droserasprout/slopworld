@@ -485,3 +485,41 @@ async fn a_loaded_file_edited_on_disk_withdraws_the_open_request_on_the_tick() {
         None
     );
 }
+
+#[tokio::test]
+async fn an_approval_waits_for_a_check_that_ran_and_keeps_its_mode() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    answer(&app, &request.decision, APPROVE).await;
+    // As after a restart on a busy host: nothing kept, and no free child.
+    super::super::tests::children_unavailable(&app, true);
+    let flows = Flows::new(&app);
+    flows.maintain().await;
+    let waiting = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (
+            waiting.mode,
+            waiting.approved,
+            waiting.approval_request.as_ref()
+        ),
+        (FlowMode::Off, false, Some(&request)),
+        "no verdict: the request and its mode wait"
+    );
+    // A settings change answers "try again", never "invalid".
+    let error = Flows::new(&app)
+        .set_settings(&Caller::Host, "own", "m", turn(FlowMode::DryRun))
+        .await
+        .expect_err("unchecked");
+    assert!(
+        matches!(&error, super::super::FlowError::Internal(e) if e.to_string().contains("try again")),
+        "{error:?}"
+    );
+
+    super::super::tests::children_unavailable(&app, false);
+    flows.maintain().await;
+    let settled = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (settled.mode, settled.approved, settled.approval_request),
+        (FlowMode::On, true, None)
+    );
+}
