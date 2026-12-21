@@ -1905,6 +1905,16 @@ message FlowsReply {
   repeated FlowSummary flows = 1;
   string revision = 2;
   bool unchanged = 3;
+  // Built-in flows shipped with the daemon (Deliver first). Creating one copies its text into a
+  // project with `FlowSave`; it is never a live link.
+  repeated FlowTemplate templates = 4;
+}
+
+message FlowTemplate {
+  string name = 1;
+  string description = 2;
+  string text = 3;
+  string test_text = 4;
 }
 
 message FlowDiagramNode {
