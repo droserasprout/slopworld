@@ -365,7 +365,7 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// Wakes every live run for a state re-check.
-    pub(super) async fn wake_all(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn wake_all(self: &Arc<Self>) -> Result<()> {
         for run in self.db(|db| runs::live_run_ids(db)).await? {
             self.wake(&run, Wake::Tick);
         }

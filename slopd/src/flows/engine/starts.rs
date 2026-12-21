@@ -21,6 +21,7 @@ use super::runs::{self, Admitted, Caps, Created, NewRun, RunRow};
 use super::service::{Engine, Wake};
 use super::step::context;
 use super::{DEFAULT_LIVE_RUNS, DEFAULT_RUNS_PER_MINUTE, DEFAULT_WALL_TIME, MAX_CHAIN_DEPTH};
+use crate::config::FlowAccess;
 use crate::flows::api::call::Call;
 use crate::flows::api::decl::{FlowDecl, ParamKind, ParamSpec, TriggerSpec};
 use crate::flows::api::values;
@@ -36,10 +37,10 @@ const ID_ATTEMPTS: usize = 4;
 pub(crate) struct StartRequest {
     pub(crate) project: String,
     pub(crate) flow: String,
-    /// Input name to a raw value (worktree id or name, agent name, card key, scalar) or a
-    /// typed value (`"$type"` record). Typed values are taken as they are only from
-    /// `flows.start` (a `parent`, whose journal read them); any other start reads them again
-    /// by id with the run's scope, so a caller cannot forge one.
+    /// Input name to a raw value (worktree id or name, agent name, card key, scalar), a
+    /// reference (`{"$ref": "worktree", "id": ..}`, as `flows.start` passes typed values) or
+    /// a typed record (`"$type"`). References and records are read again by id, name or key
+    /// with the new run's scope: their other fields are never believed.
     pub(crate) inputs: Json,
     pub(crate) trigger: RunTrigger,
     /// Start a dry run even when the flow is On.
@@ -197,7 +198,6 @@ impl<X: Executor + 'static> Engine<X> {
                 declaration,
                 &request.inputs,
                 request.caller_agent.as_deref(),
-                Typed::from_parent(request.parent.is_some()),
             )
             .await?;
         let key = declaration
@@ -379,7 +379,6 @@ impl<X: Executor + 'static> Engine<X> {
         declaration: &FlowDecl,
         raw: &Json,
         caller_agent: Option<&str>,
-        typed: Typed,
     ) -> Result<Map<String, Json>, StartError> {
         let given = match raw {
             Json::Null => Map::new(),
@@ -412,7 +411,7 @@ impl<X: Executor + 'static> Engine<X> {
                     }
                 },
             };
-            let value = self.resolve_input(ctx, name, spec, value, typed).await?;
+            let value = self.resolve_input(ctx, name, spec, value).await?;
             resolved.insert(name.clone(), value);
         }
         // `param.agent(default="attached")`: the calling agent, else the one agent attached
@@ -439,23 +438,27 @@ impl<X: Executor + 'static> Engine<X> {
         name: &str,
         spec: &ParamSpec,
         value: Json,
-        typed: Typed,
     ) -> Result<Json, StartError> {
         let wrong = |wanted: &str| {
             StartError::Invalid(format!("input {name} must be {wanted}, not {value}"))
         };
         match spec.kind {
             ParamKind::Worktree | ParamKind::Agent | ParamKind::Card => {
-                let (tag, call, field) = match spec.kind {
-                    ParamKind::Worktree => ("Worktree", "worktree.get", "worktree"),
-                    ParamKind::Agent => ("Agent", "agent.get", "name"),
-                    _ => ("Card", "card.get", "key"),
+                // (record type, reference kind, the field naming it, the read, its argument)
+                let (tag, kind, by, call, field) = match spec.kind {
+                    ParamKind::Worktree => {
+                        ("Worktree", "worktree", "id", "worktree.get", "worktree")
+                    }
+                    ParamKind::Agent => ("Agent", "agent", "name", "agent.get", "name"),
+                    _ => ("Card", "card", "key", "card.get", "key"),
                 };
-                let text = match value.get("$type").and_then(Json::as_str) {
-                    Some(given) if given == tag && typed == Typed::Trusted => return Ok(value),
-                    // Read again by what names it: the record's fields are not believed.
-                    Some(given) if given == tag => value.get(field_of(tag)).and_then(Json::as_str),
-                    _ => value.as_str(),
+                let text = if value.get("$type").and_then(Json::as_str) == Some(tag)
+                    || value.get("$ref").and_then(Json::as_str) == Some(kind)
+                {
+                    // Read again by what names it.
+                    value.get(by).and_then(Json::as_str)
+                } else {
+                    value.as_str()
                 };
                 let Some(text) = text else {
                     return Err(wrong(&format!("a {} name", tag.to_lowercase())));
@@ -572,6 +575,16 @@ impl<X: Executor + 'static> Engine<X> {
         flow: &str,
         inputs: &Json,
     ) -> Outcome {
+        // The run starts flows as its owner may: the `flows` permission the routes apply.
+        match self.host.flow(&ctx.project, flow).await {
+            Ok(Some(child)) => {
+                if let Err(refused) = may_start(ctx, &child) {
+                    return Outcome::Error(refused);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => return Outcome::Error(format!("reading flow {flow}: {error:#}")),
+        }
         let request = StartRequest {
             project: ctx.project.clone(),
             flow: flow.to_owned(),
@@ -662,27 +675,27 @@ fn start_context(
     context(&row, grant.clone(), now)
 }
 
-/// Whether typed (`"$type"`) input values are taken as they are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Typed {
-    /// From a parent run's journal (`flows.start`): already read with a run's scope.
-    Trusted,
-    /// From a caller (routes, dry runs, events): read again by id.
-    Reread,
-}
-
-impl Typed {
-    fn from_parent(child: bool) -> Self {
-        if child { Self::Trusted } else { Self::Reread }
-    }
-}
-
-/// The field a typed record is read again by: a worktree's id, an agent's name, a card's key.
-fn field_of(tag: &str) -> &'static str {
-    match tag {
-        "Worktree" => "id",
-        "Agent" => "name",
-        _ => "key",
+/// Whether a run may start `child` (`flows.start`): an agent-owned run as its owner's `flows`
+/// permission allows (`deny` nothing, `own` the owner's own flows, `project` any flow of the
+/// project); a host-owned run any flow.
+fn may_start(ctx: &RunContext, child: &FlowEntry) -> Result<(), String> {
+    let Actor::Agent { id, name } = &ctx.owner else {
+        return Ok(());
+    };
+    match ctx.permissions.flows {
+        FlowAccess::Deny => Err(format!(
+            "flow {} cannot start flow {}: its owner {name} has no flows permission",
+            ctx.flow, child.name
+        )),
+        FlowAccess::Own => match &child.owner {
+            Actor::Agent { id: owner, .. } if owner == id => Ok(()),
+            _ => Err(format!(
+                "flow {} cannot start flow {}: its owner {name}'s flows permission covers only \
+                 flows {name} owns",
+                ctx.flow, child.name
+            )),
+        },
+        FlowAccess::Project => Ok(()),
     }
 }
 

@@ -430,29 +430,115 @@ async fn a_typed_input_from_a_caller_is_read_again_and_only_a_parents_is_trusted
         .unwrap_err();
     assert!(matches!(nameless, StartError::Invalid(_)), "{nameless}");
 
-    // A child start passes values its parent's journal read: taken as they are.
-    h.host.save(
-        "child",
-        r#"
+    // A child start reads references and records again, with the child's scope.
+    h.host.save("child", CHILD_WT, FlowMode::On);
+    let ctx = super::super::step::context(&run, Default::default(), h.host.now_ms());
+    for given in [
+        json!({"$ref": "worktree", "id": "w5"}),
+        json!({"$type": "Worktree", "id": "w5", "name": "forged", "path": "/etc"}),
+    ] {
+        h.exec().executed.lock().unwrap().clear();
+        let started = h
+            .engine
+            .start_child(&ctx, "child", &json!({"wt": given}))
+            .await;
+        let Outcome::Value(child) = started else {
+            panic!("child refused: {started:?}");
+        };
+        h.settle().await;
+        let child = h.run(child["id"].as_str().unwrap()).await;
+        assert_eq!(
+            child.result,
+            Some(json!("w5")),
+            "the read name, not the given one"
+        );
+        let read: Vec<Json> = h
+            .exec()
+            .executed
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, _, call)| call.name == "worktree.get")
+            .map(|(_, _, call)| call.args.clone())
+            .collect();
+        assert_eq!(read, [json!({"worktree": "w5"})]);
+    }
+}
+
+const CHILD_WT: &str = r#"
 def main(wt: Worktree):
     return wt.name
 
 flow(name="Child", on=start(), inputs={"wt": param.worktree()}, main=main)
-"#,
-        FlowMode::On,
-    );
-    h.exec().executed.lock().unwrap().clear();
-    let ctx = super::super::step::context(&run, Default::default(), h.host.now_ms());
-    let typed = super::super::harness::worktree("w5");
-    let started = h
-        .engine
-        .start_child(&ctx, "child", &json!({"wt": typed}))
-        .await;
-    let Outcome::Value(child) = started else {
-        panic!("child refused: {started:?}");
+"#;
+
+/// A context of a run owned by agent `a1` with `flows` permission `access`.
+fn agent_run(h: &Harness, run: &RunRow, access: crate::config::FlowAccess) -> RunContext {
+    let mut ctx = super::super::step::context(run, Default::default(), h.host.now_ms());
+    ctx.owner = Actor::Agent {
+        id: "a1".to_owned(),
+        name: "slop-1".to_owned(),
     };
+    ctx.permissions.flows = access;
+    ctx
+}
+
+fn owned_by_a1(h: &Harness, name: &str) {
+    for flow in h.host.flows.lock().unwrap().iter_mut() {
+        if flow.name == name {
+            flow.owner = Actor::Agent {
+                id: "a1".to_owned(),
+                name: "slop-1".to_owned(),
+            };
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_run_starts_child_flows_only_as_its_owners_flows_permission_allows() {
+    use crate::config::FlowAccess;
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
+    h.host.save("host_child", CHILD_WT, FlowMode::On);
+    h.host.save("own_child", CHILD_WT, FlowMode::On);
+    owned_by_a1(&h, "own_child");
+    let inputs = json!({"wt": "w1"});
+    let start = |ctx: RunContext, flow: &'static str| {
+        let engine = h.engine.clone();
+        let inputs = inputs.clone();
+        async move { engine.start_child(&ctx, flow, &inputs).await }
+    };
+
+    // Own: its owner's flows only, never the host's.
+    let own = agent_run(&h, &parent, FlowAccess::Own);
+    let Outcome::Error(refused) = start(own.clone(), "host_child").await else {
+        panic!("an own-scoped run started a host flow");
+    };
+    assert_eq!(
+        refused,
+        "flow waiter cannot start flow host_child: its owner slop-1's flows permission covers \
+         only flows slop-1 owns"
+    );
+    assert!(matches!(start(own, "own_child").await, Outcome::Value(_)));
+
+    // Deny: nothing, its own flows included.
+    let denied = agent_run(&h, &parent, FlowAccess::Deny);
+    for flow in ["host_child", "own_child"] {
+        let Outcome::Error(refused) = start(denied.clone(), flow).await else {
+            panic!("a deny-scoped run started {flow}");
+        };
+        assert!(refused.contains("has no flows permission"), "{refused}");
+    }
+
+    // Project: any flow of the project; a host-owned run likewise.
+    let project = agent_run(&h, &parent, FlowAccess::Project);
+    assert!(matches!(
+        start(project, "host_child").await,
+        Outcome::Value(_)
+    ));
+    let host = super::super::step::context(&parent, Default::default(), h.host.now_ms());
+    assert!(matches!(start(host, "own_child").await, Outcome::Value(_)));
     h.settle().await;
-    let child = h.run(child["id"].as_str().unwrap()).await;
-    assert_eq!(child.result, Some(json!("w5")));
-    assert!(h.exec().calls().iter().all(|name| name != "worktree.get"));
 }

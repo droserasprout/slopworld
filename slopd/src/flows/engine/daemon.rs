@@ -75,7 +75,7 @@ pub(crate) fn spawn(app: &Application) -> tokio::task::JoinHandle<()> {
     });
     let path = app.services.decisions.path().to_owned();
     let engine = Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {
-        let executor = DaemonExecutor::new(app, DaemonChildren(engine.clone()));
+        let executor = DaemonExecutor::new(app, DaemonChildren::new(engine.clone()));
         Engine::new(path, host, executor, Evaluator::Isolated)
     });
     if app.services.flow_engine.set(Arc::clone(&engine)).is_err() {
@@ -87,6 +87,13 @@ pub(crate) fn spawn(app: &Application) -> tokio::task::JoinHandle<()> {
 
 /// The engine's child runs, for the executor. Weak: the engine owns the executor.
 pub(crate) struct DaemonChildren(Weak<DaemonEngine>);
+
+impl DaemonChildren {
+    /// Child runs of `engine` (built with `Arc::new_cyclic`, as `spawn` does).
+    pub(crate) fn new(engine: Weak<DaemonEngine>) -> Self {
+        Self(engine)
+    }
+}
 
 impl ChildRuns for DaemonChildren {
     fn start(
