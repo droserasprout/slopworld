@@ -471,6 +471,40 @@ describe("flow page tests on save", () => {
     expect(state().tests?.revision).not.toBe(state().revision);
   });
 
+  it("drops a draft's diagram when a slow tests-only save makes the editor clean after an undo", async () => {
+    const { daemon, page, editor, state } = await openPage();
+    const save = deferred<Uint8Array>();
+    daemon.route("POST /api/flows", () => save.promise);
+    daemon.route("POST /api/flows/check", () =>
+      reply(FlowCheckReplySchema, { diagram: { nodes: [{ id: "m", kind: "call", label: "moved", line: 1 }] } }),
+    );
+    // Save new tests only; the source stays A.
+    editor.current = { text: "A", testText: "T2" };
+    page.edited();
+    const saving = page.save();
+    await tick();
+    // While it saves: edit the source, lint draws the moved calls, undo the source.
+    editor.type("A2");
+    await page.check(editor.texts());
+    editor.type("A");
+    // The tests still differ from the old baseline: still a draft, its diagram shown unmarked.
+    expect(state().dirty).toBe(true);
+    expect(shownDiagramHash(state())).toBeNull();
+    // The save lands for {A, T2}: the editor is clean, and the moved calls are not its diagram.
+    save.resolve(
+      reply(FlowSourceSchema, {
+        summary: summary("b"),
+        text: "A",
+        testText: "T2",
+        diagram: { nodes: [{ id: "s", kind: "call", label: "saved", line: 1 }] },
+      }),
+    );
+    await saving;
+    expect(state().dirty).toBe(false);
+    expect(shownDiagram(state())?.nodes.map(({ label }) => label)).toEqual(["saved"]);
+    expect(shownDiagramHash(state())).toBe("b");
+  });
+
   it("runs the save's tests even with a run in flight, and shows the newer run's results", async () => {
     const { daemon, page, editor, state } = await openPage();
     daemon.route("POST /api/flows", () => source("B", "b"));

@@ -16,6 +16,8 @@
 //!   revision, adoption epoch and a sequence of its kind. Its success and its failure publish
 //!   only while the ticket is current and newer than what is shown, so a late reply (from an
 //!   old connection, an earlier draft or an overtaken request) never replaces a newer one.
+//! - A clean editor shows no diagram but the saved text's: whenever the editor becomes clean (an
+//!   undo, a save), a check's diagram of other text goes in the same update.
 //! - Approval acts on what the daemon holds: it is offered only for a loaded, current saved
 //!   version that the editor shows unchanged.
 
@@ -202,6 +204,8 @@ export class FlowPage {
   #baseline: FlowTexts = { text: "", testText: "" };
   /** Bumped by every adoption: replies about an earlier baseline never publish. */
   #epoch = 0;
+  /** The source text `state.diagram` was drawn from; set with every diagram a check publishes. */
+  #diagramText: string | null = null;
   readonly #checks = new Sequence();
   readonly #tests = new Sequence();
   /** Test runs in flight; `testing` shows while any is. */
@@ -298,11 +302,28 @@ export class FlowPage {
       diagnostics: checkStages(value.diagnostics),
       testDiagnostics: { list: testStage(value.diagnostics), revision: state.revision + 1 },
       tests: null,
-      diagram: null,
+      ...this.#drew(null, null),
       testError: null,
       checkError: null,
     });
     this.#editor?.showDiagnostics(shownDiagnostics(this.state.get()));
+  }
+
+  /** A check's diagram of `text` (none when it drew nothing), recording the text it drew. */
+  #drew(diagram: FlowDiagram | undefined | null, text: string | null): Pick<FlowPageState, "diagram"> {
+    const shown = drawn(diagram ?? undefined);
+    this.#diagramText = shown ? text : null;
+    return { diagram: shown };
+  }
+
+  /**
+   * The diagram change for an editor that is now `dirty` or clean: a clean editor is the baseline,
+   * so a diagram drawn from other text (a draft since undone or saved over) goes; the saved
+   * version's shows until a check of this text draws one.
+   */
+  #cleanDiagram(dirty: boolean): Partial<FlowPageState> {
+    if (dirty || !this.state.get().diagram || this.#diagramText === this.#baseline.text) return {};
+    return this.#drew(null, null);
   }
 
   /** The editor is mounted: it shows the saved version, which must have loaded. */
@@ -321,22 +342,15 @@ export class FlowPage {
     if (!editor) return;
     const state = this.state.get();
     const dirty = !sameTexts(editor.texts(), this.#baseline);
-    // Test failures describe the text as it was: an edit retires them until the next run. Back
-    // at the baseline (an undo), a check's diagram drew the draft's text, not the saved version
-    // `shownDiagramHash` would name it by: the saved diagram shows until a check of this text.
-    this.#patch({
-      dirty,
-      revision: state.revision + 1,
-      testDiagnostics: null,
-      ...(dirty ? {} : { diagram: null }),
-    });
+    // Test failures describe the text as it was: an edit retires them until the next run.
+    this.#patch({ dirty, revision: state.revision + 1, testDiagnostics: null, ...this.#cleanDiagram(dirty) });
     // Back to the baseline (an undo): a saved version that arrived meanwhile takes over.
     if (!dirty) this.#reconcile();
   }
 
   /** Let a stale draft go: the editor takes this daemon's source once it has loaded. */
   discardDraft(): void {
-    this.#patch({ dirty: false });
+    this.#patch({ dirty: false, ...this.#cleanDiagram(false) });
     this.#reconcile();
   }
 
@@ -370,7 +384,11 @@ export class FlowPage {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...draft, runTests: false });
       // An overtaken reply: the linter keeps what is shown.
       if (!this.#accept(ticket, this.#checks)) return shownDiagnostics(this.state.get());
-      this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram), checkError: null });
+      this.#patch({
+        diagnostics: checkStages(reply.diagnostics),
+        ...this.#drew(reply.diagram, draft.text),
+        checkError: null,
+      });
       return shownDiagnostics(this.state.get());
     } catch (failure) {
       if (this.#accept(ticket, this.#checks)) this.#patch({ checkError: describeError(failure) });
@@ -396,7 +414,11 @@ export class FlowPage {
     try {
       const reply = await this.flows.check({ project: this.project, name: this.name, ...texts, runTests: true });
       if (this.#accept(checked, this.#checks)) {
-        this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram), checkError: null });
+        this.#patch({
+          diagnostics: checkStages(reply.diagnostics),
+          ...this.#drew(reply.diagram, texts.text),
+          checkError: null,
+        });
       }
       if (this.#accept(tested, this.#tests, true)) {
         this.#patch({
@@ -439,13 +461,13 @@ export class FlowPage {
       // Nothing adopted while saving (it waits), so the epoch moves only on a daemon switch.
       if (ticket.epoch === this.#epoch && ticket.endpoint === this.hub.endpointIdentity.get()) {
         this.#baseline = draft;
-        this.#patch({
-          baseHash: reply.summary?.hash ?? "",
-          conflict: false,
-          dirty: !sameTexts(editor.texts(), draft),
-        });
-        if (this.#accept(ticket, this.#checks))
-          this.#patch({ diagnostics: checkStages(reply.diagnostics), diagram: drawn(reply.diagram) });
+        const dirty = !sameTexts(editor.texts(), draft);
+        // One update: the editor turns clean together with the diagram it may show, the save's
+        // own (of the text saved) or none drawn from other text.
+        const checked = this.#accept(ticket, this.#checks)
+          ? { diagnostics: checkStages(reply.diagnostics), ...this.#drew(reply.diagram, draft.text) }
+          : this.#cleanDiagram(dirty);
+        this.#patch({ baseHash: reply.summary?.hash ?? "", conflict: false, dirty, ...checked });
         saved = true;
       }
     } catch (failure) {
