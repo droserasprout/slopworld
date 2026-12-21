@@ -474,3 +474,161 @@ async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_ru
         .unwrap();
     assert_eq!(saved.status(), StatusCode::OK);
 }
+
+/// A flow app with project `own` and agent `alice` (flows: own), behind the router.
+fn flow_fixture() -> (crate::application::Application, axum::Router) {
+    let mut alice = SessionCfg::named("alice");
+    alice.project = "own".into();
+    alice.state_id = "aaaaaaaaaaaaaaaa".into();
+    alice.permissions.flows = crate::config::FlowAccess::Own;
+    let owner = crate::application::test_application(Config {
+        projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
+        sessions: vec![alice],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
+        .layer(middleware::from_fn(
+            super::super::protobuf::normalize_errors,
+        ));
+    (owner, app)
+}
+
+/// Sends a save of flow `m` with `token` as `session`, holds it at its check while `meanwhile`
+/// runs, then lets it go on: its status and error, and whether `m` was written.
+async fn save_while<F: std::future::Future<Output = ()>>(
+    owner: &crate::application::Application,
+    app: &axum::Router,
+    token: &str,
+    session: &str,
+    meanwhile: F,
+) -> (StatusCode, String, bool) {
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *owner.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/flows")
+        .header(TOKEN_HEADER, token)
+        .header(crate::shared::protocol::SESSION_HEADER, session)
+        .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+        .body(Body::from(
+            wire::FlowSave {
+                project: "own".into(),
+                name: "m".into(),
+                text: "def main():\n    return 1\n\nflow(name=\"M\", on=start(), main=main)\n"
+                    .into(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ))
+        .unwrap();
+    let saving = tokio::spawn(app.clone().oneshot(request));
+    tokio::time::timeout(std::time::Duration::from_secs(10), reached.notified())
+        .await
+        .expect("the save reached its check");
+    meanwhile.await;
+    release.notify_one();
+    let response = tokio::time::timeout(std::time::Duration::from_secs(10), saving)
+        .await
+        .expect("the save ends")
+        .expect("joined")
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let error = wire::Error::decode(bytes.as_ref())
+        .map(|error| error.error)
+        .unwrap_or_default();
+    let written = crate::application::flows::Flows::new(owner).has_flow("0123456789abcdef", "m");
+    (status, error, written)
+}
+
+/// The router admits a save staged, holding no boundary while it checks; its commit asks the
+/// credential again under the boundary, so one rotated or revoked meanwhile writes nothing.
+#[tokio::test]
+async fn a_save_whose_credential_is_revoked_while_it_checks_answers_401() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    // The root token rotates.
+    let (owner, app) = flow_fixture();
+    let rotated = save_while(&owner, &app, "test-root-token", crate::tasks::HOST, async {
+        let mut config = Config::clone(&*owner.config_authority.snapshot().await);
+        config.daemon.token = "rotated-root-token".into();
+        owner
+            .config_authority
+            .publish_config(crate::config::transactions::ConfigChange {
+                new: config,
+                root_token_changed: true,
+            })
+            .await;
+    })
+    .await;
+    assert_eq!(
+        rotated,
+        (StatusCode::UNAUTHORIZED, "capability revoked".into(), false)
+    );
+
+    // Alice's scoped grant is revoked; her session lives on.
+    let (owner, app) = flow_fixture();
+    let token = owner
+        .sessions
+        .mint_grant("alice".into(), vec!["alice".into()], Level::Rw)
+        .await
+        .unwrap();
+    let revoked = save_while(&owner, &app, &token, "alice", async {
+        owner.sessions.revoke_grants("alice").await.unwrap();
+    })
+    .await;
+    assert_eq!(
+        revoked,
+        (StatusCode::UNAUTHORIZED, "capability revoked".into(), false)
+    );
+}
+
+/// A save admitted as an agent commits only as that agent: one removed or renamed while the
+/// save checks is refused at the commit (`still_caller`).
+#[tokio::test]
+async fn a_save_whose_agent_changes_while_it_checks_answers_403() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let (owner, app) = flow_fixture();
+    let removed = save_while(&owner, &app, "test-root-token", "alice", async {
+        crate::application::Configuration::new(&owner)
+            .remove_agent_record("alice")
+            .await
+            .unwrap();
+    })
+    .await;
+    assert_eq!(
+        (removed.0, removed.2),
+        (StatusCode::FORBIDDEN, false),
+        "{}",
+        removed.1
+    );
+
+    let (owner, app) = flow_fixture();
+    let renamed = save_while(&owner, &app, "test-root-token", "alice", async {
+        crate::application::Configuration::new(&owner)
+            .update_cfg(crate::config::transactions::ConfigMutation::Agents, |cfg| {
+                for session in &mut cfg.sessions {
+                    if session.name == "alice" {
+                        session.name = "alicia".into();
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+    })
+    .await;
+    assert_eq!(
+        (renamed.0, renamed.2),
+        (StatusCode::FORBIDDEN, false),
+        "{}",
+        renamed.1
+    );
+}

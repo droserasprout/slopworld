@@ -199,7 +199,8 @@ async fn flow_request(State(m): State<App>, req: Request, next: Next) -> Respons
 
 /// Admission for work whose stages take the session boundary themselves: the credential is
 /// rechecked and the configuration refreshed, but no boundary is held for the handler. Its
-/// commit takes the boundary and revalidates the caller there.
+/// commit takes the boundary and rechecks the credential (`still_admits`) and the caller
+/// there (`application::flows::StillAdmitted`).
 async fn staged_request(m: App, req: Request, next: Next) -> Response {
     if req
         .extensions()

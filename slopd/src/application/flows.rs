@@ -17,7 +17,8 @@
 //!   happens to the request that asked for it. Replies are built after both are released,
 //!   from what was prepared. A settlement takes them only when something settles. The router
 //!   admits save and settings staged (no boundary while they prepare; the commit
-//!   revalidates the caller) and delete exclusively. A save commits its files and its settings
+//!   rechecks the credential, 401, and the caller, 403, under the boundary) and delete
+//!   exclusively. A save commits its files and its settings
 //!   in one recovery journal (`Configuration::update_cfg_with_files`), so a crash leaves both
 //!   or neither, and nothing fallible runs after the commit.
 //! - Check results are kept by the texts checked (the flow, its tests and the project's other
@@ -88,6 +89,17 @@ struct SettingsPrepared {
     parts: CheckParts,
 }
 
+/// Whether the credential a staged change was admitted with still admits it: the router
+/// held no session boundary while the change prepared, so its commit asks again under the
+/// exclusive boundary (as `still_admits` is rechecked by every staged route).
+pub(crate) type StillAdmitted = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// For tests, which hold no credential to recheck.
+#[cfg(test)]
+fn admitted() -> StillAdmitted {
+    Arc::new(|| true)
+}
+
 /// Files kept changing between a change's preparation and its commit.
 fn changed_meanwhile(name: &str) -> FlowError {
     Refusal::Conflict(format!(
@@ -107,6 +119,9 @@ pub(crate) enum FlowError {
     Refused(Refusal),
     /// 503: no evaluation child was free (a busy host). Nothing is known; try again.
     Unavailable(String),
+    /// 401: the credential a staged change was admitted with was revoked or rotated before
+    /// its commit ([`StillAdmitted`]).
+    Revoked,
     /// 500: a store or commit failure.
     Internal(anyhow::Error),
 }
@@ -135,6 +150,7 @@ impl std::fmt::Display for FlowError {
         match self {
             FlowError::NotFound(message) | FlowError::Unavailable(message) => f.write_str(message),
             FlowError::Refused(refusal) => f.write_str(refusal.message()),
+            FlowError::Revoked => f.write_str("capability revoked"),
             FlowError::Internal(error) => write!(f, "{error:#}"),
         }
     }
@@ -620,6 +636,12 @@ impl Flows {
 
     // ── Changes ────────────────────────────────────────────────────────
 
+    /// [`Self::save_admitted`] with no credential to recheck.
+    #[cfg(test)]
+    pub(crate) async fn save(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
+        self.save_admitted(caller, request, admitted()).await
+    }
+
     /// Creates or replaces a flow's text and tests. Diagnostics never refuse a save; they
     /// refuse turning the flow on.
     ///
@@ -628,15 +650,28 @@ impl Flows {
     /// lock (revalidate that no file changed since, decide the settings, commit, publish), then
     /// answer from the prepared files once both are released. Files changed between the
     /// stages prepare again.
-    pub(crate) async fn save(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
+    ///
+    /// `still` is the credential the request was admitted with, asked again under the
+    /// exclusive boundary before the commit: a revoked one refuses it ([`FlowError::Revoked`]).
+    pub(crate) async fn save_admitted(
+        &self,
+        caller: &Caller,
+        request: SaveRequest,
+        still: StillAdmitted,
+    ) -> Result<FlowView> {
         request.check()?;
         for _ in 0..PREPARE_ATTEMPTS {
             let prepared = Arc::new(self.prepare_save(caller, &request).await?);
-            let (held_caller, held_request, held) =
-                (caller.clone(), request.clone(), Arc::clone(&prepared));
+            let (held_caller, held_request, held, held_still) = (
+                caller.clone(),
+                request.clone(),
+                Arc::clone(&prepared),
+                Arc::clone(&still),
+            );
             let committed = self
                 .exclusive(move |this| async move {
-                    this.commit_save(&held_caller, &held_request, &held).await
+                    this.commit_save(&held_still, &held_caller, &held_request, &held)
+                        .await
                 })
                 .await?;
             let Some(settled) = committed else {
@@ -668,7 +703,7 @@ impl Flows {
         Err(changed_meanwhile(&request.name))
     }
 
-    /// [`Self::save`]'s first stage, outside every lock: everything that may wait on an
+    /// [`Self::save_admitted`]'s first stage, outside every lock: everything that may wait on an
     /// evaluation child. A refusal here is early; the commit decides again on what it reads.
     async fn prepare_save(&self, caller: &Caller, request: &SaveRequest) -> Result<SavePrepared> {
         let config = self.config().await;
@@ -713,16 +748,17 @@ impl Flows {
         })
     }
 
-    /// [`Self::save`]'s commit, under the exclusive boundary and the write lock: no child
+    /// [`Self::save_admitted`]'s commit, under the exclusive boundary and the write lock: no child
     /// runs here. None when a file changed since `prepared` was read (prepare again); else
     /// the decisions of the requests to approve the save settled, to withdraw.
     async fn commit_save(
         &self,
+        still: &StillAdmitted,
         caller: &Caller,
         request: &SaveRequest,
         prepared: &SavePrepared,
     ) -> Result<Option<Vec<String>>> {
-        self.still_caller(caller).await?;
+        self.still_caller(still, caller).await?;
         let config = self.config().await;
         let project = resolve(&config, &request.project)?.clone();
         if project.id != prepared.project || !self.unchanged(&project.id, &prepared.files).await? {
@@ -806,10 +842,15 @@ impl Flows {
         Ok(Some(settled))
     }
 
-    /// Under the exclusive boundary: the agent a staged change was admitted as is still that
-    /// agent, with the same project and `flows` permission. Its request held no boundary
-    /// while it prepared, so a session renamed, removed or narrowed meanwhile refuses it.
-    async fn still_caller(&self, caller: &Caller) -> Result<()> {
+    /// Under the exclusive boundary, before a staged change commits: the credential it was
+    /// admitted with still admits it (else 401), and the agent it was admitted as is still
+    /// that agent, with the same project and `flows` permission (else 403). Its request held
+    /// no boundary while it prepared, so a rotation, a revocation, or a session renamed,
+    /// removed or narrowed meanwhile refuses it.
+    async fn still_caller(&self, still: &StillAdmitted, caller: &Caller) -> Result<()> {
+        if !still() {
+            return Err(FlowError::Revoked);
+        }
         let Caller::Agent(agent) = caller else {
             return Ok(());
         };
@@ -886,18 +927,34 @@ impl Flows {
         Ok(())
     }
 
-    /// Changes a flow's mode or approval. An agent's request to turn on a flow that needs
-    /// approval asks the user instead (`approval`); the settings stay until the answer.
-    ///
-    /// Stages as [`Self::save`]'s: the saved flow's check outside every lock, the decision
-    /// and commit under the exclusive boundary and the write lock on files revalidated as
-    /// unchanged, the reply after.
+    /// [`Self::set_settings_admitted`] with no credential to recheck.
+    #[cfg(test)]
     pub(crate) async fn set_settings(
         &self,
         caller: &Caller,
         project: &str,
         name: &str,
         change: SettingsChange,
+    ) -> Result<FlowView> {
+        self.set_settings_admitted(caller, project, name, change, admitted())
+            .await
+    }
+
+    /// Changes a flow's mode or approval. An agent's request to turn on a flow that needs
+    /// approval asks the user instead (`approval`); the settings stay until the answer.
+    ///
+    /// Stages as [`Self::save_admitted`]'s: the saved flow's check outside every lock, the decision
+    /// and commit under the exclusive boundary and the write lock on files revalidated as
+    /// unchanged, the reply after.
+    ///
+    /// `still` is rechecked at the commit as [`Self::save_admitted`]'s.
+    pub(crate) async fn set_settings_admitted(
+        &self,
+        caller: &Caller,
+        project: &str,
+        name: &str,
+        change: SettingsChange,
+        still: StillAdmitted,
     ) -> Result<FlowView> {
         valid_name(name)?;
         for _ in 0..PREPARE_ATTEMPTS {
@@ -923,12 +980,22 @@ impl Flows {
                 files,
                 parts,
             };
-            let (held_caller, held_name, held_change) =
-                (caller.clone(), name.to_owned(), change.clone());
+            let (held_caller, held_name, held_change, held_still) = (
+                caller.clone(),
+                name.to_owned(),
+                change.clone(),
+                Arc::clone(&still),
+            );
             let committed = self
                 .exclusive(move |this| async move {
-                    this.commit_settings(&held_caller, &held_name, &held_change, prepared)
-                        .await
+                    this.commit_settings(
+                        &held_still,
+                        &held_caller,
+                        &held_name,
+                        &held_change,
+                        prepared,
+                    )
+                    .await
                 })
                 .await?;
             let Some(withdraw) = committed else {
@@ -942,18 +1009,19 @@ impl Flows {
         Err(changed_meanwhile(name))
     }
 
-    /// [`Self::set_settings`]'s decision and commit, under the exclusive boundary and the
+    /// [`Self::set_settings_admitted`]'s decision and commit, under the exclusive boundary and the
     /// write lock: the policy reads the prepared check against configuration now, and no child
     /// runs. None when a file changed since it was prepared; else the decision of a request
     /// to approve the change settled, to withdraw.
     async fn commit_settings(
         &self,
+        still: &StillAdmitted,
         caller: &Caller,
         name: &str,
         change: &SettingsChange,
         prepared: SettingsPrepared,
     ) -> Result<Option<Option<String>>> {
-        self.still_caller(caller).await?;
+        self.still_caller(still, caller).await?;
         let config = self.config().await;
         let Some(project) = find_project(&config, &prepared.project).cloned() else {
             return Ok(None);

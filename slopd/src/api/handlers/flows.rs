@@ -9,7 +9,7 @@ use super::flow_runs;
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
-use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest};
+use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest, StillAdmitted};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::{FlowAccess, ProjectCfg, valid_flow_name};
 use crate::credentials::Cap;
@@ -47,6 +47,7 @@ fn flow_error(error: FlowError) -> ApiError {
         FlowError::Refused(Refusal::Conflict(_)) => StatusCode::CONFLICT,
         FlowError::Refused(Refusal::Invalid(_)) => StatusCode::BAD_REQUEST,
         FlowError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+        FlowError::Revoked => StatusCode::UNAUTHORIZED,
         FlowError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     err(status, error)
@@ -115,15 +116,28 @@ fn content_hash(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The router admits a save or settings change staged (`staged_request`), holding no session
+/// boundary while it prepares: the store asks this again under the boundary at its commit.
+fn still_admitted(
+    m: &App,
+    cap: &Cap,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+) -> StillAdmitted {
+    let (m, cap, generation) = (m.clone(), cap.clone(), generation.map(|g| g.0.0));
+    std::sync::Arc::new(move || m.config_authority.still_admits(&cap, generation))
+}
+
 pub(crate) async fn save_flow(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     headers: HeaderMap,
     Proto(q): Proto<wire::FlowSave>,
 ) -> ApiResult<wire::FlowSource> {
     let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
+    let still = still_admitted(&m, &cap, generation);
     let view = Flows::new(&m)
-        .save(
+        .save_admitted(
             &caller,
             SaveRequest {
                 project: q.project,
@@ -134,6 +148,7 @@ pub(crate) async fn save_flow(
                 // Empty names "no tests", a revision of its own.
                 base_tests_hash: q.base_tests_hash,
             },
+            still,
         )
         .await
         .map_err(flow_error)?;
@@ -179,6 +194,7 @@ pub(crate) async fn delete_flow(
 pub(crate) async fn set_flow_settings(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
     headers: HeaderMap,
     Path((project, name)): Path<(String, String)>,
     Proto(q): Proto<wire::FlowSettings>,
@@ -198,8 +214,9 @@ pub(crate) async fn set_flow_settings(
         approved: q.approved,
         approved_hash: q.approved_hash,
     };
+    let still = still_admitted(&m, &cap, generation);
     let view = Flows::new(&m)
-        .set_settings(&caller, &project, &name, change)
+        .set_settings_admitted(&caller, &project, &name, change, still)
         .await
         .map_err(flow_error)?;
     Ok(Proto(flow_summary(&view)))
