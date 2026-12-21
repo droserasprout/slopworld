@@ -1714,7 +1714,6 @@ async fn queued_run_spawn(
 ) -> (WorkerSpawn, WorkerSpawn) {
     use crate::application::flows::{Flows, SaveRequest};
     use crate::application::workers::RunCaller;
-    use crate::flows::events::Actor;
 
     add_agent_caller(manager).await;
     let app = crate::application::Application::from_runtime(manager);
@@ -1759,10 +1758,6 @@ async fn queued_run_spawn(
         project: "repo".into(),
         project_id,
         flow: "spawner".into(),
-        owner: Actor::Agent {
-            id: "caller-identity".into(),
-            name: "caller".into(),
-        },
         permissions: owner.permissions,
         policy: owner.workers,
     };

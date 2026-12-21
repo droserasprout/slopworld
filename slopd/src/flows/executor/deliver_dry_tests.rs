@@ -74,6 +74,7 @@ async fn a_dry_run_of_the_deliver_template_reaches_ask_host_lands_and_changes_no
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
         host_commands: vec!["vm-live".into()],
+        ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
     let engine = Arc::new(Engine::new(

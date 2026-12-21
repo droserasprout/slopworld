@@ -1218,6 +1218,7 @@ impl Flows {
         Ok(Ok(RunGrant {
             permissions: grant.narrow(&declaration.limits),
             host_commands: owner_commands,
+            workers: grant.workers,
         }))
     }
 

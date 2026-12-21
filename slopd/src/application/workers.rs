@@ -69,7 +69,7 @@ pub(crate) struct WorkerRequest {
 /// A flow run spawning a worker (SW-693). A run is no session: it acts in its own project
 /// with its owner's permissions and worker policy, captured by the engine, and the worker
 /// records the run's label (`flow:NAME#RUN`) as its parent and parent identity. A queued
-/// spawn reads the grant and policy again at dispatch ([`RunCaller::current`]).
+/// spawn reads the grant, policy included, again at dispatch ([`RunCaller::current`]).
 #[derive(Clone, Debug)]
 pub(crate) struct RunCaller {
     pub label: String,
@@ -78,8 +78,6 @@ pub(crate) struct RunCaller {
     /// The project's ID and the flow's name, which the run's grant is read by.
     pub project_id: String,
     pub flow: String,
-    /// The run's owner by stable identity, whose worker policy bounds the spawn.
-    pub owner: Actor,
     pub permissions: crate::config::AgentPermissions,
     pub policy: crate::config::WorkerPolicy,
 }
@@ -122,9 +120,8 @@ pub(crate) async fn run_owner_policy(
 }
 
 impl RunCaller {
-    /// The run as it may spawn now: the flow's current grant (its owner's permissions
-    /// narrowed by its limits, as the run's next step reads them) and the owner's current
-    /// worker policy. A flow or owner that is gone refuses; a grant that cannot be read now
+    /// The run as it may spawn now, from one read of the flow's grant, as the run's next
+    /// step reads it. A flow or owner that is gone refuses; a grant that cannot be read now
     /// is [`GrantUnavailable`].
     async fn current(&self, app: &super::Application) -> Result<Self> {
         let grant = super::flows::Flows::new(app)
@@ -132,11 +129,17 @@ impl RunCaller {
             .await
             .map_err(|error| GrantUnavailable(format!("{error:#}")))?
             .map_err(|gone| anyhow!("{}", gone.message()))?;
-        Ok(Self {
+        Ok(self.granted(grant))
+    }
+
+    /// The run with `grant`'s permissions and worker policy: both from the same owner read,
+    /// never the permissions of one owner with the policy of another.
+    fn granted(&self, grant: crate::flows::engine::host::Grant) -> Self {
+        Self {
             permissions: grant.permissions,
-            policy: run_owner_policy(app, &self.owner).await?,
+            policy: grant.workers,
             ..self.clone()
-        })
+        }
     }
 
     /// The run as a spawning agent: the same project, template and access checks.

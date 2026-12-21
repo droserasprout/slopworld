@@ -48,6 +48,7 @@ async fn a_parent_passes_a_worktree_to_its_child_through_the_executor() {
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
         host_commands: Vec::new(),
+        ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
     let engine = Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {

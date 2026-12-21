@@ -43,11 +43,15 @@ impl FlowEntry {
 }
 
 /// What a run of a flow may do now: its owner's current permissions narrowed by the flow's
-/// `limits()`, and the commands `host.run` may execute (owner grant ∩ flow limits).
+/// `limits()`, the commands `host.run` may execute (owner grant ∩ flow limits), and the
+/// owner's worker policy, all read for one owner in one read.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Grant {
     pub(crate) permissions: AgentPermissions,
     pub(crate) host_commands: Vec<String>,
+    /// The owner's worker policy (the host's: every template). A queued worker a run spawned
+    /// takes its parent's policy from here at dispatch, beside `permissions`.
+    pub(crate) workers: crate::config::WorkerPolicy,
 }
 
 /// The commands a flow's `host.run` may execute: a host-owned flow's own
