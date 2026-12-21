@@ -406,7 +406,7 @@ async fn card_references_follow_the_agents_board_permissions() {
     }
     let Proto(seen) = ask(&m, scoped("reader"), about()).await.unwrap();
     assert_eq!(seen.about[0].label, "Secret plan");
-
+}
 
 fn request(name: &str, text: &str, test_text: Option<&str>) -> wire::FlowCheckRequest {
     wire::FlowCheckRequest {
