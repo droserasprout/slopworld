@@ -1,7 +1,8 @@
 //! The live workspace checks of the check pipeline (`check::WorkspaceChecks`, stage
 //! `workspace`): what a flow names must exist in the project now (agent templates, agents,
 //! board columns by role or name, Library prompts), and its owner must hold every permission
-//! the flow uses (board write for card writes, the worker policy for `worker.spawn`,
+//! the flow uses (board read of the project's board for card reads and column waits, board
+//! write for card writes, the worker policy for `worker.spawn`,
 //! `worktrees` and `land` for worktree calls, `host_commands` for the commands `host.run` is
 //! limited to). Only literal arguments are checked; a name computed at run time is the
 //! executor's to refuse.
@@ -24,6 +25,8 @@ use crate::config::BoardAccess;
 /// What a flow may name and its owner may do, read from live configuration.
 #[derive(Clone, Debug)]
 pub(crate) struct LiveWorkspace {
+    /// The flow's project ID: its board is the one card calls reach.
+    pub(crate) project: String,
     pub(crate) templates: BTreeSet<String>,
     /// Agent names.
     pub(crate) agents: BTreeSet<String>,
@@ -149,7 +152,9 @@ impl LiveWorkspace {
             "card.create" | "card.update" | "card.comment" | "card.check_add" | "card.link" => {
                 self.card_write(&mut push, site);
             }
+            "card.get" => self.card_read(&mut push, site),
             "card.wait_column" => {
+                self.card_read(&mut push, site);
                 let column = literal(site.positional.get(1).or_else(|| site.keyword("column")));
                 if let Some(column) = column
                     && let Some(message) = self.unknown_column(column)
@@ -207,6 +212,21 @@ impl LiveWorkspace {
                 None => grant.workers.enabled,
             },
             "spawning workers with this template (its worker policy)",
+        );
+    }
+
+    /// Card reads: board read access to the project's board, as the executor requires.
+    fn card_read(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
+        self.owner_may(
+            push,
+            &site.callee,
+            |grant| {
+                grant.permissions.board_access >= BoardAccess::Read
+                    && grant
+                        .permissions
+                        .sees_board(&self.project, Some(&self.project))
+            },
+            "read access to the project board",
         );
     }
 

@@ -25,6 +25,7 @@ fn column(name: &str, role: Option<&str>) -> ColumnRef {
 
 fn workspace(owner: Owner) -> LiveWorkspace {
     LiveWorkspace {
+        project: "p1".into(),
         templates: names(&["claude-reviewer"]),
         agents: names(&["alice"]),
         columns: Some(vec![
@@ -198,4 +199,49 @@ fn a_gone_owner_makes_the_flow_invalid() {
             "the flow's owner alice no longer exists; save the flow to make it yours"
         )]
     );
+}
+
+const READS: &str = r#"
+def main(key: str):
+    c = card.get(key)
+    return card.wait_column(c, "review", timeout="1h")
+
+flow(name="r", on=start(), inputs={"key": param.str()}, key="key", main=main)
+"#;
+
+fn reader(board_access: crate::config::BoardAccess, own_project_board: bool) -> Owner {
+    Owner::Present {
+        label: "alice".into(),
+        grant: Grant::agent(
+            AgentPermissions {
+                board_access,
+                own_project_board,
+                ..AgentPermissions::default()
+            },
+            WorkerPolicy::default(),
+        ),
+    }
+}
+
+#[test]
+fn card_reads_need_read_access_to_the_project_board() {
+    use crate::config::BoardAccess;
+    let refused = |owner: Owner| -> Vec<String> {
+        workspace(owner)
+            .check(&facts(READS))
+            .into_iter()
+            .map(|d| format!("{}: {}", d.code, d.message))
+            .collect()
+    };
+    let expected = vec![
+        "owner-permission: card.get: the flow's owner alice lacks read access to the project board"
+            .to_owned(),
+        "owner-permission: card.wait_column: the flow's owner alice lacks read access to the project board"
+            .to_owned(),
+    ];
+    assert_eq!(refused(reader(BoardAccess::Off, true)), expected);
+    // Read access to boards, but not to this project's.
+    assert_eq!(refused(reader(BoardAccess::Read, false)), expected);
+    assert!(refused(reader(BoardAccess::Read, true)).is_empty());
+    assert!(refused(host()).is_empty());
 }

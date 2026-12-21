@@ -932,6 +932,7 @@ impl Flows {
             .map(|template| template.name)
             .collect();
         LiveWorkspace {
+            project: project.id.clone(),
             templates,
             agents: config.sessions.iter().map(|s| s.name.clone()).collect(),
             columns: self.columns(config, &project.id).await,
