@@ -3,7 +3,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::flows::events::{Actor, EventKind, NewEvent};
-use crate::flows::exec::{Checked, Executed};
+use crate::flows::exec::{Checked, Executed, Executor};
 use crate::flows::executor::tests::{
     AGENT, ELSEWHERE, Fixture, OTHER, PROJECT, agent_ref, call, ready,
 };
@@ -69,9 +69,6 @@ async fn group_waits_answer_in_the_scripts_order_once_their_members_end() {
         ready(fixture.check(&ctx, "wait_all", of.clone(), &all).await),
         json!(["B", "A"])
     );
-    // Without the waiting call the order is the spec's own.
-    let unordered = fixture.executor.check_call(&ctx, None, &all, None).await;
-    assert_eq!(ready(unordered), json!(["B", "A"]));
 }
 
 #[tokio::test]
@@ -149,7 +146,8 @@ async fn a_member_that_failed_or_vanished_ends_the_group_with_its_error() {
         tasks: vec!["gone".into()],
         runs: Vec::new(),
     };
-    let checked = fixture.executor.check_call(&ctx, None, &spec, None).await;
+    let of = json!({"of": [{"$ref": "task", "id": "gone"}]});
+    let checked = fixture.check(&ctx, "wait_all", of, &spec).await;
     assert!(matches!(checked, Checked::Ready(Outcome::Error(e)) if e.contains("no task gone")));
 
     for (args, expected) in [
@@ -236,7 +234,7 @@ async fn an_event_wait_takes_the_first_match_of_its_project_after_it_started() {
     };
     let checked = fixture
         .executor
-        .check_call(&ctx, Some(&call("wait_event", args)), &spec, Some(&handed))
+        .check(&ctx, &call("wait_event", args), &spec, Some(&handed))
         .await;
     assert_eq!(ready(checked)["worktree"]["name"], "handed");
 }
@@ -311,14 +309,11 @@ async fn a_woken_event_wait_checks_the_given_event_without_scanning() {
     let call = call("wait_event", args.clone());
     let checked = fixture
         .executor
-        .check_call(&ctx, Some(&call), &spec, Some(&other))
+        .check(&ctx, &call, &spec, Some(&other))
         .await;
     assert_eq!(checked, Checked::Pending);
     // ... which the catch-up check after a restart (no event) finds.
-    let caught = fixture
-        .executor
-        .check_call(&ctx, Some(&call), &spec, None)
-        .await;
+    let caught = fixture.executor.check(&ctx, &call, &spec, None).await;
     assert_eq!(ready(caught)["worktree"]["name"], "logged");
 }
 

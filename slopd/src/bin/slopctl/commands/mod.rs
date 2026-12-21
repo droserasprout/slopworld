@@ -234,18 +234,12 @@ impl RemoteCommand {
                 fields,
             } => {
                 let id = id.resolve(endpoint, session)?;
-                task::run_update(
-                    endpoint,
-                    session,
-                    json_output,
-                    &action,
-                    &id,
-                    &task::UpdateReport {
-                        note: note.as_deref(),
-                        skip_checks: skip_checks.as_deref(),
-                        fields: &fields,
-                    },
-                )
+                let report = task::UpdateReport {
+                    note: note.as_deref(),
+                    skip_checks: skip_checks.as_deref(),
+                    fields: &fields,
+                };
+                task::run_update(endpoint, session, json_output, &action, &id, &report)
             }
             Self::Followup { id, body } => {
                 task::run_followup(endpoint, session, json_output, &id, &body)

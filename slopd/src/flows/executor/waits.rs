@@ -3,9 +3,8 @@
 //! ended, a card already in its column. An event wait matches the event the engine passes;
 //! without one (the tick after a restart) it scans once from the wait's positions.
 //!
-//! Group waits answer in the order the script listed its operands. A check that knows the
-//! waiting call reads that order from its `of`; without it, tasks come before runs (the
-//! order `WaitSpec::Group` keeps them in).
+//! Group waits answer in the order the script listed its operands, read from the waiting
+//! call's `of`.
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow, bail};
@@ -14,7 +13,6 @@ use serde_json::{Value as Json, json};
 
 use super::args::decode;
 use super::board::Boards;
-use super::inbox::Inbox;
 use super::refs::Waitable;
 use super::{board, deadline, inbox, runs, tasks, worktrees};
 use crate::application::Application;
@@ -364,14 +362,13 @@ fn sleep(ctx: &RunContext, call: &Call) -> Result<Executed> {
 
 // ── Re-checks ──────────────────────────────────────────────────────────
 
-/// Re-checks `spec`. `call` is the waiting call when the caller knows it; it shapes task
-/// and run results and orders group results.
-pub(super) async fn check<R: ChildRuns, I: Inbox>(
+/// Re-checks `spec`. `call` is the waiting call; it shapes task and run results and orders
+/// group results.
+pub(super) async fn check<R: ChildRuns>(
     app: &Application,
     runs: &R,
-    inbox: &I,
     ctx: &RunContext,
-    call: Option<&Call>,
+    call: &Call,
     spec: &WaitSpec,
     event: Option<&WorkspaceEvent>,
 ) -> Result<Checked> {
@@ -382,9 +379,11 @@ pub(super) async fn check<R: ChildRuns, I: Inbox>(
             tasks,
             runs: children,
         } => {
-            let members = match call.map(GroupArgs::members) {
-                Some(Ok(members)) => members,
-                _ => tasks
+            // The call's own order; a call that no longer decodes (it always should) falls
+            // back to the spec's: tasks, then runs.
+            let members = match GroupArgs::members(call) {
+                Ok(members) => members,
+                Err(_) => tasks
                     .iter()
                     .cloned()
                     .map(Waitable::Task)
@@ -394,7 +393,7 @@ pub(super) async fn check<R: ChildRuns, I: Inbox>(
             settle(app, runs, ctx, &members, *all).await
         }
         WaitSpec::Check { runs: ids } => worktrees::check_runs(app, ids).await,
-        WaitSpec::Decision { decision } => inbox::check(inbox, decision).await,
+        WaitSpec::Decision { decision } => inbox::check(app, decision).await,
         WaitSpec::CardColumn { cards, column } => {
             board::check_column(app, ctx, cards, column).await
         }

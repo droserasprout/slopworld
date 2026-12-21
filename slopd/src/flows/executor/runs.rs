@@ -51,7 +51,7 @@ async fn wait<R: ChildRuns>(runs: &R, ctx: &RunContext, call: &Call) -> Result<E
     let args: WaitArgs = decode(call)?;
     let deadline = deadline(ctx, args.timeout.as_deref())?;
     match ended(runs, &args.run).await {
-        Some(outcome) => Ok(Executed::Done(shape(Some(call), outcome))),
+        Some(outcome) => Ok(Executed::Done(shape(call, outcome))),
         None => Ok(Executed::Wait {
             spec: WaitSpec::Run { run: args.run },
             deadline_ms: deadline,
@@ -72,13 +72,13 @@ pub(super) async fn ended<R: ChildRuns>(runs: &R, run: &str) -> Option<Outcome> 
     runs.ended(run).await
 }
 
-/// `run.result` answers the child's value, or raises unless it ended done; `run.wait` (and
-/// a call the check does not know) answers the `RunOutcome`.
-pub(super) fn shape(call: Option<&Call>, outcome: Outcome) -> Outcome {
+/// `run.result` answers the child's value, or raises unless it ended done; `run.wait` and
+/// group waits answer the `RunOutcome`.
+pub(super) fn shape(call: &Call, outcome: Outcome) -> Outcome {
     let Outcome::Value(json) = outcome else {
         return outcome;
     };
-    if call.is_none_or(|call| call.name != "run.result") {
+    if call.name != "run.result" {
         return Outcome::Value(json);
     }
     match serde_json::from_value::<RunOutcome>(json) {
@@ -96,7 +96,7 @@ pub(super) fn shape(call: Option<&Call>, outcome: Outcome) -> Outcome {
     }
 }
 
-pub(super) async fn check<R: ChildRuns>(runs: &R, call: Option<&Call>, run: &str) -> Checked {
+pub(super) async fn check<R: ChildRuns>(runs: &R, call: &Call, run: &str) -> Checked {
     match ended(runs, run).await {
         Some(outcome) => Checked::Ready(shape(call, outcome)),
         None => Checked::Pending,

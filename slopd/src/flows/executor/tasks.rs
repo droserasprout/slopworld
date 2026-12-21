@@ -31,7 +31,7 @@ use crate::tasks::{Participant, Status, Task, TaskOptions, Writer};
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     match call.name.as_str() {
         "task.send" => send(app, ctx, call).await,
-        "task.followup" => followup(app, ctx, call).await,
+        "task.followup" => Box::pin(followup(app, ctx, call)).await,
         "task.cancel" => cancel(app, ctx, call).await,
         "task.get" => get(app, ctx, call).await,
         "task.wait" | "worker.result" => wait(app, ctx, call).await,
@@ -409,7 +409,7 @@ async fn get(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
 async fn wait(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: TaskArgs = decode(call)?;
     if dry::is_placeholder(&args.task) {
-        return Ok(Executed::Done(ended(Some(call), &args.task)?));
+        return Ok(Executed::Done(ended(call, &args.task)?));
     }
     let deadline = deadline(ctx, args.timeout.as_deref())?;
     let task = task(app, &args.task).await?;
@@ -418,7 +418,7 @@ async fn wait(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     }
     if task.status.is_terminal() {
         return Ok(Executed::Done(
-            shape(app, Some(call), &task, task.hold_gate).await?,
+            shape(app, call, &task, task.hold_gate).await?,
         ));
     }
     Ok(Executed::Wait {
@@ -533,16 +533,11 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
 
 /// The waiting call's result for an ended task: a `Worker` for `worker.spawn`, the fields
 /// for `worker.result` (an error unless done), else the `Task`.
-async fn shape(
-    app: &Application,
-    call: Option<&Call>,
-    task: &Task,
-    gated: bool,
-) -> Result<Outcome> {
+async fn shape(app: &Application, call: &Call, task: &Task, gated: bool) -> Result<Outcome> {
     let value = value_of(app, task, gated).await;
-    Ok(match call.map(|call| call.name.as_str()) {
-        Some("worker.result") if task.status == Status::Done => Outcome::Value(value.fields),
-        Some("worker.result") => Outcome::Error(format!(
+    Ok(match call.name.as_str() {
+        "worker.result" if task.status == Status::Done => Outcome::Value(value.fields),
+        "worker.result" => Outcome::Error(format!(
             "worker task {} ended {}{}",
             task.id,
             task.status.name(),
@@ -551,10 +546,11 @@ async fn shape(
                 .map(|note| format!(": {note}"))
                 .unwrap_or_default()
         )),
-        Some("worker.spawn") => {
+        "worker.spawn" => {
             let agent = app.sessions.session_cfg_by_identity(&task.to_id).await;
             let template = call
-                .and_then(|call| call.args.get("template"))
+                .args
+                .get("template")
                 .and_then(Json::as_str)
                 .map(str::to_owned);
             let worker = values::Worker {
@@ -572,11 +568,11 @@ async fn shape(
 }
 
 /// A placeholder task as its satisfied wait answers.
-fn ended(call: Option<&Call>, id: &str) -> Result<Outcome> {
+fn ended(call: &Call, id: &str) -> Result<Outcome> {
     let task = dry::finished(id).ok_or_else(|| anyhow!("no task {id}"))?;
-    Ok(match call.map(|call| call.name.as_str()) {
-        Some("worker.result") => Outcome::Value(task.fields),
-        Some("worker.spawn") => Outcome::Value(serde_json::to_value(values::Worker {
+    Ok(match call.name.as_str() {
+        "worker.result" => Outcome::Value(task.fields),
+        "worker.spawn" => Outcome::Value(serde_json::to_value(values::Worker {
             agent: values::Agent {
                 id: id.to_owned(),
                 ..values::Agent::default()
@@ -590,7 +586,7 @@ fn ended(call: Option<&Call>, id: &str) -> Result<Outcome> {
 /// Re-checks a task wait: pending until the task ends (a held task ends after its gate).
 pub(super) async fn check(
     app: &Application,
-    call: Option<&Call>,
+    call: &Call,
     id: &str,
     gated: bool,
 ) -> Result<Checked> {

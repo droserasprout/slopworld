@@ -10,7 +10,7 @@
 //!
 //! Namespaces: `board` (card.*), `tasks` (task.*, worker.*), `runs` (flows.start, run.*),
 //! `agents` (agent.*), `worktrees` (worktree.*, checks.run), `host` (host.run, prompt),
-//! `inbox` (ask.host, notify.host; the Inbox itself is M4's), `waits` (wait_any, wait_all,
+//! `inbox` (ask.host, notify.host, through `application::inbox`), `waits` (wait_any, wait_all,
 //! wait_event, sleep, and the re-check of every [`WaitSpec`]). `args` decodes the journal's
 //! argument JSON, `refs` the `$ref` values in it.
 
@@ -19,7 +19,7 @@ mod args;
 mod board;
 mod dry;
 mod host;
-pub(crate) mod inbox;
+mod inbox;
 mod refs;
 mod runs;
 mod tasks;
@@ -36,22 +36,18 @@ use super::exec::{Checked, ChildRuns, Executed, Executor, RunContext};
 use super::store::{FlowMode, Outcome, WaitSpec};
 use crate::application::Application;
 use crate::config::ProjectCfg;
-pub(crate) use inbox::Inbox;
 
-/// The executor the engine drives. `runs` is the engine's side of child runs; `inbox` asks
-/// and notifies the user (M4's Inbox, behind [`Inbox`] until it lands).
-pub(crate) struct DaemonExecutor<R, I> {
+/// The executor the engine drives. `runs` is the engine's side of child runs.
+pub(crate) struct DaemonExecutor<R> {
     app: Application,
     runs: R,
-    inbox: I,
 }
 
-impl<R: ChildRuns, I: Inbox> DaemonExecutor<R, I> {
-    pub(crate) fn new(app: &Application, runs: R, inbox: I) -> Self {
+impl<R: ChildRuns> DaemonExecutor<R> {
+    pub(crate) fn new(app: &Application, runs: R) -> Self {
         Self {
             app: app.clone(),
             runs,
-            inbox,
         }
     }
 
@@ -67,34 +63,16 @@ impl<R: ChildRuns, I: Inbox> DaemonExecutor<R, I> {
             "agent" => Box::pin(agents::execute(app, ctx, call)).await,
             "worktree" | "checks" => Box::pin(worktrees::execute(app, ctx, call)).await,
             "host" | "prompt" => Box::pin(host::execute(app, ctx, call)).await,
-            "ask" | "notify" => Box::pin(inbox::execute(&self.inbox, ctx, call)).await,
+            "ask" | "notify" => Box::pin(inbox::execute(app, ctx, call)).await,
             "wait_any" | "wait_all" | "wait_event" | "sleep" => {
                 Box::pin(waits::execute(app, &self.runs, ctx, call)).await
             }
             _ => Err(anyhow!("unknown call {}", call.name)),
         }
     }
-
-    /// [`Executor::check`] knowing the waiting call, which shapes the result: a task wait
-    /// answers a `Task` for `task.send`, `task.followup` and `task.wait`, a `Worker` for
-    /// `worker.spawn(wait=True)` and the task's fields for `worker.result`. The trait's
-    /// `check` has no call and answers the `Task` shape (reported as a contract gap).
-    pub(crate) async fn check_call(
-        &self,
-        ctx: &RunContext,
-        call: Option<&Call>,
-        spec: &WaitSpec,
-        event: Option<&WorkspaceEvent>,
-    ) -> Checked {
-        let checking = waits::check(&self.app, &self.runs, &self.inbox, ctx, call, spec, event);
-        match Box::pin(checking).await {
-            Ok(checked) => checked,
-            Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
-        }
-    }
 }
 
-impl<R: ChildRuns, I: Inbox> Executor for DaemonExecutor<R, I> {
+impl<R: ChildRuns> Executor for DaemonExecutor<R> {
     async fn execute(&self, ctx: &RunContext, call: &Call) -> Executed {
         let result = match (ctx.mode, effect(&call.name)) {
             (_, None) => Err(anyhow!("unknown call {}", call.name)),
@@ -106,13 +84,22 @@ impl<R: ChildRuns, I: Inbox> Executor for DaemonExecutor<R, I> {
         result.unwrap_or_else(|error| Executed::Done(Outcome::Error(format!("{error:#}"))))
     }
 
+    /// The waiting call shapes the result: a task wait answers a `Task` for `task.send`,
+    /// `task.followup` and `task.wait`, a `Worker` for `worker.spawn(wait=True)` and the
+    /// fields for `worker.result`; a run wait a `RunOutcome` or the run's value; a group its
+    /// members in the call's order.
     async fn check(
         &self,
         ctx: &RunContext,
+        call: &Call,
         spec: &WaitSpec,
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
-        self.check_call(ctx, None, spec, event).await
+        let checking = waits::check(&self.app, &self.runs, ctx, call, spec, event);
+        match Box::pin(checking).await {
+            Ok(checked) => checked,
+            Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
+        }
     }
 
     fn repeatable(&self, call: &Call) -> bool {
@@ -125,7 +112,7 @@ impl<R: ChildRuns, I: Inbox> Executor for DaemonExecutor<R, I> {
     async fn cancel(&self, ctx: &RunContext) -> Result<()> {
         // Both halves run even when one fails, so a cancelled run leaves as little open as
         // it can; the first error is reported.
-        let decisions = self.inbox.withdraw_for_run(&ctx.run).await;
+        let decisions = inbox::withdraw_for_run(&self.app, ctx).await;
         let tasks = tasks::cancel_sent(&self.app, ctx).await;
         decisions.and(tasks)
     }

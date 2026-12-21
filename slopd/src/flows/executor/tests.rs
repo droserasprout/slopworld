@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 
-use super::inbox::{Inbox, Notice, Question};
 use super::*;
 use crate::config::{
     AgentPermissions, BoardAccess, CheckCfg, Config, PermissionScope, ProjectCfg, SessionCfg,
@@ -63,44 +62,10 @@ impl ChildRuns for FakeRuns {
     }
 }
 
-/// The Inbox, scripted: answers are set by the test, asks and notices recorded.
-#[derive(Default)]
-pub(super) struct FakeInbox {
-    pub(super) asked: Mutex<Vec<Question>>,
-    pub(super) answers: Mutex<HashMap<String, values::Answer>>,
-    pub(super) notices: Mutex<Vec<Notice>>,
-    pub(super) withdrawn: Mutex<Vec<String>>,
-}
-
-impl Inbox for FakeInbox {
-    async fn ask(&self, question: Question) -> anyhow::Result<String> {
-        let mut asked = self.asked.lock().unwrap();
-        asked.push(question);
-        Ok(format!("decision-{}", asked.len()))
-    }
-
-    async fn answer(&self, decision: &str) -> anyhow::Result<Option<values::Answer>> {
-        if decision == "withdrawn" {
-            anyhow::bail!("decision withdrawn was withdrawn");
-        }
-        Ok(self.answers.lock().unwrap().get(decision).cloned())
-    }
-
-    async fn notify(&self, notice: Notice) -> anyhow::Result<()> {
-        self.notices.lock().unwrap().push(notice);
-        Ok(())
-    }
-
-    async fn withdraw_for_run(&self, run: &str) -> anyhow::Result<()> {
-        self.withdrawn.lock().unwrap().push(run.to_owned());
-        Ok(())
-    }
-}
-
 pub(super) struct Fixture {
     pub(super) manager: Arc<crate::session::SessionRuntime>,
     pub(super) app: Application,
-    pub(super) executor: DaemonExecutor<FakeRuns, FakeInbox>,
+    pub(super) executor: DaemonExecutor<FakeRuns>,
     pub(super) root: PathBuf,
     trees: PathBuf,
     /// The ready worktree `feature`, one commit ahead of the base.
@@ -190,7 +155,7 @@ impl Fixture {
         run_git(&tree, &["commit", "-qm", "Add the feature"]);
         let app = Application::from_runtime(&manager);
         let fixture = Self {
-            executor: DaemonExecutor::new(&app, FakeRuns::default(), FakeInbox::default()),
+            executor: DaemonExecutor::new(&app, FakeRuns::default()),
             manager,
             app,
             root,
@@ -198,7 +163,25 @@ impl Fixture {
             tree,
         };
         fixture.enable_board().await;
+        fixture.seed_run("r1");
         fixture
+    }
+
+    /// The engine's row for run `id` in `flows.sqlite3`, which decisions refer to.
+    pub(super) fn seed_run(&self, id: &str) {
+        let db = crate::flows::store::open(self.app.services.decisions.path()).unwrap();
+        db.execute(
+            "INSERT OR IGNORE INTO sources VALUES ('h', ?1, 'deliver.star', '', 0)",
+            [PROJECT],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+                 started_ms, updated_ms)
+             VALUES (?1, ?2, 'deliver', 'h', '{}', '{}', '{}', 'on', 'running', 0, 0)",
+            [id, PROJECT],
+        )
+        .unwrap();
     }
 
     async fn enable_board(&self) {
@@ -220,7 +203,7 @@ impl Fixture {
             .unwrap();
     }
 
-    /// A host-owned run `deliver#r1` with wide permissions, at journal index 1.
+    /// A host-owned run `deliver#r1` with wide permissions, at journal index 1, now.
     pub(super) fn ctx(&self) -> RunContext {
         RunContext {
             run: "r1".into(),
@@ -242,12 +225,13 @@ impl Fixture {
                 visible_boards: Default::default(),
                 worktrees: true,
                 land: true,
+                ..AgentPermissions::default()
             },
             host_commands: Vec::new(),
             mode: FlowMode::On,
             agent_override: None,
             index: 1,
-            now_ms: 1_000,
+            now_ms: crate::clock::unix_ms(),
         }
     }
 
@@ -273,7 +257,7 @@ impl Fixture {
         spec: &WaitSpec,
     ) -> Checked {
         self.executor
-            .check_call(ctx, Some(&call(name, args)), spec, None)
+            .check(ctx, &call(name, args), spec, None)
             .await
     }
 
@@ -345,7 +329,6 @@ fn reads_waits_and_board_edits_are_repeatable_and_other_effects_are_not() {
     let executor = DaemonExecutor::new(
         &crate::application::test_application(Config::default()),
         FakeRuns::default(),
-        FakeInbox::default(),
     );
     let repeatable = |name: &str| executor.repeatable(&call(name, Json::Null));
     for name in [
@@ -491,7 +474,20 @@ async fn a_dry_run_reads_for_real_and_answers_writes_with_placeholders() {
 #[tokio::test]
 async fn cancelling_a_run_cancels_its_open_tasks_and_withdraws_its_decisions() {
     let fixture = Fixture::new(&[]).await;
-    let ctx = fixture.ctx();
+    let mut ctx = fixture.ctx();
+    ctx.index = 7;
+    let Executed::Wait { effect, .. } = fixture
+        .execute(
+            &ctx,
+            "ask.host",
+            json!({"text": "Ship it?", "comment": "optional"}),
+        )
+        .await
+    else {
+        panic!("expected a decision wait");
+    };
+    let asked = effect["decision"].as_str().unwrap().to_owned();
+    ctx.index = 1;
     let open = fixture
         .value(&ctx, "task.send", json!({"to": "agent", "text": "Open"}))
         .await;
@@ -549,8 +545,16 @@ async fn cancelling_a_run_cancels_its_open_tasks_and_withdraws_its_decisions() {
     );
     assert_eq!(status(&finished).await, crate::tasks::Status::Done);
     assert_eq!(status(&theirs.id).await, crate::tasks::Status::Queued);
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&asked)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        *fixture.executor.inbox.withdrawn.lock().unwrap(),
-        vec!["r1".to_owned(), "r1".to_owned()]
+        decision.state,
+        crate::flows::store::DecisionState::Withdrawn
     );
 }

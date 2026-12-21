@@ -1,99 +1,37 @@
-//! `ask.host` and `notify.host`, and the decision half of a cancelled run, behind
-//! [`Inbox`]: the Inbox (decisions, notices) is M4's (`application/inbox.rs`), so the
-//! executor states what it needs here and tests with a fake. M4 implements it (`ask` with
-//! thread `run:<run>:<index>`, `withdraw_for_run`).
-use std::future::Future;
-
+//! `ask.host` and `notify.host`, and the decision half of a cancelled run, through the Inbox:
+//! `application::inbox` (notices, cards, pushes) over `flows::decisions` (the decisions
+//! table, validation, deadlines, threads). A run asks under thread `run:<run>:<index>`, so a
+//! repeated ask of the same step shows the earlier answers; it parks on a `Decision` wait
+//! that a check reads back from the store.
+//!
+//! The run's read scope applies to what it asks about, as to `task.get` and `card.get`: a
+//! task it may not read or a card on a board it may not read is refused before the Inbox
+//! labels it (the Inbox reads for flow runs as for the user).
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use super::args::decode;
-use super::deadline;
-use super::nothing;
+use super::refs::Subject;
+use super::{deadline, nothing, tasks};
+use crate::application::Application;
+use crate::application::inbox::{Inbox, Viewer};
+use crate::application::notifications::{NotificationDraft, NotificationKind};
+use crate::config::BoardAccess;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
+use crate::flows::decisions::{AnsweredBy, AskRequest, Decision, RefKind, Reference};
 use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, RunContext};
-use crate::flows::store::{CommentRule, DecisionChoice, Outcome, WaitSpec};
+use crate::flows::store::{CommentRule, DecisionChoice, DecisionState, Outcome, WaitSpec};
 
-/// A run's question to the user.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Question {
-    /// `run:<run>:<index>`: one Inbox item per run and step; a repeated ask shows the
-    /// earlier answers of the same thread.
-    pub(crate) thread: String,
-    pub(crate) run: String,
-    /// Project ID.
-    pub(crate) project: String,
-    pub(crate) asker: Actor,
-    pub(crate) title: Option<String>,
-    /// Markdown.
-    pub(crate) text: String,
-    /// What it is about: `$ref` values (worktrees, cards, tasks, runs).
-    pub(crate) about: Json,
-    /// Empty for an open question, which then takes a comment.
-    pub(crate) choices: Vec<DecisionChoice>,
-    pub(crate) comment: CommentRule,
-    /// With `default`: the default answers when the deadline passes.
-    pub(crate) deadline_ms: Option<u64>,
-    pub(crate) default: Option<String>,
-}
+/// Characters of a notice's text in its title.
+const NOTICE_TITLE_CHARS: usize = 120;
 
-/// A transient notice (not an Inbox item).
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Notice {
-    pub(crate) run: String,
-    pub(crate) project: String,
-    pub(crate) sender: Actor,
-    pub(crate) text: String,
-    pub(crate) about: Json,
-}
-
-pub(crate) trait Inbox: Send + Sync {
-    /// Asks the user; answers the decision's ID. The question is durable when it returns.
-    fn ask(&self, question: Question) -> impl Future<Output = Result<String>> + Send;
-
-    /// The decision's answer once given (by the user, or by the deadline's default), None
-    /// while open. A withdrawn or unknown decision is an error.
-    fn answer(&self, decision: &str)
-    -> impl Future<Output = Result<Option<values::Answer>>> + Send;
-
-    fn notify(&self, notice: Notice) -> impl Future<Output = Result<()>> + Send;
-
-    /// Withdraws the run's open decisions (a cancelled run).
-    fn withdraw_for_run(&self, run: &str) -> impl Future<Output = Result<()>> + Send;
-}
-
-/// Until the Inbox lands: asks and notices are refused, and a run has nothing to withdraw.
-pub(crate) struct Unavailable;
-
-impl Inbox for Unavailable {
-    async fn ask(&self, _question: Question) -> Result<String> {
-        bail!("the Inbox is not available yet")
-    }
-
-    async fn answer(&self, decision: &str) -> Result<Option<values::Answer>> {
-        bail!("no decision {decision}")
-    }
-
-    async fn notify(&self, _notice: Notice) -> Result<()> {
-        bail!("the Inbox is not available yet")
-    }
-
-    async fn withdraw_for_run(&self, _run: &str) -> Result<()> {
-        Ok(())
-    }
-}
-
-pub(super) async fn execute<I: Inbox>(
-    inbox: &I,
-    ctx: &RunContext,
-    call: &Call,
-) -> Result<Executed> {
+pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     match call.name.as_str() {
-        "ask.host" => ask(inbox, ctx, call).await,
-        "notify.host" => notify(inbox, ctx, call).await,
+        "ask.host" => ask(app, ctx, call).await,
+        "notify.host" => notify(app, ctx, call).await,
         _ => Err(anyhow!("unknown call {}", call.name)),
     }
 }
@@ -129,9 +67,9 @@ fn comment_rule(text: Option<&str>) -> Result<CommentRule> {
         .ok_or_else(|| anyhow!("comment must be none, optional or required, not {text:?}"))
 }
 
-/// Asks and parks on the decision. A deadline with a default is the Inbox's to apply (the
-/// default answers); a deadline without one is the wait's, which then times out.
-async fn ask<I: Inbox>(inbox: &I, ctx: &RunContext, call: &Call) -> Result<Executed> {
+/// Asks and parks on the decision. A deadline with a default is the Inbox's (the default
+/// answers when it passes); a deadline without one is the wait's, which then times out.
+async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: AskArgs = decode(call)?;
     let comment = comment_rule(args.comment.as_deref())?;
     let choices = args
@@ -145,39 +83,63 @@ async fn ask<I: Inbox>(inbox: &I, ctx: &RunContext, call: &Call) -> Result<Execu
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    if choices.is_empty() && comment == CommentRule::None {
-        bail!("an open question (no choices) takes a comment: set comment to optional or required");
-    }
-    if let Some(default) = &args.default
-        && !choices.iter().any(|choice| choice.key == *default)
-    {
-        bail!("the default {default:?} is none of the choices");
-    }
     if args.default.is_some() && args.deadline.is_none() {
         bail!("a default answers at the deadline; set deadline too");
     }
     let deadline = deadline(ctx, args.deadline.as_deref())?;
-    let question = Question {
-        thread: format!("run:{}:{}", ctx.run, ctx.index),
-        run: ctx.run.clone(),
+    let about = references(app, ctx, &args.about).await?;
+    let request = AskRequest {
         project: ctx.project.clone(),
         asker: ctx.actor.clone(),
-        title: args.title,
-        text: args.text,
-        about: args.about,
+        run: Some(ctx.run.clone()),
+        idx: Some(i64::from(ctx.index)),
+        thread: Some(format!("run:{}:{}", ctx.run, ctx.index)),
+        title: args.title.unwrap_or_default(),
+        body: args.text,
+        about,
         choices,
         comment,
-        deadline_ms: deadline,
-        default: args.default.clone(),
+        deadline_ms: deadline.filter(|_| args.default.is_some()),
+        default_choice: args.default.clone(),
     };
-    let decision = inbox.ask(question).await?;
+    let decision = Inbox::new(app)
+        .ask(request, Viewer::Any)
+        .await
+        .map_err(|error| anyhow!("{error}"))?;
     Ok(Executed::Wait {
         spec: WaitSpec::Decision {
-            decision: decision.clone(),
+            decision: decision.id.clone(),
         },
         deadline_ms: deadline.filter(|_| args.default.is_none()),
-        effect: json!({ "decision": decision }),
+        effect: json!({ "decision": decision.id }),
     })
+}
+
+/// The decision's `about`, each subject one the run may read.
+async fn references(app: &Application, ctx: &RunContext, about: &Json) -> Result<Vec<Reference>> {
+    let mut references = Vec::new();
+    for subject in Subject::list(about)? {
+        references.push(match subject {
+            Subject::Worktree(id) => Reference::new(RefKind::Worktree, id),
+            Subject::Card(card) => {
+                let readable = ctx.permissions.board_access >= BoardAccess::Read
+                    && ctx.permissions.sees_board(&ctx.project, Some(&ctx.project));
+                if !readable {
+                    bail!("No card `{card}` in this project.");
+                }
+                Reference::new(RefKind::Card, card)
+            }
+            Subject::Task(id) => {
+                let task = app.sessions.task_store().task_any_async(&id).await?;
+                if !task.is_some_and(|task| tasks::readable(ctx, &task)) {
+                    bail!("No task `{id}` in this project.");
+                }
+                Reference::new(RefKind::Task, id)
+            }
+            Subject::Run(id) => Reference::new(RefKind::Run, id),
+        });
+    }
+    Ok(references)
 }
 
 #[derive(Deserialize)]
@@ -187,30 +149,84 @@ struct NotifyArgs {
     about: Json,
 }
 
-async fn notify<I: Inbox>(inbox: &I, ctx: &RunContext, call: &Call) -> Result<Executed> {
+/// A transient notice: shown, never an Inbox item. There is no notification kind for flow
+/// notices yet (reported as a contract gap), so it goes out as the informational kind
+/// `turn_ended` under that setting, titled by the run, on the owner agent's session if any.
+async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: NotifyArgs = decode(call)?;
-    inbox
-        .notify(Notice {
-            run: ctx.run.clone(),
-            project: ctx.project.clone(),
-            sender: ctx.actor.clone(),
-            text: args.text,
-            about: args.about,
-        })
-        .await?;
+    // Checked like an ask's subjects, though a notice only names them.
+    references(app, ctx, &args.about).await?;
+    let settings = app
+        .config_authority
+        .read_config()
+        .await
+        .daemon
+        .notifications
+        .clone();
+    let session = match &ctx.owner {
+        Actor::Agent { name, .. } => name.clone(),
+        Actor::Host | Actor::Run { .. } | Actor::Daemon => String::new(),
+    };
+    let first_line = args.text.lines().next().unwrap_or_default();
+    let title: String = first_line.chars().take(NOTICE_TITLE_CHARS).collect();
+    app.services.notifications.raise(
+        &settings,
+        NotificationDraft {
+            kind: NotificationKind::TurnEnded,
+            session,
+            title: format!("{}: {title}", ctx.actor.label()),
+            body: args.text,
+            task_id: String::new(),
+            decision: None,
+        },
+    );
     nothing()
 }
 
-/// Re-checks a `Decision` wait.
-pub(super) async fn check<I: Inbox>(inbox: &I, decision: &str) -> Result<Checked> {
+/// Re-checks a `Decision` wait: the answer once given (by the user, or by the deadline's
+/// default), pending while open, an error once withdrawn or gone.
+pub(super) async fn check(app: &Application, decision: &str) -> Result<Checked> {
     if super::dry::is_placeholder(decision) {
         bail!("decision {decision} exists only in a dry run");
     }
-    Ok(match inbox.answer(decision).await {
-        Ok(Some(answer)) => Checked::Ready(Outcome::Value(serde_json::to_value(answer)?)),
-        Ok(None) => Checked::Pending,
-        Err(error) => Checked::Ready(Outcome::Error(format!("{error:#}"))),
+    let found = app
+        .services
+        .decisions
+        .get(decision)
+        .await
+        .map_err(|error| anyhow!("{error}"))?;
+    Ok(match found {
+        None => Checked::Ready(Outcome::Error(format!("no decision {decision}"))),
+        Some(found) => match answer(&found) {
+            Some(answer) => Checked::Ready(Outcome::Value(serde_json::to_value(answer)?)),
+            None if found.state == DecisionState::Open => Checked::Pending,
+            None => Checked::Ready(Outcome::Error(format!(
+                "decision {decision} was {}",
+                found.state.as_str()
+            ))),
+        },
     })
+}
+
+/// A closed decision's answer as a flow reads it; None while open or once withdrawn.
+fn answer(decision: &Decision) -> Option<values::Answer> {
+    let record = decision.answer.as_ref()?;
+    Some(values::Answer {
+        decision: decision.id.clone(),
+        choice: record.choice.clone(),
+        comment: record.comment.clone(),
+        by: record.by.as_str().to_owned(),
+        expired: record.by == AnsweredBy::Deadline,
+    })
+}
+
+/// Withdraws a cancelled run's open decisions.
+pub(super) async fn withdraw_for_run(app: &Application, ctx: &RunContext) -> Result<()> {
+    Inbox::new(app)
+        .withdraw_for_run(&ctx.run, ctx.actor.clone())
+        .await
+        .map_err(|error| anyhow!("{error}"))?;
+    Ok(())
 }
 
 #[cfg(test)]

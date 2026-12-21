@@ -289,11 +289,6 @@ async fn worker_result_answers_the_fields_and_fails_unless_done() {
         ready(fixture.check(&ctx, "worker.result", args, &spec).await),
         json!({"verdict": "approve"})
     );
-    // The same wait through the contract's check, which has no call, answers the Task.
-    let task =
-        ready(crate::flows::exec::Executor::check(&fixture.executor, &ctx, &spec, None).await);
-    assert_eq!(task["$type"], "Task");
-    assert_eq!(task["fields"], json!({"verdict": "approve"}));
 }
 
 #[tokio::test]

@@ -1,74 +1,129 @@
-//! `ask.host` and `notify.host` through the Inbox trait (a fake until M4 lands).
-use serde_json::json;
+//! `ask.host`, `notify.host` and a cancelled run's decisions against the real Inbox.
+use serde_json::{Value as Json, json};
 
-use crate::flows::api::values::Answer;
-use crate::flows::exec::{Checked, Executed};
-use crate::flows::executor::tests::{Fixture, ready};
-use crate::flows::store::{CommentRule, Outcome, WaitSpec};
+use crate::application::inbox::Inbox;
+use crate::config::BoardAccess;
+use crate::flows::decisions::{RefKind, Reply};
+use crate::flows::events::Actor;
+use crate::flows::exec::{Checked, Executed, Executor};
+use crate::flows::executor::tests::{AGENT, Fixture, OTHER, TREE, ready};
+use crate::flows::store::{CommentRule, DecisionState, Outcome, WaitSpec};
+
+/// Asks and answers the decision's ID with the wait's deadline.
+#[track_caller]
+fn asked(executed: Executed) -> (String, WaitSpec, Option<u64>) {
+    match executed {
+        Executed::Wait {
+            spec,
+            deadline_ms,
+            effect,
+        } => (
+            effect["decision"].as_str().unwrap().to_owned(),
+            spec,
+            deadline_ms,
+        ),
+        other @ Executed::Done(_) => panic!("expected a decision wait, got {other:?}"),
+    }
+}
+
+fn review(about: &Json) -> Json {
+    json!({
+        "text": "Land it?\n\nThe checks passed.", "title": "Land feature", "about": about,
+        "choices": [
+            {"key": "land", "label": "Land"},
+            {"key": "changes", "label": "Request changes", "comment": "required"},
+        ],
+    })
+}
 
 #[tokio::test]
 async fn an_ask_parks_on_its_decision_until_the_user_answers() {
     let fixture = Fixture::new(&[]).await;
     let mut ctx = fixture.ctx();
     ctx.index = 12;
-    let args = json!({
-        "text": "Land it?", "title": "feature", "about": {"$ref": "worktree", "id": "w"},
-        "choices": [
-            {"key": "land", "label": "Land", "comment": "none"},
-            {"key": "changes", "label": "Request changes", "comment": "required"},
-        ],
-        "comment": "none",
-    });
-    let Executed::Wait {
-        spec,
-        deadline_ms,
-        effect,
-    } = fixture.execute(&ctx, "ask.host", args.clone()).await
-    else {
-        panic!("expected a wait");
-    };
+    let card = fixture.card("Feature", "review").await;
+    let args = review(&json!([
+        {"$ref": "worktree", "id": TREE},
+        {"$ref": "card", "id": card.id, "key": card.key},
+    ]));
+    let (id, spec, deadline_ms) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
     assert_eq!(
         spec,
         WaitSpec::Decision {
-            decision: "decision-1".into()
+            decision: id.clone()
         }
     );
     assert_eq!(deadline_ms, None);
-    assert_eq!(effect, json!({"decision": "decision-1"}));
-    let question = fixture.executor.inbox.asked.lock().unwrap()[0].clone();
-    assert_eq!(question.thread, "run:r1:12");
-    assert_eq!(question.asker, ctx.actor);
-    assert_eq!(question.choices[1].comment, CommentRule::Required);
+
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(decision.thread, "run:r1:12");
+    assert_eq!(
+        (decision.run.as_deref(), decision.idx),
+        (Some("r1"), Some(12))
+    );
+    assert_eq!(decision.asker, ctx.actor);
+    assert_eq!(decision.project, ctx.project);
+    assert_eq!(decision.title, "Land feature");
+    assert_eq!(decision.choices[1].comment, CommentRule::Required);
+    let about: Vec<_> = decision
+        .about
+        .iter()
+        .map(|r| (r.kind, r.label.as_str()))
+        .collect();
+    assert_eq!(
+        about,
+        [(RefKind::Worktree, "feature"), (RefKind::Card, "Feature")]
+    );
 
     assert_eq!(
         fixture.check(&ctx, "ask.host", args.clone(), &spec).await,
         Checked::Pending
     );
-    let answer = Answer {
-        decision: "decision-1".into(),
+    let reply = Reply {
         choice: "changes".into(),
         comment: "Rename it".into(),
-        by: "host".into(),
-        expired: false,
     };
-    fixture
-        .executor
-        .inbox
-        .answers
-        .lock()
-        .unwrap()
-        .insert("decision-1".into(), answer);
-    let answered = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
+    Inbox::new(&fixture.app).answer(&id, reply).await.unwrap();
+    let answer = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
     assert_eq!(
-        (answered["choice"].as_str(), answered["comment"].as_str()),
-        (Some("changes"), Some("Rename it"))
+        answer,
+        json!({"$type": "Answer", "decision": id, "choice": "changes", "comment": "Rename it",
+               "by": "host", "expired": false})
     );
+}
 
-    let withdrawn = WaitSpec::Decision {
-        decision: "withdrawn".into(),
+#[tokio::test]
+async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let (first, ..) = asked(fixture.execute(&ctx, "ask.host", review(&Json::Null)).await);
+    let reply = Reply {
+        choice: "land".into(),
+        comment: String::new(),
     };
-    let checked = fixture.check(&ctx, "ask.host", json!({}), &withdrawn).await;
-    assert!(matches!(checked, Checked::Ready(Outcome::Error(e)) if e.contains("withdrawn")));
+    Inbox::new(&fixture.app)
+        .answer(&first, reply)
+        .await
+        .unwrap();
+    let (second, ..) = asked(fixture.execute(&ctx, "ask.host", review(&Json::Null)).await);
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&second)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(decision.thread, "run:r1:1");
+    let earlier: Vec<_> = decision.earlier.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(earlier, [first.as_str()]);
 }
 
 #[tokio::test]
@@ -76,31 +131,73 @@ async fn a_deadline_with_a_default_is_the_inboxs_and_without_one_the_waits() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();
     let choices = json!([{"key": "yes", "label": "Yes"}, {"key": "no", "label": "No"}]);
-    let Executed::Wait { deadline_ms, .. } = fixture
-        .execute(
-            &ctx,
-            "ask.host",
-            json!({"text": "?", "choices": choices, "deadline": "24h", "default": "no"}),
-        )
-        .await
-    else {
-        panic!("expected a wait");
-    };
+    let args = json!({"text": "Deploy?", "choices": choices, "deadline": "24h", "default": "no"});
+    let (id, spec, deadline_ms) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
     assert_eq!(deadline_ms, None);
-    let asked = fixture.executor.inbox.asked.lock().unwrap()[0].clone();
-    assert_eq!(asked.deadline_ms, Some(ctx.now_ms + 24 * 3_600_000));
-    assert_eq!(asked.default.as_deref(), Some("no"));
-    let Executed::Wait { deadline_ms, .. } = fixture
-        .execute(
-            &ctx,
-            "ask.host",
-            json!({"text": "?", "choices": choices, "deadline": "1h"}),
-        )
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&id)
         .await
-    else {
-        panic!("expected a wait");
-    };
+        .unwrap()
+        .unwrap();
+    let due = decision.deadline_ms.unwrap();
+    assert!(due > crate::clock::unix_ms(), "{due}");
+    assert_eq!(decision.default_choice.as_deref(), Some("no"));
+    // The deadline passes: the default answers, and the wait reads it as expired.
+    Inbox::new(&fixture.app).expire_due(due + 1).await.unwrap();
+    let answer = ready(fixture.check(&ctx, "ask.host", args, &spec).await);
+    assert_eq!(
+        (
+            answer["choice"].as_str(),
+            answer["by"].as_str(),
+            answer["expired"].as_bool()
+        ),
+        (Some("no"), Some("deadline"), Some(true))
+    );
+
+    let (_, _, deadline_ms) = asked(
+        fixture
+            .execute(
+                &ctx,
+                "ask.host",
+                json!({"text": "?", "choices": choices, "deadline": "1h"}),
+            )
+            .await,
+    );
     assert_eq!(deadline_ms, Some(ctx.now_ms + 3_600_000));
+}
+
+#[tokio::test]
+async fn a_withdrawn_or_unknown_decision_ends_the_wait_with_an_error() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = review(&Json::Null);
+    let (id, spec, _) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    fixture.executor.cancel(&ctx).await.unwrap();
+    let decision = fixture
+        .app
+        .services
+        .decisions
+        .get(&id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(decision.state, DecisionState::Withdrawn);
+    let checked = fixture.check(&ctx, "ask.host", args.clone(), &spec).await;
+    assert!(
+        matches!(&checked, Checked::Ready(Outcome::Error(e)) if e.contains("withdrawn")),
+        "{checked:?}"
+    );
+    let unknown = WaitSpec::Decision {
+        decision: "0000000000000000".into(),
+    };
+    let checked = fixture.check(&ctx, "ask.host", args, &unknown).await;
+    assert!(
+        matches!(&checked, Checked::Ready(Outcome::Error(e)) if e.contains("no decision")),
+        "{checked:?}"
+    );
 }
 
 #[tokio::test]
@@ -109,10 +206,10 @@ async fn malformed_questions_are_refused_before_anything_is_asked() {
     let ctx = fixture.ctx();
     let choices = json!([{"key": "yes", "label": "Yes"}]);
     for (args, expected) in [
-        (json!({"text": "?", "comment": "none"}), "takes a comment"),
+        (json!({"text": "?", "comment": "none"}), "open question"),
         (
             json!({"text": "?", "choices": choices, "default": "maybe", "deadline": "1h"}),
-            "none of the choices",
+            "not one of the choices",
         ),
         (
             json!({"text": "?", "choices": choices, "default": "yes"}),
@@ -122,37 +219,113 @@ async fn malformed_questions_are_refused_before_anything_is_asked() {
             json!({"text": "?", "choices": choices, "comment": "sometimes"}),
             "optional or required",
         ),
+        (
+            json!({"text": "?", "choices": choices, "deadline": "soon"}),
+            "duration",
+        ),
+        (
+            json!({"text": "?", "comment": "optional", "about": {"$ref": "worktree", "id": "nope"}}),
+            "No worktree",
+        ),
     ] {
         let error = fixture.error(&ctx, "ask.host", args).await;
         assert!(error.contains(expected), "{error}");
     }
-    assert!(fixture.executor.inbox.asked.lock().unwrap().is_empty());
-    // An open question with a comment is fine.
-    let open = fixture
-        .execute(
-            &ctx,
-            "ask.host",
-            json!({"text": "Why?", "comment": "required"}),
-        )
-        .await;
-    assert!(matches!(open, Executed::Wait { .. }));
+    assert!(
+        fixture
+            .app
+            .services
+            .decisions
+            .open()
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
-async fn a_notice_goes_to_the_inbox_as_the_run() {
+async fn an_ask_names_only_what_the_run_may_read() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Hidden", "ready").await;
+    let theirs = fixture
+        .app
+        .sessions
+        .create_task_with(
+            crate::tasks::Participant::named("host".into()),
+            crate::tasks::Participant {
+                name: "other".into(),
+                identity: OTHER.into(),
+            },
+            "Theirs".into(),
+            None,
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let mut ctx = fixture.ctx();
+    ctx.owner = Actor::Agent {
+        id: AGENT.into(),
+        name: "agent".into(),
+    };
+    let task = fixture
+        .error(
+            &ctx,
+            "ask.host",
+            json!({"text": "?", "comment": "optional", "about": {"$ref": "task", "id": theirs.id}}),
+        )
+        .await;
+    assert!(task.contains("No task"), "{task}");
+    ctx.permissions.board_access = BoardAccess::Off;
+    let card = fixture
+        .error(
+            &ctx,
+            "ask.host",
+            json!({"text": "?", "comment": "optional", "about": {"$ref": "card", "id": card.id}}),
+        )
+        .await;
+    assert!(card.contains("No card"), "{card}");
+    assert!(
+        fixture
+            .app
+            .services
+            .decisions
+            .open()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_notice_is_shown_as_the_run_and_never_kept() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();
+    let mut events = fixture.app.services.subscribe();
     fixture
         .value(
             &ctx,
             "notify.host",
-            json!({"text": "Deployed", "about": null}),
+            json!({"text": "Deployed\nAll green.", "about": null}),
         )
         .await;
-    let notices = fixture.executor.inbox.notices.lock().unwrap();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(
-        (notices[0].text.as_str(), &notices[0].sender),
-        ("Deployed", &ctx.actor)
+    let shown = loop {
+        let message = events.try_recv().expect("the notice was published");
+        if let crate::application::Event::Notification { notification } = message.event() {
+            break notification.clone();
+        }
+    };
+    assert_eq!(shown.title, "flow:deliver#r1: Deployed");
+    assert_eq!(shown.body, "Deployed\nAll green.");
+    assert!(!shown.persistent);
+    assert!(fixture.app.services.notifications.pending().is_empty());
+    assert!(
+        fixture
+            .app
+            .services
+            .decisions
+            .open()
+            .await
+            .unwrap()
+            .is_empty()
     );
 }
