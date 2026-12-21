@@ -123,6 +123,12 @@ impl WorkerQueue {
         entries.remove(index)
     }
 
+    /// Put a head taken with [`Self::pop_front_if`] back in front, for a start that could
+    /// not decide now and keeps its place.
+    pub(super) fn push_front(&self, entry: QueuedStart) {
+        self.entries().push_front(entry);
+    }
+
     /// Take the head only if it is still the entry the caller inspected.
     pub(super) fn pop_front_if(&self, key: &QueuedKey) -> Option<QueuedStart> {
         let mut entries = self.entries();

@@ -1818,6 +1818,34 @@ async fn a_queued_run_spawn_fails_when_its_owner_lost_the_spawn_permission() {
 }
 
 #[tokio::test]
+async fn a_queued_run_spawn_stays_queued_while_its_grant_cannot_be_read() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    // A busy host: the flow's check finds no free child, so its grant has no verdict.
+    app.services.flows.set_children_unavailable(true);
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert_eq!(manager.application.worker_queue.len(), 1);
+    assert!(!manager.tmux.exists(&queued.session).await);
+    assert_eq!(
+        task_status(&manager, &queued.task.id).await,
+        crate::tasks::Status::Queued
+    );
+    // Once checks can run again, the next dispatch starts it.
+    app.services.flows.set_children_unavailable(false);
+    workers.dispatch_queued().await;
+    assert!(manager.application.worker_queue.is_empty());
+    assert!(manager.tmux.exists(&queued.session).await);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn a_queued_run_spawn_starts_with_its_owners_current_access() {
     use crate::config::BoardAccess;
 

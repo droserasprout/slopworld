@@ -253,7 +253,13 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
     };
     for (name, args, status, gate, ok) in [
         ("task.send", &send, Status::Done, Some(passed.clone()), true),
-        ("task.send", &send, Status::Done, Some(exhausted.clone()), false),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            Some(exhausted.clone()),
+            false,
+        ),
         ("task.send", &send, Status::Failed, None, false),
         ("task.send", &send, Status::Canceled, None, false),
         ("worker.spawn", &spawn, Status::Done, Some(passed), true),

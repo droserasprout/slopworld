@@ -84,6 +84,20 @@ pub(crate) struct RunCaller {
     pub policy: crate::config::WorkerPolicy,
 }
 
+/// A queued run spawn's grant could not be read now (its flow's check found no free child,
+/// or the read failed): no verdict, so the spawn stays queued and is tried again, as the
+/// run's own step is.
+#[derive(Debug)]
+struct GrantUnavailable(String);
+
+impl std::fmt::Display for GrantUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "reading the flow's grant: {}", self.0)
+    }
+}
+
+impl std::error::Error for GrantUnavailable {}
+
 /// The worker policy of a run's owner now, resolved by its stable identity: an agent's from
 /// its session (a departed owner refuses), the host's all templates.
 pub(crate) async fn run_owner_policy(
@@ -110,12 +124,13 @@ pub(crate) async fn run_owner_policy(
 impl RunCaller {
     /// The run as it may spawn now: the flow's current grant (its owner's permissions
     /// narrowed by its limits, as the run's next step reads them) and the owner's current
-    /// worker policy. A flow or owner that is gone, or a grant that cannot be read, refuses.
+    /// worker policy. A flow or owner that is gone refuses; a grant that cannot be read now
+    /// is [`GrantUnavailable`].
     async fn current(&self, app: &super::Application) -> Result<Self> {
         let grant = super::flows::Flows::new(app)
             .run_grant(&self.project_id, &self.flow)
             .await
-            .context("reading the flow's grant")?
+            .map_err(|error| GrantUnavailable(format!("{error:#}")))?
             .map_err(|gone| anyhow!("{}", gone.message()))?;
         Ok(Self {
             permissions: grant.permissions,
@@ -1119,6 +1134,12 @@ impl Workers {
         let config = self.configuration().config().await;
         let session = match self.recheck_queued(&config, &entry, &session).await {
             Ok(current) => current,
+            // No verdict yet: the entry keeps its place and the next dispatch tries again.
+            Err(error) if error.is::<GrantUnavailable>() => {
+                tracing::info!("queued worker {} waits: {error:#}", session.name);
+                queue.push_front(entry);
+                return false;
+            }
             Err(error) => {
                 sessions
                     .record_worker_failure(

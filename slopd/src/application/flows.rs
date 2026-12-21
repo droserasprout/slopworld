@@ -103,6 +103,17 @@ pub(crate) struct FlowsRuntime {
 }
 
 impl FlowsRuntime {
+    /// Test hook: checks find no free child (and the check cache is emptied), as on a busy
+    /// host after a restart.
+    #[cfg(test)]
+    pub(crate) fn set_children_unavailable(&self, unavailable: bool) {
+        self.children_unavailable
+            .store(unavailable, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(mut checks) = self.checks.lock() {
+            checks.clear();
+        }
+    }
+
     pub(crate) fn new(db_path: std::path::PathBuf) -> Self {
         Self {
             db_path,
