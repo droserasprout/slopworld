@@ -280,6 +280,52 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
 }
 
 #[tokio::test]
+async fn an_agents_library_edit_marks_a_disk_written_loader_for_review() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let lib = "def one():\n    return 1\n";
+    save(&app, &Caller::Host, "lib", lib, None)
+        .await
+        .expect("lib");
+    // The user writes a flow that loads the library outside the daemon: no settings entry.
+    let user_flow = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
+    std::fs::write(flow_dir(&app).join("uses.star"), user_flow).expect("written on disk");
+    flows.maintain().await;
+    assert_eq!(settings(&app, "uses").await, None);
+
+    let bob = caller(&app, "bob").await;
+    save(
+        &app,
+        &bob,
+        "lib",
+        "def one():\n    return 99\n",
+        Some(&hash(lib)),
+    )
+    .await
+    .expect("bob edits the library");
+    let marked = settings(&app, "uses").await.expect("an entry now");
+    assert_eq!(
+        (marked.mode, &marked.owner, marked.needs_review),
+        (FlowMode::Off, &FlowOwner::Host, true)
+    );
+    // The user's turn-on asks for the approval first.
+    let refusal = refused(
+        flows
+            .set_settings(
+                &Caller::Host,
+                "own",
+                "uses",
+                SettingsChange {
+                    mode: Some(FlowMode::On),
+                    ..SettingsChange::default()
+                },
+            )
+            .await,
+    );
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+}
+
+#[tokio::test]
 async fn agents_reach_flows_by_their_permission() {
     let app = app();
     let flows = Flows::new(&app);

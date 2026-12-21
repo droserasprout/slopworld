@@ -534,10 +534,17 @@ impl Flows {
                         access::after_save(&caller_owned, requires, current.as_ref(), owner_exists);
                     project.flows.insert(saved, next);
                     for loader in &loaders {
-                        if let Some(settings) = project.flows.get(loader) {
-                            let next = access::after_loaded_save(&caller_owned, requires, settings);
-                            project.flows.insert(loader.clone(), next);
-                        }
+                        let settings = match project.flows.get(loader) {
+                            Some(settings) => settings.clone(),
+                            // A loader written on disk has no entry: it is the user's, Off,
+                            // and an agent's change under it needs the user's review too.
+                            None if matches!(caller_owned, Caller::Agent(_)) => {
+                                FlowSettingsCfg::default()
+                            }
+                            None => continue,
+                        };
+                        let next = access::after_loaded_save(&caller_owned, requires, &settings);
+                        project.flows.insert(loader.clone(), next);
                     }
                     // Settings of files that no longer exist go with this commit.
                     project
