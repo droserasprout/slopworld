@@ -27,6 +27,7 @@ import { ownerLabel, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
 import {
   canApprove,
+  draftDiagramShown,
   FlowPage,
   type FlowPageState,
   newerSaved,
@@ -495,16 +496,21 @@ function FlowPageView(props: { project: string; name: string; paneId: string }) 
         </h2>
         <Show when={shownDiagram(state())} fallback={<p class="flows-dim">No diagram yet.</p>}>
           {(diagram) => (
-            <FlowDiagramView
-              diagram={diagram()}
-              runs={liveRuns()}
-              onJump={(line) => {
-                if (!line) return;
-                show("flow");
-                widget()?.jump(line);
-              }}
-              onRun={(run) => openRun(app, run.id)}
-            />
+            <>
+              <Show when={draftDiagramShown(state()) && liveRuns().length}>
+                <p class="flows-dim">This is the unsaved draft's diagram: run markers show on the saved version's.</p>
+              </Show>
+              <FlowDiagramView
+                diagram={diagram()}
+                runs={draftDiagramShown(state()) ? [] : liveRuns()}
+                onJump={(line) => {
+                  if (!line) return;
+                  show("flow");
+                  widget()?.jump(line);
+                }}
+                onRun={(run) => openRun(app, run.id)}
+              />
+            </>
           )}
         </Show>
       </section>

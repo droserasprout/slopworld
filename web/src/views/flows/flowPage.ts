@@ -122,6 +122,14 @@ export function shownDiagram(state: FlowPageState): FlowDiagram | undefined {
   return state.diagram ?? state.saved?.diagram;
 }
 
+/**
+ * The shown diagram is the unsaved draft's: its lines are not the ones live runs follow (the saved
+ * or pinned version), so run markers would land on the wrong nodes.
+ */
+export function draftDiagramShown(state: FlowPageState): boolean {
+  return !!state.diagram && state.dirty;
+}
+
 /** A check's diagram, when it drew one (the daemon leaves it empty when it cannot). */
 const drawn = (diagram: FlowDiagram | undefined) => (diagram?.nodes.length ? diagram : null);
 

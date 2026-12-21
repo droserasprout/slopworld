@@ -16,6 +16,7 @@ import { FlowLint, type LintTimers } from "../src/views/flows/flowLint";
 import {
   canApprove,
   type DraftEditor,
+  draftDiagramShown,
   FlowPage,
   type FlowTexts,
   newerSaved,
@@ -151,10 +152,13 @@ describe("flow page draft", () => {
     nodes = [{ id: "n0", kind: "function", label: "main", line: 1 }];
     await page.check(editor.texts());
     expect(shownDiagram(state())?.nodes.map(({ label }) => label)).toEqual(["main"]);
+    // Runs follow the saved version: no markers on the dirty draft's diagram.
+    expect(draftDiagramShown(state())).toBe(true);
     // A check that draws nothing (the source does not parse) shows the saved version's.
     nodes = [];
     await page.check(editor.texts());
     expect(state().diagram).toBeNull();
+    expect(draftDiagramShown(state())).toBe(false);
   });
 
   it("offers approval only for a loaded, current, unchanged pending version", async () => {
