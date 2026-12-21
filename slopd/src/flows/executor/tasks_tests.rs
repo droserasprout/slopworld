@@ -344,19 +344,6 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
         assert_eq!(task_value["ok"], error.is_empty(), "{name} {status:?}");
         assert_eq!(task_value["error"], error, "{name} {status:?}");
     }
-
-    // An open task is not ok yet, and says so.
-    let Executed::Wait { effect, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
-    else {
-        panic!("expected a wait");
-    };
-    let open = fixture
-        .value(&ctx, "task.get", json!({"task": effect["id"]}))
-        .await;
-    assert_eq!(
-        (open["ok"].as_bool(), open["error"].as_str()),
-        (Some(false), Some("not finished: queued"))
-    );
 }
 
 #[tokio::test]
@@ -864,6 +851,24 @@ async fn renaming_the_runs_project_and_reusing_its_name_does_not_move_the_author
         .await;
     let task = fixture.task(sent["id"].as_str().unwrap()).await;
     assert_eq!(task.project_id, PROJECT);
+}
+
+#[tokio::test]
+async fn an_open_task_is_not_ok_and_says_so() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    let Executed::Wait { effect, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    let open = fixture
+        .value(&ctx, "task.get", json!({"task": effect["id"]}))
+        .await;
+    assert_eq!(
+        (open["ok"].as_bool(), open["error"].as_str()),
+        (Some(false), Some("not finished: queued"))
+    );
 }
 
 /// Sends `to` a held task and returns the waiting call's spec and task ID.
