@@ -1050,7 +1050,7 @@ const scenes: Record<string, Scene> = {
 
   // The Deliver flow: its code and diagram, a run going through rebase, checks and an AI
   // review to your decision in the Inbox, and the answer that lands the branch.
-  deliver: {
+  automate: {
     setup({ app, world }) {
       world.flows.deliver.restart();
       app.workspace.open("flow", { project: "p-slopworld", name: "deliver" }, { reuseBy: ["project", "name"] });

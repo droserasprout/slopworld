@@ -6,6 +6,7 @@
 
 import { FileWatches } from "../hub/fileWatches";
 import type { Hub } from "../hub/hub";
+import type { LocalPlayback } from "../platform/audio";
 import { BoardsService } from "./services/boards";
 import { createLaunchCatalog, type LaunchCatalog } from "./services/catalog";
 import { FilesService } from "./services/files";
@@ -44,7 +45,8 @@ export interface Services {
   usage: ReturnType<typeof createUsage>;
 }
 
-export function createServices(hub: Hub): Services {
+/** `radio`: the jukebox's local player, for an entry that plays without a daemon relay. */
+export function createServices(hub: Hub, radio?: LocalPlayback): Services {
   const preferences = new PreferencesService(hub);
   const projects = new ProjectsService(hub, preferences);
   const watches = new FileWatches(hub);
@@ -56,7 +58,7 @@ export function createServices(hub: Hub): Services {
     git: new GitService(hub, projects, watches),
     hostAvatar: new HostAvatarService(hub),
     inbox: new InboxService(hub, notifications),
-    jukebox: new JukeboxService(hub, preferences),
+    jukebox: new JukeboxService(hub, preferences, radio),
     library: new LibraryService(hub),
     notifications,
     preferences,

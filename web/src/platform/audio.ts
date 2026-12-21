@@ -17,6 +17,10 @@ export interface LocalMedia {
   readonly follow?: string;
 }
 
+/** The URL of a relay route (`media.*`) with its query: the daemon's, unless replaced. */
+export type RelayUrl = (route: string, query: URLSearchParams) => string;
+const daemonRelay: RelayUrl = (route, query) => daemonPath(route) + "?" + query;
+
 /** The pseudo-station for Spotify on this device; its tracks come from librespot. */
 export const SPOTIFY_STATION = "spotify";
 /** How long to wait before asking again while no Spotify track plays. */
@@ -54,6 +58,7 @@ export class LocalPlayback {
     // A wrapper: `fetch` called as this object's method throws "Illegal invocation".
     private readonly fetchTitle: typeof fetch = (input, init) => fetch(input, init),
     private readonly listenerId = (): string => crypto.randomUUID(),
+    private readonly relay: RelayUrl = daemonRelay,
   ) {}
 
   setVolume(volume: number): void {
@@ -167,12 +172,14 @@ export class LocalPlayback {
     );
 
     if (spotify) {
-      audio.src =
-        daemonPath(media.spotifyRelay) + "?" + new URLSearchParams({ listener: run.listener, follow: source.follow! });
+      audio.src = this.relay(
+        media.spotifyRelay,
+        new URLSearchParams({ listener: run.listener, follow: source.follow! }),
+      );
     } else {
       const query = new URLSearchParams({ station: source.station, stream, listener: run.listener });
       if (playlist) query.set("entry", String(source.entry));
-      audio.src = daemonPath(media.radioRelay) + "?" + query;
+      audio.src = this.relay(media.radioRelay, query);
     }
     void audio.play().then(
       () => {
@@ -182,7 +189,7 @@ export class LocalPlayback {
         run.stable = setTimeout(() => {
           if (this.#attempt === run) this.#reconnects = 0;
         }, STABLE_MS);
-        void this.#pollTitle(run, daemonPath(spotify ? media.spotifyRelayTitle : media.radioRelayTitle));
+        void this.#pollTitle(run, spotify ? media.spotifyRelayTitle : media.radioRelayTitle);
       },
       (error: unknown) => {
         if (this.#attempt !== run) return;
@@ -202,7 +209,7 @@ export class LocalPlayback {
 
   async #pollTitle(run: Attempt, route: string): Promise<void> {
     try {
-      const path = route + "?" + new URLSearchParams({ listener: run.listener });
+      const path = this.relay(route, new URLSearchParams({ listener: run.listener }));
       const response = await this.fetchTitle(path, {
         signal: run.cancel.signal,
         credentials: "same-origin",

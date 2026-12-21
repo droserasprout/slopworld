@@ -1,7 +1,8 @@
 //! Landing-page demo entry: the real client on `DemoDaemon` instead of a daemon.
 //!
-//! `?scene=NAME` picks what `scenes.ts` shows and replays. Nothing here reaches a
-//! network: every request is answered in the page, and nothing is saved in the browser.
+//! `?scene=NAME` picks what `scenes.ts` shows and replays. Every daemon request is answered
+//! in the page and nothing is saved in the browser; only the jukebox reaches the network, for
+//! the OST (`ost.ts`).
 
 import "./memory-storage";
 import { render } from "@solidjs/web";
@@ -23,6 +24,7 @@ import { Workspace } from "../workspace/workspace";
 import "../ui/theme.css";
 import "../styles.css";
 import { answerFontCatalog, DemoDaemon } from "./daemon";
+import { ostPlayback } from "./ost";
 import { runScene } from "./scenes";
 import { World } from "./world";
 
@@ -30,7 +32,7 @@ answerFontCatalog();
 const daemon = new DemoDaemon();
 const world = new World(daemon);
 const hub = new Hub(daemon);
-const services = createServices(hub);
+const services = createServices(hub, ostPlayback());
 const workspace = new Workspace(isKnownView, services.preferences);
 const commands = new CommandRegistry();
 const sidebar = new SidebarModel(services, workspace);

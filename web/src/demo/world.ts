@@ -38,6 +38,7 @@ import {
   writeFile,
 } from "./files";
 import { DemoFlows } from "./flows";
+import { ostCatalog } from "./ost";
 
 export type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 export type TaskInit = MessageInitShape<typeof TaskSchema>;
@@ -660,7 +661,8 @@ export class World {
   preferences = {
     revision: 1n,
     sharedJson: JSON.stringify({ colorMode: "dark", uiThemeDark: "slopworld-moss" }),
-    deviceJson: "{}",
+    // The jukebox plays here: the demo has no host player.
+    deviceJson: JSON.stringify({ radioOutput: "local" }),
   };
 
   /** Everything a visitor or a scene changes, so a replay can start over from it. */
@@ -766,6 +768,7 @@ export class World {
           hostname: "tank",
           perSessionLimits: true,
           findFiles: true,
+          radioRelay: true,
           terminal: { scrollbackLines: 5000, minCols: 20, maxCols: 400, minRows: 5, maxRows: 200 },
         },
       },
@@ -780,6 +783,7 @@ export class World {
     daemon.on("projects", () => this.projects());
     daemon.on("worktrees", () => ({ worktrees: this.projects().checkouts[0]!.worktrees }));
     daemon.on("library", () => ({ library: libraryItems }));
+    daemon.on("jukebox", () => ostCatalog);
     daemon.on("usage", () => this.usage());
     daemon.on("tasks", () => ({ tasks: this.tasks }));
     daemon.on("task", ({ params }) => ({ task: this.tasks.find((each) => each.id === params.id) }));
