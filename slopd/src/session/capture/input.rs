@@ -35,11 +35,18 @@ impl SessionRuntime {
     }
 
     /// Input the user typed or pasted from a client. Once the session's current run
-    /// receives it, it answers the needs-input entry pending now; an empty input answers
-    /// nothing, and a failed or discarded one leaves the entry pending.
+    /// receives it, it answers the needs-input entry pending now and the input prompt
+    /// pending now, which its frame commit numbered before its entry is raised; an empty
+    /// input answers nothing, and a failed or discarded one leaves both pending.
     pub(crate) async fn queue_user_input(self: &Arc<Self>, name: &str, command: Input) {
         let mut item = QueuedInput::new(command);
         if item.command.types_something() {
+            item.prompt = self
+                .live
+                .read()
+                .await
+                .get(name)
+                .and_then(|l| l.prompts.pending());
             item.answers.extend(self.notifications.needs_input(name));
         }
         self.queue_item(name, item).await;
@@ -138,7 +145,7 @@ impl SessionRuntime {
     }
 
     /// Recheck ownership and send while lifecycle changes are excluded. A delivered user
-    /// input then resolves the needs-input entries it answers.
+    /// input then answers its prompt.
     pub(in crate::session) async fn dispatch_queued_input(
         self: &Arc<Self>,
         name: &str,
@@ -184,6 +191,7 @@ impl SessionRuntime {
             return true;
         }
         let answers = std::mem::take(&mut item.answers);
+        let prompt = item.prompt.take();
         #[cfg(test)]
         let sink = self.input_sink.lock().unwrap().clone();
         #[cfg(test)]
@@ -195,10 +203,48 @@ impl SessionRuntime {
         };
         #[cfg(not(test))]
         let delivered = Self::send_input(&self.tmux, name, item).await;
-        if delivered && !answers.is_empty() {
-            self.answered(name, &answers).await;
+        if delivered {
+            self.answered(name, (identity, run_id), prompt, &answers)
+                .await;
         }
         true
+    }
+
+    /// The user's input reached run `run`: `prompt` and every earlier one are answered,
+    /// and the entries it answers resolve with the one raised for those prompts. When no
+    /// newer prompt waits, the bell latch clears so the next prompt rings anew; a newer
+    /// prompt keeps its entry and its latch.
+    async fn answered(
+        self: &Arc<Self>,
+        name: &str,
+        (identity, run_id): (&str, u64),
+        prompt: Option<u64>,
+        entries: &[u64],
+    ) {
+        if prompt.is_none() && entries.is_empty() {
+            return;
+        }
+        let (raised, cleared) = {
+            let mut live = self.live.write().await;
+            let Some(l) = live
+                .get_mut(name)
+                .filter(|l| l.cfg.state_id == identity && l.run_id == run_id)
+            else {
+                return;
+            };
+            let (raised, settled) = prompt.map_or((None, false), |prompt| l.prompts.answer(prompt));
+            // Under the lock that answered: a bell latched after it is a newer prompt's.
+            (raised, settled && std::mem::take(&mut l.bell))
+        };
+        let resolved = self
+            .notifications
+            .resolve_ids(&entries.iter().copied().chain(raised).collect::<Vec<_>>());
+        if cleared {
+            self.announce_sessions().await;
+        } else if prompt.is_none() && resolved > 0 {
+            // An entry no prompt of this run numbers (restored from before a restart).
+            self.clear_bell(name).await;
+        }
     }
 
     /// The dialog a queued agent Enter would answer on the current screen (SW-573).

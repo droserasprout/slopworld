@@ -44,7 +44,7 @@ fn only_workers_the_user_spawned_report_turn_ends() {
     worker.cfg.parent_id = "parent-state-id".into();
     assert!(SessionNotice::turn_end("w", &worker, State::Idle).is_none());
     // A blocked worker still needs the user: its parent cannot answer a prompt.
-    assert!(SessionNotice::bell("w", &worker).is_some());
+    assert!(SessionNotice::bell("w", &worker, 1).is_some());
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn host_terminals_raise_no_session_notices() {
     let mut live = agent(State::Working, 0, 60_000);
     live.role = SessionRole::HostShell;
     assert!(SessionNotice::turn_end("shell", &live, State::Idle).is_none());
-    assert!(SessionNotice::bell("shell", &live).is_none());
+    assert!(SessionNotice::bell("shell", &live, 1).is_none());
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn notices_use_the_label_when_one_is_set() {
     let mut live = agent(State::Working, 0, 0);
     live.cfg.label = Some("  Reviewer ".into());
     assert!(matches!(
-        SessionNotice::bell("agent", &live),
+        SessionNotice::bell("agent", &live, 1),
         Some(SessionNotice::NeedsInput { label, .. }) if label == "Reviewer"
     ));
 }

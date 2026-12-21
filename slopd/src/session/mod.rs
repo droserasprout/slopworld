@@ -125,6 +125,8 @@ struct Live {
     // The agent went idle since its last output, so its next output answers what it was
     // waiting for. Title-only frames that make it Working again leave it set.
     went_idle: bool,
+    // Bells numbered as input prompts, and what answered them.
+    prompts: capture::LivePrompts,
     // Terminal snapshot.
     cols: u16,
     rows: u16,
@@ -177,6 +179,7 @@ impl Live {
             state_since: 0,
             bell: false,
             went_idle: false,
+            prompts: capture::LivePrompts::default(),
             cols: Live::BOOT_COLS,
             rows: Live::BOOT_ROWS,
             screen: None,

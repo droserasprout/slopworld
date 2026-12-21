@@ -25,11 +25,17 @@ clears, or by explicit `dismiss`:
   the agent prints new output after going idle (`FrameEffects::resumed`, `Live::went_idle`);
   a title-only change is no answer, even though it makes the agent Working again, and
   neither is a render at new dimensions (a resize changes the row count, not the output).
-  The frame captures the pending entry at commit and resolves only that one, so a bell
-  published before its delayed effects keeps its own. User input carries the entry pending when it was typed
-  (`QueuedInput::answers`) and resolves exactly that one only after tmux took it for the
-  same run: a refused or discarded send, or a newer prompt's entry, stays. Both clear the
-  bell latch so the next prompt rings anew. Stopping the session also resolves it.
+  A bell's frame commit numbers its prompt (`LivePrompts`) before the screen goes out and
+  before the entry is raised, so the user can answer a prompt that has no entry yet.
+  Resumed work answers every prompt rung at its commit, and resolves the entry pending
+  then; a bell published before those delayed effects keeps its own. User input carries
+  the prompt and the entry pending when it was typed (`QueuedInput::prompt`, `answers`)
+  and answers them only after tmux took it for the same run: a refused or discarded
+  send, or a newer prompt, stays. Publication raises no entry for an answered prompt, and
+  an entry raised while its prompt is answered resolves at once. An answer clears the
+  bell latch when no newer prompt waits, so the next prompt rings anew. An entry restored
+  from before a restart has no prompt; input typed while it is pending resolves it.
+  Stopping the session also resolves it.
 - Agent exited: the next run's first frame (`revived`); forgetting the session. Renaming
   a stopped agent moves its pending entries to the new name (`rename_session`).
 - Task failed: one alert per task (superseded by task ID, not session). The maintenance

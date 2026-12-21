@@ -17,6 +17,8 @@ pub(super) enum SessionNotice {
         name: String,
         label: String,
         detail: String,
+        /// The prompt the bell's frame commit numbered (`LivePrompts`).
+        prompt: u64,
     },
 }
 
@@ -56,8 +58,9 @@ impl SessionNotice {
 
     /// A newly latched bell on an agent: it usually asks for input or permission.
     /// Agent-spawned workers raise it too: their parent cannot answer a permission prompt.
-    pub(super) fn bell(name: &str, l: &Live) -> Option<Self> {
+    pub(super) fn bell(name: &str, l: &Live, prompt: u64) -> Option<Self> {
         is_agent(l).then(|| Self::NeedsInput {
+            prompt,
             name: name.to_owned(),
             label: label(name, l),
             detail: l
@@ -128,7 +131,8 @@ fn died_body(reason: &str, screen: Option<&[String]>) -> String {
 }
 
 impl SessionRuntime {
-    pub(super) async fn raise_session_notice(&self, notice: SessionNotice) {
+    /// Raise the notice; returns its notification entry, None when it raised none.
+    pub(super) async fn raise_session_notice(&self, notice: SessionNotice) -> Option<u64> {
         let draft = match notice {
             SessionNotice::TurnEnded {
                 name,
@@ -143,7 +147,7 @@ impl SessionRuntime {
                     .notifications
                     .min_work_secs;
                 if worked_ms < min_secs.saturating_mul(1000) {
-                    return;
+                    return None;
                 }
                 NotificationDraft {
                     kind: NotificationKind::TurnEnded,
@@ -158,6 +162,7 @@ impl SessionRuntime {
                 name,
                 label,
                 detail,
+                prompt: _,
             } => NotificationDraft {
                 kind: NotificationKind::NeedsInput,
                 session: name,
@@ -167,20 +172,7 @@ impl SessionRuntime {
                 decision: None,
             },
         };
-        self.notify(draft).await;
-    }
-
-    /// The user's input reached the session's run: the needs-input entries it answers
-    /// resolve, and when one was still pending the bell latch clears so the next prompt
-    /// rings anew. A newer prompt has its own entry and keeps it, latch included.
-    pub(in crate::session) async fn answered(
-        self: &std::sync::Arc<Self>,
-        name: &str,
-        entries: &[u64],
-    ) {
-        if self.notifications.resolve_ids(entries) > 0 {
-            self.clear_bell(name).await;
-        }
+        self.notify(draft).await
     }
 
     /// An agent's process ended without a stop request. `screen` is the dead pane's last

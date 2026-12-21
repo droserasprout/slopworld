@@ -1136,3 +1136,162 @@ async fn a_delayed_resume_resolves_only_the_prompt_pending_at_its_commit() {
     assert_eq!(needs_input_entry(&manager), Some(second));
     assert!(manager.bell_for_test("agent").await);
 }
+
+/// A working agent with a queued-input channel whose deliveries the test sink takes:
+/// the manager, the queue, the run's identity and ID, and the delivered commands.
+async fn agent_with_input() -> (
+    Arc<SessionRuntime>,
+    tokio::sync::mpsc::UnboundedReceiver<QueuedInput>,
+    (String, u64),
+    tokio::sync::mpsc::UnboundedReceiver<Input>,
+) {
+    let manager = crate::session::test_manager(Config::default());
+    let (tx, queued) = tokio::sync::mpsc::unbounded_channel();
+    let mut live = Live::new(SessionCfg::named("agent"));
+    live.input.sender = Some(tx);
+    manager.live.write().await.insert("agent".into(), live);
+    let (sink, delivered) = tokio::sync::mpsc::unbounded_channel();
+    *manager.input_sink.lock().unwrap() = Some(sink);
+    manager
+        .apply_frame("agent", agent_frame("Thinking…", "agent", false))
+        .await;
+    let run = {
+        let live = manager.live.read().await;
+        (live["agent"].cfg.state_id.clone(), live["agent"].run_id)
+    };
+    (manager, queued, run, delivered)
+}
+
+#[tokio::test]
+async fn input_delivered_before_its_prompt_publishes_answers_it() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    assert_eq!(
+        manager.live.read().await["agent"].state,
+        State::Working,
+        "the agent stays at work throughout"
+    );
+    // The prompt's frame commits; its screen goes out before its notice is raised.
+    let previous = manager.frame_snapshot("agent").await.unwrap();
+    let prompt = manager
+        .apply_captured_frame(
+            "agent",
+            agent_frame("Allow edit?", "agent", true),
+            None,
+            previous,
+        )
+        .await
+        .unwrap();
+    // The user answers in that gap: no entry is pending yet, the prompt is.
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    assert!(answer.answers.is_empty());
+    assert!(answer.prompt.is_some());
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+
+    manager.publish_frame_effects("agent", prompt).await;
+    assert_eq!(
+        needs_input_entry(&manager),
+        None,
+        "an answered prompt raises no alert"
+    );
+    assert!(
+        !manager.bell_for_test("agent").await,
+        "the next prompt rings anew"
+    );
+    // The agent keeps working, with no idle state to resolve anything: nothing appears.
+    manager
+        .apply_frame("agent", agent_frame("Editing…", "agent", false))
+        .await;
+    assert_eq!(needs_input_entry(&manager), None);
+    // The next prompt raises its own alert.
+    manager
+        .apply_frame("agent", agent_frame("Allow write?", "agent", true))
+        .await;
+    assert!(needs_input_entry(&manager).is_some());
+}
+
+#[tokio::test]
+async fn input_typed_before_its_prompt_publishes_answers_it_once_delivered() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    let previous = manager.frame_snapshot("agent").await.unwrap();
+    let prompt = manager
+        .apply_captured_frame(
+            "agent",
+            agent_frame("Allow edit?", "agent", true),
+            None,
+            previous,
+        )
+        .await
+        .unwrap();
+    // Typed in the gap, delivered after the notice was raised.
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    manager.publish_frame_effects("agent", prompt).await;
+    assert!(needs_input_entry(&manager).is_some());
+    assert!(manager.bell_for_test("agent").await);
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+    assert_eq!(needs_input_entry(&manager), None);
+    assert!(!manager.bell_for_test("agent").await);
+}
+
+#[tokio::test]
+async fn input_typed_before_a_newer_prompt_leaves_that_prompt_pending() {
+    let (manager, mut queued, (identity, run), mut delivered) = agent_with_input().await;
+    manager
+        .apply_frame("agent", agent_frame("Allow edit?", "agent", true))
+        .await;
+    manager.send_keys("agent", vec!["y".into()], true).await;
+    let answer = queued.try_recv().unwrap();
+    // A newer prompt commits before that input is delivered; its notice is not out yet.
+    manager.clear_bell("agent").await;
+    let previous = manager.frame_snapshot("agent").await.unwrap();
+    let newer = manager
+        .apply_captured_frame(
+            "agent",
+            agent_frame("Allow write?", "agent", true),
+            None,
+            previous,
+        )
+        .await
+        .unwrap();
+    manager
+        .dispatch_queued_input("agent", &identity, run, answer)
+        .await;
+    delivered.try_recv().unwrap();
+    manager.publish_frame_effects("agent", newer).await;
+    assert!(
+        needs_input_entry(&manager).is_some(),
+        "the newer prompt is unanswered"
+    );
+    assert!(manager.bell_for_test("agent").await);
+}
+
+#[test]
+fn a_prompt_answered_while_its_entry_is_raised_resolves_that_entry() {
+    let mut prompts = LivePrompts::default();
+    assert_eq!(prompts.pending(), None);
+    let first = prompts.ring();
+    assert_eq!(prompts.pending(), Some(first));
+    // Raised, then answered: the answer takes the entry.
+    assert_eq!(prompts.raised(first, 7), None);
+    assert_eq!(prompts.answer(first), (Some(7), true));
+    assert_eq!(prompts.pending(), None);
+    // Answered while its entry was being raised: checking it in hands it back.
+    let second = prompts.ring();
+    assert_eq!(prompts.answer(second), (None, true));
+    assert_eq!(prompts.raised(second, 8), Some(8));
+    // An answer to an older prompt leaves a newer one, and its entry, pending.
+    let third = prompts.ring();
+    assert_eq!(prompts.raised(third, 9), None);
+    assert_eq!(prompts.answer(second), (None, false));
+    assert_eq!(prompts.pending(), Some(third));
+    // Answering again is harmless.
+    assert_eq!(prompts.answer(third), (Some(9), true));
+    assert_eq!(prompts.answer(third), (None, true));
+}

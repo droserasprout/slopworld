@@ -110,7 +110,11 @@ impl SessionRuntime {
     }
 
     /// Raise a notification under the accepted global settings.
-    pub(crate) async fn notify(&self, draft: crate::application::notifications::NotificationDraft) {
+    /// Raise a notification; returns its entry, None when no channel takes it.
+    pub(crate) async fn notify(
+        &self,
+        draft: crate::application::notifications::NotificationDraft,
+    ) -> Option<u64> {
         let settings = self
             .config_authority
             .read_config()
@@ -118,7 +122,7 @@ impl SessionRuntime {
             .daemon
             .notifications
             .clone();
-        self.notifications.raise(&settings, draft);
+        self.notifications.raise(&settings, draft)
     }
 }
 

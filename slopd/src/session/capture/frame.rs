@@ -18,9 +18,11 @@ pub(super) struct FrameEffects {
     /// A new run's first frame: an earlier exit notice no longer applies.
     revived: bool,
     /// An agent went back to work: whatever input it rang for has been given. The
-    /// needs-input entry pending at commit, which publication resolves; a later bell has
-    /// its own entry and keeps it.
-    resumed: Option<u64>,
+    /// needs-input entries pending at commit, which publication resolves: the session's
+    /// pending one and the one raised for the prompts answered at commit (a prompt whose
+    /// notice is still publishing then raises none). A later bell has its own prompt and
+    /// keeps its entry.
+    resumed: Vec<u64>,
 }
 
 #[cfg(test)]
@@ -293,9 +295,10 @@ impl SessionRuntime {
             // The bell went to this capture only; a newer frame supersedes just the rows.
             if delta.bell && !l.bell && previous.same_mirror(l) {
                 l.bell = true;
+                let prompt = l.prompts.ring();
                 return FrameCommit::Applied(FrameEffects {
                     announce: true,
-                    notices: SessionNotice::bell(name, l).into_iter().collect(),
+                    notices: SessionNotice::bell(name, l, prompt).into_iter().collect(),
                     ..FrameEffects::default()
                 });
             }
@@ -336,7 +339,17 @@ impl SessionRuntime {
             l.went_idle = false;
         }
         if resumed {
-            effects.resumed = self.notifications.needs_input(name);
+            // Every prompt rung so far, including one whose notice is still publishing.
+            let raised = l
+                .prompts
+                .pending()
+                .and_then(|prompt| l.prompts.answer(prompt).0);
+            effects.resumed = self
+                .notifications
+                .needs_input(name)
+                .into_iter()
+                .chain(raised)
+                .collect();
         }
         if resumed && l.bell {
             l.bell = false;
@@ -355,7 +368,8 @@ impl SessionRuntime {
         if delta.bell && !l.bell {
             l.bell = true;
             effects.announce = true;
-            effects.notices.extend(SessionNotice::bell(name, l));
+            let prompt = l.prompts.ring();
+            effects.notices.extend(SessionNotice::bell(name, l, prompt));
         }
         FrameCommit::Applied(effects)
     }
@@ -395,12 +409,48 @@ impl SessionRuntime {
                 &[crate::application::notifications::NotificationKind::SessionDied],
             );
         }
-        if let Some(entry) = effects.resumed {
-            self.notifications.resolve_ids(&[entry]);
+        if !effects.resumed.is_empty() {
+            self.notifications.resolve_ids(&effects.resumed);
         }
         // After the session list, so a client can name the session it points at.
         for notice in effects.notices {
-            self.raise_session_notice(notice).await;
+            match notice {
+                SessionNotice::NeedsInput { prompt, .. } => {
+                    self.raise_prompt(name, prompt, notice).await;
+                }
+                notice => {
+                    self.raise_session_notice(notice).await;
+                }
+            }
+        }
+    }
+
+    /// Raise a prompt's needs-input notice, unless input or resumed work answered the
+    /// prompt since its commit numbered it: the screen was published first, so the user
+    /// may already have replied. An answer that lands while the notice is being raised
+    /// finds no entry to resolve, so the entry is checked in under the live lock and
+    /// resolved here when the prompt is answered by then.
+    async fn raise_prompt(&self, name: &str, prompt: u64, notice: SessionNotice) {
+        let answered = self
+            .live
+            .read()
+            .await
+            .get(name)
+            .is_some_and(|l| l.prompts.is_answered(prompt));
+        if answered {
+            return;
+        }
+        let Some(entry) = self.raise_session_notice(notice).await else {
+            return;
+        };
+        let late = self
+            .live
+            .write()
+            .await
+            .get_mut(name)
+            .and_then(|l| l.prompts.raised(prompt, entry));
+        if let Some(entry) = late {
+            self.notifications.resolve_ids(&[entry]);
         }
     }
 

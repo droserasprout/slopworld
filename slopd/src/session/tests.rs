@@ -128,6 +128,7 @@ fn placeholder() -> Live {
         state_since: 0,
         bell: false,
         went_idle: false,
+        prompts: super::capture::LivePrompts::default(),
         cols: Live::BOOT_COLS,
         rows: Live::BOOT_ROWS,
         screen: None,

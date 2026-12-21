@@ -6,6 +6,65 @@ use anyhow::anyhow;
 mod exit;
 mod images;
 
+/// The input prompts (latched bells) of a live row and what answered them. A prompt is
+/// numbered at the frame commit that latches its bell, before its screen is published, so
+/// input the user sends on seeing that screen is tracked against it even while the
+/// prompt's needs-input entry is still being raised. Delivered input and resumed work
+/// answer prompts under the live lock; publication raises no entry for an answered prompt
+/// and resolves one raised meanwhile.
+#[derive(Default)]
+pub(super) struct LivePrompts {
+    /// The newest prompt numbered; 0: none yet.
+    rung: u64,
+    /// The newest prompt answered; every earlier one is answered too.
+    answered: u64,
+    /// The needs-input entry raised for an unanswered prompt, as (prompt, entry).
+    entry: Option<(u64, u64)>,
+}
+
+impl LivePrompts {
+    /// Number a newly latched bell's prompt.
+    fn ring(&mut self) -> u64 {
+        self.rung += 1;
+        self.rung
+    }
+
+    /// The prompt input typed now answers once delivered: the newest one, when it is
+    /// still unanswered.
+    pub(super) fn pending(&self) -> Option<u64> {
+        (self.rung > self.answered).then_some(self.rung)
+    }
+
+    /// Answer `prompt` and every earlier one. Returns the entry raised for one of them, to
+    /// resolve after the lock, and whether no newer prompt is waiting (the bell latch then
+    /// belongs to an answered prompt).
+    fn answer(&mut self, prompt: u64) -> (Option<u64>, bool) {
+        self.answered = self.answered.max(prompt);
+        let entry = match self.entry {
+            Some((raised, entry)) if raised <= self.answered => {
+                self.entry = None;
+                Some(entry)
+            }
+            _ => None,
+        };
+        (entry, self.answered >= self.rung)
+    }
+
+    fn is_answered(&self, prompt: u64) -> bool {
+        prompt <= self.answered
+    }
+
+    /// The entry raised for `prompt`: kept for a later answer, or returned when the
+    /// prompt was answered while it was being raised.
+    fn raised(&mut self, prompt: u64, entry: u64) -> Option<u64> {
+        if self.is_answered(prompt) {
+            return Some(entry);
+        }
+        self.entry = Some((prompt, entry));
+        None
+    }
+}
+
 /// A title tmux may not hold itself is marked; a later title that it holds unmarks it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum TitleMark {
