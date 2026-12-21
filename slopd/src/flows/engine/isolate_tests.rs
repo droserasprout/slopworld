@@ -642,5 +642,7 @@ async fn loads_are_read_in_children_and_a_file_past_the_limit_hides_no_other() {
         deadline: Duration::from_secs(5),
         program: PathBuf::from("/nonexistent/slopd"),
     };
-    assert!(loads_with(&missing, &files).await.is_err());
+    loads_with(&missing, &files)
+        .await
+        .expect_err("no child to run");
 }

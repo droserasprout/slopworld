@@ -484,18 +484,18 @@ impl Flows<'_> {
             Err(error) => return Err(error.message),
         };
         let created = base.is_none();
-        let mut body = json!({
-            "project": project,
-            "name": local.name,
-            "text": local.text,
-            "test_text": local.test_text,
-        });
+        let mut body = serde_json::Map::new();
+        body.insert("project".to_owned(), json!(project));
+        body.insert("name".to_owned(), json!(local.name));
+        body.insert("text".to_owned(), json!(local.text));
+        body.insert("test_text".to_owned(), json!(local.test_text));
         if let Some((hash, tests_hash)) = base {
-            body["base_hash"] = json!(hash);
+            body.insert("base_hash".to_owned(), json!(hash));
             if local.test_text.is_some() {
-                body["base_tests_hash"] = json!(tests_hash);
+                body.insert("base_tests_hash".to_owned(), json!(tests_hash));
             }
         }
+        let body = Value::Object(body);
         let saved = match send(
             self.endpoint,
             self.session,

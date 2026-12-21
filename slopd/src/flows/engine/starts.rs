@@ -87,7 +87,6 @@ impl Starter {
     /// the agent's own flows, `project` any flow of its project).
     fn authorize(&self, flow: &FlowEntry) -> Result<(), StartError> {
         let (identity, label, access) = match self {
-            Starter::Trigger | Starter::Host => return Ok(()),
             Starter::Agent {
                 identity,
                 project,
@@ -105,8 +104,8 @@ impl Starter {
                 flow: parent,
                 access,
             } => (id, Some((parent, name)), *access),
-            // A run of the user's flow starts any flow of its project.
-            Starter::Run { .. } => return Ok(()),
+            // The user, the engine, and a run of the user's flow start any flow.
+            Starter::Trigger | Starter::Host | Starter::Run { .. } => return Ok(()),
         };
         // (no permission, only its own flows) in the starter's words.
         let (deny, own) = match label {

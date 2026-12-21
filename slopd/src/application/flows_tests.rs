@@ -985,7 +985,7 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
         .await
         .expect("its own flow, approval not required");
     flows.maintain().await;
-    assert!(entry_grant(&app, "m").await.is_ok());
+    entry_grant(&app, "m").await.expect("granted");
     assert_eq!(flows.active().await.expect("active").len(), 1);
 
     crate::application::Configuration::new(&app)
@@ -1547,13 +1547,19 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
 
     // Grown past it on disk: the project reads as overfull, the others still run.
     fill_on_disk(&app, MAX_FILES, 1);
-    assert!(flows.read(&Caller::Host, "own", "m", None).await.is_err());
+    flows
+        .read(&Caller::Host, "own", "m", None)
+        .await
+        .expect_err("overfull");
     let active = flows.active().await.expect("the other project's flows");
     let names: Vec<&str> = active.iter().map(|flow| flow.name.as_str()).collect();
     assert_eq!(names, ["o"]);
     let listed = flows.list(&Caller::Host, None).await.expect("listed");
     assert!(listed.iter().all(|view| view.project == OTHER));
-    assert!(flows.list(&Caller::Host, Some("own")).await.is_err());
+    flows
+        .list(&Caller::Host, Some("own"))
+        .await
+        .expect_err("asked for by name");
 
     // Deleting needs no whole read, and brings it back within the limit.
     flows
