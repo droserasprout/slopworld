@@ -213,6 +213,10 @@ async fn run() -> Result<()> {
     // Withdraw even on failure: the descriptor holds the root token and advertises the daemon.
     endpoint::remove();
 
+    // Steps in flight get a short drain; a call cut off resumes at the next start.
+    if let Some(engine) = services.flow_engine.get() {
+        engine.shutdown().await;
+    }
     for running in loops {
         running.abort();
     }
@@ -297,7 +301,7 @@ async fn serve(
 fn spawn_loops(
     services: &Arc<application::Services>,
     m: &application::Application,
-) -> [tokio::task::AbortHandle; 3] {
+) -> [tokio::task::AbortHandle; 4] {
     [
         (
             "maintenance",
@@ -308,6 +312,7 @@ fn spawn_loops(
             services.spawn_usage_poll(m.config_authority.daemon_settings()),
         ),
         ("music polling", services.spawn_music_poll()),
+        ("flow engine", flows::engine::daemon::spawn(m)),
     ]
     .map(|(name, handle)| watch_loop(name, handle, fatal::stop))
 }

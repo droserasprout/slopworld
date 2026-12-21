@@ -275,7 +275,7 @@ impl DecisionStore {
         }
     }
 
-    #[cfg(test)]
+    /// `flows.sqlite3`, which the engine opens too.
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path
     }

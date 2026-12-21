@@ -75,6 +75,9 @@ pub(crate) struct Services {
     pub(crate) worker_queue: Arc<worker_queue::WorkerQueue>,
     pub(crate) checks: checks::CheckState,
     pub(crate) projects_push: projects::CatalogPush,
+    /// The flow engine, registered once its loop starts (`flows::engine::daemon::spawn`).
+    pub(crate) flow_engine:
+        std::sync::OnceLock<Arc<crate::flows::engine::daemon::DaemonEngine>>,
 }
 
 impl Services {
@@ -154,6 +157,7 @@ impl Services {
             #[cfg(test)]
             checks: checks::CheckState::plain(data.join("checks.json")),
             projects_push: projects::CatalogPush::default(),
+            flow_engine: std::sync::OnceLock::new(),
         }
     }
 

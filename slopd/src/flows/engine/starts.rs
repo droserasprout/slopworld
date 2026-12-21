@@ -1,0 +1,666 @@
+//! Starting runs: explicit starts (the route), event and schedule triggers, and child runs
+//! (`flows.start`, the engine's side of [`ChildRuns`](crate::flows::exec::ChildRuns)). Stages:
+//!
+//! 1. **Admit the flow**: it exists, declares itself, passes its checks, has a `start()`
+//!    trigger for explicit starts, is not Off; its owner can still act (grant).
+//! 2. **Guards**: chain depth from the causing run (at most `MAX_CHAIN_DEPTH`), no reaction to
+//!    the flow's own runs unless `self_trigger=True`.
+//! 3. **Inputs**: checked against the declaration and resolved to typed values (worktree,
+//!    agent, card read with the run's scope), defaults applied; the key and subject follow.
+//! 4. **Commit**: sources pinned by hash, then one transaction holds the live and per-minute
+//!    caps, the live-key index and the start counter (`runs::admit_run`).
+//! 5. **Publish**: `run.started`, `RunsChanged`, and the run's first step.
+
+use std::sync::Arc;
+
+use serde_json::{Map, Value as Json, json};
+
+use super::host::FlowEntry;
+use super::meta::{self, RunMeta};
+use super::runs::{self, Admitted, Caps, Created, NewRun, RunRow};
+use super::service::{Engine, Wake};
+use super::step::context;
+use super::{DEFAULT_LIVE_RUNS, DEFAULT_RUNS_PER_MINUTE, DEFAULT_WALL_TIME, MAX_CHAIN_DEPTH};
+use crate::flows::api::call::Call;
+use crate::flows::api::decl::{FlowDecl, ParamKind, ParamSpec, TriggerSpec};
+use crate::flows::api::values;
+use crate::flows::events::{Actor, Cause, EventKind, WorkspaceEvent};
+use crate::flows::exec::{Executed, Executor, RunContext};
+use crate::flows::store::{FlowMode, Outcome, RunTrigger};
+
+/// Attempts at a fresh run id when one collides.
+const ID_ATTEMPTS: usize = 4;
+
+/// A start to admit.
+#[derive(Clone, Debug)]
+pub(crate) struct StartRequest {
+    pub(crate) project: String,
+    pub(crate) flow: String,
+    /// Input name to a raw value (worktree id or name, agent name, card key, scalar) or a
+    /// typed value (`"$type"` record, from `flows.start`).
+    pub(crate) inputs: Json,
+    pub(crate) trigger: RunTrigger,
+    /// Start a dry run even when the flow is On.
+    pub(crate) dry_run: bool,
+    /// The run whose `flows.start` this is.
+    pub(crate) parent: Option<String>,
+    /// The trigger event (event starts).
+    pub(crate) event: Option<WorkspaceEvent>,
+    /// The calling agent's name: an `agent` input defaulting to `"attached"` takes it.
+    pub(crate) caller_agent: Option<String>,
+}
+
+/// Why a start was refused.
+#[derive(Debug)]
+pub(crate) enum StartError {
+    /// No such flow in the project.
+    NotFound(String),
+    /// The flow cannot start now (Off, invalid, no `start()`, owner gone, own event).
+    Refused(String),
+    /// A live run holds the key value.
+    KeyHeld { run: String, key: String },
+    /// A cap: live runs, runs per minute, chain depth.
+    Limit(String),
+    /// The inputs do not match the declaration or do not resolve.
+    Invalid(String),
+    /// The engine could not evaluate (dry runs): try again.
+    Unavailable(String),
+    Internal(anyhow::Error),
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartError::NotFound(message)
+            | StartError::Refused(message)
+            | StartError::Limit(message)
+            | StartError::Invalid(message)
+            | StartError::Unavailable(message) => f.write_str(message),
+            StartError::KeyHeld { run, key } => write!(f, "live run {run} holds key {key}"),
+            StartError::Internal(error) => write!(f, "{error:#}"),
+        }
+    }
+}
+
+impl From<anyhow::Error> for StartError {
+    fn from(error: anyhow::Error) -> Self {
+        StartError::Internal(error)
+    }
+}
+
+/// A flow admitted for a start or a dry run, with its declaration.
+pub(super) struct Admissible {
+    pub(super) flow: FlowEntry,
+    pub(super) declaration: FlowDecl,
+    pub(super) grant: super::host::Grant,
+}
+
+impl<X: Executor + 'static> Engine<X> {
+    /// Starts a run; returns its row.
+    pub(crate) async fn start(self: &Arc<Self>, request: StartRequest) -> Result<RunRow, StartError> {
+        let admissible = self.admissible(&request.project, &request.flow).await?;
+        let Admissible {
+            flow,
+            declaration,
+            grant,
+        } = admissible;
+        let explicit = matches!(request.trigger, RunTrigger::Start { .. });
+        if explicit && !declaration.triggers.contains(&TriggerSpec::Start) {
+            return Err(StartError::Refused(format!(
+                "flow {} has no start() trigger",
+                flow.name
+            )));
+        }
+        let mode = match flow.mode {
+            FlowMode::Off => {
+                return Err(StartError::Refused(format!("flow {} is off", flow.name)));
+            }
+            FlowMode::DryRun => FlowMode::DryRun,
+            FlowMode::On if request.dry_run => FlowMode::DryRun,
+            FlowMode::On => FlowMode::On,
+        };
+
+        // Stage: guards.
+        let cause = match (&request.parent, &request.event) {
+            (Some(parent), _) => Some(parent.clone()),
+            (None, Some(event)) => event.cause.as_ref().map(|cause| cause.run.clone()),
+            (None, None) => None,
+        };
+        let causing = match &cause {
+            Some(run) => {
+                let id = run.clone();
+                self.db(move |db| runs::load_run(db, &id)).await?
+            }
+            None => None,
+        };
+        let depth = causing.as_ref().map_or(1, |run| run.depth.saturating_add(1));
+        if depth > MAX_CHAIN_DEPTH {
+            return Err(StartError::Limit(format!(
+                "a chain of runs stops at {MAX_CHAIN_DEPTH}: {} would be run {depth} of its chain",
+                flow.name
+            )));
+        }
+        if request.parent.is_none()
+            && let Some(event) = &request.event
+            && !declaration.self_trigger
+            && own_event(&flow, event.cause.as_ref(), causing.as_ref())
+        {
+            return Err(StartError::Refused(format!(
+                "flow {} does not react to its own runs (flow(self_trigger=True) allows it)",
+                flow.name
+            )));
+        }
+
+        // Stage: inputs, key, subject, meta.
+        let now = self.host.now_ms();
+        let owner = flow.owner.clone();
+        let mut id = runs::new_run_id();
+        let mut ctx = start_context(&flow, &owner, &grant, &id, mode, now);
+        let inputs = self
+            .resolve_inputs(&ctx, &declaration, &request.inputs, request.caller_agent.as_deref())
+            .await?;
+        let key = match &declaration.key {
+            Some(name) => Some(key_text(inputs.get(name).unwrap_or(&Json::Null))),
+            None => None,
+        };
+        let subject = subject(&declaration, &inputs);
+        let event = match &request.event {
+            Some(event) => Some(self.host.event_value(&ctx, event).await?),
+            None => None,
+        };
+        let wall = declaration
+            .limits
+            .wall_time
+            .as_deref()
+            .unwrap_or(DEFAULT_WALL_TIME);
+        let wall_seconds = crate::config::timer_trigger::duration(wall)
+            .map_err(|error| StartError::Refused(format!("limits(wall_time={wall:?}): {error:#}")))?;
+        let stored = meta::store(
+            inputs,
+            &RunMeta {
+                event,
+                wall_ms: Some(now.saturating_add(wall_seconds.saturating_mul(1000))),
+            },
+        );
+
+        // Stage: commit.
+        let (entry, loads) = self.pin_sources(&flow, now).await?;
+        let caps = Caps {
+            live_runs: declaration.limits.live_runs.unwrap_or(DEFAULT_LIVE_RUNS),
+            runs_per_minute: declaration
+                .limits
+                .runs_per_minute
+                .unwrap_or(DEFAULT_RUNS_PER_MINUTE),
+        };
+        let mut attempts = 0;
+        let row = loop {
+            let run = NewRun {
+                id: id.clone(),
+                project: flow.project.clone(),
+                flow: flow.name.clone(),
+                entry: entry.clone(),
+                loads: loads.clone(),
+                inputs: stored.clone(),
+                trigger: request.trigger.clone(),
+                key: key.clone(),
+                subject: subject.clone(),
+                owner: owner.clone(),
+                mode,
+                parent: request.parent.clone(),
+                depth,
+                now_ms: now,
+            };
+            let admitted = self.db(move |db| {
+                let admitted = runs::admit_run(db, &run, caps)?;
+                let row = match &admitted {
+                    Admitted::Created(Created::Run) => runs::load_run(db, &run.id)?,
+                    Admitted::Duplicate { run } => runs::load_run(db, run)?,
+                    _ => None,
+                };
+                Ok((admitted, row))
+            });
+            match admitted.await? {
+                (Admitted::Created(Created::Run), Some(row)) => break row,
+                (Admitted::Duplicate { .. }, Some(row)) => return Ok(row),
+                (Admitted::Created(Created::IdTaken), _) if attempts < ID_ATTEMPTS => {
+                    attempts += 1;
+                    id = runs::new_run_id();
+                    ctx.run.clone_from(&id);
+                }
+                (Admitted::Created(Created::KeyHeld { run }), _) => {
+                    return Err(StartError::KeyHeld {
+                        run,
+                        key: key.unwrap_or_default(),
+                    });
+                }
+                (Admitted::LiveCap { live }, _) => {
+                    return Err(StartError::Limit(format!(
+                        "flow {} has {live} live runs; limits(live_runs={})",
+                        flow.name, caps.live_runs
+                    )));
+                }
+                (Admitted::RateLimited { started }, _) => {
+                    return Err(StartError::Limit(format!(
+                        "flow {} started {started} runs in the last minute; limits(runs_per_minute={})",
+                        flow.name, caps.runs_per_minute
+                    )));
+                }
+                (admitted, _) => {
+                    return Err(StartError::Internal(anyhow::anyhow!(
+                        "starting a run: {admitted:?}"
+                    )));
+                }
+            }
+        };
+
+        // Stage: publish.
+        self.host
+            .record_event(crate::application::flow_events::event(
+                row.project.clone(),
+                Actor::Run {
+                    flow: row.flow.clone(),
+                    run: row.id.clone(),
+                },
+                EventKind::RunStarted {
+                    run: row.id.clone(),
+                    flow: row.flow.clone(),
+                },
+            ))
+            .await;
+        self.changed(vec![row.id.clone()]);
+        self.wake(&row.id, Wake::Tick);
+        Ok(row)
+    }
+
+    /// The flow if it may run now: saved, declared, valid, owner able to act.
+    pub(super) async fn admissible(&self, project: &str, name: &str) -> Result<Admissible, StartError> {
+        let flow = self
+            .host
+            .flow(project, name)
+            .await?
+            .ok_or_else(|| StartError::NotFound(format!("no flow {name} in this project")))?;
+        let declaration = flow.declaration.clone().ok_or_else(|| {
+            StartError::Refused(format!("flow {name} does not declare itself with flow()"))
+        })?;
+        if !flow.valid {
+            return Err(StartError::Refused(format!(
+                "flow {name} has errors; fix its checks and tests first"
+            )));
+        }
+        let grant = self
+            .host
+            .grant(project, name)
+            .await
+            .map_err(|gone| StartError::Refused(gone.message()))?;
+        Ok(Admissible {
+            flow,
+            declaration,
+            grant,
+        })
+    }
+
+    /// Stores every file of the flow by hash: the entry, and the files `load()` may name, so
+    /// replay sees exactly what existed at start.
+    async fn pin_sources(
+        &self,
+        flow: &FlowEntry,
+        now: u64,
+    ) -> Result<(String, std::collections::BTreeMap<String, String>), StartError> {
+        let entry_path = flow.entry();
+        if !flow.sources.contains_key(&entry_path) {
+            return Err(StartError::Refused(format!(
+                "flow {} has no saved source",
+                flow.name
+            )));
+        }
+        let (project, sources) = (flow.project.clone(), flow.sources.clone());
+        Ok(self
+            .db(move |db| {
+                let mut entry = String::new();
+                let mut loads = std::collections::BTreeMap::new();
+                for (path, text) in &sources {
+                    let hash = runs::put_source(db, &project, path, text, now)?;
+                    if *path == entry_path {
+                        entry = hash;
+                    } else {
+                        loads.insert(path.clone(), hash);
+                    }
+                }
+                Ok((entry, loads))
+            })
+            .await?)
+    }
+
+    // ── Inputs ──
+
+    /// The declared inputs, checked and resolved. Typed inputs read their value through the
+    /// executor with the run's scope, so a run starts only on what its owner may read.
+    pub(super) async fn resolve_inputs(
+        &self,
+        ctx: &RunContext,
+        declaration: &FlowDecl,
+        raw: &Json,
+        caller_agent: Option<&str>,
+    ) -> Result<Map<String, Json>, StartError> {
+        let given = match raw {
+            Json::Null => Map::new(),
+            Json::Object(given) => given.clone(),
+            _ => return Err(StartError::Invalid("inputs must be an object".to_owned())),
+        };
+        for name in given.keys() {
+            if !declaration.inputs.iter().any(|(input, _)| input == name) {
+                return Err(StartError::Invalid(format!(
+                    "flow {} has no input {name}",
+                    declaration.name
+                )));
+            }
+        }
+        let mut resolved = Map::new();
+        let mut attached = Vec::new();
+        for (name, spec) in &declaration.inputs {
+            let value = match given.get(name) {
+                Some(value) if !value.is_null() => value.clone(),
+                _ if spec.kind == ParamKind::Agent
+                    && spec.default.as_ref().and_then(Json::as_str) == Some("attached") =>
+                {
+                    attached.push(name.clone());
+                    continue;
+                }
+                _ => match &spec.default {
+                    Some(default) => default.clone(),
+                    None => {
+                        return Err(StartError::Invalid(format!("input {name} is required")));
+                    }
+                },
+            };
+            let value = self.resolve_input(ctx, name, spec, value).await?;
+            resolved.insert(name.clone(), value);
+        }
+        // `param.agent(default="attached")`: the calling agent, else the one agent attached
+        // to the run's worktree input.
+        for name in attached {
+            let value = match caller_agent {
+                Some(agent) => self.read(ctx, &name, "agent.get", json!({"name": agent})).await?,
+                None => self.attached_agent(ctx, declaration, &resolved, &name).await?,
+            };
+            resolved.insert(name, value);
+        }
+        Ok(resolved)
+    }
+
+    async fn resolve_input(
+        &self,
+        ctx: &RunContext,
+        name: &str,
+        spec: &ParamSpec,
+        value: Json,
+    ) -> Result<Json, StartError> {
+        let wrong = |wanted: &str| {
+            StartError::Invalid(format!("input {name} must be {wanted}, not {value}"))
+        };
+        match spec.kind {
+            ParamKind::Worktree | ParamKind::Agent | ParamKind::Card => {
+                let (tag, call, field) = match spec.kind {
+                    ParamKind::Worktree => ("Worktree", "worktree.get", "worktree"),
+                    ParamKind::Agent => ("Agent", "agent.get", "name"),
+                    _ => ("Card", "card.get", "key"),
+                };
+                if value.get("$type").and_then(Json::as_str) == Some(tag) {
+                    return Ok(value);
+                }
+                let Some(text) = value.as_str() else {
+                    return Err(wrong(&format!("a {} name", tag.to_lowercase())));
+                };
+                self.read(ctx, name, call, json!({ field: text })).await
+            }
+            ParamKind::Str => value
+                .is_string()
+                .then_some(value.clone())
+                .ok_or_else(|| wrong("text")),
+            ParamKind::Int => match &value {
+                Json::Number(number) if number.is_i64() => Ok(value.clone()),
+                Json::String(text) => text
+                    .trim()
+                    .parse::<i64>()
+                    .map(Json::from)
+                    .map_err(|_| wrong("an integer")),
+                _ => Err(wrong("an integer")),
+            },
+            ParamKind::Bool => match &value {
+                Json::Bool(_) => Ok(value.clone()),
+                Json::String(text) if text == "true" || text == "false" => {
+                    Ok(Json::Bool(text == "true"))
+                }
+                _ => Err(wrong("true or false")),
+            },
+            ParamKind::Choice => match value.as_str() {
+                Some(choice) if spec.choices.iter().any(|known| known == choice) => {
+                    Ok(value.clone())
+                }
+                _ => Err(wrong(&format!("one of {}", spec.choices.join(", ")))),
+            },
+        }
+    }
+
+    /// The single agent attached to the first worktree input.
+    async fn attached_agent(
+        &self,
+        ctx: &RunContext,
+        declaration: &FlowDecl,
+        resolved: &Map<String, Json>,
+        name: &str,
+    ) -> Result<Json, StartError> {
+        let worktree = declaration
+            .inputs
+            .iter()
+            .filter(|(_, spec)| spec.kind == ParamKind::Worktree)
+            .find_map(|(input, _)| resolved.get(input))
+            .and_then(|worktree| serde_json::from_value::<values::Worktree>(worktree.clone()).ok())
+            .ok_or_else(|| {
+                StartError::Invalid(format!(
+                    "input {name} defaults to the attached agent, but the flow has no worktree input; pass {name}"
+                ))
+            })?;
+        let agents = self
+            .read(ctx, name, "agent.attached", json!({"worktree": worktree.id}))
+            .await?;
+        match agents.as_array().map(Vec::as_slice) {
+            Some([agent]) => Ok(agent.clone()),
+            Some([]) | None => Err(StartError::Invalid(format!(
+                "no agent is attached to worktree {}; pass {name}",
+                worktree.name
+            ))),
+            Some(several) => {
+                let names: Vec<&str> = several
+                    .iter()
+                    .filter_map(|agent| agent.get("name").and_then(Json::as_str))
+                    .collect();
+                Err(StartError::Invalid(format!(
+                    "several agents are attached to worktree {} ({}); pass {name}",
+                    worktree.name,
+                    names.join(", ")
+                )))
+            }
+        }
+    }
+
+    /// A read through the executor, for an input.
+    async fn read(
+        &self,
+        ctx: &RunContext,
+        input: &str,
+        call: &str,
+        args: Json,
+    ) -> Result<Json, StartError> {
+        let call = Call {
+            name: call.to_owned(),
+            args,
+        };
+        match self.executor.execute(ctx, &call).await {
+            Executed::Done(Outcome::Value(value)) => Ok(value),
+            Executed::Done(Outcome::Error(error)) => {
+                Err(StartError::Invalid(format!("input {input}: {error}")))
+            }
+            Executed::Wait { .. } => Err(StartError::Internal(anyhow::anyhow!(
+                "reading input {input} waited"
+            ))),
+        }
+    }
+
+    // ── Child runs ──
+
+    /// `flows.start` from a run: a child in the parent's project, caused by the parent. The
+    /// result is a `Run` value or the refusal as an error.
+    pub(crate) async fn start_child(
+        self: &Arc<Self>,
+        ctx: &RunContext,
+        flow: &str,
+        inputs: &Json,
+    ) -> Outcome {
+        let request = StartRequest {
+            project: ctx.project.clone(),
+            flow: flow.to_owned(),
+            inputs: inputs.clone(),
+            trigger: RunTrigger::Start {
+                by: ctx.actor.clone(),
+            },
+            dry_run: ctx.mode == FlowMode::DryRun,
+            parent: Some(ctx.run.clone()),
+            event: None,
+            caller_agent: None,
+        };
+        match self.start(request).await {
+            Ok(row) => serde_json::to_value(values::Run {
+                id: row.id,
+                flow: row.flow,
+                status: row.status.as_str().to_owned(),
+            })
+            .map_or_else(|error| Outcome::Error(error.to_string()), Outcome::Value),
+            Err(error) => Outcome::Error(error.to_string()),
+        }
+    }
+
+    /// A child's final outcome (`RunOutcome`), None while it is live.
+    pub(crate) async fn ended(&self, run: &str) -> Option<Outcome> {
+        let id = run.to_owned();
+        let row = match self.db(move |db| runs::load_run(db, &id)).await {
+            Ok(row) => row,
+            // Unread: still pending; the next check reads again.
+            Err(error) => {
+                tracing::warn!(run, "reading a child run failed: {error:#}");
+                return None;
+            }
+        };
+        let Some(row) = row else {
+            return Some(Outcome::Error(format!("unknown run {run}")));
+        };
+        if row.status.is_live() {
+            return None;
+        }
+        let outcome = values::RunOutcome {
+            ok: row.status == crate::flows::store::RunStatus::Done,
+            status: row.status.as_str().to_owned(),
+            value: row.result.unwrap_or(Json::Null),
+            error: row.error,
+            id: row.id,
+        };
+        Some(
+            serde_json::to_value(outcome)
+                .map_or_else(|error| Outcome::Error(error.to_string()), Outcome::Value),
+        )
+    }
+}
+
+/// The context inputs resolve in: the new run's identity with the flow's grant.
+fn start_context(
+    flow: &FlowEntry,
+    owner: &Actor,
+    grant: &super::host::Grant,
+    id: &str,
+    mode: FlowMode,
+    now: u64,
+) -> RunContext {
+    let row = RunRow {
+        id: id.to_owned(),
+        project: flow.project.clone(),
+        flow: flow.name.clone(),
+        entry: String::new(),
+        loads: std::collections::BTreeMap::new(),
+        inputs: Json::Null,
+        trigger: RunTrigger::Schedule { at_ms: now },
+        key: None,
+        subject: None,
+        owner: owner.clone(),
+        mode,
+        status: crate::flows::store::RunStatus::Running,
+        agent_override: None,
+        parent: None,
+        depth: 1,
+        result: None,
+        error: None,
+        evaluations: 0,
+        started_ms: now,
+        updated_ms: now,
+        finished_ms: None,
+    };
+    context(&row, grant.clone(), now)
+}
+
+/// Whether an event was caused by a run of this same flow.
+fn own_event(flow: &FlowEntry, cause: Option<&Cause>, causing: Option<&RunRow>) -> bool {
+    match (cause, causing) {
+        (_, Some(run)) => run.project == flow.project && run.flow == flow.name,
+        (Some(cause), None) => cause.flow == flow.name,
+        (None, None) => false,
+    }
+}
+
+/// The text of a key value: a typed value's id, a string as is, anything else as JSON.
+pub(crate) fn key_text(value: &Json) -> String {
+    match value {
+        Json::String(text) => text.clone(),
+        Json::Object(object) if object.contains_key("$type") => object
+            .get("id")
+            .and_then(Json::as_str)
+            .map_or_else(|| value.to_string(), str::to_owned),
+        other => other.to_string(),
+    }
+}
+
+/// What the run is about: the key input when it is a typed value, else the first worktree,
+/// card or agent input. A reference (`{"$ref": "worktree", "id", "label"}`).
+fn subject(declaration: &FlowDecl, inputs: &Map<String, Json>) -> Option<Json> {
+    let keyed = declaration.key.as_ref().and_then(|key| inputs.get(key));
+    let ordered = [ParamKind::Worktree, ParamKind::Card, ParamKind::Agent]
+        .into_iter()
+        .flat_map(|kind| {
+            declaration
+                .inputs
+                .iter()
+                .filter(move |(_, spec)| spec.kind == kind)
+                .filter_map(|(name, _)| inputs.get(name))
+        });
+    keyed.into_iter().chain(ordered).find_map(reference)
+}
+
+/// The reference form of a typed value.
+pub(crate) fn reference(value: &Json) -> Option<Json> {
+    let kind = match value.get("$type").and_then(Json::as_str)? {
+        "Worktree" => "worktree",
+        "Card" => "card",
+        "Agent" => "agent",
+        "Task" => "task",
+        "Run" => "run",
+        _ => return None,
+    };
+    let id = value.get("id").and_then(Json::as_str)?;
+    let label = ["name", "key"]
+        .iter()
+        .find_map(|field| value.get(*field).and_then(Json::as_str))
+        .unwrap_or(id);
+    Some(json!({"$ref": kind, "id": id, "label": label}))
+}
+
+#[cfg(test)]
+#[path = "starts_tests.rs"]
+mod tests;

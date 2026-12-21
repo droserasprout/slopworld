@@ -10,15 +10,30 @@
 //! - `isolate`: every evaluation of flow text the daemon asks for runs in a `slopd flows-eval`
 //!   child under memory, CPU and wall-clock limits; the modules above are what the child runs.
 //!
-//! The engine loop, waits, triggers, keys and permissions (wave 2) build on these; the
-//! executor (`flows::exec`, M3) owns what each call does.
+//! - `service`: the engine loop: lanes that step runs one at a time each, the tick, shutdown.
+//!   `step` moves one run; `starts` admits new runs (route, triggers, child runs);
+//!   `triggers` dispatches events and schedules; `actions` applies cancel, retry, skip and
+//!   reassign; `dry` makes a stored-nothing dry run; `meta` keeps a run's event and wall time.
+//! - `host`: what the loop needs from the daemon (flow store, decisions, outboxes, clock);
+//!   `daemon` implements it and registers the engine.
+//!
+//! The executor (`flows::exec`, M3) owns what each call does.
 
+pub(crate) mod actions;
 pub(crate) mod check;
+pub(crate) mod daemon;
+pub(crate) mod dry;
 pub(crate) mod evaluate;
+pub(crate) mod host;
 pub(crate) mod isolate;
+pub(crate) mod meta;
 pub(crate) mod replay;
 pub(crate) mod runs;
+pub(crate) mod service;
+pub(crate) mod starts;
+pub(crate) mod step;
 pub(crate) mod testing;
+pub(crate) mod triggers;
 
 #[cfg(test)]
 pub(crate) mod fixtures;
@@ -61,3 +76,6 @@ pub(crate) const DEFAULT_WALL_TIME: &str = "7d";
 
 /// Default cap on live runs per flow (`limits(live_runs=)` overrides it).
 pub(crate) const DEFAULT_LIVE_RUNS: u32 = 20;
+
+/// Default cap on starts per flow per minute (`limits(runs_per_minute=)` overrides it).
+pub(crate) const DEFAULT_RUNS_PER_MINUTE: u32 = 60;

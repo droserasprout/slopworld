@@ -28,7 +28,6 @@ pub(crate) struct FlowEvents {
     /// Card events, read from the board store.
     pub(crate) board: Arc<BoardOutbox>,
     /// Signalled (`notify_one`) after an append or a board commit that wrote events.
-    #[expect(dead_code, reason = "the flow engine (M2) waits on it")]
     pub(crate) appended: Arc<Notify>,
     /// When retention last ran; zero before the first run.
     capped_ms: Mutex<u64>,
@@ -49,7 +48,6 @@ impl FlowEvents {
         }
     }
 
-    #[expect(dead_code, reason = "the flow engine (M2) reads the outboxes")]
     pub(crate) fn source(&self, outbox: Outbox) -> Arc<dyn EventSource> {
         match outbox {
             Outbox::Board => Arc::clone(&self.board) as Arc<dyn EventSource>,

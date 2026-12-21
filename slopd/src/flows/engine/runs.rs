@@ -131,6 +131,84 @@ pub(crate) fn new_run_id() -> String {
 /// the reply then names the run holding it.
 pub(crate) fn create_run(db: &mut Connection, run: &NewRun) -> Result<Created> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let created = insert_run(&tx, run)?;
+    if created == Created::Run {
+        tx.commit()?;
+    }
+    Ok(created)
+}
+
+/// What [`admit_run`] holds a new run against, read in the same transaction as the insert so
+/// concurrent starts cannot pass a cap together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Caps {
+    /// Live runs of the flow at most.
+    pub(crate) live_runs: u32,
+    /// Starts of the flow in the minute before `now_ms` at most.
+    pub(crate) runs_per_minute: u32,
+}
+
+/// The outcome of [`admit_run`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Admitted {
+    Created(Created),
+    /// The flow already has `live` live runs.
+    LiveCap { live: u64 },
+    /// The flow started `started` runs in the last minute.
+    RateLimited { started: u64 },
+    /// An event-triggered run of this flow for the same event exists (the event was read
+    /// again after a restart before its position was saved).
+    Duplicate { run: String },
+}
+
+/// Creates a run within the flow's caps and counts its start, in one transaction: the live
+/// and per-minute counts, the duplicate-event check, the insert and the start counter.
+pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result<Admitted> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let RunTrigger::Event { outbox, seq, .. } = &run.trigger {
+        let earlier = tx
+            .query_row(
+                "SELECT id FROM runs WHERE project = ?1 AND flow = ?2
+                   AND json_extract(trigger, '$.type') = 'event'
+                   AND json_extract(trigger, '$.outbox') = ?3
+                   AND json_extract(trigger, '$.seq') = ?4",
+                params![run.project, run.flow, outbox.as_str(), seq],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        if let Some(earlier) = earlier {
+            return Ok(Admitted::Duplicate { run: earlier });
+        }
+    }
+    let live: i64 = tx.query_row(
+        &format!("SELECT COUNT(*) FROM runs WHERE project = ?1 AND flow = ?2 AND {LIVE}"),
+        params![run.project, run.flow],
+        |row| row.get(0),
+    )?;
+    let live = unms(live);
+    if live >= u64::from(caps.live_runs) {
+        return Ok(Admitted::LiveCap { live });
+    }
+    let started = count_starts(
+        &tx,
+        &run.project,
+        &run.flow,
+        Counter::Run,
+        run.now_ms.saturating_sub(60_000),
+    )?;
+    if started >= u64::from(caps.runs_per_minute) {
+        return Ok(Admitted::RateLimited { started });
+    }
+    let created = insert_run(&tx, run)?;
+    if created == Created::Run {
+        record_start(&tx, &run.project, &run.flow, Counter::Run, run.now_ms)?;
+        tx.commit()?;
+    }
+    Ok(Admitted::Created(created))
+}
+
+/// Inserts a run row inside the caller's transaction; the caller commits on `Created::Run`.
+fn insert_run(tx: &Connection, run: &NewRun) -> Result<Created> {
     let inserted = tx.execute(
         "INSERT INTO runs (id, project, flow, entry, loads, inputs, trigger, key, subject, owner,
                            mode, status, parent, depth, started_ms, updated_ms)
@@ -157,10 +235,7 @@ pub(crate) fn create_run(db: &mut Connection, run: &NewRun) -> Result<Created> {
         ],
     );
     match inserted {
-        Ok(_) => {
-            tx.commit()?;
-            Ok(Created::Run)
-        }
+        Ok(_) => Ok(Created::Run),
         Err(error) if is_constraint(&error, rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY) => {
             Ok(Created::IdTaken)
         }
@@ -321,6 +396,73 @@ pub(crate) fn count_evaluation(db: &Connection, run: &str, now_ms: u64) -> Resul
     Ok(())
 }
 
+/// Replaces a live run's agent override (`run reassign`); `None` clears it.
+pub(crate) fn set_agent_override(
+    db: &Connection,
+    run: &str,
+    agent: Option<&Json>,
+    now_ms: u64,
+) -> Result<()> {
+    let changed = db.execute(
+        &format!("UPDATE runs SET agent_override = ?2, updated_ms = ?3 WHERE id = ?1 AND {LIVE}"),
+        params![
+            run,
+            agent.map(serde_json::to_string).transpose()?,
+            ms(now_ms)
+        ],
+    )?;
+    if changed == 0 {
+        bail!("run {run} is not live");
+    }
+    Ok(())
+}
+
+/// The ids of every live run, oldest first: what the engine wakes after a restart and on its
+/// periodic re-check.
+pub(crate) fn live_run_ids(db: &Connection) -> Result<Vec<String>> {
+    let mut statement =
+        db.prepare(&format!("SELECT id FROM runs WHERE {LIVE} ORDER BY started_ms, id"))?;
+    let ids = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(ids)
+}
+
+/// Which runs [`list_runs`] returns. Every filter is optional.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RunFilter {
+    pub(crate) project: Option<String>,
+    pub(crate) flow: Option<String>,
+    pub(crate) live: bool,
+    pub(crate) limit: usize,
+}
+
+/// Runs matching `filter`, newest first, at most `filter.limit`. Malformed rows are skipped
+/// (the engine fails them when it next reads them).
+pub(crate) fn list_runs(db: &Connection, filter: &RunFilter) -> Result<Vec<RunRow>> {
+    let live = if filter.live { LIVE } else { "1" };
+    let mut statement = db.prepare(&format!(
+        "SELECT {RUN_COLUMNS} FROM runs
+         WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR flow = ?2) AND {live}
+         ORDER BY started_ms DESC, id LIMIT ?3"
+    ))?;
+    let rows = statement
+        .query_map(
+            params![
+                filter.project,
+                filter.flow,
+                i64::try_from(filter.limit).unwrap_or(i64::MAX)
+            ],
+            RawRun::read,
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .context("listing runs")?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|raw| raw.decode().ok())
+        .collect())
+}
+
 /// Run columns as stored, read inside the row callback and decoded outside it.
 struct RawRun {
     id: String,
@@ -419,49 +561,88 @@ pub(crate) struct JournalEntry {
 }
 
 pub(crate) fn load_journal(db: &Connection, run: &str) -> Result<Vec<JournalEntry>> {
-    let mut statement = db.prepare(
-        "SELECT idx, name, args, state, outcome, line, started_ms, finished_ms
-         FROM journal WHERE run = ?1 ORDER BY idx",
-    )?;
+    let mut statement = db.prepare(&format!(
+        "SELECT {JOURNAL_COLUMNS} FROM journal WHERE run = ?1 ORDER BY idx"
+    ))?;
     let rows = statement
-        .query_map([run], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<i64>>(5)?,
-                row.get::<_, i64>(6)?,
-                row.get::<_, Option<i64>>(7)?,
-            ))
-        })?
+        .query_map([run], RawEntry::read)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .context("reading journal")?;
     let mut entries = Vec::with_capacity(rows.len());
-    for (idx, name, args, state, outcome, line, started_ms, finished_ms) in rows {
-        let context = || format!("run {run}: malformed journal entry {idx}");
-        let idx = usize::try_from(idx).with_context(context)?;
-        if idx != entries.len() {
-            bail!("run {run}: journal has a gap before entry {idx}");
+    for raw in rows {
+        let entry = raw.decode(run)?;
+        if entry.idx != entries.len() {
+            bail!("run {run}: journal has a gap before entry {}", entry.idx);
         }
-        entries.push(JournalEntry {
-            idx,
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+
+/// The run's last journal entry, without reading the rest: what a parked or crashed run
+/// resumes from.
+pub(crate) fn last_entry(db: &Connection, run: &str) -> Result<Option<JournalEntry>> {
+    let raw = db
+        .query_row(
+            &format!(
+                "SELECT {JOURNAL_COLUMNS} FROM journal WHERE run = ?1 ORDER BY idx DESC LIMIT 1"
+            ),
+            [run],
+            RawEntry::read,
+        )
+        .optional()
+        .context("reading journal")?;
+    raw.map(|raw| raw.decode(run)).transpose()
+}
+
+const JOURNAL_COLUMNS: &str = "idx, name, args, state, outcome, line, started_ms, finished_ms";
+
+/// Journal columns as stored.
+struct RawEntry {
+    idx: i64,
+    name: String,
+    args: String,
+    state: String,
+    outcome: Option<String>,
+    line: Option<i64>,
+    started_ms: i64,
+    finished_ms: Option<i64>,
+}
+
+impl RawEntry {
+    fn read(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            idx: row.get(0)?,
+            name: row.get(1)?,
+            args: row.get(2)?,
+            state: row.get(3)?,
+            outcome: row.get(4)?,
+            line: row.get(5)?,
+            started_ms: row.get(6)?,
+            finished_ms: row.get(7)?,
+        })
+    }
+
+    fn decode(self, run: &str) -> Result<JournalEntry> {
+        let idx = self.idx;
+        let context = || format!("run {run}: malformed journal entry {idx}");
+        Ok(JournalEntry {
+            idx: usize::try_from(idx).with_context(context)?,
             call: Call {
-                name,
-                args: serde_json::from_str(&args).with_context(context)?,
+                name: self.name,
+                args: serde_json::from_str(&self.args).with_context(context)?,
             },
-            state: JournalState::parse(&state).with_context(context)?,
-            outcome: outcome
+            state: JournalState::parse(&self.state).with_context(context)?,
+            outcome: self
+                .outcome
                 .map(|outcome| serde_json::from_str(&outcome))
                 .transpose()
                 .with_context(context)?,
-            line: line.and_then(|line| u32::try_from(line).ok()),
-            started_ms: unms(started_ms),
-            finished_ms: finished_ms.map(unms),
-        });
+            line: self.line.and_then(|line| u32::try_from(line).ok()),
+            started_ms: unms(self.started_ms),
+            finished_ms: self.finished_ms.map(unms),
+        })
     }
-    Ok(entries)
 }
 
 /// Records a call as started before it executes. `idx` must be the next position, and the
@@ -617,6 +798,17 @@ pub(crate) fn clear_wait(db: &Connection, run: &str) -> Result<bool> {
     Ok(db.execute("DELETE FROM waits WHERE run = ?1", [run])? > 0)
 }
 
+/// Runs whose wait's deadline is at or before `now_ms`.
+pub(crate) fn due_waits(db: &Connection, now_ms: u64) -> Result<Vec<String>> {
+    let mut statement = db.prepare(
+        "SELECT run FROM waits WHERE deadline_ms IS NOT NULL AND deadline_ms <= ?1 ORDER BY deadline_ms",
+    )?;
+    let runs = statement
+        .query_map([ms(now_ms)], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(runs)
+}
+
 pub(crate) fn load_wait(db: &Connection, run: &str) -> Result<Option<Wait>> {
     let row = db
         .query_row(
@@ -715,6 +907,14 @@ pub(crate) fn append_log(
     Ok(())
 }
 
+/// Lines a run's log holds.
+pub(crate) fn log_len(db: &Connection, run: &str) -> Result<usize> {
+    let count: i64 = db.query_row("SELECT COUNT(*) FROM run_log WHERE run = ?1", [run], |row| {
+        row.get(0)
+    })?;
+    Ok(usize::try_from(count).unwrap_or_default())
+}
+
 pub(crate) fn read_log(db: &Connection, run: &str) -> Result<Vec<LogLine>> {
     let mut statement =
         db.prepare("SELECT seq, at_ms, line FROM run_log WHERE run = ?1 ORDER BY seq")?;
@@ -751,6 +951,38 @@ pub(crate) fn save_position(db: &Connection, outbox: Outbox, seq: i64) -> Result
         params![outbox.as_str(), seq],
     )?;
     Ok(())
+}
+
+/// The saved position of an outbox, `None` before the engine first read it.
+pub(crate) fn saved_position(db: &Connection, outbox: Outbox) -> Result<Option<i64>> {
+    load_mark(db, outbox.as_str())
+}
+
+/// Schedule triggers keep when they last fired in `positions` too, under a `schedule:` key
+/// (milliseconds), so a restart neither repeats nor forgets a firing.
+pub(crate) fn schedule_mark(db: &Connection, key: &str) -> Result<Option<u64>> {
+    Ok(load_mark(db, &schedule_key(key))?.map(unms))
+}
+
+pub(crate) fn save_schedule_mark(db: &Connection, key: &str, at_ms: u64) -> Result<()> {
+    db.execute(
+        "INSERT INTO positions (outbox, seq) VALUES (?1, ?2)
+         ON CONFLICT (outbox) DO UPDATE SET seq = excluded.seq",
+        params![schedule_key(key), ms(at_ms)],
+    )?;
+    Ok(())
+}
+
+fn schedule_key(key: &str) -> String {
+    format!("schedule:{key}")
+}
+
+fn load_mark(db: &Connection, key: &str) -> Result<Option<i64>> {
+    Ok(db
+        .query_row("SELECT seq FROM positions WHERE outbox = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()?)
 }
 
 // ── Start counters ─────────────────────────────────────────────────────

@@ -29,6 +29,8 @@ mod tasks;
 mod waits;
 mod worktrees;
 
+pub(crate) use waits::event_value;
+
 use anyhow::{Result, anyhow, ensure};
 use serde::Serialize;
 use serde_json::Value as Json;
