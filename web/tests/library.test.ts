@@ -24,7 +24,6 @@ import {
 
 type ItemInit = Parameters<typeof create<typeof LibraryItemSchema>>[1];
 const item = (init: ItemInit): LibraryItem => create(LibraryItemSchema, { kind: "prompt", ...init });
-const stamp = (seconds: bigint) => `@${seconds}`;
 
 function inputs(extra: Partial<LibraryInputs> = {}): LibraryInputs {
   return {
@@ -33,18 +32,6 @@ function inputs(extra: Partial<LibraryInputs> = {}): LibraryInputs {
       item({ name: "Alpha", text: "first\nsecond", project: "web" }),
       item({ name: "build", kind: "shell", text: "make" }),
       item({ name: "open", kind: "fa", command: "xdg-open {{ absolute_path }}", mode: "show_result" }),
-      item({
-        name: "nightly",
-        kind: "timer",
-        timer: {
-          enabled: true,
-          trigger: "calendar",
-          schedule: "* 02:00",
-          timezone: "UTC",
-          action: "shell",
-          shell: "make",
-        },
-      }),
     ],
     templates: [create(AgentTemplateSchema, { name: "codex", description: "Coding agent" })],
     projects: [
@@ -84,7 +71,6 @@ describe("library sections", () => {
       CATEGORY.prompts,
       CATEGORY.shell,
       CATEGORY.fileActions,
-      CATEGORY.timers,
       CATEGORY.projects,
       CATEGORY.worktrees,
       CATEGORY.sandboxPresets,
@@ -111,7 +97,7 @@ describe("library sections", () => {
     expect(buildSections(inputs({ query: "SECOND" })).map(({ key }) => key)).toEqual([CATEGORY.prompts]);
     // A category name matches every catalog row in it.
     expect(buildSections(inputs({ query: "worktrees" })).map(({ key }) => key)).toEqual([CATEGORY.worktrees]);
-    expect(buildSections(inputs({ kind: CATEGORY.timers })).map(({ key }) => key)).toEqual([CATEGORY.timers]);
+    expect(buildSections(inputs({ kind: CATEGORY.shell })).map(({ key }) => key)).toEqual([CATEGORY.shell]);
   });
 
   it("applies the Library's own project filter to project entries only", () => {
@@ -126,20 +112,14 @@ describe("library sections", () => {
 
 describe("library details", () => {
   it("labels buttons by what the entry can do", () => {
-    const prompt = rowDetails({ kind: "item", item: item({ name: "p", text: "hello\nworld" }) }, stamp);
+    const prompt = rowDetails({ kind: "item", item: item({ name: "p", text: "hello\nworld" }) });
     expect([prompt.primary, prompt.secondary, prompt.lines.at(-1)]).toEqual(["Edit", "Copy text", "hello ..."]);
-    const ask = rowDetails({ kind: "item", item: item({ name: "a", host: true, link: "ask" }) }, stamp);
+    const ask = rowDetails({ kind: "item", item: item({ name: "a", host: true, link: "ask" }) });
     expect([ask.primary, ask.secondary]).toEqual(["Choose a project", "Edit"]);
     expect(ask.lines).toContain("Runs with: Host");
-    const fa = rowDetails(
-      { kind: "item", item: item({ name: "f", kind: "fa", command: "x", mode: "show_result" }) },
-      stamp,
-    );
+    const fa = rowDetails({ kind: "item", item: item({ name: "f", kind: "fa", command: "x", mode: "show_result" }) });
     expect([fa.primary, fa.secondary, fa.lines[2]]).toEqual(["Edit", undefined, "Host · Show result"]);
-    const timer = rowDetails({ kind: "item", item: inputs().items[4]! }, stamp);
-    expect(timer.primary).toBe("Run now");
-    expect(timer.lines.slice(2, 4)).toEqual(["Enabled · Calendar · * 02:00 UTC", "Shell script: make"]);
-    const preset = rowDetails({ kind: "sandbox", preset: inputs().sandboxPresets[0]! }, stamp);
+    const preset = rowDetails({ kind: "sandbox", preset: inputs().sandboxPresets[0]! });
     expect([preset.secondary, preset.more, preset.lines.at(-1)]).toEqual([
       "Remove",
       false,

@@ -24,10 +24,8 @@ import {
   GitMutationReqSchema,
   GitParentSchema,
   GitResultSchema,
-  LibraryReplySchema,
   RunWhereSchema,
   SessionResultSchema,
-  TimerPreviewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 
@@ -685,70 +683,5 @@ describe("Library", () => {
       "review-changes",
     );
     hub.stop();
-  });
-
-  it("rejects a timer preview after reconnect and keeps the reloaded catalog", async () => {
-    const pending = deferred<Uint8Array>();
-    let reads = 0;
-    const hub = await connect((method) =>
-      method === "POST"
-        ? pending.promise
-        : toBinary(LibraryReplySchema, create(LibraryReplySchema, { library: [{ name: String(++reads) }] })),
-    );
-    const service = new LibraryService(hub);
-    const release = service.watch();
-    const result = service.preview({ trigger: "active", schedule: "15min" });
-    hub.stop();
-    hub.start();
-    await Promise.resolve();
-    pending.resolve(toBinary(TimerPreviewSchema, create(TimerPreviewSchema, { nextAt: [10n] })));
-    await expect(result).rejects.toThrow(/connection changed/i);
-    await new Promise((done) => setTimeout(done, 0));
-    await Promise.resolve();
-    expect(service.items.value.get()?.[0]?.name).toBe("pushed");
-    expect(reads).toBe(1);
-    release();
-    hub.stop();
-  });
-  it("rereads timers only while the page is shown", async () => {
-    vi.useFakeTimers();
-    try {
-      const page = new ManualVisibility(true);
-      let reads = 0;
-      const transport: Transport = {
-        kind: "browser",
-        async http(_method, url) {
-          if (url === "/api/health" || url === "/api/sessions") return new Uint8Array();
-          reads++;
-          return toBinary(
-            LibraryReplySchema,
-            create(LibraryReplySchema, { library: [{ name: "nightly", kind: "timer" }] }),
-          );
-        },
-        async connect(): Promise<DaemonSocket> {
-          return { send() {}, close() {} };
-        },
-      };
-      const hub = new Hub(transport, undefined, page, new ManualLiveness());
-      hub.start();
-      await Promise.resolve();
-      const service = new LibraryService(hub);
-      const release = service.watch();
-      await vi.advanceTimersByTimeAsync(0);
-      const first = reads;
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(reads).toBe(first);
-      page.set(false);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(reads).toBe(first + 1);
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(reads).toBe(first + 2);
-      release();
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(reads).toBe(first + 2);
-      hub.stop();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

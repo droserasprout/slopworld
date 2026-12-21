@@ -38,10 +38,6 @@ function project(app: AppContext, name: string): Project | undefined {
 
 export function runItem(app: AppContext, item: LibraryItem, where: { project?: string; temp?: boolean } = {}): void {
   const { library } = app.services;
-  if (item.kind === "timer") {
-    void library.runTimer(item.name!).catch((error) => fail("Run now", error));
-    return;
-  }
   if (!runnable(item)) return;
   if (item.link === "ask" && where.project === undefined && !where.temp) {
     menuAtPointer(whereItems(app, item));
@@ -76,13 +72,6 @@ function whereItems(app: AppContext, item: LibraryItem): MenuItem[] {
   ];
 }
 
-function toggleTimer(app: AppContext, item: LibraryItem): void {
-  if (!item.timer) return;
-  void app.services.library
-    .save({ ...item, timer: { ...item.timer, enabled: !item.timer.enabled } }, item.name)
-    .catch((error) => fail(item.timer!.enabled ? "Disable" : "Enable", error));
-}
-
 export function removeItem(app: AppContext, item: LibraryItem): void {
   const name = item.name!;
   confirmDialog(
@@ -96,10 +85,6 @@ export function removeItem(app: AppContext, item: LibraryItem): void {
 
 function itemMenu(app: AppContext, item: LibraryItem): MenuItem[] {
   const items: MenuItem[] = [];
-  if (item.kind === "timer" && item.timer) {
-    items.push({ label: "Run now", run: () => runItem(app, item) });
-    items.push({ label: item.timer.enabled ? "Disable" : "Enable", run: () => toggleTimer(app, item) });
-  }
   // Prompts without execution settings are reusable text.
   if (runnable(item)) items.push({ label: "Run", run: () => runItem(app, item) });
   if (runnable(item) && item.link === "ask")
@@ -221,7 +206,7 @@ function rowMenu(app: AppContext, target: LibraryTarget): MenuItem[] {
 export function primaryAction(app: AppContext, target: LibraryTarget): void {
   switch (target.kind) {
     case "item":
-      if (target.item.kind === "timer" || runnable(target.item)) runItem(app, target.item);
+      if (runnable(target.item)) runItem(app, target.item);
       else editLibraryItem(target.item);
       return;
     case "template":
@@ -245,7 +230,7 @@ export function primaryAction(app: AppContext, target: LibraryTarget): void {
 export function secondaryAction(app: AppContext, target: LibraryTarget): void {
   switch (target.kind) {
     case "item":
-      if (target.item.kind === "timer" || runnable(target.item)) editLibraryItem(target.item);
+      if (runnable(target.item)) editLibraryItem(target.item);
       else if ((target.item.kind ?? "prompt") === "prompt") {
         void writeClipboard(app.hub.transport.kind, "clipboard", target.item.text ?? "").catch((error) =>
           fail("Copy text", error),

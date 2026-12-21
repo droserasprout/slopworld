@@ -6,7 +6,6 @@
 import { createEffect, createMemo, For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { Value } from "../../hub/value";
-import { formatLocal } from "../../platform/locale";
 import { Button, TextInput } from "../../ui/kit/Fields";
 import { fail } from "../../ui/kit/failure";
 import { Icon } from "../../ui/kit/Icon";
@@ -132,7 +131,7 @@ function LibraryActions() {
 
 function LibraryTab() {
   const app = useApp();
-  const { library, launchCatalog, projects, preferences } = app.services;
+  const { library, launchCatalog, projects } = app.services;
   const items = useValue(library.items.value);
   const itemsError = useValue(library.items.error);
   const templates = useValue(launchCatalog.templates.value);
@@ -142,7 +141,6 @@ function LibraryTab() {
   const catalog = useValue(projects.catalog.value);
   const catalogError = useValue(projects.catalog.error);
   const status = useValue(app.hub.status);
-  const layers = useValue(preferences.layers);
   const filter = useValue(projectFilter);
   const foldState = useValue(folded);
   const selected = useValue(selectedKey);
@@ -187,7 +185,6 @@ function LibraryTab() {
     return undefined;
   });
 
-  const stamp = (seconds: bigint) => formatLocal(new Date(Number(seconds) * 1000), layers().device);
   const error = () => itemsError() ?? templatesError() ?? presetsError() ?? catalogError();
   const empty = () =>
     status().kind !== "connected"
@@ -273,7 +270,7 @@ function LibraryTab() {
                         tabindex="-1"
                         aria-level={2}
                         aria-selected={selected() === row().key ? "true" : "false"}
-                        title={rowTooltip(row(), stamp)}
+                        title={rowTooltip(row())}
                         onClick={(event) => click(event, row())}
                         onContextMenu={(event) => click(event, row())}
                       >
@@ -290,7 +287,7 @@ function LibraryTab() {
       </div>
       <Show when={selectedRow()} keyed>
         {(row) => {
-          const details = () => rowDetails(row.target, stamp);
+          const details = () => rowDetails(row.target);
           return (
             <div class="library-details" aria-label={`Details: ${row.label}`} role="region">
               <div class="library-detail-lines" title={details().tooltip}>

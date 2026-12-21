@@ -37,7 +37,6 @@ import { openRowMenu, primaryAction, runItem, secondaryAction } from "../src/vie
 function setup() {
   const library = {
     run: vi.fn(async () => "started"),
-    runTimer: vi.fn(async () => {}),
     save: vi.fn(async () => {}),
     remove: vi.fn(async () => {}),
     temporaryRoot: { value: { get: () => "/tmp/lib" } },
@@ -113,22 +112,6 @@ describe("running a Library entry", () => {
 });
 
 describe("Library row menus", () => {
-  it("toggles a timer from its current state", async () => {
-    const { app, library } = setup();
-    const timer = item({ kind: "timer", timer: { enabled: true, trigger: "startup" } });
-    openRowMenu(app, target({ kind: "item", item: timer }), { x: 1, y: 2 });
-    expect(menu().map(({ label }) => label)).toEqual(["Run now", "Disable", "Edit", "Duplicate", "Delete"]);
-    choose(menu(), "Disable");
-    expect(library.save).toHaveBeenCalledWith(
-      expect.objectContaining({ timer: expect.objectContaining({ enabled: false }) }),
-      "it",
-    );
-    library.runTimer.mockRejectedValueOnce(new Error("no"));
-    choose(menu(), "Run now");
-    await settle();
-    expect(ui.fail).toHaveBeenCalledWith("Run now", expect.any(Error));
-  });
-
   it("deletes an entry only once confirmed", () => {
     const { app, library } = setup();
     openRowMenu(app, target({ kind: "item", item: item({ kind: "prompt" }) }));

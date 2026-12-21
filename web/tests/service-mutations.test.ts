@@ -337,17 +337,17 @@ describe("launch catalog", () => {
 });
 
 describe("library", () => {
-  it("saves one change at a time and never sends back a timer's status", async () => {
+  it("saves one change at a time", async () => {
     let release!: () => void;
     const { hub, last } = fakeHub({ "POST library": () => new Promise<void>((resolve) => (release = resolve)) });
     const library = new LibraryService(hub);
-    const saving = library.save({ name: "a", timerStatus: {} });
+    const saving = library.save({ name: "a" });
     expect(library.busy.get()).toBe(true);
     await expect(library.remove("b")).rejects.toThrow("already being saved");
     release();
     await saving;
     expect(library.busy.get()).toBe(false);
-    expect(last("POST library")).toEqual({ body: { name: "a", timerStatus: undefined } });
+    expect(last("POST library")).toEqual({ body: { name: "a" } });
     await library.save({ name: "b" }, "a");
     expect(last("PUT libraryItem")).toMatchObject({ params: { name: "a" }, body: { name: "b" } });
   });
@@ -371,13 +371,9 @@ describe("library", () => {
   it("reports a reconnect during any operation as unknown", async () => {
     const reconnect = () => fake.reconnect();
     const fake = fakeHub({
-      "POST timerRun": reconnect,
-      "POST timerPreview": reconnect,
       "POST libraryItemRun": reconnect,
     });
     const library = new LibraryService(fake.hub);
-    await expect(library.runTimer("a")).rejects.toThrow("Connection changed");
-    await expect(library.preview({})).rejects.toThrow("Connection changed");
     await expect(library.run("a", {})).rejects.toThrow("Connection changed");
     expect(library.busy.get()).toBe(false);
   });
@@ -391,27 +387,20 @@ describe("library", () => {
     expect(() => library.pastePrompt("prompt", "agent")).toThrow("Connect");
   });
 
-  it("polls only while watched, and only for timers", async () => {
+  it("reads while watched and never polls", async () => {
     vi.useFakeTimers();
     try {
-      let kind = "prompt";
-      const { hub, routes } = fakeHub({ "GET library": () => ({ library: [{ kind }] }) });
+      const { hub, routes } = fakeHub({ "GET library": () => ({ library: [{ kind: "prompt" }] }) });
       const library = new LibraryService(hub);
       const first = library.watch();
       const second = library.watch();
-      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(routes()).toHaveLength(1);
-      kind = "timer";
-      await library.items.refresh();
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(routes()).toHaveLength(4);
       first();
       first();
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(routes()).toHaveLength(5);
       second();
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(routes()).toHaveLength(5);
+      expect(routes()).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

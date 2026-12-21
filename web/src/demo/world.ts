@@ -249,21 +249,6 @@ const libraryItems: LibraryInit[] = [
   { name: "Explain this project", kind: "prompt", agentTemplate: "review", text: "Read the README and summarize it." },
   { name: "Working tree status", kind: "shell", host: true, project: "slopworld", command: "git status --short" },
   { name: "Count lines", kind: "fa", command: "wc -l {{ absolute_path }}", mode: "show" },
-  {
-    name: "Morning dependency check",
-    kind: "timer",
-    timer: {
-      enabled: true,
-      trigger: "calendar",
-      schedule: "Mon..Fri 09:00",
-      timezone: "Europe/Lisbon",
-      action: "worker",
-      template: "tests",
-      project: "slopworld",
-      prompt: "Review instructions",
-    },
-    timerStatus: { state: "waiting", outcome: "ok", lastAt: minutesAgo(190), nextAt: minutesAgo(-1250) },
-  },
 ];
 
 /** Refuse a request as the daemon does: the client shows `message`. */

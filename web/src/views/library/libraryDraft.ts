@@ -7,19 +7,10 @@ export type LibraryDraft = Pick<
   LibraryItem,
   "name" | "kind" | "link" | "mode" | "text" | "command" | "host" | "agentTemplate" | "project"
 >;
-export type TimerDraft = RequestOf<"timerPreview", "POST">;
-
-export function calendarFields(timer: TimerDraft): { days: string; time: string } {
-  if (timer.trigger !== "calendar") return { days: "Mon..Fri", time: "09:00" };
-  const parts = (timer.schedule ?? "").trim().split(/\s+/).filter(Boolean);
-  return { days: parts.length > 1 ? parts[0]! : "*", time: parts.at(-1) ?? "09:00" };
-}
-
-export function libraryRequest(draft: LibraryDraft, timer: TimerDraft): RequestOf<"library", "POST"> {
+export function libraryRequest(draft: LibraryDraft): RequestOf<"library", "POST"> {
   const name = draft.name?.trim();
   if (!name) throw new Error("Enter a Library item name.");
   const body = { name, kind: draft.kind, link: "project" };
-  if (draft.kind === "timer") return { ...body, timer };
   if (draft.kind === "fa") {
     if (!draft.command?.trim()) throw new Error("Enter a file action command.");
     return { ...body, command: draft.command, mode: draft.mode };

@@ -11,7 +11,7 @@ import type { Command, CommandChoice } from "../../workspace/commands";
 import { editLibraryItem } from "./LibraryEditor";
 import { removeItem, runItem } from "./libraryActions";
 
-const KIND_WORDS: Record<string, string> = { prompt: "prompt", shell: "shell", fa: "fileaction", timer: "timer" };
+const KIND_WORDS: Record<string, string> = { prompt: "prompt", shell: "shell", fa: "fileaction" };
 
 export function libraryCommands(app: AppContext): Command[] {
   const items = () => app.services.library.items.value.get() ?? [];

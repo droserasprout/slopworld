@@ -23,7 +23,7 @@ import {
   templateSettings,
 } from "../src/views/agents/sessionDraft";
 import { workerRequest } from "../src/views/agents/workerDraft";
-import { calendarFields, libraryRequest } from "../src/views/library/libraryDraft";
+import { libraryRequest } from "../src/views/library/libraryDraft";
 import {
   draftChecks,
   draftGates,
@@ -270,24 +270,15 @@ describe("project drafts", () => {
 describe("Library drafts", () => {
   it("keeps the workspace of a temporary errand and drops stale execution options from reusable text", () => {
     const prompt = { name: " review ", kind: "prompt", link: "temp", project: "context", text: "Review this." };
-    const errand = libraryRequest({ ...prompt, agentTemplate: "reviewer" }, {});
+    const errand = libraryRequest({ ...prompt, agentTemplate: "reviewer" });
     expect(errand).toMatchObject({ name: "review", project: "context", link: "temp", agentTemplate: "reviewer" });
-    expect(libraryRequest({ ...prompt, command: "unused" }, {})).toEqual({
+    expect(libraryRequest({ ...prompt, command: "unused" })).toEqual({
       name: "review",
       kind: "prompt",
       link: "ask",
       text: "Review this.",
     });
-    expect(() => libraryRequest({ name: "file", kind: "fa", command: " " }, {})).toThrow("file action command");
-  });
-
-  it("opens calendar schedules in separate editable fields", () => {
-    expect(calendarFields({ trigger: "calendar", schedule: "Mon..Fri 09:30" })).toEqual({
-      days: "Mon..Fri",
-      time: "09:30",
-    });
-    expect(calendarFields({ trigger: "calendar", schedule: "18:30" })).toEqual({ days: "*", time: "18:30" });
-    expect(calendarFields({ trigger: "interval", schedule: "2h" })).toEqual({ days: "Mon..Fri", time: "09:00" });
+    expect(() => libraryRequest({ name: "file", kind: "fa", command: " " })).toThrow("file action command");
   });
 });
 

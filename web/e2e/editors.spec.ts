@@ -43,8 +43,7 @@ test.afterAll(async ({ request }) => {
   for (const name of ["editor-template", "editor-worker-template"]) {
     await removeTemplate(request, name).catch((error: Error) => failures.push(error.message.split("\n")[0]!));
   }
-  for (const name of ["editor-prompt", "editor-shell", "editor-count", "editor-timer"])
-    await call("delete", `/api/library/${name}`);
+  for (const name of ["editor-prompt", "editor-shell", "editor-count"]) await call("delete", `/api/library/${name}`);
   for (const name of ["Editor-Project", "Submit-Project"]) await call("delete", `/api/projects/${name}`);
   expect(failures).toEqual([]);
 });
@@ -431,7 +430,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await temp.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("Library dialogs save a prompt, a shell script, a file action and a timer; the file action shows its result", async ({
+test("Library dialogs save a prompt, a shell script and a file action; the file action shows its result", async ({
   page,
 }) => {
   const add = async (kind: string) => {
@@ -468,19 +467,6 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
   await action.getByRole("button", { name: "Save", exact: true }).click();
   await expect(action).toHaveCount(0);
 
-  const timer = await add("Timer");
-  await input(timer, "Name").fill("editor-timer");
-  await pick(page, timer, "When", "Calendar");
-  await input(timer, "Days").fill("Mon..Fri");
-  await input(timer, "Time (24-hour HH:MM)").fill("09:30");
-  await pick(page, timer, "Action", "Shell script");
-  await pick(page, timer, "Library shell command", "editor-shell");
-  await timer.getByRole("button", { name: "Preview schedule" }).click();
-  // Three upcoming runs at 09:30, weekdays only.
-  await expect(timer.getByText(/9:30.* · .*9:30.* · .*9:30/)).toBeVisible();
-  await timer.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(timer).toHaveCount(0);
-
   const items = await library();
   const item = (name: string) => items.find((entry) => entry.name === name);
   expect(item("editor-prompt")).toMatchObject({ kind: "prompt", text: "Say hello." });
@@ -493,24 +479,18 @@ test("Library dialogs save a prompt, a shell script, a file action and a timer; 
     text: "echo editor-shell-ran",
   });
   expect(item("editor-count")).toMatchObject({ kind: "fa", mode: "show_result", command: "wc -l {{ relative_path }}" });
-  expect(item("editor-timer")?.timer).toMatchObject({
-    trigger: "calendar",
-    schedule: "Mon..Fri 09:30",
-    action: "shell",
-    shell: "editor-shell",
-  });
 
   // Editing keeps the saved values; the file action runs from the Files menu and shows its output.
   await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Library" }).click();
   const entry = page
     .getByRole("region", { name: "Library" })
     .locator(".browse-row")
-    .filter({ hasText: "editor-timer" });
+    .filter({ hasText: "editor-shell" });
   await entry.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  const edit = page.getByRole("dialog", { name: "Edit 'editor-timer'" });
-  await expect(input(edit, "Days")).toHaveValue("Mon..Fri");
-  await expect(selector(edit, "Library shell command")).toHaveText(/editor-shell/);
+  const edit = page.getByRole("dialog", { name: "Edit 'editor-shell'" });
+  await expect(input(edit, "Command line")).toHaveValue("echo editor-shell-ran");
+  await expect(selector(edit, "Project workspace")).toHaveText(new RegExp(project));
   await edit.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Files" }).click();

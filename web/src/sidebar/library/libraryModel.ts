@@ -19,7 +19,6 @@ export const CATEGORY = {
   prompts: "Prompts",
   shell: "Shell scripts",
   fileActions: "File actions",
-  timers: "Timers",
   projects: "Projects",
   worktrees: "Worktrees",
   sandboxPresets: "Sandbox presets",
@@ -83,13 +82,7 @@ export function runnable(item: LibraryItem): boolean {
 }
 
 function itemCategory(item: LibraryItem): Category {
-  return item.kind === "shell"
-    ? CATEGORY.shell
-    : item.kind === "timer"
-      ? CATEGORY.timers
-      : item.kind === "fa"
-        ? CATEGORY.fileActions
-        : CATEGORY.prompts;
+  return item.kind === "shell" ? CATEGORY.shell : item.kind === "fa" ? CATEGORY.fileActions : CATEGORY.prompts;
 }
 
 const contains = (value: string | undefined, query: string) =>
@@ -232,14 +225,7 @@ export function firstLine(text: string | undefined): string {
   return nl < 0 ? value : `${value.slice(0, nl)} ...`;
 }
 
-const KIND_NAMES: Record<string, string> = { shell: "Shell", timer: "Timer", fa: "File Action" };
-const TRIGGERS: Record<string, string> = {
-  calendar: "Calendar",
-  startup: "After daemon startup",
-  active: "After activation",
-  interval: "Repeat interval",
-};
-const ACTIONS: Record<string, string> = { prompt: "Prompt", worker: "Worker", shell: "Shell script" };
+const KIND_NAMES: Record<string, string> = { shell: "Shell", fa: "File Action" };
 const FILE_MODES: Record<string, string> = {
   show_result: "Show result",
   open_terminal: "Open terminal",
@@ -264,25 +250,8 @@ export interface RowDetails {
   readonly more: boolean;
 }
 
-function itemSummary(item: LibraryItem, stamp: (seconds: bigint) => string): string[] {
+function itemSummary(item: LibraryItem): string[] {
   const lines = [item.name ?? "", KIND_NAMES[item.kind ?? ""] ?? "Prompt"];
-  const timer = item.kind === "timer" ? item.timer : undefined;
-  if (timer) {
-    lines.push(
-      `${timer.enabled ? "Enabled" : "Paused"} · ${TRIGGERS[timer.trigger] ?? "Choose a trigger"} · ${timer.schedule}` +
-        (timer.trigger === "calendar" ? ` ${timer.timezone}` : ""),
-    );
-    lines.push(
-      `${ACTIONS[timer.action] ?? "Choose an action"}: ${timer.action === "shell" ? timer.shell : timer.prompt}`,
-    );
-    if (timer.action === "worker") lines.push(`${timer.template} · ${timer.project}`);
-    const status = item.timerStatus;
-    if (status) {
-      lines.push(`${status.state} · ${status.outcome}`);
-      if (status.lastAt > 0n) lines.push(`Last: ${stamp(status.lastAt)}`);
-      if (status.nextAt > 0n) lines.push(`Next: ${stamp(status.nextAt)}`);
-    }
-  }
   if (runnable(item)) {
     lines.push(item.link === "ask" ? "Choose a project when you run this item." : `In: ${where(item)}`);
     lines.push(`Runs with: ${item.host ? "Host" : item.agentTemplate || "Not configured"}`);
@@ -331,12 +300,11 @@ export function projectSummary(project: Project): string {
 
 const sourceName = (source: string | undefined) => (source === "override" ? "user override" : "user");
 
-export function rowDetails(target: LibraryTarget, stamp: (seconds: bigint) => string): RowDetails {
+export function rowDetails(target: LibraryTarget): RowDetails {
   switch (target.kind) {
     case "item": {
       const { item } = target;
-      const { lines, tooltip } = withContent(itemSummary(item, stamp), item.kind === "fa" ? item.command : item.text);
-      if (item.kind === "timer") return { lines, tooltip, primary: "Run now", secondary: "Edit", more: true };
+      const { lines, tooltip } = withContent(itemSummary(item), item.kind === "fa" ? item.command : item.text);
       const run = runnable(item);
       return {
         lines,
@@ -428,11 +396,11 @@ function sandboxDetails(preset: SandboxPreset): string[] {
 }
 
 /** Row hover text: the summary plus the content's first line. */
-export function rowTooltip(row: LibraryRow, stamp: (seconds: bigint) => string): string {
+export function rowTooltip(row: LibraryRow): string {
   const { target } = row;
   switch (target.kind) {
     case "item": {
-      const lines = itemSummary(target.item, stamp);
+      const lines = itemSummary(target.item);
       const content = target.item.kind === "fa" ? target.item.command : target.item.text;
       return [...lines, ...(content ? [firstLine(content)] : [])].join("\n");
     }
@@ -447,7 +415,7 @@ export function rowTooltip(row: LibraryRow, stamp: (seconds: bigint) => string):
     case "worktree":
       return `${row.label}\n${target.tree.path}`;
     default:
-      return rowDetails(target, stamp).tooltip;
+      return rowDetails(target).tooltip;
   }
 }
 
