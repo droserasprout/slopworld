@@ -3,7 +3,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::config::PermissionScope;
-use crate::flows::events::Actor;
+use crate::flows::events::{Actor, EventSource};
 use crate::flows::exec::{Checked, Executed};
 use crate::flows::executor::tests::{AGENT, ELSEWHERE, Fixture, OTHER, STRANGER, agent_ref, ready};
 use crate::flows::store::{Outcome, WaitSpec};
@@ -642,4 +642,53 @@ async fn a_task_that_ends_while_its_run_is_cancelled_keeps_its_result() {
     crate::flows::exec::Executor::cancel(&fixture.executor, &ctx)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn a_recipient_that_moves_after_its_authorization_is_refused_with_no_task_and_no_event() {
+    use crate::flows::executor::tests::PROJECT;
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    ctx.permissions.followup = PermissionScope::ProjectAgents;
+    let app = &fixture.app;
+    let log = &app.services.flow_events.workspace;
+    let sent = || {
+        log.read_after(0, 100)
+            .unwrap()
+            .into_iter()
+            .filter(|event| matches!(event.kind, crate::flows::events::EventKind::TaskSent { .. }))
+            .count()
+    };
+
+    // Authorized while in the run's project, and still there at commit: sent there.
+    let to = super::recipient(app, &ctx, &json!("other")).await.unwrap();
+    let task = super::create(app, &ctx, to, "Stay".into(), Default::default())
+        .await
+        .unwrap();
+    assert_eq!(task.project_id, PROJECT);
+    assert_eq!(sent(), 1);
+
+    // Authorized, then moved to another project while the cards were looked up.
+    let to = super::recipient(app, &ctx, &json!("other")).await.unwrap();
+    {
+        let mut config = fixture.manager.config_authority.write().await;
+        let other = config
+            .sessions
+            .iter_mut()
+            .find(|s| s.state_id == OTHER)
+            .unwrap();
+        other.project = "elsewhere".into();
+    }
+    let refused = super::create(app, &ctx, to, "Moved".into(), Default::default())
+        .await
+        .unwrap_err();
+    assert!(format!("{refused:#}").contains("`followup`"), "{refused:#}");
+    let tasks = app.sessions.task_store().all_tasks_async().await.unwrap();
+    assert!(tasks.iter().all(|task| task.body != "Moved"));
+    assert_eq!(sent(), 1, "no event");
+    // Asked again, the moved agent is out of the run's reach.
+    let error = fixture
+        .error(&ctx, "task.send", json!({"to": "other", "text": "x"}))
+        .await;
+    assert!(error.contains("`followup`"), "{error}");
 }

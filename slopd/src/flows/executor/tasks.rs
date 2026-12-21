@@ -178,15 +178,26 @@ pub(super) async fn session(app: &Application, agent: &AgentRef) -> Result<Optio
 
 /// The recipient `to` names, after `run reassign`'s override: it replaces an agent given by
 /// value (the run's `agent` input is one), never `host` or a name string.
-async fn recipient(app: &Application, ctx: &RunContext, to: &Json) -> Result<Participant> {
+/// A task recipient the run was authorized to reach.
+struct Recipient {
+    participant: Participant,
+    /// The project ID the agent was in when it was authorized (empty: in none); `None` for
+    /// the host.
+    project: Option<String>,
+}
+
+async fn recipient(app: &Application, ctx: &RunContext, to: &Json) -> Result<Recipient> {
     let agent = match &ctx.agent_override {
         Some(replacement) if AgentRef::by_value(to) => AgentRef::parse(replacement)?,
         _ => AgentRef::parse(to)?,
     };
     let Some(session) = session(app, &agent).await? else {
-        return Ok(Participant {
-            name: crate::tasks::HOST.to_owned(),
-            identity: crate::tasks::HOST.to_owned(),
+        return Ok(Recipient {
+            participant: Participant {
+                name: crate::tasks::HOST.to_owned(),
+                identity: crate::tasks::HOST.to_owned(),
+            },
+            project: None,
         });
     };
     let project = project(app, ctx).await?;
@@ -194,10 +205,48 @@ async fn recipient(app: &Application, ctx: &RunContext, to: &Json) -> Result<Par
     if session.state_id.is_empty() {
         bail!("agent {} has no stable identity", session.name);
     }
-    Ok(Participant {
-        name: session.name,
-        identity: session.state_id,
+    let in_project = app
+        .config_authority
+        .read_config()
+        .await
+        .project(&session.project)
+        .map(|project| project.id.clone())
+        .unwrap_or_default();
+    Ok(Recipient {
+        participant: Participant {
+            name: session.name,
+            identity: session.state_id,
+        },
+        project: Some(in_project),
     })
+}
+
+/// Sends the task under the session boundary, held through its commit, so no agent moves
+/// in between: the recipient must still be in the project it was authorized in. One that
+/// moved since (while cards were looked up) is refused as out of reach, with no task and no
+/// event. The task is in that project, otherwise the run's.
+async fn create(
+    app: &Application,
+    ctx: &RunContext,
+    to: Recipient,
+    text: String,
+    mut options: TaskOptions,
+) -> Result<Task> {
+    let sessions = app.sessions.clone();
+    let sender = participant(ctx);
+    options.projects.sender.clone_from(&ctx.project);
+    app.sessions
+        .owned_session_read_operation(async move {
+            if let Some(authorized) = &to.project {
+                let now = sessions.participant_project(&to.participant.identity).await;
+                require(now.as_ref() == Some(authorized), "followup")?;
+                options.projects.recipient.clone_from(authorized);
+            }
+            sessions
+                .create_task_with(sender, to.participant, text, None, options)
+                .await
+        })
+        .await
 }
 
 /// The cards a task is linked to: given cards, and the cards linking a given worktree.
@@ -311,16 +360,9 @@ async fn send(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     let options = TaskOptions {
         result,
         hold_gate: args.wait,
-        // The run is the sender; the sessions cannot name its project.
-        projects: TaskProjects {
-            sender: ctx.project.clone(),
-            ..TaskProjects::default()
-        },
+        ..TaskOptions::default()
     };
-    let task = app
-        .sessions
-        .create_task_with(participant(ctx), to, args.text, None, options)
-        .await?;
+    let task = create(app, ctx, to, args.text, options).await?;
     if let Some((boards, cards)) = linked {
         boards.link_task(app, ctx, &cards, &task.id).await?;
     }

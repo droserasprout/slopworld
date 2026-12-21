@@ -29,10 +29,16 @@ impl SessionRuntime {
     ) -> Result<Task> {
         let projects = &mut options.projects;
         if projects.recipient.is_empty() {
-            projects.recipient = self.participant_project(&to.identity).await;
+            projects.recipient = self
+                .participant_project(&to.identity)
+                .await
+                .unwrap_or_default();
         }
         if projects.recipient.is_empty() && projects.sender.is_empty() {
-            projects.sender = self.participant_project(&from.identity).await;
+            projects.sender = self
+                .participant_project(&from.identity)
+                .await
+                .unwrap_or_default();
         }
         let mut reserved: Vec<_> = self
             .config_authority
@@ -54,18 +60,17 @@ impl SessionRuntime {
             .await
     }
 
-    /// The project ID of the session with this stable identity; empty for the host, a flow
-    /// run, a session in no project or one that is gone.
-    async fn participant_project(&self, identity: &str) -> String {
-        let Some(session) = self.session_cfg_by_identity(identity).await else {
-            return String::new();
-        };
-        self.config_authority
+    /// The project ID of the session with this stable identity, empty for one in no
+    /// project; `None` when no session has it (the host, a flow run, a session that is gone).
+    pub(crate) async fn participant_project(&self, identity: &str) -> Option<String> {
+        let session = self.session_cfg_by_identity(identity).await?;
+        let project = self
+            .config_authority
             .read_config()
             .await
             .project(&session.project)
-            .map(|project| project.id.clone())
-            .unwrap_or_default()
+            .map(|project| project.id.clone());
+        Some(project.unwrap_or_default())
     }
 
     /// A task's sender or recipient: the host or a session. Call under the session
