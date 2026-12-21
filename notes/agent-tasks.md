@@ -34,6 +34,11 @@ See [workers](daemon-workers.md) for startup and failure,
 
 Project planning and informational assignments belong to [Board](project-boards.md).
 
+A task's `project_id` is fixed at creation: the recipient's project then, otherwise the
+sender's (a run's is its flow's), empty when neither is in one. Moving an agent later does
+not change it. Task events carry it, or the finish gate's project once a round ran; flow
+triggers and event waits match it exactly. Records from before the field have none.
+
 The finish gate (`application/finish_gate.rs`, SW-518) is the only writer of `checking`.
 It keeps the recipient's result in the task's persisted `gate` record while one round of
 checks runs, along with the project and worktree IDs, so a restart can rerun the round

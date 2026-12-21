@@ -102,6 +102,7 @@ impl Records {
                 "result",
                 "fields",
                 "hold_gate",
+                "project_id",
                 "storage_order",
             ],
         )?;

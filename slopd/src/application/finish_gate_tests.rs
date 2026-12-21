@@ -428,6 +428,7 @@ async fn a_held_task_is_gated_with_the_project_gate_off_and_records_the_pass() {
                 crate::tasks::TaskOptions {
                     result: Vec::new(),
                     hold_gate: true,
+                    ..Default::default()
                 },
             )
         })

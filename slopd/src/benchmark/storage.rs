@@ -43,6 +43,7 @@ fn benchmark_tasks(scratch: &Scratch) -> Result<()> {
                 result: Vec::new(),
                 fields: None,
                 hold_gate: false,
+                project_id: String::new(),
             };
             let mut raw = toml::Value::try_from(&task)?;
             raw.as_table_mut()

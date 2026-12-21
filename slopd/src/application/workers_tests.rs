@@ -485,7 +485,7 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
     let app = crate::application::test_application(Config::default());
     let workers = Workers::new(&app);
     let config = Config {
-        projects: vec![crate::config::ProjectCfg::at("repo", "/repo")],
+        projects: vec![crate::config::ProjectCfg::at("repo", "/repo").with_id("1000000000000001")],
         library: vec![
             crate::config::LibraryItemCfg::named("Review")
                 .with_text("Review {{ project }} in {{ directory }} as {{ agent }}"),
@@ -537,6 +537,8 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
         format!("Review repo in /repo as {}", tasks[0].to)
     );
     assert_eq!(tasks[0].status, crate::tasks::Status::Failed);
+    // The worker was not registered when its task was created: the plan named its project.
+    assert_eq!(tasks[0].project_id, "1000000000000001");
 }
 
 fn slot_task(id: &str, from: &str, to: &str, status: &str, worker: bool) -> crate::tasks::Task {

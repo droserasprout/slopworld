@@ -1,7 +1,7 @@
 //! Task events from the real task store: sending, status changes, finishing, reopening
 //! and removal, each attributed to the authenticated writer the store was handed (never
-//! to a name matched afterwards); and a log that cannot append never fails the task
-//! change.
+//! to a name matched afterwards), each in the task's project (the finish gate's when it
+//! ran); and a log that cannot append never fails the task change.
 use super::*;
 use crate::flows::events::{Cause, EventSource, WorkspaceEvent};
 use crate::tasks::{Participant, Tasks, Writer};
@@ -54,6 +54,28 @@ impl Fixture {
             .create_owned(from, participant("worker", "w-id"), "Do it".into(), None)
             .unwrap()
             .id
+    }
+
+    /// A task from `lead` to `worker` created in project `project`.
+    fn send_in(&mut self, project: &str) -> String {
+        let options = crate::tasks::TaskOptions {
+            projects: crate::tasks::TaskProjects {
+                recipient: project.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        self.tasks
+            .create_with(lead(), worker(), "Do it".into(), None, options)
+            .unwrap()
+            .id
+    }
+
+    fn projects(&self) -> Vec<String> {
+        self.events()
+            .into_iter()
+            .map(|event| event.project)
+            .collect()
     }
 
     fn events(&self) -> Vec<WorkspaceEvent> {
@@ -326,4 +348,93 @@ fn an_agent_named_slopd_is_an_agent_and_only_store_writes_are_the_daemons() {
             }
         )
     );
+}
+
+#[test]
+fn every_event_of_an_ungated_task_carries_the_project_it_was_created_in() {
+    let mut f = fixture(None);
+    let id = f.send_in("p-id");
+    for status in [Status::Accepted, Status::Done] {
+        f.tasks
+            .update("w-id", &worker(), &id, status, None)
+            .unwrap();
+    }
+    f.tasks.remove(&lead(), &id, false).unwrap();
+    assert_eq!(f.projects(), ["p-id"; 4]);
+    // A task created in no project stays in none.
+    let loose = f.send(lead());
+    f.tasks
+        .update("w-id", &worker(), &loose, Status::Done, None)
+        .unwrap();
+    assert_eq!(f.projects()[4..], ["", ""]);
+}
+
+#[test]
+fn a_gated_task_is_in_the_gates_project_and_a_skipped_gate_falls_back() {
+    let mut f = fixture(None);
+    let id = f.send_in("p-id");
+    let gate = crate::tasks::Gate {
+        project_id: "gate-id".into(),
+        ..Default::default()
+    };
+    f.tasks
+        .update_gated(
+            "w-id",
+            Writer::Daemon,
+            &id,
+            Status::Checking,
+            None,
+            Some(gate),
+            None,
+        )
+        .unwrap();
+    f.tasks
+        .update_gated(
+            "w-id",
+            Writer::Daemon,
+            &id,
+            Status::Failed,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    // A gate record that names no checkout (skipped before one was chosen).
+    let skipped = f.send_in("p-id");
+    let gate = crate::tasks::Gate {
+        skipped: "no checks".into(),
+        ..Default::default()
+    };
+    f.tasks
+        .update_gated(
+            "w-id",
+            Writer::Daemon,
+            &skipped,
+            Status::Done,
+            None,
+            Some(gate),
+            None,
+        )
+        .unwrap();
+    assert_eq!(f.projects(), ["p-id", "gate-id", "gate-id", "p-id", "p-id"]);
+}
+
+#[test]
+fn a_tasks_project_survives_a_reload_and_older_records_have_none() {
+    let mut f = fixture(None);
+    let id = f.send_in("p-id");
+    let data = f._dir.path().join("data");
+    let record = data.join("tasks").join(format!("{id}.toml"));
+    let reload = || Tasks::load_records(&data).unwrap().get_any(&id).unwrap();
+    assert_eq!(reload().project_id, "p-id");
+    // A record written before tasks had a project.
+    let text = std::fs::read_to_string(&record).unwrap();
+    let older: String = text
+        .lines()
+        .filter(|line| !line.starts_with("project_id"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(older, text);
+    std::fs::write(&record, older).unwrap();
+    assert_eq!(reload().project_id, "");
 }

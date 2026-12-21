@@ -191,6 +191,12 @@ pub struct Task {
     /// gate is off (a flow's `wait=True`), as long as the project has checks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hold_gate: bool,
+    /// The project ID the task belongs to, fixed at creation: its recipient's project then,
+    /// otherwise its sender's; empty when neither was in one, and in records written before
+    /// tasks had a project. Task events carry it (`application::flow_events`); a later move
+    /// of either agent does not change it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) project_id: String,
 }
 
 /// What a sender sets on a new task besides its participants and body.
@@ -198,6 +204,28 @@ pub struct Task {
 pub(crate) struct TaskOptions {
     pub(crate) result: Vec<result::ResultField>,
     pub(crate) hold_gate: bool,
+    /// The participants' project IDs. The session runtime fills an empty one from the
+    /// participant's session; a caller sets one the sessions cannot name yet (a worker
+    /// not registered yet, a flow run's project).
+    pub(crate) projects: TaskProjects,
+}
+
+/// The project IDs of a new task's participants, empty for one in no project.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TaskProjects {
+    pub(crate) recipient: String,
+    pub(crate) sender: String,
+}
+
+impl TaskProjects {
+    /// The task's project: the recipient's, otherwise the sender's.
+    fn task_project(self) -> String {
+        if self.recipient.is_empty() {
+            self.sender
+        } else {
+            self.recipient
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +304,7 @@ impl Task {
             result: self.result.clone(),
             fields: self.fields.clone(),
             hold_gate: self.hold_gate,
+            project_id: self.project_id.clone(),
         }
     }
 

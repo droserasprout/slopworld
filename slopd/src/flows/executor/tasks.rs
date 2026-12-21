@@ -27,7 +27,7 @@ use crate::flows::exec::{Checked, Executed, RunContext};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::shared::wire;
 use crate::tasks::result::{declaration_from_json, fields_json};
-use crate::tasks::{Participant, Status, Task, TaskOptions, Writer};
+use crate::tasks::{Participant, Status, Task, TaskOptions, TaskProjects, Writer};
 
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     match call.name.as_str() {
@@ -311,6 +311,11 @@ async fn send(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     let options = TaskOptions {
         result,
         hold_gate: args.wait,
+        // The run is the sender; the sessions cannot name its project.
+        projects: TaskProjects {
+            sender: ctx.project.clone(),
+            ..TaskProjects::default()
+        },
     };
     let task = app
         .sessions
@@ -556,6 +561,10 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
         options: TaskOptions {
             result,
             hold_gate: args.wait,
+            projects: TaskProjects {
+                sender: ctx.project.clone(),
+                ..TaskProjects::default()
+            },
         },
         run: Some(run),
     };

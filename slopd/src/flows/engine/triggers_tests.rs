@@ -523,3 +523,100 @@ flow(name="Hourly", on=schedule(every="1h"), main=main)
     h.settle().await;
     assert_eq!(runs_of(&h, "hourly").await.len(), 1, "no second run");
 }
+
+/// The real config's ID for the harness's project, whose own ID is no storage ID.
+const REPO: &str = "1000000000000001";
+
+/// Agents `a` and `b` in project [`REPO`], `c` in another, with the daemon's real task store
+/// writing its events to a real workspace log.
+struct RealTasks {
+    manager: std::sync::Arc<crate::session::SessionRuntime>,
+    app: crate::application::Application,
+}
+
+impl RealTasks {
+    fn new() -> Self {
+        use crate::config::{Config, ProjectCfg, SessionCfg};
+        let agent = |name: &str, project: &str| {
+            SessionCfg::named(name)
+                .in_project(project)
+                .with_state_id(format!("{:0>16x}", name.as_bytes()[0]))
+        };
+        let manager = crate::session::test_manager(Config {
+            projects: vec![
+                ProjectCfg::at("repo", "/repo").with_id(REPO),
+                ProjectCfg::at("elsewhere", "/elsewhere").with_id("2000000000000002"),
+            ],
+            sessions: vec![
+                agent("a", "repo"),
+                agent("b", "repo"),
+                agent("c", "elsewhere"),
+            ],
+            ..Default::default()
+        });
+        let app = crate::application::Application::from_runtime(&manager);
+        Self { manager, app }
+    }
+
+    /// Sends a task from `from` to `to` and its recipient finishes it, without a gate.
+    async fn finish(&self, from: &str, to: &str) -> String {
+        let sessions = &self.manager;
+        let sender = sessions.task_participant(from).await.unwrap();
+        let recipient = sessions.task_participant(to).await.unwrap();
+        let identity = recipient.identity.clone();
+        let task = sessions
+            .create_task_with(sender, recipient, "Do it".into(), None, Default::default())
+            .await
+            .unwrap();
+        sessions
+            .task_store()
+            .update_task_async(&identity, to, &task.id, crate::tasks::Status::Done, None)
+            .await
+            .unwrap();
+        task.id
+    }
+
+    /// The log's events, [`REPO`]'s under the harness's project ID.
+    fn events(&self) -> Vec<WorkspaceEvent> {
+        let mut events = self
+            .app
+            .services
+            .flow_events
+            .workspace
+            .read_after(0, 100)
+            .unwrap();
+        for event in &mut events {
+            if event.project == REPO {
+                super::super::harness::PROJECT.clone_into(&mut event.project);
+            }
+        }
+        events
+    }
+}
+
+#[tokio::test]
+async fn a_real_task_finished_between_the_projects_agents_starts_its_flow_and_one_elsewhere_does_not()
+ {
+    let h = Harness::new();
+    h.host.save("on_task", ON_TASK, FlowMode::On);
+    h.read_events().await;
+    let tasks = RealTasks::new();
+    tasks.finish("a", "c").await;
+    let ours = tasks.finish("a", "b").await;
+    let mut started_on = None;
+    for event in tasks.events() {
+        let event = h.host.workspace.append(event);
+        if event.kind
+            == (EventKind::TaskFinished {
+                task: ours.clone(),
+                status: "done".into(),
+            })
+        {
+            started_on = Some(event.seq);
+        }
+    }
+    h.read_events().await;
+    let runs = runs_of(&h, "on_task").await;
+    assert_eq!(runs.len(), 1, "only the project's own task");
+    assert_eq!(runs[0].result, Some(json!(started_on.unwrap())));
+}

@@ -17,15 +17,23 @@ impl SessionRuntime {
             .await
     }
 
-    /// `create_task_owned` with a declared result and a held finish gate.
+    /// `create_task_owned` with a declared result and a held finish gate. The task's project
+    /// is fixed here: each participant's project the caller did not name is its session's now.
     pub(crate) async fn create_task_with(
         &self,
         from: Participant,
         to: Participant,
         body: String,
         worker: Option<WorkerTask>,
-        options: TaskOptions,
+        mut options: TaskOptions,
     ) -> Result<Task> {
+        let projects = &mut options.projects;
+        if projects.recipient.is_empty() {
+            projects.recipient = self.participant_project(&to.identity).await;
+        }
+        if projects.recipient.is_empty() && projects.sender.is_empty() {
+            projects.sender = self.participant_project(&from.identity).await;
+        }
         let mut reserved: Vec<_> = self
             .config_authority
             .read_config()
@@ -44,6 +52,20 @@ impl SessionRuntime {
         self.task_store()
             .create_owned_async(from, to, body, worker, reserved, options)
             .await
+    }
+
+    /// The project ID of the session with this stable identity; empty for the host, a flow
+    /// run, a session in no project or one that is gone.
+    async fn participant_project(&self, identity: &str) -> String {
+        let Some(session) = self.session_cfg_by_identity(identity).await else {
+            return String::new();
+        };
+        self.config_authority
+            .read_config()
+            .await
+            .project(&session.project)
+            .map(|project| project.id.clone())
+            .unwrap_or_default()
     }
 
     /// A task's sender or recipient: the host or a session. Call under the session

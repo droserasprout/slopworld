@@ -68,13 +68,14 @@ fn writer_actor(by: &Writer) -> Actor {
     }
 }
 
-/// Tasks belong to no project; the finish gate's checkout names one when it ran. The
-/// engine resolves the others.
+/// The finish gate's checkout when it ran, otherwise the project the task was created in
+/// (`Task::project_id`); empty when neither names one, so no project's flows see it.
 fn project(task: &Task) -> String {
     task.gate
         .as_ref()
         .map(|gate| gate.project_id.clone())
-        .unwrap_or_default()
+        .filter(|project| !project.is_empty())
+        .unwrap_or_else(|| task.project_id.clone())
 }
 
 #[cfg(test)]

@@ -233,3 +233,89 @@ async fn disconnected_task_io_retains_authorization_guard_through_publication() 
         1
     );
 }
+
+const REPO: &str = "1000000000000001";
+const ELSE: &str = "1000000000000002";
+
+/// The stable identity of test agent `name`: its bytes in hex, zero-padded to an ID.
+fn agent_id(name: &str) -> String {
+    let hex: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
+    format!("{hex:0>16}")
+}
+
+/// Agents `a` and `b` in project `repo` ([`REPO`]), `c` in `elsewhere` ([`ELSE`]), `loose`
+/// in no project.
+fn projects_manager() -> Arc<SessionRuntime> {
+    use crate::config::{ProjectCfg, SessionCfg};
+    let agent = |name: &str, project: &str| {
+        SessionCfg::named(name)
+            .in_project(project)
+            .with_state_id(agent_id(name))
+    };
+    crate::session::test_manager(Config {
+        projects: vec![
+            ProjectCfg::at("repo", "/repo").with_id(REPO),
+            ProjectCfg::at("elsewhere", "/elsewhere").with_id(ELSE),
+        ],
+        sessions: vec![
+            agent("a", "repo"),
+            agent("b", "repo"),
+            agent("c", "elsewhere"),
+            agent("loose", ""),
+        ],
+        ..Default::default()
+    })
+}
+
+async fn project_of(m: &SessionRuntime, from: &str, to: &str, options: TaskOptions) -> String {
+    let from = m.sender_participant(from).await.unwrap();
+    let to = m.task_participant(to).await.unwrap();
+    m.create_task_with(from, to, "Do it".into(), None, options)
+        .await
+        .unwrap()
+        .project_id
+}
+
+#[tokio::test]
+async fn a_task_takes_its_recipients_project_then_its_senders_and_keeps_it() {
+    let m = projects_manager();
+    let none = TaskOptions::default;
+    assert_eq!(project_of(&m, "a", "b", none()).await, REPO);
+    // The recipient's project wins over the sender's.
+    assert_eq!(project_of(&m, "a", "c", none()).await, ELSE);
+    // A recipient in no project, or the host: the sender's.
+    assert_eq!(project_of(&m, "c", "loose", none()).await, ELSE);
+    assert_eq!(project_of(&m, "b", "host", none()).await, REPO);
+    assert_eq!(project_of(&m, "host", "a", none()).await, REPO);
+    assert_eq!(project_of(&m, "host", "loose", none()).await, "");
+    // A run's project, named by its caller, stands in for the sender's session.
+    let run = || TaskOptions {
+        projects: crate::tasks::TaskProjects {
+            sender: "p-run".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        project_of(&m, "flow:deliver#r1", "loose", run()).await,
+        "p-run"
+    );
+    assert_eq!(project_of(&m, "flow:deliver#r1", "c", run()).await, ELSE);
+
+    // Fixed at creation: the recipient moving later changes neither the record nor a reload.
+    let from = m.task_participant("a").await.unwrap();
+    let to = m.task_participant("b").await.unwrap();
+    let task = m
+        .create_task_with(from, to, "Stay".into(), None, none())
+        .await
+        .unwrap();
+    m.config_authority.write().await.sessions[1].project = "elsewhere".into();
+    let updated = m
+        .task_store()
+        .update_task_async(&agent_id("b"), "b", &task.id, Status::Working, None)
+        .await
+        .unwrap();
+    assert_eq!(updated.project_id, REPO);
+    let reloaded = crate::tasks::Tasks::load(m.cfg_path()).unwrap();
+    assert_eq!(reloaded.get_any(&task.id).unwrap().project_id, REPO);
+}

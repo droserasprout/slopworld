@@ -715,6 +715,13 @@ impl Workers {
         } else {
             body
         };
+        // The worker is not registered yet, so its project comes from the plan's snapshot.
+        let mut options = request.options.clone();
+        options.projects.recipient = context
+            .config
+            .project(&session.project)
+            .map(|project| project.id.clone())
+            .unwrap_or_default();
         let task = sessions
             .create_task_with(
                 sessions.sender_participant(&caller).await?,
@@ -728,7 +735,7 @@ impl Workers {
                     parent: caller.clone(),
                     durable,
                 }),
-                request.options.clone(),
+                options,
             )
             .await?;
         session.task_id = task.id.clone();

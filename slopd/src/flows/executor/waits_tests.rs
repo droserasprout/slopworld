@@ -8,7 +8,7 @@ use crate::flows::executor::tests::{
     AGENT, ELSEWHERE, Fixture, OTHER, PROJECT, agent_ref, call, ready,
 };
 use crate::flows::store::{Outcome, WaitSpec};
-use crate::tasks::{Status, Writer};
+use crate::tasks::{Participant, Status, Writer};
 
 fn run(id: &str) -> Json {
     json!({"$ref": "run", "id": id})
@@ -471,4 +471,58 @@ async fn each_tick_scans_only_what_was_appended_since_the_last() {
     scans.record("r1", 5, read, ctx.now_ms);
     fixture.executor.cancel(&ctx).await.unwrap();
     assert_eq!(scans.get("r1", 5), None);
+}
+
+impl Fixture {
+    /// A task from `from` to `to` (sessions or the host), sent and finished for real: the
+    /// task store writes its events to the workspace log.
+    async fn finished_task(&self, from: &str, to: &str) -> String {
+        let sessions = &self.app.sessions;
+        let recipient = sessions.task_participant(to).await.unwrap();
+        let task = sessions
+            .create_task_with(
+                sessions.task_participant(from).await.unwrap(),
+                Participant {
+                    name: recipient.name.clone(),
+                    identity: recipient.identity.clone(),
+                },
+                "Do it".into(),
+                None,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let id = task.id.clone();
+        sessions
+            .task_store()
+            .run(move |tasks| {
+                let by = Writer::from(&recipient);
+                tasks.update(&recipient.identity, by, &id, Status::Done, None)
+            })
+            .await
+            .unwrap();
+        task.id
+    }
+}
+
+#[tokio::test]
+async fn a_real_task_finished_in_the_runs_project_satisfies_its_event_wait_and_one_elsewhere_does_not()
+ {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = json!({"trigger": {"type": "event", "kind": "task.finished", "filter": {}}});
+    let (spec, _) = wait(fixture.execute(&ctx, "wait_event", args.clone()).await);
+    // Sent to an agent of another project, even by one of this project's agents.
+    fixture.finished_task("agent", "stranger").await;
+    fixture.finished_task("host", "stranger").await;
+    assert_eq!(
+        fixture.check(&ctx, "wait_event", args.clone(), &spec).await,
+        Checked::Pending
+    );
+    // Between two agents of the project, with no finish gate.
+    let ours = fixture.finished_task("agent", "other").await;
+    assert!(fixture.task(&ours).await.gate.is_none());
+    let event = ready(fixture.check(&ctx, "wait_event", args, &spec).await);
+    assert_eq!(event["kind"], "task.finished");
+    assert_eq!(event["task"]["id"], ours);
 }

@@ -60,6 +60,21 @@ impl MemoryOutbox {
     }
 }
 
+impl MemoryOutbox {
+    /// Appends an event another log wrote, keeping its project, actor and kind; it takes
+    /// this outbox's next position.
+    pub(crate) fn append(&self, event: WorkspaceEvent) -> WorkspaceEvent {
+        let mut events = lock(&self.events);
+        let event = WorkspaceEvent {
+            outbox: self.outbox.unwrap_or(Outbox::Workspace),
+            seq: i64::try_from(events.len()).unwrap() + 1,
+            ..event
+        };
+        events.push(event.clone());
+        event
+    }
+}
+
 impl EventSource for MemoryOutbox {
     fn outbox(&self) -> Outbox {
         self.outbox.unwrap_or(Outbox::Workspace)

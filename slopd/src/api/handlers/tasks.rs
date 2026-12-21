@@ -168,6 +168,7 @@ pub(crate) async fn create_task(
     let options = crate::tasks::TaskOptions {
         result,
         hold_gate: false,
+        ..Default::default()
     };
     let task = m
         .sessions
@@ -254,6 +255,7 @@ pub(crate) async fn spawn_worker(
                 options: crate::tasks::TaskOptions {
                     result,
                     hold_gate: false,
+                    ..Default::default()
                 },
                 run: None,
             },

@@ -348,6 +348,7 @@ impl Tasks {
                 result: options.result,
                 fields: None,
                 hold_gate: options.hold_gate,
+                project_id: options.projects.task_project(),
             },
             self.next_order,
             &by,
