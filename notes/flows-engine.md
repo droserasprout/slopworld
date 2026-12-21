@@ -35,8 +35,11 @@ only contract between them.
 `application/flows.rs` coordinates the store: it holds one write lock from a change's reads to
 its commit, commits a save's files and its settings in one config recovery journal, runs the
 maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
-departed owners turned Off) and serves the engine's reads (`saved`, `active`, `owner_gone`,
-`flow_permissions`). Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
+departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
+passes to `engine::daemon::spawn`). A run's grant is the owner's permissions narrowed by the
+saved declaration's limits, with the owner's raw `host_commands` (empty for the user); the
+engine applies `host::host_commands`. A saved file that declares no flow is `Gone::Flow`,
+never the owner's unnarrowed grant. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
 `needs_review`, `approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
 `about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save

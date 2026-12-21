@@ -425,12 +425,7 @@ fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
         board: Some("read".into()),
         ..LimitsSpec::default()
     };
-    let (permissions, commands) = grant.narrow(&limits);
-    assert_eq!(
-        commands,
-        vec!["rm".to_owned(), "vm-live".to_owned()],
-        "the user's runs execute what the flow declares"
-    );
+    let permissions = grant.narrow(&limits);
     assert_eq!(
         permissions.host_commands,
         BTreeSet::from(["rm".to_owned(), "vm-live".to_owned()])
@@ -442,8 +437,8 @@ fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
     );
 
     // Undeclared: nothing.
-    let (permissions, commands) = grant.narrow(&LimitsSpec::default());
-    assert!(commands.is_empty() && permissions.host_commands.is_empty());
+    let permissions = grant.narrow(&LimitsSpec::default());
+    assert!(permissions.host_commands.is_empty());
     assert_eq!(permissions.board_access, BoardAccess::Admin);
 
     // An agent's grant is its own permissions; a limit never widens them, and its commands
@@ -456,12 +451,15 @@ fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
         },
         WorkerPolicy::default(),
     );
-    let (permissions, commands) = agent.narrow(&LimitsSpec {
+    let permissions = agent.narrow(&LimitsSpec {
         host_commands: vec!["vm-live".into(), "rm".into()],
         board: Some("write".into()),
         ..LimitsSpec::default()
     });
-    assert_eq!(commands, vec!["vm-live".to_owned()]);
+    assert_eq!(
+        permissions.host_commands,
+        BTreeSet::from(["vm-live".to_owned()])
+    );
     assert_eq!(
         agent.missing_commands(&LimitsSpec {
             host_commands: vec!["vm-live".into(), "rm".into()],
@@ -470,7 +468,7 @@ fn a_runs_permissions_are_the_owners_narrowed_by_the_flows_limits() {
         vec!["rm"]
     );
     assert_eq!(permissions.board_access, BoardAccess::Read);
-    let (permissions, _) = agent.narrow(&LimitsSpec {
+    let permissions = agent.narrow(&LimitsSpec {
         board: Some("bogus".into()),
         ..LimitsSpec::default()
     });

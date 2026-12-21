@@ -2,8 +2,8 @@
 //! application services, [`DaemonChildren`] gives the executor the engine's child runs, and
 //! [`spawn`] builds the engine, registers it in `Services::flow_engine` and starts its loop.
 //!
-//! The flow store's read side comes through [`FlowCatalog`], which the flow store (M2 wave
-//! 2a) implements; until it is registered the catalog has no flows, so nothing starts.
+//! The flow store's read side comes through [`FlowCatalog`], which the flow store implements
+//! (`application::flows::StoreCatalog`); `spawn` takes it.
 
 use std::sync::{Arc, Weak};
 
@@ -35,31 +35,10 @@ pub(crate) trait FlowCatalog: Send + Sync {
     ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
     /// Every saved flow whose mode is not Off.
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
-    /// The owner's current permissions ∩ the flow's limits (`flow_permissions`), with the
+    /// The owner's current permissions ∩ the flow's limits, with the
     /// owner's own `host_commands` permission (the host narrows it to the flow's limits), or why
     /// its runs can no longer act.
     fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
-}
-
-/// No flows: the catalog until the flow store registers its own.
-pub(crate) struct NoFlows;
-
-impl FlowCatalog for NoFlows {
-    fn flow<'a>(
-        &'a self,
-        _project: &'a str,
-        _name: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
-
-    fn grant<'a>(&'a self, _project: &'a str, _flow: &'a str) -> BoxFuture<'a, Granted> {
-        Box::pin(async { Ok(Err(Gone::Flow)) })
-    }
 }
 
 /// The Inbox thread of call `idx`'s uncertainty: one per call, so asking again folds.
@@ -67,11 +46,14 @@ fn uncertain_thread(run: &str, idx: usize) -> String {
     format!("run:{run}:{idx}:uncertain")
 }
 
-/// Builds the engine, registers it and starts its loop.
-pub(crate) fn spawn(app: &Application) -> tokio::task::JoinHandle<()> {
+/// Builds the engine over `catalog`, registers it and starts its loop.
+pub(crate) fn spawn(
+    app: &Application,
+    catalog: Arc<dyn FlowCatalog>,
+) -> tokio::task::JoinHandle<()> {
     let host: Arc<dyn EngineHost> = Arc::new(DaemonHost {
         app: app.clone(),
-        catalog: Arc::new(NoFlows),
+        catalog,
     });
     let path = app.services.decisions.path().to_owned();
     let engine = Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {

@@ -927,14 +927,17 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
         .await
         .expect("its own flow, approval not required");
     flows.maintain().await;
-    assert!(!flows.owner_gone(OWN, "m").await);
+    assert!(matches!(flows.run_grant(OWN, "m").await, Ok(Ok(_))));
     assert_eq!(flows.active().await.expect("active").len(), 1);
 
     crate::application::Configuration::new(&app)
         .remove_agent_record("alice")
         .await
         .expect("alice removed");
-    assert!(flows.owner_gone(OWN, "m").await);
+    assert!(matches!(
+        flows.run_grant(OWN, "m").await,
+        Ok(Err(Gone::Owner(name))) if name == "alice"
+    ));
     assert!(flows.active().await.expect("active").is_empty());
     flows.maintain().await;
     assert_eq!(
@@ -951,7 +954,6 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
             .iter()
             .any(|d| d.code == "owner-gone")
     );
-    flows.flow_permissions(OWN, "m").await.unwrap_err();
 
     // The user's save makes it theirs.
     let view = save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW)))
@@ -1095,8 +1097,15 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
             .and_then(|decl| decl.limits.board.as_deref()),
         Some("read")
     );
-    let (permissions, _) = flows.flow_permissions(OWN, "l").await.expect("permissions");
-    assert_eq!(permissions.board_access, crate::config::BoardAccess::Read);
+    let grant = flows
+        .run_grant(OWN, "l")
+        .await
+        .expect("grant")
+        .expect("present");
+    assert_eq!(
+        grant.permissions.board_access,
+        crate::config::BoardAccess::Read
+    );
 
     // A library declares no flow: not valid to run, and no permissions to run with.
     let library = flows
@@ -1106,8 +1115,8 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
         .expect("exists");
     assert!(library.declaration.is_none() && !library.valid);
     assert!(matches!(
-        flows.flow_permissions(OWN, "lib").await,
-        Err(FlowError::Refused(Refusal::Conflict(_)))
+        flows.run_grant(OWN, "lib").await,
+        Ok(Err(Gone::Flow))
     ));
 }
 
@@ -1126,12 +1135,23 @@ async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
     save(&app, &Caller::Host, "h", text, None)
         .await
         .expect("saved");
-    let (permissions, commands) = Flows::new(&app)
-        .flow_permissions(OWN, "h")
+    let grant = Flows::new(&app)
+        .run_grant(OWN, "h")
         .await
-        .expect("permissions");
-    assert_eq!(commands, vec!["rm".to_owned(), "vm-live".to_owned()]);
-    assert_eq!(permissions.board_access, crate::config::BoardAccess::Read);
+        .expect("grant")
+        .expect("present");
+    assert!(
+        grant.host_commands.is_empty(),
+        "the user's own commands are every command"
+    );
+    assert_eq!(
+        grant.permissions.host_commands,
+        ["rm".to_owned(), "vm-live".to_owned()].into()
+    );
+    assert_eq!(
+        grant.permissions.board_access,
+        crate::config::BoardAccess::Read
+    );
 
     // An agent's flow runs its own host_commands ∩ the declared ones, and the check says
     // which declared command its owner lacks.
@@ -1145,17 +1165,130 @@ async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
         "{:?}",
         view.report.diagnostics
     );
-    let (_, commands) = Flows::new(&app)
-        .flow_permissions(OWN, "b")
+    // The catalog hands the engine bob's raw commands; the engine narrows them.
+    let grant = Flows::new(&app)
+        .run_grant(OWN, "b")
         .await
-        .expect("permissions");
-    assert_eq!(commands, vec!["vm-live".to_owned()]);
-
+        .expect("grant")
+        .expect("present");
+    assert_eq!(
+        grant.host_commands,
+        vec!["deploy".to_owned(), "vm-live".to_owned()]
+    );
+    assert_eq!(
+        grant.permissions.host_commands,
+        ["vm-live".to_owned()].into()
+    );
     let saved = Flows::new(&app)
-        .saved("own", "h")
+        .saved("own", "b")
         .await
         .expect("saved")
         .expect("exists");
-    assert_eq!(saved.entry, "h.star");
-    assert_eq!(saved.entry_hash(), Some(hash(text).as_str()));
+    let limits = &saved.declaration.as_ref().expect("declared").limits;
+    assert_eq!(
+        crate::flows::engine::host::host_commands(
+            &saved.owner,
+            &grant.host_commands,
+            &limits.host_commands
+        ),
+        vec!["vm-live".to_owned()]
+    );
+    assert_eq!(saved.entry(), "b.star");
+    assert_eq!(saved.sources.get("b.star").map(String::as_str), Some(text));
+}
+
+/// Polls `check` every 20 ms for up to 10 s; the engine's loop runs on its own task.
+async fn eventually<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for _ in 0..500 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() {
+    use crate::flows::engine::runs::{RunFilter, saved_position};
+    use crate::flows::events::{EventKind, NewEvent, Outbox};
+    let app = app();
+    let flows = Flows::new(&app);
+    let text = "def main(event):\n    return event.seq\n\nflow(name=\"OnTask\", on=task.finished(), main=main)\n";
+    save(&app, &Caller::Host, "on_task", text, None)
+        .await
+        .expect("saved");
+    flows
+        .set_settings(
+            &Caller::Host,
+            "own",
+            "on_task",
+            SettingsChange {
+                mode: Some(FlowMode::On),
+                ..SettingsChange::default()
+            },
+        )
+        .await
+        .expect("turned on");
+
+    let looping =
+        crate::flows::engine::daemon::spawn(&app, std::sync::Arc::new(StoreCatalog::new(&app)));
+    let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
+    // A fresh engine starts at the outbox's end: append only once it has read there.
+    eventually("the engine's first read", || async {
+        engine
+            .db(|db| saved_position(db, Outbox::Workspace))
+            .await
+            .expect("position")
+            .is_some()
+    })
+    .await;
+    app.services
+        .flow_events
+        .workspace
+        .record_async(NewEvent {
+            project: OWN.to_owned(),
+            actor: Actor::Host,
+            cause: None,
+            at_ms: crate::clock::unix_ms(),
+            kind: EventKind::TaskFinished {
+                task: "t1".to_owned(),
+                status: "done".to_owned(),
+            },
+        })
+        .await;
+
+    let runs = || async {
+        engine
+            .runs(RunFilter {
+                project: Some(OWN.to_owned()),
+                flow: Some("on_task".to_owned()),
+                live: false,
+                limit: 10,
+            })
+            .await
+            .expect("runs")
+    };
+    eventually("a run of the event's flow", || async {
+        !runs().await.is_empty()
+    })
+    .await;
+    let started = runs().await;
+    assert_eq!(started.len(), 1, "one event, one run");
+    let run = &started[0].row;
+    assert!(
+        matches!(run.trigger, RunTrigger::Event { .. }),
+        "{:?}",
+        run.trigger
+    );
+    assert_eq!(run.owner, Actor::Host);
+    assert_eq!(run.mode, FlowMode::On);
+    assert_eq!(run.entry, hash(text));
+
+    engine.shutdown().await;
+    looping.abort();
 }

@@ -3,13 +3,6 @@
 //! project's copy never changes when the daemon's template does. `GET /api/flows` lists them in
 //! `FlowsReply.templates`; the flow store, the check pipeline and the engine treat a copy like
 //! any other flow.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "GET /api/flows lists templates once the flow store (SW-692 wave 2a) lands"
-    )
-)]
 
 use crate::shared::wire;
 

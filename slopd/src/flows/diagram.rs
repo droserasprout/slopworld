@@ -12,14 +12,6 @@
 //! The check pipeline and flow reads fill `FlowSource.diagram` / `FlowCheckReply.diagram` with
 //! this; a source that does not parse has an empty diagram (the diagnostics say why).
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "flow reads and the check route fill diagrams (M2 wave 2a)"
-    )
-)]
-
 use std::collections::HashSet;
 
 use starlark::codemap::{Span, Spanned};

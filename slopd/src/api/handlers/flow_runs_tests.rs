@@ -242,7 +242,10 @@ async fn run_routes_answer_503_until_the_engine_runs() {
 #[tokio::test]
 async fn run_routes_read_the_running_engine() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(&m);
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
     let Proto(first) = list(&m, Default::default()).await.unwrap();
     assert!(first.runs.is_empty());
     assert!(!first.unchanged);
@@ -281,7 +284,10 @@ async fn run_routes_read_the_running_engine() {
 #[tokio::test]
 async fn an_agents_run_list_holds_its_projects_runs_only() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(&m);
+    let looping = crate::flows::engine::daemon::spawn(
+        &m,
+        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
+    );
     seed_run(&m, OWN, "older", 1_000).await;
     seed_run(&m, OTHER, "newer", 2_000).await;
     let alice = |query: serde_json::Value| {

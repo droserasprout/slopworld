@@ -77,13 +77,6 @@ pub(crate) enum Gone {
     /// The flow was deleted (or its file removed).
     Flow,
     /// The owning agent no longer exists under any name.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the flow store (M2 wave 2a) reports departed owners"
-        )
-    )]
     Owner(String),
 }
 

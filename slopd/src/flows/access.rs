@@ -423,22 +423,21 @@ impl Grant {
         self.every_command || self.permissions.host_commands.contains(command)
     }
 
-    /// A run's permissions: the owner's narrowed by the flow's `limits()`, and the commands
-    /// `host.run` may execute, sorted: the declared `limits(host_commands=)` for the user, the
-    /// agent's own `host_commands` ∩ the declared ones for an agent.
-    pub(crate) fn narrow(&self, limits: &LimitsSpec) -> (AgentPermissions, Vec<String>) {
+    /// A run's permissions: the owner's narrowed by the flow's `limits()`. Their
+    /// `host_commands` are the declared commands this grant covers; the engine applies the
+    /// same rule to the owner's commands (`flows::engine::host::host_commands`).
+    pub(crate) fn narrow(&self, limits: &LimitsSpec) -> AgentPermissions {
         let mut permissions = self.permissions.clone();
         if let Some(board) = &limits.board {
             permissions.board_access = permissions.board_access.min(board_limit(board));
         }
-        let commands: BTreeSet<String> = limits
+        permissions.host_commands = limits
             .host_commands
             .iter()
             .filter(|command| self.covers(command))
             .cloned()
             .collect();
-        permissions.host_commands.clone_from(&commands);
-        (permissions, commands.into_iter().collect())
+        permissions
     }
 }
 

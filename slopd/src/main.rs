@@ -312,7 +312,13 @@ fn spawn_loops(
             services.spawn_usage_poll(m.config_authority.daemon_settings()),
         ),
         ("music polling", services.spawn_music_poll()),
-        ("flow engine", flows::engine::daemon::spawn(m)),
+        (
+            "flow engine",
+            flows::engine::daemon::spawn(
+                m,
+                std::sync::Arc::new(application::flows::StoreCatalog::new(m)),
+            ),
+        ),
     ]
     .map(|(name, handle)| watch_loop(name, handle, fatal::stop))
 }
