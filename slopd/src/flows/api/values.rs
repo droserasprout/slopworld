@@ -342,7 +342,8 @@ record! {
         /// True when finished as done; with `wait=True`, also on a head that passed the gate.
         ok: bool,
         /// Empty when `ok`; otherwise one line saying why: `failed: NOTE`, `cancelled`,
-        /// `checks failed after N attempts`, `gate skipped: REASON`, `not finished: STATUS`.
+        /// `checks failed after N attempts`, `gate skipped: REASON`, `not finished: STATUS`,
+        /// `task gone` (removed before a `wait=True` call read it).
         error: String,
     }
 }

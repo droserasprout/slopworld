@@ -5,7 +5,9 @@ use serde_json::{Value as Json, json};
 use crate::config::PermissionScope;
 use crate::flows::events::{Actor, EventSource};
 use crate::flows::exec::{Checked, Executed};
-use crate::flows::executor::tests::{AGENT, ELSEWHERE, Fixture, OTHER, STRANGER, agent_ref, ready};
+use crate::flows::executor::tests::{
+    AGENT, ELSEWHERE, Fixture, OTHER, PROJECT, STRANGER, agent_ref, ready,
+};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::tasks::{Gate, Status, Writer, result::FieldValue};
 
@@ -242,19 +244,34 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
     // A spawned worker's task is held the same way (no tmux here to start one, so the
     // spawn's wait is checked on a sent task).
     let spawn = json!({"template": "reviewer", "task": "Review", "wait": true});
+    // Exhausted as the finish gate leaves it: `attempts` counts the rounds handed back
+    // (the project's retries), and the final failed round is one more.
+    let retries = fixture
+        .app
+        .config_authority
+        .read_config()
+        .await
+        .project("repo")
+        .unwrap()
+        .finish_gate
+        .retries;
     let exhausted = Gate {
-        attempts: 3,
+        attempts: retries,
+        project_id: PROJECT.into(),
         ..Gate::default()
     };
+    let rounds = format!("checks failed after {} attempts", retries + 1);
     let passed = Gate {
         passed: true,
         attempts: 1,
         ..Gate::default()
     };
+    // One retry handed back, then the second round failed too.
     let once = Gate {
         attempts: 1,
         ..Gate::default()
     };
+    let first = Gate::default();
     let skipped = Gate {
         skipped: "no time".into(),
         ..Gate::default()
@@ -267,13 +284,20 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
             &send,
             Status::Done,
             Some(exhausted.clone()),
-            "checks failed after 3 attempts",
+            rounds.as_str(),
         ),
         (
             "task.send",
             &send,
             Status::Done,
             Some(once),
+            "checks failed after 2 attempts",
+        ),
+        (
+            "task.send",
+            &send,
+            Status::Done,
+            Some(first),
             "checks failed after 1 attempt",
         ),
         (
@@ -298,7 +322,7 @@ async fn a_gated_wait_that_ends_without_passing_is_a_value_not_ok() {
             &spawn,
             Status::Done,
             Some(exhausted),
-            "checks failed after 3 attempts",
+            rounds.as_str(),
         ),
     ] {
         let Executed::Wait { spec, .. } = fixture.execute(&ctx, "task.send", send.clone()).await
@@ -840,4 +864,121 @@ async fn renaming_the_runs_project_and_reusing_its_name_does_not_move_the_author
         .await;
     let task = fixture.task(sent["id"].as_str().unwrap()).await;
     assert_eq!(task.project_id, PROJECT);
+}
+
+/// Sends `to` a held task and returns the waiting call's spec and task ID.
+async fn held(fixture: &Fixture, to: &str) -> (WaitSpec, String) {
+    let args = json!({"to": to, "text": "Fix", "wait": true});
+    let Executed::Wait { spec, effect, .. } =
+        fixture.execute(&fixture.ctx(), "task.send", args).await
+    else {
+        panic!("expected a wait");
+    };
+    (spec, id(&effect))
+}
+
+#[tokio::test]
+async fn a_recorded_gate_verdict_is_final_whatever_the_configuration_says_now() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+
+    // A skipped gate records no project; its recipient is removed before the recheck.
+    let (skipped_spec, skipped) = held(&fixture, "agent").await;
+    let gate = Gate {
+        skipped: "no time".into(),
+        ..Gate::default()
+    };
+    end(&fixture, &skipped, Status::Done, Some(gate), &[]).await;
+    // Exhausted in the project, whose checks are then removed.
+    let (exhausted_spec, exhausted) = held(&fixture, "agent").await;
+    let gate = Gate {
+        attempts: 2,
+        project_id: PROJECT.into(),
+        ..Gate::default()
+    };
+    end(&fixture, &exhausted, Status::Done, Some(gate), &[]).await;
+    {
+        let mut config = fixture.app.config_authority.write().await;
+        config.sessions.retain(|session| session.name != "agent");
+        for project in &mut config.projects {
+            project.checks.clear();
+        }
+    }
+
+    let value = ready(
+        fixture
+            .check(&ctx, "task.send", send.clone(), &skipped_spec)
+            .await,
+    );
+    assert_eq!(
+        (value["ok"].as_bool(), value["error"].as_str()),
+        (Some(false), Some("gate skipped: no time"))
+    );
+    let value = ready(
+        fixture
+            .check(&ctx, "task.send", send, &exhausted_spec)
+            .await,
+    );
+    assert_eq!(
+        (value["ok"].as_bool(), value["error"].as_str()),
+        (Some(false), Some("checks failed after 3 attempts"))
+    );
+    for task in [&skipped, &exhausted] {
+        assert_eq!(
+            fixture.value(&ctx, "task.get", json!({"task": task})).await["ok"],
+            false
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_task_pruned_before_its_gated_wait_resumes_is_a_value_not_ok() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    let spawn = json!({"template": "reviewer", "task": "Review", "wait": true});
+    let (spec, task) = held(&fixture, "agent").await;
+    end(&fixture, &task, Status::Done, None, &[]).await;
+    let pruned = task.clone();
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.remove(Writer::Daemon, &pruned, true))
+        .await
+        .unwrap();
+
+    let value = ready(fixture.check(&ctx, "task.send", send, &spec).await);
+    assert_eq!(
+        (
+            value["id"].as_str(),
+            value["ok"].as_bool(),
+            value["error"].as_str()
+        ),
+        (Some(task.as_str()), Some(false), Some("task gone"))
+    );
+    // The spawn's wait keeps its Worker shape.
+    let worker = ready(fixture.check(&ctx, "worker.spawn", spawn, &spec).await);
+    assert_eq!(worker["$type"], "Worker");
+    assert_eq!(worker["agent"]["template"], "reviewer");
+    assert_eq!(
+        (
+            worker["task"]["id"].as_str(),
+            worker["task"]["error"].as_str()
+        ),
+        (Some(task.as_str()), Some("task gone"))
+    );
+    // A plain wait keeps its error.
+    let plain = WaitSpec::Task {
+        task: task.clone(),
+        gated: false,
+    };
+    let checked = fixture
+        .check(&ctx, "task.wait", json!({"task": task}), &plain)
+        .await;
+    assert!(
+        matches!(&checked, Checked::Ready(Outcome::Error(error)) if error.contains("no longer exists")),
+        "{checked:?}"
+    );
 }

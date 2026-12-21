@@ -47,12 +47,17 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
 
 // ── Values ─────────────────────────────────────────────────────────────
 
-/// A task as a flow reads it. `gated`: `ok` also needs the gate to have passed, unless the
-/// project has no checks. Fields show once the task is done.
+/// A task as a flow reads it. `gated`: `ok` also needs the gate to have passed. A recorded
+/// gate verdict is final, whatever the configuration says now; without a record (the
+/// recipient's project did not gate the finish), `has_checks` decides. Fields show once the
+/// task is done.
 pub(super) fn task_value(task: &Task, gated: bool, has_checks: bool) -> values::Task {
     let done = task.status == Status::Done;
-    let passed = task.gate.as_ref().is_some_and(|gate| gate.passed);
-    let ok = done && (!gated || !has_checks || passed);
+    let passed = match &task.gate {
+        Some(gate) => gate.passed,
+        None => !has_checks,
+    };
+    let ok = done && (!gated || passed);
     values::Task {
         id: task.id.clone(),
         status: task.status.name().to_owned(),
@@ -84,12 +89,16 @@ fn not_ok(task: &Task) -> String {
         (Status::Done, Some(gate)) if !gate.skipped.is_empty() => {
             format!("gate skipped: {}", gate.skipped)
         }
-        (Status::Done, Some(gate)) if gate.attempts > 0 => format!(
-            "checks failed after {} attempt{}",
-            gate.attempts,
-            if gate.attempts == 1 { "" } else { "s" }
-        ),
-        (Status::Done, _) => "checks did not pass".to_owned(),
+        // `attempts` counts the rounds handed back; the final failed round is one more,
+        // as the finish gate's verdict counts it.
+        (Status::Done, Some(gate)) => {
+            let rounds = gate.attempts.saturating_add(1);
+            format!(
+                "checks failed after {rounds} attempt{}",
+                if rounds == 1 { "" } else { "s" }
+            )
+        }
+        (Status::Done, None) => "checks did not pass".to_owned(),
         (status, _) => format!("not finished: {}", status.name()),
     }
 }
@@ -707,6 +716,42 @@ async fn shape(app: &Application, call: &Call, task: &Task, gated: bool) -> Resu
     })
 }
 
+/// A gated wait's task that no longer exists: not ok, `task gone`, in the call's shape (a
+/// `Worker` for `worker.spawn`, its agent found by the task it was given while it remains).
+async fn gone(app: &Application, call: &Call, id: &str) -> Result<Outcome> {
+    let task = values::Task {
+        id: id.to_owned(),
+        fields: Json::Object(Map::new()),
+        error: "task gone".to_owned(),
+        ..values::Task::default()
+    };
+    if call.name != "worker.spawn" {
+        return Ok(Outcome::Value(serde_json::to_value(task)?));
+    }
+    let agent = app
+        .config_authority
+        .read_config()
+        .await
+        .sessions
+        .iter()
+        .find(|session| session.task_id == id)
+        .map(|session| (session.state_id.clone(), session.name.clone()));
+    let (agent_id, name) = agent.unwrap_or_default();
+    let worker = values::Worker {
+        agent: values::Agent {
+            id: agent_id,
+            name,
+            template: call
+                .args
+                .get("template")
+                .and_then(Json::as_str)
+                .map(str::to_owned),
+        },
+        task,
+    };
+    Ok(Outcome::Value(serde_json::to_value(worker)?))
+}
+
 /// A placeholder task as its satisfied wait answers.
 fn ended(call: &Call, id: &str) -> Result<Outcome> {
     let task = dry::finished(id).ok_or_else(|| anyhow!("no task {id}"))?;
@@ -736,6 +781,11 @@ pub(super) async fn check(
         ));
     }
     let Some(task) = app.sessions.task_store().task_any_async(id).await? else {
+        // `wait=True` answers with a value, never an error: a task removed before the wait
+        // read it is a task that did not pass. A plain wait keeps its error.
+        if gated {
+            return Ok(Checked::Ready(gone(app, call, id).await?));
+        }
         return Ok(Checked::Ready(Outcome::Error(format!(
             "task {id} no longer exists"
         ))));
