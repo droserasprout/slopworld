@@ -5,11 +5,9 @@
 //! Permissions: the user (root, as `host`) may do everything. An agent's `flows` permission
 //! decides: `deny` nothing; `own` reads the runs of its project and starts or acts only on
 //! flows it owns; `project` starts and acts on every flow of its project.
-use super::tasks::task_principal;
 use super::{App, err};
 use crate::api::protobuf::ApiError;
 use crate::config::FlowAccess;
-use crate::credentials::Cap;
 use crate::flows::engine::actions::ActError;
 use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::runs::JournalEntry;
@@ -18,7 +16,7 @@ use crate::flows::engine::views::{RunDetailView, RunView, references};
 use crate::flows::events::Actor;
 use crate::flows::store::{JournalState, Outcome};
 use crate::shared::wire;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use serde_json::Value as Json;
 use std::sync::Arc;
 
@@ -82,19 +80,15 @@ impl FlowCaller {
     }
 }
 
-/// The caller `task_principal` resolves, with its project and `flows` permission.
-pub(super) async fn flow_caller(
-    m: &App,
-    cap: &Cap,
-    headers: &HeaderMap,
-) -> Result<(String, FlowCaller), ApiError> {
-    let name = task_principal(cap, headers)?;
+/// The caller `task_principal` resolved (handlers resolve it themselves), with its project
+/// and `flows` permission.
+pub(super) async fn flow_caller(m: &App, name: &str) -> Result<FlowCaller, ApiError> {
     if name == crate::tasks::HOST {
-        return Ok((name, FlowCaller::Host));
+        return Ok(FlowCaller::Host);
     }
     let session = m
         .sessions
-        .session_cfg(&name)
+        .session_cfg(name)
         .await
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "task session no longer exists"))?;
     let project = m
@@ -103,13 +97,12 @@ pub(super) async fn flow_caller(
         .await
         .project(&session.project)
         .map(|project| project.id.clone());
-    let caller = FlowCaller::Agent {
-        name: name.clone(),
+    Ok(FlowCaller::Agent {
+        name: name.to_owned(),
         identity: session.state_id,
         project,
         access: session.permissions.flows,
-    };
-    Ok((name, caller))
+    })
 }
 
 /// The running engine.

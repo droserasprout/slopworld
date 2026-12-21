@@ -1,8 +1,10 @@
 use super::*;
 use crate::api::protobuf::Proto;
 use crate::config::{Config, ProjectCfg};
+use crate::credentials::Cap;
 use crate::flows::api::call::Call;
 use axum::extract::{Extension, Path, Query, State};
+use axum::http::HeaderMap;
 use serde_json::json;
 
 const OWN: &str = "0123456789abcdef";

@@ -257,7 +257,7 @@ pub(crate) async fn dry_run_flow(
     Path((project, name)): Path<(String, String)>,
     Proto(q): Proto<wire::FlowDryRun>,
 ) -> ApiResult<wire::FlowDryRunReply> {
-    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     let flow = saved_flow(&m, &engine, &project, &name).await?;
     caller.may_change(&flow.owner, &flow.project)?;
@@ -337,7 +337,8 @@ pub(crate) async fn start_flow(
     Path((project, name)): Path<(String, String)>,
     Proto(q): Proto<wire::FlowStart>,
 ) -> ApiResult<wire::RunSummary> {
-    let (caller_name, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let caller_name = task_principal(&cap, &headers)?;
+    let caller = flow_runs::flow_caller(&m, &caller_name).await?;
     let engine = flow_runs::engine(&m)?;
     let flow = saved_flow(&m, &engine, &project, &name).await?;
     caller.may_change(&flow.owner, &flow.project)?;
@@ -388,7 +389,7 @@ pub(crate) async fn list_runs(
     headers: HeaderMap,
     Query(q): Query<RunsQuery>,
 ) -> ApiResult<wire::RunsReply> {
-    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     let revision = engine.revision();
     if q.since.as_deref() == Some(revision.as_str()) {
@@ -435,7 +436,7 @@ pub(crate) async fn one_run(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<wire::RunDetail> {
-    let (_, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     let detail = engine
         .run_detail(&id)
@@ -454,7 +455,8 @@ pub(crate) async fn act_on_run(
     Path(id): Path<String>,
     Proto(q): Proto<wire::RunAction>,
 ) -> ApiResult<wire::RunSummary> {
-    let (caller_name, caller) = flow_runs::flow_caller(&m, &cap, &headers).await?;
+    let caller_name = task_principal(&cap, &headers)?;
+    let caller = flow_runs::flow_caller(&m, &caller_name).await?;
     let engine = flow_runs::engine(&m)?;
     let row = engine
         .run_row(&id)
