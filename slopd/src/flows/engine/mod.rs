@@ -5,6 +5,8 @@
 //!   cannot answer, at the end of `main`, or at an error.
 //! - `replay`: the handler that answers from a run's journal.
 //! - `runs`: typed access to the run tables of `flows.sqlite3` (`flows::store` owns the schema).
+//! - `capacity`: a flow's worker limits: the reservations each spawn holds and every decision
+//!   over them, serialized per flow.
 //! - `check`: the save-time pipeline (syntax, lint, types, workspace checks, tests).
 //! - `testing`: `NAME_test.star` files run against scripted call results.
 //! - `isolate`: every evaluation of flow text the daemon asks for runs in a `slopd flows-eval`
@@ -14,19 +16,21 @@
 //!   `step` moves one run; `starts` admits new runs (route, triggers, child runs);
 //!   `triggers` dispatches events and schedules; `actions` applies cancel, retry, skip and
 //!   reassign; `dry` makes a stored-nothing dry run; `meta` keeps a run's event and wall time;
-//!   `views` reads runs for the routes.
+//!   `views` reads runs for the routes; `locks` are the per-flow and per-run async locks.
 //! - `host`: what the loop needs from the daemon (flow store, decisions, outboxes, clock);
 //!   `daemon` implements it and registers the engine.
 //!
 //! The executor (`flows::exec`, M3) owns what each call does.
 
 pub(crate) mod actions;
+pub(crate) mod capacity;
 pub(crate) mod check;
 pub(crate) mod daemon;
 pub(crate) mod dry;
 pub(crate) mod evaluate;
 pub(crate) mod host;
 pub(crate) mod isolate;
+mod locks;
 pub(crate) mod meta;
 pub(crate) mod replay;
 pub(crate) mod runs;

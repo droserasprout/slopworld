@@ -7,14 +7,16 @@
 //! decides when to call them; these only keep the rows consistent (one call in flight per run,
 //! no writes to finished runs).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::Value as Json;
 
 use super::MAX_VALUE_BYTES;
+use super::capacity::{self, Settled};
 use super::evaluate::{Sources, larger_than, sha256_hex, too_large_message};
+use super::host::LiveWorker;
 use crate::flows::api::call::Call;
 use crate::flows::events::{Actor, Outbox};
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, RunTrigger, WaitSpec};
@@ -294,7 +296,7 @@ fn is_live(db: &Connection, run: &str) -> Result<bool> {
 }
 
 /// Fails unless the run exists and is live.
-fn require_live(db: &Connection, run: &str) -> Result<()> {
+pub(super) fn require_live(db: &Connection, run: &str) -> Result<()> {
     if !is_live(db, run)? {
         bail!("run {run} is not live");
     }
@@ -373,20 +375,20 @@ pub(crate) enum Finish {
     Cancelled(String),
 }
 
-/// Which in-flight spawns a run's end settles (their worker reservations, see below).
+/// Where a run's end comes from, for the worker reservations it settles (`capacity`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Settle {
-    /// From outside the run's lane (a cancel): a spawn without a wait may still be executing,
-    /// so it keeps its reservation until the lane records it or the cleanup settles it.
+    /// From outside the run's lane (a cancel): a spawn may still be executing, so its
+    /// reservation stays open until the lane records the spawn or the cleanup settles it.
     Outside,
     /// From the run's lane: nothing of the run executes. `unexecuted` is a call journaled but
-    /// never executed (a guard failed right before it).
+    /// never executed (a guard failed right before it): its reservation is released.
     Lane { unexecuted: Option<usize> },
 }
 
-/// Ends a live run and drops its wait, in one transaction. Spawns that end with it are settled
-/// in the same transaction (`settle`). A cancelled run's executor cleanup is marked pending
-/// there too (`store::add_cleanup`), so a crash before the cleanup leaves it to recovery.
+/// Ends a live run and drops its wait, in one transaction. A cancelled run's executor cleanup
+/// is marked pending there (`store::add_cleanup`), and so is any run's whose spawns still hold
+/// open reservations: the cleanup binds or releases them, and a crash leaves it to recovery.
 pub(crate) fn finish_run(
     db: &mut Connection,
     run: &str,
@@ -410,9 +412,14 @@ pub(crate) fn finish_run(
     if changed == 0 {
         bail!("run {run} is not live");
     }
-    settle_ended_spawns(&tx, run, settle, now_ms)?;
+    if let Settle::Lane {
+        unexecuted: Some(idx),
+    } = settle
+    {
+        capacity::release_unexecuted(&tx, run, idx, now_ms)?;
+    }
     tx.execute("DELETE FROM waits WHERE run = ?1", [run])?;
-    if matches!(finish, Finish::Cancelled(_)) {
+    if matches!(finish, Finish::Cancelled(_)) || capacity::has_open(&tx, run)? {
         crate::flows::store::add_cleanup(&tx, run, now_ms)?;
     }
     tx.commit()?;
@@ -694,21 +701,14 @@ pub(crate) fn record_started(
     line: Option<u32>,
     now_ms: u64,
 ) -> Result<()> {
-    if larger_than(&call.args, MAX_VALUE_BYTES) {
-        bail!(
-            "run {run}: call {idx} ({}) has {}",
-            call.name,
-            too_large_message("arguments")
-        );
-    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     insert_started(&tx, run, idx, call, line, now_ms)?;
     tx.commit()?;
     Ok(())
 }
 
-/// Inserts the `started` row inside the caller's transaction.
-fn insert_started(
+/// Inserts the `started` row inside the caller's transaction (a spawn's capacity decision).
+pub(super) fn insert_started(
     tx: &Connection,
     run: &str,
     idx: usize,
@@ -716,6 +716,13 @@ fn insert_started(
     line: Option<u32>,
     now_ms: u64,
 ) -> Result<()> {
+    if larger_than(&call.args, MAX_VALUE_BYTES) {
+        bail!(
+            "run {run}: call {idx} ({}) has {}",
+            call.name,
+            too_large_message("arguments")
+        );
+    }
     require_live(tx, run)?;
     let (count, in_flight): (i64, i64) = tx.query_row(
         "SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'started') FROM journal WHERE run = ?1",
@@ -744,287 +751,12 @@ fn insert_started(
     Ok(())
 }
 
-// ── Worker reservations ──
-//
-// A `worker.spawn` call journaled `started` holds a reservation on its flow's worker limits
-// until its outcome is recorded (or it parks on a wait, spawned), whatever happens to its run:
-// the row is the reservation. An uncertain spawn keeps it, so its retry reuses it. A run's end
-// settles the spawns it can (`settle_ended_spawns`); a spawn still executing at a cancel is
-// settled by its lane when it returns ([`settle_spawn`]) or, after a crash, by the cancelled
-// run's cleanup ([`settle_abandoned`]). Every spawn reserves in the transaction that
-// journals it, after reading the reservations already held, so two runs of a flow cannot both
-// pass a cap of one.
-
-/// A flow's worker limits (`limits(workers_per_day=, live_workers=)`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct WorkerCaps {
-    pub(crate) per_day: Option<u32>,
-    pub(crate) live: Option<u32>,
-}
-
-/// What a spawn's reservation saw, read in the transaction that holds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Reservation {
-    /// The flow's other spawns holding a reservation, by (run, journal position): they count
-    /// against both caps (against `live_workers` once each, see [`held_now`]).
-    pub(crate) others: Vec<(String, usize)>,
-    /// Why `workers_per_day` refuses this spawn.
-    pub(crate) refusal: Option<String>,
-}
-
-/// One of [`Reservation::others`] as it stands later.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct HeldNow {
-    pub(crate) run: String,
-    /// Still unsettled: its worker, if any, is not yet known by identity.
-    pub(crate) unsettled: bool,
-    /// The agents (stable identities) the run's settled or parked spawns produced.
-    pub(crate) known: BTreeSet<String>,
-}
-
 /// The `effect` of an uncertain call's decision wait, which tells it from a call's own wait.
 pub(crate) const UNCERTAIN_EFFECT: &str = "uncertain";
 
-/// A spawn row holding a reservation: started, and not parked on its own (spawned) wait.
-const HOLDS: &str = "j.name = 'worker.spawn' AND j.state = 'started'
-     AND NOT EXISTS (SELECT 1 FROM waits w
-                     WHERE w.run = j.run AND w.idx = j.idx AND w.effect != '\"uncertain\"')";
-
-/// Journals a `worker.spawn` call as started and reserves it against `caps`, in one
-/// transaction. A refused spawn is still journaled: the caller records the refusal as its
-/// outcome, which releases the reservation.
-pub(crate) fn record_spawn_started(
-    db: &mut Connection,
-    run: &str,
-    idx: usize,
-    call: &Call,
-    line: Option<u32>,
-    caps: WorkerCaps,
-    now_ms: u64,
-) -> Result<Reservation> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let reservation = reservation(&tx, run, idx, caps, now_ms)?;
-    insert_started(&tx, run, idx, call, line, now_ms)?;
-    tx.commit()?;
-    Ok(reservation)
-}
-
-/// What the reservation the `worker.spawn` in flight at `idx` already holds sees now: a
-/// retried spawn is checked again against the others.
-pub(crate) fn recheck_spawn(
-    db: &mut Connection,
-    run: &str,
-    idx: usize,
-    caps: WorkerCaps,
-    now_ms: u64,
-) -> Result<Reservation> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
-    let reservation = reservation(&tx, run, idx, caps, now_ms)?;
-    tx.commit()?;
-    Ok(reservation)
-}
-
-fn run_flow(tx: &Connection, run: &str) -> Result<(String, String)> {
-    tx.query_row(
-        "SELECT project, flow FROM runs WHERE id = ?1",
-        [run],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .optional()?
-    .with_context(|| format!("run {run} does not exist"))
-}
-
-fn reservation(
-    tx: &Connection,
-    run: &str,
-    idx: usize,
-    caps: WorkerCaps,
-    now_ms: u64,
-) -> Result<Reservation> {
-    let (project, flow) = run_flow(tx, run)?;
-    // Every run of the flow, ended ones too: a spawn outlives its run's cancel.
-    let mut statement = tx.prepare(&format!(
-        "SELECT j.run, j.idx FROM journal j JOIN runs r ON r.id = j.run
-         WHERE r.project = ?1 AND r.flow = ?2 AND r.mode = 'on' AND {HOLDS}
-           AND NOT (j.run = ?3 AND j.idx = ?4)
-         ORDER BY j.run, j.idx"
-    ))?;
-    let others = statement
-        .query_map(params![project, flow, run, i64::try_from(idx)?], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .map(|(run, idx)| Ok((run, usize::try_from(idx)?)))
-        .collect::<Result<Vec<_>>>()?;
-    let mut refusal = None;
-    if let Some(cap) = caps.per_day {
-        let since = now_ms.saturating_sub(24 * 3_600_000);
-        let spawned = count_starts(tx, &project, &flow, Counter::Worker, since)?;
-        let spawning = u64::try_from(others.len()).unwrap_or(u64::MAX);
-        if spawned.saturating_add(spawning) >= u64::from(cap) {
-            let spawning = if spawning > 0 {
-                format!(" and is spawning {spawning}")
-            } else {
-                String::new()
-            };
-            refusal = Some(format!(
-                "the flow spawned {spawned} workers in the last day{spawning}; limits(workers_per_day={cap})"
-            ));
-        }
-    }
-    Ok(Reservation { others, refusal })
-}
-
-/// The reservations a spawn saw, re-read after the host's live workers were: whether each is
-/// still unsettled, and which agents its run's spawns are known to have produced, so a worker
-/// visible both live and as a reservation is counted once.
-pub(crate) fn held_now(db: &Connection, others: &[(String, usize)]) -> Result<Vec<HeldNow>> {
-    let mut held = Vec::with_capacity(others.len());
-    for (run, idx) in others {
-        let unsettled: bool = db.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM journal j WHERE j.run = ?1 AND j.idx = ?2 AND {HOLDS})"),
-            params![run, i64::try_from(*idx)?],
-            |row| row.get(0),
-        )?;
-        let mut statement = db.prepare(
-            "SELECT json_extract(outcome, '$.value.agent.id') FROM journal
-              WHERE run = ?1 AND name = 'worker.spawn' AND state = 'finished'
-             UNION SELECT json_extract(effect, '$.agent.id') FROM waits WHERE run = ?1",
-        )?;
-        let known = statement
-            .query_map([run], |row| row.get::<_, Option<String>>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .into_iter()
-            .flatten()
-            .collect();
-        held.push(HeldNow {
-            run: run.clone(),
-            unsettled,
-            known,
-        });
-    }
-    Ok(held)
-}
-
-/// Settles the spawn at `idx` of a run that ended while it executed: its outcome is recorded
-/// (the run's other writes are refused) and a spawned worker counts. Live runs record through
-/// [`record_outcome`]; this changes nothing for them.
-pub(crate) fn settle_spawn(
-    db: &mut Connection,
-    run: &str,
-    idx: usize,
-    outcome: &Outcome,
-    spawned: bool,
-    now_ms: u64,
-) -> Result<bool> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let settled = settle_ended(
-        &tx,
-        run,
-        &format!("idx = {}", i64::try_from(idx)?),
-        outcome,
-        spawned,
-        now_ms,
-    )?;
-    tx.commit()?;
-    Ok(settled > 0)
-}
-
-/// Settles the spawns of an ended run still journaled `started` with no wait: after a crash
-/// nothing executes them, and whether they spawned is unknown, so each counts as a worker.
-/// Runs only from the run's lane (its cleanup), after any call of it returned.
-pub(crate) fn settle_abandoned(db: &mut Connection, run: &str, now_ms: u64) -> Result<usize> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let settled = settle_ended(
-        &tx,
-        run,
-        "NOT EXISTS (SELECT 1 FROM waits w WHERE w.run = journal.run AND w.idx = journal.idx)",
-        &Outcome::Error(ENDED_UNKNOWN.to_owned()),
-        true,
-        now_ms,
-    )?;
-    tx.commit()?;
-    Ok(settled)
-}
-
-/// The outcome of a spawn whose run ended before it was known.
-const ENDED_UNKNOWN: &str = "the run ended before this spawn's outcome was recorded";
-
-/// Settles an ended run's started spawns matching `which` (SQL over `journal`) with `outcome`;
-/// `spawned` counts a worker for each.
-fn settle_ended(
-    tx: &Connection,
-    run: &str,
-    which: &str,
-    outcome: &Outcome,
-    spawned: bool,
-    now_ms: u64,
-) -> Result<usize> {
-    let settled = tx.execute(
-        &format!(
-            "UPDATE journal SET state = 'finished', outcome = ?2, finished_ms = ?3
-             WHERE run = ?1 AND name = 'worker.spawn' AND state = 'started' AND ({which})
-               AND NOT {RUN_IS_LIVE}"
-        ),
-        params![run, serde_json::to_string(outcome)?, ms(now_ms)],
-    )?;
-    if spawned {
-        for _ in 0..settled {
-            count_worker(tx, run, now_ms)?;
-        }
-    }
-    Ok(settled)
-}
-
-/// At a run's end, in its transaction (after the status, before the waits go): a spawn parked
-/// on its own wait has spawned and was counted then; an uncertain one may have, and counts now;
-/// from the lane, one without a wait was cut off by a crash (counted) or never executed.
-fn settle_ended_spawns(tx: &Connection, run: &str, settle: Settle, now_ms: u64) -> Result<()> {
-    let parked = "EXISTS (SELECT 1 FROM waits w WHERE w.run = journal.run AND w.idx = journal.idx
-                          AND w.effect != '\"uncertain\"')";
-    let uncertain =
-        "EXISTS (SELECT 1 FROM waits w WHERE w.run = journal.run AND w.idx = journal.idx
-                             AND w.effect = '\"uncertain\"')";
-    let ended =
-        Outcome::Error("the run ended while the spawned worker's wait was pending".to_owned());
-    settle_ended(tx, run, parked, &ended, false, now_ms)?;
-    settle_ended(
-        tx,
-        run,
-        uncertain,
-        &Outcome::Error(ENDED_UNKNOWN.to_owned()),
-        true,
-        now_ms,
-    )?;
-    if let Settle::Lane { unexecuted } = settle {
-        if let Some(idx) = unexecuted {
-            let never = Outcome::Error("not executed: the run ended first".to_owned());
-            settle_ended(
-                tx,
-                run,
-                &format!("idx = {}", i64::try_from(idx)?),
-                &never,
-                false,
-                now_ms,
-            )?;
-        }
-        let waitless =
-            "NOT EXISTS (SELECT 1 FROM waits w WHERE w.run = journal.run AND w.idx = journal.idx)";
-        settle_ended(
-            tx,
-            run,
-            waitless,
-            &Outcome::Error(ENDED_UNKNOWN.to_owned()),
-            true,
-            now_ms,
-        )?;
-    }
-    Ok(())
-}
-
 /// Takes back the call journaled `started` at `idx` that never executed (its guards could not
-/// be read), so the next step dispatches it anew. Only the last entry, of a live run.
+/// be read), so the next step dispatches it anew; a spawn's open reservation goes with it.
+/// Only the last entry, of a live run.
 pub(crate) fn unstart(db: &mut Connection, run: &str, idx: usize) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_live(&tx, run)?;
@@ -1036,6 +768,7 @@ pub(crate) fn unstart(db: &mut Connection, run: &str, idx: usize) -> Result<()> 
     if deleted == 0 {
         bail!("run {run}: call {idx} is not the last call in flight");
     }
+    capacity::drop_open(&tx, run, idx)?;
     tx.commit()?;
     Ok(())
 }
@@ -1105,42 +838,49 @@ fn settle(
 // ── Step writes ────────────────────────────────────────────────────────
 //
 // What one step changes together, each in one transaction: a crash never leaves a wait
-// without its status, an outcome without its wait cleared, or a spawn without its counter.
+// without its status, an outcome without its wait cleared, or a spawn without its
+// reservation settled (`capacity`).
 
-/// Records the outcome of the call in flight at `idx`; `spawned` counts a worker the call
-/// spawned (`workers_per_day`), which also settles its reservation.
+/// Records the outcome of the call in flight at `idx`; for a `spawn` (a real run's
+/// `worker.spawn`) the outcome settles its reservation: a worker binds it, an error releases it.
 pub(crate) fn record_outcome(
     db: &mut Connection,
     run: &str,
     idx: usize,
     outcome: &Outcome,
-    spawned: bool,
+    spawn: bool,
     now_ms: u64,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     record_finished(&tx, run, idx, outcome, now_ms)?;
-    if spawned {
-        count_worker(&tx, run, now_ms)?;
+    if spawn {
+        capacity::settle_in(&tx, run, idx, &Settled::from_outcome(outcome), now_ms)?;
     }
     tx.commit()?;
     Ok(())
 }
 
-/// Parks the run on `wait` with `status` (`waiting`, `needs_you`); `spawned` counts the worker
-/// a spawn that waits already started.
+/// Parks the run on `wait` with `status` (`waiting`, `needs_you`); a `spawn` that waits has
+/// started its worker (the wait's effect), which binds its reservation.
 pub(crate) fn park(
     db: &mut Connection,
     run: &str,
     wait: &Wait,
     status: RunStatus,
-    spawned: bool,
+    spawn: bool,
     now_ms: u64,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     park_wait(&tx, run, wait)?;
     set_status(&tx, run, status, now_ms)?;
-    if spawned {
-        count_worker(&tx, run, now_ms)?;
+    if spawn {
+        capacity::settle_in(
+            &tx,
+            run,
+            wait.idx,
+            &Settled::from_effect(&wait.effect),
+            now_ms,
+        )?;
     }
     tx.commit()?;
     Ok(())
@@ -1155,19 +895,40 @@ pub(crate) fn end_wait(
     now_ms: u64,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    record_finished(&tx, run, idx, outcome, now_ms)?;
-    clear_wait(&tx, run)?;
-    set_status(&tx, run, RunStatus::Running, now_ms)?;
+    end_wait_in(&tx, run, idx, outcome, now_ms)?;
     tx.commit()?;
     Ok(())
 }
 
+/// [`end_wait`] inside the caller's transaction (a refused retry's capacity decision).
+pub(super) fn end_wait_in(
+    tx: &Connection,
+    run: &str,
+    idx: usize,
+    outcome: &Outcome,
+    now_ms: u64,
+) -> Result<()> {
+    record_finished(tx, run, idx, outcome, now_ms)?;
+    clear_wait(tx, run)?;
+    set_status(tx, run, RunStatus::Running, now_ms)?;
+    Ok(())
+}
+
 /// The uncertain call at `idx` skipped by the user, its decision wait dropped, the run running.
-pub(crate) fn skip_call(db: &mut Connection, run: &str, idx: usize, now_ms: u64) -> Result<()> {
+/// A skipped spawn's open reservation settles by `live` (the flow's live workers, read under
+/// its capacity lock): bound to the run's unbound live worker, else released.
+pub(crate) fn skip_call(
+    db: &mut Connection,
+    run: &str,
+    idx: usize,
+    live: &[LiveWorker],
+    now_ms: u64,
+) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     record_skipped(&tx, run, idx, now_ms)?;
     clear_wait(&tx, run)?;
     set_status(&tx, run, RunStatus::Running, now_ms)?;
+    capacity::reconcile_in(&tx, run, Some(idx), live, now_ms)?;
     tx.commit()?;
     Ok(())
 }
@@ -1180,12 +941,6 @@ pub(crate) fn reopen(db: &mut Connection, run: &str, now_ms: u64) -> Result<()> 
     set_status(&tx, run, RunStatus::Running, now_ms)?;
     tx.commit()?;
     Ok(())
-}
-
-/// Counts a worker spawned by `run` against its flow.
-fn count_worker(tx: &Connection, run: &str, now_ms: u64) -> Result<()> {
-    let (project, flow) = run_flow(tx, run)?;
-    record_start(tx, &project, &flow, Counter::Worker, now_ms)
 }
 
 // ── Waits ──────────────────────────────────────────────────────────────

@@ -978,29 +978,23 @@ async fn a_spawn_executing_at_its_run_s_cancel_keeps_its_reservation_and_counts_
     h.exec().value("worker.spawn", spawned_worker());
     release.notify_one();
     h.settle().await;
-    let journal = h.journal(&first).await;
     assert_eq!(
-        journal[0].state,
-        JournalState::Finished,
+        h.reservations().await,
+        [(
+            first.clone(),
+            0,
+            0,
+            "bound".to_owned(),
+            Some("a".to_owned())
+        )],
         "settled after the cancel"
     );
-    let workers = h
-        .engine
-        .db(|db| {
-            super::super::runs::count_starts(
-                db,
-                super::super::harness::PROJECT,
-                "spawner",
-                super::super::runs::Counter::Worker,
-                0,
-            )
-        })
-        .await
-        .unwrap();
     assert_eq!(
-        workers, 1,
+        h.workers_charged("spawner").await,
+        1,
         "the cancelled run's spawn counts against the day"
     );
+    assert!(h.pending_cleanups().await.is_empty());
 }
 
 #[tokio::test]
@@ -1149,4 +1143,304 @@ async fn a_spawn_whose_worker_is_already_visible_counts_once() {
     release.notify_one();
     h.settle().await;
     assert_eq!(h.run(&first).await.status, RunStatus::Done);
+}
+
+// ── Capacity decisions (serialized per flow) and cancels (under the run's lock) ──
+
+fn live(run: &str, agent: &str) -> super::super::host::LiveWorker {
+    super::super::host::LiveWorker {
+        run: run.to_owned(),
+        agent: agent.to_owned(),
+    }
+}
+
+fn worker_named(agent: &str) -> serde_json::Value {
+    json!({"$type": "Worker", "agent": {"$type": "Agent", "id": agent, "name": "w"}, "task": task("t", "queued")})
+}
+
+// Finding 1: B's live snapshot misses A's worker, and A records its spawn before B decides.
+#[tokio::test]
+async fn a_spawn_recorded_while_another_run_reads_live_workers_still_holds_the_cap() {
+    let h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    let (entered, release) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+
+    let (reading, read) = h.host.hold_live_read();
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    reading.notified().await;
+    // B holds a snapshot with no live worker; A's worker comes up and A records it.
+    h.host
+        .live_workers
+        .lock()
+        .unwrap()
+        .push(live(&first, "id-a"));
+    h.exec().value("worker.spawn", worker_named("id-a"));
+    release.notify_one();
+    assert_eq!(h.until_ended(&first).await.status, RunStatus::Done);
+
+    read.notify_one();
+    let row = h.until_ended(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("1 live workers"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(spawns(&h), 1, "no second worker");
+}
+
+// Finding 2: a cancel landing while the final guard reads the grant waits for the call to
+// start; nothing starts after the cancel returned.
+#[tokio::test]
+async fn a_cancel_during_the_final_grant_read_waits_until_the_call_started() {
+    let h = Harness::new();
+    h.host.save("one", ONE_READ, FlowMode::On);
+    // Reads: admission, the step's guard, the guard before `task.get`.
+    let (reading, read) = h.host.hold_grant_read(3);
+    let (entered, release) = h.exec().hold("task.get");
+    let run = h.begin("one", json!({})).await;
+    reading.notified().await;
+
+    let cancel = tokio::spawn({
+        let engine = std::sync::Arc::clone(&h.engine);
+        let run = run.clone();
+        async move {
+            engine
+                .act(&run, super::super::actions::RunAction::Cancel, &Actor::Host)
+                .await
+                .map(|row| row.status)
+                .map_err(|error| error.to_string())
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(!cancel.is_finished(), "the cancel waits on the run's lock");
+
+    read.notify_one();
+    entered.notified().await;
+    let cancelled = cancel.await.unwrap();
+    assert_eq!(cancelled, Ok(RunStatus::Cancelled));
+    let started_before_cancel = h.exec().calls();
+    assert_eq!(started_before_cancel, ["task.get"]);
+
+    release.notify_one();
+    h.settle().await;
+    assert_eq!(
+        h.exec().calls(),
+        started_before_cancel,
+        "nothing after the cancel"
+    );
+    assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
+}
+
+// Finding 2, the other order: a cancel that ends the run first stops the call from starting.
+#[tokio::test]
+async fn a_cancel_before_the_final_guard_keeps_the_call_from_starting() {
+    let h = Harness::new();
+    h.host.save("one", ONE_READ, FlowMode::On);
+    // The step's own guard (read 2) is held, before the final guard takes the run's lock.
+    let (reading, read) = h.host.hold_grant_read(2);
+    let run = h.begin("one", json!({})).await;
+    reading.notified().await;
+    h.engine
+        .act(&run, super::super::actions::RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    read.notify_one();
+    h.settle().await;
+    assert!(h.exec().calls().is_empty());
+    assert_eq!(h.run(&run).await.status, RunStatus::Cancelled);
+}
+
+const SPAWNER_TWO_LIVE: &str = r#"
+def main(wt: Worktree):
+    w = worker.spawn(template="t", worktree=wt, task="go")
+    return w.agent.name
+
+flow(name="Spawner", on=start(), inputs={"wt": param.worktree()}, limits=limits(live_workers=2), main=main)
+"#;
+
+// Finding 3: a crash leaves A's worker live with no outcome; A's retry runs beside it, and a
+// concurrent run counts both the original and the retry.
+#[tokio::test]
+async fn a_retry_beside_its_live_original_worker_fills_the_cap_for_another_run() {
+    let mut h = Harness::new();
+    h.host.save("spawner", SPAWNER_TWO_LIVE, FlowMode::On);
+    let (entered, _cut_off) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.host
+        .live_workers
+        .lock()
+        .unwrap()
+        .push(live(&first, "id-a"));
+    h.crash().await;
+    assert_eq!(h.run(&first).await.status, RunStatus::Uncertain);
+
+    let (retrying, release) = h.exec().hold("worker.spawn");
+    h.host.answer("d1", "retry");
+    h.engine.wake_all().await.unwrap();
+    retrying.notified().await;
+
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    let row = h.until_ended(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error
+            .as_deref()
+            .unwrap()
+            .contains("1 live workers and is spawning 1"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(spawns(&h), 2, "the original and the retry, no third");
+
+    h.exec().value("worker.spawn", worker_named("id-a2"));
+    release.notify_one();
+    h.settle().await;
+    assert_eq!(h.run(&first).await.status, RunStatus::Done);
+    assert_eq!(
+        h.reservations().await,
+        [
+            (
+                first.clone(),
+                0,
+                0,
+                "bound".to_owned(),
+                Some("id-a".to_owned())
+            ),
+            (
+                first.clone(),
+                0,
+                1,
+                "bound".to_owned(),
+                Some("id-a2".to_owned())
+            ),
+        ]
+    );
+    assert_eq!(h.workers_charged("spawner").await, 2);
+}
+
+// Finding 4: a retry refused because its original worker is live binds and charges that
+// worker; once it exits, the day is still spent.
+#[tokio::test]
+async fn a_retry_refused_by_its_own_live_worker_charges_that_worker() {
+    let mut h = Harness::new();
+    h.host.save(
+        "spawner",
+        &SPAWNER_ONE_LIVE.replace("live_workers=1", "live_workers=1, workers_per_day=1"),
+        FlowMode::On,
+    );
+    let (entered, _cut_off) = h.exec().hold("worker.spawn");
+    let first = h.begin("spawner", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.host
+        .live_workers
+        .lock()
+        .unwrap()
+        .push(live(&first, "id-a"));
+    h.crash().await;
+
+    h.host.answer("d1", "retry");
+    h.recheck().await;
+    let row = h.run(&first).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("live_workers=1"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(
+        h.reservations().await,
+        [(
+            first.clone(),
+            0,
+            0,
+            "bound".to_owned(),
+            Some("id-a".to_owned())
+        )]
+    );
+    assert_eq!(h.workers_charged("spawner").await, 1);
+
+    h.host.live_workers.lock().unwrap().clear();
+    let second = h.begin("spawner", json!({"wt": "w2"})).await;
+    let row = h.until_ended(&second).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    assert!(
+        row.error.as_deref().unwrap().contains("workers_per_day=1"),
+        "{:?}",
+        row.error
+    );
+    assert_eq!(spawns(&h), 1);
+}
+
+const SPAWNER_CAPPED: &str = r#"
+def main(wt: Worktree):
+    w = worker.spawn(template="t", worktree=wt, task="go")
+    return w.agent.name
+
+flow(name="Spawner", on=start(), inputs={"wt": param.worktree()}, limits=limits(live_workers=3, workers_per_day=7, live_runs=40), main=main)
+"#;
+
+// Property: many runs racing their spawns (workers coming up partway through the call,
+// workers exiting at random, every host read yielding) never exceed the flow's caps.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_spawns_never_exceed_the_flow_s_worker_caps() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::super::harness::SpawnWorld;
+
+    for round in 0..30 {
+        let h = Harness::new();
+        h.host.save("spawner", SPAWNER_CAPPED, FlowMode::On);
+        h.host.jitter.store(true, Ordering::Release);
+        let world = Arc::new(SpawnWorld {
+            live: Arc::clone(&h.host.live_workers),
+            ..SpawnWorld::default()
+        });
+        *h.exec().world.lock().unwrap() = Some(Arc::clone(&world));
+
+        // Workers exit at random while the runs race.
+        let stop = Arc::new(AtomicBool::new(false));
+        let reaper = tokio::spawn({
+            let (world, stop) = (Arc::clone(&world), Arc::clone(&stop));
+            async move {
+                while !stop.load(Ordering::Acquire) {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                    world.maybe_exit();
+                }
+            }
+        });
+        let runs: Vec<String> = futures::future::join_all(
+            (0..16).map(|n| h.begin("spawner", json!({"wt": format!("w{n}")}))),
+        )
+        .await;
+        for run in &runs {
+            h.until_ended(run).await;
+        }
+        stop.store(true, Ordering::Release);
+        reaper.await.unwrap();
+        h.settle().await;
+
+        let started = world.started.load(Ordering::Acquire);
+        let most = world.most_live.load(Ordering::Acquire);
+        assert!(most <= 3, "round {round}: {most} workers live at once");
+        assert!(started <= 7, "round {round}: {started} workers in a day");
+        assert_eq!(
+            h.workers_charged("spawner").await,
+            u64::try_from(started).unwrap(),
+            "round {round}: each worker charged once"
+        );
+        let reservations = h.reservations().await;
+        assert!(
+            reservations.iter().all(|row| row.3 != "open"),
+            "round {round}: {reservations:?}"
+        );
+        assert!(
+            started >= 3,
+            "round {round}: the caps were reached ({started})"
+        );
+    }
 }

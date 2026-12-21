@@ -3,7 +3,7 @@
 //! and starts; flow text evaluates in process (`Evaluator::InProcess`).
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -103,7 +103,12 @@ pub(crate) struct FakeHost {
     pub(crate) now: AtomicU64,
     pub(crate) flows: Mutex<Vec<FlowEntry>>,
     pub(crate) gone: Mutex<Option<Gone>>,
-    pub(crate) live_workers: Mutex<Vec<LiveWorker>>,
+    /// The flows' live workers (shared with a [`SpawnWorld`]).
+    pub(crate) live_workers: Arc<Mutex<Vec<LiveWorker>>>,
+    /// Holds the next `live_workers` read after its snapshot was taken.
+    pub(crate) live_hold: Mutex<Option<Held>>,
+    /// Yields a few times inside each `live_workers` and `grant` read (racing lanes).
+    pub(crate) jitter: AtomicBool,
     pub(crate) board: Arc<MemoryOutbox>,
     pub(crate) workspace: Arc<MemoryOutbox>,
     appended: Arc<Notify>,
@@ -126,6 +131,10 @@ pub(crate) struct FakeHost {
     pub(crate) grant_takes_ms: Mutex<VecDeque<u64>>,
     /// How many next `withdraw` calls fail (a busy Inbox).
     pub(crate) withdraw_failures: AtomicU32,
+    /// `grant` reads so far.
+    pub(crate) grant_reads: AtomicU32,
+    /// Holds the `grant` read with this number (from 1) before it answers.
+    pub(crate) grant_hold: Mutex<Option<(u32, Held)>>,
 }
 
 impl Default for FakeHost {
@@ -134,7 +143,9 @@ impl Default for FakeHost {
             now: AtomicU64::new(START_MS),
             flows: Mutex::default(),
             gone: Mutex::default(),
-            live_workers: Mutex::default(),
+            live_workers: Arc::default(),
+            live_hold: Mutex::default(),
+            jitter: AtomicBool::new(false),
             board: Arc::new(MemoryOutbox::new(Outbox::Board)),
             workspace: Arc::new(MemoryOutbox::new(Outbox::Workspace)),
             appended: Arc::default(),
@@ -148,6 +159,8 @@ impl Default for FakeHost {
             grant_failures: AtomicU32::new(0),
             grant_takes_ms: Mutex::default(),
             withdraw_failures: AtomicU32::new(0),
+            grant_reads: AtomicU32::new(0),
+            grant_hold: Mutex::default(),
             grant_broken: Mutex::default(),
             end_on_ask: Mutex::default(),
         }
@@ -217,6 +230,20 @@ impl FakeHost {
             .collect();
     }
 
+    /// Holds the next `live_workers` read, after its snapshot; `entered` fires when it holds.
+    pub(crate) fn hold_live_read(&self) -> Held {
+        let held = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        *lock(&self.live_hold) = Some((Arc::clone(&held.0), Arc::clone(&held.1)));
+        held
+    }
+
+    /// Holds the `grant` read numbered `nth` (counting every read from 1).
+    pub(crate) fn hold_grant_read(&self, nth: u32) -> Held {
+        let held = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        *lock(&self.grant_hold) = Some((nth, (Arc::clone(&held.0), Arc::clone(&held.1))));
+        held
+    }
+
     pub(crate) fn recorded_kinds(&self) -> Vec<String> {
         lock(&self.recorded)
             .iter()
@@ -264,7 +291,26 @@ impl EngineHost for FakeHost {
         if failing && !broken {
             self.grant_failures.fetch_sub(1, Ordering::AcqRel);
         }
+        let read = self.grant_reads.fetch_add(1, Ordering::AcqRel) + 1;
+        let held = {
+            let mut hold = lock(&self.grant_hold);
+            match hold.take() {
+                Some((nth, held)) if nth == read => Some(held),
+                other => {
+                    *hold = other;
+                    None
+                }
+            }
+        };
+        let jitter = self.jitter.load(Ordering::Acquire);
         Box::pin(async move {
+            if let Some((entered, release)) = held {
+                entered.notify_one();
+                release.notified().await;
+            }
+            if jitter {
+                yield_some().await;
+            }
             if failing {
                 anyhow::bail!("database is locked");
             }
@@ -282,7 +328,18 @@ impl EngineHost for FakeHost {
         _flow: &'a str,
     ) -> BoxFuture<'a, Vec<LiveWorker>> {
         let live = lock(&self.live_workers).clone();
-        Box::pin(async move { live })
+        let held = lock(&self.live_hold).take();
+        let jitter = self.jitter.load(Ordering::Acquire);
+        Box::pin(async move {
+            if let Some((entered, release)) = held {
+                entered.notify_one();
+                release.notified().await;
+            }
+            if jitter {
+                yield_some().await;
+            }
+            live
+        })
     }
 
     fn source(&self, outbox: Outbox) -> Arc<dyn EventSource> {
@@ -389,10 +446,57 @@ impl EngineHost for FakeHost {
     }
 }
 
+/// Yields to other tasks a random few times.
+pub(crate) async fn yield_some() {
+    for _ in 0..rand::random::<u8>() % 4 {
+        tokio::task::yield_now().await;
+    }
+}
+
 // ── Executor ──
 
 /// A held call's signals: `entered` when it starts, `release` to let it return.
-type Held = (Arc<Notify>, Arc<Notify>);
+pub(crate) type Held = (Arc<Notify>, Arc<Notify>);
+
+/// Workers that `worker.spawn` starts for real: each spawn registers a live worker of its run
+/// partway through the call (after some yields), and the most ever live at once is kept.
+#[derive(Default)]
+pub(crate) struct SpawnWorld {
+    pub(crate) live: Arc<Mutex<Vec<LiveWorker>>>,
+    pub(crate) started: AtomicUsize,
+    pub(crate) most_live: AtomicUsize,
+}
+
+impl SpawnWorld {
+    /// One of the live workers exits, now and then.
+    pub(crate) fn maybe_exit(&self) {
+        let mut live = lock(&self.live);
+        if !live.is_empty() && rand::random::<u8>().is_multiple_of(3) {
+            let at = usize::from(rand::random::<u8>()) % live.len();
+            live.remove(at);
+        }
+    }
+
+    async fn spawn(&self, run: &str) -> Executed {
+        yield_some().await;
+        let n = self.started.fetch_add(1, Ordering::AcqRel);
+        let agent = format!("id-s{n}");
+        {
+            let mut live = lock(&self.live);
+            live.push(LiveWorker {
+                run: run.to_owned(),
+                agent: agent.clone(),
+            });
+            self.most_live.fetch_max(live.len(), Ordering::AcqRel);
+        }
+        yield_some().await;
+        Executed::Done(Outcome::Value(json!({
+            "$type": "Worker",
+            "agent": {"$type": "Agent", "id": agent, "name": format!("s{n}")},
+            "task": task("t", "queued"),
+        })))
+    }
+}
 
 /// A scripted executor: answers per call name, in order, then the default for the name.
 #[derive(Default)]
@@ -412,6 +516,8 @@ pub(crate) struct FakeExecutor {
     pub(crate) cancel_failures: AtomicU32,
     /// Calls that block until released (a long call during which the run is cancelled).
     pub(crate) hold: Mutex<HashMap<String, Held>>,
+    /// When set, `worker.spawn` starts its worker there (unless an answer is queued).
+    pub(crate) world: Mutex<Option<Arc<SpawnWorld>>>,
 }
 
 impl FakeExecutor {
@@ -509,7 +615,12 @@ impl Executor for FakeExecutor {
         let queued = lock(&self.answers)
             .get_mut(&call.name)
             .and_then(VecDeque::pop_front);
-        queued.unwrap_or_else(|| default_answer(call))
+        let world = lock(&self.world).clone();
+        match (queued, world) {
+            (Some(queued), _) => queued,
+            (None, Some(world)) if call.name == "worker.spawn" => world.spawn(&ctx.run).await,
+            (None, _) => default_answer(call),
+        }
     }
 
     async fn check(
@@ -721,6 +832,42 @@ impl Harness {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         panic!("run {id} did not end");
+    }
+
+    /// Every reservation: (run, journal position, attempt, state, agent).
+    pub(crate) async fn reservations(&self) -> Vec<(String, i64, i64, String, Option<String>)> {
+        self.engine
+            .db(|db| {
+                let mut statement = db.prepare(
+                    "SELECT run_id, idx, attempt, state, agent FROM reservations
+                     ORDER BY created_ms, run_id, idx, attempt",
+                )?;
+                let rows = statement
+                    .query_map([], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// The workers charged against `flow`'s day.
+    pub(crate) async fn workers_charged(&self, flow: &str) -> u64 {
+        let flow = flow.to_owned();
+        self.engine
+            .db(move |db| {
+                super::runs::count_starts(db, PROJECT, &flow, super::runs::Counter::Worker, 0)
+            })
+            .await
+            .unwrap()
     }
 
     /// The runs whose cleanup is pending.

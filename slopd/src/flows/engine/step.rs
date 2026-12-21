@@ -7,19 +7,23 @@
 //!    out past its deadline), uncertain (its decision is read back), or was cut off by a
 //!    crash (repeatable calls and dry runs re-execute; others make the run uncertain).
 //! 3. **Advance**: evaluate against the journal. `Next(call)` is journaled `started` (a spawn
-//!    holding its worker reservation in the same transaction), guarded, executed, then
-//!    recorded or parked; `Done` is guarded, then finishes the run, as `Failed` does. Repeats
-//!    until the run parks or ends.
+//!    through its flow's capacity decision, which reserves it in the same transaction),
+//!    guarded, executed, then recorded or parked; `Done` is guarded, then finishes the run, as
+//!    `Failed` does. Repeats until the run parks or ends.
 //!
-//! The guards (grant first, clock after it) are read again right before every execution and
-//! before success, after every await of the preparation: a call may run long, a grant read
-//! may be slow. A run that must fail fails before the call; a grant that cannot be read puts
-//! the call back as it was (`Before`).
+//! The guards are read again right before every execution and before success, after every
+//! await of the preparation: a call may run long, a grant read may be slow. Before an
+//! execution the step holds the run's lock (`Engine::run_locks`), which a cancel takes too:
+//! the grant is read, then the run is checked live, then the clock, then the executor's
+//! future is polled once (the call starts) before the lock goes. A cancel therefore either
+//! ends the run first, and the call never starts, or waits until it has started. A run that
+//! must fail fails before the call; a grant that cannot be read puts the call back as it was
+//! (`Before`).
 //!
 //! Every write checks the run is still live in the same statement (`runs`), so a run
 //! cancelled while a call executes simply stops here. What one outcome changes (journal,
-//! wait, status, worker counter) commits in one transaction. A cancelled run's lane finishes
-//! its pending cleanup (`actions`).
+//! wait, status, a spawn's reservation) commits in one transaction. An ended run's lane
+//! finishes its pending cleanup (`actions`).
 
 use std::sync::Arc;
 
@@ -27,11 +31,12 @@ use anyhow::Result;
 use serde_json::{Value as Json, json};
 
 use super::DEFAULT_WALL_TIME;
+use super::capacity::{self, Decision, Settled, Snapshot, WorkerCaps};
 use super::evaluate::Step;
-use super::host::{DecisionStatus, UncertainAsk};
+use super::host::{DecisionStatus, Gone, Grant, UncertainAsk};
 use super::isolate::EvalUnavailable;
 use super::meta::{self, RunMeta};
-use super::runs::{self, Finish, JournalEntry, RunRow, Settle, UNCERTAIN_EFFECT, Wait, WorkerCaps};
+use super::runs::{self, Finish, JournalEntry, RunRow, Settle, UNCERTAIN_EFFECT, Wait};
 use super::service::Engine;
 use crate::flows::api::call::Call;
 use crate::flows::api::decl::FlowDecl;
@@ -50,8 +55,8 @@ pub(super) enum Resumed {
 /// Whether a call about to execute may: the flow's worker limits refuse a spawn.
 enum Dispatch {
     Go,
-    /// The engine's refusal, recorded as the call's error.
-    Refused(String),
+    /// The engine's refusal, already recorded as the call's error.
+    Refused,
     /// The run ended meanwhile.
     Stopped,
 }
@@ -81,8 +86,8 @@ pub(super) enum Guarded {
 enum Journal {
     /// A new call: journaled `started` by the dispatch.
     New { line: Option<u32> },
-    /// The uncertain call in flight at its index, retried: it holds its row (and its worker
-    /// reservation) already.
+    /// The uncertain call in flight at its index, retried: it holds its row (and a spawn its
+    /// reservation, unless its worker turned out to exist) already.
     InFlight,
 }
 
@@ -98,11 +103,9 @@ impl<X: Executor + 'static> Engine<X> {
             return Ok(());
         };
         if !row.status.is_live() {
-            // Woken after its cancel (or by recovery): nothing of the run runs any more.
-            if row.status == RunStatus::Cancelled {
-                let ctx = self.cleanup_context(&row).await;
-                self.clean_up_in_lane(&row, &ctx).await?;
-            }
+            // Woken after its end (a cancel, or recovery): nothing of the run runs any more;
+            // a pending cleanup is finished here.
+            self.clean_up_in_lane(&row).await?;
             return Ok(());
         }
         let Some(mut ctx) = self.guard(&row).await? else {
@@ -144,20 +147,28 @@ impl<X: Executor + 'static> Engine<X> {
     /// separates the wall-time check from what the caller does next. `Err`: the grant could
     /// not be read.
     async fn verdict(&self, row: &RunRow) -> Result<Guarded> {
-        let grant = self
-            .host
+        let grant = self.read_grant(row).await?;
+        Ok(self.judge(row, grant))
+    }
+
+    async fn read_grant(&self, row: &RunRow) -> Result<Result<Grant, Gone>> {
+        self.host
             .grant(&row.project, &row.flow)
             .await
-            .map_err(|error| error.context("reading the flow's grant"))?;
+            .map_err(|error| error.context("reading the flow's grant"))
+    }
+
+    /// The verdict on a grant just read: the clock is read here, with no await after it.
+    fn judge(&self, row: &RunRow, grant: Result<Grant, Gone>) -> Guarded {
         let now = self.host.now_ms();
         let (_, meta) = meta::split(&row.inputs);
         if now >= wall_deadline(row, &meta) {
-            return Ok(Guarded::Fail("the run exceeded its wall time".to_owned()));
+            return Guarded::Fail("the run exceeded its wall time".to_owned());
         }
-        Ok(match grant {
+        match grant {
             Ok(grant) => Guarded::Go(Box::new(context(row, grant, now))),
             Err(gone) => Guarded::Fail(gone.message()),
-        })
+        }
     }
 
     /// Fails a run from outside its flow (a guard): its open decisions go with it.
@@ -255,7 +266,7 @@ impl<X: Executor + 'static> Engine<X> {
         let recorded = self
             .db(move |db| runs::end_wait(db, &id, idx, &outcome, now))
             .await;
-        if self.stopped_by_cancel(row, ctx, recorded).await? {
+        if self.stopped_by_cancel(row, recorded).await? {
             return Ok(Resumed::Stopped);
         }
         self.changed(vec![row.id.clone()]);
@@ -393,7 +404,7 @@ impl<X: Executor + 'static> Engine<X> {
                     self.retry(row, ctx, entry, caps, Some(wait)).await
                 }
                 "skip" => {
-                    self.skip(row, ctx, entry.idx).await?;
+                    self.skip(row, ctx, entry).await?;
                     Ok(Resumed::Ready)
                 }
                 "cancel" => {
@@ -448,9 +459,9 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// Executes the uncertain call at `entry` again, as the user chose: a spawn is held
-    /// against the flow's worker limits first (reusing its reservation), and a refusal is
-    /// its error. The decision wait goes either way.
+    /// Executes the uncertain call at `entry` again, as the user chose: a spawn goes through
+    /// its flow's capacity decision first, which records a refusal as its error (dropping the
+    /// decision wait). An accepted retry drops the wait here.
     pub(super) async fn retry(
         &self,
         row: &RunRow,
@@ -465,18 +476,7 @@ impl<X: Executor + 'static> Engine<X> {
             .await?
         {
             Dispatch::Stopped => Ok(Resumed::Stopped),
-            Dispatch::Refused(refusal) => {
-                let (id, idx, now) = (row.id.clone(), entry.idx, ctx.now_ms);
-                let outcome = Outcome::Error(refusal);
-                let recorded = self
-                    .db(move |db| runs::end_wait(db, &id, idx, &outcome, now))
-                    .await;
-                if self.stopped_by_cancel(row, ctx, recorded).await? {
-                    return Ok(Resumed::Stopped);
-                }
-                self.changed(vec![row.id.clone()]);
-                Ok(Resumed::Ready)
-            }
+            Dispatch::Refused => Ok(Resumed::Ready),
             Dispatch::Go => {
                 self.reopen(row, ctx).await?;
                 self.execute_call(row, ctx, entry.idx, &entry.call, Before::Retried(wait))
@@ -494,11 +494,27 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// Records the uncertain call as skipped (replay raises "skipped by the user" there).
-    pub(super) async fn skip(&self, row: &RunRow, ctx: &RunContext, idx: usize) -> Result<()> {
-        let (id, now) = (row.id.clone(), ctx.now_ms);
-        self.db(move |db| runs::skip_call(db, &id, idx, now))
+    /// Records the uncertain call as skipped (replay raises "skipped by the user" there). A
+    /// skipped spawn's reservation settles by the flow's live workers, read under its capacity
+    /// lock: its worker, if visible, binds it.
+    pub(super) async fn skip(
+        &self,
+        row: &RunRow,
+        ctx: &RunContext,
+        entry: &JournalEntry,
+    ) -> Result<()> {
+        let (id, idx, now) = (row.id.clone(), entry.idx, ctx.now_ms);
+        let spawn = worker_caps(row, None, &entry.call).is_some();
+        let (capacity_lock, live) = if spawn {
+            let lock = self.flow_locks.lock(&flow_key(row)).await;
+            let live = self.host.live_workers(&row.project, &row.flow).await;
+            (Some(lock), live)
+        } else {
+            (None, Vec::new())
+        };
+        self.db(move |db| runs::skip_call(db, &id, idx, &live, now))
             .await?;
+        drop(capacity_lock);
         self.changed(vec![row.id.clone()]);
         Ok(())
     }
@@ -540,7 +556,7 @@ impl<X: Executor + 'static> Engine<X> {
                     runs::append_log(db, &id, &lines, now)
                 })
                 .await;
-            if self.stopped_by_cancel(row, ctx, counted).await? {
+            if self.stopped_by_cancel(row, counted).await? {
                 return Ok(());
             }
             let call = match evaluation.step {
@@ -585,17 +601,8 @@ impl<X: Executor + 'static> Engine<X> {
             };
             match self.dispatch(row, ctx, idx, &call, journaled, caps).await? {
                 Dispatch::Stopped => return Ok(()),
-                Dispatch::Refused(refusal) => {
-                    // The engine's own refusal is the call's error: the script raises it there.
-                    let (id, now, outcome) = (row.id.clone(), ctx.now_ms, Outcome::Error(refusal));
-                    let recorded = self
-                        .db(move |db| runs::record_outcome(db, &id, idx, &outcome, false, now))
-                        .await;
-                    if self.stopped_by_cancel(row, ctx, recorded).await? {
-                        return Ok(());
-                    }
-                    continue;
-                }
+                // The engine's own refusal is the call's error: the script raises it there.
+                Dispatch::Refused => continue,
                 Dispatch::Go => {}
             }
             match self.execute_call(row, ctx, idx, &call, Before::New).await? {
@@ -620,10 +627,10 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(true)
     }
 
-    /// Clears the call at `idx` to execute. A new call is journaled `started`; a spawn holds a
-    /// reservation on the flow's worker limits in the same transaction (a retried one reuses
-    /// its own), then the host's live workers are read: after the reservation committed, so
-    /// a spawn that settled meanwhile counts as live.
+    /// Clears the call at `idx` to execute. A new call is journaled `started`. A spawn goes
+    /// through its flow's capacity decision, under the flow's lock: the reservations held are
+    /// read, then the host's live workers, then one transaction binds visible workers, decides,
+    /// and journals and reserves the call or records the refusal as its error (`capacity`).
     async fn dispatch(
         &self,
         row: &RunRow,
@@ -634,68 +641,55 @@ impl<X: Executor + 'static> Engine<X> {
         caps: Option<WorkerCaps>,
     ) -> Result<Dispatch> {
         let (id, now, started) = (row.id.clone(), ctx.now_ms, call.clone());
-        let held = self
-            .db(move |db| match (journal, caps) {
-                (Journal::New { line }, None) => {
-                    runs::record_started(db, &id, idx, &started, line, now).map(|()| None)
+        let Some(caps) = caps else {
+            let Journal::New { line } = journal else {
+                return Ok(Dispatch::Go);
+            };
+            let recorded = self
+                .db(move |db| runs::record_started(db, &id, idx, &started, line, now))
+                .await;
+            if self.stopped_by_cancel(row, recorded).await? {
+                return Ok(Dispatch::Stopped);
+            }
+            self.changed(vec![row.id.clone()]);
+            return Ok(Dispatch::Go);
+        };
+        let _flow = self.flow_locks.lock(&flow_key(row)).await;
+        let (project, flow) = (row.project.clone(), row.flow.clone());
+        let before = self
+            .db(move |db| capacity::open_keys(db, &project, &flow))
+            .await?;
+        let live = self.host.live_workers(&row.project, &row.flow).await;
+        let seen = Snapshot { before, live };
+        let decided = self
+            .db(move |db| match journal {
+                Journal::New { line } => {
+                    capacity::decide_new(db, &id, idx, &started, line, caps, &seen, now)
                 }
-                (Journal::New { line }, Some(caps)) => {
-                    runs::record_spawn_started(db, &id, idx, &started, line, caps, now).map(Some)
-                }
-                (Journal::InFlight, None) => Ok(None),
-                (Journal::InFlight, Some(caps)) => {
-                    runs::recheck_spawn(db, &id, idx, caps, now).map(Some)
-                }
+                Journal::InFlight => capacity::decide_retry(db, &id, idx, caps, &seen, now),
             })
             .await;
-        let reservation = match held {
-            Ok(reservation) => reservation,
+        let decision = match decided {
+            Ok(decision) => decision,
             Err(error) => {
-                self.stopped_by_cancel(row, ctx, Err(error)).await?;
+                self.stopped_by_cancel(row, Err(error)).await?;
                 return Ok(Dispatch::Stopped);
             }
         };
-        if matches!(journal, Journal::New { .. }) {
-            self.changed(vec![row.id.clone()]);
-        }
-        let (Some(reservation), Some(caps)) = (reservation, caps) else {
-            return Ok(Dispatch::Go);
-        };
-        if let Some(refusal) = reservation.refusal {
-            return Ok(Dispatch::Refused(refusal));
-        }
-        if let Some(cap) = caps.live {
-            let live = self.host.live_workers(&row.project, &row.flow).await;
-            // Re-read after the live workers: a reservation settled meanwhile is a live worker
-            // now, and one whose worker is already visible is that worker. Each counts once.
-            let others = reservation.others;
-            let held = self.db(move |db| runs::held_now(db, &others)).await?;
-            let spawning = held
-                .iter()
-                .filter(|held| held.unsettled)
-                .filter(|held| {
-                    !live
-                        .iter()
-                        .any(|worker| worker.run == held.run && !held.known.contains(&worker.agent))
-                })
-                .count();
-            if live.len().saturating_add(spawning) >= usize::try_from(cap).unwrap_or(usize::MAX) {
-                let spawning = if spawning > 0 {
-                    format!(" and is spawning {spawning}")
-                } else {
-                    String::new()
-                };
-                return Ok(Dispatch::Refused(format!(
-                    "the flow has {} live workers{spawning}; limits(live_workers={cap})",
-                    live.len()
-                )));
+        self.changed(vec![row.id.clone()]);
+        Ok(match decision {
+            Decision::Go => Dispatch::Go,
+            Decision::Refused(refusal) => {
+                tracing::debug!(run = %row.id, "worker spawn refused: {refusal}");
+                Dispatch::Refused
             }
-        }
-        Ok(Dispatch::Go)
+        })
     }
 
     /// Executes the call journaled `started` at `idx` and records its outcome or parks its
-    /// wait.
+    /// wait. Under the run's lock: the final guards, then the call's start (the executor's
+    /// future polled once); the rest of the call runs without it, so a cancel never waits on a
+    /// long call.
     pub(super) async fn execute_call(
         &self,
         row: &RunRow,
@@ -704,28 +698,36 @@ impl<X: Executor + 'static> Engine<X> {
         call: &Call,
         before: Before<'_>,
     ) -> Result<Resumed> {
+        let run_lock = self.run_locks.lock(&row.id).await;
         if !self.guard_call(row, ctx, idx, before).await? {
             return Ok(Resumed::Stopped);
         }
         ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
-        let executed = self.executor.execute(ctx, call).await;
+        let executed = {
+            let mut execution = std::pin::pin!(self.executor.execute(ctx, call));
+            let started = futures::poll!(execution.as_mut());
+            drop(run_lock);
+            match started {
+                std::task::Poll::Ready(executed) => executed,
+                std::task::Poll::Pending => execution.await,
+            }
+        };
         let now = self.host.now_ms();
         ctx.now_ms = now;
-        let worker = call.name == "worker.spawn" && row.mode != FlowMode::DryRun;
+        let spawn = call.name == "worker.spawn" && row.mode != FlowMode::DryRun;
         let id = row.id.clone();
         match executed {
             Executed::Done(outcome) => {
-                // Recording the outcome settles a spawn's reservation; a spawned worker counts.
-                let spawned = worker && matches!(outcome, Outcome::Value(_));
-                let settled = (worker, outcome.clone());
+                // Recording the outcome settles a spawn's reservation.
+                let settled = Settled::from_outcome(&outcome);
                 let recorded = self
-                    .db(move |db| runs::record_outcome(db, &id, idx, &outcome, spawned, now))
+                    .db(move |db| runs::record_outcome(db, &id, idx, &outcome, spawn, now))
                     .await;
-                if recorded.is_err() && settled.0 {
+                if recorded.is_err() && spawn {
                     // The run ended while it spawned: the reservation settles anyway.
-                    self.settle_spawn(row, idx, settled.1, spawned).await?;
+                    self.settle_spawn(row, idx, settled).await?;
                 }
-                if self.stopped_by_cancel(row, ctx, recorded).await? {
+                if self.stopped_by_cancel(row, recorded).await? {
                     return Ok(Resumed::Stopped);
                 }
                 self.changed(vec![row.id.clone()]);
@@ -740,6 +742,7 @@ impl<X: Executor + 'static> Engine<X> {
                     WaitSpec::Decision { .. } => RunStatus::NeedsYou,
                     _ => RunStatus::Waiting,
                 };
+                let settled = Settled::from_effect(&effect);
                 let wait = Wait {
                     idx,
                     spec,
@@ -747,18 +750,15 @@ impl<X: Executor + 'static> Engine<X> {
                     deadline_ms,
                     since_ms: now,
                 };
-                // The wait, the status and a spawn's counter together: a crash between them
-                // would leave a parked ask `running`.
+                // The wait, the status and a spawn's reservation together: a crash between
+                // them would leave a parked ask `running`.
                 let parked = self
-                    .db(move |db| runs::park(db, &id, &wait, status, worker, now))
+                    .db(move |db| runs::park(db, &id, &wait, status, spawn, now))
                     .await;
-                if parked.is_err() && worker {
-                    let ended = Outcome::Error(
-                        "the run ended while the spawned worker's wait was pending".to_owned(),
-                    );
-                    self.settle_spawn(row, idx, ended, true).await?;
+                if parked.is_err() && spawn {
+                    self.settle_spawn(row, idx, settled).await?;
                 }
-                if self.stopped_by_cancel(row, ctx, parked).await? {
+                if self.stopped_by_cancel(row, parked).await? {
                     return Ok(Resumed::Stopped);
                 }
                 self.changed(vec![row.id.clone()]);
@@ -767,9 +767,11 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// The guards once more, right before the call executes (after every await of its
-    /// dispatch). A run that must fail fails with the call settled as never executed; a grant
-    /// that cannot be read puts the call back as it was (`before`) for a later step.
+    /// The guards once more, right before the call executes, under the run's lock: the grant
+    /// is read, then the run is checked live (a cancel waits on the lock, so it either ended
+    /// the run before this read or comes after the call started), then the clock. A run that
+    /// must fail fails with the call settled as never executed; a grant that cannot be read
+    /// puts the call back as it was (`before`) for a later step.
     async fn guard_call(
         &self,
         row: &RunRow,
@@ -779,35 +781,47 @@ impl<X: Executor + 'static> Engine<X> {
     ) -> Result<bool> {
         // Only a new call is known never to have executed; a retried one may have, before.
         let fresh = matches!(before, Before::New);
-        let Some(current) = self.load_live(&row.id).await? else {
-            // Ended meanwhile (a cancel outside the lane): the call does not execute now.
-            if fresh {
-                let never = Outcome::Error("not executed: the run ended first".to_owned());
-                self.settle_spawn(row, idx, never, false).await?;
+        let grant = match self.read_grant(row).await {
+            Ok(grant) => grant,
+            Err(error) => {
+                if self.load_live(&row.id).await?.is_some() {
+                    self.put_back(row, idx, before).await?;
+                    self.retry_later(&row.id);
+                    return Err(error);
+                }
+                self.ended_before_call(row, idx, fresh).await?;
+                return Ok(false);
             }
-            self.stopped_by_cancel(row, ctx, Err(anyhow::anyhow!("run {} ended", row.id)))
-                .await?;
+        };
+        let Some(current) = self.load_live(&row.id).await? else {
+            self.ended_before_call(row, idx, fresh).await?;
             return Ok(false);
         };
-        match self.verdict(&current).await {
-            Ok(Guarded::Go(fresh)) => {
+        match self.judge(&current, grant) {
+            Guarded::Go(fresh) => {
                 *ctx = *fresh;
                 ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
                 Ok(true)
             }
-            Ok(Guarded::Fail(message)) => {
+            Guarded::Fail(message) => {
                 let settle = Settle::Lane {
                     unexecuted: fresh.then_some(idx),
                 };
                 self.finish(row, Finish::Failed(message), settle).await?;
                 Ok(false)
             }
-            Err(error) => {
-                self.put_back(row, idx, before).await?;
-                self.retry_later(&row.id);
-                Err(error)
-            }
         }
+    }
+
+    /// The run ended (a cancel) before its call started: a new call never executes, and its
+    /// spawn's reservation is released.
+    async fn ended_before_call(&self, row: &RunRow, idx: usize, fresh: bool) -> Result<()> {
+        if fresh {
+            self.settle_spawn(row, idx, Settled::Released).await?;
+        }
+        self.stopped_by_cancel(row, Err(anyhow::anyhow!("run {} ended", row.id)))
+            .await?;
+        Ok(())
     }
 
     /// Restores a call whose guards could not be read before it executed.
@@ -830,30 +844,19 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// Settles a spawn whose run ended while it executed (no-op for a live run or another call).
-    async fn settle_spawn(
-        &self,
-        row: &RunRow,
-        idx: usize,
-        outcome: Outcome,
-        spawned: bool,
-    ) -> Result<()> {
+    /// Settles the reservation of a spawn whose run ended (no-op for any other call).
+    async fn settle_spawn(&self, row: &RunRow, idx: usize, settled: Settled) -> Result<()> {
         let (id, now) = (row.id.clone(), self.host.now_ms());
-        self.db(move |db| runs::settle_spawn(db, &id, idx, &outcome, spawned, now))
+        self.db(move |db| capacity::settle(db, &id, idx, &settled, now))
             .await?;
         Ok(())
     }
 
     /// After a write failed: whether the run had been ended meanwhile (cancelled while a call
     /// ran, or finished by a guard). The run's decisions are withdrawn again and a cancelled
-    /// run's cleanup is marked pending again and run, for what the call just opened. Any other
-    /// failure is returned.
-    async fn stopped_by_cancel(
-        &self,
-        row: &RunRow,
-        ctx: &RunContext,
-        written: Result<()>,
-    ) -> Result<bool> {
+    /// run's cleanup is marked pending again, for what the call just opened; a pending cleanup
+    /// runs. Any other failure is returned.
+    async fn stopped_by_cancel(&self, row: &RunRow, written: Result<()>) -> Result<bool> {
         let Err(error) = written else {
             return Ok(false);
         };
@@ -867,8 +870,8 @@ impl<X: Executor + 'static> Engine<X> {
                     let (id, now) = (row.id.clone(), self.host.now_ms());
                     self.db(move |db| store::retry_cleanup(db, &id, now))
                         .await?;
-                    self.clean_up_in_lane(row, ctx).await?;
                 }
+                self.clean_up_in_lane(row).await?;
                 Ok(true)
             }
             _ => Err(error),
@@ -878,6 +881,8 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Endings ──
 
     /// Ends a live run, journals `run.finished` and pushes. False when it had already ended.
+    /// From the lane, the run's pending cleanup (its open reservations) runs next; a failed
+    /// one stays for recovery.
     pub(super) async fn finish(
         &self,
         row: &RunRow,
@@ -921,6 +926,11 @@ impl<X: Executor + 'static> Engine<X> {
             ))
             .await;
         self.changed(vec![row.id.clone()]);
+        if matches!(settle, Settle::Lane { .. })
+            && let Err(error) = self.clean_up_in_lane(row).await
+        {
+            tracing::warn!(run = %row.id, "cleaning up an ended run, retrying later: {error:#}");
+        }
         Ok(true)
     }
 
@@ -941,7 +951,7 @@ impl<X: Executor + 'static> Engine<X> {
 }
 
 /// The context a run's calls execute in now.
-pub(super) fn context(row: &RunRow, grant: super::host::Grant, now: u64) -> RunContext {
+pub(super) fn context(row: &RunRow, grant: Grant, now: u64) -> RunContext {
     RunContext {
         run: row.id.clone(),
         project: row.project.clone(),
@@ -958,6 +968,11 @@ pub(super) fn context(row: &RunRow, grant: super::host::Grant, now: u64) -> RunC
         index: 0,
         now_ms: now,
     }
+}
+
+/// The capacity lock's key for a run's flow.
+pub(super) fn flow_key(row: &RunRow) -> String {
+    format!("{}/{}", row.project, row.flow)
 }
 
 /// The worker limits a call is held against: a spawn in a real run (no limits declared holds

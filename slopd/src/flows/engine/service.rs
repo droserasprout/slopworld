@@ -9,7 +9,7 @@
 //!   their saved positions whenever the event journal signals and on every tick; the tick
 //!   also wakes waits past their deadline, re-checks every live run each [`RECHECK_MS`]
 //!   (timeouts, wall time, owners gone, waits whose event was missed) and retries the pending
-//!   cleanup of cancelled runs, retries evaluations the host could not run, fires schedules
+//!   cleanup of ended runs, retries evaluations the host could not run, fires schedules
 //!   and prunes start counters.
 //! - **Shutdown** ([`Engine::shutdown`]): no new lanes start; running steps get a short drain.
 //!   A step cut off mid-call leaves a `started` journal entry, which the next start resolves
@@ -30,6 +30,7 @@ use super::actions::{Act, ActError};
 use super::evaluate::{Evaluation, Sources};
 use super::host::EngineHost;
 use super::isolate::{EvalUnavailable, evaluate_isolated};
+use super::locks::KeyedLocks;
 use super::runs::{self, JournalEntry};
 use super::triggers::TriggerState;
 use crate::flows::events::WorkspaceEvent;
@@ -92,6 +93,11 @@ pub(crate) struct Engine<X> {
     /// Runs whose evaluation could not run, by when to try again.
     retries: Mutex<HashMap<String, u64>>,
     pub(super) triggers: Mutex<TriggerState>,
+    /// Per flow (`project/flow`): its capacity decisions run one at a time (`capacity`).
+    pub(super) flow_locks: KeyedLocks,
+    /// Per run: a step holds it from its final guard through the start of a call's execution,
+    /// a cancel while it ends the run (`step`, `actions`).
+    pub(super) run_locks: KeyedLocks,
     /// Bumped on every run change; with `boot`, the `GET /api/runs` revision.
     revision: AtomicU64,
     boot: u32,
@@ -126,6 +132,8 @@ impl<X: Executor + 'static> Engine<X> {
             stopping: AtomicBool::new(false),
             retries: Mutex::default(),
             triggers: Mutex::default(),
+            flow_locks: KeyedLocks::default(),
+            run_locks: KeyedLocks::default(),
             revision: AtomicU64::new(0),
             boot: rand::random(),
         }
@@ -353,7 +361,7 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// Wakes cancelled runs whose cleanup is still pending: their lane retries it.
+    /// Wakes ended runs whose cleanup is still pending: their lane retries it.
     async fn wake_cleanups(self: &Arc<Self>) -> Result<()> {
         for run in self.db(|db| store::pending_cleanups(db)).await? {
             self.wake(&run, Wake::Tick);
@@ -385,8 +393,8 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// Wakes every live run for a state re-check, and every cancelled run whose cleanup is
-    /// still pending.
+    /// Wakes every live run for a state re-check, and every ended run whose cleanup is still
+    /// pending.
     pub(crate) async fn wake_all(self: &Arc<Self>) -> Result<()> {
         for run in self.db(|db| runs::live_run_ids(db)).await? {
             self.wake(&run, Wake::Tick);

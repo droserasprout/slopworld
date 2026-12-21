@@ -2,14 +2,18 @@
 //! reassign fix tasks to another agent. The routes and an uncertain call's decision both end
 //! here.
 //!
-//! - **Cancel** ends the run at once, outside its lane: a call executing meanwhile finds the
-//!   run ended when it records (`step`), and the executor's cleanup runs again there for what
-//!   that call opened. The executor withdraws the run's decisions and cancels open tasks it
-//!   sent; agents and worktrees it created stay. The cleanup is marked pending in the
-//!   transaction that ends the run; the run's lane, after any call of the run returned,
-//!   settles spawns nothing executes any more (their worker reservations), runs the cleanup and
-//!   clears the mark once it completed. A crash or a failed cleanup leaves it to the lane and
-//!   to recovery, which retry it (it is idempotent) until it completes.
+//! - **Cancel** ends the run outside its lane, under the run's lock (`Engine::run_locks`),
+//!   which a step holds from its final guard until the call it guards has started: a call
+//!   either never starts or started before the cancel ends the run. A call executing
+//!   meanwhile finds the run ended when it records (`step`), and the executor's cleanup runs
+//!   again there for what that call opened. The executor withdraws the run's decisions and
+//!   cancels open tasks it sent; agents and worktrees it created stay.
+//! - **Cleanup** of an ended run is marked pending in the transaction that ends it, when it was
+//!   cancelled or its spawns still hold open reservations. The run's lane, after any call of
+//!   the run returned, settles those reservations against the flow's live workers (under the
+//!   flow's capacity lock), runs the executor's cleanup for a cancelled run, and clears the
+//!   mark once both completed. A crash or a failure leaves it to the lane and to recovery,
+//!   which retry it (it is idempotent) until it completes.
 //! - **Retry** and **skip** apply only to an uncertain call and run in the run's lane, so they
 //!   never interleave with a step. The uncertain decision is withdrawn first: an answer the
 //!   Inbox stored before that wins, and the action is refused; a withdrawal that fails refuses
@@ -22,10 +26,11 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use tokio::sync::oneshot;
 
+use super::capacity::{self, WorkerCaps};
 use super::host::DecisionStatus;
-use super::runs::{self, Finish, RunRow, Settle, WorkerCaps};
+use super::runs::{self, Finish, RunRow, Settle};
 use super::service::{Engine, Wake};
-use super::step::{Resumed, context, uncertain_wait};
+use super::step::{Resumed, context, flow_key, uncertain_wait};
 use crate::flows::events::Actor;
 use crate::flows::exec::{Executor, RunContext};
 use crate::flows::store::{self, JournalState, RunStatus, WaitSpec};
@@ -132,19 +137,23 @@ impl<X: Executor + 'static> Engine<X> {
         self.db(move |db| runs::load_run(db, &id)).await
     }
 
-    /// Ends a live run as cancelled, outside its lane. Its lane finishes the cleanup (after
-    /// any call of it returned); while that lane is busy in a call, which may run long, the
-    /// executor's cleanup also runs at once. False when the run had already ended.
+    /// Ends a live run as cancelled, outside its lane, under the run's lock: a step between
+    /// its final guard and its call's start finishes that first. Its lane finishes the
+    /// cleanup (after any call of it returned); while that lane is busy in a call, which may
+    /// run long, the executor's cleanup also runs at once. False when the run had already
+    /// ended.
     pub(super) async fn cancel_run(
         self: &Arc<Self>,
         row: &RunRow,
         by: &Actor,
     ) -> anyhow::Result<bool> {
         let reason = format!("cancelled by {}", by.label());
-        if !self
+        let run_lock = self.run_locks.lock(&row.id).await;
+        let ended = self
             .finish(row, Finish::Cancelled(reason), Settle::Outside)
-            .await?
-        {
+            .await?;
+        drop(run_lock);
+        if !ended {
             return Ok(false);
         }
         if self.lane_active(&row.id) {
@@ -157,54 +166,50 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(true)
     }
 
-    /// Ends a live run as cancelled from its own lane (its uncertain call's decision).
+    /// Ends a live run as cancelled from its own lane (its uncertain call's decision); the
+    /// lane's finish runs the cleanup.
     pub(super) async fn cancel_in_lane(&self, row: &RunRow, by: &Actor) -> anyhow::Result<bool> {
         let reason = format!("cancelled by {}", by.label());
         let settle = Settle::Lane { unexecuted: None };
-        if !self.finish(row, Finish::Cancelled(reason), settle).await? {
-            return Ok(false);
-        }
-        let ctx = self.cleanup_context(row).await;
-        self.clean_up_in_lane(row, &ctx).await?;
-        Ok(true)
+        self.finish(row, Finish::Cancelled(reason), settle).await
     }
 
-    /// A cancelled run's pending cleanup, from its lane: no call of the run runs meanwhile, so
-    /// spawns still journaled `started` without a wait are settled (cut off by a crash), and
-    /// a cleanup that completed clears the mark. A failed one stays for the next try.
-    pub(super) async fn clean_up_in_lane(
-        &self,
-        row: &RunRow,
-        ctx: &RunContext,
-    ) -> anyhow::Result<()> {
-        let (id, now) = (row.id.clone(), self.host.now_ms());
-        self.db(move |db| runs::settle_abandoned(db, &id, now))
-            .await?;
-        if let Some(generation) = self.run_cleanup(row, ctx).await? {
-            let id = row.id.clone();
-            self.db(move |db| store::finish_cleanup(db, &id, generation))
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// Runs the executor's cleanup if one is pending; the generation it completed, or `None`
-    /// (none pending, or it failed: the mark is bumped, so no concurrent attempt clears it).
-    async fn run_cleanup(&self, row: &RunRow, ctx: &RunContext) -> anyhow::Result<Option<i64>> {
+    /// An ended run's pending cleanup, from its lane: no call of the run runs meanwhile. Its
+    /// open reservations settle against the flow's live workers, read under the flow's
+    /// capacity lock (a visible worker of the run binds one, else it is released); a
+    /// cancelled run's executor cleanup runs; then the mark clears, at the generation read
+    /// first. A failed step stays for the next try. Nothing pending: nothing to do.
+    pub(super) async fn clean_up_in_lane(&self, row: &RunRow) -> anyhow::Result<()> {
         let id = row.id.clone();
         let Some(generation) = self.db(move |db| store::pending_cleanup(db, &id)).await? else {
-            return Ok(None);
+            return Ok(());
         };
-        match self.executor.cancel(ctx).await {
-            Ok(()) => Ok(Some(generation)),
-            Err(error) => {
+        let id = row.id.clone();
+        let status = self.db(move |db| capacity::status(db, &id)).await?;
+        if status.is_none_or(RunStatus::is_live) {
+            return Ok(());
+        }
+        {
+            let _capacity = self.flow_locks.lock(&flow_key(row)).await;
+            let live = self.host.live_workers(&row.project, &row.flow).await;
+            let (id, now) = (row.id.clone(), self.host.now_ms());
+            self.db(move |db| capacity::reconcile(db, &id, &live, now))
+                .await?;
+        }
+        if status == Some(RunStatus::Cancelled) {
+            let ctx = self.cleanup_context(row).await;
+            if let Err(error) = self.executor.cancel(&ctx).await {
                 tracing::warn!(run = %row.id, "cleaning up a cancelled run, retrying later: {error:#}");
                 let (id, now) = (row.id.clone(), self.host.now_ms());
                 self.db(move |db| store::retry_cleanup(db, &id, now))
                     .await?;
-                Ok(None)
+                return Ok(());
             }
         }
+        let id = row.id.clone();
+        self.db(move |db| store::finish_cleanup(db, &id, generation))
+            .await?;
+        Ok(())
     }
 
     /// The context a cancelled run's cleanup acts in. The owner may be gone; cleanup then acts
@@ -305,7 +310,7 @@ impl<X: Executor + 'static> Engine<X> {
         ctx.index = u32::try_from(entry.idx).unwrap_or(u32::MAX);
         match act {
             Act::Retry => self.reopen(&row, &ctx).await?,
-            Act::Skip => self.skip(&row, &ctx, entry.idx).await?,
+            Act::Skip => self.skip(&row, &ctx, &entry).await?,
         }
         Ok(Prepared {
             row,

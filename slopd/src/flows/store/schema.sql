@@ -112,6 +112,30 @@ CREATE TABLE IF NOT EXISTS cleanups (
     attempts INTEGER NOT NULL DEFAULT 0
 );
 
+-- Worker capacity held by each dispatched worker.spawn attempt (engine::capacity).
+--   open:     written by the capacity decision that lets the spawn execute, in the same transaction;
+--             holds capacity while its run is live or its run's cleanup is pending.
+--   bound:    the spawn's worker exists; agent is its identity. Moved from open by the step that
+--             records the spawn's outcome or wait, by a capacity decision or a refused retry that sees
+--             the run's unbound live worker, or by the ended run's cleanup. Charges workers_per_day once.
+--   released: no worker came of it. Moved from open by the step that records a spawn error, by a
+--             refused retry, by a run that ends before the spawn executed, or by the ended run's
+--             cleanup when no unbound live worker of the run is visible.
+-- A retried uncertain spawn reuses its open attempt, or opens attempt + 1 when the last one is bound.
+CREATE TABLE IF NOT EXISTS reservations (
+    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    attempt INTEGER NOT NULL,
+    project TEXT NOT NULL,
+    flow TEXT NOT NULL,
+    state TEXT NOT NULL,              -- open | bound | released
+    agent TEXT,
+    created_ms INTEGER NOT NULL,
+    settled_ms INTEGER,
+    PRIMARY KEY (run_id, idx, attempt)
+);
+CREATE INDEX IF NOT EXISTS reservations_by_flow ON reservations(project, flow, state);
+
 -- Starts per flow, for rate limits and workers_per_day (pruned after a day).
 CREATE TABLE IF NOT EXISTS counters (
     project TEXT NOT NULL,

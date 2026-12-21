@@ -14,6 +14,7 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `engine/check.rs`, `engine/testing.rs` | The save-time check pipeline and `NAME_test.star` runs. |
 | `engine/isolate.rs` | Every evaluation of flow text in a `slopd flows-eval` child. |
 | `engine/runs.rs`, `store/` | Run tables in `flows.sqlite3`; `store` owns the schema and opening. |
+| `engine/capacity.rs` | Worker limits: the `reservations` table and every capacity decision over it, serialized per flow. |
 | `engine/service.rs` | The loop: one lane per run (steps serialized), at most 8 runs stepping, outbox reads, deadlines, 15 s re-checks, schedules, shutdown drain. |
 | `engine/step.rs`, `starts.rs`, `triggers.rs`, `actions.rs`, `dry.rs`, `views.rs` | One step; admitting a run (guards, inputs, key, caps); event and schedule dispatch; cancel/retry/skip/reassign; dry runs that store nothing; run views for the routes. |
 | `engine/host.rs`, `engine/daemon.rs` | `EngineHost`, all the engine needs from the daemon (flow store, grants, outboxes, Inbox, clock); `DaemonHost` implements it, the tests fake it (`engine/harness.rs`). |
@@ -98,12 +99,18 @@ transition that would refuse a late answer; the engine also compares the stored 
 An answer the engine cannot read yet leaves the wait parked. A withdrawal that fails refuses
 the route's retry or skip and keeps the wait.
 
-What one outcome changes (journal entry, wait, status, worker counter) commits in one
-transaction, so a crash never leaves a parked ask `running`. A cancel writes the terminal
-status and a `cleanups` row together; the run's lane (after any call of it returned) settles
-spawns nothing executes any more, runs the executor's cleanup (decisions, open tasks) and
-deletes the row. A failed cleanup bumps `attempts`, and the lane, restart and the 15 s
-re-check retry it.
+What one outcome changes (journal entry, wait, status, a spawn's reservation) commits in one
+transaction, so a crash never leaves a parked ask `running`. A cancel, or any end that leaves
+open reservations, writes the terminal status and a `cleanups` row together; the run's lane
+(after any call of it returned) settles those reservations against the flow's live workers,
+runs the executor's cleanup for a cancel (decisions, open tasks) and deletes the row. A
+failed cleanup bumps `attempts`, and the lane, restart and the 15 s re-check retry it.
+
+A cancel ends the run under the run's lock (`Engine::run_locks`). A step holds that lock from
+its final guard (grant read, run still live, clock) until the executor's future has been
+polled once, so a call either never starts or started before the cancel returns. Effects an
+executor issues after its first suspension are not covered: the `Executor` contract has no
+"dispatched" point, so those are the cleanup's to undo.
 
 ## Safety
 
@@ -122,13 +129,18 @@ re-check retry it.
   effects unless `self_trigger=True`.
 - Caps: 1000 journal entries per run, one operation limit per evaluation, wall time 7 days,
   20 live runs and 60 starts a minute per flow by default; `workers_per_day` and
-  `live_workers` fail the `worker.spawn` call that would pass them. A spawn's `started`
-  journal row is its reservation, counted in the transaction that writes it, until its
-  outcome is recorded or it parks spawned, whatever happens to its run (a cancel's lane or
-  cleanup settles it, counting a worker that may exist). An uncertain spawn keeps it, and its
-  retry is checked again against the limits of a replay that reached it. The host's live
-  workers are read after the reservation commits and reconciled by run and agent identity, so
-  a worker visible both live and as a reservation counts once.
+  `live_workers` fail the `worker.spawn` call that would pass them (`engine/capacity.rs`).
+  Every capacity decision of a flow runs under its lock (`Engine::flow_locks`): read the
+  open reservations, then the host's live workers, then one transaction binds live workers
+  that no reservation names to their run's open reservation (a crash cut the spawn off),
+  decides, and journals and reserves the call or records the refusal. In use = open
+  reservations + live workers + agents bound since the read, deduplicated by agent identity;
+  per day = workers charged in the last day + open reservations. A reservation is `open`
+  until its spawn's outcome or wait binds it to the agent (charging the day, once) or an
+  error, a refused retry, an end before execution or the cleanup releases it. Only live runs,
+  and ended runs with a `cleanups` row, hold open reservations. A retried uncertain spawn
+  reuses its open attempt, or opens the next one when its original worker turned out to
+  exist; its limits come from a replay that reached it.
 - Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
   satisfied at once (`executor/dry.rs`).
 - Card text is untrusted input to prompts and commands.
