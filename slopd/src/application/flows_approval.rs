@@ -10,12 +10,16 @@
 //! - A save of the flow, any other settings change, or a file edited or deleted on disk
 //!   settles the request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
 //!   the Inbox's when the agent is gone) clears it.
-//! - The maintenance tick settles answered requests; asking and settling hold the store's
-//!   write lock (settling as an owned change, `Flows::exclusive`), so a save never races an
-//!   approval. An approval whose check could not run (no
+//! - The maintenance tick settles answered requests. It reads them outside every lock (an
+//!   approved flow's check may run in a child) and takes the exclusive boundary and the write
+//!   lock (`Flows::exclusive`) only when something settles, committing each settlement whose
+//!   files and settings are still as read; a tick with only open requests takes neither.
+//!   Asking holds the write lock, so a save never races an approval. An approval whose check could not run (no
 //!   free child) waits for a later tick: an unsettled check is never a verdict.
 
-use super::{Flows, Result, SavedState, flow_file, project_mut};
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Flows, ProjectFiles, Result, SavedState, flow_file, project_mut};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
 use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
@@ -115,52 +119,28 @@ impl Flows {
     }
 
     /// The tick: settles every request whose decision closed, or whose flow changed on disk.
+    /// Requests are read outside every lock (an approved flow's check may run in a child);
+    /// only when something settles does it take the exclusive boundary and the write lock,
+    /// and then it commits each settlement whose flow's files and settings are still as read.
     pub(super) async fn settle_requests(&self) -> anyhow::Result<()> {
         if !has_requests(&*self.config().await) {
             return Ok(());
         }
-        self.exclusive(|this| async move { this.settle_held().await })
-            .await
-    }
-
-    /// [`Self::settle_requests`] under the write lock.
-    async fn settle_held(&self) -> anyhow::Result<()> {
-        let mut settled = self.read_requests().await?;
+        let (mut settled, files) = self.read_requests().await?;
         settled.retain(|settling| !matches!(settling.settle, Settle::Wait));
         if settled.is_empty() {
             return Ok(());
         }
-        for settling in &settled {
+        let committed = self
+            .exclusive(move |this| async move { this.commit_settled(settled, files).await })
+            .await?;
+        // Withdrawn once cleared: a decision left open shows in the Inbox until answered.
+        for settling in &committed {
             if matches!(settling.settle, Settle::Clear { withdraw: true }) {
                 self.withdraw(&settling.decision, Actor::Daemon).await;
             }
         }
-        let mut projects: Vec<String> = settled.iter().map(|s| s.project.clone()).collect();
-        self.configuration()
-            .update_cfg(ConfigMutation::Projects, move |cfg| {
-                for settling in &settled {
-                    let Some(settings) = project_mut(cfg, &settling.project)?
-                        .flows
-                        .get_mut(&settling.flow)
-                    else {
-                        continue;
-                    };
-                    // Only the request this tick read.
-                    if settings
-                        .approval_request
-                        .as_ref()
-                        .is_none_or(|request| request.decision != settling.decision)
-                    {
-                        continue;
-                    }
-                    match &settling.settle {
-                        Settle::Apply(next) => next.clone_into(settings),
-                        Settle::Wait | Settle::Clear { .. } => settings.approval_request = None,
-                    }
-                }
-                Ok(())
-            })
-            .await?;
+        let mut projects: Vec<String> = committed.iter().map(|s| s.project.clone()).collect();
         projects.dedup();
         for project in projects {
             self.changed(&project).await;
@@ -168,10 +148,57 @@ impl Flows {
         Ok(())
     }
 
-    /// What the tick does with each open request. The caller holds the write lock.
-    async fn read_requests(&self) -> anyhow::Result<Vec<Settling>> {
+    /// The settlements still valid under the exclusive boundary and the write lock, committed:
+    /// those of projects whose files are as read, and of flows whose settings are. The rest
+    /// wait for the next tick, which reads them again.
+    async fn commit_settled(
+        &self,
+        mut settled: Vec<Settling>,
+        files: BTreeMap<String, ProjectFiles>,
+    ) -> anyhow::Result<Vec<Settling>> {
+        let mut changed = BTreeSet::new();
+        for (project, read) in &files {
+            if !self.unchanged(project, read).await? {
+                changed.insert(project.clone());
+            }
+        }
+        settled.retain(|settling| !changed.contains(&settling.project));
+        if settled.is_empty() {
+            return Ok(settled);
+        }
+        self.configuration()
+            .update_cfg(ConfigMutation::Projects, move |cfg| {
+                let mut committed = Vec::new();
+                for settling in settled {
+                    let Some(settings) = project_mut(cfg, &settling.project)?
+                        .flows
+                        .get_mut(&settling.flow)
+                    else {
+                        continue;
+                    };
+                    // Only the settings this tick read, its request included.
+                    if *settings != settling.read {
+                        continue;
+                    }
+                    match &settling.settle {
+                        Settle::Apply(next) => next.clone_into(settings),
+                        Settle::Wait | Settle::Clear { .. } => settings.approval_request = None,
+                    }
+                    committed.push(settling);
+                }
+                Ok(committed)
+            })
+            .await
+    }
+
+    /// What the tick does with each open request, with the files of each project read. Runs
+    /// outside every lock: an approved flow's check may run in a child.
+    async fn read_requests(
+        &self,
+    ) -> anyhow::Result<(Vec<Settling>, BTreeMap<String, ProjectFiles>)> {
         let config = self.config().await;
         let mut settled = Vec::new();
+        let mut read = BTreeMap::new();
         for project in &config.projects {
             let requested: Vec<(&String, &FlowSettingsCfg, &ApprovalRequestCfg)> = project
                 .flows
@@ -185,59 +212,70 @@ impl Flows {
             }
             let files = self.files().read(&project.id).await?;
             for (name, settings, request) in requested {
-                let Some(text) = files.text(name) else {
-                    // The file was deleted on disk: nothing is left to approve.
-                    settled.push(Settling {
-                        project: project.id.clone(),
-                        flow: name.clone(),
-                        decision: request.decision.clone(),
-                        settle: Settle::Clear { withdraw: true },
-                    });
-                    continue;
-                };
-                let decision = self
-                    .app
-                    .services
-                    .decisions
-                    .get(&request.decision)
-                    .await
-                    .map_err(|error| anyhow::anyhow!("reading a decision: {error}"))?;
-                let settle = match decision {
-                    Some(decision) if decision.state == DecisionState::Open => {
-                        // The flow or a file it loads changed: the question shows other code.
-                        if files.review_hash(name, text) == request.hash {
-                            Settle::Wait
-                        } else {
-                            Settle::Clear { withdraw: true }
-                        }
-                    }
-                    Some(decision)
-                        if decision.state == DecisionState::Answered
-                            && decision
-                                .answer
-                                .as_ref()
-                                .is_some_and(|answer| answer.choice == APPROVE) =>
-                    {
-                        let saved = self.saved_state(&config, project, &files, name).await;
-                        if saved.settled {
-                            approved(project, settings, request, &saved)
-                        } else {
-                            // No child checked it (a busy host): no verdict, so the request
-                            // and its mode wait for the next tick.
-                            Settle::Wait
-                        }
-                    }
-                    _ => Settle::Clear { withdraw: false },
-                };
+                let settle = self
+                    .settle_one(&config, project, &files, name, settings, request)
+                    .await?;
                 settled.push(Settling {
                     project: project.id.clone(),
                     flow: name.clone(),
                     decision: request.decision.clone(),
+                    read: settings.clone(),
                     settle,
                 });
             }
+            read.insert(project.id.clone(), files);
         }
-        Ok(settled)
+        Ok((settled, read))
+    }
+
+    /// What the tick does with one open request.
+    async fn settle_one(
+        &self,
+        config: &crate::config::Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        name: &str,
+        settings: &FlowSettingsCfg,
+        request: &ApprovalRequestCfg,
+    ) -> anyhow::Result<Settle> {
+        let Some(text) = files.text(name) else {
+            // The file was deleted on disk: nothing is left to approve.
+            return Ok(Settle::Clear { withdraw: true });
+        };
+        let decision = self
+            .app
+            .services
+            .decisions
+            .get(&request.decision)
+            .await
+            .map_err(|error| anyhow::anyhow!("reading a decision: {error}"))?;
+        Ok(match decision {
+            Some(decision) if decision.state == DecisionState::Open => {
+                // The flow or a file it loads changed: the question shows other code.
+                if files.review_hash(name, text) == request.hash {
+                    Settle::Wait
+                } else {
+                    Settle::Clear { withdraw: true }
+                }
+            }
+            Some(decision)
+                if decision.state == DecisionState::Answered
+                    && decision
+                        .answer
+                        .as_ref()
+                        .is_some_and(|answer| answer.choice == APPROVE) =>
+            {
+                let saved = self.saved_state(config, project, files, name).await;
+                if saved.settled {
+                    approved(project, settings, request, &saved)
+                } else {
+                    // No child checked it (a busy host): no verdict, so the request and its
+                    // mode wait for the next tick.
+                    Settle::Wait
+                }
+            }
+            _ => Settle::Clear { withdraw: false },
+        })
     }
 }
 
@@ -246,6 +284,8 @@ struct Settling {
     project: String,
     flow: String,
     decision: String,
+    /// The flow's settings as read: the commit applies only to these.
+    read: FlowSettingsCfg,
     settle: Settle,
 }
 

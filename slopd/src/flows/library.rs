@@ -247,6 +247,12 @@ impl ProjectFiles {
         saved
     }
 
+    /// Whether `other` holds the same flow and test texts (loads aside): nothing was written
+    /// between the two reads.
+    pub(crate) fn same_texts(&self, other: &ProjectFiles) -> bool {
+        self.flows == other.flows && self.tests == other.tests && self.on_disk == other.on_disk
+    }
+
     /// Texts whose loads are not yet known.
     fn unknown<'t>(&self, texts: impl IntoIterator<Item = (&'t String, &'t String)>) -> Sources {
         texts
@@ -367,13 +373,20 @@ impl FlowFiles {
 
     /// The project's flow files. A missing directory is a project without flows.
     pub(crate) async fn read(&self, project: &str) -> Result<ProjectFiles> {
-        let dir = self.project_dir(project);
-        let mut files = tokio::task::spawn_blocking(move || read_dir(&dir))
-            .await
-            .context("reading flow files stopped")??;
+        let mut files = self.read_texts(project).await?;
         let unknown = files.unknown(&files.flows);
         files.loads = self.learned(&unknown).await?;
         Ok(files)
+    }
+
+    /// The project's flow and test texts alone, their loads not read: no evaluation child
+    /// runs. For revalidating, under a lock, files read and learned before it
+    /// ([`ProjectFiles::same_texts`]).
+    pub(crate) async fn read_texts(&self, project: &str) -> Result<ProjectFiles> {
+        let dir = self.project_dir(project);
+        tokio::task::spawn_blocking(move || read_dir(&dir))
+            .await
+            .context("reading flow files stopped")?
     }
 
     /// Learns what `text` (a version other than the saved one, such as a pinned one) loads,

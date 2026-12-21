@@ -35,13 +35,16 @@ only contract between them.
 
 `application/flows.rs` coordinates the store. Lock order everywhere: the session boundary
 first (shared for reads and starts, exclusive where configuration is written), then the store's
-write lock; nothing takes the boundary under the write lock. A save, delete, settings change,
-approval settlement or owner sweep runs as one owned task (`Flows::exclusive`) holding the
-exclusive boundary and the write lock from its reads through its commit and publication, so a
-cancelled request cannot release them early; the router admits those routes exclusively
-(`flow_request`). It commits a save's files and its settings in one config recovery journal
-(everything fallible, the new text's loads included, runs before the commit; the reply is the
-prepared files' view), runs the
+write lock; nothing takes the boundary under the write lock, and nothing that may wait on an
+evaluation child runs under the exclusive boundary. A save, settings change or approval
+settlement prepares outside every lock (loads, checks and tests in children, kept by text);
+then save, delete, settings change, settlement and owner sweep each commit as one owned task
+(`Flows::exclusive`) holding the exclusive boundary and the write lock through revalidation
+(texts unchanged since preparation, or prepare again), commit and publication, so a cancelled
+request cannot release them early. Replies are built after both are released; a tick with
+only open approval requests takes neither. The router admits save, delete and settings
+exclusively (`flow_request`). It commits a save's files and its settings in one config
+recovery journal (the reply is the prepared files' view), runs the
 maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
 departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
 passes to `engine::daemon::spawn`). The engine admits a start (explicit, trigger, schedule,

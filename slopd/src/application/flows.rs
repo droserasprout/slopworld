@@ -8,12 +8,17 @@
 //!   the session boundary while it holds the write lock: a change that commits configuration
 //!   takes the exclusive boundary before the write lock, and the engine's snapshot and commit
 //!   hold (`saved`, `hold`) take no boundary under it.
-//! - Every save, delete, settings change, approval settlement and owner sweep runs as one
-//!   owned task ([`Flows::exclusive`]): the exclusive boundary, then the write lock, held from
-//!   its reads through its commit and publication, whatever happens to the request that asked
-//!   for it. The router admits these routes exclusively. A save commits its files and its
-//!   settings in one recovery journal (`Configuration::update_cfg_with_files`), so a crash
-//!   leaves both or neither, and nothing fallible runs after the commit.
+//! - Nothing that may wait on an evaluation child runs under the exclusive boundary. A change
+//!   prepares outside every lock (a save learns the new text's loads and checks and tests it,
+//!   a settings change and a settlement check the saved flow; results are kept by their
+//!   texts), then commits as one owned task ([`Flows::exclusive`]): the exclusive boundary,
+//!   then the write lock, held through revalidation (the texts read again without loads,
+//!   unchanged since preparation, or it prepares again), commit and publication, whatever
+//!   happens to the request that asked for it. Replies are built after both are released,
+//!   from what was prepared. A settlement takes them only when something settles. The router
+//!   admits save, delete and settings exclusively. A save commits its files and its settings
+//!   in one recovery journal (`Configuration::update_cfg_with_files`), so a crash leaves both
+//!   or neither, and nothing fallible runs after the commit.
 //! - Check results are kept by the texts checked (the flow, its tests and the project's other
 //!   files) and finished against live configuration on every read: a template, agent, column,
 //!   prompt or permission that changes shows at once.
@@ -58,6 +63,37 @@ use futures::future::BoxFuture;
 
 #[path = "flows_approval.rs"]
 mod approval;
+
+/// Times a change prepares again when files changed between its preparation and its commit.
+const PREPARE_ATTEMPTS: usize = 3;
+
+/// What a save prepared outside every lock.
+struct SavePrepared {
+    /// Project ID.
+    project: String,
+    /// The project's files as read (its texts are revalidated under the lock).
+    files: ProjectFiles,
+    /// The same files with the save applied, the new text's loads learned: the reply's.
+    saved_files: ProjectFiles,
+    live: BTreeMap<String, LiveCount>,
+}
+
+/// What a settings change prepared outside every lock.
+struct SettingsPrepared {
+    /// Project ID.
+    project: String,
+    files: ProjectFiles,
+    /// The saved flow's check, run in children.
+    parts: CheckParts,
+}
+
+/// Files kept changing between a change's preparation and its commit.
+fn changed_meanwhile(name: &str) -> FlowError {
+    Refusal::Conflict(format!(
+        "Flow files changed while flow `{name}` was being changed; try again."
+    ))
+    .into()
+}
 
 /// Check results kept at most; past it the cache starts over.
 const MAX_KEPT_CHECKS: usize = 512;
@@ -122,6 +158,9 @@ pub(crate) struct FlowsRuntime {
     /// boundary (the owner sweep after its read).
     #[cfg(test)]
     pub(crate) change_pause: super::inbox::Pause,
+    /// Test hook: the next check waits here as if its children were still running.
+    #[cfg(test)]
+    pub(crate) check_pause: super::inbox::Pause,
     /// Test hook: checks the cache does not hold find no free child, as on a busy host.
     #[cfg(test)]
     pub(crate) children_unavailable: std::sync::atomic::AtomicBool,
@@ -158,6 +197,8 @@ impl FlowsRuntime {
             owners_seen: Mutex::new(None),
             #[cfg(test)]
             change_pause: Mutex::new(None),
+            #[cfg(test)]
+            check_pause: Mutex::new(None),
             #[cfg(test)]
             children_unavailable: std::sync::atomic::AtomicBool::new(false),
         }
@@ -580,21 +621,114 @@ impl Flows {
 
     /// Creates or replaces a flow's text and tests. Diagnostics never refuse a save; they
     /// refuse turning the flow on.
+    ///
+    /// Stages: prepare outside every lock (the files and the new text's loads, its check and
+    /// tests, run in children and kept), then commit under the exclusive boundary and the write
+    /// lock (revalidate that no file changed since, decide the settings, commit, publish), then
+    /// answer from the prepared files once both are released. Files changed between the
+    /// stages prepare again.
     pub(crate) async fn save(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
         request.check()?;
-        let caller = caller.clone();
-        self.exclusive(move |this| async move { this.save_held(&caller, request).await })
-            .await
+        for _ in 0..PREPARE_ATTEMPTS {
+            let prepared = Arc::new(self.prepare_save(caller, &request).await?);
+            let (held_caller, held_request, held) =
+                (caller.clone(), request.clone(), Arc::clone(&prepared));
+            let committed = self
+                .exclusive(move |this| async move {
+                    this.commit_save(&held_caller, &held_request, &held).await
+                })
+                .await?;
+            let Some(settled) = committed else {
+                continue;
+            };
+            for decision in &settled {
+                self.withdraw(decision, caller.actor()).await;
+            }
+            // The committed settings with the prepared files: the check is the one prepared
+            // (kept by its texts), and no read can fail.
+            let config = self.config().await;
+            let Some(project) = find_project(&config, &prepared.project) else {
+                return Err(FlowError::NotFound(format!(
+                    "The project of flow `{}` was removed.",
+                    request.name
+                )));
+            };
+            return Ok(self
+                .view(
+                    &config,
+                    project,
+                    &prepared.saved_files,
+                    &request.name,
+                    &prepared.live,
+                    false,
+                )
+                .await);
+        }
+        Err(changed_meanwhile(&request.name))
     }
 
-    /// [`Self::save`] under its write lock. Everything fallible runs before the commit: the
-    /// reply is the prepared files' view, so a committed save never answers an error.
-    async fn save_held(&self, caller: &Caller, request: SaveRequest) -> Result<FlowView> {
+    /// [`Self::save`]'s first stage, outside every lock: everything that may wait on an
+    /// evaluation child. A refusal here is early; the commit decides again on what it reads.
+    async fn prepare_save(&self, caller: &Caller, request: &SaveRequest) -> Result<SavePrepared> {
+        let config = self.config().await;
+        let project = resolve(&config, &request.project)?;
+        let name = request.name.as_str();
+        let files = self.files().read(&project.id).await?;
+        let on_disk = files.text(name);
+        let current = on_disk.and(project.flows.get(name));
+        caller.may_change(
+            &project.id,
+            on_disk.map(|_| current.map_or(&FlowOwner::Host, |s| &s.owner)),
+        )?;
+        request.check_base(on_disk, files.test_text(name))?;
+        request.check_count(&files)?;
+        // The new text's loads (a busy host answers 503 before anything is written), then its
+        // check and tests, kept by their texts for the reply.
+        let file = flow_file(name);
+        let mut saved_files = files.clone();
+        self.files()
+            .learn(&mut saved_files, &file, &request.text)
+            .await?;
+        let saved_files = saved_files.saved(name, &request.text, request.test_text.as_deref());
+        self.parts(
+            &project.id,
+            &saved_files,
+            name,
+            &request.text,
+            saved_files.test_text(name),
+            false,
+        )
+        .await;
+        let live = self.files().live_counts(&project.id).await?;
+        // Kept before the commit, so a run can pin the version as soon as it is visible.
+        self.files()
+            .keep_source(&project.id, &file, &request.text)
+            .await?;
+        Ok(SavePrepared {
+            project: project.id.clone(),
+            files,
+            saved_files,
+            live,
+        })
+    }
+
+    /// [`Self::save`]'s commit, under the exclusive boundary and the write lock: no child
+    /// runs here. None when a file changed since `prepared` was read (prepare again); else
+    /// the decisions of the requests to approve the save settled, to withdraw.
+    async fn commit_save(
+        &self,
+        caller: &Caller,
+        request: &SaveRequest,
+        prepared: &SavePrepared,
+    ) -> Result<Option<Vec<String>>> {
         let config = self.config().await;
         let project = resolve(&config, &request.project)?.clone();
+        if project.id != prepared.project || !self.unchanged(&project.id, &prepared.files).await? {
+            return Ok(None);
+        }
+        let files = &prepared.files;
         let name = request.name.as_str();
         let kept_name = request.name.clone();
-        let files = self.files().read(&project.id).await?;
         let on_disk = files.text(name);
         // Settings of a file that is gone describe nothing.
         let current = on_disk.and(project.flows.get(name)).cloned();
@@ -603,28 +737,14 @@ impl Flows {
             on_disk.map(|_| current.as_ref().map_or(&FlowOwner::Host, |s| &s.owner)),
         )?;
         request.check_base(on_disk, files.test_text(name))?;
+        request.check_count(files)?;
         let owner_exists = match current.as_ref().map(|s| &s.owner) {
             Some(FlowOwner::Agent { id, .. }) => self.agent_exists(id).await,
             _ => true,
         };
         let loaders = files.loaders_of(name);
-        request.check_count(&files)?;
-        // What the reply reads, learned now: the new text's loads (a busy host answers 503
-        // before anything is written) and the live counts, which a save does not change.
-        let file = flow_file(name);
-        let mut saved_files = files.clone();
-        self.files()
-            .learn(&mut saved_files, &file, &request.text)
-            .await?;
-        let saved_files = saved_files.saved(name, &request.text, request.test_text.as_deref());
-        let live = self.files().live_counts(&project.id).await?;
-
         // Plan: the files, and every settings entry the save changes.
-        let changes = request.changes(&project.id, &files);
-        // Kept before the commit, so a run can pin the version as soon as it is visible.
-        self.files()
-            .keep_source(&project.id, &file, &request.text)
-            .await?;
+        let changes = request.changes(&project.id, files);
 
         // Requests to approve that the save settles: the flow's own, its loaders' when an
         // agent changed the code under them, and those of settings the commit drops below
@@ -681,15 +801,13 @@ impl Flows {
             )
             .await?;
         self.changed(&project.id).await;
-        for decision in &settled {
-            self.withdraw(decision, caller.actor()).await;
-        }
-        // The committed settings with the prepared files: no read that can fail.
-        let config = self.config().await;
-        let committed = find_project(&config, &project.id).unwrap_or(&project);
-        Ok(self
-            .view(&config, committed, &saved_files, name, &live, false)
-            .await)
+        Ok(Some(settled))
+    }
+
+    /// Under the write lock: whether the project's flow and test texts are still `prepared`'s
+    /// (read without loads, so no child runs).
+    async fn unchanged(&self, project: &str, prepared: &ProjectFiles) -> anyhow::Result<bool> {
+        Ok(self.files().read_texts(project).await?.same_texts(prepared))
     }
 
     /// Deletes a flow and its tests. Refused while it has live runs.
@@ -750,6 +868,10 @@ impl Flows {
 
     /// Changes a flow's mode or approval. An agent's request to turn on a flow that needs
     /// approval asks the user instead (`approval`); the settings stay until the answer.
+    ///
+    /// Stages as [`Self::save`]'s: the saved flow's check outside every lock, the decision
+    /// and commit under the exclusive boundary and the write lock on files revalidated as
+    /// unchanged, the reply after.
     pub(crate) async fn set_settings(
         &self,
         caller: &Caller,
@@ -758,37 +880,81 @@ impl Flows {
         change: SettingsChange,
     ) -> Result<FlowView> {
         valid_name(name)?;
-        let (caller, project, name) = (caller.clone(), project.to_owned(), name.to_owned());
-        self.exclusive(move |this| async move {
-            this.set_settings_held(&caller, &project, &name, change)
-                .await
-        })
-        .await
+        for _ in 0..PREPARE_ATTEMPTS {
+            // Prepare: the saved flow's files and check (children, kept by their texts).
+            let config = self.config().await;
+            let project_cfg = resolve(&config, project)?;
+            let files = self.files().read(&project_cfg.id).await?;
+            let Some(text) = files.text(name) else {
+                return Err(no_flow(name));
+            };
+            let parts = self
+                .parts(
+                    &project_cfg.id,
+                    &files,
+                    name,
+                    text,
+                    files.test_text(name),
+                    false,
+                )
+                .await;
+            let prepared = SettingsPrepared {
+                project: project_cfg.id.clone(),
+                files,
+                parts,
+            };
+            let (held_caller, held_name, held_change) =
+                (caller.clone(), name.to_owned(), change.clone());
+            let committed = self
+                .exclusive(move |this| async move {
+                    this.commit_settings(&held_caller, &held_name, &held_change, prepared)
+                        .await
+                })
+                .await?;
+            let Some(withdraw) = committed else {
+                continue;
+            };
+            if let Some(decision) = withdraw {
+                self.withdraw(&decision, caller.actor()).await;
+            }
+            return self.read(caller, project, name, None).await;
+        }
+        Err(changed_meanwhile(name))
     }
 
-    /// [`Self::set_settings`] under its write lock.
-    async fn set_settings_held(
+    /// [`Self::set_settings`]'s decision and commit, under the exclusive boundary and the
+    /// write lock: the policy reads the prepared check against configuration now, and no child
+    /// runs. None when a file changed since it was prepared; else the decision of a request
+    /// to approve the change settled, to withdraw.
+    async fn commit_settings(
         &self,
         caller: &Caller,
-        project: &str,
         name: &str,
-        change: SettingsChange,
-    ) -> Result<FlowView> {
+        change: &SettingsChange,
+        prepared: SettingsPrepared,
+    ) -> Result<Option<Option<String>>> {
         let config = self.config().await;
-        let project = resolve(&config, project)?.clone();
-        let files = self.files().read(&project.id).await?;
+        let Some(project) = find_project(&config, &prepared.project).cloned() else {
+            return Ok(None);
+        };
+        if !self.unchanged(&project.id, &prepared.files).await? {
+            return Ok(None);
+        }
+        let files = &prepared.files;
         if files.text(name).is_none() {
             return Err(no_flow(name));
         }
         let current = project.flows.get(name).cloned().unwrap_or_default();
         caller.may_change(&project.id, Some(&current.owner))?;
-        let saved = self.saved_state(&config, &project, &files, name).await;
-        let settled =
-            match access::change_settings(caller, &current, saved.state(&project), &change) {
-                // An unchecked flow is no invalid one: the caller tries again, nothing is refused.
-                Err(_) if !saved.settled => return Err(unavailable(name).into()),
-                settled => settled?,
-            };
+        let saved = self
+            .saved_state_with(&config, &project, files, name, prepared.parts)
+            .await;
+        let settled = match access::change_settings(caller, &current, saved.state(&project), change)
+        {
+            // An unchecked flow is no invalid one: the caller tries again, nothing is refused.
+            Err(_) if !saved.settled => return Err(unavailable(name).into()),
+            settled => settled?,
+        };
         match settled {
             Settled::Apply(next) => {
                 if next != current || !project.flows.contains_key(name) {
@@ -803,9 +969,9 @@ impl Flows {
                     self.changed(&project.id).await;
                 }
                 // The change settled any open request to approve.
-                if let Some(request) = &current.approval_request {
-                    self.withdraw(&request.decision, caller.actor()).await;
-                }
+                Ok(Some(
+                    current.approval_request.map(|request| request.decision),
+                ))
             }
             Settled::Ask(mode) => {
                 let Caller::Agent(agent) = caller else {
@@ -815,9 +981,9 @@ impl Flows {
                 };
                 self.ask_approval(agent, &project, name, &current, &saved.review_hash, mode)
                     .await?;
+                Ok(Some(None))
             }
         }
-        self.read(caller, &project.id, name, None).await
     }
 
     // ── Maintenance ────────────────────────────────────────────────────
@@ -1148,6 +1314,8 @@ impl Flows {
     /// The children's part of a check, run now.
     async fn checked(&self, request: &CheckRequest<'_>) -> CheckParts {
         #[cfg(test)]
+        super::inbox::pause_at(&self.runtime().check_pause).await;
+        #[cfg(test)]
         if self
             .runtime()
             .children_unavailable
@@ -1283,6 +1451,8 @@ impl SavedState {
 }
 
 impl Flows {
+    /// The saved flow's state, its check run now when none is kept (in a child: never
+    /// under the exclusive boundary).
     async fn saved_state(
         &self,
         config: &Config,
@@ -1290,14 +1460,36 @@ impl Flows {
         files: &ProjectFiles,
         name: &str,
     ) -> SavedState {
+        let text = files.text(name).unwrap_or_default();
+        let parts = self
+            .parts(&project.id, files, name, text, files.test_text(name), false)
+            .await;
+        self.saved_state_with(config, project, files, name, parts)
+            .await
+    }
+
+    /// The saved flow's state from a check already run (`parts`), finished against
+    /// `config`: no child runs.
+    async fn saved_state_with(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        name: &str,
+        parts: CheckParts,
+    ) -> SavedState {
+        let text = files.text(name).unwrap_or_default().to_owned();
+        let review_hash = files.review_hash(name, &text);
         let live = BTreeMap::new();
-        let view = self.view(config, project, files, name, &live, false).await;
+        let view = self
+            .finish_view(config, project, name, parts, text, String::new(), &live)
+            .await;
         let owner_gone = match &view.settings.owner {
             FlowOwner::Agent { id, .. } => !self.agent_exists(id).await,
             FlowOwner::Host => false,
         };
         SavedState {
-            review_hash: view.review_hash,
+            review_hash,
             valid: view.report.summary.valid,
             owner_gone,
             settled: view.settled,
@@ -1310,17 +1502,47 @@ impl Flows {
     /// A saved flow as the engine starts runs of it, as one snapshot: its files and settings
     /// read under the write lock, so a save between them cannot pair one version's mode or
     /// approval with another's code. None when the project or the flow does not exist.
+    ///
+    /// Its check runs first, outside the lock (in children, kept by its texts): a change
+    /// holding the exclusive boundary may be waiting for the lock. Under it the texts are read
+    /// again without loads and must be the ones checked, or it prepares again.
     pub(crate) async fn saved(&self, project: &str, flow: &str) -> Result<Option<FlowEntry>> {
-        let _writes = self.runtime().writes.lock().await;
-        let config = self.config().await;
-        let Ok(project) = resolve(&config, project) else {
-            return Ok(None);
-        };
-        let files = self.files().read(&project.id).await?;
-        if files.text(flow).is_none() {
-            return Ok(None);
+        for _ in 0..PREPARE_ATTEMPTS {
+            let config = self.config().await;
+            let Ok(project) = resolve(&config, project) else {
+                return Ok(None);
+            };
+            let project_id = project.id.clone();
+            let files = self.files().read(&project_id).await?;
+            let Some(text) = files.text(flow) else {
+                return Ok(None);
+            };
+            let parts = self
+                .parts(
+                    &project_id,
+                    &files,
+                    flow,
+                    text,
+                    files.test_text(flow),
+                    false,
+                )
+                .await;
+            let _writes = self.runtime().writes.lock().await;
+            if !self.unchanged(&project_id, &files).await? {
+                continue;
+            }
+            let config = self.config().await;
+            let Some(project) = find_project(&config, &project_id) else {
+                return Ok(None);
+            };
+            return Ok(Some(
+                self.saved_flow_with(&config, project, &files, flow, parts)
+                    .await?,
+            ));
         }
-        Ok(Some(self.saved_flow(&config, project, &files, flow).await?))
+        Err(FlowError::Unavailable(format!(
+            "flow {flow}'s files kept changing while it was read; try again"
+        )))
     }
 
     /// Holds the write lock for a start's commit once `flow` of `project` (an ID) still exists:
@@ -1456,10 +1678,30 @@ impl Flows {
         files: &ProjectFiles,
         flow: &str,
     ) -> Result<FlowEntry> {
+        let text = files.text(flow).unwrap_or_default();
+        let parts = self
+            .parts(&project.id, files, flow, text, files.test_text(flow), false)
+            .await;
+        self.saved_flow_with(config, project, files, flow, parts)
+            .await
+    }
+
+    /// [`Self::saved_flow`] from a check already run (`parts`): no child runs. The
+    /// declaration comes with the check it was read in.
+    async fn saved_flow_with(
+        &self,
+        config: &Config,
+        project: &ProjectCfg,
+        files: &ProjectFiles,
+        flow: &str,
+        parts: CheckParts,
+    ) -> Result<FlowEntry> {
         let live = BTreeMap::new();
-        // The declaration comes with the check it was read in: the cache may be cleared
-        // between two lookups.
-        let view = self.view(config, project, files, flow, &live, false).await;
+        let text = files.text(flow).unwrap_or_default().to_owned();
+        let test_text = files.test_text(flow).unwrap_or_default().to_owned();
+        let view = self
+            .finish_view(config, project, flow, parts, text, test_text, &live)
+            .await;
         if !view.settled {
             return Err(unavailable(flow).into());
         }

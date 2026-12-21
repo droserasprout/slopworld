@@ -1930,3 +1930,38 @@ async fn a_save_fails_before_its_commit_or_answers_the_committed_version() {
         known
     );
 }
+
+#[tokio::test]
+async fn a_save_runs_its_check_and_tests_before_taking_the_boundary_or_the_store() {
+    let app = app();
+    let tests =
+        "def test_slow():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n";
+    // The save's check waits here, as tests that spin would keep their child running.
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *app.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let saving = tokio::spawn({
+        let app = app.clone();
+        async move {
+            let mut request = save_request("m", FLOW, None);
+            request.test_text = Some(tests.to_owned());
+            Flows::new(&app).save(&Caller::Host, request).await
+        }
+    });
+    reached.notified().await;
+    // Meanwhile every other request is admitted, exclusive ones too, and the store is free.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        app.sessions.session_operation(async {}),
+    )
+    .await
+    .expect("the exclusive boundary is free while the save's tests run");
+    assert!(
+        app.services.flows.writes.try_lock().is_ok(),
+        "the store is free while the save's tests run"
+    );
+    release.notify_one();
+    let view = saving.await.expect("joined").expect("saved");
+    assert_eq!(view.test_text, tests);
+    assert!(view.settled, "the reply is the check run before the commit");
+}

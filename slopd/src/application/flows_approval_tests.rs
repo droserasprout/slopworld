@@ -5,6 +5,7 @@ use super::*;
 use crate::application::Application;
 use crate::flows::access::Refusal;
 use crate::flows::decisions::{Decision, Reply};
+use std::sync::Arc;
 
 fn turn(mode: FlowMode) -> SettingsChange {
     SettingsChange {
@@ -521,5 +522,50 @@ async fn an_approval_waits_for_a_check_that_ran_and_keeps_its_mode() {
     assert_eq!(
         (settled.mode, settled.approved, settled.approval_request),
         (FlowMode::On, true, None)
+    );
+}
+
+#[tokio::test]
+async fn a_tick_with_only_open_requests_takes_no_exclusive_hold() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    // A shared request is under way: an exclusive hold would wait for it to end.
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let shared = tokio::spawn({
+        let sessions = app.sessions.clone();
+        let (reached, release) = (reached.clone(), release.clone());
+        async move {
+            sessions
+                .session_read_operation(async {
+                    reached.notify_one();
+                    release.notified().await;
+                })
+                .await;
+        }
+    });
+    reached.notified().await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        Flows::new(&app).maintain(),
+    )
+    .await
+    .expect("the tick passes a shared request: nothing settled, no exclusive hold");
+    assert_eq!(
+        settings(&app, "m").await.and_then(|s| s.approval_request),
+        Some(request.clone()),
+        "the open request waits"
+    );
+    release.notify_one();
+    shared.await.expect("joined");
+
+    // Once answered, the tick settles it.
+    answer(&app, &request.decision, APPROVE).await;
+    Flows::new(&app).maintain().await;
+    assert_eq!(
+        settings(&app, "m")
+            .await
+            .map(|s| (s.mode, s.approval_request)),
+        Some((FlowMode::On, None))
     );
 }
