@@ -35,6 +35,12 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
     for session in &mut values.sessions {
         session.parent_id.clear();
     }
+    // Flow settings change through the flow routes and the settings file; the wire config
+    // has no fields for them.
+    for project in &mut values.projects {
+        project.flows.clear();
+    }
+    values.daemon.flows = crate::config::FlowsCfg::default();
     let values = config_wire_values(&values)?;
     reply(json!({
         "path": m.workspace.settings_path(),

@@ -67,6 +67,13 @@ pub(crate) struct PreparedConfigChange {
 }
 
 impl PreparedConfigChange {
+    /// Commit `files` with this change, in one recovery journal: both land or neither does.
+    /// Their owner validated them; the targets' containment is checked again at commit.
+    pub(crate) fn with_files(mut self, files: Vec<crate::storage::transaction::Change>) -> Self {
+        self.disk.attach_files(files);
+        self
+    }
+
     /// Mark `project_id` as explicitly saved so commit reconciles its cache links.
     pub(crate) fn relink(mut self, project_id: &str) -> Self {
         self.relink = Some(project_id.to_owned());

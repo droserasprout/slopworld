@@ -1,0 +1,453 @@
+//! The flow store's files (SW-690 M2): each project's flows in
+//! `<CONFIG>/flows/<project-id>/` as `<name>.star` with tests in `<name>_test.star`, read the
+//! way the Library reads its catalog. This module owns reading a project's files, the
+//! revision that tells an edit on disk (path, size and modification time of every file, like
+//! `config::catalog::revision`), the change plans a save commits through the configuration
+//! transaction (one recovery journal with the project's flow settings,
+//! `storage::transaction`), and the copies of every text in `flows.sqlite3` `sources` by hash,
+//! so runs replay the version they pinned.
+//!
+//! Policy (who saves, approval, modes) is `application::flows`'; the schema is
+//! `flows::store`'s. `load()` resolves among the files of one project directory only: a
+//! [`Sources`] map holds nothing else, and only plain files named like flows are read.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+use starlark::syntax::AstModule;
+
+use super::api::dialect;
+use super::engine::evaluate::Sources;
+use super::engine::runs::put_source;
+use crate::config::valid_flow_name;
+use crate::storage::target::Target;
+use crate::storage::transaction::{Change, Mutation};
+
+/// The flow directory under the configuration root.
+pub(crate) const DIRECTORY: &str = "flows";
+
+/// Largest flow or test file the daemon saves or reads (bytes). A run's whole request to its
+/// evaluation child is capped at `engine::MAX_REQUEST_BYTES`.
+pub(crate) const MAX_FILE_BYTES: usize = 1 << 20;
+
+/// Files read from one project directory, by more than this, are refused (a flow `load()`s
+/// among them; a directory this full is not a set of flows).
+const MAX_FILES: usize = 1000;
+
+/// `deliver` → `deliver.star`.
+pub(crate) fn flow_file(name: &str) -> String {
+    format!("{name}.star")
+}
+
+/// `deliver` → `deliver_test.star`.
+pub(crate) fn test_file(name: &str) -> String {
+    format!("{name}_test.star")
+}
+
+/// What a file name in a flow directory is: a flow (`NAME.star`) or its tests
+/// (`NAME_test.star`). Anything else is not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum FileKind {
+    Flow(String),
+    Test(String),
+}
+
+fn kind_of(file: &str) -> Option<FileKind> {
+    let stem = file.strip_suffix(".star")?;
+    if let Some(name) = stem.strip_suffix("_test")
+        && valid_flow_name(name)
+    {
+        return Some(FileKind::Test(name.to_owned()));
+    }
+    valid_flow_name(stem).then(|| FileKind::Flow(stem.to_owned()))
+}
+
+/// One project's flow files as they are on disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProjectFiles {
+    /// Flow texts by file name (`deliver.star`): what `load()` resolves among.
+    flows: Sources,
+    /// Test texts by flow name.
+    tests: BTreeMap<String, String>,
+}
+
+impl ProjectFiles {
+    /// Flow names, sorted.
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.flows
+            .keys()
+            .filter_map(|file| file.strip_suffix(".star"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub(crate) fn text(&self, name: &str) -> Option<&str> {
+        self.flows.get(&flow_file(name)).map(String::as_str)
+    }
+
+    pub(crate) fn test_text(&self, name: &str) -> Option<&str> {
+        self.tests.get(name).map(String::as_str)
+    }
+
+    /// Every flow file by name, for `load()`.
+    pub(crate) fn sources(&self) -> &Sources {
+        &self.flows
+    }
+
+    /// The flow files `name` may load: every other flow file of the project.
+    pub(crate) fn others(&self, name: &str) -> Sources {
+        let own = flow_file(name);
+        self.flows
+            .iter()
+            .filter(|(file, _)| **file != own)
+            .map(|(file, text)| (file.clone(), text.clone()))
+            .collect()
+    }
+
+    /// Flows (other than `name`) that load `name.star`, directly or through other files. Files
+    /// that do not parse load nothing.
+    pub(crate) fn loaders_of(&self, name: &str) -> Vec<String> {
+        let loads: BTreeMap<&str, BTreeSet<String>> = self
+            .flows
+            .iter()
+            .map(|(file, text)| (file.as_str(), loads_of(file, text)))
+            .collect();
+        let target = flow_file(name);
+        let mut found = BTreeSet::from([target.clone()]);
+        // Grow the set of files whose loads reach the target until it stops changing.
+        loop {
+            let before = found.len();
+            for (file, loaded) in &loads {
+                if loaded.iter().any(|path| found.contains(path)) {
+                    found.insert((*file).to_owned());
+                }
+            }
+            if found.len() == before {
+                break;
+            }
+        }
+        found.remove(&target);
+        found
+            .iter()
+            .filter_map(|file| file.strip_suffix(".star"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with(flows: &[(&str, &str)], tests: &[(&str, &str)]) -> Self {
+        Self {
+            flows: flows
+                .iter()
+                .map(|(name, text)| (flow_file(name), (*text).to_owned()))
+                .collect(),
+            tests: tests
+                .iter()
+                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
+                .collect(),
+        }
+    }
+}
+
+/// The paths a file `load()`s. Parsing runs no flow code.
+fn loads_of(file: &str, text: &str) -> BTreeSet<String> {
+    AstModule::parse(file, text.to_owned(), &dialect())
+        .map(|ast| {
+            ast.loads()
+                .iter()
+                .map(|load| load.module_id.to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Path, size and modification time of every flow file, by project ID. Membership and each
+/// file's stamp take part, so an edit, an addition and a removal all change it.
+pub(crate) type Revision = BTreeMap<String, Vec<(String, u64, std::time::SystemTime)>>;
+
+/// Flow files on disk and their copies in `flows.sqlite3`.
+#[derive(Clone)]
+pub(crate) struct FlowFiles {
+    /// `<CONFIG>`.
+    config: PathBuf,
+    /// `flows.sqlite3`, opened on first use.
+    db_path: PathBuf,
+    db: Arc<Mutex<Option<Connection>>>,
+}
+
+impl FlowFiles {
+    pub(crate) fn new(config: PathBuf, db_path: PathBuf) -> Self {
+        Self {
+            config,
+            db_path,
+            db: Arc::default(),
+        }
+    }
+
+    pub(crate) fn project_dir(&self, project: &str) -> PathBuf {
+        self.config.join(DIRECTORY).join(project)
+    }
+
+    /// The project's flow files. A missing directory is a project without flows.
+    pub(crate) async fn read(&self, project: &str) -> Result<ProjectFiles> {
+        let dir = self.project_dir(project);
+        tokio::task::spawn_blocking(move || read_dir(&dir))
+            .await
+            .context("reading flow files stopped")?
+    }
+
+    /// The stamps of every project's flow files.
+    pub(crate) async fn revision(&self) -> Result<Revision> {
+        let root = self.config.join(DIRECTORY);
+        tokio::task::spawn_blocking(move || revision(&root))
+            .await
+            .context("reading flow file stamps stopped")?
+    }
+
+    /// Writes `text` as `file` of `project`, replacing what is there.
+    pub(crate) fn write(project: &str, file: &str, text: &str) -> Change {
+        Change {
+            target: target(project, file),
+            mutation: Mutation::Replace(text.to_owned()),
+        }
+    }
+
+    /// Creates `file`; the commit fails if it appeared meanwhile.
+    pub(crate) fn create(project: &str, file: &str, text: &str) -> Change {
+        Change {
+            target: target(project, file),
+            mutation: Mutation::Create(text.to_owned()),
+        }
+    }
+
+    /// Removes `file` (nothing when it is already gone).
+    pub(crate) fn retire(project: &str, file: &str) -> Change {
+        Change {
+            target: target(project, file),
+            mutation: Mutation::Retire,
+        }
+    }
+
+    // ── Sources ──
+
+    /// Keeps `text` of `file` in `sources` and returns its hash.
+    pub(crate) async fn keep_source(&self, project: &str, file: &str, text: &str) -> Result<String> {
+        let (project, file, text) = (project.to_owned(), file.to_owned(), text.to_owned());
+        self.with_db(move |db| put_source(db, &project, &file, &text, crate::clock::unix_ms()))
+            .await
+    }
+
+    /// A kept version of `file` in `project` by hash; None when the store does not have it
+    /// (or it belongs to another file).
+    pub(crate) async fn kept_source(
+        &self,
+        project: &str,
+        file: &str,
+        hash: &str,
+    ) -> Result<Option<String>> {
+        let (project, file, hash) = (project.to_owned(), file.to_owned(), hash.to_owned());
+        self.with_db(move |db| {
+            db.query_row(
+                "SELECT text FROM sources WHERE hash = ?1 AND project = ?2 AND path = ?3",
+                params![hash, project, file],
+                |row| row.get(0),
+            )
+            .optional()
+            .context("reading a kept flow source")
+        })
+        .await
+    }
+
+    // ── Runs, read only (the engine owns them) ──
+
+    /// Live runs of the project's flows: per flow, how many and how many wait on a decision.
+    pub(crate) async fn live_counts(&self, project: &str) -> Result<BTreeMap<String, LiveCount>> {
+        let project = project.to_owned();
+        self.with_db(move |db| {
+            let mut statement = db.prepare(
+                "SELECT flow, status FROM runs WHERE project = ?1
+                     AND status NOT IN ('done', 'failed', 'cancelled')",
+            )?;
+            let mut counts: BTreeMap<String, LiveCount> = BTreeMap::new();
+            let rows = statement.query_map([project], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (flow, status) = row?;
+                let count = counts.entry(flow).or_default();
+                count.live += 1;
+                if status == "needs_you" {
+                    count.needs_you += 1;
+                }
+            }
+            Ok(counts)
+        })
+        .await
+    }
+
+    /// One live run of the flow, the oldest, if any.
+    pub(crate) async fn a_live_run(&self, project: &str, flow: &str) -> Result<Option<String>> {
+        let (project, flow) = (project.to_owned(), flow.to_owned());
+        self.with_db(move |db| {
+            db.query_row(
+                "SELECT id FROM runs WHERE project = ?1 AND flow = ?2
+                     AND status NOT IN ('done', 'failed', 'cancelled')
+                     ORDER BY started_ms, id LIMIT 1",
+                params![project, flow],
+                |row| row.get(0),
+            )
+            .optional()
+            .context("reading live runs")
+        })
+        .await
+    }
+
+    /// Runs `work` on the blocking pool with the connection, opening it first if needed.
+    async fn with_db<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let db = self.db.clone();
+        let path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut guard = db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.is_none() {
+                *guard = Some(super::store::open(&path)?);
+            }
+            let connection = guard
+                .as_ref()
+                .context("flows database connection is missing")?;
+            work(connection)
+        })
+        .await
+        .context("flows database work stopped")?
+    }
+}
+
+/// Live runs of one flow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LiveCount {
+    pub(crate) live: u32,
+    pub(crate) needs_you: u32,
+}
+
+fn target(project: &str, file: &str) -> Target {
+    Target::Config(Path::new(DIRECTORY).join(project).join(file))
+}
+
+/// Plain files named like flows, each at most [`MAX_FILE_BYTES`]. Links and other entries are
+/// skipped: a flow directory holds only what the daemon (or the user) wrote there.
+fn read_dir(dir: &Path) -> Result<ProjectFiles> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ProjectFiles::default());
+        }
+        Err(error) => return Err(error).with_context(|| format!("reading {}", dir.display())),
+    };
+    let mut files = ProjectFiles::default();
+    let mut count = 0usize;
+    for entry in entries {
+        let entry = entry.with_context(|| format!("reading {}", dir.display()))?;
+        let Some(kind) = entry.file_name().to_str().and_then(kind_of) else {
+            continue;
+        };
+        let path = entry.path();
+        let metadata = std::fs::symlink_metadata(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        if !metadata.is_file() {
+            continue;
+        }
+        count += 1;
+        anyhow::ensure!(
+            count <= MAX_FILES,
+            "{} holds more than {MAX_FILES} flow files",
+            dir.display()
+        );
+        if usize::try_from(metadata.len()).map_or(true, |len| len > MAX_FILE_BYTES) {
+            tracing::warn!(
+                "skipping flow file {}: larger than {} KiB",
+                path.display(),
+                MAX_FILE_BYTES >> 10
+            );
+            continue;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            // Removed since the listing: it is not part of the project any more.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                tracing::warn!("skipping flow file {}: not UTF-8", path.display());
+                continue;
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("reading {}", path.display()));
+            }
+        };
+        match kind {
+            FileKind::Flow(name) => {
+                files.flows.insert(flow_file(&name), text);
+            }
+            FileKind::Test(name) => {
+                files.tests.insert(name, text);
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn revision(root: &Path) -> Result<Revision> {
+    let projects = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Revision::new()),
+        Err(error) => return Err(error).with_context(|| format!("reading {}", root.display())),
+    };
+    let mut revision = Revision::new();
+    for project in projects {
+        let project = project?;
+        let Some(id) = project
+            .file_name()
+            .to_str()
+            .filter(|id| crate::storage_id::valid(id))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !project.file_type()?.is_dir() {
+            continue;
+        }
+        let mut stamps = Vec::new();
+        let entries = match std::fs::read_dir(project.path()) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let Some(file) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if kind_of(&file).is_none() {
+                continue;
+            }
+            let metadata = match std::fs::symlink_metadata(entry.path()) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            if metadata.is_file() {
+                stamps.push((file, metadata.len(), metadata.modified()?));
+            }
+        }
+        stamps.sort();
+        revision.insert(id, stamps);
+    }
+    Ok(revision)
+}
+
+#[cfg(test)]
+#[path = "library_tests.rs"]
+mod tests;

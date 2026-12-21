@@ -1,14 +1,13 @@
 //! Configuration module, project/session lookups, and configured-path resolution.
 mod permissions;
-#[cfg(test)]
-pub use permissions::PermissionScope;
-pub use permissions::{AgentPermissions, BoardAccess, FlowAccess};
+pub use permissions::{AgentPermissions, BoardAccess, FlowAccess, PermissionScope};
 
 mod accepted;
 pub(crate) use accepted::DaemonSettings;
 pub(crate) mod catalog;
 mod commands;
 mod daemon;
+mod flows;
 #[cfg(test)]
 pub(crate) mod fixtures;
 mod library;
@@ -26,6 +25,8 @@ mod validation;
 pub(crate) use validation::check_belongs;
 
 pub use daemon::*;
+pub(crate) use flows::{check_flow_settings, valid_flow_name};
+pub use flows::{FlowOwner, FlowSettingsCfg, FlowsCfg};
 pub use library::*;
 pub use model::*;
 pub use persistence::{TOKEN_REDACTED, redact_token_text};

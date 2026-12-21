@@ -226,7 +226,7 @@ pub(crate) struct CallSite {
 }
 
 impl CallSite {
-    fn keyword(&self, name: &str) -> Option<&Option<Json>> {
+    pub(crate) fn keyword(&self, name: &str) -> Option<&Option<Json>> {
         self.keywords
             .iter()
             .find(|(keyword, _)| keyword == name)

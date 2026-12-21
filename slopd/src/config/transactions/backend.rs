@@ -10,6 +10,9 @@ pub(super) struct PreparedDisk {
     binding: StorageBinding,
     records: Option<Box<records::PreparedRecords>>,
     library: Option<PreparedLibrary>,
+    /// Files another owner commits with this change in the same recovery journal (flow files
+    /// beside their project's flow settings).
+    files: Vec<transaction::Change>,
 }
 
 struct PreparedLibrary {
@@ -20,6 +23,10 @@ struct PreparedLibrary {
 impl PreparedDisk {
     pub(super) fn writes_library(&self) -> bool {
         self.library.is_some()
+    }
+
+    pub(super) fn attach_files(&mut self, files: Vec<transaction::Change>) {
+        self.files.extend(files);
     }
 
     pub(super) fn attach_worktrees(&mut self, values: &[crate::worktrees::Worktree]) -> Result<()> {
@@ -46,6 +53,7 @@ impl PreparedDisk {
             // Project references and library files share one recovery journal.
             changes.extend(library.changes.iter().cloned());
         }
+        changes.extend(self.files.iter().cloned());
         transaction::commit_in_operation(&self.binding, changes, gate).await
     }
 
@@ -102,6 +110,7 @@ impl Transactions {
             binding: records.binding.clone(),
             records: record_plans,
             library,
+            files: Vec::new(),
         })
     }
 }

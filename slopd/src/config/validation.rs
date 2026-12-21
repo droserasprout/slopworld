@@ -345,6 +345,9 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
         "Set a non-empty [daemon] token. Daemon authentication cannot be disabled."
     );
     crate::config::validate_project_names(&cfg.projects)?;
+    for project in &cfg.projects {
+        crate::config::check_flow_settings(project)?;
+    }
     let switch_owners = std::iter::once(("[defaults] allow".to_string(), &cfg.defaults.allow))
         .chain(
             cfg.sessions

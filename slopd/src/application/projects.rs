@@ -98,6 +98,8 @@ impl ProjectReplacement {
             bail!("The daemon cannot change project temporary mode after creation.");
         }
         next.id.clone_from(&old.id);
+        // The wire Project carries no flow settings: they stay with the project.
+        next.flows.clone_from(&old.flows);
         check_project(&next)?;
         validate_mount_paths(&next)?;
         if next.name != name && cfg.project(&next.name).is_some() {
@@ -307,7 +309,10 @@ pub struct ProjectView {
 }
 
 impl From<crate::config::ProjectCfg> for ProjectView {
-    fn from(config: crate::config::ProjectCfg) -> Self {
+    fn from(mut config: crate::config::ProjectCfg) -> Self {
+        // Flow settings change only through the flow routes; the wire Project has no field
+        // for them.
+        config.flows.clear();
         Self {
             expanded_dir: crate::config::expand(&config.dir),
             config,

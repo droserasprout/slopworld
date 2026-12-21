@@ -43,7 +43,7 @@ impl std::ops::DerefMut for Config {
 
 /// A project owns the paths it exposes to its agents. It includes the primary directory implicitly.
 /// A mount with that directory as both source and destination changes its mode.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectCfg {
     /// Launch-only authority copied from a registered Worktree, never from checkout files.
     #[serde(skip)]
@@ -74,6 +74,32 @@ pub struct ProjectCfg {
     /// Whether `task finish` from a worker runs the project checks first.
     #[serde(default, skip_serializing_if = "FinishGate::is_default")]
     pub finish_gate: FinishGate,
+    /// Settings of the project's flows by name (`<CONFIG>/flows/<id>/<name>.star`): mode,
+    /// owner, approval. Changed only through the flow routes; kept off the wire views.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub flows: std::collections::BTreeMap<String, super::FlowSettingsCfg>,
+    /// Agent-written flows need the user's approval before they turn on.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub flow_approval: bool,
+}
+
+impl Default for ProjectCfg {
+    fn default() -> Self {
+        Self {
+            worktree_repository: None,
+            id: String::new(),
+            worktree_root: String::new(),
+            name: String::new(),
+            dir: String::new(),
+            temp: false,
+            mounts: Vec::new(),
+            checks: Vec::new(),
+            land: LandPolicy::default(),
+            finish_gate: FinishGate::default(),
+            flows: std::collections::BTreeMap::new(),
+            flow_approval: true,
+        }
+    }
 }
 
 /// The finish gate (SW-518): a worker's finish runs the needed checks on its worktree,

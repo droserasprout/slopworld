@@ -231,6 +231,37 @@ async fn check_with(
     request: &CheckRequest<'_>,
     workspace: &(dyn WorkspaceChecks + Sync),
 ) -> CheckReport {
+    parts_with(runner, request).await.finish(request.path, workspace)
+}
+
+/// The children's part of a check, not yet finished with the live workspace checks: the flow
+/// store keeps it by the checked texts and finishes it against live configuration on every
+/// read (`check::finish_check`).
+#[derive(Clone, Debug)]
+pub(crate) struct CheckParts {
+    pub(crate) checked: CheckedText,
+    pub(crate) tests: Option<Result<Vec<TestResult>, TestFileError>>,
+    /// False when a child was unavailable (busy host, spawn or pipe failure): the result says
+    /// nothing about the flow, so it must not be kept.
+    pub(crate) settled: bool,
+}
+
+impl CheckParts {
+    pub(crate) fn finish(
+        self,
+        path: &str,
+        workspace: &(dyn WorkspaceChecks + Sync),
+    ) -> CheckReport {
+        check::finish_check(path, self.checked, self.tests, workspace)
+    }
+}
+
+/// The check stages and, when asked and the text parses, the tests, each in a child.
+pub(crate) async fn check_parts_isolated(request: &CheckRequest<'_>) -> CheckParts {
+    parts_with(&Runner::shared(), request).await
+}
+
+async fn parts_with(runner: &Runner<'_>, request: &CheckRequest<'_>) -> CheckParts {
     let asked = EvalRequest::Check {
         path: request.path.to_owned(),
         text: request.text.to_owned(),
@@ -238,18 +269,23 @@ async fn check_with(
     };
     let checked = match runner.run(&asked).await {
         Ok(EvalReply::Check(checked)) => checked,
-        Ok(other) => return stopped_check(request, &unexpected(&other)),
-        Err(failure) => return stopped_check(request, &failure),
+        Ok(other) => return stopped_parts(request, &unexpected(&other)),
+        Err(failure) => return stopped_parts(request, &failure),
     };
-    let tests = match (request.run_tests, request.test_text, &checked.facts) {
+    let (tests, settled) = match (request.run_tests, request.test_text, &checked.facts) {
         (true, Some(test_text), Some(_)) => {
             let mut sources = request.others.clone();
             sources.insert(request.path.to_owned(), request.text.to_owned());
-            Some(tests_with(runner, &sources, request.path, test_text).await)
+            let (tests, settled) = test_parts(runner, &sources, request.path, test_text).await;
+            (Some(tests), settled)
         }
-        _ => None,
+        _ => (None, true),
     };
-    check::finish_check(request.path, checked, tests, workspace)
+    CheckParts {
+        checked,
+        tests,
+        settled,
+    }
 }
 
 /// The flow `entry`'s test file in a child; a child that did not reply is a test-file error.
@@ -271,21 +307,36 @@ async fn tests_with(
     entry: &str,
     test_text: &str,
 ) -> Result<Vec<TestResult>, TestFileError> {
+    test_parts(runner, sources, entry, test_text).await.0
+}
+
+/// The tests' results, and whether they settle anything (false when the child was
+/// unavailable).
+async fn test_parts(
+    runner: &Runner<'_>,
+    sources: &Sources,
+    entry: &str,
+    test_text: &str,
+) -> (Result<Vec<TestResult>, TestFileError>, bool) {
     let asked = EvalRequest::Tests {
         sources: sources.clone(),
         entry: entry.to_owned(),
         test_path: check::test_path(entry),
         test_text: test_text.to_owned(),
     };
-    let message = match runner.run(&asked).await {
-        Ok(EvalReply::Tests(result)) => return result,
-        Ok(other) => unexpected(&other).message(),
-        Err(failure) => failure.message(),
+    let (message, settled) = match runner.run(&asked).await {
+        Ok(EvalReply::Tests(result)) => return (result, true),
+        Ok(other) => (unexpected(&other).message(), false),
+        Err(failure @ ChildFailure::Limit(_)) => (failure.message(), true),
+        Err(failure @ ChildFailure::Unavailable(_)) => (failure.message(), false),
     };
-    Err(TestFileError {
-        message,
-        line: None,
-    })
+    (
+        Err(TestFileError {
+            message,
+            line: None,
+        }),
+        settled,
+    )
 }
 
 /// One step of a run in a child: [`super::evaluate::evaluate`] over a [`Replay`] of
@@ -382,31 +433,34 @@ fn failed_evaluation(message: String) -> Evaluation {
 }
 
 /// A check whose child did not reply: one error saying why, and a summary of nothing.
-fn stopped_check(request: &CheckRequest, failure: &ChildFailure) -> CheckReport {
+fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
     let code = match failure {
         ChildFailure::Limit(_) => "evaluation-limit",
         ChildFailure::Unavailable(_) => "evaluation-unavailable",
     };
-    let checked = CheckedText {
-        report: CheckReport {
-            diagnostics: vec![Diagnostic::new(
-                Severity::Error,
-                Stage::Workspace,
-                code,
-                request.path,
-                Range::default(),
-                failure.message(),
-            )],
-            tests: Vec::new(),
-            summary: check::check_text(request.path, "", &Sources::new())
-                .report
-                .summary,
+    let mut summary = check::check_text(request.path, "", &Sources::new())
+        .report
+        .summary;
+    summary.hash = super::evaluate::sha256_hex(request.text);
+    CheckParts {
+        checked: CheckedText {
+            report: CheckReport {
+                diagnostics: vec![Diagnostic::new(
+                    Severity::Error,
+                    Stage::Workspace,
+                    code,
+                    request.path,
+                    Range::default(),
+                    failure.message(),
+                )],
+                tests: Vec::new(),
+                summary,
+            },
+            facts: None,
         },
-        facts: None,
-    };
-    let mut report = check::finish_check(request.path, checked, None, &check::NoWorkspaceChecks);
-    report.summary.hash = super::evaluate::sha256_hex(request.text);
-    report
+        tests: None,
+        settled: matches!(failure, ChildFailure::Limit(_)),
+    }
 }
 
 /// A reply of the wrong kind: a protocol problem, not the flow's.

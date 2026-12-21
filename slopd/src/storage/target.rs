@@ -92,6 +92,10 @@ impl Target {
             {
                 catalog_file(name)
             }
+            // Flow files (`flows::library`): `flows/<project-id>/<name>.star`.
+            (Self::Config(_), [Some("flows"), Some(project), Some(name)]) => {
+                crate::storage_id::valid(project) && flow_file(name)
+            }
             (Self::Data(_), [Some("agents" | "host_shells" | "worktrees"), Some(name)]) => {
                 opaque_file(name)
             }
@@ -107,6 +111,13 @@ impl Target {
 fn opaque_file(name: &str) -> bool {
     name.strip_suffix(".toml")
         .is_some_and(crate::storage_id::valid)
+}
+
+/// `<name>.star` with a flow name, or `<name>_test.star`.
+fn flow_file(name: &str) -> bool {
+    name.strip_suffix(".star").is_some_and(|stem| {
+        crate::config::valid_flow_name(stem.strip_suffix("_test").unwrap_or(stem))
+    })
 }
 
 fn catalog_file(name: &str) -> bool {

@@ -47,6 +47,11 @@ impl Record for ProjectCfg {
             "temp",
             "worktree_root",
             "mounts",
+            "checks",
+            "land",
+            "finish_gate",
+            "flows",
+            "flow_approval",
         ]
     }
     fn validate(&self) -> Result<()> {
