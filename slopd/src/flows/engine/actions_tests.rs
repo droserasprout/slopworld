@@ -29,6 +29,9 @@ async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_canc
     let row = h.engine.act(&run, RunAction::Cancel, &by).await.unwrap();
     assert_eq!(row.status, RunStatus::Cancelled);
     assert_eq!(row.error.as_deref(), Some("cancelled by slop-1"));
+    // Its lane cleans up, once.
+    h.settle().await;
+    assert!(h.pending_cleanups().await.is_empty());
     assert_eq!(
         *h.exec().cancelled.lock().unwrap(),
         std::slice::from_ref(&run)
@@ -204,6 +207,7 @@ async fn a_crash_between_the_cancel_and_its_cleanup_is_cleaned_up_at_restart() {
                 db,
                 &id,
                 &Finish::Cancelled("cancelled by host".to_owned()),
+                runs::Settle::Outside,
                 1,
             )
         })

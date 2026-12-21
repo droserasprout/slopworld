@@ -12,7 +12,9 @@ use serde_json::{Value as Json, json};
 use tokio::sync::Notify;
 
 use super::evaluate::{Limits, Sources, declare};
-use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, UncertainAsk};
+use super::host::{
+    DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, LiveWorker, UncertainAsk,
+};
 use super::service::{Engine, Evaluator};
 use crate::flows::api::call::Call;
 use crate::flows::events::{
@@ -101,7 +103,7 @@ pub(crate) struct FakeHost {
     pub(crate) now: AtomicU64,
     pub(crate) flows: Mutex<Vec<FlowEntry>>,
     pub(crate) gone: Mutex<Option<Gone>>,
-    pub(crate) live_workers: AtomicU32,
+    pub(crate) live_workers: Mutex<Vec<LiveWorker>>,
     pub(crate) board: Arc<MemoryOutbox>,
     pub(crate) workspace: Arc<MemoryOutbox>,
     appended: Arc<Notify>,
@@ -128,7 +130,7 @@ impl Default for FakeHost {
             now: AtomicU64::new(START_MS),
             flows: Mutex::default(),
             gone: Mutex::default(),
-            live_workers: AtomicU32::new(0),
+            live_workers: Mutex::default(),
             board: Arc::new(MemoryOutbox::new(Outbox::Board)),
             workspace: Arc::new(MemoryOutbox::new(Outbox::Workspace)),
             appended: Arc::default(),
@@ -192,8 +194,21 @@ impl FakeHost {
     pub(crate) fn answer(&self, decision: &str, choice: &str) {
         lock(&self.decisions).insert(
             decision.to_owned(),
-            DecisionStatus::Answered(choice.to_owned()),
+            DecisionStatus::Answered {
+                choice: choice.to_owned(),
+                at_ms: self.now_ms(),
+            },
         );
+    }
+
+    /// `count` live workers spawned by runs this test does not track.
+    pub(crate) fn set_live_workers(&self, count: usize) {
+        *lock(&self.live_workers) = (0..count)
+            .map(|n| LiveWorker {
+                run: "elsewhere".to_owned(),
+                agent: format!("id-w{n}"),
+            })
+            .collect();
     }
 
     pub(crate) fn recorded_kinds(&self) -> Vec<String> {
@@ -253,8 +268,12 @@ impl EngineHost for FakeHost {
         })
     }
 
-    fn live_workers<'a>(&'a self, _project: &'a str, _flow: &'a str) -> BoxFuture<'a, u32> {
-        let live = self.live_workers.load(Ordering::Acquire);
+    fn live_workers<'a>(
+        &'a self,
+        _project: &'a str,
+        _flow: &'a str,
+    ) -> BoxFuture<'a, Vec<LiveWorker>> {
+        let live = lock(&self.live_workers).clone();
         Box::pin(async move { live })
     }
 

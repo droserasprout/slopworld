@@ -93,7 +93,8 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
 }
 
 /// Asks and parks on the decision. A deadline with a default is the Inbox's (the default
-/// answers when it passes); a deadline without one is the wait's, which then times out.
+/// answers when it passes); a deadline without one is also the wait's, which then times out,
+/// and the decision expires unanswered at it.
 async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: AskArgs = decode(call)?;
     let comment = comment_rule(args.comment.as_deref())?;
@@ -124,7 +125,9 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         about,
         choices,
         comment,
-        deadline_ms: deadline.filter(|_| args.default.is_some()),
+        // Without a default the decision still carries the deadline: the Inbox expires it
+        // then, so an answer and the timeout are one transition on the decision.
+        deadline_ms: deadline,
         default_choice: args.default.clone(),
     };
     let decision = Inbox::new(app)

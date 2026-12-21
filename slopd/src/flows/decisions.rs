@@ -702,16 +702,16 @@ fn expire_rows(
             deadline,
         ])?;
         let decision = folded(tx, &id)?.context("the expired decision is missing")?;
-        events.push(event(
-            &decision,
-            Actor::Daemon,
-            now,
-            EventKind::DecisionAnswered {
+        let kind = match default {
+            Some(choice) => EventKind::DecisionAnswered {
                 decision: id,
-                choice: default.unwrap_or_default(),
+                choice,
                 by: AnsweredBy::Deadline.as_str().to_owned(),
             },
-        ));
+            // A run's ask without a default: nothing answered it, its question is over.
+            None => EventKind::DecisionWithdrawn { decision: id },
+        };
+        events.push(event(&decision, Actor::Daemon, now, kind));
         expired.push(decision);
     }
     Ok((expired, events))
@@ -789,6 +789,13 @@ fn validate(mut ask: AskRequest, now: u64) -> Result<AskRequest, DecisionError> 
         .filter(|key| !key.is_empty());
     match (ask.deadline_ms, &ask.default_choice) {
         (None, None) => {}
+        // A run's ask without a default times out at its deadline: the decision carries it so
+        // answering and expiring are one transition, decided by stored times.
+        (Some(deadline), None) if matches!(ask.asker, Actor::Run { .. }) => {
+            if deadline <= now {
+                return invalid("The deadline has already passed.");
+            }
+        }
         (Some(_), None) => return invalid("A deadline needs a default choice."),
         (None, Some(_)) => return invalid("A default choice needs a deadline."),
         (Some(deadline), Some(default)) => {
@@ -910,8 +917,10 @@ impl Row {
             self.answered_by.as_deref().and_then(AnsweredBy::parse),
             self.answered_ms,
         ) {
+            // An expiry without a default (a run's ask that timed out) answered nothing.
             (Some(by), Some(at_ms))
-                if matches!(state, DecisionState::Answered | DecisionState::Expired) =>
+                if state == DecisionState::Answered
+                    || (state == DecisionState::Expired && self.choice.is_some()) =>
             {
                 Some(AnswerRecord {
                     choice: self.choice.unwrap_or_default(),

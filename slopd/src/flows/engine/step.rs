@@ -27,7 +27,7 @@ use super::evaluate::Step;
 use super::host::{DecisionStatus, UncertainAsk};
 use super::isolate::EvalUnavailable;
 use super::meta::{self, RunMeta};
-use super::runs::{self, Finish, JournalEntry, RunRow, UNCERTAIN_EFFECT, Wait, WorkerCaps};
+use super::runs::{self, Finish, JournalEntry, RunRow, Settle, UNCERTAIN_EFFECT, Wait, WorkerCaps};
 use super::service::Engine;
 use crate::flows::api::call::Call;
 use crate::flows::api::decl::FlowDecl;
@@ -50,6 +50,26 @@ enum Dispatch {
     Refused(String),
     /// The run ended meanwhile.
     Stopped,
+}
+
+/// What an unreadable grant right before a call's execution restores, so the call stays as
+/// it was before (never executed, never wrongly uncertain).
+#[derive(Clone, Copy)]
+pub(super) enum Before<'a> {
+    /// A new call: its `started` row is taken back and dispatched anew.
+    New,
+    /// A retried uncertain call: uncertain again, parked on its decision wait when there is
+    /// one (the Inbox's answer is applied again), else asked anew.
+    Retried(Option<&'a Wait>),
+    /// A repeatable call re-executed after a crash: it stays as the crash left it.
+    Resumed,
+}
+
+/// What the guards say now.
+pub(super) enum Guarded {
+    Go(RunContext),
+    /// Why the run fails.
+    Fail(String),
 }
 
 /// Which journal row a dispatch holds.
@@ -102,30 +122,48 @@ impl<X: Executor + 'static> Engine<X> {
     /// Fails the run past its wall time or when its flow or owner is gone; otherwise its
     /// context for this step. A grant that could not be read is an `Err` and a retry.
     pub(super) async fn guard(&self, row: &RunRow) -> Result<Option<RunContext>> {
-        let now = self.host.now_ms();
-        let (_, meta) = meta::split(&row.inputs);
-        if now >= wall_deadline(row, &meta) {
-            self.fail_parked(row, "the run exceeded its wall time")
-                .await?;
-            return Ok(None);
-        }
-        match self.host.grant(&row.project, &row.flow).await {
-            Ok(Ok(grant)) => Ok(Some(context(row, grant, now))),
-            Ok(Err(gone)) => {
-                self.fail_parked(row, &gone.message()).await?;
+        match self.verdict(row).await {
+            Ok(Guarded::Go(ctx)) => Ok(Some(ctx)),
+            Ok(Guarded::Fail(message)) => {
+                self.fail_parked(row, &message).await?;
                 Ok(None)
             }
             // A failed read is no verdict: the run steps again later.
             Err(error) => {
                 self.retry_later(&row.id);
-                Err(error.context("reading the flow's grant"))
+                Err(error)
             }
         }
     }
 
+    /// The guards' verdict: the grant is read first and the clock after it, so no await
+    /// separates the wall-time check from what the caller does next. `Err`: the grant could
+    /// not be read.
+    async fn verdict(&self, row: &RunRow) -> Result<Guarded> {
+        let grant = self
+            .host
+            .grant(&row.project, &row.flow)
+            .await
+            .map_err(|error| error.context("reading the flow's grant"))?;
+        let now = self.host.now_ms();
+        let (_, meta) = meta::split(&row.inputs);
+        if now >= wall_deadline(row, &meta) {
+            return Ok(Guarded::Fail("the run exceeded its wall time".to_owned()));
+        }
+        Ok(match grant {
+            Ok(grant) => Guarded::Go(context(row, grant, now)),
+            Err(gone) => Guarded::Fail(gone.message()),
+        })
+    }
+
     /// Fails a run from outside its flow (a guard): its open decisions go with it.
     async fn fail_parked(&self, row: &RunRow, message: &str) -> Result<()> {
-        self.finish(row, Finish::Failed(message.to_owned())).await?;
+        self.finish(
+            row,
+            Finish::Failed(message.to_owned()),
+            Settle::Lane { unexecuted: None },
+        )
+        .await?;
         Ok(())
     }
 
@@ -162,7 +200,8 @@ impl<X: Executor + 'static> Engine<X> {
             }
             None if row.mode == FlowMode::DryRun || self.executor.repeatable(&last.call) => {
                 // Cut off mid-call; safe to run again.
-                self.execute_call(row, ctx, last.idx, &last.call).await
+                self.execute_call(row, ctx, last.idx, &last.call, Before::Resumed)
+                    .await
             }
             None => {
                 self.make_uncertain(row, ctx, &last).await?;
@@ -185,8 +224,17 @@ impl<X: Executor + 'static> Engine<X> {
             Some(deadline) if ctx.now_ms >= deadline => match &wait.spec {
                 WaitSpec::Sleep => Outcome::Value(Json::Null),
                 WaitSpec::Decision { decision } => {
-                    self.time_out_decision(ctx, entry, wait, decision, event)
+                    match self
+                        .time_out_decision(ctx, entry, wait, decision, deadline, event)
                         .await?
+                    {
+                        Some(outcome) => outcome,
+                        // Answered, but the answer could not be read: read it again later.
+                        None => {
+                            self.retry_later(&row.id);
+                            return Ok(Resumed::Stopped);
+                        }
+                    }
                 }
                 _ => Outcome::Error(timeout_message(&entry.call, wait)),
             },
@@ -210,27 +258,31 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(Resumed::Ready)
     }
 
-    /// A decision wait past its deadline: withdrawing the decision and the user answering it
-    /// are one transition on the decision, so whichever came first wins. An answer stored
-    /// before the withdrawal (also one a restart found unread) is the call's outcome; a
-    /// withdrawn decision is the timeout.
+    /// A decision wait past its deadline. The decision carries the deadline, so the Inbox
+    /// decides answer against deadline in its one transition (expiry or answer, by stored
+    /// times); the engine's withdrawal is the same transition. An answer stored at or before
+    /// the deadline (also one a restart found unread) is the call's outcome; anything else is
+    /// the timeout. `None`: answered in time, but the answer could not be read now.
     async fn time_out_decision(
         &self,
         ctx: &RunContext,
         entry: &JournalEntry,
         wait: &Wait,
         decision: &str,
+        deadline: u64,
         event: Option<&WorkspaceEvent>,
-    ) -> Result<Outcome> {
+    ) -> Result<Option<Outcome>> {
         let timeout = Outcome::Error(timeout_message(&entry.call, wait));
         if self.host.withdraw(decision).await? {
-            return Ok(timeout);
+            return Ok(Some(timeout));
         }
-        if !matches!(
-            self.host.decision(decision).await?,
-            DecisionStatus::Answered(_)
-        ) {
-            return Ok(timeout);
+        match self.host.decision(decision).await? {
+            // A decision asked without a deadline of its own (before it carried one) may hold
+            // a late answer: its stored time decides.
+            DecisionStatus::Answered { at_ms, .. } if at_ms <= deadline => {}
+            DecisionStatus::Answered { .. } | DecisionStatus::Closed => return Ok(Some(timeout)),
+            // Not withdrawn, yet open: no verdict.
+            DecisionStatus::Open => return Ok(None),
         }
         Ok(
             match self
@@ -238,8 +290,8 @@ impl<X: Executor + 'static> Engine<X> {
                 .check(ctx, &entry.call, &wait.spec, event)
                 .await
             {
-                Checked::Ready(outcome) => outcome,
-                Checked::Pending => timeout,
+                Checked::Ready(outcome) => Some(outcome),
+                Checked::Pending => None,
             },
         )
     }
@@ -323,18 +375,18 @@ impl<X: Executor + 'static> Engine<X> {
         };
         match self.host.decision(decision).await? {
             DecisionStatus::Open => Ok(Resumed::Stopped),
-            DecisionStatus::Answered(choice) => match choice.as_str() {
+            DecisionStatus::Answered { choice, .. } => match choice.as_str() {
                 "retry" => {
                     let caps = match self.retry_caps(row, &entry.call).await? {
                         Ok(caps) => caps,
                         Err(unavailable) => {
                             // The answer stays: the next step retries.
-                            tracing::info!(run = %row.id, "flow evaluation unavailable, retrying: {unavailable}");
+                            tracing::info!(run = %row.id, "flow replay unavailable, retrying: {unavailable}");
                             self.retry_later(&row.id);
                             return Ok(Resumed::Stopped);
                         }
                     };
-                    self.retry(row, ctx, entry, caps).await
+                    self.retry(row, ctx, entry, caps, Some(wait)).await
                 }
                 "skip" => {
                     self.skip(row, ctx, entry.idx).await?;
@@ -359,8 +411,9 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// The worker limits a retried uncertain call is held against: those of the run's pinned
-    /// declaration, which only an evaluation reads (`Err` when it cannot run now). `None` for
-    /// calls that are not a spawn.
+    /// declaration, which only an evaluation reads. Only a replay that reaches the pending
+    /// call with its declaration is a verdict; anything else (no child, over its limits, a
+    /// failure) is `Err` and a retry later. `None` for calls that are not a spawn.
     pub(super) async fn retry_caps(
         &self,
         row: &RunRow,
@@ -374,10 +427,21 @@ impl<X: Executor + 'static> Engine<X> {
         let id = row.id.clone();
         let journal = self.db(move |db| runs::load_journal(db, &id)).await?;
         let (inputs, meta) = meta::split(&row.inputs);
-        Ok(self
+        let evaluation = match self
             .evaluate(&sources, &entry, &inputs, meta.event.as_ref(), &journal)
             .await
-            .map(|evaluation| worker_caps(row, evaluation.declaration.as_ref(), call)))
+        {
+            Ok(evaluation) => evaluation,
+            Err(unavailable) => return Ok(Err(unavailable)),
+        };
+        let reached = matches!(&evaluation.step, Step::Next(next) if next == call);
+        match evaluation.declaration.as_ref() {
+            Some(declaration) if reached => Ok(Ok(worker_caps(row, Some(declaration), call))),
+            _ => Ok(Err(EvalUnavailable(format!(
+                "the replay did not reach the pending {} with its declaration",
+                call.name
+            )))),
+        }
     }
 
     /// Executes the uncertain call at `entry` again, as the user chose: a spawn is held
@@ -389,6 +453,7 @@ impl<X: Executor + 'static> Engine<X> {
         ctx: &mut RunContext,
         entry: &JournalEntry,
         caps: Option<WorkerCaps>,
+        wait: Option<&Wait>,
     ) -> Result<Resumed> {
         ctx.index = u32::try_from(entry.idx).unwrap_or(u32::MAX);
         match self
@@ -410,7 +475,8 @@ impl<X: Executor + 'static> Engine<X> {
             }
             Dispatch::Go => {
                 self.reopen(row, ctx).await?;
-                self.execute_call(row, ctx, entry.idx, &entry.call).await
+                self.execute_call(row, ctx, entry.idx, &entry.call, Before::Retried(wait))
+                    .await
             }
         }
     }
@@ -479,21 +545,25 @@ impl<X: Executor + 'static> Engine<X> {
                         Some(line) => format!("line {line}: {message}"),
                         None => message,
                     };
-                    self.finish(row, Finish::Failed(message)).await?;
+                    self.finish(
+                        row,
+                        Finish::Failed(message),
+                        Settle::Lane { unexecuted: None },
+                    )
+                    .await?;
                     return Ok(());
                 }
                 Step::Done(value) => {
-                    // Success too waits for the guards: past its wall time the run fails.
+                    // Success too waits for the guards, read after every await: past its wall
+                    // time the run fails.
                     if self.reguard(row, ctx).await? {
-                        self.finish(row, Finish::Done(value)).await?;
+                        self.finish(row, Finish::Done(value), Settle::Lane { unexecuted: None })
+                            .await?;
                     }
                     return Ok(());
                 }
                 Step::Next(call) => call,
             };
-            if !self.reguard(row, ctx).await? {
-                return Ok(());
-            }
             // The journal's last call, still in flight, is never a new call: replay suspends
             // at it, and only resume or a retry dispatches it.
             if journal
@@ -524,7 +594,7 @@ impl<X: Executor + 'static> Engine<X> {
                 }
                 Dispatch::Go => {}
             }
-            match self.execute_call(row, ctx, idx, &call).await? {
+            match self.execute_call(row, ctx, idx, &call, Before::New).await? {
                 Resumed::Ready => {}
                 Resumed::Stopped => return Ok(()),
             }
@@ -592,14 +662,28 @@ impl<X: Executor + 'static> Engine<X> {
         }
         if let Some(cap) = caps.live {
             let live = self.host.live_workers(&row.project, &row.flow).await;
-            if u64::from(live).saturating_add(reservation.others) >= u64::from(cap) {
-                let spawning = if reservation.others > 0 {
-                    format!(" and is spawning {}", reservation.others)
+            // Re-read after the live workers: a reservation settled meanwhile is a live worker
+            // now, and one whose worker is already visible is that worker. Each counts once.
+            let others = reservation.others;
+            let held = self.db(move |db| runs::held_now(db, &others)).await?;
+            let spawning = held
+                .iter()
+                .filter(|held| held.unsettled)
+                .filter(|held| {
+                    !live
+                        .iter()
+                        .any(|worker| worker.run == held.run && !held.known.contains(&worker.agent))
+                })
+                .count();
+            if live.len().saturating_add(spawning) >= usize::try_from(cap).unwrap_or(usize::MAX) {
+                let spawning = if spawning > 0 {
+                    format!(" and is spawning {spawning}")
                 } else {
                     String::new()
                 };
                 return Ok(Dispatch::Refused(format!(
-                    "the flow has {live} live workers{spawning}; limits(live_workers={cap})"
+                    "the flow has {} live workers{spawning}; limits(live_workers={cap})",
+                    live.len()
                 )));
             }
         }
@@ -614,7 +698,11 @@ impl<X: Executor + 'static> Engine<X> {
         ctx: &mut RunContext,
         idx: usize,
         call: &Call,
+        before: Before<'_>,
     ) -> Result<Resumed> {
+        if !self.guard_call(row, ctx, idx, before).await? {
+            return Ok(Resumed::Stopped);
+        }
         ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
         let executed = self.executor.execute(ctx, call).await;
         let now = self.host.now_ms();
@@ -625,9 +713,14 @@ impl<X: Executor + 'static> Engine<X> {
             Executed::Done(outcome) => {
                 // Recording the outcome settles a spawn's reservation; a spawned worker counts.
                 let spawned = worker && matches!(outcome, Outcome::Value(_));
+                let settled = (worker, outcome.clone());
                 let recorded = self
                     .db(move |db| runs::record_outcome(db, &id, idx, &outcome, spawned, now))
                     .await;
+                if recorded.is_err() && settled.0 {
+                    // The run ended while it spawned: the reservation settles anyway.
+                    self.settle_spawn(row, idx, settled.1, spawned).await?;
+                }
                 if self.stopped_by_cancel(row, ctx, recorded).await? {
                     return Ok(Resumed::Stopped);
                 }
@@ -655,6 +748,12 @@ impl<X: Executor + 'static> Engine<X> {
                 let parked = self
                     .db(move |db| runs::park(db, &id, &wait, status, worker, now))
                     .await;
+                if parked.is_err() && worker {
+                    let ended = Outcome::Error(
+                        "the run ended while the spawned worker's wait was pending".to_owned(),
+                    );
+                    self.settle_spawn(row, idx, ended, true).await?;
+                }
                 if self.stopped_by_cancel(row, ctx, parked).await? {
                     return Ok(Resumed::Stopped);
                 }
@@ -662,6 +761,79 @@ impl<X: Executor + 'static> Engine<X> {
                 Ok(Resumed::Stopped)
             }
         }
+    }
+
+    /// The guards once more, right before the call executes (after every await of its
+    /// dispatch). A run that must fail fails with the call settled as never executed; a grant
+    /// that cannot be read puts the call back as it was (`before`) for a later step.
+    async fn guard_call(
+        &self,
+        row: &RunRow,
+        ctx: &mut RunContext,
+        idx: usize,
+        before: Before<'_>,
+    ) -> Result<bool> {
+        let Some(current) = self.load_live(&row.id).await? else {
+            // Ended meanwhile (a cancel outside the lane): the call never executes.
+            let never = Outcome::Error("not executed: the run ended first".to_owned());
+            self.settle_spawn(row, idx, never, false).await?;
+            self.stopped_by_cancel(row, ctx, Err(anyhow::anyhow!("run {} ended", row.id)))
+                .await?;
+            return Ok(false);
+        };
+        match self.verdict(&current).await {
+            Ok(Guarded::Go(fresh)) => {
+                *ctx = fresh;
+                ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
+                Ok(true)
+            }
+            Ok(Guarded::Fail(message)) => {
+                let settle = Settle::Lane {
+                    unexecuted: Some(idx),
+                };
+                self.finish(row, Finish::Failed(message), settle).await?;
+                Ok(false)
+            }
+            Err(error) => {
+                self.put_back(row, idx, before).await?;
+                self.retry_later(&row.id);
+                Err(error)
+            }
+        }
+    }
+
+    /// Restores a call whose guards could not be read before it executed.
+    async fn put_back(&self, row: &RunRow, idx: usize, before: Before<'_>) -> Result<()> {
+        let (id, now) = (row.id.clone(), self.host.now_ms());
+        match before {
+            Before::New => self.db(move |db| runs::unstart(db, &id, idx)).await?,
+            Before::Retried(Some(wait)) => {
+                let wait = wait.clone();
+                self.db(move |db| runs::park(db, &id, &wait, RunStatus::Uncertain, false, now))
+                    .await?;
+            }
+            Before::Retried(None) => {
+                self.db(move |db| runs::set_status(db, &id, RunStatus::Uncertain, now))
+                    .await?;
+            }
+            Before::Resumed => return Ok(()),
+        }
+        self.changed(vec![row.id.clone()]);
+        Ok(())
+    }
+
+    /// Settles a spawn whose run ended while it executed (no-op for a live run or another call).
+    async fn settle_spawn(
+        &self,
+        row: &RunRow,
+        idx: usize,
+        outcome: Outcome,
+        spawned: bool,
+    ) -> Result<()> {
+        let (id, now) = (row.id.clone(), self.host.now_ms());
+        self.db(move |db| runs::settle_spawn(db, &id, idx, &outcome, spawned, now))
+            .await?;
+        Ok(())
     }
 
     /// After a write failed: whether the run had been ended meanwhile (cancelled while a call
@@ -698,7 +870,12 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Endings ──
 
     /// Ends a live run, journals `run.finished` and pushes. False when it had already ended.
-    pub(super) async fn finish(&self, row: &RunRow, finish: Finish) -> Result<bool> {
+    pub(super) async fn finish(
+        &self,
+        row: &RunRow,
+        finish: Finish,
+        settle: Settle,
+    ) -> Result<bool> {
         let status = match &finish {
             Finish::Done(_) => RunStatus::Done,
             Finish::Failed(_) => RunStatus::Failed,
@@ -706,13 +883,15 @@ impl<X: Executor + 'static> Engine<X> {
         };
         let (id, now) = (row.id.clone(), self.host.now_ms());
         let ended = self
-            .db(move |db| match runs::finish_run(db, &id, &finish, now) {
-                Ok(()) => Ok(true),
-                Err(error) => match runs::load_run(db, &id)? {
-                    Some(run) if !run.status.is_live() => Ok(false),
-                    _ => Err(error),
+            .db(
+                move |db| match runs::finish_run(db, &id, &finish, settle, now) {
+                    Ok(()) => Ok(true),
+                    Err(error) => match runs::load_run(db, &id)? {
+                        Some(run) if !run.status.is_live() => Ok(false),
+                        _ => Err(error),
+                    },
                 },
-            })
+            )
             .await?;
         if !ended {
             return Ok(false);
@@ -744,7 +923,8 @@ impl<X: Executor + 'static> Engine<X> {
             self.host.now_ms(),
             Finish::Failed(message.to_owned()),
         );
-        self.db(move |db| runs::finish_run(db, &id, &finish, now))
+        let settle = Settle::Lane { unexecuted: None };
+        self.db(move |db| runs::finish_run(db, &id, &finish, settle, now))
             .await?;
         self.host.withdraw_run(run).await;
         self.changed(vec![run.to_owned()]);

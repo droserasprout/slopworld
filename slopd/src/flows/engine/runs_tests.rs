@@ -107,7 +107,14 @@ fn a_live_key_is_refused_naming_its_holder_until_the_run_ends() {
     assert_eq!(create(&mut db, "r3", Some("w2")).unwrap(), Created::Run);
     assert_eq!(create(&mut db, "r4", None).unwrap(), Created::Run);
     assert_eq!(create(&mut db, "r5", None).unwrap(), Created::Run);
-    finish_run(&mut db, "r1", &Finish::Done(json!(1)), 200).unwrap();
+    finish_run(
+        &mut db,
+        "r1",
+        &Finish::Done(json!(1)),
+        Settle::Lane { unexecuted: None },
+        200,
+    )
+    .unwrap();
     assert_eq!(create(&mut db, "r2", Some("w1")).unwrap(), Created::Run);
     // A duplicate id is its own outcome, not a key conflict.
     assert_eq!(create(&mut db, "r2", Some("w9")).unwrap(), Created::IdTaken);
@@ -164,7 +171,14 @@ fn a_restart_sees_live_runs_waits_and_an_uncertain_call() {
         create(&mut db, "r1", Some("w1")).unwrap();
         create(&mut db, "r2", None).unwrap();
         create(&mut db, "r3", None).unwrap();
-        finish_run(&mut db, "r3", &Finish::Failed("boom".to_owned()), 150).unwrap();
+        finish_run(
+            &mut db,
+            "r3",
+            &Finish::Failed("boom".to_owned()),
+            Settle::Lane { unexecuted: None },
+            150,
+        )
+        .unwrap();
         record_started(&mut db, "r1", 0, &call("worker.spawn"), None, 1).unwrap();
         record_started(&mut db, "r2", 0, &call("task.send"), None, 1).unwrap();
         record_finished(&db, "r2", 0, &Outcome::Value(json!({})), 2).unwrap();
@@ -250,7 +264,14 @@ fn waits_park_replace_list_and_clear() {
     );
     assert_eq!(load_wait(&db, "r1").unwrap(), None);
     // Finishing a run drops its wait.
-    finish_run(&mut db, "r2", &Finish::Cancelled("by host".to_owned()), 9).unwrap();
+    finish_run(
+        &mut db,
+        "r2",
+        &Finish::Cancelled("by host".to_owned()),
+        Settle::Lane { unexecuted: None },
+        9,
+    )
+    .unwrap();
     assert_eq!(load_wait(&db, "r2").unwrap(), None);
 }
 
@@ -270,14 +291,30 @@ fn statuses_move_between_live_states_and_finished_runs_stay_finished() {
     );
     count_evaluation(&db, "r1", 6).unwrap();
     count_evaluation(&db, "r1", 7).unwrap();
-    finish_run(&mut db, "r1", &Finish::Done(json!({"ok": true})), 8).unwrap();
+    finish_run(
+        &mut db,
+        "r1",
+        &Finish::Done(json!({"ok": true})),
+        Settle::Lane { unexecuted: None },
+        8,
+    )
+    .unwrap();
     let row = load_run(&db, "r1").unwrap().unwrap();
     assert_eq!(row.status, RunStatus::Done);
     assert_eq!(row.result, Some(json!({"ok": true})));
     assert_eq!(row.evaluations, 2);
     assert_eq!((row.updated_ms, row.finished_ms), (8, Some(8)));
     assert!(set_status(&db, "r1", RunStatus::Running, 9).is_err());
-    assert!(finish_run(&mut db, "r1", &Finish::Failed("late".to_owned()), 9).is_err());
+    assert!(
+        finish_run(
+            &mut db,
+            "r1",
+            &Finish::Failed("late".to_owned()),
+            Settle::Lane { unexecuted: None },
+            9
+        )
+        .is_err()
+    );
     assert!(count_evaluation(&db, "missing", 9).is_err());
 }
 
@@ -369,7 +406,14 @@ fn late_writes_after_cancellation_are_refused() {
     append_log(&mut db, "r1", &["before".to_owned()], 1).unwrap();
     count_evaluation(&db, "r1", 1).unwrap();
     // The user cancels while call 0 executes; the delayed step then tries to go on.
-    finish_run(&mut db, "r1", &Finish::Cancelled("by host".to_owned()), 2).unwrap();
+    finish_run(
+        &mut db,
+        "r1",
+        &Finish::Cancelled("by host".to_owned()),
+        Settle::Lane { unexecuted: None },
+        2,
+    )
+    .unwrap();
 
     let late = Wait {
         idx: 0,
@@ -445,7 +489,14 @@ fn a_taken_run_id_is_a_distinct_outcome() {
     assert_eq!(create(&mut db, "r1", Some("w1")).unwrap(), Created::Run);
     // Same id, other key: the primary key refuses it, not the live-key index.
     assert_eq!(create(&mut db, "r1", Some("w2")).unwrap(), Created::IdTaken);
-    finish_run(&mut db, "r1", &Finish::Done(json!(1)), 5).unwrap();
+    finish_run(
+        &mut db,
+        "r1",
+        &Finish::Done(json!(1)),
+        Settle::Lane { unexecuted: None },
+        5,
+    )
+    .unwrap();
     assert_eq!(
         create(&mut db, "r1", None).unwrap(),
         Created::IdTaken,
@@ -488,6 +539,7 @@ fn a_malformed_live_run_does_not_hide_the_others() {
         &mut db,
         "r2",
         &Finish::Failed("unreadable run".to_owned()),
+        Settle::Lane { unexecuted: None },
         9,
     )
     .unwrap();
@@ -543,17 +595,21 @@ fn a_started_spawn_holds_a_worker_reservation_until_its_outcome_or_spawned_wait(
     assert_eq!(
         first,
         Reservation {
-            others: 0,
+            others: Vec::new(),
             refusal: None
         }
     );
     let second = record_spawn_started(&mut db, "r2", 0, &spawn_call(), None, caps, 200)
         .expect("second spawn");
-    assert_eq!(second.others, 1, "the first spawn's reservation counts");
+    assert_eq!(
+        second.others,
+        [("r1".to_owned(), 0)],
+        "the first spawn's reservation counts"
+    );
     assert_eq!(second.refusal, None);
     let third = record_spawn_started(&mut db, "r3", 0, &spawn_call(), None, caps, 200)
         .expect("third spawn");
-    assert_eq!(third.others, 2);
+    assert_eq!(third.others.len(), 2);
     let refusal = third.refusal.expect("two reserved fill workers_per_day=2");
     assert!(refusal.contains("is spawning 2"), "{refusal}");
     // The refused spawn's refusal is its outcome: it releases its reservation.
@@ -570,7 +626,8 @@ fn a_started_spawn_holds_a_worker_reservation_until_its_outcome_or_spawned_wait(
     park(&mut db, "r1", &wait, RunStatus::Waiting, true, 200).expect("park");
     let r2 = recheck_spawn(&mut db, "r2", 0, caps, 300).expect("recheck");
     assert_eq!(
-        r2.others, 0,
+        r2.others,
+        Vec::<(String, usize)>::new(),
         "its own reservation and r1's spawned wait do not count"
     );
     assert!(r2.refusal.is_none(), "one spawn counted, one cap left");
@@ -589,7 +646,7 @@ fn a_started_spawn_holds_a_worker_reservation_until_its_outcome_or_spawned_wait(
     assert_eq!(create(&mut db, "r4", None).expect("create"), Created::Run);
     let fourth = record_spawn_started(&mut db, "r4", 0, &spawn_call(), None, caps, 300)
         .expect("fourth spawn");
-    assert_eq!(fourth.others, 1);
+    assert_eq!(fourth.others, [("r2".to_owned(), 0)]);
     assert!(
         fourth.refusal.is_some(),
         "one spawned and one uncertain fill the cap"
@@ -604,7 +661,8 @@ fn a_started_spawn_holds_a_worker_reservation_until_its_outcome_or_spawned_wait(
     assert_eq!(
         recheck_spawn(&mut db, "r4", 0, caps, 300)
             .expect("recheck")
-            .others,
+            .others
+            .len(),
         0
     );
 }
@@ -663,11 +721,19 @@ fn cancelling_marks_the_run_s_cleanup_pending_in_the_same_transaction() {
     let mut db = database(dir.path());
     create(&mut db, "r1", None).expect("create");
     create(&mut db, "r2", None).expect("create");
-    finish_run(&mut db, "r1", &Finish::Failed("no".to_owned()), 300).expect("fail");
+    finish_run(
+        &mut db,
+        "r1",
+        &Finish::Failed("no".to_owned()),
+        Settle::Lane { unexecuted: None },
+        300,
+    )
+    .expect("fail");
     finish_run(
         &mut db,
         "r2",
         &Finish::Cancelled("cancelled by host".to_owned()),
+        Settle::Lane { unexecuted: None },
         300,
     )
     .expect("cancel");

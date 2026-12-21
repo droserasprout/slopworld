@@ -92,6 +92,14 @@ impl Gone {
     }
 }
 
+/// A live worker a flow's run spawned: the run (from its parent `flow:NAME#RUN`) and its
+/// agent's stable identity, as a spawn's `Worker.agent.id` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveWorker {
+    pub(crate) run: String,
+    pub(crate) agent: String,
+}
+
 /// A decision for an uncertain call: retry, skip, or cancel the run.
 #[derive(Clone, Debug)]
 pub(crate) struct UncertainAsk {
@@ -107,8 +115,12 @@ pub(crate) struct UncertainAsk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DecisionStatus {
     Open,
-    /// Answered by the user or, at its deadline, by its default.
-    Answered(String),
+    /// Answered by the user or, at its deadline, by its default; `at_ms` is the stored time
+    /// of the answer.
+    Answered {
+        choice: String,
+        at_ms: u64,
+    },
     /// Withdrawn, expired without a default, or gone.
     Closed,
 }
@@ -133,8 +145,13 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// read that failed (a busy store): the step is retried, never failed.
     fn grant<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, Granted>;
 
-    /// Live workers that runs of this flow spawned (for `limits(live_workers=)`).
-    fn live_workers<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, u32>;
+    /// Live workers that runs of this flow spawned (for `limits(live_workers=)`), each with
+    /// the run that spawned it and its agent's stable identity.
+    fn live_workers<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, Vec<LiveWorker>>;
 
     // ── Events ──
 

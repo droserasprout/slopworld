@@ -687,6 +687,7 @@ async fn deleting_is_refused_while_runs_are_live() {
             &mut db,
             &ended,
             &Finish::Cancelled("test".into()),
+            crate::flows::engine::runs::Settle::Outside,
             crate::clock::unix_ms(),
         )
     })

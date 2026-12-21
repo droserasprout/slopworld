@@ -423,9 +423,7 @@ flow(name="Spawner", on=start(), inputs={"wt": param.worktree()}, limits=limits(
 
     // Live workers, counted by the host.
     h.host.advance(25 * 3_600_000);
-    h.host
-        .live_workers
-        .store(3, std::sync::atomic::Ordering::Release);
+    h.host.set_live_workers(3);
     let third = h.start("spawner", json!({"wt": "w3"})).await.unwrap().id;
     assert!(
         h.run(&third)
@@ -653,6 +651,7 @@ async fn a_run_failed_while_a_call_opened_a_decision_withdraws_it_after_the_call
                 db,
                 &id,
                 &super::super::runs::Finish::Failed("the run exceeded its wall time".into()),
+                super::super::runs::Settle::Outside,
                 0,
             )
         })
@@ -839,9 +838,7 @@ async fn a_retried_uncertain_spawn_is_held_against_the_worker_cap() {
     h.crash().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);
 
-    h.host
-        .live_workers
-        .store(1, std::sync::atomic::Ordering::Release);
+    h.host.set_live_workers(1);
     h.exec().value("worker.spawn", spawned_worker());
     h.host.answer("d1", "retry");
     h.recheck().await;

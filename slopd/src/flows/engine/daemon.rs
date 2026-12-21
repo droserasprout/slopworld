@@ -12,7 +12,7 @@ use serde_json::Value as Json;
 use tokio::sync::Notify;
 
 use super::actions::UNCERTAIN_CHOICES;
-use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Granted, UncertainAsk};
+use super::host::{DecisionStatus, EngineHost, FlowEntry, Gone, Granted, LiveWorker, UncertainAsk};
 use super::service::{Engine, Evaluator};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::application::{Application, Event};
@@ -155,7 +155,11 @@ impl EngineHost for DaemonHost {
     }
 
     /// Workers whose parent is one of this flow's runs (`flow:NAME#RUN`) in its project.
-    fn live_workers<'a>(&'a self, project: &'a str, flow: &'a str) -> BoxFuture<'a, u32> {
+    fn live_workers<'a>(
+        &'a self,
+        project: &'a str,
+        flow: &'a str,
+    ) -> BoxFuture<'a, Vec<LiveWorker>> {
         Box::pin(async move {
             let name = self
                 .app
@@ -166,21 +170,24 @@ impl EngineHost for DaemonHost {
                 .iter()
                 .find(|candidate| candidate.id == project)
                 .map(|candidate| candidate.name.clone());
-            let Some(name) = name else { return 0 };
+            let Some(name) = name else {
+                return Vec::new();
+            };
             let prefix = format!("flow:{flow}#");
-            let count = self
-                .app
+            self.app
                 .sessions
                 .agent_owners()
                 .await
-                .iter()
-                .filter(|session| {
-                    session.worker
-                        && session.project == name
-                        && session.parent_id.starts_with(&prefix)
+                .into_iter()
+                .filter(|session| session.worker && session.project == name)
+                .filter_map(|session| {
+                    let run = session.parent_id.strip_prefix(&prefix)?.to_owned();
+                    Some(LiveWorker {
+                        run,
+                        agent: session.state_id,
+                    })
                 })
-                .count();
-            u32::try_from(count).unwrap_or(u32::MAX)
+                .collect()
         })
     }
 
@@ -275,7 +282,10 @@ impl EngineHost for DaemonHost {
             Ok(match decision {
                 Some(decision) if decision.state == DecisionState::Open => DecisionStatus::Open,
                 Some(decision) => match decision.answer {
-                    Some(answer) => DecisionStatus::Answered(answer.choice),
+                    Some(answer) => DecisionStatus::Answered {
+                        choice: answer.choice,
+                        at_ms: answer.at_ms,
+                    },
                     None => DecisionStatus::Closed,
                 },
                 None => DecisionStatus::Closed,

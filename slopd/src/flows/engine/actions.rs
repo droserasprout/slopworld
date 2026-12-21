@@ -6,13 +6,15 @@
 //!   run ended when it records (`step`), and the executor's cleanup runs again there for what
 //!   that call opened. The executor withdraws the run's decisions and cancels open tasks it
 //!   sent; agents and worktrees it created stay. The cleanup is marked pending in the
-//!   transaction that ends the run and cleared only once it completed with nothing of the run
-//!   still running, so a crash or a failed cleanup leaves it to the lane and to recovery,
-//!   which retry it (it is idempotent) until it completes.
+//!   transaction that ends the run; the run's lane, after any call of the run returned,
+//!   settles spawns nothing executes any more (their worker reservations), runs the cleanup and
+//!   clears the mark once it completed. A crash or a failed cleanup leaves it to the lane and
+//!   to recovery, which retry it (it is idempotent) until it completes.
 //! - **Retry** and **skip** apply only to an uncertain call and run in the run's lane, so they
 //!   never interleave with a step. The uncertain decision is withdrawn first: an answer the
-//!   Inbox stored before that wins, and the action is refused. A retried spawn is held
-//!   against the flow's worker limits again.
+//!   Inbox stored before that wins, and the action is refused; a withdrawal that fails refuses
+//!   it too and keeps the wait. A retried spawn is held against the flow's worker limits
+//!   again, read from a replay that reached it.
 //! - **Reassign** sets the agent override the next calls read.
 
 use std::sync::Arc;
@@ -21,7 +23,7 @@ use serde_json::Value as Json;
 use tokio::sync::oneshot;
 
 use super::host::DecisionStatus;
-use super::runs::{self, Finish, RunRow, WorkerCaps};
+use super::runs::{self, Finish, RunRow, Settle, WorkerCaps};
 use super::service::{Engine, Wake};
 use super::step::{Resumed, context, uncertain_wait};
 use crate::flows::events::Actor;
@@ -130,36 +132,36 @@ impl<X: Executor + 'static> Engine<X> {
         self.db(move |db| runs::load_run(db, &id)).await
     }
 
-    /// Ends a live run as cancelled, outside its lane, and cleans up through the executor at
-    /// once (a call in flight may run long). False when the run had already ended.
+    /// Ends a live run as cancelled, outside its lane. Its lane finishes the cleanup (after
+    /// any call of it returned); while that lane is busy in a call, which may run long, the
+    /// executor's cleanup also runs at once. False when the run had already ended.
     pub(super) async fn cancel_run(
         self: &Arc<Self>,
         row: &RunRow,
         by: &Actor,
     ) -> anyhow::Result<bool> {
         let reason = format!("cancelled by {}", by.label());
-        if !self.finish(row, Finish::Cancelled(reason)).await? {
+        if !self
+            .finish(row, Finish::Cancelled(reason), Settle::Outside)
+            .await?
+        {
             return Ok(false);
         }
-        let ctx = self.cleanup_context(row).await;
-        match self.run_cleanup(row, &ctx).await? {
-            // Nothing of the run runs: done. A busy lane may still be in a call, which can
-            // open more; the lane finishes the cleanup after it.
-            Some(generation) if !self.lane_active(&row.id) => {
-                let id = row.id.clone();
-                self.db(move |db| store::finish_cleanup(db, &id, generation))
-                    .await?;
+        if self.lane_active(&row.id) {
+            let ctx = self.cleanup_context(row).await;
+            if let Err(error) = self.executor.cancel(&ctx).await {
+                tracing::warn!(run = %row.id, "cleaning up a cancelled run at once: {error:#}");
             }
-            Some(_) => self.wake(&row.id, Wake::Tick),
-            None => {}
         }
+        self.wake(&row.id, Wake::Tick);
         Ok(true)
     }
 
     /// Ends a live run as cancelled from its own lane (its uncertain call's decision).
     pub(super) async fn cancel_in_lane(&self, row: &RunRow, by: &Actor) -> anyhow::Result<bool> {
         let reason = format!("cancelled by {}", by.label());
-        if !self.finish(row, Finish::Cancelled(reason)).await? {
+        let settle = Settle::Lane { unexecuted: None };
+        if !self.finish(row, Finish::Cancelled(reason), settle).await? {
             return Ok(false);
         }
         let ctx = self.cleanup_context(row).await;
@@ -168,12 +170,16 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// A cancelled run's pending cleanup, from its lane: no call of the run runs meanwhile, so
+    /// spawns still journaled `started` without a wait are settled (cut off by a crash), and
     /// a cleanup that completed clears the mark. A failed one stays for the next try.
     pub(super) async fn clean_up_in_lane(
         &self,
         row: &RunRow,
         ctx: &RunContext,
     ) -> anyhow::Result<()> {
+        let (id, now) = (row.id.clone(), self.host.now_ms());
+        self.db(move |db| runs::settle_abandoned(db, &id, now))
+            .await?;
         if let Some(generation) = self.run_cleanup(row, ctx).await? {
             let id = row.id.clone();
             self.db(move |db| store::finish_cleanup(db, &id, generation))
@@ -248,7 +254,7 @@ impl<X: Executor + 'static> Engine<X> {
         };
         drop(reply.send(Ok(())));
         let stepped = match act {
-            Act::Retry => match self.retry(&row, &mut ctx, &entry, caps).await {
+            Act::Retry => match self.retry(&row, &mut ctx, &entry, caps, None).await {
                 Ok(Resumed::Ready) => self.advance(&row, &mut ctx).await,
                 Ok(Resumed::Stopped) => Ok(()),
                 Err(error) => Err(error),
@@ -311,24 +317,27 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// Withdraws an uncertain call's decision before acting on the call directly. The
     /// withdrawal and an Inbox answer are one transition on the decision: an answer stored
-    /// first wins and refuses the action. A failed withdrawal is logged; the action goes on.
+    /// first wins and refuses the action. A withdrawal that fails refuses it too, before
+    /// anything changed: the wait stays, and the decision may hold an answer.
     async fn withdraw_uncertain(&self, run: &str, decision: &str) -> Result<(), Refused> {
-        match self.host.withdraw(decision).await {
-            Ok(true) => Ok(()),
-            Ok(false) => match self.host.decision(decision).await? {
-                DecisionStatus::Answered(choice) => Err(Refused::Answered(ActError::Conflict(
-                    format!("run {run}'s uncertain call was already answered: {choice}"),
-                ))),
-                DecisionStatus::Open | DecisionStatus::Closed => Ok(()),
-            },
-            Err(error) => {
-                tracing::warn!(
-                    run,
-                    decision,
-                    "withdrawing an uncertain call's decision: {error:#}"
-                );
-                Ok(())
-            }
+        let withdrew = self.host.withdraw(decision).await.map_err(|error| {
+            tracing::warn!(
+                run,
+                decision,
+                "withdrawing an uncertain call's decision: {error:#}"
+            );
+            ActError::Unavailable(format!(
+                "the uncertain call's decision could not be withdrawn; try again: {error:#}"
+            ))
+        })?;
+        if withdrew {
+            return Ok(());
+        }
+        match self.host.decision(decision).await? {
+            DecisionStatus::Answered { choice, .. } => Err(Refused::Answered(ActError::Conflict(
+                format!("run {run}'s uncertain call was already answered: {choice}"),
+            ))),
+            DecisionStatus::Open | DecisionStatus::Closed => Ok(()),
         }
     }
 }
