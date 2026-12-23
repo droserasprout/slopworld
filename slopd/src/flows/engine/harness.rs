@@ -141,7 +141,7 @@ pub(crate) struct FakeHost {
     pub(crate) granted: Mutex<Vec<(Actor, LimitsSpec)>>,
     /// `hold` finds the flow deleted (a delete between a start's snapshot and its commit).
     pub(crate) deleted_before_commit: std::sync::atomic::AtomicBool,
-    /// What `active_flows` answers instead of the saved flows: a read from before a save.
+    /// What the next `active_flows` answers instead of the saved flows: a read from before a save.
     pub(crate) stale_active: Mutex<Option<Vec<FlowEntry>>>,
     /// The store's write lock as `hold` takes it for a start's commit.
     pub(crate) store: Arc<tokio::sync::Mutex<()>>,
@@ -341,7 +341,7 @@ impl EngineHost for FakeHost {
     }
 
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
-        let active = lock(&self.stale_active).clone().unwrap_or_else(|| {
+        let active = lock(&self.stale_active).take().unwrap_or_else(|| {
             lock(&self.flows)
                 .iter()
                 .filter(|flow| flow.mode != FlowMode::Off)
@@ -712,10 +712,15 @@ impl Executor for FakeExecutor {
         &self,
         ctx: &RunContext,
         _call: &Call,
-        _spec: &WaitSpec,
+        spec: &WaitSpec,
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
         lock(&self.checked).push((ctx.run.clone(), event.map(|event| event.seq)));
+        if matches!(spec, WaitSpec::Event { .. })
+            && event.is_some_and(|event| event.project != ctx.project)
+        {
+            return Checked::Pending;
+        }
         let ready = lock(&self.ready).remove(&ctx.run);
         match ready {
             Some(outcome) => Checked::Ready(outcome),

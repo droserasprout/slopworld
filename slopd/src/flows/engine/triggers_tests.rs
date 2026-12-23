@@ -717,3 +717,69 @@ flow(name="Hourly", on=schedule(every="1h"), main=main)
         .unwrap();
     assert_eq!(mark, Some(h.host.now_ms()));
 }
+
+#[tokio::test]
+async fn a_flow_enabled_between_pages_receives_the_next_pages_events() {
+    let h = Harness::new();
+    h.read_events().await;
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    *h.host.stale_active.lock().unwrap() = Some(Vec::new());
+    for _ in 0..PAGE {
+        h.host.board.push(moved("done"), None);
+    }
+    let next = h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    let started = runs_of(&h, "on_review").await;
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].result, Some(json!(next.seq)));
+}
+
+#[tokio::test]
+async fn a_late_event_wake_checks_the_outboxes_before_timing_out() {
+    let h = Harness::new();
+    h.host.save(
+        "waiter",
+        r#"
+def main():
+    return wait_event(card.moved(), timeout="1h").seq
+
+flow(name="Waiter", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    h.exec().wait(
+        "wait_event",
+        WaitSpec::Event {
+            trigger: TriggerSpec::Event {
+                kind: "card.moved".to_owned(),
+                filter: BTreeMap::new(),
+            },
+            after_board: 0,
+            after_workspace: 0,
+        },
+        Some(h.host.now_ms() + 3_600_000),
+    );
+    let run = h.start("waiter", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    let mut wake = h.host.board.push(moved("review"), None);
+    wake.project = "elsewhere".to_owned();
+    let found = h.host.board.push(moved("review"), None);
+    h.exec().ready(
+        &run,
+        Outcome::Value(json!({
+            "$type": "Event", "seq": found.seq, "source": "board",
+            "kind": found.kind.name(), "project": found.project,
+            "actor": found.actor.label(), "details": found.kind,
+        })),
+    );
+    h.host.advance(3_600_001);
+    h.engine.step(&run, Some(&wake)).await.unwrap();
+    // None asks the executor to scan from the wait's positions.
+    assert_eq!(
+        *h.exec().checked.lock().unwrap(),
+        [(run.clone(), Some(wake.seq)), (run.clone(), None)]
+    );
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(row.result, Some(json!(found.seq)));
+}

@@ -270,14 +270,27 @@ impl<X: Executor + 'static> Engine<X> {
                         }
                     }
                 }
-                _ => match self
-                    .executor
-                    .check(ctx, &entry.call, &wait.spec, event)
-                    .await
-                {
-                    Checked::Ready(outcome) => outcome,
-                    Checked::Pending => Outcome::Error(timeout_message(&entry.call, wait)),
-                },
+                _ => {
+                    let mut checked = self
+                        .executor
+                        .check(ctx, &entry.call, &wait.spec, event)
+                        .await;
+                    // Keep a matching wake even if retention already pruned it. A wake
+                    // from another project cannot rule out a match in the outboxes.
+                    if checked == Checked::Pending
+                        && event.is_some()
+                        && matches!(wait.spec, WaitSpec::Event { .. })
+                    {
+                        checked = self
+                            .executor
+                            .check(ctx, &entry.call, &wait.spec, None)
+                            .await;
+                    }
+                    match checked {
+                        Checked::Ready(outcome) => outcome,
+                        Checked::Pending => Outcome::Error(timeout_message(&entry.call, wait)),
+                    }
+                }
             },
             _ => match self
                 .executor

@@ -36,11 +36,13 @@ so a newer trigger cannot fire more widely than written.
 ## Positions
 
 The engine keeps one read position per outbox in `flows.sqlite3` (`positions`), so events
-during downtime are handled after a restart. It prunes what every consumer has read;
-retention in `application/flow_events` also caps each outbox so an absent engine cannot
-grow it without bound. A consumer that misses an event re-reads live state: waits check
-state, not single events. Parked event waits keep their own scan positions in the
-executor (`executor/scans.rs`), seeded from their `WaitSpec` after a restart.
+during downtime are handled after a restart. Each new page reads the active triggers again
+so flows enabled while draining a backlog can receive newly appended events. The engine
+prunes what every consumer has read. Retention in `application/flow_events` also caps each
+outbox so an absent engine cannot grow it without bound. Waits recheck live state to
+recover from missed events. Parked event waits keep their own scan positions in the
+executor (`executor/scans.rs`), seeded from their `WaitSpec` after a restart. At the deadline,
+an event wait that rejects its waking event scans the outboxes before timing out.
 
 ## Actors and causes
 

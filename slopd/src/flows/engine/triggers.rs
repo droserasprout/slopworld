@@ -104,7 +104,6 @@ impl<X: Executor + 'static> Engine<X> {
             Some(position) => position,
             None => self.skip_to_end(outbox).await?,
         };
-        let mut flows: Option<Vec<FlowEntry>> = None;
         loop {
             let reader = Arc::clone(&source);
             let page =
@@ -112,15 +111,13 @@ impl<X: Executor + 'static> Engine<X> {
             let Some(last) = page.last().map(|event| event.seq) else {
                 return Ok(());
             };
-            let active = match &flows {
-                Some(flows) => flows,
-                None => flows.insert(self.host.active_flows().await?),
-            };
+            // Later pages can include events appended after a flow was enabled or edited.
+            let active = self.host.active_flows().await?;
             let waits = self.db(|db| runs::list_waits(db)).await?;
             let mut handled = position;
             for event in page {
                 let event = Arc::new(event);
-                if let EventStarts::Held = self.start_flows_on(active, &event).await {
+                if let EventStarts::Held = self.start_flows_on(&active, &event).await {
                     // The position stops before this event: the next read starts it again
                     // (starts it already made are refused as duplicates).
                     self.db(move |db| runs::save_position(db, outbox, handled))
