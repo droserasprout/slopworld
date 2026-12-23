@@ -13,9 +13,9 @@
 use super::Application;
 use crate::tasks::{Status, Task, TaskObserver, Writer};
 use anyhow::Result;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -37,39 +37,55 @@ pub(crate) struct Ended {
 
 /// The task observer half: commits in, ended one-shot tasks out to [`spawn`]'s loop.
 pub(crate) struct OneShotEnds {
-    deferred: Mutex<HashSet<String>>,
-    sender: mpsc::UnboundedSender<Ended>,
-    receiver: Mutex<Option<mpsc::UnboundedReceiver<Ended>>>,
+    // One token per worker, replaced on each finish (even a follow-up on the same task).
+    // Keep tracking it while other work is open so ordinary task ends reset the grace too.
+    latest: Mutex<HashMap<String, Arc<Ended>>>,
+    sender: mpsc::UnboundedSender<Arc<Ended>>,
+    receiver: Mutex<Option<mpsc::UnboundedReceiver<Arc<Ended>>>>,
 }
 
 impl OneShotEnds {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
         Self {
-            deferred: Mutex::default(),
+            latest: Mutex::default(),
             sender,
             receiver: Mutex::new(Some(receiver)),
         }
     }
 
-    fn deferred(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
-        self.deferred
+    fn latest(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Ended>>> {
+        self.latest
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn task_ended(&self, task: &Task) {
-        let deferred = self.deferred().remove(&task.to_id);
-        if deferred || task.worker.as_ref().is_some_and(|worker| !worker.durable) {
-            // The loop is gone only while the daemon shuts down.
-            drop(self.sender.send(Ended {
-                task: task.id.clone(),
-                identity: task.to_id.clone(),
-            }));
-        }
+        let one_shot = task.worker.as_ref().is_some_and(|worker| !worker.durable);
+        self.queue(&task.to_id, &task.id, one_shot);
     }
 
-    fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<Ended>> {
+    fn queue(&self, identity: &str, task: &str, one_shot: bool) {
+        let mut latest = self.latest();
+        if !one_shot && !latest.contains_key(identity) {
+            return;
+        }
+        let ended = Arc::new(Ended {
+            task: task.to_owned(),
+            identity: identity.to_owned(),
+        });
+        latest.insert(identity.to_owned(), Arc::clone(&ended));
+        drop(latest);
+        drop(self.sender.send(ended));
+    }
+
+    fn current(&self, ended: &Arc<Ended>) -> bool {
+        self.latest()
+            .get(&ended.identity)
+            .is_some_and(|latest| Arc::ptr_eq(latest, ended))
+    }
+
+    fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<Arc<Ended>>> {
         self.receiver
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -143,13 +159,7 @@ async fn sweep(app: &Application) -> Result<()> {
             .iter()
             .any(|t| t.id == task && !t.status.is_terminal())
         {
-            // The loop is gone only while the daemon shuts down.
-            drop(
-                app.services
-                    .one_shot_ends
-                    .sender
-                    .send(Ended { identity, task }),
-            );
+            app.services.one_shot_ends.queue(&identity, &task, true);
         }
     }
     Ok(())
@@ -157,28 +167,33 @@ async fn sweep(app: &Application) -> Result<()> {
 
 /// Stops the worker if it is still done. Its tasks are read inside the session operation,
 /// which a follow-up's reopen and delivery also hold.
-async fn reap(app: &Application, ended: &Ended) -> Result<()> {
+async fn reap(app: &Application, ended: &Arc<Ended>) -> Result<()> {
     let sessions = app.sessions.clone();
-    let ended = ended.clone();
+    let ended = Arc::clone(ended);
     let ends = app.services.one_shot_ends.clone();
     app.sessions
         .owned_session_operation(async move {
-            // Gone already: stopped by its flow, its sender or the user.
-            let Some(session) = sessions.session_cfg_by_identity(&ended.identity).await else {
-                ends.deferred().remove(&ended.identity);
-                return Ok(());
-            };
-            // Register before reading. The store publishes before notifying observers,
-            // so a concurrent finish is either visible here or queues another check.
-            ends.deferred().insert(ended.identity.clone());
-            let tasks = sessions.task_store().tasks_for_async(&ended.identity).await?;
-            if !still_done(&ended, &tasks) {
+            if !ends.current(&ended) {
                 return Ok(());
             }
-            ends.deferred().remove(&ended.identity);
+            // Gone already: stopped by its flow, its sender or the user.
+            let Some(session) = sessions.session_cfg_by_identity(&ended.identity).await else {
+                ends.latest().remove(&ended.identity);
+                return Ok(());
+            };
+            // A finish publishes before it notifies observers. Read on the writer so a
+            // newly visible finish has already replaced the old timer's token.
+            let check = Arc::clone(&ended);
+            let done = sessions.task_store().run(move |tasks| {
+                Ok(still_done(&check, &tasks.visible(&check.identity)))
+            }).await?;
+            if !done || !ends.current(&ended) {
+                return Ok(());
+            }
             sessions
                 .stop_identity(&session.name, &ended.identity)
                 .await?;
+            ends.latest().remove(&ended.identity);
             tracing::info!(session = %session.name, task = %ended.task, "one-shot worker stopped after its task ended");
             Ok(())
         })

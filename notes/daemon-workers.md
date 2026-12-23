@@ -80,7 +80,10 @@ Workers are durable by default; one-shot workers disappear on exit, and the daem
 once their tasks end (`application/one_shot.rs`). The startup sweep takes the spawn task ID
 from each adopted temporary worker, so it also catches removed tasks. If another
 task keeps the worker alive, the reaper tracks its stable identity so finishing or removing
-even an ordinary task prompts another check. Neither autostarts
+even an ordinary task prompts another check. Each new finish replaces the worker's timer
+and starts a fresh ten-second grace period. The final task read runs on the task writer
+so the finish observer has seen every published end before the reaper checks its timer.
+Neither autostarts
 nor auto-resumes, and parent deletion does not cascade. Checkout lifetime is
 [independent](daemon-worktrees.md). Configured prompts are delivered asynchronously
 through `session/delivery.rs`; timeout may withhold them. Until admitted, startup text

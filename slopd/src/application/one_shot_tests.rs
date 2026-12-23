@@ -9,7 +9,7 @@ use std::sync::Arc;
 struct Fixture {
     _dir: tempfile::TempDir,
     tasks: Tasks,
-    receiver: mpsc::UnboundedReceiver<Ended>,
+    receiver: mpsc::UnboundedReceiver<Arc<Ended>>,
 }
 
 fn fixture() -> Fixture {
@@ -44,16 +44,16 @@ impl Fixture {
             .unwrap()
     }
 
-    fn ends(&mut self) -> Vec<Ended> {
+    fn ends(&mut self) -> Vec<Arc<Ended>> {
         std::iter::from_fn(|| self.receiver.try_recv().ok()).collect()
     }
 }
 
-fn end(task: &Task) -> Ended {
-    Ended {
+fn end(task: &Task) -> Arc<Ended> {
+    Arc::new(Ended {
         task: task.id.clone(),
         identity: task.to_id.clone(),
-    }
+    })
 }
 
 #[test]
@@ -195,11 +195,39 @@ async fn a_restart_queues_the_live_one_shot_worker_an_earlier_daemon_left() {
 
 #[tokio::test]
 async fn an_ended_worker_is_stopped() {
-    let (manager, app, task) = finished_worker().await;
-    reap(&app, &end(&task)).await.unwrap();
+    let (manager, app, _) = finished_worker().await;
+    let ended = app
+        .services
+        .one_shot_ends
+        .take_receiver()
+        .unwrap()
+        .try_recv()
+        .unwrap();
+    reap(&app, &ended).await.unwrap();
     assert!(manager.live_config_fixture("reviewer").await.is_none());
     // Gone already: nothing to do.
-    reap(&app, &end(&task)).await.unwrap();
+    reap(&app, &ended).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_first_timer_cannot_stop_a_worker_during_a_followups_grace() {
+    let (manager, app, task) = finished_worker().await;
+    let mut receiver = app.services.one_shot_ends.take_receiver().unwrap();
+    let first = receiver.try_recv().unwrap();
+    manager
+        .task_store()
+        .run(move |tasks| {
+            tasks.reopen_for_followup(&task.id, WORKER, Writer::Daemon)?;
+            tasks.update(WORKER, Writer::Daemon, &task.id, Status::Done, None)
+        })
+        .await
+        .unwrap();
+    let second = receiver.try_recv().unwrap();
+    assert_eq!(first, second, "both timers name the same task and worker");
+    reap(&app, &first).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_some());
+    reap(&app, &second).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_none());
 }
 
 #[tokio::test]
@@ -207,7 +235,14 @@ async fn a_followup_holding_the_session_boundary_keeps_the_worker_it_reopens() {
     let (manager, app, task) = finished_worker().await;
     let boundary = manager.session_boundary_fixture().write().await;
     let reaping = tokio::spawn({
-        let (app, ended) = (app.clone(), end(&task));
+        let app = app.clone();
+        let ended = app
+            .services
+            .one_shot_ends
+            .take_receiver()
+            .unwrap()
+            .try_recv()
+            .unwrap();
         async move { reap(&app, &ended).await }
     });
     // The reaper now waits for the boundary; the follow-up reopens the task meanwhile.

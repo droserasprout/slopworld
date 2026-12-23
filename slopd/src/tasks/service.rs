@@ -398,7 +398,7 @@ impl Tasks {
     pub(crate) fn revision(&self) -> String {
         self.view().revision()
     }
-    #[cfg(test)]
+    /// The one-shot reaper also needs the finish observer to have seen every visible end.
     pub(crate) fn visible(&self, who: &str) -> Vec<Task> {
         self.view().visible(who)
     }
