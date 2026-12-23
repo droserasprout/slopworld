@@ -1559,3 +1559,43 @@ async fn a_failed_runs_question_is_withdrawn_later_when_it_could_not_be_at_once(
         .unwrap();
     assert!(pending.is_empty(), "{pending:?}");
 }
+
+#[tokio::test]
+async fn shutdown_during_the_final_guard_restores_the_unexecuted_call() {
+    let mut h = Harness::new();
+    h.host.save("spawner", SPAWNER_ONE_LIVE, FlowMode::On);
+    h.exec().value("worker.spawn", spawned_worker());
+    // Admission and the step read the grant first. By the third read the
+    // engine has journaled the spawn and reserved its worker slot.
+    let (reading, release) = h.host.hold_grant_read(3);
+    let run = h.begin("spawner", json!({"wt": "w1"})).await;
+    reading.notified().await;
+    let engine = std::sync::Arc::clone(&h.engine);
+    let stopping = tokio::spawn(async move { engine.shutdown().await });
+    while !h.engine.stopping() {
+        tokio::task::yield_now().await;
+    }
+    release.notify_one();
+    stopping.await.unwrap();
+    assert_eq!(spawns(&h), 0);
+    assert!(h.journal(&run).await.is_empty());
+    assert!(h.reservations().await.is_empty());
+    h.crash().await;
+    assert_eq!(spawns(&h), 1);
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+}
+
+#[tokio::test]
+async fn an_unavailable_wait_read_at_the_deadline_preserves_the_wait() {
+    let h = Harness::new();
+    let run = parked_waiter(&h).await;
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.host.advance(3_600_001);
+    h.exec()
+        .check_unavailable
+        .store(true, std::sync::atomic::Ordering::Release);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+}

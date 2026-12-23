@@ -300,3 +300,46 @@ async fn an_interrupted_check_that_cannot_run_again_is_an_error_not_a_failure() 
     };
     assert!(error.contains("interrupted by a daemon restart"), "{error}");
 }
+
+#[tokio::test]
+async fn an_interrupted_check_stays_interrupted_after_permission_revocation() {
+    let fixture = Fixture::new(&["true"]).await;
+    let spec = interrupt(&fixture, "cut", "check0").await;
+    let mut ctx = fixture.ctx();
+    ctx.permissions.worktrees = false;
+    let checked = fixture.check(&ctx, "checks.run", Json::Null, &spec).await;
+    assert!(
+        matches!(checked, Checked::Ready(Outcome::Error(ref error)) if error.contains("worktrees")),
+        "{checked:?}"
+    );
+    assert_interrupted(&fixture).await;
+}
+
+async fn assert_interrupted(fixture: &Fixture) {
+    let run = crate::application::checks::Checks::new(&fixture.app)
+        .get("cut")
+        .await
+        .unwrap();
+    assert_eq!(run.status, crate::checks::RunStatus::Interrupted);
+}
+
+#[tokio::test]
+async fn an_interrupted_check_stays_interrupted_at_the_wait_deadline() {
+    let fixture = Fixture::new(&["true"]).await;
+    let spec = interrupt(&fixture, "cut", "check0").await;
+    let mut ctx = fixture.ctx();
+    ctx.wait_deadline_ms = Some(ctx.now_ms);
+    assert_eq!(
+        fixture.check(&ctx, "checks.run", Json::Null, &spec).await,
+        Checked::Pending
+    );
+    assert_interrupted(&fixture).await;
+
+    // A step started before the deadline can reach the queue after it.
+    ctx.now_ms -= 1;
+    assert_eq!(
+        fixture.check(&ctx, "checks.run", Json::Null, &spec).await,
+        Checked::Pending
+    );
+    assert_interrupted(&fixture).await;
+}

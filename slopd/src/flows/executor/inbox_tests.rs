@@ -233,7 +233,7 @@ async fn a_recheck_that_cannot_read_its_decision_stays_parked() {
     db.execute("ALTER TABLE decisions RENAME TO decisions_away", [])
         .unwrap();
     let checked = fixture.check(&ctx, "ask.host", args.clone(), &spec).await;
-    assert_eq!(checked, Checked::Pending);
+    assert_eq!(checked, Checked::Unavailable);
 
     // Once it reads again the same wait ends on the answer.
     db.execute("ALTER TABLE decisions_away RENAME TO decisions", [])

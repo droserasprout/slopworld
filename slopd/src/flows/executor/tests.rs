@@ -232,6 +232,7 @@ impl Fixture {
             mode: FlowMode::On,
             agent_override: None,
             index: 1,
+            wait_deadline_ms: None,
             now_ms: crate::clock::unix_ms(),
         }
     }

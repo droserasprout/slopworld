@@ -308,16 +308,15 @@ impl Checks {
     /// is configured now. Answers the run as it stands after; one that is not interrupted
     /// (another waiter requeued it, or it was pruned) stays as it is. The inner error says
     /// why it cannot run again; the outer one is a failed write, to try again.
+    /// An expired wait leaves the run interrupted.
     pub(crate) async fn requeue(
         &self,
-        id: &str,
+        run: &CheckRun,
         actor: &Actor,
+        deadline_ms: Option<u64>,
     ) -> Result<Result<Option<CheckRun>, String>> {
-        let run = match self.get(id).await {
-            Some(run) if run.status == RunStatus::Interrupted => run,
-            other => return Ok(Ok(other)),
-        };
-        let (target, check) = match self.interrupted_target(&run).await {
+        let id = run.id.as_str();
+        let (target, check) = match self.interrupted_target(run).await {
             Ok(found) => found,
             Err(error) => return Ok(Err(format!("{error:#}"))),
         };
@@ -326,10 +325,14 @@ impl Checks {
             Some(run) if run.status == RunStatus::Interrupted => run,
             other => return Ok(Ok(other)),
         };
+        let queued_ms = crate::clock::unix_ms();
+        if deadline_ms.is_some_and(|at| queued_ms >= at) {
+            return Ok(Ok(Some(before)));
+        }
         let queued = CheckRun {
             command_sha: crate::checks::command_sha(&check.command),
             status: RunStatus::Queued,
-            queued_ms: crate::clock::unix_ms(),
+            queued_ms,
             head: String::new(),
             tree: String::new(),
             exit: None,

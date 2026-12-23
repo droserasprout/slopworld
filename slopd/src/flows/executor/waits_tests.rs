@@ -177,6 +177,39 @@ fn created(project: &str, name: &str) -> NewEvent {
 }
 
 #[tokio::test]
+async fn a_failed_outbox_read_leaves_the_matching_event_for_the_next_check() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let args = json!({"trigger": {"type": "event", "kind": "worktree.created", "filter": {}}});
+    let (spec, _) = wait(fixture.execute(&ctx, "wait_event", args.clone()).await);
+    fixture
+        .app
+        .services
+        .flow_events
+        .workspace
+        .record(created(PROJECT, "first"));
+
+    // Hide the table for one scan, keeping the matching event intact.
+    let path = fixture
+        .app
+        .services
+        .decisions
+        .path()
+        .with_file_name("events.sqlite3");
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch("ALTER TABLE events RENAME TO offline")
+        .unwrap();
+    assert_eq!(
+        fixture.check(&ctx, "wait_event", args.clone(), &spec).await,
+        Checked::Unavailable
+    );
+    db.execute_batch("ALTER TABLE offline RENAME TO events")
+        .unwrap();
+    let event = ready(fixture.check(&ctx, "wait_event", args, &spec).await);
+    assert_eq!(event["worktree"]["name"], "first");
+}
+
+#[tokio::test]
 async fn an_event_wait_takes_the_first_match_of_its_project_after_it_started() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();

@@ -40,6 +40,8 @@ pub(crate) struct RunContext {
     /// Journal index of the call being executed or checked. With `run`, the idempotency key of
     /// repeatable writes (board edits), so a retried call after a crash does not apply twice.
     pub(crate) index: u32,
+    /// Deadline of the parked call during a wait re-check.
+    pub(crate) wait_deadline_ms: Option<u64>,
     pub(crate) now_ms: u64,
 }
 
@@ -60,6 +62,8 @@ pub(crate) enum Executed {
 /// Re-checks of a parked wait.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Checked {
+    /// Failed to read state. Retry even when the deadline has passed.
+    Unavailable,
     /// Still waiting.
     Pending,
     /// Satisfied: this outcome becomes the waiting call's journal result.

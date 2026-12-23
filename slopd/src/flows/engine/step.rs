@@ -225,7 +225,10 @@ impl<X: Executor + 'static> Engine<X> {
             Some(wait) if is_uncertain(&wait) => {
                 self.resolve_uncertain(row, ctx, &last, &wait).await
             }
-            Some(wait) => self.recheck(row, ctx, &last, &wait, event).await,
+            Some(wait) => {
+                ctx.wait_deadline_ms = wait.deadline_ms;
+                self.recheck(row, ctx, &last, &wait, event).await
+            }
             None if row.status == RunStatus::Uncertain => {
                 // Uncertain, but its decision was never parked (a crash in between).
                 self.make_uncertain(row, ctx, &last).await?;
@@ -288,6 +291,7 @@ impl<X: Executor + 'static> Engine<X> {
                     }
                     match checked {
                         Checked::Ready(outcome) => outcome,
+                        Checked::Unavailable => return Ok(Resumed::Stopped),
                         Checked::Pending => Outcome::Error(timeout_message(&entry.call, wait)),
                     }
                 }
@@ -297,7 +301,7 @@ impl<X: Executor + 'static> Engine<X> {
                 .check(ctx, &entry.call, &wait.spec, event)
                 .await
             {
-                Checked::Pending => return Ok(Resumed::Stopped),
+                Checked::Pending | Checked::Unavailable => return Ok(Resumed::Stopped),
                 Checked::Ready(outcome) => outcome,
             },
         };
@@ -345,7 +349,7 @@ impl<X: Executor + 'static> Engine<X> {
                 .await
             {
                 Checked::Ready(outcome) => Some(outcome),
-                Checked::Pending => None,
+                Checked::Pending | Checked::Unavailable => None,
             },
         )
     }
@@ -746,6 +750,12 @@ impl<X: Executor + 'static> Engine<X> {
         if !self.guard_call(row, ctx, idx, before).await? {
             return Ok(Resumed::Stopped);
         }
+        // Dispatch and the final grant read can both outlive the start of
+        // shutdown. Restore the journal while the run lock still excludes cancel.
+        if self.stopping() {
+            self.put_back(row, idx, before).await?;
+            return Ok(Resumed::Stopped);
+        }
         ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
         let executed = {
             let mut execution = std::pin::pin!(self.executor.execute(ctx, call));
@@ -868,7 +878,7 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// Restores a call whose guards could not be read before it executed.
+    /// Restores a call stopped before execution by shutdown or an unavailable guard.
     async fn put_back(&self, row: &RunRow, idx: usize, before: Before<'_>) -> Result<()> {
         let (id, now) = (row.id.clone(), self.host.now_ms());
         match before {
@@ -1027,6 +1037,7 @@ pub(super) fn context(row: &RunRow, grant: Grant, now: u64) -> RunContext {
         mode: row.mode,
         agent_override: row.agent_override.clone(),
         index: 0,
+        wait_deadline_ms: None,
         now_ms: now,
     }
 }

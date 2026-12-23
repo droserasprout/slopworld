@@ -116,7 +116,7 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
                     call = %call.name,
                     "re-checking a flow wait failed; it stays parked: {error:#}"
                 );
-                Checked::Pending
+                Checked::Unavailable
             }
         }
     }

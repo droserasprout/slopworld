@@ -331,7 +331,26 @@ pub(super) async fn check_runs(
     let checks = Checks::new(app);
     let mut runs: Vec<CheckRun> = Vec::new();
     for id in ids {
-        match checks.requeue(id, &ctx.actor).await? {
+        let Some(run) = checks.get(id).await else {
+            continue;
+        };
+        if run.status != RunStatus::Interrupted {
+            runs.push(run);
+            continue;
+        }
+        // The last read after a timeout may observe a verdict, but must not
+        // start another command. Recovery also needs the current grant.
+        if ctx.wait_deadline_ms.is_some_and(|at| ctx.now_ms >= at) {
+            return Ok(Checked::Pending);
+        }
+        if let Err(error) = require(ctx.permissions.worktrees, "worktrees") {
+            return Ok(Checked::Ready(Outcome::Error(error.to_string())));
+        }
+        match checks
+            .requeue(&run, &ctx.actor, ctx.wait_deadline_ms)
+            .await?
+        {
+            Ok(Some(run)) if run.status == RunStatus::Interrupted => return Ok(Checked::Pending),
             Ok(run) => runs.extend(run),
             Err(reason) => {
                 return Ok(Checked::Ready(Outcome::Error(format!(

@@ -107,8 +107,9 @@ the event that woke it: a task already finished satisfies a task wait. The engin
 scan the outboxes from their own positions (`executor/scans.rs`). A send with `wait=True`
 leaves the task unfinished before it returns, so the next wait cannot see the previous
 result. A timeout is the call's error and fails the run; the state is read once more first, so
-what happened while no step ran wins. Check runs a daemon stop interrupted are queued again
-under their IDs when the wait is re-checked (`Checks::requeue`): they are no failure.
+what happened while no step ran wins. An unavailable read leaves the wait parked even
+past its deadline. Interrupted checks resume under their original IDs (`Checks::requeue`)
+only while the wait has time left and the current grant allows worktrees.
 
 ## Uncertain calls
 

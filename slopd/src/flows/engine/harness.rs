@@ -588,6 +588,8 @@ impl SpawnWorld {
 pub(crate) struct FakeExecutor {
     /// Queued answers by call name.
     pub(crate) answers: Mutex<HashMap<String, VecDeque<Executed>>>,
+    /// Fail the next wait read without consuming its answer.
+    pub(crate) check_unavailable: AtomicBool,
     /// What `check` answers for a run's wait (default `Pending`).
     pub(crate) ready: Mutex<HashMap<String, Outcome>>,
     /// Calls executed: (run, mode, call).
@@ -720,6 +722,9 @@ impl Executor for FakeExecutor {
             && event.is_some_and(|event| event.project != ctx.project)
         {
             return Checked::Pending;
+        }
+        if self.check_unavailable.swap(false, Ordering::AcqRel) {
+            return Checked::Unavailable;
         }
         let ready = lock(&self.ready).remove(&ctx.run);
         match ready {
