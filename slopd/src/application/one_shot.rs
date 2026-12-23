@@ -100,20 +100,6 @@ pub(crate) fn still_done(ended: &Ended, tasks: &[Task]) -> bool {
         .any(|task| task.recipient_is(&ended.identity) && !task.status.is_terminal())
 }
 
-/// The ended task of the one-shot worker `identity` whose spawn task is final: a worker
-/// whose reaping an earlier daemon did not finish.
-fn left_over(identity: &str, tasks: &[Task]) -> Option<Ended> {
-    let task = tasks.iter().find(|task| {
-        task.to_id == identity
-            && task.status.is_terminal()
-            && task.worker.as_ref().is_some_and(|worker| !worker.durable)
-    })?;
-    Some(Ended {
-        task: task.id.clone(),
-        identity: identity.to_owned(),
-    })
-}
-
 /// Starts the loop that stops one-shot workers whose task ended, and queues those an earlier
 /// daemon left running. Once, at startup.
 pub(crate) fn spawn(app: &Application) {
@@ -148,13 +134,22 @@ async fn until_ok<F: Future<Output = Result<()>>>(what: &str, mut attempt: impl 
 
 /// Queues every live one-shot worker whose spawn task ended, including those with extra work.
 async fn sweep(app: &Application) -> Result<()> {
+    // Snapshot workers first. A task removed during the old daemon's grace
+    // period leaves only the adopted session's identity and spawn task ID.
+    let workers = app.sessions.one_shot_workers().await;
     let tasks = app.sessions.task_store().all_tasks_async().await?;
-    for session in app.sessions.agent_owners().await {
-        if session.worker
-            && let Some(ended) = left_over(&session.state_id, &tasks)
+    for (identity, task) in workers {
+        if !tasks
+            .iter()
+            .any(|t| t.id == task && !t.status.is_terminal())
         {
             // The loop is gone only while the daemon shuts down.
-            drop(app.services.one_shot_ends.sender.send(ended));
+            drop(
+                app.services
+                    .one_shot_ends
+                    .sender
+                    .send(Ended { identity, task }),
+            );
         }
     }
     Ok(())

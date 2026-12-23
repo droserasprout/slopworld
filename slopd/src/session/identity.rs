@@ -7,6 +7,20 @@ use super::*;
 use std::collections::HashSet;
 
 impl SessionRuntime {
+    /// Stable identity and spawn task of each live one-shot worker. The session
+    /// retains both even after the sender removes the task.
+    pub(crate) async fn one_shot_workers(&self) -> Vec<(String, String)> {
+        self.live
+            .read()
+            .await
+            .values()
+            .filter(|live| {
+                live.role.is_temporary_agent() && live.cfg.worker && !live.cfg.task_id.is_empty()
+            })
+            .map(|live| (live.cfg.state_id.clone(), live.cfg.task_id.clone()))
+            .collect()
+    }
+
     /// Called only while creating a session under the exclusive session boundary.
     /// Ordinary edits retain identity and never inventory private state or tasks.
     pub(crate) async fn allocate_agent_identity(&self) -> Result<String> {

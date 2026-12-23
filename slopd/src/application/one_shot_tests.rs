@@ -265,3 +265,22 @@ async fn a_plain_tasks_end_rechecks_a_deferred_one_shot_worker_even_after_restar
     reap(&app, &retry).await.unwrap();
     assert!(manager.live_config_fixture("reviewer").await.is_none());
 }
+
+#[tokio::test]
+async fn startup_recovers_a_worker_whose_spawn_task_was_removed_during_grace() {
+    let (manager, app, task) = finished_worker().await;
+    manager
+        .task_store()
+        .remove_task_async("host", &task.id, false)
+        .await
+        .unwrap();
+    let mut receiver = app.services.one_shot_ends.take_receiver().unwrap();
+    while receiver.try_recv().is_ok() {}
+    sweep(&app).await.unwrap();
+    let queued = receiver
+        .try_recv()
+        .expect("a removed spawn task counts as ended");
+    assert_eq!(queued, end(&task));
+    reap(&app, &queued).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_none());
+}
