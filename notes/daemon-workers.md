@@ -76,7 +76,8 @@ Worker names are reserved across live sessions, saved agents, host tabs, and oth
 in-flight spawns until commit, before task creation. Names confer neither project membership nor
 parent authority. Naming options belong to [slopctl](../docs/src/reference/slopctl.md).
 
-Workers are durable by default; one-shot workers disappear on exit. Neither autostarts
+Workers are durable by default; one-shot workers disappear on exit, and the daemon stops them
+once their tasks end (`application/one_shot.rs`, which also sweeps at startup). Neither autostarts
 nor auto-resumes, and parent deletion does not cascade. Checkout lifetime is
 [independent](daemon-worktrees.md). Configured prompts are delivered asynchronously
 through `session/delivery.rs`; timeout may withhold them. Until admitted, startup text

@@ -144,3 +144,96 @@ fn tasks_the_worker_sent_do_not_keep_it() {
         .unwrap();
     assert!(still_done(&end(&task), &f.tasks.visible("reviewer")));
 }
+
+const WORKER: &str = "7777777777777777";
+
+/// A daemon whose live one-shot worker `reviewer` finished its task.
+async fn finished_worker() -> (Arc<crate::session::SessionRuntime>, Application, Task) {
+    let manager = crate::session::test_manager(crate::config::Config::default());
+    let app = Application::from_runtime(&manager);
+    let task = manager
+        .task_store()
+        .run(|tasks| {
+            let task = tasks.create_worker(
+                "host".into(),
+                WORKER.into(),
+                "review".into(),
+                "host".into(),
+                false,
+            )?;
+            tasks.update(WORKER, Writer::Daemon, &task.id, Status::Done, None)
+        })
+        .await
+        .unwrap();
+    let mut session = crate::config::SessionCfg::named("reviewer").with_state_id(WORKER);
+    session.worker = true;
+    session.task_id.clone_from(&task.id);
+    drop(manager.agent_input_fixture(session).await);
+    (manager, app, task)
+}
+
+#[tokio::test]
+async fn a_restart_queues_the_live_one_shot_worker_an_earlier_daemon_left() {
+    let (_manager, app, task) = finished_worker().await;
+    let mut receiver = app.services.one_shot_ends.take_receiver().unwrap();
+    // What the finish itself reported died with the earlier daemon.
+    while receiver.try_recv().is_ok() {}
+    sweep(&app).await.unwrap();
+    assert_eq!(receiver.try_recv().unwrap(), end(&task));
+    receiver.try_recv().expect_err("queued once");
+
+    let reopen = task.id.clone();
+    app.sessions
+        .task_store()
+        .run(move |tasks| tasks.reopen_for_followup(&reopen, WORKER, Writer::Daemon))
+        .await
+        .unwrap()
+        .unwrap();
+    sweep(&app).await.unwrap();
+    assert!(receiver.try_recv().is_err(), "a reopened worker is kept");
+}
+
+#[tokio::test]
+async fn an_ended_worker_is_stopped() {
+    let (manager, app, task) = finished_worker().await;
+    reap(&app, &end(&task)).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_none());
+    // Gone already: nothing to do.
+    reap(&app, &end(&task)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_followup_holding_the_session_boundary_keeps_the_worker_it_reopens() {
+    let (manager, app, task) = finished_worker().await;
+    let boundary = manager.session_boundary_fixture().write().await;
+    let reaping = tokio::spawn({
+        let (app, ended) = (app.clone(), end(&task));
+        async move { reap(&app, &ended).await }
+    });
+    // The reaper now waits for the boundary; the follow-up reopens the task meanwhile.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    manager
+        .task_store()
+        .run(move |tasks| tasks.reopen_for_followup(&task.id, WORKER, Writer::Daemon))
+        .await
+        .unwrap()
+        .unwrap();
+    drop(boundary);
+    reaping.await.unwrap().unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_attempt_is_made_again() {
+    let attempts = std::cell::Cell::new(0);
+    until_ok("testing", || {
+        attempts.set(attempts.get() + 1);
+        let done = attempts.get() == 3;
+        async move {
+            anyhow::ensure!(done, "not yet");
+            Ok(())
+        }
+    })
+    .await;
+    assert_eq!(attempts.get(), 3);
+}
