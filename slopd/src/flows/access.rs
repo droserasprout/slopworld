@@ -10,7 +10,8 @@
 //! - An agent's save makes it the flow's owner and resets approval, of the saved file and of
 //!   every flow that loads it; a flow then running with code it has not been approved for (or
 //!   another owner's code) turns Off. The user's save keeps the owner and the approval, unless
-//!   the owner agent is gone: then the flow becomes the user's.
+//!   the owner agent is gone: then the flow becomes the user's, and one that loads other files
+//!   needs the user's review first (they may be the departed agent's).
 //! - Agent-owned flows need the user's approval to turn on when the project asks for it
 //!   (`flow_approval`); so does any flow loading code an agent changed that is not its own
 //!   (`needs_review`), whatever the project asks. Approval names the saved version it covers.
@@ -172,12 +173,13 @@ pub(crate) fn approval_state(project_requires: bool, settings: &FlowSettingsCfg)
 
 /// Settings of the saved flow after `caller` saved it. `current` is None for a new flow (or a
 /// file without settings, which is the user's and Off); `owner_exists` whether its owner agent
-/// still exists.
+/// still exists; `loads` whether the saved text loads other files.
 pub(crate) fn after_save(
     caller: &Caller,
     project_requires: bool,
     current: Option<&FlowSettingsCfg>,
     owner_exists: bool,
+    loads: bool,
 ) -> FlowSettingsCfg {
     let Some(current) = current else {
         // New flows start Off.
@@ -199,6 +201,12 @@ pub(crate) fn after_save(
     };
     if let Caller::Agent(agent) = caller {
         turn_off_unreviewed(&mut next, project_requires, &current.owner, &agent.identity);
+    } else if loads && next.owner != current.owner {
+        // A departed agent's flow becomes the user's: what it loads would run with the user's
+        // permissions, and nothing showed the user that code.
+        next.needs_review = true;
+        next.approved = false;
+        next.mode = FlowMode::Off;
     }
     next
 }

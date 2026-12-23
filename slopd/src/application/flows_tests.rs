@@ -53,7 +53,7 @@ pub(super) async fn caller(app: &Application, name: &str) -> Caller {
     Flows::new(app).caller(name).await.expect("caller")
 }
 
-fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRequest {
+pub(super) fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRequest {
     SaveRequest {
         project: "own".into(),
         name: name.into(),
@@ -1022,6 +1022,31 @@ async fn a_flow_whose_owner_is_deleted_turns_off() {
 }
 
 #[tokio::test]
+async fn taking_over_a_departed_agents_flow_asks_for_a_review_of_what_it_loads() {
+    let app = app_with(|config| config.projects[0].flow_approval = false);
+    let alice = caller(&app, "alice").await;
+    let lib = "def one():\n    return 1\n";
+    let loader = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"D\", on=start(), main=main)\n";
+    for (name, text) in [("lib", lib), ("loader", loader), ("m", FLOW)] {
+        save(&app, &alice, name, text, None).await.expect("alice's");
+    }
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
+        .await
+        .expect("alice removed");
+    let mut approval = Vec::new();
+    for (name, text) in [("loader", loader), ("m", FLOW)] {
+        let edited = format!("{text}# mine\n");
+        let view = save(&app, &Caller::Host, name, &edited, Some(&hash(text)))
+            .await
+            .expect("the user's save");
+        assert_eq!(view.settings.owner, FlowOwner::Host);
+        approval.push(view.approval);
+    }
+    assert_eq!(approval, ["pending", "not_required"]);
+}
+
+#[tokio::test]
 async fn the_owner_sweep_spares_a_flow_the_user_took_over_since_its_read() {
     let app = app_with(|config| config.projects[0].flow_approval = false);
     let flows = Flows::new(&app);
@@ -1487,7 +1512,7 @@ async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
 }
 
 /// Writes `count` library files `lNNNN.star` into the project's directory, as on disk.
-fn fill_on_disk(app: &Application, from: usize, count: usize) {
+pub(super) fn fill_on_disk(app: &Application, from: usize, count: usize) {
     let dir = flow_dir(app);
     std::fs::create_dir_all(&dir).expect("dir");
     for n in from..from + count {
@@ -1564,6 +1589,18 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
         .list(&Caller::Host, Some("own"))
         .await
         .expect_err("asked for by name");
+
+    // An edit on disk in either project is still announced, once.
+    let mut events = app.services.subscribe();
+    flows.maintain().await;
+    let event = events.try_recv().expect("a flows push");
+    assert!(
+        matches!(event.event(), crate::application::Event::FlowsChanged { projects } if projects.iter().any(|p| p == OTHER)),
+        "{:?}",
+        event.event()
+    );
+    flows.maintain().await;
+    assert!(events.try_recv().is_err(), "the revision was recorded");
 
     // Deleting needs no whole read, and brings it back within the limit.
     flows

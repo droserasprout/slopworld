@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Flows, ProjectFiles, Result, SavedState, flow_file, project_mut};
+use super::{Flows, ProjectFiles, Result, SavedState, flow_file, project_mut, too_many};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
 use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
@@ -210,7 +210,15 @@ impl Flows {
             if requested.is_empty() {
                 continue;
             }
-            let files = self.files().read(&project.id).await?;
+            let files = match self.files().read(&project.id).await {
+                Ok(files) => files,
+                // It stays so until the user deletes flows: its requests wait, others settle.
+                Err(error) if too_many(&error) => {
+                    tracing::warn!("reading flows to approve: {error:#}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             for (name, settings, request) in requested {
                 let settle = self
                     .settle_one(&config, project, &files, name, settings, request)

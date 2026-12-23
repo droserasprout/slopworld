@@ -569,3 +569,56 @@ async fn a_tick_with_only_open_requests_takes_no_exclusive_hold() {
         Some((FlowMode::On, None))
     );
 }
+
+#[tokio::test]
+async fn an_overfull_project_holds_back_only_its_own_requests() {
+    let app = app();
+    let request = asked(&app, FlowMode::On).await;
+    // The first project's request; the second has one of its own.
+    let mut theirs = super::super::tests::save_request("o", FLOW, None);
+    theirs.project = "other".into();
+    let flows = Flows::new(&app);
+    flows
+        .save(&Caller::Host, theirs)
+        .await
+        .expect("other's flow");
+    let config = flows.config().await;
+    let other = crate::application::flows::find_project(&config, "other").expect("project");
+    let hash = flows
+        .files()
+        .read(&other.id)
+        .await
+        .expect("files")
+        .review_hash("o", FLOW);
+    let super::super::Caller::Agent(alice) = caller(&app, "alice").await else {
+        panic!("alice is an agent");
+    };
+    flows
+        .ask_approval(&alice, other, "o", &other.flows["o"], &hash, FlowMode::On)
+        .await
+        .expect("asked");
+    let mode = async || {
+        let config = flows.config().await;
+        let other = crate::application::flows::find_project(&config, "other").expect("project");
+        (
+            other.flows["o"].mode,
+            other.flows["o"].approval_request.clone(),
+        )
+    };
+    let asked = mode().await.1.expect("a request");
+    answer(&app, &asked.decision, "approve").await;
+    answer(&app, &request.decision, "approve").await;
+
+    super::super::tests::fill_on_disk(&app, 0, crate::application::flows::MAX_FILES);
+    flows.maintain().await;
+    assert_eq!(
+        mode().await,
+        (FlowMode::On, None),
+        "the other project's settles"
+    );
+    let own = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (own.mode, own.approval_request),
+        (FlowMode::Off, Some(request))
+    );
+}

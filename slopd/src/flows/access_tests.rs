@@ -110,12 +110,12 @@ fn project_changes_every_flow_of_its_project_only() {
 
 #[test]
 fn new_flows_start_off_owned_by_their_writer() {
-    let by_agent = after_save(&agent(ALICE, FlowAccess::Own), true, None, true);
+    let by_agent = after_save(&agent(ALICE, FlowAccess::Own), true, None, true, false);
     assert_eq!(
         by_agent,
         settings(FlowMode::Off, owned_by_named(ALICE, "alice"), false)
     );
-    let by_user = after_save(&Caller::Host, true, None, true);
+    let by_user = after_save(&Caller::Host, true, None, true, false);
     assert_eq!(by_user, settings(FlowMode::Off, FlowOwner::Host, false));
 }
 
@@ -134,6 +134,7 @@ fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
         true,
         Some(&approved_on),
         true,
+        false,
     );
     assert!(!next.approved);
     assert_eq!(next.mode, FlowMode::Off);
@@ -144,6 +145,7 @@ fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
         true,
         Some(&approved_dry),
         true,
+        false,
     );
     assert_eq!((next.mode, next.approved), (FlowMode::Off, false));
     let next = after_save(
@@ -151,6 +153,7 @@ fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
         false,
         Some(&approved_dry),
         true,
+        false,
     );
     assert_eq!(next.mode, FlowMode::DryRun);
     // Without required approval the owner's own flow stays on.
@@ -159,6 +162,7 @@ fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
         false,
         Some(&approved_on),
         true,
+        false,
     );
     assert_eq!(next.mode, FlowMode::On);
 }
@@ -166,7 +170,13 @@ fn an_agents_save_resets_approval_and_turns_an_approval_bound_flow_off() {
 #[test]
 fn an_agent_taking_over_anothers_flow_turns_it_off() {
     let users = settings(FlowMode::On, FlowOwner::Host, false);
-    let next = after_save(&agent(BOB, FlowAccess::Project), false, Some(&users), true);
+    let next = after_save(
+        &agent(BOB, FlowAccess::Project),
+        false,
+        Some(&users),
+        true,
+        false,
+    );
     assert_eq!(next.owner, owned_by_named(BOB, "bob"));
     assert_eq!(
         next.mode,
@@ -178,9 +188,9 @@ fn an_agent_taking_over_anothers_flow_turns_it_off() {
 #[test]
 fn the_users_save_keeps_owner_and_approval_unless_the_owner_is_gone() {
     let approved_on = settings(FlowMode::On, owned_by(ALICE), true);
-    let next = after_save(&Caller::Host, true, Some(&approved_on), true);
+    let next = after_save(&Caller::Host, true, Some(&approved_on), true, false);
     assert_eq!(next, approved_on);
-    let next = after_save(&Caller::Host, true, Some(&approved_on), false);
+    let next = after_save(&Caller::Host, true, Some(&approved_on), false, false);
     assert_eq!(next.owner, FlowOwner::Host);
     // An open request to approve named the version before: any save settles it.
     let requested = FlowSettingsCfg {
@@ -191,7 +201,7 @@ fn the_users_save_keeps_owner_and_approval_unless_the_owner_is_gone() {
         }),
         ..settings(FlowMode::Off, owned_by(ALICE), false)
     };
-    let next = after_save(&Caller::Host, true, Some(&requested), true);
+    let next = after_save(&Caller::Host, true, Some(&requested), true, false);
     assert_eq!(next.approval_request, None);
 }
 
@@ -534,8 +544,8 @@ fn an_agents_change_to_code_another_owners_flow_loads_needs_the_users_review() {
     );
 
     // No save reviews it, the user's included: a save shows only the flow's own file.
-    assert!(after_save(&Caller::Host, false, Some(&reviewing), true).needs_review);
-    assert!(after_save(&bob, false, Some(&reviewing), true).needs_review);
+    assert!(after_save(&Caller::Host, false, Some(&reviewing), true, false).needs_review);
+    assert!(after_save(&bob, false, Some(&reviewing), true, false).needs_review);
 }
 
 #[test]
@@ -582,4 +592,26 @@ fn an_agent_asks_to_turn_on_a_flow_it_does_not_own() {
         &change(Some(FlowMode::On), None, None),
     ));
     assert_eq!(on.mode, FlowMode::On);
+}
+
+#[test]
+fn a_departed_agents_flow_the_user_takes_over_awaits_review_of_what_it_loads() {
+    for approved in [false, true] {
+        let left = settings(FlowMode::DryRun, owned_by(ALICE), approved);
+        let next = after_save(&Caller::Host, false, Some(&left), false, true);
+        assert_eq!(next.owner, FlowOwner::Host);
+        assert_eq!((next.mode, next.needs_review), (FlowMode::Off, true));
+        assert_eq!(approval_state(false, &next), "pending");
+        // Loading nothing, the save showed the user everything it runs.
+        let next = after_save(&Caller::Host, false, Some(&left), false, false);
+        assert!(!next.needs_review);
+    }
+    // The owner still there, or the user's own flow: a save changes no owner.
+    for (owner, exists) in [(owned_by(ALICE), true), (FlowOwner::Host, true)] {
+        let kept = settings(FlowMode::On, owner, false);
+        assert_eq!(
+            after_save(&Caller::Host, false, Some(&kept), exists, true),
+            kept
+        );
+    }
 }

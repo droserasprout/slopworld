@@ -781,6 +781,7 @@ impl Flows {
             _ => true,
         };
         let loaders = files.loaders_of(name);
+        let loads = prepared.saved_files.loads_any(name);
         // Plan: the files, and every settings entry the save changes.
         let changes = request.changes(&project.id, files);
 
@@ -813,8 +814,13 @@ impl Flows {
                 move |cfg| {
                     let project = project_mut(cfg, &project_id)?;
                     let requires = project.flow_approval;
-                    let next =
-                        access::after_save(&caller_owned, requires, current.as_ref(), owner_exists);
+                    let next = access::after_save(
+                        &caller_owned,
+                        requires,
+                        current.as_ref(),
+                        owner_exists,
+                        loads,
+                    );
                     project.flows.insert(saved, next);
                     for loader in &loaders {
                         let settings = match project.flows.get(loader) {
@@ -1130,7 +1136,16 @@ impl Flows {
             }
         };
         for project in &changed {
-            let files = self.files().read(project).await?;
+            let files = match self.files().read(project).await {
+                Ok(files) => files,
+                // Nothing of it runs or lists until files go, which changes its revision; the
+                // other projects' edits are still announced.
+                Err(error) if too_many(&error) => {
+                    tracing::warn!("reloading flow files: {error:#}");
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             for (path, text) in files.sources() {
                 self.files().keep_source(project, path, text).await?;
             }
