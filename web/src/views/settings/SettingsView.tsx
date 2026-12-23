@@ -31,6 +31,8 @@ interface PageRequest {
 const requestedPage = new Value<PageRequest | undefined>(undefined);
 /** Bumped to move focus into the open Settings pane's search box. */
 const searchRequests = new Value(0);
+/** The open pane's way back from a page to a list the page covers; false when both show. */
+let leavePage: (() => boolean) | undefined;
 
 export function openSettings(app: AppContext, page?: PageId, newPreset = false, target?: string): void {
   if (page) requestedPage.set({ page, newPreset, target });
@@ -47,6 +49,11 @@ export function settingsFocused(app: AppContext): boolean {
 /** Alt+F in Settings: focus its search box. */
 export function focusSettingsSearch(): void {
   searchRequests.set(searchRequests.get() + 1);
+}
+
+/** Back in a pane too narrow for the list beside the page: return to the list, if it is hidden. */
+export function backToSettingsList(): boolean {
+  return leavePage?.() ?? false;
 }
 
 /** The gear: close Settings when focused, else open it or bring it forward. */
@@ -67,11 +74,14 @@ const targetWaitMs = 3000;
 
 function SettingsView() {
   const [page, setPage] = createSignal<PageId>("interface");
+  /** A narrow pane shows the page list or the page, never both; settings.css decides the width. */
+  const [listing, setListing] = createSignal(true);
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
   const results = createMemo(() => searchSettings(settingsPages, query()));
   const newPreset = new Value(false);
   const storageAgent = new Value("");
+  let nav!: HTMLElement;
   let body!: HTMLElement;
   let search!: HTMLInputElement;
   let seek: { cancel: () => void } | undefined;
@@ -101,6 +111,7 @@ function SettingsView() {
     newPreset.set(false);
     storageAgent.set("");
     setPage(id);
+    setListing(false);
     body.scrollTop = 0;
     reveal(target);
   };
@@ -109,6 +120,7 @@ function SettingsView() {
     requestedPage.set(undefined);
     storageAgent.set(request.agent ?? "");
     setPage(request.page);
+    setListing(false);
     newPreset.set(request.newPreset);
     reveal(request.target);
   };
@@ -118,10 +130,25 @@ function SettingsView() {
   });
   onSettled(() =>
     searchRequests.subscribe(() => {
-      search.focus();
-      search.select();
+      setListing(true);
+      // A narrow pane reveals the search box only once the list is back.
+      queueMicrotask(() => {
+        search.focus();
+        search.select();
+      });
     }),
   );
+  onSettled(() => {
+    const leave = () => {
+      if (nav.getClientRects().length) return false;
+      setListing(true);
+      return true;
+    };
+    leavePage = leave;
+    return () => {
+      if (leavePage === leave) leavePage = undefined;
+    };
+  });
   const {
     hub,
     services: { preferences },
@@ -147,8 +174,8 @@ function SettingsView() {
   };
   return (
     <div class="settings-view">
-      <div class="settings-band">
-        <nav class={["settings-nav", { searching: !!query() }]} aria-label="Settings pages">
+      <div class={["settings-band", { listing: listing() }]}>
+        <nav ref={nav} class="settings-nav" aria-label="Settings pages">
           <input
             ref={search}
             class="input settings-search"

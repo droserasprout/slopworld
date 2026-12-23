@@ -95,3 +95,44 @@ test("Find Setting in the palette opens Settings on the row", async ({ page }) =
   await expect(page.locator(".settings-page h2")).toHaveText("Appearance › Terminal");
   await expect(page.locator(".settings-flash")).toContainText("Ligatures");
 });
+
+test("on a narrow screen Settings opens on the page list and Back returns to it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+  const openFromMore = async (item: string) => {
+    await page.locator(".bottom-bar").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  const nav = page.getByRole("navigation", { name: "Settings pages" });
+  const body = page.locator(".settings-page");
+  const back = page.getByRole("button", { name: "Back", exact: true });
+
+  await openFromMore("Settings");
+  await expect(body).toBeHidden();
+  for (const name of ["General", "Display", "Interface", "Terminal", "Notifications"])
+    await expect(nav.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+  expect((await nav.boundingBox())!.width).toBeGreaterThan(340);
+
+  await nav.getByRole("button", { name: "Terminal", exact: true }).click();
+  await expect(nav).toBeHidden();
+  await expect(body.locator("h2")).toHaveText("Appearance › Terminal");
+  await back.click();
+  await expect(nav).toBeVisible();
+  await expect(body).toBeHidden();
+
+  // A search result lands on its row; the list closes with a second Back.
+  await nav.getByRole("searchbox", { name: "Search settings" }).fill("time zone");
+  await nav.getByRole("option").first().click();
+  await expect(page.locator(".settings-flash")).toBeInViewport();
+  await back.click();
+  await expect(nav).toBeVisible();
+  await back.click();
+  await expect(page.locator(".settings-view")).toHaveCount(0);
+
+  // A link to one page skips the list, and Back still leads there.
+  await openFromMore("Usage");
+  await expect(body.locator("h2")).toHaveText("Integrations › Usage");
+  await back.click();
+  await expect(nav).toBeVisible();
+});

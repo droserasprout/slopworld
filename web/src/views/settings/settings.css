@@ -93,19 +93,18 @@
 
 @container (max-width: 620px) {
   .settings-band {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* One at a time: the page list, or the page picked from it. */
+  .settings-band.listing .settings-page,
+  .settings-band:not(.listing) .settings-nav {
+    display: none;
   }
   .settings-nav {
-    display: flex;
-    gap: var(--space-2);
     border-inline-end: 0;
-    border-block-end: 1px solid var(--line);
-    padding: var(--space-2);
   }
   .settings-nav button {
-    width: max-content;
-    white-space: nowrap;
+    min-height: 40px;
   }
 }
 .settings-nav button.settings-subpage {
@@ -425,23 +424,6 @@
 .settings-no-results {
   margin: var(--space-3) var(--space-4);
   color: var(--fg-muted);
-}
-@container (max-width: 620px) {
-  .settings-search {
-    flex: none;
-    width: 12rem;
-    margin: 0;
-  }
-  .settings-nav.searching .settings-search {
-    width: 100%;
-  }
-  .settings-nav.searching {
-    flex-direction: column;
-  }
-  .settings-nav.searching .settings-search-results button {
-    width: 100%;
-    white-space: normal;
-  }
 }
 @keyframes settings-flash {
   from {

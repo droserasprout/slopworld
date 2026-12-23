@@ -4,6 +4,9 @@
 the device overlay have separate lifetimes. User choices belong to
 [Settings](../docs/src/customization/settings.md).
 
+A pane too narrow for both shows the page list or the page; the container query in
+`settings.css` decides, and the top bar's Back asks `backToSettingsList` before closing.
+
 Daemon settings share the accepted config resource, with a separate draft for each
 page or preset. Save only changed fields; acknowledgements accept submitted values
 while preserving newer edits. Reload merges unedited fields and reports conflicts;

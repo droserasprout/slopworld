@@ -1,6 +1,7 @@
 # Settings
 
-Open Settings with the top-bar gear or the palette; the gear returns to your pane.
+Open Settings with the top-bar gear or the palette; the gear returns to your pane. On a phone
+(**More > Settings**) pick a page from the list; **Back** returns to the list, then closes Settings.
 
 ## Applying changes
 
