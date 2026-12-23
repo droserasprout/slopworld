@@ -180,6 +180,7 @@ impl Fixture {
         Landing::new(&self.app)
             .land(
                 LandRequest {
+                    expected_head: None,
                     project: "repo".into(),
                     selector: "feature".into(),
                     lander,

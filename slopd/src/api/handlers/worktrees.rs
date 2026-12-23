@@ -185,6 +185,7 @@ pub(crate) async fn land_worktree(
         })
         .await?;
     let request = LandRequest {
+        expected_head: None,
         project,
         selector,
         lander: Lander {

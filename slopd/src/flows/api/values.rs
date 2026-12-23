@@ -608,8 +608,17 @@ fn worktree_methods(builder: &mut MethodsBuilder) {
 
     /// Fast-forward the project's main branch to the worktree (SW-504 land: blockers, cards,
     /// cleanup). Refusals are values.
-    fn land<'v>(this: &Worktree, eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<LandResult> {
-        invoke_as(eval, "worktree.land", json!({"worktree": this.id}))
+    fn land<'v>(
+        this: &Worktree,
+        #[starlark(require = named, default = NoneOr::None)] expected_head: NoneOr<&str>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<LandResult> {
+        // Keep the original argument shape when replaying an unpinned land.
+        let args = match expected_head.into_option() {
+            Some(head) => json!({"worktree": this.id, "expected_head": head}),
+            None => json!({"worktree": this.id}),
+        };
+        invoke_as(eval, "worktree.land", args)
     }
 
     fn remove<'v>(this: &Worktree, eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<OpResult> {

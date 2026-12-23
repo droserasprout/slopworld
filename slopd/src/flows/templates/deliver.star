@@ -87,7 +87,8 @@ def deliver(worktree: Worktree, agent: Agent, demo_vm: bool = True):
             # Switch the demo VM back only when this exact branch is the one live there.
             if demo_vm and vm(wt, ["status"], "5m").stdout.strip() == wt.name:
                 vm(wt, [TARGET], "30m")
-            landed = wt.land()
+            # The worktree may have changed while the reviewer or the host was deciding.
+            landed = wt.land(expected_head=rebase.head)
             if not landed.ok:
                 fail(alert(wt, "%s: land refused: %s" % (wt.name, landed.error)))
             return landed

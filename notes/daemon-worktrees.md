@@ -99,7 +99,9 @@ up. A rerun with that recorded tip on the same target skips the merge and resume
 remaining steps. If Git completed but the receipt could not be saved, a rerun refuses
 the contained tip and board and checkout cleanup need manual recovery. Entering a review-role
 column pins the worktree HEAD per card (`reviewed_heads`); a moved or rewritten branch is
-`review_moved`. The Land permission is never inherited by spawned workers.
+`review_moved`. A flow can also pin an exact tip with `wt.land(expected_head=...)`.
+A mismatch blocks the merge even without linked cards. The Land permission is never
+inherited by spawned workers.
 Attachment is configuration (a session's `worktree`), not a running process, so
 `stop_sessions` stops the other attached sessions (each rechecked for lifecycle access and
 no unfinished task) but cannot detach them: the land goes through and the worktree is

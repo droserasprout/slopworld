@@ -102,6 +102,7 @@ struct WorktreeArgs {
     worktree: String,
     #[serde(default)]
     onto: Option<String>,
+    expected_head: Option<String>,
     #[serde(default)]
     timeout: Option<String>,
 }
@@ -212,6 +213,7 @@ async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     let request = LandRequest {
         project: project.name,
         selector: args.worktree,
+        expected_head: args.expected_head,
         lander: Lander {
             name: ctx.actor.label(),
             root: false,

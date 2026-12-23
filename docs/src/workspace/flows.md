@@ -88,7 +88,7 @@ Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, n
 | `task` | `send(to=, text=, link=, result=, wait=, timeout=)`, `followup(task, text, wait=, timeout=)`, `get(id)`, `cancel(task)`, `wait_finished(task, timeout=)`; a task has `.wait(timeout=)` |
 | `worker` | `spawn(template=, task=, worktree=, one_shot=, result=, wait=, timeout=, name=)`; a worker has `.agent`, `.task`, `.wait()` and `.result(timeout=)` |
 | `agent` | `get(name)`, `prompt(agent, text)`, `stop(agent)`, `attached(worktree)` |
-| `worktree` | `get(id)`, `create(name=, base=, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land()` and `.remove()` |
+| `worktree` | `get(id)`, `create(name=, base=, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land(expected_head=)` and `.remove()` |
 | `checks` | `run(worktree, timeout=)`, with `.passed` and `.summary` |
 | `ask` | `host(text=, about=, title=, choices=, items=, comment=, deadline=, default=)`; see [Inbox](inbox.md) |
 | `notify` | `host(text, about=)` |
@@ -338,6 +338,11 @@ Deliver takes a worktree from finished work to landed:
 6. After a fix, start again at 1. Deliver stops, moving the cards to Blocked with the
    reason and raising an Inbox alert, when a fix ends without passing (`t.error`), a
    `vm-live` call fails or times out, the land is refused, or after 6 rounds.
+
+Deliver passes the commit returned by the current round’s rebase to
+`wt.land(expected_head=rebase.head)`. If the tip changed during review, landing is
+refused even when no cards link to the worktree. In your own flows, omit
+`expected_head` to land the current tip subject to the usual checks.
 
 Land removes a worktree SlopWorld created, so it is refused while an agent still uses it:
 detach or remove the agent before you choose **Land**, or Deliver stops with the refusal.

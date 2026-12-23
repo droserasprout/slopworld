@@ -245,8 +245,35 @@ async fn a_land_as_the_run_lands_or_reports_why_not() {
     assert!(!refused["error"].as_str().unwrap().is_empty());
     assert_ne!(run_git(&fixture.root, &["rev-parse", "HEAD"]).trim(), head);
     run_git(&fixture.tree, &["checkout", "--", "feature.txt"]);
+    // No linked card is needed to protect a reviewed tip.
+    let previous = run_git(&fixture.root, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    let changed = fixture
+        .value(
+            &ctx,
+            "worktree.land",
+            json!({"worktree": TREE, "expected_head": previous}),
+        )
+        .await;
+    assert_eq!(changed["ok"], false);
+    assert!(
+        changed["error"]
+            .as_str()
+            .unwrap()
+            .contains("Review the new head"),
+        "{changed}"
+    );
+    assert_eq!(
+        run_git(&fixture.root, &["rev-parse", "HEAD"]).trim(),
+        previous
+    );
     let landed = fixture
-        .value(&ctx, "worktree.land", json!({"worktree": TREE}))
+        .value(
+            &ctx,
+            "worktree.land",
+            json!({"worktree": TREE, "expected_head": head}),
+        )
         .await;
     assert_eq!(landed["ok"], true, "{landed}");
     assert_eq!(landed["head"], head.as_str());

@@ -6,7 +6,7 @@ INPUTS = {"worktree": WT, "agent": AGENT}
 
 def review_round(verdict="approve", notes="looks fine", moved=True, passed=True):
     """A clean rebase, the checks when it moved, and an AI review with this verdict."""
-    steps = [expect("worktree.rebase", ok=True, moved=moved)]
+    steps = [expect("worktree.rebase", ok=True, moved=moved, head="def")]
     if moved:
         steps.append(expect("checks.run", passed=passed, summary="" if passed else "lint: 2 errors"))
         if not passed:
@@ -52,6 +52,7 @@ def test_land_after_approval():
     assert_eq(r.calls, ["worktree.rebase", "checks.run", "prompt", "worker.spawn", "worker.result",
                         "card.update", "ask.host", "host.run", "worktree.land"])
     assert_eq(r.args[0]["onto"], "main")
+    assert_eq(r.args[-1]["expected_head"], "def")
     assert_eq(r.args[3]["template"], "claude-reviewer")
     assert_true(r.args[3]["one_shot"])
     assert_eq(r.args[5]["column"], "review")
@@ -62,6 +63,7 @@ def test_unmoved_branch_skips_the_checks():
     r = run_flow(inputs=INPUTS, script=review_round(moved=False) + to_review() + [answer("land")] + land())
     assert_eq(r.status, "done", msg=r.error)
     assert_true("checks.run" not in r.calls)
+    assert_eq(r.args[-1]["expected_head"], "def")
 
 def test_rebase_conflict_sends_a_fix():
     script = [expect("worktree.rebase", ok=False, error="conflict in web/src/a.ts")] + fixed()

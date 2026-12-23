@@ -46,6 +46,8 @@ pub(crate) struct LandOptions {
 pub(crate) struct LandRequest {
     pub project: String,
     pub selector: String,
+    /// A reviewed commit that must be the exact tip we fast-forward to.
+    pub expected_head: Option<String>,
     pub lander: Lander,
     pub options: LandOptions,
     /// Why checks were skipped; recorded on the cards. Non-empty sets `skip_checks`.
@@ -646,6 +648,19 @@ impl Landing {
         report.commits.clone_from(&git.commits);
         report.checks.clone_from(&readiness.checks);
         report.blockers = readiness.blockers(options, &request.lander);
+        if let Some(expected) = &request.expected_head
+            && expected != &git.tip
+        {
+            block(
+                &mut report.blockers,
+                "head_changed",
+                format!(
+                    "Expected worktree head {expected}, found {}. Review the new head before landing.",
+                    git.tip
+                ),
+                false,
+            );
+        }
         let refused = report.blockers.iter().any(|b| !overridden(b, options));
         let (state, detail) = match (refused, readiness.already_landed()) {
             (true, _) => (
