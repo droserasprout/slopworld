@@ -4,13 +4,14 @@
 //! 1. **Guards**: wall time, then the run's grant: the owner it started under, by stable
 //!    identity, narrowed by the limits it pinned (a deleted flow or a departed owner fail the
 //!    run); the grant becomes the [`RunContext`].
-//! 2. **Resume**: a call left `started` is either parked (its wait is re-checked, or timed
-//!    out past its deadline), uncertain (its decision is read back), or was cut off by a
-//!    crash (repeatable calls and dry runs re-execute; others make the run uncertain).
+//! 2. **Resume**: a call left `started` is either parked (its wait is re-checked, and timed
+//!    out when still pending past its deadline), uncertain (its decision is read back), or was
+//!    cut off by a crash (repeatable calls and dry runs re-execute; others make the run uncertain).
 //! 3. **Advance**: evaluate against the journal. `Next(call)` is journaled `started` (a spawn
 //!    through its flow's capacity decision, which reserves it in the same transaction),
 //!    guarded, executed, then recorded or parked; `Done` is guarded, then finishes the run, as
-//!    `Failed` does. Repeats until the run parks or ends.
+//!    `Failed` does. Repeats until the run parks or ends, or the engine is stopping: no new
+//!    call starts then.
 //!
 //! The guards are read again right before every execution and before success, after every
 //! await of the preparation: a call may run long, a grant read may be slow. Before an
@@ -242,8 +243,9 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// Re-checks a parked wait: past its deadline it ends (`timeout after D`, or `None` for a
-    /// sleep); otherwise the executor reads the state, with the waking event when there is one.
+    /// Re-checks a parked wait: the executor reads the state, with the waking event when there
+    /// is one. Still pending past its deadline, it ends (`timeout after D`): a step may come
+    /// long after what it waits for happened. A sleep and a decision decide by their own times.
     async fn recheck(
         &self,
         row: &RunRow,
@@ -268,7 +270,14 @@ impl<X: Executor + 'static> Engine<X> {
                         }
                     }
                 }
-                _ => Outcome::Error(timeout_message(&entry.call, wait)),
+                _ => match self
+                    .executor
+                    .check(ctx, &entry.call, &wait.spec, event)
+                    .await
+                {
+                    Checked::Ready(outcome) => outcome,
+                    Checked::Pending => Outcome::Error(timeout_message(&entry.call, wait)),
+                },
             },
             _ => match self
                 .executor
@@ -610,6 +619,11 @@ impl<X: Executor + 'static> Engine<X> {
                 tracing::warn!(run = %row.id, "a step reached a call still in flight; resuming instead");
                 return Ok(());
             }
+            // Between calls, a daemon that stops leaves the run here: the next start goes on
+            // with this call, where one cut off mid-way would be uncertain.
+            if self.stopping() {
+                return Ok(());
+            }
             let idx = journal.len();
             ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
             let caps = worker_caps(row, evaluation.declaration.as_ref(), &call);
@@ -882,7 +896,7 @@ impl<X: Executor + 'static> Engine<X> {
         match now.map(|now| now.status) {
             Some(status) if !status.is_live() => {
                 // A decision the call just opened (ask.host) outlived the run's own cleanup.
-                self.host.withdraw_run(&row.id).await;
+                self.withdraw_decisions(&row.id).await;
                 if status == RunStatus::Cancelled {
                     let (id, now) = (row.id.clone(), self.host.now_ms());
                     self.db(move |db| store::retry_cleanup(db, &id, now))
@@ -927,7 +941,7 @@ impl<X: Executor + 'static> Engine<X> {
             return Ok(false);
         }
         // Whatever ended it, no question of the run stays open.
-        self.host.withdraw_run(&row.id).await;
+        self.withdraw_decisions(&row.id).await;
         self.host
             .record_event(crate::application::flow_events::event(
                 row.project.clone(),
@@ -951,6 +965,18 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(true)
     }
 
+    /// Withdraws an ended run's open questions. A failure is logged: the run's pending
+    /// cleanup, marked in the transaction that ended it with a question open, tries again.
+    async fn withdraw_decisions(&self, run: &str) -> bool {
+        match self.host.withdraw_run(run).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(run, "withdrawing an ended run's decisions: {error:#}");
+                false
+            }
+        }
+    }
+
     /// Fails a run whose row does not decode (found at resume).
     pub(super) async fn fail_broken(&self, run: &str, message: &str) -> Result<()> {
         let (id, now, finish) = (
@@ -961,7 +987,11 @@ impl<X: Executor + 'static> Engine<X> {
         let settle = Settle::Lane { unexecuted: None };
         self.db(move |db| runs::finish_run(db, &id, &finish, settle, now))
             .await?;
-        self.host.withdraw_run(run).await;
+        if self.withdraw_decisions(run).await {
+            // Its lane cannot read the row, so nothing else would clear what this just did.
+            let id = run.to_owned();
+            self.db(move |db| runs::clear_withdrawn(db, &id)).await?;
+        }
         self.changed(vec![run.to_owned()]);
         Ok(())
     }

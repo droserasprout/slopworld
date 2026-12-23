@@ -106,7 +106,9 @@ the event that woke it: a task already finished satisfies a task wait. The engin
 `check` with the waking event and, on every maintenance tick, with none; event waits then
 scan the outboxes from their own positions (`executor/scans.rs`). A send with `wait=True`
 leaves the task unfinished before it returns, so the next wait cannot see the previous
-result. A timeout is the call's error and fails the run.
+result. A timeout is the call's error and fails the run; the state is read once more first, so
+what happened while no step ran wins. Check runs a daemon stop interrupted are queued again
+under their IDs when the wait is re-checked (`Checks::requeue`): they are no failure.
 
 ## Uncertain calls
 
@@ -122,7 +124,9 @@ call's outcome instead of the timeout. A run's ask without a default carries its
 the decision too, so the Inbox expires it (unanswered, `decision.withdrawn`) in the same
 transition that would refuse a late answer; the engine also compares the stored answer time.
 An answer the engine cannot read yet leaves the wait parked. A withdrawal that fails refuses
-the route's retry or skip and keeps the wait.
+the route's retry or skip and keeps the wait. A retried `ask.host` waits on its question when
+that is still open. During shutdown a run stops before its next call, which stays clean to
+start again.
 
 What one outcome changes (journal entry, wait, status, a spawn's reservation) commits in one
 transaction, so a crash never leaves a parked ask `running`. A cancel, or any end that leaves

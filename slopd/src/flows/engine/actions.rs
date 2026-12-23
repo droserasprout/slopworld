@@ -9,10 +9,10 @@
 //!   again there for what that call opened. The executor withdraws the run's decisions and
 //!   cancels open tasks it sent; agents and worktrees it created stay.
 //! - **Cleanup** of an ended run is marked pending in the transaction that ends it, when it was
-//!   cancelled or its spawns still hold open reservations. The run's lane, after any call of
+//!   cancelled, a question of it is open or its spawns still hold open reservations. The run's lane, after any call of
 //!   the run returned, settles those reservations against the flow's live workers (under the
-//!   flow's capacity lock), runs the executor's cleanup for a cancelled run, and clears the
-//!   mark once both completed. A crash or a failure leaves it to the lane and to recovery,
+//!   flow's capacity lock), withdraws its questions, runs the executor's cleanup for a cancelled
+//!   run, and clears the mark once all completed. A crash or a failure leaves it to the lane and to recovery,
 //!   which retry it (it is idempotent) until it completes.
 //! - **Retry** and **skip** apply only to an uncertain call and run in the run's lane, so they
 //!   never interleave with a step. The uncertain decision is withdrawn first: an answer the
@@ -176,8 +176,9 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// An ended run's pending cleanup, from its lane: no call of the run runs meanwhile. Its
     /// open reservations settle against the flow's live workers, read under the flow's
-    /// capacity lock (a visible worker of the run binds one, else it is released); a
-    /// cancelled run's executor cleanup runs; then the mark clears, at the generation read
+    /// capacity lock (a visible worker of the run binds one, else it is released); its open
+    /// questions are withdrawn (a cancelled run's by the executor's cleanup, which also cancels
+    /// its tasks); then the mark clears, at the generation read
     /// first. A failed step stays for the next try. Nothing pending: nothing to do.
     pub(super) async fn clean_up_in_lane(&self, row: &RunRow) -> anyhow::Result<()> {
         let id = row.id.clone();
@@ -196,15 +197,19 @@ impl<X: Executor + 'static> Engine<X> {
             self.db(move |db| capacity::reconcile(db, &id, &live, now))
                 .await?;
         }
-        if status == Some(RunStatus::Cancelled) {
+        let cleaned = if status == Some(RunStatus::Cancelled) {
+            // Withdraws the run's questions too.
             let ctx = self.cleanup_context(row).await;
-            if let Err(error) = self.executor.cancel(&ctx).await {
-                tracing::warn!(run = %row.id, "cleaning up a cancelled run, retrying later: {error:#}");
-                let (id, now) = (row.id.clone(), self.host.now_ms());
-                self.db(move |db| store::retry_cleanup(db, &id, now))
-                    .await?;
-                return Ok(());
-            }
+            self.executor.cancel(&ctx).await
+        } else {
+            self.host.withdraw_run(&row.id).await
+        };
+        if let Err(error) = cleaned {
+            tracing::warn!(run = %row.id, "cleaning up an ended run, retrying later: {error:#}");
+            let (id, now) = (row.id.clone(), self.host.now_ms());
+            self.db(move |db| store::retry_cleanup(db, &id, now))
+                .await?;
+            return Ok(());
         }
         let id = row.id.clone();
         self.db(move |db| store::finish_cleanup(db, &id, generation))

@@ -481,6 +481,43 @@ async fn a_broken_flow_does_not_keep_another_flow_from_starting_on_the_same_even
     assert_eq!(saved, Some(1), "the event passed");
 }
 
+/// The mark of flow `hourly`'s `schedule(every="1h")`.
+const HOURLY: &str = r#"p1/hourly#[null,"1h",null]"#;
+
+fn scheduled(on: &str) -> String {
+    format!("def main():\n    return 1\n\nflow(name=\"S\", on=[{on}], main=main)\n")
+}
+
+#[tokio::test]
+async fn an_edited_schedule_counts_from_the_edit_not_the_old_ones_last_firing() {
+    let h = Harness::new();
+    let save = |on: &str| h.host.save("s", &scheduled(on), FlowMode::On);
+    let fire = async || {
+        h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+        h.settle().await;
+        runs_of(&h, "s").await.len()
+    };
+    save(r#"schedule(every="6h")"#);
+    assert_eq!(fire().await, 0);
+    h.host.advance(3 * 3_600_000);
+    // Two hours after the old schedule's mark is past already.
+    save(r#"schedule(every="2h")"#);
+    assert_eq!(fire().await, 0, "the new schedule counts from now");
+    h.host.advance(2 * 3_600_000);
+    assert_eq!(fire().await, 1);
+
+    // Another schedule inserted before it takes nothing from it.
+    h.host.advance(3_600_000);
+    save(r#"schedule(every="30m"), schedule(every="2h")"#);
+    assert_eq!(fire().await, 1);
+    // One dropped and written again counts from its return.
+    save(r#"schedule(every="2h")"#);
+    assert_eq!(fire().await, 1);
+    h.host.advance(3_600_000);
+    save(r#"schedule(every="30m"), schedule(every="2h")"#);
+    assert_eq!(fire().await, 2, "only the two-hour schedule is due");
+}
+
 #[tokio::test]
 async fn a_schedule_whose_start_fails_to_read_fires_later_not_never() {
     let h = Harness::new();
@@ -517,7 +554,7 @@ flow(name="Hourly", on=schedule(every="1h"), main=main)
     // A crash after the start, before the mark moved: the firing finds its run.
     let anchor = due - 3_600_000;
     h.engine
-        .db(move |db| super::super::runs::save_schedule_mark(db, "p1/hourly#0", anchor))
+        .db(move |db| super::super::runs::save_schedule_mark(db, HOURLY, anchor))
         .await
         .unwrap();
     h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
@@ -675,7 +712,7 @@ flow(name="Hourly", on=schedule(every="1h"), main=main)
     // The firing counts as passed: the mark moved to now, and nothing waits to retry.
     let mark = h
         .engine
-        .db(|db| super::super::runs::schedule_mark(db, "p1/hourly#0"))
+        .db(|db| super::super::runs::schedule_mark(db, HOURLY))
         .await
         .unwrap();
     assert_eq!(mark, Some(h.host.now_ms()));

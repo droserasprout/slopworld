@@ -300,14 +300,13 @@ impl EngineHost for DaemonHost {
         })
     }
 
-    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, ()> {
+    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            if let Err(error) = Inbox::new(&self.app)
+            Inbox::new(&self.app)
                 .withdraw_for_run(run, Actor::Daemon)
                 .await
-            {
-                tracing::warn!(run, "withdrawing a failed run's decisions: {error}");
-            }
+                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            Ok(())
         })
     }
 

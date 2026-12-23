@@ -14,7 +14,8 @@
 //! fired is saved (`runs::save_schedule_mark`) once its start commits or is refused for good:
 //! after downtime a missed firing happens once; a start that fails to read keeps the mark and
 //! tries again a minute later; a flow that becomes active while the engine runs starts its
-//! schedule from then. A firing's run is found again by its time, so it never runs twice.
+//! schedule from then. The mark belongs to the schedule as written, not to its place in the
+//! flow: a changed schedule is a new one and counts from now. A firing's run is found again by its time, so it never runs twice.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
@@ -280,7 +281,7 @@ impl<X: Executor + 'static> Engine<X> {
             let Some(declaration) = &flow.declaration else {
                 continue;
             };
-            for (index, trigger) in declaration.triggers.iter().enumerate() {
+            for trigger in &declaration.triggers {
                 let TriggerSpec::Schedule {
                     at,
                     every,
@@ -289,7 +290,7 @@ impl<X: Executor + 'static> Engine<X> {
                 else {
                     continue;
                 };
-                let key = format!("{}/{}#{index}", flow.project, flow.name);
+                let key = schedule_name(flow, at.as_deref(), every.as_deref(), timezone.as_deref());
                 active.insert(key.clone());
                 let mark_key = key.clone();
                 let mark = self
@@ -356,11 +357,30 @@ impl<X: Executor + 'static> Engine<X> {
                 }
             }
         }
+        // A schedule no longer active counts from when it comes back: its mark goes.
+        let gone: Vec<String> = before.difference(&active).cloned().collect();
+        for key in gone {
+            self.state().schedule_retry.remove(&key);
+            self.db(move |db| runs::drop_schedule_mark(db, &key))
+                .await?;
+        }
         let mut state = self.state();
         state.passed = true;
         state.active = active;
         Ok(())
     }
+}
+
+/// A schedule's name: its flow and what it says, so an edited one shares no mark with the one
+/// it replaced and reordering a flow's schedules moves none.
+fn schedule_name(
+    flow: &FlowEntry,
+    at: Option<&str>,
+    every: Option<&str>,
+    timezone: Option<&str>,
+) -> String {
+    let says = serde_json::json!([at, every, timezone]);
+    format!("{}/{}#{says}", flow.project, flow.name)
 }
 
 fn log_refusal(flow: &FlowEntry, trigger: &str, error: Option<StartError>) {

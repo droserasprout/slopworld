@@ -35,7 +35,8 @@ pub(crate) struct FlowEntry {
     pub(crate) sources: Sources,
     /// The saved version's `flow(...)` declaration; `None` when its top level does not declare.
     pub(crate) declaration: Option<FlowDecl>,
-    /// The flow needs the user's approval to run On and does not have it (dry runs need none).
+    /// The flow needs the user's approval to run On and does not have it (dry runs need
+    /// none, but an agent dry-runs another's flow only once approved).
     pub(crate) approval_pending: bool,
     /// What its runs may do: the owner's current permissions narrowed by this version's
     /// limits, with `host_commands` per [`host_commands`]; or why they cannot act.
@@ -233,9 +234,9 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// (answered, withdrawn, expired) or is gone, which the caller reads back.
     fn withdraw<'a>(&'a self, id: &'a str) -> BoxFuture<'a, anyhow::Result<bool>>;
 
-    /// Withdraws a run's open decisions after the engine failed it (wall time, owner gone).
-    /// A failure is logged; the decisions' asker check retries later.
-    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, ()>;
+    /// Withdraws an ended run's open decisions. `Err`: not all were; the run's pending
+    /// cleanup tries again.
+    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
 
     // ── Pushes ──
 

@@ -434,10 +434,33 @@ pub(crate) fn finish_run(
         capacity::release_unexecuted(&tx, run, idx, now_ms)?;
     }
     tx.execute("DELETE FROM waits WHERE run = ?1", [run])?;
-    if matches!(finish, Finish::Cancelled(_)) || capacity::has_open(&tx, run)? {
+    if matches!(finish, Finish::Cancelled(_))
+        || capacity::has_open(&tx, run)?
+        || has_open_decision(&tx, run)?
+    {
         crate::flows::store::add_cleanup(&tx, run, now_ms)?;
     }
     tx.commit()?;
+    Ok(())
+}
+
+/// Whether a question of `run` is still open: its withdrawal is owed once the run ends.
+fn has_open_decision(tx: &Connection, run: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM decisions WHERE run = ?1 AND state = 'open')",
+        [run],
+        |row| row.get(0),
+    )?)
+}
+
+/// Clears an ended run's pending cleanup once its decisions are withdrawn, unless it still
+/// holds open reservations.
+pub(crate) fn clear_withdrawn(db: &Connection, run: &str) -> Result<()> {
+    if !capacity::has_open(db, run)?
+        && let Some(generation) = crate::flows::store::pending_cleanup(db, run)?
+    {
+        crate::flows::store::finish_cleanup(db, run, generation)?;
+    }
     Ok(())
 }
 
@@ -1175,6 +1198,15 @@ pub(crate) fn save_schedule_mark(db: &Connection, key: &str, at_ms: u64) -> Resu
         "INSERT INTO positions (outbox, seq) VALUES (?1, ?2)
          ON CONFLICT (outbox) DO UPDATE SET seq = excluded.seq",
         params![schedule_key(key), ms(at_ms)],
+    )?;
+    Ok(())
+}
+
+/// Forgets a schedule that is no longer active.
+pub(crate) fn drop_schedule_mark(db: &Connection, key: &str) -> Result<()> {
+    db.execute(
+        "DELETE FROM positions WHERE outbox = ?1",
+        [schedule_key(key)],
     )?;
     Ok(())
 }

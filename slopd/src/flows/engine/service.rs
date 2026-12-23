@@ -11,7 +11,8 @@
 //!   (timeouts, wall time, owners gone, waits whose event was missed) and retries the pending
 //!   cleanup of ended runs, retries evaluations the host could not run, fires schedules
 //!   and prunes start counters.
-//! - **Shutdown** ([`Engine::shutdown`]): no new lanes start; running steps get a short drain.
+//! - **Shutdown** ([`Engine::shutdown`]): no new lanes start and running steps start no further
+//!   call; they get a short drain.
 //!   A step cut off mid-call leaves a `started` journal entry, which the next start resolves
 //!   (repeatable calls re-execute, others make the run uncertain).
 
@@ -191,7 +192,7 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// Queues `wake` for `run` and starts its lane when none is running.
     pub(crate) fn wake(self: &Arc<Self>, run: &str, wake: Wake) {
-        if self.stopping.load(Ordering::Acquire) {
+        if self.stopping() {
             if let Wake::Act(_, reply) = wake {
                 drop(reply.send(Err(ActError::Unavailable(
                     "the flow engine is stopping".to_owned(),
@@ -227,7 +228,7 @@ impl<X: Executor + 'static> Engine<X> {
                 next
             };
             let Some(wake) = next else { break };
-            if self.stopping.load(Ordering::Acquire) {
+            if self.stopping() {
                 if let Wake::Act(_, reply) = wake {
                     drop(reply.send(Err(ActError::Unavailable(
                         "the flow engine is stopping".to_owned(),
@@ -259,6 +260,11 @@ impl<X: Executor + 'static> Engine<X> {
                 }
             }
         }
+    }
+
+    /// Whether the engine is shutting down.
+    pub(super) fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::Acquire)
     }
 
     /// Whether `run`'s lane is queued or stepping.
@@ -314,7 +320,7 @@ impl<X: Executor + 'static> Engine<X> {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut recheck_at = self.host.now_ms().saturating_add(RECHECK_MS);
         let mut prune_at = 0;
-        while !self.stopping.load(Ordering::Acquire) {
+        while !self.stopping() {
             // Registered before reading, so an append during the read is not lost.
             let notified = appended.notified();
             tokio::pin!(notified);

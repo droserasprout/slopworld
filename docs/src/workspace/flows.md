@@ -239,7 +239,9 @@ run at 1000 calls, and bounds the work of each evaluation. Flow code runs in a s
 process with memory and time limits.
 
 `host.run` runs a program outside the sandbox, by exact name, without a shell. Values
-reach it only as arguments and environment variables. Card text is written by anyone with
+reach it only as arguments and environment variables. Variables that make a shell, an
+interpreter or Git run other code (`PATH`, `HOME`, `BASH*`, `PYTHON*`, `GIT_*` and the like)
+are refused. Card text is written by anyone with
 board access: treat it as untrusted when a flow puts it in a prompt or a command.
 
 ## Permissions
@@ -264,11 +266,13 @@ owns may run only those also in the agent's **Host commands for flows**.
 agent-written flow then stays Off until you read it and select **Approve** on its page, or
 run `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints.
 Approval covers the version you saw and every file it loads: if any of them changed since you
-read it, nothing is approved. An agent's later edit resets it and stops the flow. You may dry-run an unapproved flow yourself.
+read it, nothing is approved. An agent's later edit resets it and stops the flow. You may dry-run an unapproved
+flow yourself; an agent may only when it owns the flow.
 
 Whatever that setting, a flow that loads a file an agent changed needs your approval again
 unless it is that agent's own, and an agent turns on a flow it does not own only once you
-approved it.
+approved it. When you save a flow whose agent is gone, the flow becomes yours; if it loads
+other files, approve it before you turn it on.
 
 When an agent turns such a flow on or to Dry run, the Inbox asks you, naming the version's
 review hash. **Approve** approves that version and applies the mode the agent asked for;

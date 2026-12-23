@@ -1452,3 +1452,110 @@ async fn racing_spawns_never_exceed_the_flow_s_worker_caps() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_wait_met_before_a_late_step_is_its_outcome_not_a_timeout() {
+    let mut h = Harness::new();
+    let run = parked_waiter(&h).await;
+    // The task finished in time; the daemon was down until past the deadline.
+    h.exec().ready(&run, Outcome::Value(task("t1", "done")));
+    h.host.advance(3_600_001);
+    h.restart().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+}
+
+#[tokio::test]
+async fn a_stopping_engine_starts_no_further_call_and_the_run_goes_on_after_the_restart() {
+    let mut h = Harness::new();
+    h.host.save(
+        "two",
+        r#"
+def main():
+    notify.host("one")
+    notify.host("two")
+
+flow(name="Two", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let (entered, release) = h.exec().hold("notify.host");
+    let engine = std::sync::Arc::clone(&h.engine);
+    let run = engine
+        .start(super::super::starts::StartRequest {
+            project: super::super::harness::PROJECT.to_owned(),
+            flow: "two".to_owned(),
+            inputs: json!({}),
+            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+            dry_run: false,
+            parent: None,
+            event: None,
+            schedule: None,
+            caller_agent: None,
+            starter: super::super::starts::Starter::Host,
+        })
+        .await
+        .unwrap()
+        .id;
+    entered.notified().await;
+    let stopping = tokio::spawn(async move { engine.shutdown().await });
+    while !h.engine.stopping() {
+        tokio::task::yield_now().await;
+    }
+    release.notify_one();
+    stopping.await.unwrap();
+    assert_eq!(
+        h.exec().calls(),
+        ["notify.host"],
+        "the second call never started"
+    );
+    let journal = h.journal(&run).await;
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0].state, JournalState::Finished);
+
+    h.crash().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(h.exec().calls(), ["notify.host", "notify.host"]);
+}
+
+/// An open question of `run`, as the Inbox keeps it.
+async fn open_question(h: &Harness, run: &str) {
+    let run = run.to_owned();
+    h.engine
+        .db(move |db| {
+            db.execute(
+                "INSERT INTO decisions (id, project, asker, run, idx, thread, title, body, state,
+                     created_ms)
+                 VALUES ('q1', 'p1', '{}', ?1, 0, 't', '', '', 'open', 0)",
+                [run],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_runs_question_is_withdrawn_later_when_it_could_not_be_at_once() {
+    let mut h = Harness::new();
+    let run = parked_waiter(&h).await;
+    open_question(&h, &run).await;
+    // Neither the finish nor the cleanup right after it reaches the Inbox.
+    h.host
+        .withdraw_failures
+        .store(2, std::sync::atomic::Ordering::Release);
+    h.host.advance(3_600_001);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Failed);
+    assert!(h.host.withdrawn_runs.lock().unwrap().is_empty());
+
+    h.restart().await;
+    assert_eq!(*h.host.withdrawn_runs.lock().unwrap(), [run]);
+    let pending = h
+        .engine
+        .db(|db| crate::flows::store::pending_cleanups(db))
+        .await
+        .unwrap();
+    assert!(pending.is_empty(), "{pending:?}");
+}

@@ -131,7 +131,7 @@ pub(crate) struct FakeHost {
     pub(crate) grant_failures: AtomicU32,
     /// How far the clock moves during each next `grant` read, in order (a slow lookup).
     pub(crate) grant_takes_ms: Mutex<VecDeque<u64>>,
-    /// How many next `withdraw` calls fail (a busy Inbox).
+    /// How many next `withdraw` or `withdraw_run` calls fail (a busy Inbox).
     pub(crate) withdraw_failures: AtomicU32,
     /// `grant` reads so far.
     pub(crate) grant_reads: AtomicU32,
@@ -512,9 +512,18 @@ impl EngineHost for FakeHost {
         Box::pin(async move { Ok(open) })
     }
 
-    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, ()> {
+    fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        let failing = self
+            .withdraw_failures
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        if failing {
+            return Box::pin(async { anyhow::bail!("database is locked") });
+        }
         lock(&self.withdrawn_runs).push(run.to_owned());
-        Box::pin(async {})
+        Box::pin(async { Ok(()) })
     }
 
     fn runs_changed(&self, runs: Vec<String>) {
