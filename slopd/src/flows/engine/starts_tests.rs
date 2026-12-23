@@ -570,6 +570,35 @@ fn agent_starter(id: &str, access: FlowAccess) -> Starter {
 }
 
 #[tokio::test]
+async fn recorded_dry_starts_restrict_unapproved_reads_to_the_owner_and_host() {
+    for (mode, dry) in [(FlowMode::On, true), (FlowMode::DryRun, false)] {
+        let h = Harness::new();
+        h.host.save("quick", QUICK, mode);
+        h.host.edit("quick", |flow| {
+            flow.owner = agent("a1");
+            flow.approval_pending = true;
+        });
+        for starter in [
+            agent_starter("a2", FlowAccess::Project),
+            Starter::Run {
+                flow: "parent".into(),
+                owner: agent("a2"),
+                access: FlowAccess::Project,
+            },
+        ] {
+            assert!(matches!(
+                h.start_as("quick", json!({}), starter, dry).await,
+                Err(StartError::Forbidden(_))
+            ));
+        }
+        for starter in [Starter::Host, agent_starter("a1", FlowAccess::Own)] {
+            let row = h.start_as("quick", json!({}), starter, dry).await.unwrap();
+            assert_eq!(row.mode, FlowMode::DryRun);
+        }
+    }
+}
+
+#[tokio::test]
 async fn real_starts_wait_for_a_pending_approval_whoever_asks() {
     let h = Harness::new();
     h.host.save("quick", QUICK, FlowMode::On);

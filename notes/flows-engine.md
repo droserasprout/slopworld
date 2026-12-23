@@ -171,6 +171,9 @@ executor issues after its first suspension are not covered: the `Executor` contr
   and ended runs with a `cleanups` row, hold open reservations. A retried uncertain spawn
   reuses its open attempt, or opens the next one when its original worker turned out to
   exist; its limits come from a replay that reached it.
+- Both dry-run previews and recorded dry starts use the flow owner's read permissions.
+  An agent or its run may dry-run a flow awaiting approval only if that agent owns it.
+  Typed agent inputs to child flows resolve by stable identity within the child's scope.
 - Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
   satisfied at once (`executor/dry.rs`).
 - Card text is untrusted input to prompts and commands.

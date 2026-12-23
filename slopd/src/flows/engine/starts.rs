@@ -86,6 +86,27 @@ pub(crate) enum Starter {
 }
 
 impl Starter {
+    /// Both preview and recorded dry runs read with the flow owner's permissions.
+    pub(super) fn authorize_dry_run(&self, flow: &FlowEntry) -> Result<(), StartError> {
+        let identity = match self {
+            Self::Agent { identity, .. } => identity,
+            Self::Run {
+                owner: Actor::Agent { id, .. },
+                ..
+            } => id,
+            _ => return Ok(()),
+        };
+        if flow.approval_pending
+            && !matches!(&flow.owner, Actor::Agent { id, .. } if id == identity)
+        {
+            return Err(StartError::Forbidden(format!(
+                "Flow {} awaits the user's approval; until then only the user or its owner may dry-run it.",
+                flow.name
+            )));
+        }
+        Ok(())
+    }
+
     /// Whether this starter may start (or dry-run) `flow`: the user and triggers any flow; an
     /// agent, or a run of an agent's flow, by its `flows` permission (`deny` nothing, `own`
     /// the agent's own flows, `project` any flow of its project).
@@ -554,7 +575,18 @@ impl<X: Executor + 'static> Engine<X> {
                 let text = if value.get("$type").and_then(Json::as_str) == Some(tag)
                     || value.get("$ref").and_then(Json::as_str) == Some(kind)
                 {
-                    // Read again by what names it.
+                    // An agent may have been renamed while its parent was parked.
+                    if spec.kind == ParamKind::Agent
+                        && let Some(id) = value
+                            .get("id")
+                            .and_then(Json::as_str)
+                            .filter(|id| !id.is_empty())
+                    {
+                        let name_hint = value.get("name").and_then(Json::as_str).unwrap_or(id);
+                        return self
+                            .read(ctx, name, call, json!({"id": id, "name": name_hint}))
+                            .await;
+                    }
                     value.get(by).and_then(Json::as_str)
                 } else {
                     value.as_str()
@@ -801,9 +833,9 @@ fn start_mode(
         FlowMode::On if request.dry_run => FlowMode::DryRun,
         FlowMode::On => FlowMode::On,
     };
-    // Every real start, whatever asks: a flow turned On before its project required approval
-    // still waits for it. Dry runs act on nothing and need none.
-    if mode == FlowMode::On && flow.approval_pending {
+    if mode == FlowMode::DryRun {
+        request.starter.authorize_dry_run(flow)?;
+    } else if flow.approval_pending {
         return Err(StartError::Refused(format!(
             "flow {} awaits the user's approval",
             flow.name

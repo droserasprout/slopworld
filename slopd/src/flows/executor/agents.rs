@@ -51,11 +51,19 @@ async fn visible(app: &Application, ctx: &RunContext, agent: &AgentRef) -> Resul
 #[derive(Deserialize)]
 struct GetArgs {
     name: String,
+    // Typed inputs arrive with a stable identity. Plain agent.get calls use a name.
+    id: Option<String>,
 }
 
 async fn get(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: GetArgs = decode(call)?;
-    let agent = AgentRef::parse(&Json::String(args.name))?;
+    let agent = match args.id {
+        Some(id) => AgentRef::Agent {
+            id: Some(id),
+            name: args.name,
+        },
+        None => AgentRef::parse(&Json::String(args.name))?,
+    };
     done(value(&visible(app, ctx, &agent).await?))
 }
 

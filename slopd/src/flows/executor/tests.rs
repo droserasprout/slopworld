@@ -178,8 +178,14 @@ impl Fixture {
         db.execute(
             "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
                  started_ms, updated_ms)
-             VALUES (?1, ?2, 'deliver', 'h', '{}', '{}', '{}', 'on', 'running', 0, 0)",
-            [id, PROJECT],
+             VALUES (?1, ?2, 'deliver', 'h', '{}', ?3, ?4, 'on', 'running', 0, 0)",
+            rusqlite::params![
+                id,
+                PROJECT,
+                serde_json::to_string(&crate::flows::store::RunTrigger::Start { by: Actor::Host })
+                    .unwrap(),
+                serde_json::to_string(&Actor::Host).unwrap(),
+            ],
         )
         .unwrap();
     }

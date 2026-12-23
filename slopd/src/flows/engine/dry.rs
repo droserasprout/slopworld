@@ -55,7 +55,7 @@ impl<X: Executor + 'static> Engine<X> {
         } = self
             .admissible(&request.project, &request.flow, &request.starter)
             .await?;
-        may_dry_run(&flow, &request.starter)?;
+        request.starter.authorize_dry_run(&flow)?;
         let now = self.host.now_ms();
         let row = dry_row(&flow, now);
         let mut ctx = context(&row, grant, now);
@@ -167,24 +167,6 @@ impl<X: Executor + 'static> Engine<X> {
                 ))
             })?;
         Ok(self.host.event_value(ctx, &event).await?)
-    }
-}
-
-/// A dry run reads with its owner's permissions and answers what it read. Until the user
-/// approves the flow it may be code an agent put there, so only the user and the owner itself
-/// may try it.
-fn may_dry_run(flow: &super::host::FlowEntry, starter: &Starter) -> Result<(), StartError> {
-    match starter {
-        Starter::Agent { identity, .. }
-            if flow.approval_pending
-                && !matches!(&flow.owner, Actor::Agent { id, .. } if id == identity) =>
-        {
-            Err(StartError::Forbidden(format!(
-                "Flow {} awaits the user's approval; until then only the user or its owner may dry-run it.",
-                flow.name
-            )))
-        }
-        _ => Ok(()),
     }
 }
 

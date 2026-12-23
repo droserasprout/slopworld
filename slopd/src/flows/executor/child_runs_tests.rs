@@ -39,27 +39,65 @@ async fn settle(engine: &DaemonEngine) {
     panic!("the engine did not settle");
 }
 
-#[tokio::test]
-async fn a_parent_passes_a_worktree_to_its_child_through_the_executor() {
-    let fixture = Fixture::new(&[]).await;
+fn engine_for(fixture: &Fixture, child: &str) -> Arc<DaemonEngine> {
     let host = Arc::new(FakeHost::default());
     host.save_in(PROJECT, "parent", PARENT, FlowMode::On);
-    host.save_in(PROJECT, "child", CHILD, FlowMode::On);
+    host.save_in(PROJECT, "child", child, FlowMode::On);
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
         host_commands: Vec::new(),
         ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
-    let engine = Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {
+    Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {
         Engine::new(
             path,
             Arc::clone(&host) as Arc<dyn EngineHost>,
             DaemonExecutor::new(&fixture.app, DaemonChildren::new(engine.clone())),
             Evaluator::InProcess,
         )
-    });
+    })
+}
 
+#[tokio::test]
+async fn a_child_resolves_an_agent_by_identity_even_when_its_old_name_is_reused() {
+    let fixture = Fixture::new(&[]).await;
+    let engine = engine_for(
+        &fixture,
+        r#"
+def main(who: Agent):
+    return who.name
+
+flow(name="Child", on=start(), inputs={"who": param.agent()}, main=main)
+"#,
+    );
+    let ctx = fixture.ctx();
+    // The name now belongs to a different agent of the same project.
+    let started = engine
+        .start_child(&ctx, "child", &json!({"who": agent_ref("other", AGENT)}))
+        .await;
+    let Outcome::Value(run) = started else {
+        panic!("{started:?}")
+    };
+    settle(&engine).await;
+    let child = engine
+        .run_row(run["id"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(child.result, Some(json!("agent")));
+    for id in ["gone", STRANGER] {
+        let refused = engine
+            .start_child(&ctx, "child", &json!({"who": agent_ref("other", id)}))
+            .await;
+        assert!(matches!(refused, Outcome::Error(_)), "{refused:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_parent_passes_a_worktree_to_its_child_through_the_executor() {
+    let fixture = Fixture::new(&[]).await;
+    let engine = engine_for(&fixture, CHILD);
     let parent = engine
         .start(StartRequest {
             project: PROJECT.into(),
