@@ -378,6 +378,9 @@ describe("answering rules", () => {
     expect(deadlineLabel(decision("d", { deadlineMs: BigInt(now - 1), defaultChoice: "land" }), now)).toBe(
       "Deadline passed: Land applies.",
     );
+    const noDefault = decision("d", { deadlineMs: BigInt(now + 3_600_000) });
+    expect(deadlineLabel(noDefault, now)).toBe("The run will time out in 1h without an answer.");
+    expect(deadlineLabel(noDefault, now + 3_600_000)).toBe("Deadline passed without an answer.");
     expect(deadlineLabel(decision("d"), now)).toBeNull();
   });
 });

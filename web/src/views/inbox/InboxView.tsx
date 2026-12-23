@@ -83,8 +83,12 @@ function choiceLabel(decision: Decision, key: string): string {
 /** What the deadline does: when, and which choice it picks. */
 export function deadlineLabel(decision: Decision, nowMs = Date.now()): string | null {
   if (decision.deadlineMs === undefined) return null;
-  const fallback = decision.defaultChoice ? choiceLabel(decision, decision.defaultChoice) : "the default";
   const left = Number(decision.deadlineMs) - nowMs;
+  if (!decision.defaultChoice) {
+    if (left <= 0) return "Deadline passed without an answer.";
+    return `The run will time out in ${compactAge(nowMs - left, nowMs)} without an answer.`;
+  }
+  const fallback = choiceLabel(decision, decision.defaultChoice);
   if (left <= 0) return `Deadline passed: ${fallback} applies.`;
   return `Unanswered in ${compactAge(nowMs - left, nowMs)}, ${fallback} applies.`;
 }
