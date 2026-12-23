@@ -1,5 +1,5 @@
 //! One-shot reaping from the real task store: a one-shot worker's task reaching a final
-//! state is reported once, durable workers and plain tasks never are, a revised finish is
+//! state is reported once, durable workers and unrelated plain tasks never are, a revised finish is
 //! not a second end, a follow-up's new finish is; and a worker that was reopened or holds
 //! another open task is not done.
 use super::*;
@@ -236,4 +236,32 @@ async fn a_failed_attempt_is_made_again() {
     })
     .await;
     assert_eq!(attempts.get(), 3);
+}
+
+#[tokio::test]
+async fn a_plain_tasks_end_rechecks_a_deferred_one_shot_worker_even_after_restart() {
+    let (manager, app, task) = finished_worker().await;
+    let mut receiver = app.services.one_shot_ends.take_receiver().unwrap();
+    while receiver.try_recv().is_ok() {}
+    let extra = manager
+        .task_store()
+        .create_task("host".into(), WORKER.into(), "more".into())
+        .await
+        .unwrap();
+    sweep(&app).await.unwrap();
+    let first = receiver.try_recv().unwrap();
+    assert_eq!(first, end(&task));
+    reap(&app, &first).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_some());
+    assert_eq!(receiver.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+
+    let finished = manager
+        .task_store()
+        .run(move |tasks| tasks.update(WORKER, Writer::Daemon, &extra.id, Status::Done, None))
+        .await
+        .unwrap();
+    let retry = receiver.try_recv().unwrap();
+    assert_eq!(retry, end(&finished));
+    reap(&app, &retry).await.unwrap();
+    assert!(manager.live_config_fixture("reviewer").await.is_none());
 }

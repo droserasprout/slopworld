@@ -13,6 +13,7 @@
 use super::Application;
 use crate::tasks::{Status, Task, TaskObserver, Writer};
 use anyhow::Result;
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -26,7 +27,7 @@ pub(crate) const GRACE: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(10);
 const RETRY_MAX: Duration = Duration::from_secs(300);
 
-/// A one-shot worker's task that just reached a final state.
+/// A task that prompted a check of a one-shot worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ended {
     pub(crate) task: String,
@@ -36,6 +37,7 @@ pub(crate) struct Ended {
 
 /// The task observer half: commits in, ended one-shot tasks out to [`spawn`]'s loop.
 pub(crate) struct OneShotEnds {
+    deferred: Mutex<HashSet<String>>,
     sender: mpsc::UnboundedSender<Ended>,
     receiver: Mutex<Option<mpsc::UnboundedReceiver<Ended>>>,
 }
@@ -44,8 +46,26 @@ impl OneShotEnds {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
         Self {
+            deferred: Mutex::default(),
             sender,
             receiver: Mutex::new(Some(receiver)),
+        }
+    }
+
+    fn deferred(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.deferred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn task_ended(&self, task: &Task) {
+        let deferred = self.deferred().remove(&task.to_id);
+        if deferred || task.worker.as_ref().is_some_and(|worker| !worker.durable) {
+            // The loop is gone only while the daemon shuts down.
+            drop(self.sender.send(Ended {
+                task: task.id.clone(),
+                identity: task.to_id.clone(),
+            }));
         }
     }
 
@@ -57,27 +77,19 @@ impl OneShotEnds {
     }
 }
 
-/// The task of a one-shot worker that this commit moved into a final state.
-pub(crate) fn ended(before: Option<(Status, usize)>, task: &Task) -> Option<Ended> {
-    let worker = task.worker.as_ref()?;
-    let was_final = before.is_some_and(|(status, _)| status.is_terminal());
-    (!worker.durable && task.status.is_terminal() && !was_final && !task.to_id.is_empty()).then(
-        || Ended {
-            task: task.id.clone(),
-            identity: task.to_id.clone(),
-        },
-    )
-}
-
 impl TaskObserver for OneShotEnds {
     fn persisted(&self, before: Option<(Status, usize)>, task: &Task, _: &Writer) {
-        if let Some(ended) = ended(before, task) {
-            // The loop is gone only while the daemon shuts down.
-            drop(self.sender.send(ended));
+        let was_final = before.is_some_and(|(status, _)| status.is_terminal());
+        if task.status.is_terminal() && !was_final && !task.to_id.is_empty() {
+            self.task_ended(task);
         }
     }
 
-    fn retired(&self, _: &Task, _: &Writer) {}
+    fn retired(&self, task: &Task, _: &Writer) {
+        if !task.status.is_terminal() && !task.to_id.is_empty() {
+            self.task_ended(task);
+        }
+    }
 }
 
 /// Whether the worker is still done after the grace: its task is final and it holds no
@@ -88,7 +100,7 @@ pub(crate) fn still_done(ended: &Ended, tasks: &[Task]) -> bool {
         .any(|task| task.recipient_is(&ended.identity) && !task.status.is_terminal())
 }
 
-/// The ended task of the one-shot worker `identity` when all its tasks are final: a worker
+/// The ended task of the one-shot worker `identity` whose spawn task is final: a worker
 /// whose reaping an earlier daemon did not finish.
 fn left_over(identity: &str, tasks: &[Task]) -> Option<Ended> {
     let task = tasks.iter().find(|task| {
@@ -96,11 +108,10 @@ fn left_over(identity: &str, tasks: &[Task]) -> Option<Ended> {
             && task.status.is_terminal()
             && task.worker.as_ref().is_some_and(|worker| !worker.durable)
     })?;
-    let ended = Ended {
+    Some(Ended {
         task: task.id.clone(),
         identity: identity.to_owned(),
-    };
-    still_done(&ended, tasks).then_some(ended)
+    })
 }
 
 /// Starts the loop that stops one-shot workers whose task ended, and queues those an earlier
@@ -135,7 +146,7 @@ async fn until_ok<F: Future<Output = Result<()>>>(what: &str, mut attempt: impl 
     }
 }
 
-/// Queues every live one-shot worker whose tasks are all final.
+/// Queues every live one-shot worker whose spawn task ended, including those with extra work.
 async fn sweep(app: &Application) -> Result<()> {
     let tasks = app.sessions.task_store().all_tasks_async().await?;
     for session in app.sessions.agent_owners().await {
@@ -154,16 +165,22 @@ async fn sweep(app: &Application) -> Result<()> {
 async fn reap(app: &Application, ended: &Ended) -> Result<()> {
     let sessions = app.sessions.clone();
     let ended = ended.clone();
+    let ends = app.services.one_shot_ends.clone();
     app.sessions
         .owned_session_operation(async move {
             // Gone already: stopped by its flow, its sender or the user.
             let Some(session) = sessions.session_cfg_by_identity(&ended.identity).await else {
+                ends.deferred().remove(&ended.identity);
                 return Ok(());
             };
+            // Register before reading. The store publishes before notifying observers,
+            // so a concurrent finish is either visible here or queues another check.
+            ends.deferred().insert(ended.identity.clone());
             let tasks = sessions.task_store().tasks_for_async(&ended.identity).await?;
             if !still_done(&ended, &tasks) {
                 return Ok(());
             }
+            ends.deferred().remove(&ended.identity);
             sessions
                 .stop_identity(&session.name, &ended.identity)
                 .await?;
