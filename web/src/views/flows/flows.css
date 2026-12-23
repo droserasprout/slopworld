@@ -234,10 +234,10 @@
 
 /* Narrow: the title, then one row of controls; the tabs, then what acts on the open one. */
 @container (max-width: 520px) {
-  .flow-title {
+  .flow-view .flow-title {
     flex-basis: 100%;
   }
-  .flow-header > .btn:last-child {
+  .flow-view .flow-header > .btn:last-child {
     margin-inline-start: auto;
   }
   .flow-tabs:has(> .flow-tabs-gap:not(:last-child)) {
