@@ -33,8 +33,6 @@ test("a question's items are ticked, written on and sent with the choice", async
   expect(asked.ok(), await asked.text()).toBe(true);
   const id = fromBinary(DecisionSchema, await asked.body()).id;
   try {
-    // On a phone the sidebar floats over the workspace until folded.
-    await page.locator(".topbar").getByRole("button", { name: "Hide sidebar" }).click();
     await page.keyboard.press("F8");
     const card = page.locator(`[data-decision="${id}"]`);
     await expect(card.getByRole("heading", { name: "E2E clean up?" })).toBeVisible();
