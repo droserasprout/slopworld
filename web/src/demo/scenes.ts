@@ -1,5 +1,9 @@
 //! Scripted replays for the landing-page demo. A scene arranges the workspace, then
 //! plays a timeline against `World` in a loop. Time stops while the frame is off screen.
+//!
+//! The landing's scenes (hero, board, git, automate) open their views in `setup` alone:
+//! their timelines change what the views show, and only the page's selector or the visitor
+//! changes the view, layout or focus.
 
 import type { AppContext } from "../app/context";
 import { gentleTips } from "../app/tips";
@@ -30,8 +34,6 @@ interface Stage {
   world: World;
   /** Resolves after `ms` of on-screen time. */
   wait(ms: number): Promise<void>;
-  /** Whether a visitor has taken over: the replay then leaves the panes alone. */
-  driving(): boolean;
   /** Resolves at once during a replay, and never once a visitor drives. */
   replaying(): Promise<void>;
 }
@@ -590,12 +592,7 @@ function arrange(stage: Stage): void {
 async function leadTurn(stage: Stage): Promise<() => void> {
   const { app, world, wait } = stage;
   const tasks = () => app.services.tasks.feed.refresh();
-  const pane = app.workspace.open("terminal", { session: "lead" }, { reuseBy: ["session"] });
   const lead = tui(stage, "lead", "claude", "Opus 5.5");
-  // A visitor who takes over opens the worker themselves: it is in the sidebar.
-  const steer = (move: () => void) => {
-    if (!stage.driving()) move();
-  };
   const ok = (passed: number): Run[] => ["test result: ", green("ok"), `. ${passed} passed; 0 failed`];
   // The lead edits main: the turn starts from HEAD with only plan.rs changed.
   const [presets, plan, tests] = SCRIPT_FILES;
@@ -700,13 +697,6 @@ async function leadTurn(stage: Stage): Promise<() => void> {
   world.publishSessions();
   const reviewer = tui(stage, "review-1", "codex", "gpt-5.5");
   reviewer.reset();
-  let side = "";
-  steer(() => {
-    app.workspace.focus(pane);
-    // On a phone the worker opens as a tab instead of a split.
-    side = app.workspace.open("terminal", { session: "review-1" }, innerWidth < 600 ? {} : { side: "right" });
-    app.workspace.focus(pane);
-  });
   // The lead waits on the task, as the CLI suggests: its turn goes on until the report is in.
   lead.work("Waiting");
   lead.begin("Bash", "slopctl task wait t-118");
@@ -740,12 +730,6 @@ async function leadTurn(stage: Stage): Promise<() => void> {
   report("done", "Logic is right. Add a test for dangling symlinks.");
   reviewer.rest();
   setState(world, "review-1", "idle");
-  // The operator reads the review, so the lead's notice later arrives as a toast: the
-  // client raises none for the session in the focused pane. A phone keeps the lead in
-  // view, since the worker is a tab there.
-  steer(() => {
-    if (side && innerWidth >= 600) app.workspace.focus(side);
-  });
   lead.tool(
     "Bash",
     "slopctl task wait t-118",
@@ -789,7 +773,6 @@ async function leadTurn(stage: Stage): Promise<() => void> {
   world.notify("turn_ended", "lead", "lead finished", `Worked for ${worked}s`);
 
   return () => {
-    if (side) app.workspace.close(side);
     world.sessions = world.sessions.filter((each) => each.id !== "s-review-1");
     world.tasks = world.tasks.filter((each) => each.id !== "t-118");
     world.editCard(CARD, (card) => ({
@@ -1011,11 +994,13 @@ const scenes: Record<string, Scene> = {
     },
   },
 
-  // The Git tab: read a diff, stage it, read the next one.
+  // The Code screen: a diff beside the working tree, whose files are staged and committed.
   git: {
     setup(stage) {
       openFiles(stage);
       showCodeList(stage.app);
+      // A phone shows one of the two: the tree, where the changes happen.
+      if (innerWidth >= 600) openDiff(stage, "slopd/src/sandbox/plan.rs");
       void ambient(stage).catch(ended);
     },
     async play(stage) {
@@ -1029,18 +1014,12 @@ const scenes: Record<string, Scene> = {
       await replaying();
       world.scriptReset();
       refresh();
-      // Both diffs share the preview tab, as a click on each Git row would open them.
-      let pane = openDiff(stage, "slopd/src/sandbox/presets.rs");
-      await wait(3600);
-      await replaying();
-      pane = openDiff(stage, "slopd/src/sandbox/plan.rs");
-      await wait(2600);
+      await wait(4600);
       await add("plan.rs");
       await wait(2200);
       await add("presets_tests.rs");
       await wait(2600);
       await replaying();
-      app.workspace.close(pane);
       // Committed: the tree is clean until the next loop.
       world.scriptCommit("Fix the preset path check");
       refresh();
@@ -1048,15 +1027,15 @@ const scenes: Record<string, Scene> = {
     },
   },
 
-  // The Deliver flow: its code and diagram, a run going through rebase, checks and an AI
-  // review to your decision in the Inbox, and the answer that lands the branch.
+  // The Deliver flow's run page: rebase, checks and an AI review, the wait for your
+  // decision, and the answer that lands the branch.
   automate: {
     setup({ app, world }) {
       world.flows.deliver.restart();
       app.workspace.open("flow", { project: "p-slopworld", name: "deliver" }, { reuseBy: ["project", "name"] });
       app.workspace.open("run", { id: "r-13" });
     },
-    async play({ app, world, wait, replaying }) {
+    async play({ world, wait, replaying }) {
       const { deliver } = world.flows;
       const reviewer = (running: boolean) => {
         world.sessions = world.sessions.filter((each) => each.name !== "review-3");
@@ -1065,7 +1044,6 @@ const scenes: Record<string, Scene> = {
       };
       await replaying();
       deliver.restart();
-      app.workspace.open("run", { id: "r-13" }, { reuseBy: ["id"] });
       await wait(2800);
       await replaying();
       deliver.checks();
@@ -1077,17 +1055,9 @@ const scenes: Record<string, Scene> = {
       await replaying();
       reviewer(false);
       deliver.ask();
-      await wait(1600);
-      await replaying();
-      const decision = deliver.decision;
-      const inbox = app.workspace.open("inbox", { decision });
       await wait(4800);
       await replaying();
-      click("Land", `[data-decision="${CSS.escape(decision)}"] button`);
-      await wait(1800);
-      await replaying();
-      app.workspace.close(inbox);
-      app.workspace.open("run", { id: "r-13" }, { reuseBy: ["id"] });
+      world.flows.answer(deliver.decision, "land");
       await wait(5200);
     },
   },
@@ -1196,7 +1166,7 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
       current();
       if (driving()) await new Promise<void>(() => undefined);
     };
-    return { app, world, wait, driving, replaying };
+    return { app, world, wait, replaying };
   };
 
   const start = async (name: string, sidebar: boolean) => {

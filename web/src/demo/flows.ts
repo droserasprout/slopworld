@@ -9,6 +9,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import DELIVER from "../../../slopd/src/flows/templates/deliver.star?raw";
 import DELIVER_TEST from "../../../slopd/src/flows/templates/deliver_test.star?raw";
 import {
+  type Decision,
   DecisionAnswerSchema,
   DecisionSchema,
   type FlowDiagnosticSchema,
@@ -430,24 +431,24 @@ export class DemoFlows {
     });
     daemon.on("decision", ({ params }) => this.#decisions.find((each) => each.id === params.id));
     daemon.change("decisionAnswer", ({ params, request }) => {
-      const found = this.#decisions.find((each) => each.id === params.id);
+      const answered = this.answer(String(params.id), String(request.choice ?? ""), String(request.comment ?? ""));
       // The first answer wins, as the daemon has it.
-      if (!found) throw new DaemonHttpError(409, new Uint8Array(), "This decision was already answered.");
-      const answered = create(DecisionSchema, found);
-      answered.state = "answered";
-      answered.answer = create(DecisionAnswerSchema, {
-        choice: String(request.choice ?? ""),
-        comment: String(request.comment ?? ""),
-        by: "host",
-        atMs: BigInt(Date.now()),
-      });
-      this.#decisions = this.#decisions.filter((each) => each !== found);
-      this.#publish();
-      if (found.run === SCRIPTED) {
-        this.deliver.answered(String(found.id), answered.answer.choice, answered.answer.comment);
-      }
+      if (!answered) throw new DaemonHttpError(409, new Uint8Array(), "This decision was already answered.");
       return answered;
     });
+  }
+
+  /** Answer an open decision as you, from the client or the scene; undefined when it is no longer open. */
+  answer(id: string, choice: string, comment = ""): Decision | undefined {
+    const found = this.#decisions.find((each) => each.id === id);
+    if (!found) return undefined;
+    const answered = create(DecisionSchema, found);
+    answered.state = "answered";
+    answered.answer = create(DecisionAnswerSchema, { choice, comment, by: "host", atMs: BigInt(Date.now()) });
+    this.#decisions = this.#decisions.filter((each) => each !== found);
+    this.#publish();
+    if (found.run === SCRIPTED) this.deliver.answered(id, choice, comment);
+    return answered;
   }
 
   /** A new open decision, as an ask puts it in the Inbox. */
