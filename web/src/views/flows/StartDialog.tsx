@@ -14,8 +14,8 @@ import { openDialog } from "../../ui/kit/overlay";
 import { Selector, type SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
 import { openRun } from "../inbox/links";
+import { CallRow } from "./CallRow";
 import { DryRuns, dryRunRequest } from "./dryRun";
-import { CallRow } from "./RunView";
 import {
   ATTACHED,
   attachedAgents,

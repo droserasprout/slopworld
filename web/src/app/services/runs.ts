@@ -1,5 +1,4 @@
-//! Flow runs: run lists, one run's detail, run actions, and starting, testing and dry-running
-//! flows.
+//! Flow runs: run lists, one run's detail, run actions, and starting and dry-running flows.
 //!
 //! The daemon owns runs (`/api/runs`). Lists are conditional reads (`since=REVISION`,
 //! `unchanged` keeps the held value), one per filter (`project`, `flow`, `live`) while a view
@@ -17,7 +16,6 @@ import type { Hub } from "../../hub/hub";
 import { Resource } from "../../hub/resource";
 import type { Value } from "../../hub/value";
 import {
-  type FlowCheckReply,
   type FlowDryRunReply,
   type FlowSource,
   type RunDetail,
@@ -72,25 +70,31 @@ export interface RunFilter {
   readonly live?: boolean;
 }
 
-/** Runs grouped by subject; live runs first, newest first within each, groups by their newest run. */
-export function runsBySubject(runs: readonly RunSummary[]): { key: string; label: string; runs: RunSummary[] }[] {
-  const order = (a: RunSummary, b: RunSummary) => {
-    const live = Number(isLive(b)) - Number(isLive(a));
-    if (live) return live;
-    if (a.updatedMs !== b.updatedMs) return a.updatedMs > b.updatedMs ? -1 : 1;
-    return a.id.localeCompare(b.id);
+/** A live run parked on you: on its decision, or on retry or skip of an interrupted call. */
+export function needsYou(run: Pick<RunSummary, "status">): boolean {
+  return run.status === "needs_you" || run.status === "uncertain";
+}
+
+/** Newest change first; ties by ID, so a list never reorders between equal reads. */
+const newestFirst = (a: RunSummary, b: RunSummary) =>
+  a.updatedMs === b.updatedMs ? a.id.localeCompare(b.id) : a.updatedMs > b.updatedMs ? -1 : 1;
+
+export interface RunsByAttention {
+  /** Parked on you. */
+  readonly needsYou: RunSummary[];
+  /** Live, acting or waiting on something else. */
+  readonly running: RunSummary[];
+  readonly ended: RunSummary[];
+}
+
+/** Runs by what they ask of you, newest change first in each group. */
+export function runsByAttention(runs: readonly RunSummary[]): RunsByAttention {
+  const sorted = [...runs].sort(newestFirst);
+  return {
+    needsYou: sorted.filter(needsYou),
+    running: sorted.filter((run) => isLive(run) && !needsYou(run)),
+    ended: sorted.filter((run) => !isLive(run)),
   };
-  const groups = new Map<string, { key: string; label: string; runs: RunSummary[] }>();
-  for (const run of [...runs].sort(order)) {
-    const subject = run.subject;
-    const key = subject?.id ? `${subject.kind}:${subject.id}` : "";
-    const label = subject?.id ? subject.label || subject.id : "No subject";
-    const group = groups.get(key);
-    if (group) group.runs.push(run);
-    else groups.set(key, { key, label, runs: [run] });
-  }
-  // Insertion order follows the sorted runs: a group with a live run comes before one without.
-  return [...groups.values()];
 }
 
 /** The daemon refused a start: a run with the same key value is live. */
@@ -276,11 +280,6 @@ export class RunsService {
       if (error instanceof DaemonHttpError && error.status === 404) return null;
       throw error;
     }
-  }
-
-  /** Run the saved flow's tests; nothing is written. */
-  test(project: string, name: string): Promise<FlowCheckReply> {
-    return this.hub.call("flowTest", "POST", { params: { project, name } });
   }
 
   /** Run the saved flow against a recorded event (or inputs) with no side effects. */

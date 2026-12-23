@@ -25,7 +25,8 @@ import {
   InboxReplySchema,
   NotificationSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { askerLabel, deadlineLabel, pendingScroll } from "../src/views/inbox/InboxView";
+import { askerLabel, deadlineLabel } from "../src/views/inbox/DecisionCard";
+import { pendingScroll } from "../src/views/inbox/InboxView";
 import {
   decisionLinks,
   flowLinkTarget,

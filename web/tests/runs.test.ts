@@ -3,15 +3,16 @@ import { describe, expect, it } from "vitest";
 import { notifiedDecision } from "../src/app/services/inbox";
 import {
   LiveKeyRefusal,
+  needsYou,
   parseRunLabel,
   RunsService,
   runLabel,
-  runsBySubject,
+  runsByAttention,
   statedLiveRun,
 } from "../src/app/services/runs";
+import { agoText } from "../src/app/services/tasks";
 import {
   DecisionSchema,
-  FlowCheckReplySchema,
   FlowDiagramSchema,
   FlowDryRunReplySchema,
   FlowDryRunSchema,
@@ -34,18 +35,12 @@ import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine, placeRuns } from "
 import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
-import { forVersion, startBlocked, testSavedVersion } from "../src/views/flows/FlowView";
+import { openingTab, startBlocked } from "../src/views/flows/FlowView";
 import { type FlowPageState, shownDiagramHash } from "../src/views/flows/flowPage";
-import { shownRuns } from "../src/views/flows/RunsList";
-import {
-  agoText,
-  callDuration,
-  deadlineText,
-  jsonGist,
-  parentLink,
-  prettyJson,
-  reassignAgents,
-} from "../src/views/flows/RunView";
+import { runMarks } from "../src/views/flows/flowSteps";
+import { runState } from "../src/views/flows/RunsList";
+import { askedDecisions, parentLink, reassignAgents } from "../src/views/flows/RunView";
+import { callDuration, deadlineText, prettyJson, waitText } from "../src/views/flows/runText";
 import {
   attachedAgents,
   chosenCheckout,
@@ -302,29 +297,59 @@ describe("runs service", () => {
 });
 
 describe("run helpers", () => {
-  it("groups runs by subject, live first", () => {
-    const subject = (id: string) => ({ kind: "worktree", id, label: id.toUpperCase() });
-    const groups = runsBySubject([
-      run("old", { status: "done", subject: subject("a"), updatedMs: 5n }),
-      run("new", { status: "failed", subject: subject("b"), updatedMs: 9n }),
-      run("live", { status: "waiting", subject: subject("a"), updatedMs: 1n }),
-      run("loose", { status: "done", updatedMs: 1n }),
+  it("groups runs by what they ask of you, newest change first", () => {
+    const groups = runsByAttention([
+      run("old", { status: "done", updatedMs: 5n }),
+      run("new", { status: "failed", updatedMs: 9n }),
+      run("task", { status: "waiting", updatedMs: 1n }),
+      run("acting", { status: "running", updatedMs: 2n }),
+      run("asks", { status: "needs_you", updatedMs: 1n }),
+      run("cut", { status: "uncertain", updatedMs: 3n }),
     ]);
-    expect(groups.map(({ label, runs }) => [label, runs.map(({ id }) => id)])).toEqual([
-      ["A", ["live", "old"]],
-      ["B", ["new"]],
-      ["No subject", ["loose"]],
+    const ids = (list: readonly { id: string }[]) => list.map(({ id }) => id);
+    expect(ids(groups.needsYou)).toEqual(["cut", "asks"]);
+    expect(ids(groups.running)).toEqual(["acting", "task"]);
+    expect(ids(groups.ended)).toEqual(["new", "old"]);
+    // An interrupted call waits on you as a decision does.
+    expect(["needs_you", "uncertain", "waiting", "done"].map((status) => needsYou({ status }))).toEqual([
+      true,
+      true,
+      false,
+      false,
     ]);
   });
 
-  it("shows every live run and the newest ended ones", () => {
-    const list = [
-      run("a", { status: "done", updatedMs: 1n }),
-      run("b", { status: "needs_you" }),
-      run("c", { status: "failed", updatedMs: 3n }),
-      run("d", { status: "cancelled", updatedMs: 2n }),
+  it("says where a run stands", () => {
+    const hour = 3_600_000;
+    expect(runState(run("a", { status: "needs_you", deadlineMs: BigInt(5 * hour) }), 0)).toBe(
+      "waits for your decision, times out in 5h",
+    );
+    expect(runState(run("b", { status: "waiting", waitingOn: "task t-2 finished" }), 0)).toBe("waiting for task t-2");
+    expect(runState(run("c", { status: "uncertain", waitingOn: "your decision on an uncertain call" }), 0)).toMatch(
+      /retry or skip/,
+    );
+    expect(runState(run("d", { status: "failed", error: "gave up" }), 0)).toBe("failed: gave up");
+    // An ended run's old deadline means nothing.
+    expect(runState(run("e", { status: "done", deadlineMs: 1n }), 0)).toBe("done");
+    expect(waitText("2 check runs")).toBe("2 check runs");
+  });
+
+  it("finds the decisions a run asked and the tab a page opens on", () => {
+    const calls = [
+      {
+        idx: 0,
+        links: [
+          { kind: "decision", id: "d1" },
+          { kind: "card", id: "c1" },
+        ],
+      },
+      { idx: 1, links: [{ kind: "decision", id: "d2" }] },
     ];
-    expect(shownRuns(list, 2).map(({ id }) => id)).toEqual(["b", "c", "d"]);
+    expect([...askedDecisions(create(RunDetailSchema, { calls }))]).toEqual(["d1", "d2"]);
+    expect(askedDecisions(null).size).toBe(0);
+    expect(openingTab("source")).toBe("source");
+    expect(openingTab(undefined)).toBe("overview");
+    expect(openingTab("elsewhere")).toBe("overview");
   });
 
   it("reads and writes run identities", () => {
@@ -346,7 +371,8 @@ describe("run helpers", () => {
     expect(agoText(1_000n, 301_000)).toBe("5m ago");
     expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
     expect(prettyJson("not json")).toBe("not json");
-    expect(jsonGist('{ "a": "xxxxxxxxxx" }', 10)).toBe('{"a":"xxx…');
+    expect(callDuration({ startedMs: 1_000n, finishedMs: 121_000n })).toBe("2m");
+    expect(callDuration({ startedMs: 1n, finishedMs: 7_200_001n })).toBe("2h");
   });
 
   it("reads the decision a notification is about", () => {
@@ -369,78 +395,6 @@ describe("run helpers", () => {
     items[1]!.run!();
     items[0]!.run!();
     expect(opened).toEqual(["r2", "r1"]);
-  });
-
-  it("shows a saved version's test outcome only while that source and those tests are saved", () => {
-    const outcome = { hash: "h1", testsHash: "t1", value: "all passed" };
-    expect(forVersion(outcome, { hash: "h1", testsHash: "t1" })).toBe("all passed");
-    expect(forVersion(outcome, { hash: "h2", testsHash: "t1" })).toBeNull();
-    // A tests-only save: the same source with other tests is another version.
-    expect(forVersion(outcome, { hash: "h1", testsHash: "t2" })).toBeNull();
-    expect(forVersion(outcome, { hash: "h1", testsHash: "" })).toBeNull();
-    expect(forVersion(outcome, undefined)).toBeNull();
-    expect(forVersion(null, { hash: "h1", testsHash: "t1" })).toBeNull();
-  });
-
-  it("drops a saved-version test outcome when the tests are saved over while it runs", async () => {
-    const endpoint = { get: () => 1 as number | undefined };
-    let saved = { hash: "h1", testsHash: "t1" };
-    // A reply names the version the daemon tested.
-    const testedAt = (testsHash: string) =>
-      create(FlowCheckReplySchema, {
-        tests: [{ name: "test_ok", passed: true }],
-        summary: { hash: "h1", testsHash },
-      });
-    const passing = testedAt("t1");
-    // A tests-only save lands while Test runs: its all-passed reply is about the old tests.
-    const running = deferred<typeof passing>();
-    const outcome = testSavedVersion(
-      () => running.promise,
-      { endpointIdentity: endpoint },
-      () => saved,
-    );
-    saved = { hash: "h1", testsHash: "t2" };
-    running.resolve(passing);
-    expect(await outcome).toBeNull();
-    // Its failure is dropped the same way.
-    const failing = deferred<typeof passing>();
-    const failed = testSavedVersion(
-      () => failing.promise,
-      { endpointIdentity: endpoint },
-      () => saved,
-    );
-    saved = { hash: "h1", testsHash: "t3" };
-    failing.reject(new Error("boom"));
-    expect(await failed).toBeNull();
-    // Unchanged, the outcome is tagged with both hashes and shows for that version only.
-    const current = testedAt("t3");
-    const kept = await testSavedVersion(
-      async () => current,
-      { endpointIdentity: endpoint },
-      () => saved,
-    );
-    expect(kept).toEqual({ tests: { hash: "h1", testsHash: "t3", value: current } });
-    if (!kept || !("tests" in kept)) throw new Error("expected tests");
-    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t3" })).toBe(current);
-    expect(forVersion(kept.tests, { hash: "h1", testsHash: "t4" })).toBeNull();
-    // Saved elsewhere before the daemon read it, while the page still shows t3: the reply names
-    // other tests, so it is dropped though the page did not change.
-    const unchanged = () => saved;
-    expect(await testSavedVersion(async () => testedAt("t9"), { endpointIdentity: endpoint }, unchanged)).toBeNull();
-    // A reply that names no version cannot be placed under one.
-    const unnamed = create(FlowCheckReplySchema, { tests: [{ name: "test_ok", passed: true }] });
-    expect(await testSavedVersion(async () => unnamed, { endpointIdentity: endpoint }, unchanged)).toBeNull();
-    // Another daemon's reply is dropped too.
-    let daemon: number | undefined = 1;
-    const switched = deferred<typeof passing>();
-    const elsewhere = testSavedVersion(
-      () => switched.promise,
-      { endpointIdentity: { get: () => daemon } },
-      () => saved,
-    );
-    daemon = 2;
-    switched.resolve(current);
-    expect(await elsewhere).toBeNull();
   });
 
   it("counts runs needing you and says why Start is off", () => {
@@ -738,7 +692,10 @@ describe("diagram layout", () => {
   });
 
   it("places live runs on the node of their current call", () => {
-    const layout = layoutDiagram(diagram, [run("r1", { line: 6 }), run("r2", { line: 6 }), run("r3", { line: 99 })]);
+    const layout = layoutDiagram(
+      diagram,
+      runMarks(diagram, "main", [run("r1", { line: 6 }), run("r2", { line: 6 }), run("r3", { line: 99 })]),
+    );
     const placed = layout.nodes.find((each) => each.node.id === "c")!;
     expect(placed.runs.map(({ id }) => id)).toEqual(["r1", "r2"]);
     expect(layout.nodes.filter((each) => each.runs.length)).toHaveLength(1);
@@ -764,7 +721,9 @@ describe("diagram layout", () => {
     const split = placeRuns(live, "h2");
     expect(split.placed.map(({ id }) => id)).toEqual(["r-new"]);
     expect(split.older.map(({ id }) => id)).toEqual(["r-old"]);
-    const placed = layoutDiagram(diagram, split.placed).nodes.find((each) => each.node.id === "c")!;
+    const placed = layoutDiagram(diagram, runMarks(diagram, "main", split.placed)).nodes.find(
+      (each) => each.node.id === "c",
+    )!;
     expect(placed.runs.map(({ id }) => id)).toEqual(["r-new"]);
     // On the old version's diagram the old run is the one placed.
     expect(placeRuns(live, "h1").placed.map(({ id }) => id)).toEqual(["r-old"]);

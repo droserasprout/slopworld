@@ -5,9 +5,9 @@
 //! deepest node that leads to it, ignoring edges that go back up (a loop's `repeat`, a
 //! `continue`), which are found by a depth-first walk from the group's head. Groups sit side
 //! by side, the main function (the one the `start` node points at) first, with the `start`
-//! node at its top. Live runs are placed on the node of their current call by source line, and
-//! only on a diagram of the version they are pinned to (`placeRuns`): on another version the
-//! same line may hold an unrelated call.
+//! node at its top; the view draws one function at a time (`flowSteps.ts`). Runs belong only on
+//! a diagram of the version they are pinned to (`placeRuns`): on another version the same line
+//! may hold an unrelated call.
 
 import type { FlowDiagram, FlowDiagramEdge, FlowDiagramNode, RunSummary } from "../../protocol/gen/slopworld_pb";
 
@@ -18,16 +18,16 @@ const COLUMN_GAP = 18;
 const GROUP_GAP = 36;
 const GROUP_PAD = 14;
 /** Room above a group's nodes for its title. */
-const GROUP_TITLE = 22;
+export const GROUP_TITLE = 22;
 /** Spacing of the lanes back edges climb in, right of a group's nodes. */
 const LANE_GAP = 8;
 
-export interface PlacedNode {
+interface PlacedNode {
   readonly node: FlowDiagramNode;
   readonly x: number;
   readonly y: number;
   readonly layer: number;
-  /** Live runs whose current call is this node. */
+  /** Live runs standing on this node. */
   readonly runs: readonly RunSummary[];
 }
 
@@ -160,7 +160,11 @@ function layers(ids: readonly string[], forward: readonly FlowDiagramEdge[]): Ma
   return layer;
 }
 
-export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] = []): DiagramLayout {
+/** `marks` holds the live runs standing on each node, by node ID (`runMarks`). */
+export function layoutDiagram(
+  diagram: FlowDiagram,
+  marks: ReadonlyMap<string, readonly RunSummary[]> = new Map(),
+): DiagramLayout {
   const groupNames: string[] = [];
   const membership = groupOf(diagram);
   for (const node of diagram.nodes) {
@@ -171,15 +175,6 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
   const start = diagram.nodes.find((node) => node.kind === "start");
   const main = start ? membership.get(start.id) : undefined;
   if (main !== undefined) groupNames.sort((a, b) => Number(b === main) - Number(a === main));
-
-  const runsAt = new Map<string, RunSummary[]>();
-  for (const run of runs) {
-    const node = nodeForLine(diagram.nodes, run.line);
-    if (!node) continue;
-    const list = runsAt.get(node.id);
-    if (list) list.push(run);
-    else runsAt.set(node.id, [run]);
-  }
 
   const placed = new Map<string, PlacedNode>();
   const groups: PlacedGroup[] = [];
@@ -223,7 +218,7 @@ export function layoutDiagram(diagram: FlowDiagram, runs: readonly RunSummary[] 
           x: offset + index * (NODE_WIDTH + COLUMN_GAP),
           y: GROUP_TITLE + GROUP_PAD + at * (NODE_HEIGHT + LAYER_GAP),
           layer: at,
-          runs: runsAt.get(node.id) ?? [],
+          runs: marks.get(node.id) ?? [],
         });
       });
     }

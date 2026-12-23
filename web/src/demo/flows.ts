@@ -17,7 +17,19 @@ import {
 } from "../protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../transport/types";
 import type { DemoDaemon } from "./daemon";
-import { DELIVER_CHOICES, DELIVER_DIAGRAM, DemoRuns, DOCS, DOCS_CARD, LINE, SCRIPTED, TIDY_DIAGRAM } from "./runs";
+import {
+  DELIVER_CHOICES,
+  DELIVER_DIAGRAM,
+  DemoRuns,
+  DOCS,
+  DOCS_CARD,
+  HASH,
+  INTERRUPTED,
+  LINE,
+  SCRIPTED,
+  TEST_CALLS,
+  TIDY_DIAGRAM,
+} from "./runs";
 
 type DecisionInit = MessageInitShape<typeof DecisionSchema>;
 type SummaryInit = MessageInitShape<typeof FlowSummarySchema>;
@@ -62,7 +74,7 @@ const flows: { summary: SummaryInit; text: string; testText: string; diagram: ty
       ],
       key: "worktree",
       valid: true,
-      hash: "5e1f0c",
+      hash: HASH,
     },
     text: DELIVER,
     testText: DELIVER_TEST,
@@ -143,6 +155,22 @@ function decisions(): DecisionInit[] {
       ],
     },
     {
+      id: INTERRUPTED,
+      project: PROJECT,
+      asker: "flow:deliver#r-11",
+      run: "r-11",
+      title: "checks.run may or may not have happened",
+      body: "Run `r-11` of flow `deliver` stopped while `checks.run` was running, so its effect may or may not have happened.\n\n- **Retry** runs it again.\n- **Skip** goes on as if it failed.\n- **Cancel** ends the run.",
+      about: [{ kind: "worktree", id: "w-zones", label: "zone-picker" }],
+      choices: [
+        { key: "retry", label: "Retry the call", comment: "none" },
+        { key: "skip", label: "Skip it", comment: "none" },
+        { key: "cancel", label: "Cancel the run", comment: "none" },
+      ],
+      state: "open",
+      createdMs: at(240),
+    },
+    {
       id: "d-8",
       project: PROJECT,
       asker: "docs",
@@ -156,6 +184,9 @@ function decisions(): DecisionInit[] {
 }
 
 const NOTES = "Clear and accurate. The preset table could link each preset to its section.";
+
+/** The canned run that waits for your review (`runs.ts`). */
+const REVIEWED = "r-12";
 
 /** The Deliver scene's run (r-13 on sandbox-docs) between the scene's steps and your answer. */
 export class DeliverScript {
@@ -335,7 +366,7 @@ export class DeliverScript {
       argsJson: JSON.stringify({
         about: { $ref: "worktree" },
         title: "Deliver sandbox-docs",
-        choices: DELIVER_CHOICES.map(({ key }) => key),
+        choices: DELIVER_CHOICES,
       }),
       state: "started",
       line: LINE.ask,
@@ -420,6 +451,8 @@ export class DemoFlows {
           ? [...String(request.testText ?? "").matchAll(/^def (test_\w+)/gm)].map((match) => ({
               name: match[1],
               passed: true,
+              line: String(request.testText).slice(0, match.index).split("\n").length,
+              calls: name === "deliver" ? TEST_CALLS : [],
             }))
           : [],
       };
@@ -448,7 +481,56 @@ export class DemoFlows {
     this.#decisions = this.#decisions.filter((each) => each !== found);
     this.#publish();
     if (found.run === SCRIPTED) this.deliver.answered(id, choice, comment);
+    if (id === INTERRUPTED) this.runs.act("r-11", { action: choice });
+    if (found.run === REVIEWED) this.#reviewed(found, choice, comment);
     return answered;
+  }
+
+  /** The canned run under review goes on from your answer: lands, goes back, or deploys and asks again. */
+  #reviewed(asked: DecisionInit, choice: string, comment: string): void {
+    const outcome = { $type: "Answer", decision: asked.id, choice, comment, by: "host", expired: false };
+    const landed = {
+      name: "worktree.land",
+      argsJson: JSON.stringify({ worktree: { $ref: "worktree" } }),
+      state: "finished",
+      outcomeJson: JSON.stringify({ $type: "LandResult", ok: true, head: "c27f5d3" }),
+      line: LINE.land,
+      finishedMs: BigInt(Date.now()),
+    };
+    const sent = {
+      name: "task.send",
+      argsJson: JSON.stringify({ to: { $ref: "agent" }, text: `Changes requested:\n${comment}`, wait: true }),
+      state: "started",
+      line: LINE.fix,
+    };
+    if (choice === "land") {
+      this.runs.step(REVIEWED, outcome, [landed], { status: "done", line: LINE.land });
+    } else if (choice === "changes") {
+      const wait = { status: "waiting", waitingOn: "the fix task", deadlineMs: ahead(8 * 60), line: LINE.fix };
+      this.runs.step(REVIEWED, outcome, [sent], wait);
+    } else {
+      const again = create(DecisionSchema, asked);
+      again.id = `${asked.id}-again`;
+      again.createdMs = BigInt(Date.now());
+      const deployed = {
+        name: "host.run",
+        argsJson: JSON.stringify({ command: "vm-live", args: ["preset-path-check"] }),
+        state: "finished",
+        outcomeJson: JSON.stringify({ $type: "CommandResult", ok: true, code: 0, stdout: "deployed" }),
+        line: LINE.deploy,
+        finishedMs: BigInt(Date.now()),
+      };
+      const asking = {
+        name: "ask.host",
+        argsJson: JSON.stringify({ title: asked.title, choices: DELIVER_CHOICES }),
+        state: "started",
+        line: LINE.ask,
+        links: [{ kind: "decision", id: again.id, label: "review" }],
+      };
+      const wait = { waitingOn: "your decision", deadlineMs: ahead(8 * 60), decision: again.id, line: LINE.ask };
+      this.runs.step(REVIEWED, outcome, [deployed, asking], { status: "needs_you", ...wait });
+      this.raise(again);
+    }
   }
 
   /** A new open decision, as an ask puts it in the Inbox. */

@@ -1,13 +1,25 @@
 /* The Flows list and a flow's page. */
 
 .flows-view,
-.flow-view {
+.flow-view,
+.run-view {
+  /* The pane is a flex row: without this a page is as wide as its content. */
+  flex: 1;
+  min-width: 0;
   height: 100%;
   overflow: auto;
   padding: var(--space-3) var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  container-type: inline-size;
+}
+
+/* Lists and text stop widening here; the space beyond stays empty on the right. */
+.flows-columns,
+.run-columns,
+.flow-overview {
+  max-width: 1280px;
 }
 
 .flows-toolbar h1,
@@ -19,12 +31,6 @@
 .flows-dim {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.flows-project h2 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
-  color: var(--fg-muted);
 }
 
 .flows-list {
@@ -41,8 +47,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-1);
@@ -132,10 +138,6 @@
 
 /* A flow's page. */
 
-.flow-view {
-  gap: var(--space-2);
-}
-
 .flow-header {
   display: flex;
   flex-wrap: wrap;
@@ -182,13 +184,19 @@
 }
 
 .flow-mode.active {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--surface-3);
+  color: var(--fg);
   opacity: 1;
+}
+
+.flow-mode.active.mode-dry_run {
+  background: var(--accent-2);
+  color: var(--accent-fg);
 }
 
 .flow-mode.active.mode-on {
   background: var(--working);
+  color: var(--accent-fg);
 }
 
 .flow-banner {
@@ -216,12 +224,30 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-height: calc(28px * var(--ui-scale, 1));
   border-bottom: 1px solid var(--line);
-  padding-bottom: var(--space-1);
 }
 
 .flow-tabs-gap {
   flex: 1;
+}
+
+/* Narrow: the title, then one row of controls; the tabs, then what acts on the open one. */
+@container (max-width: 520px) {
+  .flow-title {
+    flex-basis: 100%;
+  }
+  .flow-header > .btn:last-child {
+    margin-inline-start: auto;
+  }
+  .flow-tabs:has(> .flow-tabs-gap:not(:last-child)) {
+    border-bottom: 0;
+  }
+  .flow-tabs-gap:not(:last-child) {
+    flex: 0 0 100%;
+    margin-top: calc(-1 * var(--space-2));
+    border-top: 1px solid var(--line);
+  }
 }
 
 .flow-tab {
@@ -233,9 +259,21 @@
   background: transparent;
   color: var(--fg-muted);
   font: inherit;
-  font-family: var(--font-mono);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
+}
+
+.flow-tab:hover {
+  color: var(--fg);
+}
+
+.flow-tab-note {
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+
+.flow-tab-note.bad {
+  color: var(--danger);
 }
 
 .flow-tab.active {
@@ -244,7 +282,7 @@
 }
 
 .flow-editor {
-  flex: 1 1 320px;
+  flex: 3 1 320px;
   min-height: 240px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -252,42 +290,25 @@
   display: flex;
 }
 
+.flow-editor.hidden {
+  display: none;
+}
+
 .flow-editor > .cm-editor {
   flex: 1;
   min-width: 0;
 }
 
-.flow-tests h2 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
+.flow-tests {
+  flex: 2 1 160px;
+  min-height: 120px;
+  overflow: auto;
 }
 
 .flow-tests ul {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.flow-test button {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--working);
-  font: inherit;
-  text-align: start;
-  padding: var(--space-1) var(--space-2);
-  cursor: pointer;
-}
-
-.flow-test button:disabled {
-  cursor: default;
-}
-
-.flow-test.failed button {
-  color: var(--danger);
 }
 
 .flow-test-name {
@@ -299,48 +320,149 @@
   white-space: pre-wrap;
 }
 
-/* Flow page: header actions, diagram and runs. */
+/* Flow and run pages: headings, columns and the diagram. */
 
-.flow-header > .btn {
-  white-space: nowrap;
+.flow-title h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
-.flow-diagram-section h2,
-.flow-runs h2,
-.run-section h2 {
+.flow-subline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.flows-view h2,
+.flow-view h2,
+.run-view .run-section h2,
+.flow-transcript h2 {
   margin: 0 0 var(--space-2);
   font-size: var(--text-md);
+  font-weight: 600;
 }
 
-.flows-runs-title {
-  margin: var(--space-3) 0 var(--space-2);
-  font-size: var(--text-sm);
+.flows-view h2 .flows-dim,
+.flow-view h2 .flows-dim,
+.run-view h2 .flows-dim {
+  font-weight: 400;
+}
+
+.flows-count {
   color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.runs-group.needs-you h2 {
+  color: var(--warning);
+}
+
+.flows-columns,
+.run-columns,
+.flow-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.run-main,
+.run-side,
+.flows-projects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* One column: runs that need you or move come first, the ended ones last. */
+.flow-overview .flow-runs {
+  order: -1;
+}
+
+@container (max-width: 859px) {
+  .flows-columns > .runs-list {
+    display: contents;
+  }
+  .flows-columns > .flows-projects {
+    order: 1;
+  }
+  .flows-columns .runs-group.ended {
+    order: 2;
+  }
+}
+
+@container (min-width: 860px) {
+  .flows-columns,
+  .flow-overview,
+  .run-columns {
+    display: grid;
+    align-items: start;
+    gap: var(--space-5) calc(2 * var(--space-5));
+  }
+  .flows-columns {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .flow-overview,
+  .run-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .flow-overview .flow-runs {
+    order: 0;
+  }
 }
 
 .flow-diagram {
-  overflow: auto;
-  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.flow-functions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.flow-function {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.flow-function:hover {
   background: var(--surface-1);
-  padding: var(--space-2);
+  color: var(--fg);
+}
+
+.flow-function.active {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+
+.flow-function-runs {
+  color: var(--working);
 }
 
 .flow-diagram svg {
   display: block;
+  width: 100%;
+  height: auto;
   font-family: var(--font-mono);
   font-size: 11px;
-}
-
-.flow-diagram-group rect {
-  fill: var(--bg);
-  stroke: var(--line);
-  stroke-dasharray: 4 3;
-}
-
-.flow-diagram-group text {
-  fill: var(--fg-muted);
 }
 
 .flow-diagram-edge path {
@@ -367,21 +489,12 @@
 }
 
 .flow-diagram-node rect {
-  fill: var(--surface-2);
+  fill: var(--surface-1);
   stroke: var(--line);
 }
 
 .flow-diagram-node text {
   fill: var(--fg);
-}
-
-.flow-diagram-node:hover rect,
-.flow-diagram-node:focus-visible rect {
-  stroke: var(--focus-ring);
-}
-
-.flow-diagram-node:focus {
-  outline: none;
 }
 
 .flow-diagram-node.kind-function rect,
@@ -412,9 +525,40 @@
   stroke: var(--working);
 }
 
+/* A traced run: what it did not pass steps back, and where it stands is filled. */
+.flow-diagram svg.traced .flow-diagram-edge:not(.taken),
+.flow-diagram-node.untaken {
+  opacity: 0.4;
+}
+
+.flow-diagram-edge.taken path {
+  stroke: var(--fg-muted);
+  stroke-width: 1.8;
+}
+
+.flow-diagram-node.at rect,
 .flow-diagram-node.live rect {
   stroke: var(--working);
   stroke-width: 2;
+  stroke-dasharray: none;
+}
+
+.flow-diagram-node.at.status-needs_you rect,
+.flow-diagram-node.at.status-uncertain rect {
+  stroke: var(--warning);
+}
+
+.flow-diagram-node.at.status-failed rect {
+  stroke: var(--danger);
+}
+
+.flow-diagram-node:hover rect,
+.flow-diagram-node:focus-visible rect {
+  stroke: var(--focus-ring);
+}
+
+.flow-diagram-node:focus {
+  outline: none;
 }
 
 .flow-diagram-runs circle {
@@ -432,47 +576,159 @@
   font-weight: 600;
 }
 
+/* The diagram as a list of steps, on narrow screens. */
+
+.flow-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.flow-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: calc(var(--depth) * 14px);
+}
+
+.flow-step-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.flow-step-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-step-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--fg-faint);
+  border-radius: 2px;
+}
+
+.flow-step.kind-branch .flow-step-text,
+.flow-step.kind-loop .flow-step-text {
+  color: var(--fg-muted);
+}
+
+.flow-step.kind-branch .flow-step-mark {
+  transform: rotate(45deg);
+}
+
+.flow-step.kind-loop .flow-step-mark {
+  border-radius: 50%;
+}
+
+.flow-step.kind-ask .flow-step-mark {
+  border-color: var(--warning);
+}
+
+.flow-step.kind-fail .flow-step-mark {
+  border-color: var(--danger);
+}
+
+.flow-step.untaken {
+  opacity: 0.45;
+}
+
+.flow-step.taken .flow-step-mark {
+  background: var(--fg-muted);
+}
+
+.flow-step.at .flow-step-mark {
+  background: var(--working);
+  border-color: var(--working);
+}
+
+.flow-step.at.status-needs_you .flow-step-mark,
+.flow-step.at.status-uncertain .flow-step-mark {
+  background: var(--warning);
+  border-color: var(--warning);
+}
+
+.flow-step.at.status-failed .flow-step-mark {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.flow-step.at .flow-step-text {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.flow-step-runs {
+  flex: none;
+  min-height: 24px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--working);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--working);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.flow-step-runs.status-needs_you,
+.flow-step-runs.status-uncertain {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
 /* Runs lists. */
 
 .runs-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.runs-group h3 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--fg-muted);
-  font-weight: 500;
+  gap: var(--space-5);
 }
 
 .runs-group ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+}
+
+.runs-group > .btn {
+  margin-top: var(--space-2);
 }
 
 .run-item {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.run-item:last-child {
+  border-bottom: 1px solid var(--line);
 }
 
 .run-item-main {
   flex: 1;
   min-width: 0;
+  min-height: 34px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2);
+  border: 0;
+  background: transparent;
   color: var(--fg);
   font: inherit;
   text-align: start;
@@ -480,32 +736,78 @@
 }
 
 .run-item-main:hover {
-  background: var(--surface-2);
+  background: var(--surface-1);
 }
 
 .run-item-main:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-.run-item-meta {
-  display: inline-flex;
+.run-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--idle);
+}
+
+.run-item.status-running .run-dot,
+.run-item.status-waiting .run-dot {
+  background: var(--working);
+}
+
+.run-item.status-needs_you .run-dot,
+.run-item.status-uncertain .run-dot {
+  background: var(--warning);
+}
+
+.run-item.status-failed .run-dot {
+  background: var(--danger);
+}
+
+.run-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-inline-start: auto;
+  align-items: baseline;
+  gap: 0 var(--space-3);
 }
 
-.run-wait {
-  font-size: var(--text-sm);
-}
-
-.run-error {
-  color: var(--danger);
+.run-state {
+  min-width: 0;
+  color: var(--fg-muted);
   font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40ch;
+}
+
+.run-item.status-failed .run-state {
+  color: var(--danger);
+}
+
+.run-item-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+/* Narrow rows: the flow and age go under the subject and its state. */
+@container (max-width: 520px) {
+  .run-item-main {
+    flex-wrap: wrap;
+    padding-block: var(--space-3);
+  }
+  .run-item-text {
+    flex-basis: calc(100% - 24px);
+  }
+  .run-item-meta {
+    padding-inline-start: calc(8px + var(--space-3));
+  }
 }
 
 .flows-chip.run-status.status-running,
@@ -532,15 +834,6 @@
 
 /* A run's page. */
 
-.run-view {
-  height: 100%;
-  overflow: auto;
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
 .run-flow-link {
   border: 0;
   padding: 0;
@@ -550,21 +843,40 @@
   cursor: pointer;
 }
 
-.run-flow-link:hover:not(:disabled) {
+.run-flow-link:hover {
   text-decoration: underline;
 }
 
-.run-row {
+.run-menu {
+  padding-inline: var(--space-3);
+}
+
+.run-now {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.run-now:empty {
+  display: none;
+}
+
+.flow-banner.now {
+  border-color: var(--working);
+}
+
+.run-now-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .run-links {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .run-link {
@@ -575,6 +887,7 @@
   color: var(--fg);
   font: inherit;
   font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 button.run-link {
@@ -585,65 +898,110 @@ button.run-link:hover {
   background: var(--surface-2);
 }
 
+/* Calls: one line each, opening on what was recorded. */
+
 .run-timeline {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 .run-call {
-  padding: var(--space-1) var(--space-2);
-  border-inline-start: 2px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+
+.run-call:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.run-call summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 28px;
+  padding: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.run-call summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-call summary:hover {
+  background: var(--surface-1);
+}
+
+.run-call summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.run-call-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--idle);
+}
+
+.run-call.tone-you .run-call-mark {
+  background: var(--warning);
+}
+
+.run-call.tone-bad .run-call-mark {
+  background: var(--danger);
+}
+
+.run-call.state-started .run-call-mark {
+  background: var(--working);
+}
+
+.run-call.state-started.tone-you .run-call-mark {
+  background: var(--warning);
+}
+
+.run-call-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-call.tone-bad .run-call-text {
+  color: var(--danger);
+}
+
+.run-call.state-skipped .run-call-text,
+.run-call.state-planned .run-call-text {
+  color: var(--fg-muted);
+}
+
+.run-call-state,
+.run-call-time {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.run-call-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.run-call-fold {
+  flex: none;
+  align-self: center;
+  color: var(--fg-faint);
+}
+
+.run-call details[open] .run-call-fold {
+  transform: rotate(90deg);
+}
+
+.run-call-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-}
-
-.run-call.state-started {
-  border-inline-start-color: var(--working);
-}
-
-.run-call.state-planned {
-  border-inline-start-color: var(--accent);
-}
-
-.run-call.failed {
-  border-inline-start-color: var(--danger);
-}
-
-.run-call-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
   gap: var(--space-2);
-}
-
-.run-call-idx {
-  color: var(--fg-faint);
-  font-size: var(--text-xs);
-  min-width: 2ch;
-  text-align: end;
-}
-
-.run-call-name {
-  font-family: var(--font-mono);
-}
-
-.run-call-part summary {
-  cursor: pointer;
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.run-call-error {
-  color: var(--danger);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
+  padding: var(--space-1) var(--space-2) var(--space-3) calc(8px + var(--space-2) + var(--space-3));
 }
 
 .run-json,
@@ -660,8 +1018,29 @@ button.run-link:hover {
   overflow: auto;
 }
 
+.run-json.failed {
+  color: var(--danger);
+}
+
+.run-records > details {
+  border-top: 1px solid var(--line);
+}
+
+.run-records > details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.run-records > details > summary {
+  padding: var(--space-3) var(--space-2);
+  cursor: pointer;
+}
+
+.run-records > details[open] {
+  padding-bottom: var(--space-3);
+}
+
 .run-source {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   padding: var(--space-2) 0 var(--space-2) 5ch;
   border-radius: var(--radius-sm);
   background: var(--surface-1);
@@ -689,7 +1068,16 @@ button.run-link:hover {
   margin-top: var(--space-2);
 }
 
-.flow-tests details summary {
+.flow-test details[open] {
+  padding-bottom: var(--space-2);
+}
+
+.flow-test details > .run-link,
+.flow-test details > .run-timeline {
+  margin-inline-start: var(--space-5);
+}
+
+.flow-test > details > summary {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -698,7 +1086,7 @@ button.run-link:hover {
   padding: var(--space-1) var(--space-2);
 }
 
-.flow-test.failed details summary {
+.flow-test.failed > details > summary {
   color: var(--danger);
 }
 
@@ -744,9 +1132,4 @@ button.run-link:hover {
 
 .git-flow-activity {
   padding-inline-start: calc(var(--space-3) + var(--depth, 0) * 12px);
-}
-
-.run-agent-picker {
-  flex: 0 1 18rem;
-  min-width: 12rem;
 }

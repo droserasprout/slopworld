@@ -1,13 +1,12 @@
 //! Canned flow runs for the demo: one Deliver run of each status (a live one parked on the
 //! Inbox's review decision, one uncertain), a timeline for each, the diagrams of the demo
-//! flows, and the replies of Test, Try and Start. Run actions and starts apply in memory and
+//! flows, and the replies of Try and Start. Run actions and starts apply in memory and
 //! push `runs` like the daemon; a start whose key value has a live run is refused, naming it.
 //!
 //! Run r-13 is the Deliver scene's (`scenes.ts`): `DeliverScript` moves it through rebase,
 //! checks and the AI review to your decision, and on from the answer (`flows.ts` routes it).
 
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import DELIVER_TEST from "../../../slopd/src/flows/templates/deliver_test.star?raw";
 import type {
   FlowCallViewSchema,
   FlowDiagramSchema,
@@ -27,7 +26,11 @@ type LinkInit = MessageInitShape<typeof FlowLinkSchema>;
 const PROJECT = "p-slopworld";
 /** The preset-path-check worktree (`world.ts`), under review in run r-12. */
 const PRESET = "5f2c9a81d4e07b36";
-const HASH = "5e1f0c7d9a2b4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e";
+/** The Deliver source every canned run follows. */
+export const HASH = "5e1f0c7d9a2b4c6e8f1a3b5c7d9e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e";
+
+/** The decision on r-11's interrupted call (`flows.ts`). */
+export const INTERRUPTED = "d-6";
 
 /** Lines of the Deliver template (`flows.ts` DELIVER) that runs stop at. */
 export const LINE = {
@@ -40,9 +43,9 @@ export const LINE = {
   prompt: 75,
   toReview: 84,
   vmStatus: 32,
-  land: 90,
-  back: 95,
-  gaveUp: 98,
+  land: 91,
+  back: 96,
+  gaveUp: 99,
 } as const;
 
 /** The choices Deliver's `ask.host` offers. */
@@ -109,16 +112,16 @@ export const DELIVER_DIAGRAM: DiagramInit = {
       function: "deliver",
     },
     { id: "n42", kind: "call", label: "vm", line: 89, function: "deliver" },
-    { id: "n43", kind: "call", label: "wt.land", line: 90, function: "deliver" },
-    { id: "n44", kind: "branch", label: "not landed.ok", line: 91, function: "deliver" },
-    { id: "n45", kind: "call", label: "alert", line: 92, function: "deliver" },
-    { id: "n46", kind: "fail", label: "fail", line: 92, function: "deliver" },
-    { id: "n47", kind: "return", label: "return landed", line: 93, function: "deliver" },
-    { id: "n48", kind: "call", label: "card.update", line: 95, function: "deliver" },
-    { id: "n49", kind: "call", label: "fix", line: 96, function: "deliver" },
-    { id: "n50", kind: "call", label: "alert", line: 98, function: "deliver" },
-    { id: "n51", kind: "fail", label: "fail", line: 98, function: "deliver" },
-    { id: "n52", kind: "start", label: "Deliver", line: 100, function: "" },
+    { id: "n43", kind: "call", label: "wt.land", line: 91, function: "deliver" },
+    { id: "n44", kind: "branch", label: "not landed.ok", line: 92, function: "deliver" },
+    { id: "n45", kind: "call", label: "alert", line: 93, function: "deliver" },
+    { id: "n46", kind: "fail", label: "fail", line: 93, function: "deliver" },
+    { id: "n47", kind: "return", label: "return landed", line: 94, function: "deliver" },
+    { id: "n48", kind: "call", label: "card.update", line: 96, function: "deliver" },
+    { id: "n49", kind: "call", label: "fix", line: 97, function: "deliver" },
+    { id: "n50", kind: "call", label: "alert", line: 99, function: "deliver" },
+    { id: "n51", kind: "fail", label: "fail", line: 99, function: "deliver" },
+    { id: "n52", kind: "start", label: "Deliver", line: 101, function: "" },
   ],
   edges: [
     { from: "n0", to: "n1" },
@@ -216,26 +219,67 @@ const askArgs = (subject: string, notes: string) =>
     about: { $ref: "worktree" },
     title: `Deliver ${subject}`,
     text: `${subject}\n\nAI review: ${notes}`,
-    choices: DELIVER_CHOICES.map(({ key }) => key),
+    choices: DELIVER_CHOICES,
   });
+
+/** The AI review and the move to Review that lead up to an ask. */
+function reviewed(first: number, minutes: number, reviewer: string, card: LinkInit): CallInit[] {
+  const agent = { kind: "agent", id: reviewer, label: reviewer };
+  return [
+    {
+      idx: first,
+      name: "prompt",
+      argsJson: JSON.stringify({ name: "review-worktree", vars: { cards: card.label } }),
+      state: "finished",
+      outcomeJson: JSON.stringify(`Review the worktree for ${String(card.label)} ...`),
+      line: LINE.prompt,
+      startedMs: at(minutes),
+      finishedMs: at(minutes),
+    },
+    {
+      idx: first + 1,
+      name: "worker.spawn",
+      argsJson: JSON.stringify({ template: "claude-reviewer", one_shot: true }),
+      state: "finished",
+      outcomeJson: JSON.stringify({ $type: "Worker", agent: { name: reviewer }, task: { id: "t-200" } }),
+      line: LINE.spawn,
+      startedMs: at(minutes),
+      finishedMs: at(minutes - 0.1),
+      links: [agent],
+    },
+    {
+      idx: first + 2,
+      name: "worker.result",
+      argsJson: JSON.stringify({ task: "t-200", timeout: "1h" }),
+      state: "finished",
+      outcomeJson: JSON.stringify({ verdict: "approve", notes: "Looks right." }),
+      line: LINE.spawn,
+      startedMs: at(minutes - 0.1),
+      finishedMs: at(minutes - 3.6),
+      links: [agent],
+    },
+    {
+      idx: first + 3,
+      name: "card.update",
+      argsJson: JSON.stringify({ cards: [{ $ref: "card", key: card.label }], column: "review", assignee: "host" }),
+      state: "finished",
+      line: LINE.toReview,
+      startedMs: at(minutes - 3.6),
+      finishedMs: at(minutes - 3.6),
+      links: [card],
+    },
+  ];
+}
+
+const PRESET_CARD: LinkInit = { kind: "card", id: "SW-42", label: "SW-42" };
 
 /** A review round: rebase, the AI review, ask, and a fix after "changes". */
 function round(first: number, minutes: number, subject: LinkInit, decision: string, task: string): CallInit[] {
   return [
     rebase(first, minutes, false, [subject]),
+    ...reviewed(first + 1, minutes - 0.5, "review-1", PRESET_CARD),
     {
-      idx: first + 1,
-      name: "worker.result",
-      argsJson: JSON.stringify({ worker: { $ref: "worker" }, timeout: "1h" }),
-      state: "finished",
-      outcomeJson: JSON.stringify({ verdict: "approve", notes: "Looks right." }),
-      line: LINE.spawn,
-      startedMs: at(minutes - 0.5),
-      finishedMs: at(minutes - 4),
-      links: [{ kind: "agent", id: "review-2", label: "review-2" }],
-    },
-    {
-      idx: first + 2,
+      idx: first + 5,
       name: "ask.host",
       argsJson: askArgs(String(subject.label), "Looks right."),
       state: "finished",
@@ -246,7 +290,21 @@ function round(first: number, minutes: number, subject: LinkInit, decision: stri
       links: [{ kind: "decision", id: decision, label: "review" }, subject],
     },
     {
-      idx: first + 3,
+      idx: first + 6,
+      name: "card.update",
+      argsJson: JSON.stringify({
+        cards: [{ $ref: "card", key: "SW-42" }],
+        column: "in_progress",
+        assignee: { $ref: "agent", name: "lead" },
+      }),
+      state: "finished",
+      line: LINE.back,
+      startedMs: at(minutes - 30),
+      finishedMs: at(minutes - 30),
+      links: [PRESET_CARD],
+    },
+    {
+      idx: first + 7,
       name: "task.send",
       argsJson: JSON.stringify({
         to: { $ref: "agent" },
@@ -284,6 +342,7 @@ function run(summary: RunInit, calls: CallInit[], extra: Partial<Omit<DetailInit
       mode: "on",
       owner: "host",
       calls: calls.length,
+      sourceHash: HASH,
       ...summary,
     },
     detail: {
@@ -342,9 +401,9 @@ function cannedRuns(): CannedRun[] {
       },
       [
         ...round(0, 190, preset, "d-5", "t-201"),
-        rebase(4, 70, true, [preset]),
+        rebase(8, 70, true, [preset]),
         {
-          idx: 5,
+          idx: 9,
           name: "checks.run",
           argsJson: JSON.stringify({ worktree: { $ref: "worktree" }, timeout: "2h" }),
           state: "finished",
@@ -354,18 +413,15 @@ function cannedRuns(): CannedRun[] {
           finishedMs: at(60),
           links: [preset],
         },
+        ...reviewed(10, 60, "preset-review", PRESET_CARD),
         {
-          idx: 6,
+          idx: 14,
           name: "ask.host",
           argsJson: askArgs("preset-path-check", "approve, no notes."),
           state: "started",
           line: LINE.ask,
           startedMs: at(12),
-          links: [
-            { kind: "decision", id: "d-7", label: "review" },
-            { kind: "card", id: "SW-42", label: "SW-42" },
-            preset,
-          ],
+          links: [{ kind: "decision", id: "d-7", label: "review" }, PRESET_CARD, preset],
         },
       ],
       {
@@ -419,24 +475,25 @@ function cannedRuns(): CannedRun[] {
         status: "uncertain",
         subject: worktree("w-zones", "zone-picker"),
         key: "w-zones",
-        waitingOn: "your decision on an interrupted call",
+        waitingOn: "your decision on an uncertain call",
+        decision: INTERRUPTED,
         startedMs: at(300),
         updatedMs: at(240),
-        line: LINE.rebase,
+        line: LINE.checks,
       },
       [
-        rebase(0, 300, false, [worktree("w-zones", "zone-picker")]),
+        rebase(0, 300, true, [worktree("w-zones", "zone-picker")]),
         {
           idx: 1,
-          name: "worktree.rebase",
-          argsJson: JSON.stringify({ worktree: { $ref: "worktree" }, onto: "main" }),
+          name: "checks.run",
+          argsJson: JSON.stringify({ worktree: "w-zones", timeout: "2h" }),
           state: "started",
-          line: LINE.rebase,
+          line: LINE.checks,
           startedMs: at(240),
           links: [worktree("w-zones", "zone-picker")],
         },
       ],
-      { log: ["the daemon restarted while worktree.rebase ran"] },
+      { log: ["the daemon restarted while checks.run ran"] },
     ),
     run(
       {
@@ -491,7 +548,40 @@ function cannedRuns(): CannedRun[] {
   ];
 }
 
+/** What a passing test of Deliver scripted. */
+export const TEST_CALLS: CallInit[] = [
+  { idx: 0, name: "worktree.rebase", state: "finished", line: LINE.rebase, argsJson: '{"onto":"main"}' },
+  { idx: 1, name: "checks.run", state: "finished", line: LINE.checks, outcomeJson: '{"passed":true}' },
+  {
+    idx: 2,
+    name: "worker.result",
+    state: "finished",
+    line: LINE.spawn,
+    outcomeJson: '{"verdict":"approve","notes":"Looks right."}',
+  },
+  {
+    idx: 3,
+    name: "ask.host",
+    state: "finished",
+    line: LINE.ask,
+    argsJson: askArgs("sandbox-docs", "Looks right."),
+    outcomeJson: '{"choice":"land"}',
+  },
+  { idx: 4, name: "worktree.land", state: "finished", line: LINE.land },
+];
+
 const LIVE = new Set(["running", "waiting", "needs_you", "uncertain"]);
+/** Live runs that wait on you. */
+const PARKED = new Set(["needs_you", "uncertain"]);
+
+/** Where a step leaves its run. */
+interface StepStatus {
+  status: string;
+  waitingOn?: string;
+  deadlineMs?: bigint;
+  decision?: string;
+  line: number;
+}
 
 type StepCall = Omit<Extract<CallInit, { $typeName?: undefined }>, "idx" | "startedMs">;
 
@@ -523,34 +613,10 @@ export class DemoRuns {
       const found = this.#runs.find((each) => each.summary.id === params.id);
       return found ? { run: found.summary, ...found.detail } : undefined;
     });
-    daemon.change("flowRun", ({ params, request }) => this.#act(String(params.id), request));
+    daemon.change("flowRun", ({ params, request }) => this.act(String(params.id), request));
     daemon.change("flowStart", ({ params, request }) =>
       this.#start(String(params.name), String(request.inputsJson ?? "{}")),
     );
-    // Every test of the template passes; the first shows the calls it scripted.
-    daemon.change("flowTest", () => ({
-      tests: [...DELIVER_TEST.matchAll(/^def (test_\w+)/gm)].map((match, index) => ({
-        name: match[1],
-        passed: true,
-        line: DELIVER_TEST.slice(0, match.index).split("\n").length,
-        calls:
-          index === 0
-            ? [
-                { idx: 0, name: "worktree.rebase", state: "planned", line: LINE.rebase, argsJson: '{"onto":"main"}' },
-                { idx: 1, name: "checks.run", state: "planned", line: LINE.checks, outcomeJson: '{"passed":true}' },
-                {
-                  idx: 2,
-                  name: "worker.result",
-                  state: "planned",
-                  line: LINE.spawn,
-                  outcomeJson: '{"verdict":"approve"}',
-                },
-                { idx: 3, name: "ask.host", state: "planned", line: LINE.ask, outcomeJson: '{"choice":"land"}' },
-                { idx: 4, name: "worktree.land", state: "planned", line: LINE.land },
-              ]
-            : [],
-      })),
-    }));
     daemon.change("flowDryRun", ({ request }) => ({
       outcome: "waiting",
       calls: [
@@ -584,7 +650,7 @@ export class DemoRuns {
   /** Live and needing-you counts of a flow, for its summary. */
   counts(flow: string): { liveRuns: number; needsYou: number } {
     const runs = this.#runs.filter(({ summary }) => summary.flow === flow && LIVE.has(summary.status ?? ""));
-    return { liveRuns: runs.length, needsYou: runs.filter(({ summary }) => summary.status === "needs_you").length };
+    return { liveRuns: runs.length, needsYou: runs.filter(({ summary }) => PARKED.has(summary.status ?? "")).length };
   }
 
   /** The scene's run, put back as it starts: rebasing. A run a visitor started stays. */
@@ -601,14 +667,15 @@ export class DemoRuns {
     return this.#runs.find(({ summary }) => summary.id === SCRIPTED && LIVE.has(summary.status ?? ""));
   }
 
-  /** Finish the scripted run's open call with `outcome`, then record `next` calls (the last
-   * one started unless `done`), and set the run's status and wait. */
-  scriptedStep(
-    outcome: unknown,
-    next: StepCall[],
-    status: { status: string; waitingOn?: string; deadlineMs?: bigint; decision?: string; line: number },
-  ): boolean {
-    const found = this.scripted();
+  /** Move the scene's run on; see `step`. */
+  scriptedStep(outcome: unknown, next: StepCall[], status: StepStatus): boolean {
+    return this.step(SCRIPTED, outcome, next, status);
+  }
+
+  /** Finish a live run's open call with `outcome`, then record `next` calls (the last one
+   * started unless `done`), and set the run's status and wait. */
+  step(id: string, outcome: unknown, next: StepCall[], status: StepStatus): boolean {
+    const found = this.#runs.find(({ summary }) => summary.id === id && LIVE.has(summary.status ?? ""));
     if (!found) return false;
     const calls: CallInit[] = found.detail.calls ?? [];
     found.detail.calls = calls;
@@ -626,7 +693,7 @@ export class DemoRuns {
       updatedMs: now,
       finishedMs: status.status === "done" ? now : undefined,
     });
-    this.#publish([SCRIPTED]);
+    this.#publish([id]);
     return true;
   }
 
@@ -636,7 +703,7 @@ export class DemoRuns {
     queueMicrotask(() => this.daemon.emit({ case: "runs", value: { runs: ids } }));
   }
 
-  #act(id: string, request: Record<string, unknown>): RunInit {
+  act(id: string, request: Record<string, unknown>): RunInit {
     const found = this.#runs.find((each) => each.summary.id === id);
     if (!found) throw new DaemonHttpError(404, new Uint8Array(), `No run ${id}.`);
     const run = found.summary;
@@ -651,8 +718,9 @@ export class DemoRuns {
         throw new DaemonHttpError(409, new Uint8Array(), `Run ${id} has no uncertain call.`);
       }
       const last = found.detail.calls?.at(-1);
-      if (last) Object.assign(last, { state: action === "skip" ? "skipped" : "finished", finishedMs: now });
-      Object.assign(run, { status: "running", waitingOn: "" });
+      if (action === "skip" && last) Object.assign(last, { state: "skipped", finishedMs: now });
+      else if (last) Object.assign(last, { startedMs: now });
+      Object.assign(run, { status: "running", waitingOn: "", decision: undefined });
     } else if (action !== "reassign") {
       throw new DaemonHttpError(400, new Uint8Array(), `Unknown action ${action}.`);
     } else {
@@ -696,6 +764,7 @@ export class DemoRuns {
       updatedMs: now,
       calls: 0,
       line: LINE.rebase,
+      sourceHash: HASH,
     };
     this.#runs.unshift({
       summary,

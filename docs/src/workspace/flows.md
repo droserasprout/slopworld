@@ -5,9 +5,16 @@ a review, ask you, land. Flows handle the mechanics; agents handle the judgment.
 reacts to workspace events or starts when you start it, waits for agents and for you,
 and survives daemon restarts.
 
-**F7** opens Flows. It lists each project's flows with their mode, owner, approval, live
-runs and runs that need you. Select one to open its page: the source, its tests, a
-diagram and its runs.
+**F7** opens Flows. It lists the runs that need you first, then the running and the recent
+ones, each named after its subject, beside each project's flows with their mode, owner,
+approval and live runs. Select a flow to open its page:
+
+- **Overview**: its steps as a diagram, and its runs.
+- **Source** and **Tests**: the flow's two files in the editor.
+
+The diagram shows one function at a time, the main one first. A step marked **›** opens the
+function it calls; any other opens its source line. On a phone the diagram is a list of
+steps.
 
 ## Modes
 
@@ -165,9 +172,9 @@ Diagnostics never block saving. Errors block turning a flow on.
 
 ### Tests
 
-Tests live beside the flow in `NAME_test.star`, in the editor's second tab. Each `test_*`
+Tests live beside the flow in `NAME_test.star`, on its page's **Tests** tab. Each `test_*`
 function runs the flow against a script of call results, in order, and touches nothing.
-Tests run on save and with **Test**.
+Tests run on save and with **Run tests**.
 
 ```python
 WT = fake.worktree(name="flows", cards=[fake.card(key="SW-1")])
@@ -225,15 +232,16 @@ the diagram instead of marked on it. Cancel and start again to use the new versi
 
 The run page shows:
 
-- the timeline of calls, with arguments, results and links to tasks, agents, worktrees,
-  cards and decisions;
-- what it waits on and until when;
-- its inputs and its log (`print` output);
-- **Show the source this run follows**, the version it started on.
+- what it does now: the call it waits on and until when, or the decision it asks you for,
+  which you can answer there;
+- the timeline of calls, newest first, a line for each. Select one for its arguments,
+  result and links to tasks, agents, worktrees, cards and decisions;
+- the diagram with the way the run took, and the source of the version it started on;
+- its inputs and its log (`print` output).
 
-**Cancel run** withdraws its decisions and cancels open tasks it sent. Agents, worktrees
-and tasks it created stay. **Send fixes to** with **Reassign** sends its fix tasks to
-another agent from now on.
+The **⋯** menu acts on a live run. **Cancel run** withdraws its decisions and cancels open
+tasks it sent. Agents, worktrees and tasks it created stay. **Send fixes to** picks the
+agent that gets its fix tasks from now on.
 
 ### Waits
 
@@ -245,8 +253,9 @@ wait on several tasks, workers or runs at once.
 ### Uncertain calls
 
 Each call runs at most once. If the daemon stops in the middle of a call, the run cannot
-know whether it happened and becomes **uncertain**. Its page offers **Retry** (run the call
-again) and **Skip** (record it as not done and go on). Reads and board edits retry on their
+know whether it happened and becomes **uncertain**. It then needs you: answer on its page or
+in the Inbox with **Retry the call** (run it again), **Skip it** (record it as not done and
+go on) or **Cancel the run**. Reads and board edits retry on their
 own.
 
 ## Keys
@@ -295,7 +304,7 @@ owns may run only those also in the agent's **Host commands for flows**.
 ### Approval
 
 **Project Edit > Checks > Agent-written flows need your approval** is on by default. An
-agent-written flow then stays Off until you read it and select **Approve** on its page, or
+agent-written flow then stays Off until you read it and select **Approve** beside its source, or
 run `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints.
 Approval covers the version you saw and every file it loads: if any of them changed since you
 read it, nothing is approved. An agent's later edit resets it and stops the flow. You may dry-run an unapproved

@@ -90,6 +90,12 @@ export function compactAge(thenMs: bigint | number, nowMs = Date.now()): string 
   return `${Math.floor(seconds / 86400)}d`;
 }
 
+/** How long ago a moment was: "5m ago", or "just now". */
+export function agoText(thenMs: bigint | number, nowMs = Date.now()): string {
+  const age = compactAge(thenMs, nowMs);
+  return age === "now" ? "just now" : `${age} ago`;
+}
+
 /** Palette row text. */
 export function taskLabel(task: Task): string {
   return `${taskSummary(task)}  (${taskStatus(task.status)}, ${taskDirection(task)})  -  ${task.id}`;

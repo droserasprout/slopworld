@@ -1,12 +1,26 @@
-//! A flow's diagram as SVG: function groups, typed nodes, labelled edges, and live runs on the
-//! node of their current call. Clicking a node jumps the editor to its line; clicking a run
-//! marker opens that run. Geometry comes from `diagramLayout.ts`.
+//! A flow's diagram, one function at a time: the main one first, a helper on demand. A wide
+//! screen draws it as a graph that fits its width (`diagramLayout.ts`), a narrow one as a list
+//! of steps nested as in the source. Live runs stand on the node of their current call, and a
+//! run's page marks the way it took (`flowSteps.ts`). A step that calls a helper shows the
+//! helper; any other jumps to its source line.
 
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { statusLabel } from "../../app/services/runs";
-import type { FlowDiagram, RunSummary } from "../../protocol/gen/slopworld_pb";
+import { narrowScreen } from "../../platform/narrow";
+import type { FlowCallView, FlowDiagram, FlowDiagramNode, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
-import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, type PlacedNode } from "./diagramLayout";
+import { useValue } from "../../ui/reactive";
+import { GROUP_TITLE, layoutDiagram, NODE_HEIGHT, NODE_WIDTH } from "./diagramLayout";
+import {
+  enteredFunction,
+  flowFunctions,
+  functionDiagram,
+  type RunPath,
+  runMarks,
+  runPath,
+  runsPerFunction,
+  stepDepths,
+} from "./flowSteps";
 
 /** Characters of a label that fit a node; the full label is the node's tooltip. */
 const LABEL_FIT = 22;
@@ -25,9 +39,9 @@ const KIND_NAMES: Record<string, string> = {
   function: "Function",
 };
 
-function tooltip(placed: PlacedNode): string {
-  const { node, runs } = placed;
+function tooltip(node: FlowDiagramNode, runs: readonly RunSummary[], entered: string | undefined): string {
   const lines = [`${KIND_NAMES[node.kind] ?? node.kind}: ${node.label}`, node.line ? `line ${node.line}` : ""];
+  if (entered) lines.push(`Shows ${entered}`);
   for (const run of runs)
     lines.push(`run ${run.id}: ${statusLabel(run.status)}${run.waitingOn ? `, ${run.waitingOn}` : ""}`);
   return lines.filter(Boolean).join("\n");
@@ -43,116 +57,264 @@ export function runMenuItems(runs: readonly RunSummary[], onRun: (run: RunSummar
   }));
 }
 
+/** The run whose way is marked: its journal, and how it stands. */
+export interface TracedRun {
+  readonly calls: readonly Pick<FlowCallView, "line" | "name">[];
+  readonly status: string;
+}
+
+interface StepProps {
+  readonly drawn: FlowDiagram;
+  readonly marks: ReadonlyMap<string, readonly RunSummary[]>;
+  readonly path: RunPath | undefined;
+  readonly status: string;
+  entered(node: FlowDiagramNode): string | undefined;
+  open(node: FlowDiagramNode): void;
+  openRuns(marker: Element, runs: readonly RunSummary[]): void;
+}
+
 export function FlowDiagramView(props: {
   diagram: FlowDiagram;
-  runs: readonly RunSummary[];
+  runs?: readonly RunSummary[];
+  trace?: TracedRun;
   onJump: (line: number) => void;
-  onRun: (run: RunSummary) => void;
+  onRun?: (run: RunSummary) => void;
 }) {
-  // One run opens at once; several are listed under the marker, each reachable.
-  const openRuns = (marker: Element, runs: readonly RunSummary[]) => {
-    if (runs.length === 1) props.onRun(runs[0]!);
-    else openMenuUnder(marker, runMenuItems(runs, props.onRun));
+  const narrow = useValue(narrowScreen);
+  const names = createMemo(() => flowFunctions(props.diagram));
+  const [chosen, setChosen] = createSignal("");
+  // An edit may drop the function on show: the main one takes its place.
+  const shown = () => (names().includes(chosen()) ? chosen() : (names()[0] ?? ""));
+  const runs = () => props.runs ?? [];
+  const counts = createMemo(() => runsPerFunction(props.diagram, runs()));
+  const drawn = createMemo(() => functionDiagram(props.diagram, shown()));
+  const marks = createMemo(() => runMarks(props.diagram, shown(), runs()));
+  const path = createMemo(() =>
+    props.trace ? runPath(props.diagram, shown(), drawn(), props.trace.calls, props.trace.status) : undefined,
+  );
+  const entered = (node: FlowDiagramNode) => enteredFunction(props.diagram, node);
+  const open = (node: FlowDiagramNode) => {
+    const helper = entered(node);
+    if (helper) setChosen(helper);
+    else props.onJump(node.line);
   };
-  const layout = createMemo(() => layoutDiagram(props.diagram, props.runs));
+  // One run opens at once; several are listed under the marker, each reachable.
+  const openRuns = (marker: Element, at: readonly RunSummary[]) => {
+    const onRun = props.onRun ?? (() => undefined);
+    if (at.length === 1) onRun(at[0]!);
+    else openMenuUnder(marker, runMenuItems(at, onRun));
+  };
   return (
     <Show
-      when={layout().nodes.length}
+      when={props.diagram.nodes.length}
       fallback={<p class="flows-dim">No diagram yet: the daemon draws one once the flow parses.</p>}
     >
       <div class="flow-diagram">
-        <svg
-          width={layout().width}
-          height={layout().height}
-          viewBox={`0 0 ${layout().width} ${layout().height}`}
-          role="img"
-          aria-label="Flow diagram"
+        <Show when={names().length > 1}>
+          <nav class="flow-functions" aria-label="Functions">
+            <For each={names()}>
+              {(name) => (
+                <button
+                  type="button"
+                  class={["flow-function", { active: shown() === name }]}
+                  aria-pressed={shown() === name ? "true" : "false"}
+                  onClick={() => setChosen(name)}
+                >
+                  {name || "module"}
+                  <Show when={counts().get(name)}>
+                    {(count) => (
+                      <span
+                        class="flow-function-runs"
+                        title={count() === 1 ? "1 live run here" : `${count()} live runs here`}
+                      >
+                        {count()}
+                      </span>
+                    )}
+                  </Show>
+                </button>
+              )}
+            </For>
+          </nav>
+        </Show>
+        <Show
+          when={narrow()}
+          fallback={
+            <Graph
+              drawn={drawn()}
+              marks={marks()}
+              path={path()}
+              status={props.trace?.status ?? ""}
+              entered={entered}
+              open={open}
+              openRuns={openRuns}
+            />
+          }
         >
-          <defs>
-            <marker id="flow-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M 0 0 L 8 4 L 0 8 z" class="flow-diagram-arrow" />
-            </marker>
-          </defs>
-          <For each={layout().groups} keyed={(group) => group.name}>
-            {(group) => (
-              <g class="flow-diagram-group">
-                <rect x={group().x} y={group().y} width={group().width} height={group().height} rx="8" />
-                <text x={group().x + 10} y={group().y + 16}>
-                  {group().name ? `def ${group().name}` : "module"}
-                </text>
-              </g>
-            )}
-          </For>
-          <For each={layout().edges}>
-            {(placed) => (
-              <g class={["flow-diagram-edge", { back: placed.back }]}>
-                <path d={placed.path} marker-end="url(#flow-arrow)" />
-                <Show when={placed.edge.label}>
-                  <text x={placed.labelX} y={placed.labelY}>
-                    {placed.edge.label}
-                  </text>
-                </Show>
-              </g>
-            )}
-          </For>
-          <For each={layout().nodes} keyed={(placed) => placed.node.id}>
-            {(placed) => (
-              <g
-                class={["flow-diagram-node", `kind-${placed().node.kind}`, { live: placed().runs.length > 0 }]}
-                role="button"
-                tabindex="0"
-                aria-label={tooltip(placed())}
-                onClick={() => props.onJump(placed().node.line)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  props.onJump(placed().node.line);
-                }}
-              >
-                <title>{tooltip(placed())}</title>
-                <rect
-                  x={placed().x}
-                  y={placed().y}
-                  width={NODE_WIDTH}
-                  height={NODE_HEIGHT}
-                  rx={["start", "return", "fail", "function"].includes(placed().node.kind) ? 15 : 4}
-                />
-                <text x={placed().x + NODE_WIDTH / 2} y={placed().y + NODE_HEIGHT / 2 + 4} text-anchor="middle">
-                  {fit(placed().node.label)}
-                </text>
-                <Show when={placed().runs.length}>
-                  <g
-                    class={["flow-diagram-runs", `status-${placed().runs[0]!.status}`]}
-                    role="button"
-                    tabindex="0"
-                    aria-label={
-                      placed().runs.length === 1
-                        ? `Open run ${placed().runs[0]!.id}`
-                        : `${placed().runs.length} runs here`
-                    }
-                    aria-haspopup={placed().runs.length > 1 ? "menu" : undefined}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openRuns(event.currentTarget, placed().runs);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      openRuns(event.currentTarget, placed().runs);
-                    }}
-                  >
-                    <circle cx={placed().x + NODE_WIDTH - 2} cy={placed().y + 2} r="9" />
-                    <text x={placed().x + NODE_WIDTH - 2} y={placed().y + 6} text-anchor="middle">
-                      {placed().runs.length}
-                    </text>
-                  </g>
-                </Show>
-              </g>
-            )}
-          </For>
-        </svg>
+          <Steps
+            drawn={drawn()}
+            marks={marks()}
+            path={path()}
+            status={props.trace?.status ?? ""}
+            entered={entered}
+            open={open}
+            openRuns={openRuns}
+          />
+        </Show>
       </div>
     </Show>
+  );
+}
+
+/** Enter and Space act as a click on an SVG control. */
+const pressed = (act: (target: Element) => void) => (event: KeyboardEvent & { currentTarget: Element }) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  event.stopPropagation();
+  act(event.currentTarget);
+};
+
+/** How a node stands to the traced run. */
+const traceClass = (path: RunPath | undefined, id: string, status: string) =>
+  path ? (path.at === id ? ["taken", "at", `status-${status}`] : path.nodes.has(id) ? ["taken"] : ["untaken"]) : [];
+
+function Graph(props: StepProps) {
+  const layout = createMemo(() => layoutDiagram(props.drawn, props.marks));
+  const height = () => Math.max(0, layout().height - GROUP_TITLE);
+  const taken = (edge: { from: string; to: string }) =>
+    !!props.path && [...props.path.edges].some((each) => each.from === edge.from && each.to === edge.to);
+  return (
+    <svg
+      class={{ traced: !!props.path }}
+      style={{ "max-width": `${layout().width}px` }}
+      viewBox={`0 ${GROUP_TITLE} ${layout().width} ${height()}`}
+      role="img"
+      aria-label="Flow diagram"
+    >
+      <defs>
+        {/* Sized in the diagram's units, so a taken edge is thicker with the same head. */}
+        <marker
+          id="flow-arrow"
+          viewBox="0 0 8 8"
+          refX="7"
+          refY="4"
+          markerWidth="8"
+          markerHeight="8"
+          markerUnits="userSpaceOnUse"
+          orient="auto"
+        >
+          <path d="M 0 0 L 8 4 L 0 8 z" class="flow-diagram-arrow" />
+        </marker>
+      </defs>
+      <For each={layout().edges}>
+        {(placed) => (
+          <g class={["flow-diagram-edge", { back: placed.back, taken: taken(placed.edge) }]}>
+            <path d={placed.path} marker-end="url(#flow-arrow)" />
+            <Show when={placed.edge.label}>
+              <text x={placed.labelX} y={placed.labelY}>
+                {placed.edge.label}
+              </text>
+            </Show>
+          </g>
+        )}
+      </For>
+      <For each={layout().nodes} keyed={(placed) => placed.node.id}>
+        {(placed) => {
+          const helper = () => props.entered(placed().node);
+          const tip = () => tooltip(placed().node, placed().runs, helper());
+          return (
+            <g
+              class={[
+                "flow-diagram-node",
+                `kind-${placed().node.kind}`,
+                { live: placed().runs.length > 0, helper: !!helper() },
+                ...traceClass(props.path, placed().node.id, props.status),
+              ]}
+              role="button"
+              tabindex="0"
+              aria-label={tip()}
+              onClick={() => props.open(placed().node)}
+              onKeyDown={pressed(() => props.open(placed().node))}
+            >
+              <title>{tip()}</title>
+              <rect
+                x={placed().x}
+                y={placed().y}
+                width={NODE_WIDTH}
+                height={NODE_HEIGHT}
+                rx={["start", "return", "fail", "function"].includes(placed().node.kind) ? 15 : 4}
+              />
+              <text x={placed().x + NODE_WIDTH / 2} y={placed().y + NODE_HEIGHT / 2 + 4} text-anchor="middle">
+                {fit(placed().node.label)}
+                {helper() ? " ›" : ""}
+              </text>
+              <Show when={placed().runs.length}>
+                <g
+                  class={["flow-diagram-runs", `status-${placed().runs[0]!.status}`]}
+                  role="button"
+                  tabindex="0"
+                  aria-label={
+                    placed().runs.length === 1
+                      ? `Open run ${placed().runs[0]!.id}`
+                      : `${placed().runs.length} runs here`
+                  }
+                  aria-haspopup={placed().runs.length > 1 ? "menu" : undefined}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.openRuns(event.currentTarget, placed().runs);
+                  }}
+                  onKeyDown={pressed((target) => props.openRuns(target, placed().runs))}
+                >
+                  <circle cx={placed().x + NODE_WIDTH - 2} cy={placed().y + 2} r="9" />
+                  <text x={placed().x + NODE_WIDTH - 2} y={placed().y + 6} text-anchor="middle">
+                    {placed().runs.length}
+                  </text>
+                </g>
+              </Show>
+            </g>
+          );
+        }}
+      </For>
+    </svg>
+  );
+}
+
+/** The same steps as a list, nested as in the source. */
+function Steps(props: StepProps) {
+  const depths = createMemo(() => stepDepths(props.drawn));
+  const steps = () => props.drawn.nodes.filter((node) => node.kind !== "start" && node.kind !== "function");
+  // The first step is a level below the start only when a loop or branch opens there.
+  const text = (node: FlowDiagramNode) => (node.kind === "branch" ? `if ${node.label}` : node.label);
+  return (
+    <ol class={["flow-steps", { traced: !!props.path }]}>
+      <For each={steps()} keyed={(node) => node.id}>
+        {(node) => {
+          const runs = () => props.marks.get(node().id) ?? [];
+          return (
+            <li
+              class={["flow-step", `kind-${node().kind}`, ...traceClass(props.path, node().id, props.status)]}
+              style={{ "--depth": depths().get(node().id) ?? 0 }}
+            >
+              <button type="button" class="flow-step-main" onClick={() => props.open(node())}>
+                <span class="flow-step-mark" aria-hidden="true" />
+                <span class="flow-step-text">{text(node())}</span>
+                <Show when={props.entered(node())}>
+                  <span class="flows-dim">›</span>
+                </Show>
+              </button>
+              <Show when={runs().length}>
+                <button
+                  type="button"
+                  class={["flow-step-runs", `status-${runs()[0]!.status}`]}
+                  aria-label={runs().length === 1 ? `Open run ${runs()[0]!.id}` : `${runs().length} runs here`}
+                  onClick={(event) => props.openRuns(event.currentTarget, runs())}
+                >
+                  {runs().length === 1 ? `#${runs()[0]!.id}` : `${runs().length} runs`}
+                </button>
+              </Show>
+            </li>
+          );
+        }}
+      </For>
+    </ol>
   );
 }

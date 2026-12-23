@@ -1,9 +1,9 @@
-//! The Flows view: every flow by project with its mode, owner, approval and runs, and each
-//! project's runs grouped by subject; create a flow (empty or a copy of a built-in template such
-//! as Deliver) or open one in its page (`FlowView`). The flow list and the templates belong to
+//! The Flows view: every run by what it asks of you, and beside it every flow by project with
+//! its mode and approval; create a flow (empty or a copy of a built-in template such as Deliver)
+//! or open one in its page (`FlowView`). The flow list and the templates belong to
 //! `FlowsService`, the runs to `RunsService`.
 
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import {
   approvalLabel,
@@ -16,7 +16,6 @@ import {
 } from "../../app/services/flows";
 import type { FlowSummary, Project, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Field, Status, TextInput } from "../../ui/kit/Fields";
-import { Icon } from "../../ui/kit/Icon";
 import { openDialog } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
@@ -43,8 +42,8 @@ export function toggleFlows(app: AppContext): void {
 }
 
 /** One flow's page; opening it again brings the open page forward. */
-function openFlow(app: AppContext, project: string, name: string): void {
-  app.workspace.open("flow", { project, name }, { reuseBy: ["project", "name"] });
+function openFlow(app: AppContext, project: string, name: string, tab?: "source"): void {
+  app.workspace.open("flow", tab ? { project, name, tab } : { project, name }, { reuseBy: ["project", "name"] });
 }
 
 /** A project's display name from the catalog, else its ID. */
@@ -88,12 +87,9 @@ function FlowsView(props: ViewProps) {
   );
 
   const groups = () => flowsByProject(list()?.flows ?? []);
-  const runsOf = (project: string) => runList().filter((run) => run.project === project);
-  /** Projects with runs but no flow listed (a flow deleted while its runs remain). */
-  const runOnly = createMemo(() => {
-    const listed = new Set(groups().map((group) => group.project));
-    return [...new Set(runList().map((run) => run.project))].filter((project) => !listed.has(project));
-  });
+  /** Rows name their project only when there are several. */
+  const manyProjects = () =>
+    new Set([...groups().map(({ project }) => project), ...runList().map(({ project }) => project)]).size > 1;
 
   return (
     <section class="flows-view">
@@ -110,38 +106,39 @@ function FlowsView(props: ViewProps) {
         </Button>
       </header>
       <Status busy={loading() && !list()} error={error()} />
-      <Show when={list() && !groups().length}>
-        <EmptyState>
-          No flows yet. A flow is a Starlark program that reacts to what happens in a project: create one with New flow.
-        </EmptyState>
-      </Show>
-      <For each={groups()} keyed={(group) => group.project}>
-        {(group) => (
-          <section class="flows-project">
-            <h2>{projectLabel(catalog(), group().project)}</h2>
-            <ul class="flows-list">
-              <For each={group().flows} keyed={(flow) => flow.name}>
-                {(flow) => <FlowRow flow={flow()} />}
-              </For>
-            </ul>
-            <Show when={runsOf(group().project).length}>
-              <h3 class="flows-runs-title">Runs</h3>
-              <RunsList runs={runsOf(group().project)} showFlow />
-            </Show>
-          </section>
-        )}
-      </For>
-      <For each={runOnly()}>
-        {(project) => (
-          <section class="flows-project">
-            <h2>{projectLabel(catalog(), project)}</h2>
-            <RunsList runs={runsOf(project)} showFlow />
-          </section>
-        )}
-      </For>
       <Show when={runsError()}>
         <div class="status-line error">Runs could not be read: {runsError()}</div>
       </Show>
+      <div class="flows-columns">
+        <RunsList
+          runs={runList()}
+          showFlow
+          project={manyProjects() ? (id) => projectLabel(catalog(), id) : undefined}
+          empty="No runs yet. Start a flow from its page."
+        />
+        <div class="flows-projects">
+          <Show when={list() && !groups().length}>
+            <EmptyState>
+              No flows yet. A flow is a Starlark program that reacts to what happens in a project: create one with New
+              flow.
+            </EmptyState>
+          </Show>
+          <For each={groups()} keyed={(group) => group.project}>
+            {(group) => (
+              <section class="flows-project">
+                <h2>
+                  Flows <span class="flows-dim">{projectLabel(catalog(), group().project)}</span>
+                </h2>
+                <ul class="flows-list">
+                  <For each={group().flows} keyed={(flow) => flow.name}>
+                    {(flow) => <FlowRow flow={flow()} />}
+                  </For>
+                </ul>
+              </section>
+            )}
+          </For>
+        </div>
+      </div>
     </section>
   );
 }
@@ -153,49 +150,32 @@ function FlowRow(props: { flow: FlowSummary }) {
     <li>
       <button type="button" class="flows-row" onClick={() => openFlow(app, props.flow.project, props.flow.name)}>
         <span class="flows-row-name">
-          <Icon slot="flows" />
           <strong>{props.flow.title || props.flow.name}</strong>
-          <Show when={props.flow.title && props.flow.title !== props.flow.name}>
+          <Show when={props.flow.title && props.flow.title.toLowerCase() !== props.flow.name}>
             <span class="flows-dim">{props.flow.name}</span>
           </Show>
         </span>
         <span class="flows-row-meta">
-          <span class={["flows-chip", `mode-${mode()}`]}>{MODE_LABELS[mode()]}</span>
+          <Show when={props.flow.liveRuns}>
+            <span class="flows-dim">{props.flow.liveRuns} live</span>
+          </Show>
           <Show when={!props.flow.valid}>
             <span class="flows-chip invalid" title="Errors or failing tests: it cannot run until they are fixed">
               invalid
             </span>
           </Show>
-          <Show
-            when={props.flow.approval === "pending"}
-            fallback={
-              <Show when={props.flow.approval}>
-                <span class="flows-dim" title="Approval">
-                  {approvalLabel(props.flow.approval)}
-                </span>
-              </Show>
-            }
-          >
+          <Show when={props.flow.approval === "pending"}>
             <span class="flows-chip pending" title="An agent wrote it: approve it before turning it on">
               {approvalLabel(props.flow.approval)}
             </span>
           </Show>
-          <span class="flows-dim" title="Owner">
-            {ownerLabel(props.flow.owner)}
-          </span>
-          <Show when={props.flow.liveRuns}>
-            <span class="flows-dim">
-              {props.flow.liveRuns === 1 ? "1 live run" : `${props.flow.liveRuns} live runs`}
-            </span>
-          </Show>
-          <Show when={props.flow.needsYou}>
-            <span class="flows-chip needs-you">
-              {props.flow.needsYou === 1 ? "1 run needs you" : `${props.flow.needsYou} runs need you`}
-            </span>
-          </Show>
+          <span class={["flows-chip", `mode-${mode()}`]}>{MODE_LABELS[mode()]}</span>
         </span>
-        <Show when={props.flow.description}>
-          <span class="flows-row-description">{props.flow.description}</span>
+        <Show when={props.flow.description || ownerLabel(props.flow.owner) !== "you"}>
+          <span class="flows-row-description">
+            {props.flow.description}
+            <Show when={ownerLabel(props.flow.owner) !== "you"}> By {props.flow.owner}.</Show>
+          </span>
         </Show>
       </button>
     </li>
@@ -248,7 +228,7 @@ function NewFlowForm(props: { close: () => void; project?: string; template?: st
       () => flows.save(newFlowSave(chosen, text, template())),
       () => {
         props.close();
-        openFlow(app, chosen, text);
+        openFlow(app, chosen, text, "source");
       },
     );
   };
