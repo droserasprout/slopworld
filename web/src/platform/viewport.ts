@@ -35,6 +35,7 @@ export function bindVisualViewport(): void {
   const root = document.documentElement;
   const apply = () => {
     root.style.setProperty("--viewport-h", `${shellHeight(view, window.innerHeight)}px`);
+    root.toggleAttribute("data-soft-keyboard", keyboardCovers(view, window.innerHeight));
     // The page itself never scrolls; undo the pan that brings a focused input into view.
     if (view.scale <= 1.01 && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
   };

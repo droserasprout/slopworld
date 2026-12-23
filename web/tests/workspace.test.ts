@@ -104,12 +104,12 @@ describe("workspace store", () => {
     expect(synced.focused.get()).toBe(a);
     expect(groups(synced.layout.get()!).map((g) => g.panes[0]!.props.n)).toEqual(["a", "b"]);
 
-    const remote = preferences({ workspace: { sidebarTab: "files" } });
+    const remote = preferences({ workspace: { sidebarVisible: true } });
     const live = new Workspace(() => true, remote);
     live.restore();
-    remote.layers.set({ shared: {}, device: { workspace: { focused: b, active: {}, sidebarTab: "git" } } });
+    remote.layers.set({ shared: {}, device: { workspace: { focused: b, active: {}, sidebarVisible: false } } });
     expect(live.focused.get()).toBe(a);
-    expect(live.sidebarTab.get()).toBe("git");
+    expect(live.sidebarVisible.get()).toBe(false);
   });
 
   it("falls back to the first pane when the cached focus names no pane", () => {
@@ -153,13 +153,13 @@ describe("workspace store persistence", () => {
     expect(activeOf(workspace.layout.get())).toEqual([reader, terminal]);
     workspace.focus(editor);
 
-    const { preferences } = devicePreferences({ workspace: { sidebarTab: "git" } });
+    const { preferences } = devicePreferences({ workspace: { sidebarVisible: false } });
     const restored = new Workspace(() => true, preferences);
     restored.restore();
     expect(views(restored.layout.get())).toEqual([["editor", "reader"], ["terminal"]]);
     expect(activeOf(restored.layout.get())).toEqual([editor, terminal]);
     expect(restored.focused.get()).toBe(editor);
-    expect(restored.sidebarTab.get()).toBe("git");
+    expect(restored.sidebarVisible.get()).toBe(false);
     expect(findPane(restored.layout.get()!, reader)?.pane.props).toEqual({ path: "b.md" });
   });
 
@@ -175,21 +175,30 @@ describe("workspace store persistence", () => {
     workspace.close(reader);
     expect(set).not.toHaveBeenCalled();
 
-    workspace.showSidebarTab("git");
-    expect(set.mock.calls.at(-1)![2]).toEqual({ sidebarTab: "git", sidebarVisible: true, sidebarTabOpen: true });
+    workspace.toggleSidebar();
+    expect(set.mock.calls.at(-1)![2]).toEqual({ sidebarVisible: false });
   });
 
-  it("a tab key asks for focus when it shows the tab, a tab button never does", () => {
-    const workspace = new Workspace(() => true);
-    workspace.restore();
-    const requests = () => workspace.tabFocusRequest.get();
-    workspace.showSidebarTab("files");
-    expect(requests()).toBe(0);
-    workspace.toggleSidebarTabByKey("git");
-    expect([workspace.sidebarTab.get(), workspace.sidebarTabOpen.get(), requests()]).toEqual(["git", true, 1]);
-    // A second press hides the tab and asks for nothing.
-    workspace.toggleSidebarTabByKey("git");
-    expect([workspace.sidebarTabOpen.get(), requests()]).toEqual([false, 1]);
+  it("keeps the splits as they were around a screen", () => {
+    const { workspace, editor, reader, terminal } = cachedLayout();
+    const before = activeOf(workspace.layout.get());
+    // A screen never makes a split of its own.
+    workspace.open("board", {}, { side: "down" });
+    expect(groups(workspace.layout.get()!)).toHaveLength(2);
+    workspace.focus(terminal);
+    expect(activeOf(workspace.layout.get())).toEqual(before);
+    expect([editor, reader, terminal].every((id) => findPane(workspace.layout.get()!, id))).toBe(true);
+  });
+
+  it("shows a session where it is already open, else over the last terminal", () => {
+    const { workspace, terminal } = cachedLayout();
+    workspace.open("board");
+    workspace.show("terminal", { session: "other" });
+    expect(workspace.focused.get()).toBe(terminal);
+    expect(workspace.focusedPane()?.props).toEqual({ session: "other" });
+    workspace.open("board");
+    workspace.show("terminal", { session: "other" });
+    expect(workspace.focused.get()).toBe(terminal);
   });
 
   it("open with reuseBy activates the existing pane instead of adding one", () => {

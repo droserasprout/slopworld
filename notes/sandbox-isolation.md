@@ -3,7 +3,7 @@
 Threat model: agents are trusted tools that can make mistakes or follow a bad prompt. The
 sandbox keeps them away from secrets, other projects and daemon authority; the rest of
 the host stays visible and writable so toolchains, devices and local services work. It does not try to stop an agent that deliberately engineers an escape through
-race windows or the operator's own UI actions (Git tab mutations, mount sources it can
+race windows or the operator's own UI actions (Code screen Git mutations, mount sources it can
 rewrite); run such agents in a VM.
 
 Within `slopd/src/`, `sandbox/bind/` builds mounts (`access.rs` resolves hide,

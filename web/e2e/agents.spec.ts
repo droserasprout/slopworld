@@ -244,6 +244,7 @@ test("Resume lists supported agents and reports missing conversation history", a
           }),
         ),
       );
+      if (provider === providers[0]) await page.getByRole("treeitem", { name: /^Stopped/ }).click();
       await expect(row(page, session)).toBeVisible();
       const list = await palette(page, "Agent: Resume");
       await list.getByText(new RegExp(session)).click();

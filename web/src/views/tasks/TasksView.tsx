@@ -1,4 +1,4 @@
-//! Tasks sidebar tab: the host's durable task board. Rows stay
+//! The Queue's Tasks page: the host's durable task board. Rows stay
 //! compact; the full conversation and actions live in the task reader. Click opens a
 //! task, Ctrl+click toggles it, Shift+click selects a range, right-click acts on the
 //! selection. Keys reach the rows through `browse/keyboardRows.ts`: Enter opens, the menu key acts.
@@ -8,14 +8,8 @@ import { type AppContext, useApp } from "../../app/context";
 import { compactAge, type TaskStatus, taskDirection, taskStatus, taskSummary } from "../../app/services/tasks";
 import { Value } from "../../hub/value";
 import type { Task } from "../../protocol/gen/slopworld_pb";
-import { useMinuteClock } from "../../ui/clock";
-import { fail } from "../../ui/kit/failure";
-import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
-import { useValue } from "../../ui/reactive";
-import { openTask, taskMenu } from "../../views/tasks/taskActions";
-import { keyboardRows } from "../browse/keyboardRows";
-import type { SidebarTab } from "../registry";
-import { TabAction } from "../TabAction";
+import { keyboardRows } from "../../sidebar/browse/keyboardRows";
+import { TabAction } from "../../sidebar/TabAction";
 import {
   agentNames,
   DIRECTION_LABELS,
@@ -27,8 +21,17 @@ import {
   TaskFilters,
   TaskSelection,
   taskRows,
-} from "./taskBoard";
-import "./tasks.css";
+} from "../../sidebar/tasks/taskBoard";
+import { useMinuteClock } from "../../ui/clock";
+import { fail } from "../../ui/kit/failure";
+import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
+import { useValue } from "../../ui/reactive";
+import { focusOnRequest } from "../browse/CodeColumn";
+import { QueueHead } from "../inbox/QueueHead";
+import type { ViewDefinition, ViewProps } from "../registry";
+import { type Screen, toggleScreen } from "../screens";
+import { openTask, taskMenu } from "./taskActions";
+import "../../sidebar/tasks/tasks.css";
 
 /** Board state outlives the tab: filters and selection survive switching tabs. */
 const filters = new Value(new TaskFilters());
@@ -115,13 +118,13 @@ function filterItems(app: AppContext): MenuItem[] {
   ];
 }
 
-/** The filter menu under `anchor`, or under the tab's filter button (Task: Filter). */
+/** The filter menu under `anchor`, or under the page's filter button (Task: Filter). */
 export function openTaskFilterMenu(app: AppContext, anchor?: Element): void {
   if (anchor) {
     openMenuUnder(anchor, () => filterItems(app));
     return;
   }
-  app.workspace.revealSidebarTab("tasks");
+  app.workspace.open("tasks", {}, { reuseBy: [] });
   requestAnimationFrame(() => {
     const button = document.getElementById("tasks-filter");
     if (button) openMenuUnder(button, () => filterItems(app));
@@ -167,7 +170,7 @@ const STATUS_CLASS: Record<TaskStatus, string> = {
   canceled: "canceled",
 };
 
-function TasksTab() {
+function TasksView(props: ViewProps) {
   const app = useApp();
   const tasks = app.services.tasks;
   const feed = useValue(tasks.feed.value);
@@ -176,12 +179,18 @@ function TasksTab() {
   const shownFilters = useValue(filters);
   const picked = useValue(selection);
   const now = useMinuteClock();
-  onSettled(() => {
-    const release = tasks.retain();
-    // Entering the tab reads the board again.
-    void tasks.feed.refresh().catch(() => {});
-    return release;
-  });
+  let root!: HTMLElement;
+  createEffect(
+    () => props.visible(),
+    (visible) => {
+      if (!visible) return;
+      const release = tasks.retain();
+      // Entering the page reads the board again.
+      void tasks.feed.refresh().catch(() => {});
+      return release;
+    },
+  );
+  onSettled(() => focusOnRequest(app, () => root));
 
   const all = () => feed() ?? [];
   const rows = createMemo(() => taskRows(all(), shownFilters()));
@@ -214,7 +223,10 @@ function TasksTab() {
       : "No tasks match the current filters.";
 
   return (
-    <section class="tasks-board" aria-label="Tasks">
+    <section class="tasks-board" aria-label="Tasks" ref={root}>
+      <QueueHead page="tasks">
+        <TasksActions />
+      </QueueHead>
       <Show when={loadError()}>
         {(error) => (
           <p class="tasks-note danger" role="alert">
@@ -261,13 +273,19 @@ function TasksTab() {
   );
 }
 
-export const tasksTab: SidebarTab = {
+export const tasksView: ViewDefinition = {
+  id: "tasks",
+  icon: "check",
+  title: () => "Tasks",
+  component: TasksView,
+};
+
+export const tasksScreen: Screen = {
   id: "tasks",
   title: "Tasks",
-  icon: "check",
-  key: "F5",
-  order: 5,
-  component: TasksTab,
-  actions: TasksActions,
+  command: "sidebar.tasks",
+  keys: ["F5"],
+  shows: ({ view }) => view === "tasks",
+  toggle: (app) => toggleScreen(app, "tasks"),
   refresh: (app) => refreshTasks(app),
 };

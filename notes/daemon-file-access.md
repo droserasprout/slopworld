@@ -35,7 +35,7 @@ seconds, so a file created meanwhile shows up only after that. The client
 (`web/src/app/services/fileFinder.ts`) asks only a daemon that reports `find_files`;
 aborting the last request waiting on a walk kills it.
 
-`files/search.rs` runs one ripgrep per checkout for the Search tab: two threads each, at
+`files/search.rs` runs one ripgrep per checkout for a search in Code: two threads each, at
 most four runs at a time, and 20 seconds per run, after which the matches found so far
 return marked truncated. The client (`web/src/app/services/search.ts`) aborts a run when
 another starts or the tab closes, which kills its ripgrep.
@@ -51,4 +51,4 @@ commands that deliberately create a new session or process group escape this bou
 
 Previews, saves, and directory browsing require root capability. Omitting a
 preview root permits unscoped reads; browsing does not use preview scopes.
-The Files UI (`web/src/sidebar/files/`) owns captured roots and reader identity.
+The Files UI (`web/src/views/browse/`) owns captured roots and reader identity.

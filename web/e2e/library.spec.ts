@@ -1,12 +1,12 @@
 import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
 import { expect, protobuf, test } from "./fixtures";
 
-// The Library tab: sections, search, type and project filters,
+// The Library screen: sections, search, type and project filters,
 // the details pane and the row menu.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 
-test("the Library tab groups, searches, filters, details and deletes entries", async ({ page }) => {
+test("the Library screen groups, searches, filters, details and deletes entries", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   const created = await page.request.post(
@@ -23,7 +23,10 @@ test("the Library tab groups, searches, filters, details and deletes entries", a
   );
   expect(created.ok(), await created.text()).toBe(true);
 
-  await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: /^Library/ })
+    .click();
   const library = page.getByRole("region", { name: "Library", exact: true });
   const entries = library.getByRole("tree", { name: "Library entries" });
   const heading = (name: string) =>
@@ -58,7 +61,7 @@ test("the Library tab groups, searches, filters, details and deletes entries", a
   // Selecting a reusable prompt shows its details with Edit and Copy text.
   await row("e2e-note").click();
   const details = page.getByRole("region", { name: "Details: e2e-note" });
-  await expect(details).toContainText("E2E reusable text ...");
+  await expect(details).toContainText("second line");
   await expect(details.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(details.getByRole("button", { name: "Copy text" })).toBeVisible();
 

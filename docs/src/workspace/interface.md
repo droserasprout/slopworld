@@ -1,23 +1,34 @@
 # Interface
 
-## Sidebar
+## Agents
 
-The sidebar switches sessions; clicking the current one returns to the previous.
-Drag its grip to resize; **View: Toggle Sidebar** hides it. On a narrow screen it
-floats and the top bar's left button folds it; the terminal fits its rows above
-the on-screen keyboard.
+The sidebar lists agents and shells by name and terminal title; clicking the current one
+returns to the previous. Type in **Filter agents** to find one by name, title or project.
+Agents waiting for you come first, under **Needs you**; stopped ones are folded at the end
+of their project. Drag the grip to resize; **View: Toggle Sidebar** hides the list.
 
-- **Tasks** (**F5**): the global mailbox, filtered by status, direction or agent.
-- [Library](library.md): prompts, commands and templates.
-- [Files and search](files-and-search.md), [Git](review-changes.md): scoped by
-  the [Project filter](project-worktrees.md#browse-several-checkouts).
+**New agent** and **…** below the list, or **Add…** in the palette, add items. In the
+palette, Enter opens, Escape goes back a level, as does Backspace on an empty search.
 
-**+**, or **Add…** in the palette, adds items. In the palette, Enter opens,
-Escape goes back a level, as does Backspace on an empty search.
+## Screens
+
+The top bar opens screens over the terminals; a second click returns to them.
+
+- **Queue** (**F8**): the [Inbox](inbox.md), and **Tasks** (**F5**), the global mailbox,
+  filtered by status, direction or agent.
+- [Board](board.md) (**F10**) and [Flows](flows.md) (**F7**).
+- **Code** (**F2**): open files, [search](files-and-search.md), and every checkout with its
+  [changes](review-changes.md) and files, scoped by the
+  [Project filter](project-worktrees.md#browse-several-checkouts).
+- [Library](library.md) (**F6**): prompts, commands and templates.
+
+A file opened from a terminal goes beside it. **Open in Code** and **Beside AGENT** in its
+header move it. Code's **Open** list holds both kinds.
 
 ## Terminal
 
-The active view is a session terminal, Settings or a reader. See
+Terminals share splits, with files beside them. Each terminal in a split has a header
+with the agent's name and title. See
 [Input and panes](../terminals/terminal-interface.md),
 [agent shells](../terminals/agent-shells.md) and
 [Keyboard and mouse](../reference/keyboard-shortcuts.md).
@@ -26,7 +37,12 @@ The active view is a session terminal, Settings or a reader. See
 
 ## Top bar
 
-The focused session (or daemon status), provider usage, the command palette,
-[Board](board.md) (**Settings > Appearance > Workspace > Show board button**),
-the Jukebox and [Settings](../customization/settings.md). On a narrow screen,
-**…** (Tools) holds usage and these buttons.
+The screens, the focused session or file, provider usage, the command palette, the Jukebox
+and [Settings](../customization/settings.md). **Settings > Appearance > Workspace > Show
+board button** hides Board.
+
+## Phone
+
+A narrow screen shows one thing at a time. The bottom bar opens the Queue, the agent list,
+Board and Flows; **More** holds the rest. Running agents are one tap away in the strip under
+a terminal. The bars leave while the on-screen keyboard is up.

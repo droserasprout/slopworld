@@ -8,7 +8,7 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, type Page, protobuf, test } from "./fixtures";
 
-// The Tasks tab, its filters, the task reader and batch actions.
+// The Queue's Tasks page, its filters, the task reader and batch actions.
 
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 
@@ -21,7 +21,7 @@ async function delegate(page: Page, to: string, body: string): Promise<string> {
   return fromBinary(TaskResultSchema, await response.body()).task!.id;
 }
 
-test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
+test("the Tasks page lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   // The second fixture shell receives host tasks; the first belongs to the terminal specs.
@@ -34,7 +34,7 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
   const first = await delegate(page, other, "E2E first task\nwith a second line");
   await delegate(page, other, "E2E second task");
 
-  await page.locator(".sidebar-tabs").getByRole("button", { name: "Tasks" }).click();
+  await page.keyboard.press("F5");
   const board = page.getByRole("region", { name: "Tasks", exact: true });
   const rows = board.getByRole("option");
   const row = (text: string) => rows.filter({ hasText: text });
@@ -59,7 +59,8 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
   await expect(reader).toContainText(`you -> ${other} · queued`);
   await expect(reader.locator(".conversation-body")).toHaveText("E2E first task\nwith a second line");
 
-  // Ctrl+click adds the second row; the menu cancels both, then removes both.
+  // Back returns to the list with the row still selected. Ctrl+click adds the second row; the menu cancels both, then removes both.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await row("E2E second task").click({ modifiers: ["Control"] });
   await expect(board.locator(".tasks-header")).toContainText("2 selected");
   await row("E2E second task").click({ button: "right" });
@@ -67,13 +68,10 @@ test("the Tasks tab lists, filters, opens, cancels and removes delegated tasks",
   await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(row("E2E first task")).toContainText("canceled");
   await expect(row("E2E second task")).toContainText("canceled");
-  await expect(reader).toContainText("· canceled");
-
   await row("E2E first task").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Remove 2 selected tasks" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
   await expect(rows.filter({ hasText: "E2E" })).toHaveCount(0);
-  await expect(reader).toContainText("This task is no longer available.");
 });
 
 test("the task reader shows the agent's progress", async ({ page }) => {
@@ -95,7 +93,7 @@ test("the task reader shows the agent's progress", async ({ page }) => {
 
     const id = await delegate(page, agent, "E2E delegated task");
 
-    await page.locator(".sidebar-tabs").getByRole("button", { name: "Tasks" }).click();
+    await page.keyboard.press("F5");
     const board = page.getByRole("region", { name: "Tasks", exact: true });
     const row = board.getByRole("option").filter({ hasText: "E2E delegated task" });
     await expect(row).toContainText(`you -> ${agent}`);

@@ -1,4 +1,4 @@
-//! Keyboard operation of the sidebar tab trees and lists: Files, Git, Search results,
+//! Keyboard operation of the lists in screens: open files, checkouts, search results,
 //! Library and Tasks. Rows keep their own mouse handlers; this owner moves real focus
 //! between them, keeping one row in the Tab order (roving tabindex), and turns keys
 //! into that row's click, double-click and context-menu events, so each tab keeps one
@@ -79,7 +79,7 @@ function keyRow(row: HTMLElement): KeyRow {
  */
 export function keyboardRows(container: HTMLElement): void {
   container.tabIndex = 0;
-  container.setAttribute("data-tab-focus", "");
+  container.setAttribute("data-screen-list", "");
   /** The row in the Tab order, and its position for when a rerender replaces it. */
   let current: HTMLElement | undefined;
   let currentIndex = 0;
@@ -209,7 +209,10 @@ export function keyboardRows(container: HTMLElement): void {
   );
 }
 
-/** F2–F6: focus what the open tab marks as its start, its tree or its query field. */
-export function focusTabContent(root: ParentNode): void {
-  root.querySelector<HTMLElement>("[data-tab-focus]")?.focus();
+/** A screen's key: focus its tree or list, or its search field. */
+export function focusScreenContent(root: ParentNode, search: boolean): void {
+  const lists = [...root.querySelectorAll<HTMLElement>("[data-screen-list]")];
+  const target = search ? root.querySelector<HTMLElement>("[data-screen-search]") : lists.at(-1);
+  // The list starts under headings a scroll to it would push away.
+  target?.focus({ preventScroll: true });
 }

@@ -1,182 +1,110 @@
-//! Files sidebar: checkout headings, then a lazy tree.
+//! Files of the Code screen: a lazy tree for each checkout, or for one storage folder.
 //! Folders retain their listing only while expanded; loaded listings are polled because
 //! the daemon has no filesystem event stream.
 
 import { createEffect, For, onSettled, Show, untrack } from "solid-js";
-import { type AppContext, currentApp, useApp } from "../../app/context";
+import { useApp } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
-import { visiblePoll } from "../../platform/pageVisibility";
+import { HeadingRow, NoteRow } from "../../sidebar/browse/BrowseRows";
+import { FileRowActions } from "../../sidebar/browse/FileRowActions";
+import { keyboardRows } from "../../sidebar/browse/keyboardRows";
+import { TabAction } from "../../sidebar/TabAction";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { fileMenu, openFile } from "../../views/files/FileMenu";
-import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
-import { HeadingRow, NoteRow, useEmptyReason } from "../browse/BrowseRows";
-import { checkoutHeadings } from "../browse/checkouts";
-import { FileRowActions } from "../browse/FileRowActions";
-import { keyboardRows } from "../browse/keyboardRows";
-import type { SidebarTab } from "../registry";
-import { FoldAction, TabAction } from "../TabAction";
-import { fileIcon } from "./icons";
+import { fileMenu, openFile } from "../files/FileMenu";
+import { openTrees, setTreeOpen } from "./codeScreen";
+import { fileIcon } from "./fileIcons";
 import "./files.css";
 import { Icon } from "../../ui/kit/Icon";
 
-/** Checkout heading keys of the shown checkouts: what Fold all folds. */
-function headingKeys(app: AppContext): string[] {
-  const storage = app.services.projects.storageFocus.get();
-  if (storage) return [storage.key];
-  return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch).map(({ key }) => key);
-}
-
-const fileFolds = {
-  allFolded: () => {
-    const keys = headingKeys(currentApp());
-    return keys.length > 0 && keys.every((key) => currentApp().services.files.folds.isCollapsed(key));
-  },
-  setAll: (folded: boolean) => currentApp().services.files.folds.setAll(headingKeys(currentApp()), folded),
-};
-
-export const filesTab: SidebarTab = {
-  id: "files",
-  title: "Files",
-  icon: "files",
-  key: "F2",
-  order: 2,
-  component: FilesTab,
-  actions: FilesActions,
-  refresh: ({ services: { projects, files } }) => {
-    void projects.catalog.refresh();
-    files.refresh();
-  },
-  folds: fileFolds,
-};
-
-/** Fold all and the Dotfiles / Gitignored filter. */
-function FilesActions() {
+/** The Dotfiles / Gitignored filter. */
+export function FilesFilter() {
   const {
-    services: { files, preferences, projects },
+    services: { files, preferences },
   } = useApp();
-  const collapsed = useValue(files.folds.collapsed);
-  const scopes = useValue(projects.selected);
   const options = useValue(files.listingOptions);
-  const folded = () => (collapsed(), scopes(), fileFolds.allFolded());
   const filtering = () => !options().hidden || !options().ignored;
   const toggle = (key: "sidebarHiddenFiles" | "sidebarIgnoredFiles") =>
     preferences.set("device", key, preferences.layers.get().device[key] !== true);
   return (
-    <>
-      <FoldAction folded={folded()} setAll={fileFolds.setAll} />
-      <TabAction
-        icon="filter"
-        active={filtering()}
-        tip={
-          filtering()
-            ? "Dotfiles or Git-ignored files are hidden. Click to change the filters."
-            : "All files shown. Click to choose which files to show."
-        }
-        reset={() => {
-          preferences.set("device", "sidebarHiddenFiles", true);
-          preferences.set("device", "sidebarIgnoredFiles", true);
-        }}
-        run={(anchor) =>
-          openMenuUnder(anchor, () => [
-            {
-              label: "Dotfiles",
-              checked: files.listingOptions.get().hidden,
-              keepOpen: true,
-              run: () => toggle("sidebarHiddenFiles"),
-            },
-            {
-              label: "Gitignored",
-              checked: files.listingOptions.get().ignored,
-              keepOpen: true,
-              run: () => toggle("sidebarIgnoredFiles"),
-            },
-          ])
-        }
-      />
-    </>
+    <TabAction
+      icon="filter"
+      active={filtering()}
+      tip={
+        filtering()
+          ? "Dotfiles or Git-ignored files are hidden. Click to change the filters."
+          : "All files shown. Click to choose which files to show."
+      }
+      reset={() => {
+        preferences.set("device", "sidebarHiddenFiles", true);
+        preferences.set("device", "sidebarIgnoredFiles", true);
+      }}
+      run={(anchor) =>
+        openMenuUnder(anchor, () => [
+          {
+            label: "Dotfiles",
+            checked: files.listingOptions.get().hidden,
+            keepOpen: true,
+            run: () => toggle("sidebarHiddenFiles"),
+          },
+          {
+            label: "Gitignored",
+            checked: files.listingOptions.get().ignored,
+            keepOpen: true,
+            run: () => toggle("sidebarIgnoredFiles"),
+          },
+        ])
+      }
+    />
   );
 }
 
-/** Loaded folders the daemon does not watch refresh this often while Files is open. */
-const POLL_MS = 2000;
 const INDENT = 11;
 
-function FilesTab() {
+/** A checkout's whole tree, folded under its changes until opened. */
+export function AllFiles(props: { scope: BrowseScope; depth: number }) {
   const app = useApp();
-  const {
-    services: { projects, files, library },
-    hub,
-  } = app;
-  const scopes = useValue(projects.selected);
-  const storage = useValue(projects.storageFocus);
-  const collapsed = useValue(files.folds.collapsed);
-  // Diff buttons follow the cached Git status.
-  const repos = useValue(app.services.git.repos);
-  const emptyReason = useEmptyReason();
-  const headings = () => (
-    repos(), checkoutHeadings(scopes(), (scope) => app.services.git.branch(scope) ?? scope.branch)
-  );
-  onSettled(() => library.items.retain());
-  onSettled(() =>
-    visiblePoll(hub.page, POLL_MS, () => {
-      if (hub.connected) files.poll();
-    }),
-  );
-
+  const open = useValue(openTrees);
+  const shown = () => open().has(props.scope.key);
   return (
-    <div class="workspace-files">
-      <Show
-        when={storage()}
-        keyed
-        fallback={
-          <>
-            <CheckoutStatus />
-            <Show when={!scopes().length}>
-              <NoteRow>{emptyReason()}</NoteRow>
-            </Show>
-          </>
-        }
+    <>
+      <div
+        class="browse-row directory section"
+        role="treeitem"
+        tabindex="-1"
+        aria-level={props.depth + 1}
+        aria-expanded={shown() ? "true" : "false"}
+        style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
+        title="Every file of this checkout. Right-click to create one."
+        onClick={() => setTreeOpen(props.scope.key, !shown())}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(
+            event.clientX,
+            event.clientY,
+            fileMenu(app, { scope: props.scope, path: "" }, true, { heading: true }),
+          );
+        }}
       >
-        {(root) => <StorageRoot scope={root} />}
-      </Show>
-      {/* Hidden, not just empty, under a storage root: an empty tree would still be a Tab stop. */}
-      <Show when={!storage()}>
-        <div class="browse-tree" role="tree" aria-label="Files" ref={keyboardRows}>
-          <For each={headings()} keyed={(heading) => heading.key}>
-            {(heading) => (
-              <Show when={!heading().parentKey || !collapsed().has(heading().parentKey!)}>
-                <HeadingRow
-                  label={heading().label}
-                  depth={heading().depth}
-                  tooltip={heading().path || heading().label}
-                  mainCheckout={heading().mainCheckout}
-                  collapsed={collapsed().has(heading().key)}
-                  onToggle={() => files.folds.toggle(heading().key)}
-                  onMenu={
-                    heading().scope
-                      ? (x, y) =>
-                          openMenu(x, y, fileMenu(app, { scope: heading().scope!, path: "" }, true, { heading: true }))
-                      : undefined
-                  }
-                />
-                <Show when={heading().scope && !collapsed().has(heading().key)}>
-                  <Directory target={{ scope: heading().scope!, path: "" }} depth={heading().depth + 1} />
-                </Show>
-              </Show>
-            )}
-          </For>
+        <span class="browse-chevron" aria-hidden="true">
+          <Icon slot={shown() ? "chevron_down" : "chevron_right"} />
+        </span>
+        <span class="browse-label git-all-files">All files</span>
+      </div>
+      <Show when={shown()}>
+        <div role="group" aria-label={`All files of ${props.scope.label}`}>
+          <Directory target={{ scope: props.scope, path: "" }} depth={props.depth} />
         </div>
       </Show>
-    </div>
+    </>
   );
 }
 
 /**
  * A storage folder as the only root. A reveal leaves it, and the heading menu also offers the way back to the checkouts.
  */
-function StorageRoot(props: { scope: BrowseScope }) {
+export function StorageRoot(props: { scope: BrowseScope }) {
   const app = useApp();
   const { files, projects } = app.services;
   const collapsed = useValue(files.folds.collapsed);

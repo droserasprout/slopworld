@@ -15,12 +15,11 @@ import {
   SearchResultSchema,
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
-import { fileActionCommand } from "../src/views/files/fileActionCommands";
-import "../src/sidebar/index";
-import { sidebarTabs } from "../src/sidebar/registry";
 import { flatten, sessionOrder } from "../src/sidebar/tree/nodes";
 import { agentTree } from "../src/sidebar/tree/policy";
+import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
+import { fileActionCommand } from "../src/views/files/fileActionCommands";
+import { registeredScreens } from "../src/views/screens";
 import "../src/views/index";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
 import { viewDefinition } from "../src/views/registry";
@@ -170,10 +169,9 @@ async function setup(transport = new BrowseTransport()) {
 }
 
 describe("shared checkout browsing", () => {
-  it("registers the Files and Search shortcuts and both pane views", () => {
-    const tabs = sidebarTabs();
-    expect(tabs.find((tab) => tab.id === "files")?.key).toBe("F2");
-    expect(tabs.find((tab) => tab.id === "search")?.key).toBe("F4");
+  it("registers the Code shortcuts and both pane views", () => {
+    expect(registeredScreens().find(({ id }) => id === "code")?.keys).toEqual(["F2", "F3"]);
+    expect(viewDefinition("browse")).toBeDefined();
     expect(viewDefinition("projects")).toBeDefined();
     expect(viewDefinition("reader")).toBeDefined();
   });

@@ -30,7 +30,7 @@ export interface ProjectNode {
   readonly children: readonly TreeNode[];
 }
 
-/** A workspace pane other than a terminal: files, diffs, tasks and so on. */
+/** An open file or diff pane, a row of the Code screen's Open list. */
 export interface ViewNode {
   readonly kind: "view";
   readonly id: string;
@@ -42,14 +42,15 @@ export interface ViewNode {
   readonly pinned: boolean;
   /** The pane is its group's visible pane. */
   readonly shown: boolean;
-  readonly children: readonly TreeNode[];
 }
 
-/** A fixed grouping row, such as the Open section that holds view nodes. */
+/** A grouping row: the agents that need the user, or a project's stopped ones. */
 export interface SectionNode {
   readonly kind: "section";
   readonly id: string;
   readonly label: string;
+  /** Folded until opened: its saved fold ID means open, not folded. */
+  readonly startsFolded?: boolean;
   readonly children: readonly TreeNode[];
 }
 
@@ -64,11 +65,16 @@ export interface RunNode {
   readonly children: readonly SessionNode[];
 }
 
-export type TreeNode = ProjectNode | SessionNode | ViewNode | SectionNode | RunNode;
+export type TreeNode = ProjectNode | SessionNode | SectionNode | RunNode;
 
+/** Fold ID of the Open list in the Code screen. */
 export const OPEN_SECTION = "section:open";
+export const ATTENTION_SECTION = "section:attention";
 
 export const sessionNodeId = (name: string) => `session:${name}`;
+/** A session's second row, in the section of agents that need the user. */
+export const attentionNodeId = (name: string) => `attention:${name}`;
+export const stoppedNodeId = (project: string) => `stopped:${project}`;
 export const projectNodeId = (project: string) => `project:${project}`;
 export const viewNodeId = (paneId: string) => `pane:${paneId}`;
 export const runNodeId = (label: string) => `run:${label}`;
@@ -85,7 +91,7 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
   const rows: FlatRow[] = [];
   const walk = (nodes: readonly TreeNode[], depth: number) => {
     for (const node of nodes) {
-      const isFolded = folded.has(node.id);
+      const isFolded = folded.has(node.id) !== (node.kind === "section" && node.startsFolded === true);
       rows.push({ node, depth, folded: isFolded });
       if (!isFolded) walk(node.children, node.kind === "project" || node.kind === "section" ? depth : depth + 1);
     }
@@ -94,7 +100,9 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
   return rows;
 }
 
-/** Session names in display order, for position and cycling shortcuts. */
+/** Session names in display order, for position and cycling shortcuts; second rows do not count. */
 export function sessionOrder(rows: readonly FlatRow[]): string[] {
-  return rows.flatMap(({ node }) => (node.kind === "session" ? [node.name] : []));
+  return rows.flatMap(({ node }) =>
+    node.kind === "session" && !node.id.startsWith(attentionNodeId("")) ? [node.name] : [],
+  );
 }

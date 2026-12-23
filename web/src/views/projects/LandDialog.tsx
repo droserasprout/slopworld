@@ -1,7 +1,7 @@
 //! The Land dialog: a dry run first, then Land. It shows the commits, every blocker with
 //! its fix and, where the daemon offers one, an override toggle; the planned steps; and
 //! after a land, each step with the Git commands of a failed one. The worktree row, the
-//! Git tab's checkout menu and a card's worktree link open it. It also lists the checks
+//! The Code screen's checkout menu and a card's worktree link open it. It also lists the checks
 //! land judged, runs them and shows their logs. `landModel.ts` reads the replies; the
 //! daemon decides readiness and rechecks everything when Land runs.
 

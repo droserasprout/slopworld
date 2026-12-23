@@ -6,6 +6,7 @@ import type { BrowseScope } from "../../app/services/projects";
 import { openPaletteAt, pickerCommand } from "../../ui/CommandPalette";
 import { fail } from "../../ui/kit/failure";
 import type { Command } from "../../workspace/commands";
+import { showCode } from "../browse/codeScreen";
 import { commitStaged, stageAll, unstageAll } from "./gitActions";
 import { diffAll } from "./gitDiffs";
 
@@ -40,14 +41,14 @@ export function browseCommands(app: AppContext): Command[] {
       title: "Find in Files",
       category: "Search",
       group: "View",
-      run: () => app.workspace.revealSidebarTab("search"),
+      run: () => showCode(app, { search: true }),
     },
     {
       id: "search.run",
       title: "Run Search",
       category: "Search",
       run: () => {
-        app.workspace.revealSidebarTab("search");
+        showCode(app, { search: true });
         search.submit();
       },
     },

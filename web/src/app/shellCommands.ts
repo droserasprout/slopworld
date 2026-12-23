@@ -3,9 +3,9 @@
 
 import { setBrowserFullscreen } from "../platform/fullscreen";
 import { openDevtools } from "../platform/window";
-import { sidebarTab } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { openPaletteAt } from "../ui/CommandPalette";
+import { shownScreen } from "../views/screens";
 import { settingsPages } from "../views/settings/pages";
 import { openConfigWindow } from "../views/settings/pages/general";
 import { focusSettingsSearch, openSettings, settingsFocused } from "../views/settings/SettingsView";
@@ -35,11 +35,8 @@ export function shellCommands(app: AppContext): Command[] {
   const { workspace, sidebar, services } = app;
   const { preferences } = services;
   const device = () => preferences.layers.get().device;
-  /** The sidebar view that has focus: the open tab, else the always-on tree. */
-  const openTab = () =>
-    workspace.sidebarVisible.get() && workspace.sidebarTabOpen.get()
-      ? sidebarTab(workspace.sidebarTab.get())
-      : undefined;
+  /** The screen on show that has a list of its own, else the agent list is meant. */
+  const openTab = () => shownScreen(app);
 
   const treeProjects = () => sidebar.agentRows().flatMap(({ node }) => (node.kind === "project" ? [node.id] : []));
   const folds = () => {
@@ -52,7 +49,7 @@ export function shellCommands(app: AppContext): Command[] {
       setAll: (folded: boolean) => setFolded(preferences, ids, folded),
     };
   };
-  const filesTab = () => ["files", "git", "search"].includes(openTab()?.id ?? "");
+  const filesTab = () => openTab()?.id === "code";
   const toggle = (key: string) => preferences.set("device", key, device()[key] !== true);
   const zoom = (direction: 1 | -1) => {
     const current = typeof device().uiScale === "number" ? (device().uiScale as number) : 1;
@@ -100,7 +97,7 @@ export function shellCommands(app: AppContext): Command[] {
     },
     {
       id: "view.refresh-sidebar",
-      title: "Refresh Sidebar",
+      title: "Refresh",
       category: "View",
       run: () => {
         const tab = openTab();

@@ -11,10 +11,10 @@ import {
   taskStatus,
 } from "../../app/services/tasks";
 import type { Task } from "../../protocol/gen/slopworld_pb";
-import { openTaskFilterMenu, refreshTasks } from "../../sidebar/tasks/TasksTab";
 import { openPaletteAt } from "../../ui/CommandPalette";
 import { fail } from "../../ui/kit/failure";
 import type { Command, CommandChoice } from "../../workspace/commands";
+import { openTaskFilterMenu, refreshTasks } from "./TasksView";
 import { cancelTasks, openTask, removeTasks, setTaskStatus } from "./taskActions";
 
 export function taskCommands(app: AppContext): Command[] {

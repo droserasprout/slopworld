@@ -3,7 +3,7 @@
 `svg/` contains files from the [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
 for VS Code. The project vendors them under the MIT license.
 `manifest.toml` lists which files the file view uses and the rules for each file.
-The web client imports the SVG files directly (`web/src/sidebar/files/icons.ts`).
+The web client imports the SVG files directly (`web/src/views/browse/fileIcons.ts`).
 
 The project vendors the SVG files so builds work offline and use the same assets on every
 machine. `uv run --locked python -m tools.assets.fileicons` downloads updates from upstream.

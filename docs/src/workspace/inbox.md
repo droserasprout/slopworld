@@ -1,6 +1,6 @@
 # Inbox
 
-**F8** opens the Inbox: questions waiting for you, and alerts about agents and tasks. It
+**Queue** in the top bar, or **F8**, opens the Inbox: questions waiting for you, and alerts about agents and tasks. It
 groups decisions by project, newest first, with alerts below. An item leaves the Inbox
 when it is answered, resolved or dismissed, never because you saw it.
 

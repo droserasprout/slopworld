@@ -1,6 +1,5 @@
-//! Workspace tree: the always-on sidebar pane holding every session and open pane
-//! (F1 focuses it). Terminals are
-//! session rows, every other pane is a row in the Open section. Tree policy owns
+//! The agent list: every session by name and terminal title, grouped by project (F1 focuses
+//! it), with a text filter. Files, screens and everything else live elsewhere. Tree policy owns
 //! grouping; sessionActions owns the row menu, stopped grid and sidebar keys.
 
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
@@ -19,12 +18,8 @@ import {
   sessionMenuItems,
 } from "../../views/agents/sessionActions";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
-import { readerRowMenu } from "../../views/files/FileMenu";
 import { openRun } from "../../views/inbox/links";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
-import { readerStatus, soleMainCheckout } from "../../views/readers/readerStatus";
-import { pinFileView } from "../../views/readers/targets";
-import { viewDefinition } from "../../views/registry";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
 import { groups } from "../../workspace/layout";
 import { pickFromSidebar } from "../floating";
@@ -32,13 +27,14 @@ import { ProjectFilterButton } from "../ProjectFilterButton";
 import { TabAction } from "../TabAction";
 import { foldedIds, setFolded } from "../tree/folds";
 import {
+  ATTENTION_SECTION,
   type FlatRow,
   flatten,
   type ProjectNode,
   type RunNode,
   type SectionNode,
   type SessionNode,
-  type ViewNode,
+  sessionOrder,
 } from "../tree/nodes";
 import { AttentionMark } from "./AttentionMark";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
@@ -128,6 +124,7 @@ export function AgentsTree() {
   const [cursor, setCursor] = createSignal<string>();
 
   const tree = useValue(app.sidebar.agentTree);
+  const filter = useValue(app.sidebar.filter);
   const openSessions = createMemo(() => {
     const names = new Set<string>();
     const root = layout();
@@ -139,7 +136,7 @@ export function AgentsTree() {
     return names;
   });
   const folded = createMemo(() => foldedIds(layers().device));
-  const rows = createMemo(() => flatten(tree(), folded()));
+  const rows = createMemo(() => flatten(tree(), filter().trim() ? new Set() : folded()));
   const projectIds = createMemo(() => tree().flatMap((node) => (node.kind === "project" ? [node.id] : [])));
   const allFolded = () => projectIds().length > 0 && projectIds().every((id) => folded().has(id));
 
@@ -149,8 +146,7 @@ export function AgentsTree() {
     return app.sidebar.focusedSession();
   };
   const target = createMemo((): FlatRow | undefined => {
-    const focusedId = focusedPane();
-    const focused = current() ? `session:${current()}` : focusedId ? `pane:${focusedId}` : undefined;
+    const focused = current() ? `session:${current()}` : undefined;
     // A cursor whose row is gone falls back to the focused pane, never the first row.
     const find = (id: string | undefined) => (id === undefined ? undefined : rows().find(({ node }) => node.id === id));
     return find(cursor()) ?? find(focused) ?? rows()[0];
@@ -196,22 +192,28 @@ export function AgentsTree() {
       case "Enter":
         if (row?.node.kind === "project" || row?.node.kind === "section") toggleFold(row.node);
         else if (row?.node.kind === "session") openSession(row.node.name, false);
-        else if (row?.node.kind === "view") showView(app, row.node);
         else if (row?.node.kind === "run") openRun(app, row.node.run);
         break;
-      default: {
-        if (row?.node.kind === "view") {
-          if (event.key !== "Delete") return;
-          dismissView(app, row.node);
-          break;
-        }
+      default:
         // Session keys (T, S, R, E, D, L, Delete) are rebindable Agent commands
         // that the global router runs while the tree has focus.
         return;
-      }
     }
     event.preventDefault();
     event.stopPropagation();
+  };
+
+  /** Enter opens the first match and clears the filter; Down moves into the list. */
+  const onFilterKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && filter()) app.sidebar.filter.set("");
+    else if (event.key === "ArrowDown") list.focus();
+    else if (event.key === "Enter") {
+      const [first] = sessionOrder(rows());
+      if (!first) return;
+      app.sidebar.filter.set("");
+      pickFromSidebar(app, () => openSession(first, false));
+    } else return;
+    event.preventDefault();
   };
 
   createEffect(
@@ -235,7 +237,17 @@ export function AgentsTree() {
   return (
     <div class="agent-sidebar tree-sidebar">
       <header class="tree-title">
-        <ProjectFilterButton />
+        <input
+          class="input"
+          type="search"
+          aria-label="Filter agents"
+          placeholder="Filter agents"
+          spellcheck={false}
+          autocomplete="off"
+          value={filter()}
+          onInput={(event) => app.sidebar.filter.set(event.currentTarget.value)}
+          onKeyDown={onFilterKey}
+        />
         <span class="tree-title-actions">
           <TabAction
             icon="filter"
@@ -256,9 +268,10 @@ export function AgentsTree() {
           </button>
         </span>
       </header>
+      <ProjectFilterButton />
       <Status busy={!sessionsKnown()} />
       <Show when={sessionsKnown() && rows().length === 0}>
-        <p class="agent-empty">No sessions</p>
+        <p class="agent-empty">{filter().trim() ? `No agent matches "${filter().trim()}"` : "No sessions"}</p>
       </Show>
       <ul
         ref={list}
@@ -298,14 +311,6 @@ export function AgentsTree() {
                 <RunHead
                   row={row()}
                   node={row().node as RunNode}
-                  cursor={target()?.node.id === row().node.id}
-                  onPick={() => setCursor(row().node.id)}
-                />
-              </Match>
-              <Match when={row().node.kind === "view"}>
-                <ViewRow
-                  node={row().node as ViewNode}
-                  current={focusedPane() === (row().node as ViewNode).paneId}
                   cursor={target()?.node.id === row().node.id}
                   onPick={() => setCursor(row().node.id)}
                 />
@@ -461,18 +466,27 @@ function SessionRow(props: {
             <Icon slot="agents" />
           </span>
           <span
-            class="tree-line tree-text"
+            class="tree-text"
             title={
               session().worker?.taskId
                 ? `Worker task ${session().worker!.taskId}\nParent: ${session().worker!.parent}`
                 : undefined
             }
           >
-            <span class="tree-name">{name()}</span>
-            <AttentionMark session={session()} />
-            <Show when={age()}>
-              <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>
-                {age()}
+            <span class="tree-line">
+              <span class="tree-name">{name()}</span>
+              <AttentionMark session={session()} />
+              <Show when={age()}>
+                <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>
+                  {age()}
+                </span>
+              </Show>
+            </span>
+            <Show when={summary()}>
+              <span class="tree-line tree-sub">
+                <span class="tree-summary" title={summary()}>
+                  {summary()}
+                </span>
               </span>
             </Show>
           </span>
@@ -518,8 +532,17 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
       id={rowDomId(props.node.id)}
       role="treeitem"
       aria-expanded={props.row.folded ? "false" : "true"}
-      class={["tree-head", "tree-section", { cursor: props.cursor }]}
-      title="Open panes other than terminals. Click to fold (F9)."
+      class={[
+        "tree-head",
+        "tree-section",
+        props.node.id === ATTENTION_SECTION ? "tree-attention" : "tree-stopped",
+        { cursor: props.cursor },
+      ]}
+      title={
+        props.node.id === ATTENTION_SECTION
+          ? "Agents with a question or a notice you have not seen."
+          : "Stopped agents of this project. Click to show or hide them."
+      }
       onClick={props.onToggle}
     >
       <span class="tree-arrow" aria-hidden="true">
@@ -551,130 +574,6 @@ function RunHead(props: { row: FlatRow; node: RunNode; cursor: boolean; onPick: 
       <span class="tree-run-label">
         {props.node.flow} <span class="tree-run-id">#{props.node.run}</span>
       </span>
-    </li>
-  );
-}
-
-/** Focus a row's pane, or open one for a row listed without a pane. */
-function showView(app: AppContext, node: ViewNode): void {
-  if (node.paneId) app.workspace.focus(node.paneId);
-  else app.workspace.open(node.view, { ...node.props });
-}
-
-/** Close a pane; an editor with unsaved changes asks first (`Workspace.closeGuards`). */
-function dismissView(app: AppContext, node: ViewNode): void {
-  if (node.paneId) app.workspace.close(node.paneId);
-}
-
-/** A file or pane row's menu, also opened from the top bar. */
-export function viewMenuItems(app: AppContext, node: ViewNode): MenuItem[] {
-  const preview = node.collection !== null && !node.pinned;
-  const dismiss = () => dismissView(app, node);
-  const scope = app.services.projects.knownScopes.get().find(({ key }) => key === node.props.scope);
-  const isFileView = node.view === "code" || node.view === "reader";
-  const paneTail = (): MenuItem[] => [
-    ...(preview ? [{ label: "Keep open", run: () => pinFileView(app, node.paneId) }] : []),
-    { label: "Close", run: dismiss },
-  ];
-  if (isFileView && scope && node.props.path) {
-    const line = Number(node.props.line) || undefined;
-    const collection = node.collection === "search" ? "search" : "files";
-    const items = readerRowMenu(app, { scope, path: node.props.path }, { line, collection });
-    if (items.length) items.push({ label: "", separator: true });
-    return [...items, ...paneTail()];
-  }
-  return [
-    { label: "Show", run: () => showView(app, node) },
-    ...(node.collection
-      ? [{ label: "Keep open", disabled: node.pinned, run: () => pinFileView(app, node.paneId) }]
-      : []),
-    { label: "Close", run: dismiss },
-  ];
-}
-
-function ViewRow(props: { node: ViewNode; current: boolean; cursor: boolean; onPick: () => void }) {
-  const app = useApp();
-  const scopes = useValue(app.services.projects.knownScopes);
-  const selected = useValue(app.services.projects.selected);
-  const definition = () => viewDefinition(props.node.view);
-  /** File readers name their file and show their action. */
-  const reader = () => {
-    const scope = scopes().find(({ key }) => key === props.node.props.scope);
-    return readerStatus(props.node.view, props.node.props, {
-      scope,
-      soleMain: soleMainCheckout(scope, selected()),
-      session: props.node.props.session,
-    });
-  };
-  const title = () => reader()?.title ?? definition()?.title(props.node.props) ?? props.node.view;
-  const preview = () => props.node.collection !== null && !props.node.pinned;
-  /** Code panes and native readers name a checkout file. */
-  const isFileView = () => props.node.view === "code" || props.node.view === "reader";
-  const context = () => {
-    if (!isFileView()) return "";
-    return scopes().find(({ key }) => key === props.node.props.scope)?.label ?? "";
-  };
-  const dismiss = () => dismissView(app, props.node);
-  const menu = (x: number, y: number) => openMenu(x, y, viewMenuItems(app, props.node));
-  return (
-    <li
-      id={rowDomId(props.node.id)}
-      role="treeitem"
-      data-pane={props.node.paneId}
-      class={[
-        "tree-row",
-        "role-view",
-        reader() && `reader-${reader()!.action}`,
-        { preview: preview(), shown: props.node.shown, current: props.current, cursor: props.cursor },
-      ]}
-      title={`${reader()?.tooltip ?? definition()?.tooltip?.(props.node.props) ?? title()}${
-        props.node.collection
-          ? props.node.pinned
-            ? "\n\nPinned. Middle-click to close."
-            : "\n\nPreview. Double-click to keep it open. Middle-click to close."
-          : ""
-      }`}
-      onClick={() => {
-        props.onPick();
-        showView(app, props.node);
-      }}
-      onDblClick={() => {
-        if (props.node.collection && props.node.paneId) pinFileView(app, props.node.paneId);
-      }}
-      draggable={props.node.paneId ? "true" : "false"}
-      onDragStart={(event) => event.dataTransfer?.setData(PANE_MIME, props.node.paneId)}
-      onMouseDown={(event) => {
-        if (event.button === 1) event.preventDefault();
-      }}
-      onAuxClick={(event) => {
-        if (event.button === 1) dismiss();
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        props.onPick();
-        menu(event.clientX, event.clientY);
-      }}
-    >
-      <span class="tree-mark" aria-hidden="true">
-        <Icon slot={reader()?.icon ?? definition()?.icon ?? "dot"} />
-      </span>
-      <span class="tree-line tree-text">
-        <span class="tree-name">{title()}</span>
-        <Show when={context()}>
-          <span class="tree-context">{context()}</span>
-        </Show>
-      </span>
-      <button
-        type="button"
-        class="agent-more"
-        aria-label={`Close ${title()}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          dismiss();
-        }}
-      >
-        <Icon slot="cross" />
-      </button>
     </li>
   );
 }

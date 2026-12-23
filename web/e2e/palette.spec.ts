@@ -1,5 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { allFiles } from "./codeScreen";
 import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
@@ -50,10 +51,10 @@ test("Open File lists only files, without ignored ones", async ({ page }) => {
   await dialog.getByRole("textbox").fill("needle nothing like it");
   await expect(dialog.locator(".palette-empty")).toHaveText("No matches");
 
-  // No reader takes an archive: Files shows it instead.
+  // No reader takes an archive: Code shows it instead.
   await dialog.getByRole("textbox").fill("needleData");
   await dialog.getByText("needleData.zip").click();
-  await expect(page.getByRole("region", { name: "Files" }).getByText("needleData.zip")).toBeVisible();
+  await expect(allFiles(page).getByText("needleData.zip")).toBeVisible();
 });
 
 test("a found file has the sidebar's hover buttons", async ({ page }) => {

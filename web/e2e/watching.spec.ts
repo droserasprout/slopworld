@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { appendFile, chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { allFiles, codeColumn, openAllFiles, openCheckout } from "./codeScreen";
 import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 // Two browsers on one daemon, one watching files and one polling them as before, must
@@ -10,15 +11,13 @@ import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 const run = promisify(execFile);
 const PREFERENCES = "slopworld.preferences.v1";
 
-const region = (page: Page, name: string) => page.getByRole("region", { name });
-const tab = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name, exact: true });
+/** The checkouts with their changes ("Git") or their own files ("Files"), as rows of Code. */
+const region = (page: Page, name: string) =>
+  name === "Files" ? allFiles(page) : codeColumn(page).getByRole("tree", { name: "Checkouts" });
 
 async function showTab(page: Page, name: "Files" | "Git") {
-  if ((await region(page, name).count()) === 0) await tab(page, name).click();
-  const root = region(page, name).locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  await expect(root).toBeVisible();
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  if (name === "Files") await openAllFiles(page);
+  else await openCheckout(page);
 }
 
 /** Requests that poll files; a fixed count while nothing changes means none were sent. */
@@ -34,17 +33,22 @@ function reads(page: Page): string[] {
 /** Rows as drawn: name, counts, marks and nesting. */
 const rows = (page: Page, name: string) =>
   region(page, name)
-    .locator(".browse-tree [role=treeitem]")
-    .evaluateAll((all) =>
-      all.map((row) =>
-        [
-          row.getAttribute("aria-level"),
-          row.className.replace(/\b(cursor|selected|active|focused)\b/g, "").trim(),
-          row.textContent,
-        ]
-          .join(" ")
-          .replace(/\s+/g, " "),
-      ),
+    .locator("[role=treeitem]")
+    .evaluateAll(
+      // "Git" is the changes alone: which page has All files unfolded is its own business.
+      (all, changes) =>
+        all
+          .filter((row) => !changes || !row.closest("[role=group]"))
+          .map((row) =>
+            [
+              row.getAttribute("aria-level"),
+              row.className.replace(/\b(cursor|selected|active|focused)\b/g, "").trim(),
+              row.textContent,
+            ]
+              .join(" ")
+              .replace(/\s+/g, " "),
+          ),
+      name === "Git",
     );
 
 test("a watching browser and a polling one show the same files", async ({ page, browser }) => {

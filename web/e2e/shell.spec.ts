@@ -1,6 +1,7 @@
+import { openNotes } from "./codeScreen";
 import { expect, type Page, test } from "./fixtures";
 
-// The workspace shell: view history, Ctrl+sidebar key, the rebindable sidebar session
+// The workspace shell: view history, Ctrl+screen key, the rebindable sidebar session
 // keys, the top bar's item menu and the per-page Settings commands.
 
 test.beforeEach(async ({ page }) => {
@@ -9,9 +10,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 const tree = (page: Page) => page.getByRole("tree", { name: "Agents" });
-const tabButton = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name, exact: true });
-const sidebarPane = (page: Page) => page.locator(".sidebar-pane");
+const screen = (page: Page, name: RegExp) =>
+  page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name });
 
 async function palette(page: Page, title: string) {
   await page.keyboard.press("Control+`");
@@ -20,27 +20,24 @@ async function palette(page: Page, title: string) {
   await dialog.getByText(title, { exact: true }).click();
 }
 
-test("View: Back and Forward and Ctrl+sidebar key return to earlier views", async ({ page }) => {
-  if ((await tabButton(page, "Files").getAttribute("aria-expanded")) !== "true") await tabButton(page, "Files").click();
-  const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-  await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
+test("View: Back and Forward and Ctrl+screen key return to earlier views", async ({ page }) => {
+  await openNotes(page);
   await expect(page.locator(".topbar-context")).toContainText("notes.md");
 
-  await tabButton(page, "Git").click();
-  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Git");
+  await screen(page, /^Library/).click();
+  await expect(screen(page, /^Library/)).toHaveAttribute("aria-current", "page");
   await palette(page, "View: Back");
-  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Files");
+  await expect(screen(page, /^Code/)).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".topbar-context")).toContainText("notes.md");
   await palette(page, "View: Forward");
-  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Git");
+  await expect(screen(page, /^Library/)).toHaveAttribute("aria-current", "page");
 
-  // Ctrl+F2 shows the Files view's last target from anywhere.
+  // Ctrl+F2 shows Code's last target from anywhere.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.locator(".topbar-context")).toContainText("Keyboard shortcuts");
   await page.keyboard.press("Control+F2");
-  await expect(sidebarPane(page)).toHaveAttribute("aria-label", "Files");
+  await expect(screen(page, /^Code/)).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".topbar-context")).toContainText("notes.md");
 });
 

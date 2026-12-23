@@ -10,24 +10,27 @@
 //! them (parent `flow:NAME#RUN`); run rows come first in their project. Header counts take saved
 //! project sessions other than hosts, errands and workers.
 //!
-//! Open panes: every non-terminal pane in workspace order, in an Open section above
-//! the sessions (terminal panes are their session rows; Settings and Board have none). File readers and diffs
+//! The agent list also has a section of the agents that need the user, above everything, and
+//! folds each project's stopped agents under one row at its end.
+//!
+//! Open files: file readers and diffs in workspace order, listed by the Code screen. They
 //! keep separate preview collections: Files and Git share one, Search has its own.
 
 import { parseRunLabel } from "../../app/services/runs";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import type { LayoutNode } from "../../workspace/layout";
-import { groups, OVERLAY_VIEWS } from "../../workspace/layout";
+import { groups } from "../../workspace/layout";
 import {
-  OPEN_SECTION,
+  ATTENTION_SECTION,
+  attentionNodeId,
   type ProjectNode,
   projectNodeId,
   type RunNode,
   runNodeId,
-  type SectionNode,
   type SessionNode,
   type SessionRole,
   sessionNodeId,
+  stoppedNodeId,
   type TreeNode,
   type ViewNode,
   viewNodeId,
@@ -90,6 +93,12 @@ export interface AgentTreeInput {
   readonly projectVisible?: (project: string, ephemeral?: boolean) => boolean;
   /** Row status filter. Hidden sessions keep their header counts. */
   readonly visible?: (session: SessionView) => boolean;
+  /** Sessions with a question or an unseen notice, listed again on top. */
+  readonly needsYou?: ReadonlySet<string>;
+  /** Fold each project's stopped agents under one row, except those open in a pane. */
+  readonly foldStopped?: { readonly except: ReadonlySet<string> };
+  /** Leave out projects without a shown session, as a text filter does. */
+  readonly hideEmpty?: boolean;
 }
 
 export function agentTree({
@@ -97,6 +106,9 @@ export function agentTree({
   projects,
   visible = () => true,
   projectVisible = () => true,
+  needsYou = new Set(),
+  foldStopped,
+  hideEmpty = false,
 }: AgentTreeInput): TreeNode[] {
   const rows = sessions.filter((session) => projectVisible(session.project, session.ephemeral));
   const byName = new Map(rows.map((session) => [session.name, session]));
@@ -189,22 +201,49 @@ export function agentTree({
           },
         ];
       });
-  const projectNodes: ProjectNode[] = ordered.map((project) => ({
-    kind: "project",
-    id: projectNodeId(project),
-    project,
-    active: active.get(project) ?? 0,
-    total: total.get(project) ?? 0,
-    children: [
-      ...runNodes(project),
-      ...[
-        ...(workersByProject.get(project) ?? []).slice().sort(byRow),
-        ...(sessionsByProject.get(project) ?? []).slice().sort(byRow),
-      ].map((session) => node(session, 0)),
-    ],
-  }));
+  /** A project's rows, its stopped agents without workers last under a folded row. */
+  const projectRows = (project: string): TreeNode[] => {
+    const nodes = [
+      ...(workersByProject.get(project) ?? []).slice().sort(byRow),
+      ...(sessionsByProject.get(project) ?? []).slice().sort(byRow),
+    ].map((session) => node(session, 0));
+    const isStopped = (each: SessionNode) =>
+      !!foldStopped &&
+      !foldStopped.except.has(each.name) &&
+      each.role === "agent" &&
+      !each.session.runtime?.alive &&
+      !each.children.length;
+    const stopped = nodes.filter(isStopped);
+    if (!stopped.length) return nodes;
+    return [
+      ...nodes.filter((each) => !isStopped(each)),
+      { kind: "section", id: stoppedNodeId(project), label: "Stopped", startsFolded: true, children: stopped },
+    ];
+  };
+  const projectNodes: ProjectNode[] = ordered
+    .map(
+      (project): ProjectNode => ({
+        kind: "project",
+        id: projectNodeId(project),
+        project,
+        active: active.get(project) ?? 0,
+        total: total.get(project) ?? 0,
+        children: [...runNodes(project), ...projectRows(project)],
+      }),
+    )
+    .filter(({ children }) => !hideEmpty || children.length);
 
-  return [...top.sort(byRow).map((session) => node(session, 0)), ...projectNodes];
+  const waiting = rows
+    .filter((session) => needsYou.has(session.name) && visible(session))
+    .sort(byRow)
+    .map((session): SessionNode => ({ ...node(session, 33), id: attentionNodeId(session.name) }));
+  return [
+    ...(waiting.length
+      ? [{ kind: "section" as const, id: ATTENTION_SECTION, label: "Needs you", children: waiting }]
+      : []),
+    ...top.sort(byRow).map((session) => node(session, 0)),
+    ...projectNodes,
+  ];
 }
 
 /** Views that appear as open-file rows, and their preview collection. */
@@ -213,40 +252,25 @@ export function viewCollection(view: string, props: Readonly<Record<string, stri
   return null;
 }
 
-/** Pane nodes in workspace order: groups left to right, panes in order. Terminals
- *  are session rows and overlay views have none, so both are left out. `filesOnly` keeps preview-slot views. */
-export function openViewNodes(layout: LayoutNode | null, filesOnly = true): ViewNode[] {
+/** Open file panes in workspace order: groups left to right, panes in order. */
+export function openViewNodes(layout: LayoutNode | null): ViewNode[] {
   if (!layout) return [];
-  const nodes: ViewNode[] = [];
-  for (const group of groups(layout)) {
-    for (const pane of group.panes) {
-      if (pane.view === "terminal" || OVERLAY_VIEWS.has(pane.view)) continue;
+  return groups(layout).flatMap((group) =>
+    group.panes.flatMap((pane) => {
       const collection = viewCollection(pane.view, pane.props);
-      if (filesOnly && !collection) continue;
-      nodes.push({
-        kind: "view",
-        id: viewNodeId(pane.id),
-        paneId: pane.id,
-        view: pane.view,
-        props: pane.props,
-        collection,
-        pinned: pane.props.pinned === "1",
-        shown: group.active === pane.id,
-        children: [],
-      });
-    }
-  }
-  return nodes;
-}
-
-/** The Open section: every non-terminal pane, shown above the sessions. */
-function openSection(layout: LayoutNode | null): SectionNode | null {
-  const children = openViewNodes(layout, false);
-  return children.length ? { kind: "section", id: OPEN_SECTION, label: "Open", children } : null;
-}
-
-/** The whole workspace tree: open panes, then sessions and projects. */
-export function workspaceTree(layout: LayoutNode | null, agents: AgentTreeInput): TreeNode[] {
-  const open = openSection(layout);
-  return [...(open ? [open] : []), ...agentTree(agents)];
+      if (!collection) return [];
+      return [
+        {
+          kind: "view" as const,
+          id: viewNodeId(pane.id),
+          paneId: pane.id,
+          view: pane.view,
+          props: pane.props,
+          collection,
+          pinned: pane.props.pinned === "1",
+          shown: group.active === pane.id,
+        },
+      ];
+    }),
+  );
 }

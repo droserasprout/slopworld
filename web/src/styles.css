@@ -165,17 +165,165 @@ select {
 .sidebar-width-handle:focus-visible {
   background: var(--surface-3);
 }
-/* The top bar's narrow-screen toggles: the sidebar at its left end, the tools row at its right. */
-.topbar-narrow {
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+/* The screens, by name; the shown one is lit and a second click leaves it. */
+.screen-nav {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  gap: 2px;
+}
+.screen-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 0;
+  border-block: 2px solid transparent;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.screen-link:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.screen-link.active {
+  color: var(--fg);
+  background: var(--surface-2);
+  border-bottom-color: var(--accent);
+}
+.screen-badge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--warning);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+.screen-badge.dot {
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+}
+.topbar-back {
+  flex: none;
+  padding: 4px 6px;
+}
+.topbar-context .agent-face {
+  width: 24px;
+  height: 24px;
+}
+
+.sidebar > .tree-sidebar {
+  flex: 1;
+}
+.sidebar-foot {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.sidebar-foot button {
+  height: calc(30px * var(--ui-scale, 1));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.sidebar-foot button:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.sidebar-new {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.sidebar-add {
+  width: 34px;
+}
+
+/* The bar over screens with a list of their own (Queue, Library). */
+.screen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.screen-head h1 {
+  margin: 0;
+  flex: none;
+  font-size: var(--text-lg);
+}
+.screen-tabs {
+  display: flex;
+  gap: 2px;
+}
+.screen-tab {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.screen-tab:hover {
+  color: var(--fg);
+}
+.screen-tab.active {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.screen-head-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Between a phone and a full window the names give way before the agent's title does. */
+@media (max-width: 1080px) {
+  .screen-link {
+    padding: 0 8px;
+  }
+  .screen-link .icon {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .topbar .usage-widget {
+    display: none;
+  }
+}
+@media (min-width: 761px) {
+  .topbar-context.nav-named {
+    visibility: hidden;
+  }
+}
+
+/* Narrow screens (phones, a portrait tablet, a landscape phone; keep in step with
+   platform/narrow.ts): one thing at a time, with the navigation in a bottom bar. */
+.bottom-bar,
+.agent-strip {
   display: none;
 }
-.topbar-tools {
-  display: contents;
-}
-/* Narrow screens (phones, a portrait tablet, a landscape phone; keep in step with
-   sidebar/floating.ts): the sidebar floats over the workspace below the top bar instead
-   of taking its width, and the top bar keeps only the toggles and the focused item. Its
-   tools float in a second row under its right end. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
   .body {
     position: relative;
@@ -183,135 +331,139 @@ select {
   .sidebar {
     position: absolute;
     z-index: 30;
-    inset-block: var(--topbar-h) 0;
-    inset-inline-start: 0;
-    max-width: calc(100% - 32px);
-    box-shadow: var(--shadow);
+    inset: 0;
+    width: 100% !important;
+    border: 0 !important;
   }
-  :root[data-sidebar-side="right"] .sidebar {
-    inset-inline-start: auto;
-    inset-inline-end: 0;
+  .sidebar-width-handle,
+  .screen-nav,
+  .topbar-tools,
+  .topbar-sidebar,
+  .statusbar:not(:has(.statusbar-update)),
+  .wide-only {
+    display: none;
   }
   .topbar {
     gap: var(--space-2);
-    padding-inline: var(--space-2);
+    height: 48px;
+    padding-inline: var(--space-3);
   }
-  .topbar-narrow {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
+  .topbar-back {
+    min-width: 40px;
+    min-height: 40px;
   }
-  .topbar-sidebar[aria-expanded="true"],
-  .topbar-more.active {
-    background: var(--surface-2);
-    color: var(--fg);
-  }
-  .topbar-tools {
+  /* The bottom bar and the screen's own heading name it. */
+  .topbar:has(.nav-named) {
     display: none;
   }
-  .topbar-tools.open {
+  .menu .menu-item {
+    min-height: 44px;
+  }
+  .topbar-name {
+    max-width: 60%;
+    font-weight: 600;
+  }
+  .sidebar-foot button {
+    height: 44px;
+  }
+  .bottom-bar {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 4px 0 max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+  .bottom-link {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    min-height: 48px;
+    border: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .bottom-link.active {
+    color: var(--fg);
+  }
+  .bottom-link.active .icon {
+    color: var(--accent);
+  }
+  .bottom-icon {
+    position: relative;
+    display: inline-flex;
+    font-size: 20px;
+  }
+  .bottom-icon .screen-badge {
     position: absolute;
-    z-index: 25;
-    top: calc(100% + var(--space-2));
-    inset-inline-end: var(--space-2);
+    top: -5px;
+    left: 14px;
+  }
+  .bottom-icon .screen-badge.dot {
+    top: -2px;
+    left: 18px;
+  }
+  .agent-strip {
+    flex: none;
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+    background: var(--surface-1);
+    scrollbar-width: none;
+  }
+  .agent-chip {
+    flex: 0 0 168px;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    max-width: calc(100% - 2 * var(--space-2));
-    padding: var(--space-2) var(--space-3);
+    gap: 10px;
+    min-height: 48px;
+    padding: 4px 10px;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
-    background: var(--surface-1);
-    box-shadow: var(--shadow);
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
   }
-  .topbar-tools .usage-widget {
+  .agent-chip[aria-current="true"] {
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
+  .agent-chip .agent-face {
+    width: 24px;
+    height: 24px;
+  }
+  .agent-chip-text {
     min-width: 0;
-    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .agent-chip-name,
+  .agent-chip-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agent-chip-name {
+    font-weight: 600;
+  }
+  .agent-chip-title {
+    color: var(--fg-muted);
+    font-size: var(--text-xs);
+  }
+  /* Typing needs the room more than switching does. */
+  :root[data-soft-keyboard] :is(.bottom-bar, .agent-strip) {
+    display: none;
   }
 }
-.sidebar-tree {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.sidebar-divider {
-  flex: none;
-  height: 5px;
-  cursor: row-resize;
-  border-top: 1px solid var(--line);
-  touch-action: none;
-}
-.sidebar-divider:hover,
-.sidebar-divider.dragging {
-  background: var(--surface-3);
-}
-.sidebar-tabs {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 0 var(--space-2);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-1);
-}
-.sidebar-tab {
-  flex: 1;
-  min-width: 0;
-  height: calc(30px * var(--ui-scale, 1));
-  border: 0;
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: 15px;
-  border-radius: 0;
-}
-.sidebar-tab:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-.sidebar-tab.active {
-  color: var(--accent);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.sidebar-pane {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.sidebar-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 10px 12px 6px;
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.sidebar-title > span:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.sidebar-title-actions {
-  display: flex;
-  gap: 2px;
-  margin-block: -4px;
-  text-transform: none;
-  letter-spacing: normal;
-}
-.sidebar-content {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-.sidebar-tabs-separator {
-  flex: none;
-  width: 1px;
-  margin: var(--space-2) 2px;
-  background: var(--line);
+@media (max-width: 760px) and (max-height: 480px), (pointer: coarse) and (max-height: 520px) {
+  .agent-strip {
+    display: none;
+  }
 }
 
 .session-list {
@@ -440,6 +592,57 @@ select {
   min-width: 0;
   min-height: 0;
 }
+/* Screens cover every split; the panes below stay laid out as they were. */
+.workspace-root {
+  position: relative;
+  /* Its layers stay under the sidebar's resize handle. */
+  isolation: isolate;
+}
+.screen-layer {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  background: var(--bg);
+}
+.screen-layer:not(.open) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.screen-panes {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding-inline: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.pane-head .agent-face {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.pane-head-name {
+  flex: none;
+  font-weight: 600;
+}
+.pane-head-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+
 /* No tab strip: the focused group is marked by an accent edge instead. */
 .split .group.focused {
   box-shadow: inset 0 2px 0 var(--accent);

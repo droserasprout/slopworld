@@ -1,15 +1,15 @@
-//! Application shell: a full-height sidebar beside the workspace column (top bar,
+//! Application shell: the agent list beside the workspace column (top bar with the screens,
 //! panes), the status bar beneath both, and global key routing.
-//! Narrow screens float the sidebar under the top bar, toggled from the bar's left end,
-//! and fold the bar's tools into a floating second row behind its right-end button.
+//! Narrow screens show one thing at a time: a pane or screen, or the agent list over it, with
+//! the navigation in a bottom bar (`shell/BottomBar`).
 
-import { createSignal, onSettled, Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
+import { narrowScreen } from "../platform/narrow";
 import { describeError } from "../protocol/wire";
-import { FlowsButton } from "../views/flows/FlowsButton";
-import { InboxButton } from "../views/inbox/InboxButton";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
+import { inCode } from "../workspace/layout";
 import { CommandPalette } from "./CommandPalette";
 import { routeGlobalKey } from "./keyRouting";
 import { Bubble } from "./kit/bubble";
@@ -19,6 +19,10 @@ import { Notices, showNotice } from "./kit/notice";
 import { PairAgain } from "./pairing/PairAgain";
 import { useValue } from "./reactive";
 import { Sidebar } from "./Sidebar";
+import { AgentStrip } from "./shell/AgentStrip";
+import { BottomBar } from "./shell/BottomBar";
+import { ScreenTabs } from "./shell/ScreenTabs";
+import { useScreenNav } from "./shell/screenNav";
 import { StatusBar } from "./statusbar/StatusBar";
 import { TopBarContext } from "./TopBarContext";
 import { UsageWidget } from "./topbar/UsageWidget";
@@ -27,19 +31,14 @@ import { WorkspaceView } from "./WorkspaceView";
 export function App() {
   const app = useApp();
   const status = useValue(app.hub.status);
-  const layers = useValue(app.services.preferences.layers);
   const unpaired = () => {
     const current = status();
     return current.kind === "unpaired" ? current : undefined;
   };
-  const keysOf = (command: string) => {
-    const keys = app.commands.keysFor(command);
-    return keys.length ? ` (${keys[0]})` : "";
-  };
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
-  const [toolsOpen, setToolsOpen] = createSignal(false);
-  // The narrow-screen toggles keep focus where it is, so an open soft keyboard stays up.
-  const keepFocus = (event: MouseEvent) => event.preventDefault();
+  const narrow = useValue(narrowScreen);
+  const agentsOpen = useValue(app.workspace.agentsOpen);
+  const nav = useScreenNav();
 
   // A terminal program's clipboard write that no recent input explains, or that the
   // browser refused without a gesture, waits for a click.
@@ -76,7 +75,8 @@ export function App() {
   // a tap on a terminal raises the keyboard itself, and a key brings focus back.
   onSettled(() => {
     const onPress = (event: PointerEvent) => {
-      if (!(event.target instanceof Element && event.target.closest(".sidebar"))) app.workspace.quietFocus.set(false);
+      if (!(event.target instanceof Element && event.target.closest(".sidebar, .agent-strip")))
+        app.workspace.quietFocus.set(false);
     };
     const onKey = () => {
       if (!app.workspace.quietFocus.get()) return;
@@ -94,7 +94,7 @@ export function App() {
   return (
     <div class="app">
       <div class="body">
-        <Show when={sidebarVisible()}>
+        <Show when={narrow() ? agentsOpen() : sidebarVisible()}>
           <Sidebar />
         </Show>
         {/* The sidebar runs full height; the top bar heads the workspace column only. */}
@@ -102,18 +102,18 @@ export function App() {
           <header class="topbar">
             <button
               type="button"
-              class="topbar-button topbar-narrow topbar-sidebar"
-              aria-label={sidebarVisible() ? "Hide sidebar" : "Show sidebar"}
+              class="topbar-button topbar-sidebar"
+              aria-label={sidebarVisible() ? "Hide agents" : "Show agents"}
               aria-expanded={sidebarVisible() ? "true" : "false"}
-              title={sidebarVisible() ? "Hide sidebar" : "Show sidebar"}
-              onMouseDown={keepFocus}
+              title={sidebarVisible() ? "Hide agents" : "Show agents"}
               onClick={() => app.workspace.toggleSidebar()}
             >
               <Icon slot="menu" />
             </button>
+            <ScreenTabs nav={nav} />
+            <BackButton />
             <TopBarContext />
-            {/* Inline on wide screens; the floating second row on narrow ones. */}
-            <div class={["topbar-tools", { open: toolsOpen() }]}>
+            <div class="topbar-tools">
               <UsageWidget />
               <button
                 type="button"
@@ -124,19 +124,6 @@ export function App() {
               >
                 <Icon slot="command" />
               </button>
-              <Show when={layers().device.statusbarBoard !== false}>
-                <button
-                  type="button"
-                  class="topbar-button"
-                  aria-label="Board"
-                  title={`Board${keysOf("board.toggle")}`}
-                  onClick={() => app.commands.run("board.toggle")}
-                >
-                  <Icon slot="board" />
-                </button>
-              </Show>
-              <FlowsButton keys={keysOf("flows.toggle")} />
-              <InboxButton keys={keysOf("inbox.toggle")} />
               <button
                 type="button"
                 class="topbar-button"
@@ -157,17 +144,6 @@ export function App() {
                 <Icon slot="gear" />
               </button>
             </div>
-            <button
-              type="button"
-              class={["topbar-button", "topbar-narrow", "topbar-more", { active: toolsOpen() }]}
-              aria-label="Tools"
-              aria-expanded={toolsOpen() ? "true" : "false"}
-              title={toolsOpen() ? "Hide tools" : "Show tools"}
-              onMouseDown={keepFocus}
-              onClick={() => setToolsOpen(!toolsOpen())}
-            >
-              <Icon slot="ellipsis" />
-            </button>
           </header>
           <main class={["main", { offline: status().kind !== "connected" }]}>
             <WorkspaceView />
@@ -176,11 +152,49 @@ export function App() {
           </main>
         </div>
       </div>
+      <Show when={narrow()}>
+        <Show when={!agentsOpen()}>
+          <AgentStrip />
+        </Show>
+        <BottomBar nav={nav} />
+      </Show>
       <StatusBar />
       <CommandPalette />
       <Notices />
       <Bubble />
       <Overlays />
     </div>
+  );
+}
+
+/** Screens the navigation does not name (a run, a task, Settings) close from here. */
+function BackButton() {
+  const app = useApp();
+  const layout = useValue(app.workspace.layout);
+  const focused = useValue(app.workspace.focused);
+  const narrow = useValue(narrowScreen);
+  const target = () => {
+    layout();
+    focused();
+    const pane = app.workspace.focusedPane();
+    if (!pane) return undefined;
+    // One column at a time: a file goes back to the list it was picked from.
+    if (inCode(pane)) return narrow() && pane.view !== "browse" ? "list" : undefined;
+    return ["task", "flow", "run", "projects", "settings", "help", "jukebox"].includes(pane.view) ? "close" : undefined;
+  };
+  return (
+    <Show when={target()}>
+      <button
+        type="button"
+        class="topbar-button topbar-back"
+        aria-label="Back"
+        title="Back"
+        onClick={() =>
+          target() === "list" ? app.workspace.open("browse", {}, { reuseBy: [] }) : app.workspace.close()
+        }
+      >
+        <Icon slot="arrow_left" />
+      </button>
+    </Show>
   );
 }

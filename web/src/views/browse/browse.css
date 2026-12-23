@@ -1,0 +1,169 @@
+/* The Code screen: its column, then the file. */
+.code-column {
+  flex: 0 0 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.code-lists {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--space-4);
+}
+.code-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  text-align: start;
+}
+button.code-heading {
+  cursor: pointer;
+}
+button.code-heading:hover,
+.code-back:hover {
+  color: var(--fg);
+}
+.code-heading-label {
+  flex: 1;
+}
+.code-heading-actions {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.code-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.open-files {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.open-file {
+  cursor: pointer;
+  padding-inline: var(--space-3) var(--space-2);
+}
+.open-file[aria-selected="true"] {
+  background: var(--selection);
+}
+.open-file.preview .browse-label {
+  font-style: italic;
+}
+.open-file-mark {
+  color: var(--fg-muted);
+}
+.open-file.reader-edit .open-file-mark {
+  color: var(--warning);
+}
+.open-file.reader-diff .open-file-mark {
+  color: var(--idle);
+}
+.open-file .browse-label {
+  flex: 1 1 auto;
+}
+.open-file-context {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+.unsaved-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.browse-step {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.browse-step:hover {
+  background: var(--surface-3);
+}
+.browse-label.git-all-files {
+  color: var(--fg-muted) !important;
+}
+.code-empty {
+  margin: auto;
+  padding: var(--space-4);
+  text-align: center;
+}
+.code-empty p {
+  margin: 0 0 var(--space-1);
+}
+.pane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.search-form {
+  padding-top: var(--space-3);
+}
+/* The options matter only while searching. */
+.search-form:not(.active, :focus-within) .search-options {
+  display: none;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .code-column {
+    flex: 1 1 100%;
+    border: 0;
+  }
+  .screen-layer.code.has-file > .code-column,
+  .screen-layer.code:not(.has-file) > .screen-panes {
+    display: none;
+  }
+  /* Dense rows; their buttons are as tall as the row and wider than they are tall. */
+  .code-column .browse-row,
+  .code-column .browse-heading,
+  .code-heading {
+    min-height: 28px;
+    font-size: var(--text-md);
+  }
+  .code-column .browse-action {
+    width: 30px;
+    height: 26px;
+  }
+  .pane-close {
+    width: 32px;
+    height: 40px;
+  }
+  .browse-step {
+    min-height: 24px;
+    padding-inline: var(--space-3);
+  }
+  .search-option {
+    min-height: 32px;
+    padding-inline: var(--space-3);
+  }
+  .search-query .input {
+    height: 36px;
+    font-size: 16px;
+  }
+}

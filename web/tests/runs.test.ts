@@ -28,12 +28,12 @@ import {
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../src/transport/types";
+import { runsNeedingYou } from "../src/ui/shell/screenNav";
 import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine, placeRuns } from "../src/views/flows/diagramLayout";
 import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
-import { runsNeedingYou } from "../src/views/flows/FlowsButton";
 import { forVersion, startBlocked, testSavedVersion } from "../src/views/flows/FlowView";
 import { type FlowPageState, shownDiagramHash } from "../src/views/flows/flowPage";
 import { shownRuns } from "../src/views/flows/RunsList";

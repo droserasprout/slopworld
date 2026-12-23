@@ -1,4 +1,4 @@
-//! Creation tree shared by the sidebar + menu and the palette's Add… command.
+//! Creation tree shared by the sidebar's Add menu, the Library and the palette's Add… command.
 //! Each surface adapts entries to its own navigation.
 
 import type { MenuItem } from "../ui/kit/overlay";
@@ -74,7 +74,7 @@ export function creationEntries(app: AppContext): CreationEntry[] {
   ];
 }
 
-function libraryCreationEntries(): CreationEntry[] {
+export function libraryCreationEntries(): CreationEntry[] {
   return [
     { label: "Agent template", run: () => openTemplateEditor() },
     ...libraryKinds.map(({ label, value }) => ({

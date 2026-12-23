@@ -7,8 +7,10 @@
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
+import { narrowScreen } from "../../platform/narrow";
 import { openViewNodes, viewCollection } from "../../sidebar/tree/policy";
-import { findView } from "../../workspace/layout";
+import { CODE_PLACE, findView, groups, isScreen } from "../../workspace/layout";
+import { besideGroup } from "../browse/codeScreen";
 
 /** Preview collections: Files and Git share one, Search has its own. */
 export type ReaderCollection = "files" | "search";
@@ -45,18 +47,32 @@ export function openFileView(
   const { workspace } = app;
   const layout = workspace.layout.get();
   const match = Object.fromEntries(reuseBy.map((key) => [key, props[key] ?? ""]));
-  if (layout && findView(layout, view, match)) {
+  const open = layout && findView(layout, view, match);
+  if (open) {
     const id = workspace.open(view, props, { reuseBy });
     if (pinned) pinFileView(app, id);
     return id;
   }
   const collection = viewCollection(view, props);
+  // A file opened from an agent goes beside it; from a screen, or with no room, into Code.
+  const focused = workspace.focusedPane();
+  const beside = !!focused && !isScreen(focused) && !narrowScreen.get();
+  const place = beside ? "" : CODE_PLACE;
+  const shown = { ...props, place, pinned: pinned ? "1" : "" };
   const slot =
     pinned || !collection
       ? undefined
-      : openViewNodes(layout).find((node) => node.collection === collection && !node.pinned);
-  if (slot) return workspace.replace(slot.paneId, view, { ...props, pinned: "" });
-  return workspace.open(view, { ...props, pinned: pinned ? "1" : "" });
+      : openViewNodes(layout).find(
+          (node) =>
+            node.collection === collection && !node.pinned && (node.props.place === CODE_PLACE) === (place !== ""),
+        );
+  if (slot) return workspace.replace(slot.paneId, view, shown);
+  if (!beside || focused.view !== "terminal") return workspace.open(view, shown);
+  const files = besideGroup(app, focused.id);
+  const neighbor = files && layout && groups(layout).find(({ id }) => id === files)?.active;
+  if (!neighbor) return workspace.open(view, shown, { side: "right" });
+  workspace.focus(neighbor);
+  return workspace.open(view, shown);
 }
 
 export function pinFileView(app: AppContext, paneId: string): void {

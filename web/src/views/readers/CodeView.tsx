@@ -10,6 +10,7 @@ import { showNotice } from "../../ui/kit/notice";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
+import { PaneActions } from "../browse/PaneActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import type { mountCode } from "./codeMirror";
 import { readerRevisions } from "./readerRefresh";
@@ -52,6 +53,11 @@ function CodeView(props: ViewProps) {
   let loaded: string | undefined;
   let owner: { scope: string; root: string; endpoint: number | undefined } | undefined;
   let host!: HTMLDivElement;
+  createEffect(dirty, (unsaved) => {
+    const pane = untrack(() => props.pane.id);
+    workspace.setUnsaved(pane, unsaved);
+    return () => workspace.setUnsaved(pane, false);
+  });
   createEffect(
     () => dirty() || saving(),
     (guard) => {
@@ -272,6 +278,7 @@ function CodeView(props: ViewProps) {
         <Button disabled={saving()} onClick={refresh}>
           Reload
         </Button>
+        <PaneActions pane={props.pane} />
       </header>
       <Status busy={busy() || saving()} error={error()} />
       <Show when={truncated()}>

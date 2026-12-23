@@ -11,6 +11,7 @@ import { fail } from "../../ui/kit/failure";
 import type { MenuItem } from "../../ui/kit/overlay";
 import { confirmDialog, promptFileName, showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
+import { showCodeList, unfoldFiles } from "../browse/codeScreen";
 import { openFileDiff } from "../git/gitDiffs";
 import { openCodeFile } from "../readers/codePanes";
 import { openReader, type ReaderCollection } from "../readers/targets";
@@ -270,10 +271,11 @@ export function fileMenu(
   return items;
 }
 
-/** Reveal a path in the Files tab. */
+/** Reveal a path in the Code screen's file tree. */
 export function focusInFiles(app: AppContext, target: FileTarget): void {
   app.services.files.reveal(target);
-  app.workspace.revealSidebarTab("files");
+  unfoldFiles(app, target.scope);
+  showCodeList(app);
 }
 
 /** An open-file row: the file menu plus Focus in Files and Diff. */

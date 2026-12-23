@@ -3,12 +3,12 @@
 
 import type { AppContext } from "../../app/context";
 import type { LibraryItem } from "../../protocol/gen/slopworld_pb";
-import { refreshLibrary } from "../../sidebar/library/LibraryTab";
 import { runnable } from "../../sidebar/library/libraryModel";
 import { openPaletteAt } from "../../ui/CommandPalette";
 import { fail } from "../../ui/kit/failure";
 import type { Command, CommandChoice } from "../../workspace/commands";
 import { editLibraryItem } from "./LibraryEditor";
+import { refreshLibrary } from "./LibraryView";
 import { removeItem, runItem } from "./libraryActions";
 
 const KIND_WORDS: Record<string, string> = { prompt: "prompt", shell: "shell", fa: "fileaction" };

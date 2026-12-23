@@ -1,6 +1,6 @@
 //! Touch long-press opens SlopWorld's menus where they are bound to `contextmenu`.
 //!
-//! iOS Safari never fires `contextmenu` for a touch long-press, so the sidebar rows and
+//! iOS Safari never fires `contextmenu` for a touch long-press, so the agent rows, screen lists and
 //! the top bar's context, whose menus open only from that event, had none on an iPhone.
 //! A held, still touch inside `TOUCH_MENU_SCOPE` dispatches a `contextmenu` at the press
 //! point, so every row keeps a single menu handler. The terminal and the board have
@@ -14,7 +14,7 @@ export const TOUCH_MENU_HOLD_MS = 450;
 const TOUCH_MENU_SLOP_PX = 8;
 /** How long after the held press ends its trailing click is still swallowed. */
 const TRAILING_CLICK_MS = 700;
-const TOUCH_MENU_SCOPE = ".sidebar, .topbar-context";
+const TOUCH_MENU_SCOPE = ".sidebar, .topbar-context, .code-column, .library-list, .tasks-list";
 
 export interface PressClock {
   set(run: () => void, ms: number): number;

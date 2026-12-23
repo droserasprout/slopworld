@@ -1,7 +1,7 @@
 //! Git status per checkout: snapshots,
 //! the Staged/Unstaged trees, a linked worktree's Committed tree, reads on the daemon's reports (a five-second poll for
 //! checkouts it does not watch), and typed mutations. Folding and
-//! drawing belong to the Git tab; diffs open through `views/git/gitDiffs.ts`.
+//! drawing belong to the Code screen; diffs open through `views/git/gitDiffs.ts`.
 
 import { FileWatches, WATCHED_POLL_MS } from "../../hub/fileWatches";
 import type { Hub } from "../../hub/hub";

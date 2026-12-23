@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { ViewHistory } from "../src/sidebar/tree/history";
 
 const pane = (tab: string, path: string) => ({ tab, view: "reader", props: { path } });
+const tasks = { tab: "tasks", view: "tasks" };
 
 describe("sidebar view history", () => {
   it("goes back and forward through visited locations and drops forward on a new visit", () => {
     const history = new ViewHistory();
     history.visit(pane("files", "a"));
     history.visit(pane("files", "b"));
-    history.visitTab("git");
+    history.visit(tasks);
     expect(history.back()).toEqual(pane("files", "b"));
     expect(history.back()).toEqual(pane("files", "a"));
     expect(history.canBack).toBe(false);
@@ -17,21 +18,21 @@ describe("sidebar view history", () => {
     expect(history.canForward).toBe(false);
   });
 
-  it("ignores repeat visits and reselecting the shown tab", () => {
+  it("ignores repeat visits", () => {
     const history = new ViewHistory();
     history.visit(pane("files", "a"));
     history.visit(pane("files", "a"));
-    history.visitTab("files");
     expect(history.canBack).toBe(false);
   });
 
-  it("keeps each tab's latest target, not tab-only visits", () => {
+  it("keeps each screen's latest target", () => {
     const history = new ViewHistory();
     history.visit(pane("files", "a"));
-    history.visitTab("git");
+    history.visit(tasks);
     history.visit(pane("files", "b"));
     expect(history.last("files")).toEqual(pane("files", "b"));
-    expect(history.last("git")).toBeUndefined();
+    expect(history.last("tasks")).toEqual(tasks);
+    expect(history.last("library")).toBeUndefined();
     history.back();
     expect(history.last("files")).toEqual(pane("files", "b"));
   });

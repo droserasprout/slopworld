@@ -12,6 +12,7 @@ import type { BoardCatalog, Decision, FlowLink } from "../../protocol/gen/slopwo
 import { describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { openTerminal } from "../agents/sessionUi";
+import { showCodeList } from "../browse/codeScreen";
 import { diffCommitted } from "../git/gitDiffs";
 import { openTask } from "../tasks/taskActions";
 
@@ -75,7 +76,7 @@ export function worktreeScope(
   );
 }
 
-/** Show a worktree in the Git tab and open its branch diff when it has commits ahead. */
+/** Show a worktree in Code and open its branch diff when it has commits ahead. */
 function openWorktree(app: AppContext, reference: string, label: string, projectId?: string): void {
   const { projects, git } = app.services;
   const scope = worktreeScope(projects.scopes.get(), reference, projectId);
@@ -84,8 +85,8 @@ function openWorktree(app: AppContext, reference: string, label: string, project
     return;
   }
   projects.showProject(scope.project);
-  app.workspace.revealSidebarTab("git");
-  // The Git tab reads its checkouts itself; this read only decides whether there is a diff.
+  showCodeList(app);
+  // The Code screen reads its checkouts itself; this read only decides whether there is a diff.
   void git.fetch(scope).then(
     () => {
       if (git.known(scope.key)?.parent?.section) diffCommitted(app, scope);

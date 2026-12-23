@@ -1,9 +1,22 @@
-/* Library tab: tools, a scrolling list, and a details pane. */
-.library-sidebar {
-  height: 100%;
+/* The Library screen: a column with the tools and the list, and the entry beside it. */
+.library-view {
+  width: 100%;
+  display: flex;
+  min-height: 0;
+}
+.library-column {
+  flex: 0 0 340px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.library-column .screen-head {
+  padding: var(--space-3) var(--space-3) 0;
+}
+.library-column .screen-head h1 {
+  flex: 1;
 }
 .library-tools {
   flex: none;
@@ -44,39 +57,72 @@
   color: var(--fg-muted);
 }
 .library-details {
-  flex: none;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 var(--space-3);
-  padding: var(--space-2) 0 var(--space-3);
-  border-top: 1px solid var(--line);
+  gap: var(--space-4);
+  padding: var(--space-5) clamp(var(--space-4), 4vw, 40px);
 }
-/* Up to five detail lines; the tooltip has them all. */
-.library-detail-lines {
-  max-height: calc(5 * 1.6em);
-  overflow: hidden;
-  font-size: var(--text-xs);
+.library-details h2 {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.library-facts {
   color: var(--fg-muted);
 }
-.library-detail-lines p {
+.library-facts p {
   margin: 0;
   line-height: 1.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
-.library-detail-lines p:first-child {
-  color: var(--fg);
+.library-text {
+  margin: 0;
+  max-width: 90ch;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  font: var(--text-md) / 1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .library-detail-row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
-.library-detail-row > :first-child {
-  flex: 1;
+.library-hint {
+  margin: auto;
+  color: var(--fg-muted);
 }
-.library-details > .button,
-.library-details > button {
-  width: 100%;
+.library-back {
+  display: none;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .library-column {
+    flex: 1 1 100%;
+    border: 0;
+  }
+  .library-view.picked .library-column,
+  .library-hint {
+    display: none;
+  }
+  .library-back {
+    display: inline-flex;
+    align-self: start;
+    min-height: 40px;
+  }
+  .library-list .browse-row,
+  .library-list .browse-heading {
+    min-height: 28px;
+    font-size: var(--text-md);
+  }
+  .library-detail-row .btn {
+    min-height: 44px;
+  }
 }

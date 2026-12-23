@@ -11,6 +11,7 @@ import {
   ErrorSchema,
   LibraryReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
+import { openAllFiles } from "./codeScreen";
 import { cleaned, expect, type Locator, type Page, PROTOBUF, removeTemplate, test } from "./fixtures";
 
 const run = promisify(execFile);
@@ -235,7 +236,10 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await expect(dialog).toHaveCount(0);
 
   // Edit: Reload drops the draft and reads the saved template again.
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Library" }).click();
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: /^Library/ })
+    .click();
   const library = page.getByRole("region", { name: "Library" });
   const entry = library.locator(".browse-row").filter({ hasText: template });
   await entry.click({ button: "right" });
@@ -481,7 +485,10 @@ test("Library dialogs save a prompt, a shell script and a file action; the file 
   expect(item("editor-count")).toMatchObject({ kind: "fa", mode: "show_result", command: "wc -l {{ relative_path }}" });
 
   // Editing keeps the saved values; the file action runs from the Files menu and shows its output.
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Library" }).click();
+  await page
+    .getByRole("navigation", { name: "Screens" })
+    .getByRole("button", { name: /^Library/ })
+    .click();
   const entry = page
     .getByRole("region", { name: "Library" })
     .locator(".browse-row")
@@ -493,10 +500,7 @@ test("Library dialogs save a prompt, a shell script and a file action; the file 
   await expect(selector(edit, "Project workspace")).toHaveText(new RegExp(project));
   await edit.getByRole("button", { name: "Cancel" }).click();
 
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Files" }).click();
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: project });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   await files
     .locator(".browse-row")
     .filter({ hasText: /^editable\.txt/ })

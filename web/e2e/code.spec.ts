@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
+import { codeColumn, openAllFiles, openCode } from "./codeScreen";
 import { cleaned, expect, type Page, PROTOBUF, test } from "./fixtures";
 
 // Code panes with the shared code appearance and a storage folder rooted in Files.
@@ -31,10 +32,7 @@ async function codeSettings(page: Page) {
 }
 
 async function openInFiles(page: Page, name: string) {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   await files.locator(".browse-row").filter({ hasText: name }).click();
 }
 
@@ -48,7 +46,7 @@ test("code panes follow the shared line-number setting", async ({ page }) => {
   try {
     await numbers.uncheck();
     await settings.getByRole("button", { name: "Save" }).click();
-    await page.getByRole("tree", { name: "Agents" }).locator(".role-view").filter({ hasText: "editable.txt" }).click();
+    await (await openCode(page)).locator(".open-file").filter({ hasText: "editable.txt" }).click();
     await expect(pane).toHaveClass(/hide-numbers/);
     await expect(pane.locator(".cm-lineNumbers")).toBeHidden();
   } finally {
@@ -63,8 +61,8 @@ test("a failed commit keeps the typed message, and the retry checks what the fie
   await writeFile(file, "draft\n");
   await git("add", "prompt-draft.txt");
   try {
-    await page.locator(".sidebar-tabs").getByRole("button", { name: "Git" }).click();
-    const panel = page.getByRole("region", { name: "Git" });
+    await page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name: /^Code/ }).click();
+    const panel = page.getByRole("complementary", { name: "Code" });
     const heading = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
     await heading.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Refresh", exact: true }).click();
@@ -105,7 +103,7 @@ test("a failed commit keeps the typed message, and the retry checks what the fie
   }
 });
 
-test("Storage Explore roots Files at the folder until Show projects", async ({ page }) => {
+test("Storage Explore roots Code at the folder until Show projects", async ({ page }) => {
   const name = "storage-probe";
   const post = async (path: string, data?: Uint8Array) => {
     const response = await page.request.post(`${base()}/api/${path}`, {
@@ -148,7 +146,7 @@ test("Storage Explore roots Files at the folder until Show projects", async ({ p
     await row.getByRole("button", { name: "Explore" }).click();
 
     // The root is labelled by project, then session, then key.
-    const files = page.getByRole("region", { name: "Files" });
+    const files = codeColumn(page);
     const heading = files.locator(".browse-heading");
     await expect(heading).toHaveCount(1);
     expect((await heading.getAttribute("title"))?.startsWith(path + "\n")).toBe(true);

@@ -1,4 +1,4 @@
-//! Runs and open decisions about a card or a worktree, for the card panel and the Git tab's
+//! Runs and open decisions about a card or a worktree, for the card panel and the Code screen's
 //! checkouts. A run is about a subject when its `subject` link names it; a decision when one of
 //! its `about` links (or its run's subject) does. A card counts by ID or key and also through
 //! the worktrees it links. The runs come from `RunsService` (every run, one shared list), the

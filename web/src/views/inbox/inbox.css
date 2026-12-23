@@ -13,11 +13,6 @@
   box-sizing: border-box;
 }
 
-.inbox-toolbar h1 {
-  margin: 0;
-  font-size: var(--text-lg);
-}
-
 .inbox-project,
 .inbox-alerts {
   display: flex;
@@ -192,27 +187,4 @@ button.inbox-link {
 
 .inbox-alert-actions .btn {
   min-height: 36px;
-}
-
-/* The top bar entry's count. */
-
-.inbox-button {
-  position: relative;
-}
-
-.inbox-badge {
-  position: absolute;
-  top: -2px;
-  right: -4px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--danger);
-  color: var(--on-danger);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-  box-sizing: border-box;
 }

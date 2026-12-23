@@ -12,8 +12,8 @@ palette or take a binding there.
 | Ctrl+backquote | Command palette |
 | ? | Open or leave the keyboard shortcuts view |
 | F7 | Open or raise Flows; close it when focused |
-| F8 | Open or raise the Inbox; close it when focused |
-| F9 | Fold/unfold the Agents tree's **Open** section |
+| F8 | Open or raise the Queue ([Inbox](../workspace/inbox.md)); close it when focused |
+| F9 | Show Code's **Open** list; fold/unfold it in Code |
 | F10 | Open or raise Board; close it when focused |
 | F11 | Toggle window-manager fullscreen |
 | F12 | Open/close terminal |
@@ -30,13 +30,14 @@ palette or take a binding there.
 
 | Default | Action |
 | --- | --- |
-| F1 | Focus the Agents tree |
-| F2 / F3 / F4 / F5 / F6 | Show or hide the sidebar's Files / Git / Search / Tasks / Library view |
+| F1 | Focus the agent list |
+| F2 or F3 / F5 / F6 | Show or leave Code / Tasks / Library |
+| F4 | Search files in Code |
 | Alt+Z / Alt+X | Previous/next agent or shell session |
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
-| Alt+1..9, Alt+0 | Show the Nth Agents tree session (0 is tenth) in the focused terminal pane |
+| Alt+1..9, Alt+0 | Show the Nth agent list session (0 is tenth) in the focused terminal pane |
 
-A shown view takes focus (its list, or Search's query). The Alt switches go to the
+A shown screen takes focus (its list, or the search query). The Alt switches go to the
 group's last active item, then cycle; if it is gone, they start at the first (next)
 or last (previous) item.
 
@@ -44,8 +45,8 @@ or last (previous) item.
 
 | Key | Action and scope |
 | --- | --- |
-| Ctrl+sidebar key | Focus that view's last target, using its current binding. |
-| Up / Down, Home / End | Move in the Agents tree or the focused Files, Git, Search results, Tasks or Library list. |
+| Ctrl+screen key | Focus that screen's last target, using its current binding. |
+| Up / Down, Home / End | Move in the agent list or the focused Code, Tasks or Library list. |
 | Left / Right | Fold or unfold a project, folder or heading; in lists, Left on a row goes to its parent. |
 | Enter / Shift+Enter | Open a session; on list rows, click / double-click (keep a preview open). |
 | Menu key, Shift+F10 | The row's right-click menu. |

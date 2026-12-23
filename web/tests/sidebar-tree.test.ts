@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type SessionView, SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
 import { Navigation } from "../src/sidebar/tree/model";
 import { type FlatRow, flatten, sessionOrder, type TreeNode } from "../src/sidebar/tree/nodes";
-import { agentTree, compareNames, openViewNodes, workspaceTree } from "../src/sidebar/tree/policy";
+import { agentTree, compareNames, openViewNodes } from "../src/sidebar/tree/policy";
 import { group, groups, type LayoutNode, pane, splitBeside } from "../src/workspace/layout";
 
 type Init = {
@@ -169,29 +169,47 @@ describe("open views", () => {
   });
 });
 
-describe("workspace tree", () => {
-  it("lists open panes above the sessions, without terminals, Settings and Board", () => {
-    const terminal = pane("terminal", { session: "x" });
-    const help = pane("help");
-    const reader = pane("reader", { scope: "s", path: "a.ts", source: "files" });
-    const layout = group([terminal, pane("settings"), pane("board"), help, reader], reader.id);
-    const roots = workspaceTree(layout, { sessions: [session({ name: "x", project: "p" })], projects: [] });
+describe("agent list sections", () => {
+  const list = (input: Partial<Parameters<typeof agentTree>[0]>) =>
+    agentTree({
+      sessions: [
+        session({ name: "ask", project: "p", state: "idle" }),
+        session({ name: "busy", project: "p", state: "working" }),
+        session({ name: "old", project: "p", state: "down" }),
+        session({ name: "lead", project: "p", state: "down" }),
+        session({ name: "w1", project: "p", worker: true, parent: "lead", state: "working" }),
+      ],
+      projects: ["empty"],
+      ...input,
+    });
+
+  it("lists the agents that need the user on top, and in their project", () => {
+    const rows = flatten(list({ needsYou: new Set(["ask", "gone"]) }), new Set());
+    expect(picture(rows)).toEqual(["[Needs you]", "ask", "#empty 0/0", "#p 1/4", "ask", "busy", "lead", "  w1", "old"]);
+    // Two rows of one session keep their own ids; stepping meets the session once.
+    expect(new Set(rows.map(({ node }) => node.id)).size).toBe(rows.length);
+    expect(sessionOrder(rows)).toEqual(["ask", "busy", "lead", "w1", "old"]);
+  });
+
+  it("folds a project's stopped agents until opened, but not one with workers", () => {
+    const roots = list({ foldStopped: { except: new Set() } });
     expect(picture(flatten(roots, new Set()))).toEqual([
-      "[Open]",
-      `pane:${help.id}`,
-      `pane:${reader.id}`,
-      "#p 0/1",
-      "x",
+      "#empty 0/0",
+      "#p 1/4",
+      "ask",
+      "busy",
+      "lead",
+      "  w1",
+      "[Stopped]",
     ]);
-    expect(roots[0]!.kind).toBe("section");
-    const views = roots[0]!.children;
-    expect(views.map((node) => node.kind === "view" && [node.view, node.collection, node.shown])).toEqual([
-      ["help", null, false],
-      ["reader", "files", true],
-    ]);
-    // Folding the section hides its rows; no panes means no section at all.
-    expect(picture(flatten(roots, new Set(["section:open"])))).toEqual(["[Open]", "#p 0/1", "x"]);
-    expect(workspaceTree(group([terminal, pane("settings")]), { sessions: [], projects: [] })).toEqual([]);
+    expect(picture(flatten(roots, new Set(["stopped:p"]))).at(-1)).toBe("old");
+    // One open in a pane keeps its row.
+    expect(picture(flatten(list({ foldStopped: { except: new Set(["old"]) } }), new Set())).at(-1)).toBe("old");
+  });
+
+  it("leaves out projects without a match while filtering", () => {
+    const roots = list({ hideEmpty: true, visible: ({ name }) => name === "old" });
+    expect(picture(flatten(roots, new Set()))).toEqual(["#p 1/4", "old"]);
   });
 });
 
@@ -282,9 +300,10 @@ describe("view history restore", () => {
     const { Value } = await import("../src/hub/value");
     const workspace = new Workspace(() => true);
     const sessions = new Value<readonly SessionView[]>([]);
+    const listedTitles = new Value<ReadonlyMap<string, string>>(new Map());
     const services = {
       sessions: {
-        hub: { sessions },
+        hub: { sessions, listedTitles },
         list: () => sessions.get(),
         find: (name: string) => (name ? session({ name }) : undefined),
       },
@@ -293,20 +312,29 @@ describe("view history restore", () => {
         projectFilter: new Value(null),
         projectVisibility: () => () => true,
       },
+      notifications: { pending: new Value([]) },
+      inbox: { inbox: { value: new Value(null) } },
       preferences: { layers: new Value({ shared: {}, device: {} }), set: () => {} },
     } as unknown as ConstructorParameters<typeof SidebarModel>[0];
-    return { workspace, sessions, model: new SidebarModel(services, workspace) };
+    return { workspace, sessions, listedTitles, model: new SidebarModel(services, workspace) };
   }
   const reader = (path: string) => ({ scope: "s", path, line: "", source: "files", pinned: "1" });
 
-  it("publishes the agents tree again when the sessions or the layout change", async () => {
-    const { workspace, sessions, model } = await setup();
+  it("publishes the agents tree again when the sessions or the filter change", async () => {
+    const { sessions, listedTitles, model } = await setup();
     const names = () => model.agentRows().map(({ node }) => node.id);
     expect(names()).toEqual([]);
-    sessions.set([session({ name: "alpha", project: "web" })]);
+    sessions.set([session({ name: "alpha", project: "web", state: "idle" })]);
     expect(names()).toEqual(["project:web", "session:alpha"]);
-    workspace.open("reader", reader("a.ts"));
-    expect(model.agentTree.get()[0]?.kind).toBe("section");
+    sessions.set([
+      session({ name: "alpha", project: "web", state: "idle" }),
+      session({ name: "beta", project: "web", state: "idle" }),
+    ]);
+    listedTitles.set(new Map([["beta", "Fix the login page"]]));
+    model.filter.set("LOGIN");
+    expect(names()).toEqual(["project:web", "session:beta"]);
+    model.filter.set("");
+    expect(names()).toHaveLength(3);
   });
 
   it("Back focuses a pinned reader that is still open instead of replacing the focused one", async () => {

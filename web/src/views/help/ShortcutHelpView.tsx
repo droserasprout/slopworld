@@ -27,8 +27,8 @@ const builtIn: readonly { title: string; rows: readonly [string, string][] }[] =
   {
     title: "Built-in · Navigation",
     rows: [
-      ["Ctrl+sidebar key", "Focus that view’s last target using its current binding"],
-      ["Up / Down, Home / End", "Move the cursor in the workspace tree"],
+      ["Ctrl+screen key", "Focus that screen’s last target using its current binding"],
+      ["Up / Down, Home / End", "Move the cursor in the agent list"],
       ["Left / Right, Enter", "Fold or unfold a project; Enter opens a session"],
       ["Middle-click (session row)", "Stop a running session, or remove a stopped one"],
       ["Double-click (file row)", "Keep a file preview open"],

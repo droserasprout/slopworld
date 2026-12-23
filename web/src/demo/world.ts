@@ -191,6 +191,15 @@ function shell(
   };
 }
 
+/** Terminal titles as the programs set them: what each agent is doing. */
+const TITLES: Readonly<Record<string, string>> = {
+  lead: "Fix the preset path check",
+  docs: "Rewrite the sandbox overview",
+  "docs-links": "All 41 links resolve",
+  tests: "Running the terminal e2e specs",
+  "preset-review": "Review of preset-path-check: approve",
+};
+
 /** The scope a file or diff pane of the main checkout belongs to. */
 export const fileScope = { scope: SCOPE, source: "files" };
 
@@ -207,6 +216,7 @@ export function agent(
     dir: ROOT,
     runtime: {
       state,
+      title: state === "down" ? "" : (TITLES[name] ?? ""),
       alive: state !== "down",
       processRunning: state !== "down",
       cols: 100,

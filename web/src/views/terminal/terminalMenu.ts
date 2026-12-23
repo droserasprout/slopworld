@@ -138,7 +138,7 @@ export function openSessionBeside(app: AppContext, paneId: string, name: string,
   else app.workspace.open("terminal", { session: name }, { side });
 }
 
-/** The open viewers (the sidebar's Open section) that can move beside a terminal pane. */
+/** The open viewers (Code's Open list) that can move beside a terminal pane. */
 export function openBesideViews(
   app: AppContext,
   paneId: string,
@@ -148,13 +148,16 @@ export function openBesideViews(
   const group = layout && findPane(layout, paneId)?.group.id;
   if (!group) return [];
   const scopes = app.services.projects.knownScopes.get();
-  return openViewNodes(layout, false).map(({ paneId: view, view: kind, props }) => {
+  return openViewNodes(layout).map(({ paneId: view, view: kind, props }) => {
     const scope = scopes.find(({ key }) => key === props.scope);
     return {
       label: readerStatus(kind, props, { scope })?.title ?? viewDefinition(kind)?.title(props) ?? kind,
       detail: scope?.label,
       // Moves the viewer into a split at `side` of the terminal; a viewer has one pane.
-      run: () => app.workspace.move(view, group, side),
+      run: () => {
+        app.workspace.setProps(view, { place: "" });
+        app.workspace.move(view, group, side);
+      },
     };
   });
 }

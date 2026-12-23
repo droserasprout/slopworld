@@ -12,6 +12,7 @@ import { join } from "node:path";
 import solid from "@solidjs/vite-plugin";
 import type { Plugin, ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
+import { hoverStyles } from "./hoverStyles";
 
 export interface Endpoint {
   url: string;
@@ -180,6 +181,7 @@ const daemon = endpoint();
 
 export default defineConfig({
   plugins: [solid(), daemonProxyGuard()],
+  css: { postcss: { plugins: [hoverStyles()] } },
   // Page-relative asset URLs, so a proxy can serve the bundle below a path.
   base: "./",
   define: {

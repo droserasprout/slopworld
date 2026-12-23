@@ -7,13 +7,14 @@
 import { createEffect, Match, Show, Switch } from "solid-js";
 import { useApp } from "../app/context";
 import { visibleAgentState } from "../app/services/sessions";
-import { viewMenuItems } from "../sidebar/agents/AgentsTree";
 import { rowSummary } from "../sidebar/agents/agentModel";
 import { viewNodeId } from "../sidebar/tree/nodes";
 import { viewCollection } from "../sidebar/tree/policy";
 import { sessionMenuItems } from "../views/agents/sessionActions";
+import { viewMenuItems } from "../views/browse/OpenFiles";
 import { readerStatus, soleMainCheckout } from "../views/readers/readerStatus";
 import { viewDefinition } from "../views/registry";
+import { AgentFace } from "./faces/AgentFace";
 import { Icon } from "./kit/Icon";
 import { openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
@@ -71,10 +72,9 @@ export function TopBarContext() {
         paneId: current.id,
         view: current.view,
         props: current.props,
-        collection: viewCollection(current.view, current.props),
+        collection: viewCollection(current.view, current.props) ?? "files",
         pinned: current.props.pinned === "1",
         shown: true,
-        children: [],
       };
       openMenu(event.clientX, event.clientY, viewMenuItems(app, node));
       return;
@@ -107,7 +107,14 @@ export function TopBarContext() {
 
   return (
     <span
-      class={["topbar-context", { centered: preferences().device.statusbarSummaryPosition === "center" }]}
+      class={[
+        "topbar-context",
+        {
+          centered: preferences().device.statusbarSummaryPosition === "center",
+          // The navigation already names a wide screen's page.
+          "nav-named": ["inbox", "tasks", "board", "flows", "browse", "library"].includes(pane()?.view ?? ""),
+        },
+      ]}
       aria-live="polite"
       onContextMenu={menu}
       title={reader()?.tooltip}
@@ -139,7 +146,9 @@ export function TopBarContext() {
             return (
               <>
                 <span class={["topbar-mark", state()]} title={state()} role="img" aria-label={state()}>
-                  <Icon slot={current().host ? "terminal" : "agents"} />
+                  <Show when={!current().host} fallback={<Icon slot="terminal" />}>
+                    <AgentFace seed={current().id || current().name} />
+                  </Show>
                 </span>
                 <span class="topbar-name">{current().name}</span>
                 <span class="topbar-tail">

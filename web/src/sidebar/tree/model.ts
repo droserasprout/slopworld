@@ -1,4 +1,4 @@
-//! Sidebar model: binds the node policy to live catalogs, the workspace and fold
+//! Agent list model: binds the node policy to live catalogs, the workspace and fold
 //! state, and owns keyboard navigation over the result.
 //!
 //! Framework-free. The Agents tree is published as a value that follows its catalogs,
@@ -9,22 +9,37 @@
 import type { Services } from "../../app/services";
 import { Value } from "../../hub/value";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { findView, type PaneRef } from "../../workspace/layout";
+import { findView, groups, type LayoutNode, type PaneRef } from "../../workspace/layout";
 import type { Workspace } from "../../workspace/workspace";
-import { matchesStatus, parseAgentStatus } from "../agents/agentModel";
+import { matchesStatus, parseAgentStatus, rowSummary } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
 import { ViewHistory, type ViewLocation } from "./history";
 import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type TreeNode, type ViewNode } from "./nodes";
-import { type AgentTreeInput, openViewNodes, workspaceTree } from "./policy";
+import { type AgentTreeInput, agentTree, openViewNodes } from "./policy";
 
 const IDENTITY: Readonly<Record<string, readonly string[]>> = {
   terminal: ["session"],
   reader: ["scope", "path", "source"],
+  // One pane each, whatever it shows.
+  ...Object.fromEntries(
+    ["browse", "inbox", "tasks", "board", "flows", "library", "projects", "settings", "help", "jukebox"].map((view) => [
+      view,
+      [],
+    ]),
+  ),
 };
 
 function statusFilter(device: Readonly<Record<string, unknown>>): (session: SessionView) => boolean {
   const mask = parseAgentStatus(device.sidebarAgentStatus);
   return (session) => matchesStatus(mask, session);
+}
+
+/** What Ctrl+F5 and the like open for a history tab without a last target. */
+const TAB_SCREENS: Readonly<Record<string, string>> = { code: "browse", tasks: "tasks", library: "library" };
+
+function openSessions(layout: LayoutNode | null): Set<string> {
+  const panes = layout ? groups(layout).flatMap((group) => group.panes) : [];
+  return new Set(panes.filter(({ view }) => view === "terminal").map(({ props }) => props.session ?? ""));
 }
 
 /** Pinning a pane does not change what it shows. */
@@ -72,9 +87,13 @@ export class SidebarModel {
   readonly treeSession = new Value<string | undefined>(undefined);
   /** Bumped when history moves, so palette availability can follow. */
   readonly historyRevision = new Value(0);
-  /** The Open section, then sessions and projects through the status, project and checkout filters. */
+  /** The sidebar's text filter over agent names, terminal titles and projects. */
+  readonly filter = new Value("");
+  /** The agents that need the user, then sessions and projects through the filters. */
   readonly agentTree: Value<readonly TreeNode[]>;
   #files: ReadonlySet<string>;
+  /** Sessions with a terminal pane: their rows stay in sight. */
+  #openSessions: ReadonlySet<string>;
   #restoring = false;
   /** The pane and contents last visited. */
   #visited = "";
@@ -84,13 +103,17 @@ export class SidebarModel {
     private readonly workspace: Workspace,
   ) {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
+    this.#openSessions = openSessions(workspace.layout.get());
     this.agentTree = new Value<readonly TreeNode[]>(this.#agentTree());
     const sources: readonly { subscribe(listener: () => void): unknown }[] = [
       services.sessions.hub.sessions,
       services.projects.catalog.value,
       services.projects.projectFilter,
       services.preferences.layers,
-      workspace.layout,
+      services.sessions.hub.listedTitles,
+      services.notifications.pending,
+      services.inbox.inbox.value,
+      this.filter,
     ];
     for (const source of sources) source.subscribe(() => this.agentTree.set(this.#agentTree()));
     workspace.focused.subscribe(() => {
@@ -103,25 +126,23 @@ export class SidebarModel {
       const pane = workspace.focusedPane();
       if (pane && visitKey(pane) !== this.#visited) this.#visitFocused();
     });
-    workspace.layout.subscribe(() => this.#followOpenFiles());
-    const visitTab = () => {
-      if (this.#restoring || !workspace.sidebarTabOpen.get() || !workspace.sidebarVisible.get()) return;
-      this.history.visitTab(workspace.sidebarTab.get());
-      this.#historyChanged();
-    };
-    workspace.sidebarTab.subscribe(visitTab);
-    workspace.sidebarTabOpen.subscribe(visitTab);
+    workspace.layout.subscribe(() => {
+      this.#followOpenFiles();
+      const open = openSessions(workspace.layout.get());
+      if (open.size === this.#openSessions.size && [...open].every((name) => this.#openSessions.has(name))) return;
+      this.#openSessions = open;
+      this.agentTree.set(this.#agentTree());
+    });
   }
 
   // ---- view history ---------------------------------------
 
-  /** The sidebar tab a pane belongs to: readers by origin, diffs to Git, terminals to Agents. */
-  tabOf(view: string, props: Readonly<Record<string, string>>): string {
+  /** The screen a pane belongs to: files and diffs to Code, terminals to the agent list. */
+  tabOf(view: string): string {
+    if (view === "terminal") return "agents";
     if (view === "task") return "tasks";
-    if (view === "code" && props.intent === "diff") return "git";
-    if (view === "reader" || view === "code")
-      return props.source === "search" ? "search" : props.source === "git" ? "git" : "files";
-    return view === "terminal" ? "agents" : "";
+    if (view === "reader" || view === "code") return "code";
+    return Object.entries(TAB_SCREENS).find(([, screen]) => screen === view)?.[0] ?? view;
   }
 
   /** View: Back. */
@@ -143,7 +164,7 @@ export class SidebarModel {
     const location = this.history.last(tab);
     if (!location) {
       if (tab === "agents") this.workspace.focusTree();
-      else this.workspace.revealSidebarTab(tab);
+      else if (TAB_SCREENS[tab]) this.workspace.open(TAB_SCREENS[tab], {}, { reuseBy: [] });
       return;
     }
     // Visit the target itself so Back returns to what was visible before.
@@ -156,18 +177,14 @@ export class SidebarModel {
     const pane = this.workspace.focusedPane();
     this.#visited = pane ? visitKey(pane) : "";
     if (this.#restoring || !pane) return;
-    const tab = this.tabOf(pane.view, pane.props);
-    if (!tab) return;
-    this.history.visit({ tab, view: pane.view, props: { ...pane.props } });
+    this.history.visit({ tab: this.tabOf(pane.view), view: pane.view, props: { ...pane.props } });
     this.#historyChanged();
   }
 
   #restore(location: ViewLocation): void {
     this.#restoring = true;
     try {
-      if (location.tab !== "agents") this.workspace.revealSidebarTab(location.tab);
       const props = location.props ?? {};
-      // A stale target leaves the tab visible; there is nothing else to show.
       const gone = location.view === "terminal" && !this.services.sessions.find(props.session ?? "");
       if (location.view && !gone) this.#reopen(location.view, props);
     } finally {
@@ -192,11 +209,15 @@ export class SidebarModel {
 
   /** Reads only the values the constructor subscribes `agentTree` to. */
   #agentTree(): TreeNode[] {
-    return workspaceTree(this.workspace.layout.get(), this.#agentInput());
+    return agentTree(this.#agentInput());
   }
 
   #agentInput(): AgentTreeInput {
+    const filtering = this.filter.get().trim() !== "";
     return {
+      needsYou: filtering ? undefined : this.#needsYou(),
+      foldStopped: filtering ? undefined : { except: this.#openSessions },
+      hideEmpty: filtering,
       sessions: this.services.sessions.list(),
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
       projectVisible: this.services.projects.projectVisibility(),
@@ -205,17 +226,42 @@ export class SidebarModel {
   }
 
   #sessionVisible(): (session: SessionView) => boolean {
-    return statusFilter(this.services.preferences.layers.get().device);
+    const status = statusFilter(this.services.preferences.layers.get().device);
+    const words = this.filter.get().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return status;
+    const titles = this.services.sessions.hub.listedTitles.get();
+    // A search looks past the status filter: the agent asked for may be stopped.
+    return (session) => {
+      const text = [
+        session.name,
+        session.project,
+        session.worktreeName,
+        rowSummary(session, "", titles.get(session.name)),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return words.every((word) => text.includes(word));
+    };
   }
 
-  /** Visible tree rows: the Open section, then sessions and projects. */
+  /** Sessions with a notice not yet seen or an open question. */
+  #needsYou(): ReadonlySet<string> {
+    const { notifications, inbox } = this.services;
+    return new Set([
+      ...notifications.pending.get().map(({ session }) => session),
+      ...(inbox.inbox.value.get()?.decisions ?? []).filter(({ state }) => state === "open").map(({ asker }) => asker),
+    ]);
+  }
+
+  /** Visible rows of the agent list. A text filter shows its matches in folded projects too. */
   agentRows(): FlatRow[] {
-    return flatten(this.agentTree.get(), foldedIds(this.services.preferences.layers.get().device));
+    const folded = this.filter.get().trim() ? [] : foldedIds(this.services.preferences.layers.get().device);
+    return flatten(this.agentTree.get(), new Set(folded));
   }
 
-  /** Every open non-terminal pane, in workspace order. */
+  /** Every open file, in workspace order. */
   openFiles(): ViewNode[] {
-    return openViewNodes(this.workspace.layout.get(), false);
+    return openViewNodes(this.workspace.layout.get());
   }
 
   /** Session shown in the focused pane, if it is a terminal. */
@@ -248,7 +294,7 @@ export class SidebarModel {
     return name;
   }
 
-  /** Alt+A / Alt+S over open (non-terminal) panes in workspace order. */
+  /** Alt+A / Alt+S over open files in workspace order. */
   stepFile(direction: 1 | -1): string | undefined {
     const order = this.openFiles().map(({ paneId }) => paneId);
     const focused = this.workspace.focused.get() ?? undefined;
@@ -264,7 +310,7 @@ export class SidebarModel {
     else if (this.openFiles().some(({ paneId }) => paneId === pane.id)) this.navigation.remember(pane.id, true);
   }
 
-  // Opening a pane unfolds the Open section so the new row is visible.
+  // Opening a file unfolds the Open list so the new row is visible.
   // Folding by hand keeps panes open.
   #followOpenFiles(): void {
     const next = new Set(this.openFiles().map(({ paneId }) => paneId));

@@ -11,6 +11,7 @@ import { Button, Status } from "../../../ui/kit/Fields";
 import { confirmDialog } from "../../../ui/kit/prompts";
 import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
+import { showCodeList } from "../../browse/codeScreen";
 
 function humanSize(bytes: bigint): string {
   let amount = Number(bytes);
@@ -130,7 +131,7 @@ export function StorageSettings(props: { agent: Value<string> }) {
             onClick={() => {
               // Files shows the folder as its only root.
               app.services.files.focusStorage(entry.path, entry.project ?? entry.session ?? entry.key);
-              app.workspace.revealSidebarTab("files");
+              showCodeList(app);
             }}
           >
             Explore

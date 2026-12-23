@@ -22,12 +22,13 @@ import { MarkdownText } from "../markdown/MarkdownText";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openTask } from "../tasks/taskActions";
 import { decisionLinks, linkOpens, openFlowLink } from "./links";
+import { QueueHead } from "./QueueHead";
 import "./inbox.css";
 
 export const inboxView: ViewDefinition = {
   id: "inbox",
   icon: "inbox",
-  title: () => "Inbox",
+  title: () => "Queue",
   component: InboxView,
 };
 
@@ -124,12 +125,11 @@ function InboxView(props: ViewProps) {
 
   return (
     <section class="inbox-view" ref={root}>
-      <header class="browse-toolbar inbox-toolbar">
-        <h1>Inbox</h1>
+      <QueueHead page="inbox">
         <Button onClick={() => void inbox.inbox.refresh()} disabled={loading()}>
           Refresh
         </Button>
-      </header>
+      </QueueHead>
       <Status busy={loading() && !reply()} error={error() ? `Decisions: ${error()}` : null} />
       <Show when={empty()}>
         <EmptyState>Nothing waits for you.</EmptyState>

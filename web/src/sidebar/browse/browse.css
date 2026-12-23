@@ -99,14 +99,10 @@
   outline-offset: -1px;
   color: var(--fg);
 }
-/* Without hover, headings (New file, New folder) and the selected row show their buttons. */
+/* Without hover, headings show their buttons; a row's are in its long-press menu. */
 @media (hover: none) {
-  .browse-heading .browse-hover,
-  .browse-row.selected .browse-hover {
+  .browse-heading .browse-hover {
     display: flex;
-  }
-  .browse-row.selected .browse-tail.replaceable {
-    display: none;
   }
 }
 .browse-actions {

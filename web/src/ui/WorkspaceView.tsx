@@ -1,7 +1,10 @@
 //! Renders the layout tree: splits with drag handles, pane groups, and pane views.
-//! Groups have no tab strip or header: the sidebar tree lists every pane and the top
-//! bar names the focused one. Drop a tree row on a group to stack it there, or near
-//! an edge to split beside it.
+//! Groups have no tab strip: the agent list and Code's Open list name every pane, and the
+//! top bar the focused one. Terminals sharing a split have a header with the agent's name.
+//! Drop a row on a group to stack it there, or near an edge to split beside it.
+//!
+//! Screens (`isScreen`) are panes of a group too, but draw in a layer over all groups, with
+//! the Code column beside its files; the splits below stay as they were.
 //!
 //! Nodes are keyed by ID and hidden tabs stay mounted. Pane hosts are mapped once per
 //! pane ID at the root and moved between groups, so a split or close that rebuilds a
@@ -20,9 +23,22 @@ import {
   useContext,
 } from "solid-js";
 import { useApp } from "../app/context";
+import { rowSummary } from "../sidebar/agents/agentModel";
+import { CodeColumn } from "../views/browse/CodeColumn";
 import { viewDefinition } from "../views/registry";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
-import { type Group, groups, type LayoutNode, type PaneRef, type Side, type Split } from "../workspace/layout";
+import {
+  type Group,
+  groups,
+  inCode,
+  isScreen,
+  type LayoutNode,
+  type PaneRef,
+  type Side,
+  type Split,
+} from "../workspace/layout";
+import { AgentFace } from "./faces/AgentFace";
+import { Icon } from "./kit/Icon";
 import { useValue } from "./reactive";
 
 /** Each open pane's host element by pane ID; groups place them, never create them. */
@@ -44,13 +60,24 @@ export function WorkspaceView() {
   });
   const mapped = mapArray(
     panes,
-    (pane) => <PaneHost pane={pane} visible={() => shown().has(pane().id)} focused={() => focused() === pane().id} />,
+    (pane) => (
+      <PaneHost
+        pane={pane}
+        visible={() => shown().has(pane().id) && (!isScreen(pane()) || focused() === pane().id)}
+        focused={() => focused() === pane().id}
+      />
+    ),
     { keyed: (pane) => pane.id },
   );
   const hosts = createMemo(() => {
     const elements = mapped();
     return new Map(panes().map((pane, i) => [pane.id, elements[i]]));
   });
+  const screen = createMemo(() => {
+    const pane = panes().find(({ id }) => id === focused());
+    return pane && isScreen(pane) ? pane : undefined;
+  });
+  const code = () => !!screen() && inCode(screen()!);
   return (
     <div class="workspace-root">
       <PaneHosts value={hosts}>
@@ -59,6 +86,16 @@ export function WorkspaceView() {
             {(node) => <NodeView node={node} />}
           </For>
         </Show>
+        <div class={["screen-layer", { open: !!screen(), code: code(), "has-file": screen()?.view !== "browse" }]}>
+          <Show when={code()}>
+            <CodeColumn />
+          </Show>
+          <div class="screen-panes">
+            {panes()
+              .filter(isScreen)
+              .map((pane) => hosts().get(pane.id))}
+          </div>
+        </div>
       </PaneHosts>
     </div>
   );
@@ -71,15 +108,18 @@ function EmptyWorkspace() {
     <div class="workspace-empty">
       <p>No panes open.</p>
       <Show when={sessions().length > 0}>
-        <p class="muted">Pick a session in the sidebar, or press Ctrl+` for commands.</p>
+        <p class="muted">Pick an agent, or press Ctrl+` for commands.</p>
       </Show>
     </div>
   );
 }
 
-function NodeView(props: { node: Accessor<LayoutNode> }) {
+function NodeView(props: { node: Accessor<LayoutNode>; split?: boolean }) {
   return (
-    <Show when={props.node().kind === "split"} fallback={<GroupView group={props.node as Accessor<Group>} />}>
+    <Show
+      when={props.node().kind === "split"}
+      fallback={<GroupView group={props.node as Accessor<Group>} split={!!props.split} />}
+    >
       <SplitView split={props.node as Accessor<Split>} />
     </Show>
   );
@@ -164,7 +204,7 @@ function SplitView(props: { split: Accessor<Split> }) {
               <SplitHandle onDown={(e) => startDrag(index() - 1, e)} onRemoved={handleRemoved} />
             </Show>
             <div class="split-cell" style={{ flex: `${(preview() ?? props.split().sizes)[index()] ?? 1} 1 0` }}>
-              <NodeView node={child} />
+              <NodeView node={child} split />
             </div>
           </>
         )}
@@ -173,10 +213,12 @@ function SplitView(props: { split: Accessor<Split> }) {
   );
 }
 
-function GroupView(props: { group: Accessor<Group> }) {
+function GroupView(props: { group: Accessor<Group>; split: boolean }) {
   const app = useApp();
   const hosts = useContext(PaneHosts);
   const focused = useValue(app.workspace.focused);
+  const stacked = () => props.group().panes.filter((pane) => !isScreen(pane));
+  const terminal = () => stacked().find(({ id, view }) => id === props.group().active && view === "terminal");
   const groupFocused = () => props.group().panes.some((p) => p.id === focused());
 
   const dropSide = (e: DragEvent, el: HTMLElement): Side | undefined => {
@@ -193,6 +235,7 @@ function GroupView(props: { group: Accessor<Group> }) {
 
   return (
     <section class={["group", { focused: groupFocused() }]}>
+      <Show when={props.split && terminal()}>{(pane) => <TerminalHead pane={pane()} />}</Show>
       <div
         class="group-body"
         onDragOver={(e) => {
@@ -213,7 +256,7 @@ function GroupView(props: { group: Accessor<Group> }) {
           }
         }}
       >
-        {props.group().panes.map((pane) => hosts().get(pane.id))}
+        {stacked().map((pane) => hosts().get(pane.id))}
       </div>
     </section>
   );
@@ -238,5 +281,43 @@ function PaneHost(props: { pane: Accessor<PaneRef>; visible: Accessor<boolean>; 
         />
       </Show>
     </div>
+  );
+}
+
+/** A split terminal's agent, by name and title: the top bar names only the focused pane. */
+function TerminalHead(props: { pane: PaneRef }) {
+  const app = useApp();
+  const sessions = useValue(app.hub.sessions);
+  const live = useValue(app.hub.terminalTitles);
+  const listed = useValue(app.hub.listedTitles);
+  const health = useValue(app.hub.health);
+  const name = () => props.pane.props.session ?? "";
+  const session = () => sessions().find((each) => each.name === name());
+  const title = () => {
+    const current = session();
+    return current ? rowSummary(current, health()?.hostname ?? "", live().get(name()) || listed().get(name())) : "";
+  };
+  return (
+    <header
+      class="pane-head"
+      draggable="true"
+      onDragStart={(event) => event.dataTransfer?.setData(PANE_MIME, props.pane.id)}
+      onMouseDown={() => app.workspace.focus(props.pane.id)}
+    >
+      <Show when={session() && !session()!.host} fallback={<Icon slot="terminal" />}>
+        <AgentFace seed={session()!.id || name()} />
+      </Show>
+      <span class="pane-head-name">{name()}</span>
+      <span class="pane-head-title">{title()}</span>
+      <button
+        type="button"
+        class="browse-action"
+        aria-label={`Close the ${name()} pane`}
+        title="Close this pane; the agent keeps running"
+        onClick={() => app.workspace.close(props.pane.id)}
+      >
+        <Icon slot="cross" class="browse-icon" />
+      </button>
+    </header>
   );
 }

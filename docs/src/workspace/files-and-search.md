@@ -1,6 +1,7 @@
 # Files and search
 
-**Files** and **Search** cover the checkouts selected in the
+**Code** (**F2**) lists files under **All files** of each checkout, and searches them. It
+covers the checkouts selected in the
 [Project filter](project-worktrees.md#browse-several-checkouts).
 
 ## Browse and open files
@@ -24,14 +25,14 @@ Remote connections compress contents, diffs, listings and search results.
 In the command palette, type two or more letters of a file name, optionally
 followed by a space and a folder name (`palette web`). **Files: Open File…** lists
 files only. Results come from the filtered checkouts, skip Git-ignored files, and
-include hidden files when **Files** shows them. A file no reader can show is
-selected in **Files** instead.
+include hidden files when Code shows them. A file no reader can show is
+selected in Code instead.
 
 ## Open files
 
-Open files are listed under **Open** in the Agents tree; **F9** folds it. A newly
-opened file replaces the previous preview: double-click its row to keep it,
-middle-click to close it. Files and Git share readers; Search has its own. Source
+Open files are listed under **Open** in Code, those beside an agent too; **F9** shows it. A newly
+opened file replaces the previous preview: double-click its row or press **Keep open** to keep it,
+middle-click to close it. Files and changes share readers; search has its own. Source
 readers refresh on file changes; diffs do not (see
 [Change review](review-changes.md#change-review)).
 
@@ -43,7 +44,7 @@ path, add a [file action](library.md#file-actions).
 
 ## Search workspace text
 
-Enter a query and press Enter or **›**. Editing the query does not search until
+Press **F4**, enter a query and press Enter or **›**. **Back to checkouts** leaves the results. Editing the query does not search until
 you submit; changing the checkout filter reruns the last search. Options, all off
 by default:
 

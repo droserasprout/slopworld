@@ -3,6 +3,7 @@ import type { Services } from "../src/app/services";
 import { Value } from "../src/hub/value";
 import type { SessionView } from "../src/protocol/gen/slopworld_pb";
 import { SidebarModel } from "../src/sidebar/tree/model";
+import { groups } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
 function setup(names: readonly string[] = ["a", "b", "c"]) {
@@ -18,7 +19,7 @@ function setup(names: readonly string[] = ["a", "b", "c"]) {
   const layers = new Value<{ device: Record<string, unknown> }>({ device: {} });
   const services = {
     sessions: {
-      hub: { sessions: new Value(sessions) },
+      hub: { sessions: new Value(sessions), listedTitles: new Value(new Map<string, string>()) },
       list: () => sessions,
       find: (name: string) => sessions.find((session) => session.name === name),
     },
@@ -27,6 +28,8 @@ function setup(names: readonly string[] = ["a", "b", "c"]) {
       projectFilter: new Value(undefined),
       projectVisibility: () => () => true,
     },
+    notifications: { pending: new Value([]) },
+    inbox: { inbox: { value: new Value(null) } },
     preferences: {
       layers,
       set: (_layer: string, key: string, value: unknown) =>
@@ -128,9 +131,11 @@ describe("view history in the workspace", () => {
   it("focusing the pane already visited is not a visit", () => {
     const { model, workspace } = setup();
     model.selectPosition(1);
-    workspace.sidebarTab.set("git");
+    model.selectPosition(2);
     workspace.focus(workspace.focused.get()!);
-    expect(model.history.current).toEqual({ tab: "git" });
+    expect(model.back()).toBe(true);
+    expect(session(workspace)).toBe("a");
+    expect(model.back()).toBe(false);
   });
 
   it("goes back past a session that is gone without opening it", () => {
@@ -141,17 +146,24 @@ describe("view history in the workspace", () => {
     expect(session(workspace)).toBe("b");
   });
 
-  it("returns to a sidebar tab's last view, or shows the tab without one", () => {
+  it("returns to a screen's last view, or opens the screen without one", () => {
     const { model, workspace } = setup();
     model.selectPosition(1);
     model.selectPosition(2);
     const file = workspace.open("reader", { scope: "k", path: "a.md", source: "files" });
     model.focusLast("agents");
     expect(session(workspace)).toBe("b");
-    model.focusLast("files");
+    model.focusLast("code");
     expect(workspace.focused.get()).toBe(file);
-    model.focusLast("git");
-    expect(workspace.sidebarTab.get()).toBe("git");
+    model.focusLast("library");
+    expect(workspace.focusedPane()?.view).toBe("library");
+    // Back to a screen shows its one pane.
+    model.focusLast("agents");
+    model.back();
+    expect(workspace.focusedPane()?.view).toBe("library");
+    expect(
+      groups(workspace.layout.get()!).flatMap(({ panes }) => panes.filter(({ view }) => view === "library")),
+    ).toHaveLength(1);
   });
 
   it("focuses the tree for Agents without a last session", () => {

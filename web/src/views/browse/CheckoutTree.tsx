@@ -1,6 +1,6 @@
-//! Git sidebar: every shown checkout as a heading with its change
+//! The checkouts of the Code screen: each as a heading with its change
 //! counts, then Staged and Unstaged trees, and for a linked worktree ahead of the main
-//! worktree's branch a Committed tree from their merge base. An unfolded checkout follows the daemon's
+//! worktree's branch a Committed tree from their merge base, and last all its files. An unfolded checkout follows the daemon's
 //! reports of changes to it: agents change working trees without telling the client.
 
 import type { JSX } from "@solidjs/web";
@@ -19,23 +19,6 @@ import {
 import type { BrowseScope } from "../../app/services/projects";
 import { writeClipboard } from "../../platform/clipboard";
 import { visiblePoll } from "../../platform/pageVisibility";
-import { fail } from "../../ui/kit/failure";
-import { type MenuItem, openMenu } from "../../ui/kit/overlay";
-import { confirmDialog } from "../../ui/kit/prompts";
-import { useValue } from "../../ui/reactive";
-import {
-  editInEditor,
-  fileActionItems,
-  focusInFiles,
-  openInItems,
-  readerActions,
-  viewFile,
-} from "../../views/files/FileMenu";
-import { canView } from "../../views/files/fileTypes";
-import { commitStaged, mutateRepo, stageAll, unstageAll } from "../../views/git/gitActions";
-import { diffAll, diffCommitted, openNodeDiff } from "../../views/git/gitDiffs";
-import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
-import { openLandDialog } from "../../views/projects/LandDialog";
 import {
   Figure,
   GroupActions,
@@ -44,22 +27,31 @@ import {
   type RowAct,
   RowActions,
   useEmptyReason,
-} from "../browse/BrowseRows";
-import { type CheckoutHeading, checkoutHeadings } from "../browse/checkouts";
-import { keyboardRows } from "../browse/keyboardRows";
-import { fileIcon } from "../files/icons";
-import type { SidebarTab } from "../registry";
-import { FoldAction, TabAction } from "../TabAction";
-import "../files/files.css";
+} from "../../sidebar/browse/BrowseRows";
+import { type CheckoutHeading, checkoutHeadings } from "../../sidebar/browse/checkouts";
+import { keyboardRows } from "../../sidebar/browse/keyboardRows";
+import { fail } from "../../ui/kit/failure";
+import { type MenuItem, openMenu } from "../../ui/kit/overlay";
+import { confirmDialog } from "../../ui/kit/prompts";
+import { useValue } from "../../ui/reactive";
+import { editInEditor, fileActionItems, focusInFiles, openInItems, readerActions, viewFile } from "../files/FileMenu";
+import { canView } from "../files/fileTypes";
+import { commitStaged, mutateRepo, stageAll, unstageAll } from "../git/gitActions";
+import { diffAll, diffCommitted, openNodeDiff } from "../git/gitDiffs";
+import { CheckoutStatus } from "../projects/CheckoutStatus";
+import { openLandDialog } from "../projects/LandDialog";
+import { AllFiles } from "./FilesTree";
+import { fileIcon } from "./fileIcons";
+import "./files.css";
 import { Icon } from "../../ui/kit/Icon";
-import { FlowActivity } from "../../views/flows/FlowActivity";
+import { FlowActivity } from "../flows/FlowActivity";
 
-/** Checkout heading keys of the shown checkouts: what Fold all folds. */
+/** Heading keys of the shown checkouts: what Fold all folds. */
 function headingKeys(app: AppContext): string[] {
   return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true).map(({ key }) => key);
 }
 
-const gitFolds = {
+export const checkoutFolds = {
   allFolded: () => {
     const keys = headingKeys(currentApp());
     return keys.length > 0 && keys.every((key) => currentApp().services.git.headings.isCollapsed(key));
@@ -67,39 +59,15 @@ const gitFolds = {
   setAll: (folded: boolean) => currentApp().services.git.headings.setAll(headingKeys(currentApp()), folded),
 };
 
-const refreshAll = ({ services: { git, projects } }: AppContext) => {
+export const refreshCheckouts = ({ services: { git, projects, files } }: AppContext) => {
   for (const scope of projects.selected.get()) void git.fetch(scope);
+  void projects.catalog.refresh();
+  files.refresh();
 };
-
-export const gitTab: SidebarTab = {
-  id: "git",
-  title: "Git",
-  icon: "git",
-  key: "F3",
-  order: 3,
-  component: GitTab,
-  actions: GitActions,
-  refresh: refreshAll,
-  folds: gitFolds,
-};
-
-/** Fold all and Refresh. */
-function GitActions() {
-  const app = useApp();
-  const collapsed = useValue(app.services.git.headings.collapsed);
-  const scopes = useValue(app.services.projects.selected);
-  const folded = () => (collapsed(), scopes(), gitFolds.allFolded());
-  return (
-    <>
-      <FoldAction folded={folded()} setAll={gitFolds.setAll} />
-      <TabAction icon="refresh" tip="Refresh Git status for every working tree." run={() => refreshAll(app)} />
-    </>
-  );
-}
 
 const INDENT = 11;
 
-function GitTab() {
+export function CheckoutTree() {
   const app = useApp();
   const { git, projects } = app.services;
   const scopes = useValue(projects.selected);
@@ -129,12 +97,12 @@ function GitTab() {
   });
 
   return (
-    <div class="git-sidebar">
+    <div class="checkout-tree">
       <CheckoutStatus />
       <Show when={!scopes().length}>
         <NoteRow>{emptyReason()}</NoteRow>
       </Show>
-      <div class="browse-tree" role="tree" aria-label="Git changes" ref={keyboardRows}>
+      <div class="browse-tree" role="tree" aria-label="Checkouts" ref={keyboardRows}>
         <For each={headings()} keyed={(heading) => heading.key}>
           {(heading) => (
             <Show when={!heading().parentKey || !headingFolds().has(heading().parentKey!)}>
@@ -281,6 +249,7 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
           {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
         </Show>
       </Show>
+      <AllFiles scope={props.scope} depth={props.depth} />
     </>
   );
 }
@@ -338,6 +307,21 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSectio
         <span class={["browse-label", props.node.section ? sectionClass(props.node) : undefined]}>
           {props.node.name}
         </span>
+        <Show when={sectionStep(props.repo, props.node)}>
+          {(step) => (
+            <button
+              type="button"
+              class="browse-step"
+              title={step().tip}
+              onClick={(event) => {
+                event.stopPropagation();
+                step().run(app);
+              }}
+            >
+              {step().label}
+            </button>
+          )}
+        </Show>
         <Show when={tail()}>
           <span class="browse-tail replaceable">{tail()}</span>
         </Show>
@@ -359,6 +343,26 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSectio
       </Show>
     </>
   );
+}
+
+/** The next step for a section: commit what is staged, land what a worktree committed. */
+function sectionStep(
+  repo: GitRepo,
+  node: GitNode,
+): { label: string; tip: string; run: (app: AppContext) => void } | undefined {
+  if (!node.section) return undefined;
+  const { scope } = repo;
+  if (node.committed)
+    return scope.worktree && scope.worktree !== "main"
+      ? {
+          label: "Land…",
+          tip: `Land ${scope.name} on ${repo.parent?.name ?? "the main branch"}`,
+          run: (app) => openLandDialog(app, { project: scope.project, id: scope.worktree, label: scope.label }),
+        }
+      : undefined;
+  return node.staged
+    ? { label: "Commit…", tip: "Commit the staged changes", run: (app) => commitStaged(app, scope) }
+    : undefined;
 }
 
 const sectionClass = (node: GitNode) =>

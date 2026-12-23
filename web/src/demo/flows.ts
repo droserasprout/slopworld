@@ -144,7 +144,7 @@ function decisions(): DecisionInit[] {
     {
       id: "d-8",
       project: PROJECT,
-      asker: "claude",
+      asker: "docs",
       title: "Which DNS resolver should the proxy forward to by default?",
       body: "The sandbox has none of its own. Options I see: the host's resolver, or a fixed public one.",
       comment: "required",

@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { codeColumn, openAllFiles, openCheckout } from "./codeScreen";
 import { cleaned, expect, type Page, PROTOBUF, protobuf, test } from "./fixtures";
 
 // File and Git operations run against the daemon, through their menus and notices.
@@ -19,11 +20,8 @@ async function menu(page: Page, target: ReturnType<Page["locator"]>, item: strin
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-test("Files creates, renames and removes a file in a folder", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+test("Code creates, renames and removes a file in a folder", async ({ page }) => {
+  const files = await openAllFiles(page);
   const docs = files.locator(".browse-row").filter({ hasText: /^docs$/ });
 
   await menu(page, docs, "New file");
@@ -50,10 +48,9 @@ test("Files creates, renames and removes a file in a folder", async ({ page }) =
   await expect(renamed).toHaveCount(0);
 });
 
-test("Git stages, commits and discards through the daemon", async ({ page }) => {
+test("Code stages, commits and discards through the daemon", async ({ page }) => {
   await writeFile(join(checkout(), "tracked.txt"), "first\n");
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Git" }).click();
-  const git = page.getByRole("region", { name: "Git" });
+  const git = await openCheckout(page);
   const head = git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
   const row = git.locator(".browse-row").filter({ hasText: "tracked.txt" });
   const staged = git.getByRole("treeitem").filter({ hasText: /^Staged/ });
@@ -97,8 +94,8 @@ test("Git stages, commits and discards through the daemon", async ({ page }) => 
 });
 
 test("Search opens a match in its own code pane at the line and jumps within it", async ({ page }) => {
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Search" }).click();
-  const search = page.getByRole("region", { name: "Search" });
+  await page.keyboard.press("F4");
+  const search = codeColumn(page);
   const query = search.getByRole("searchbox", { name: "Search files" });
   await query.fill("open task");
   await query.press("Enter");
@@ -174,7 +171,10 @@ test("Library Run starts a host session shown as a compact row under its project
   );
   expect(created.ok(), await created.text()).toBe(true);
   try {
-    await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+    await page
+      .getByRole("navigation", { name: "Screens" })
+      .getByRole("button", { name: /^Library/ })
+      .click();
     const entries = page.getByRole("tree", { name: "Library entries" });
     await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Run", exact: true }).click();
@@ -201,7 +201,10 @@ test("Library Run of an Ask item can start the errand in a temporary project", a
   );
   expect(created.ok(), await created.text()).toBe(true);
   try {
-    await page.locator(".sidebar-tabs").getByRole("button", { name: "Library" }).click();
+    await page
+      .getByRole("navigation", { name: "Screens" })
+      .getByRole("button", { name: /^Library/ })
+      .click();
     const entries = page.getByRole("tree", { name: "Library entries" });
     await entries.getByRole("treeitem", { name: "e2e-scratch", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Run", exact: true }).click();

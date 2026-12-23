@@ -1,36 +1,20 @@
-//! Sidebar column: the always-on workspace tree on top, a draggable divider, the tab
-//! pane, and the row of tab buttons beneath it, which stays at the bottom whether or
-//! not a page is open. F1 focuses the tree; F2–F6 show or hide the tab pane and focus
-//! a shown tab's tree (Search: its query field); the
-//! palette's Toggle Sidebar hides the whole column. The tab row starts with the +
-//! (Add) button.
-//! On narrow screens the column floats over the workspace below the top bar, whose
-//! left-end button folds and unfolds it (`App`, `sidebar/floating.ts`).
+//! The sidebar: the agent list, and buttons that add to it. A narrow screen shows it whole,
+//! opened from the bottom bar; `Toggle Sidebar` hides the column on a wide one. F1 focuses it.
 
-import { Dynamic } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import { useApp } from "../app/context";
 import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
-import { focusTabContent } from "../sidebar/browse/keyboardRows";
-import { sidebarTab, sidebarTabs } from "../sidebar/registry";
-import { clampFraction, setTreeFraction, treeFraction } from "../sidebar/tree/folds";
 import { Icon } from "./kit/Icon";
-import { openMenu } from "./kit/overlay";
+import { type MenuItem, openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/themes";
 
 export function Sidebar() {
   const app = useApp();
-  const tab = useValue(app.workspace.sidebarTab);
-  const tabOpen = useValue(app.workspace.sidebarTabOpen);
   const layers = useValue(app.services.preferences.layers);
-  // Both drags preview locally and save once on release: a preference write republishes
+  // The drag previews locally and saves once on release: a preference write republishes
   // every layer to the whole app, and a width change resizes every terminal pane.
-  const [previewFraction, setPreviewFraction] = createSignal<number>();
-  const fraction = createMemo(() => previewFraction() ?? treeFraction(layers().device));
-  const dragging = () => previewFraction() !== undefined;
-  let column!: HTMLElement;
   const [previewWidth, setPreviewWidth] = createSignal<number>();
   const onRight = () => layers().device.sidebarSide === "right";
   const width = () => previewWidth() ?? sidebarWidth(layers().device.sidebarWidth);
@@ -73,42 +57,21 @@ export function Sidebar() {
     );
   };
 
-  const startDrag = (event: PointerEvent) => {
-    event.preventDefault();
-    const handle = event.currentTarget as HTMLElement;
-    handle.setPointerCapture(event.pointerId);
-    const height = Math.max(1, column.getBoundingClientRect().height);
-    const startFraction = fraction();
-    const startY = event.clientY;
-    setPreviewFraction(startFraction);
-    const onMove = (move: PointerEvent) =>
-      setPreviewFraction(clampFraction(startFraction + (move.clientY - startY) / height));
-    const onUp = (up: PointerEvent) => {
-      const next = previewFraction();
-      if (up.type === "pointerup" && next !== undefined && next !== startFraction)
-        setTreeFraction(app.services.preferences, next);
-      setPreviewFraction(undefined);
-      handle.removeEventListener("pointermove", onMove);
-      handle.removeEventListener("pointerup", onUp);
-      handle.removeEventListener("pointercancel", onUp);
-    };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onUp);
-    handle.addEventListener("pointercancel", onUp);
-  };
-
-  onSettled(() =>
-    // The tab renders after the key that opened it; focus it on the next frame.
-    app.workspace.tabFocusRequest.subscribe(() => requestAnimationFrame(() => focusTabContent(column))),
-  );
-
-  const addMenu = (event: MouseEvent) => {
+  const menuAbove = (event: MouseEvent, items: MenuItem[]) => {
     const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(anchor.left, anchor.top - 4, creationMenu(creationEntries(app)));
+    openMenu(anchor.left, anchor.top - 4, items);
+  };
+  const newAgent = (event: MouseEvent) => {
+    const entry = creationEntries(app).find(({ label }) => label === "Agent");
+    menuAbove(event, creationMenu(entry?.children?.() ?? []));
   };
 
   return (
-    <aside class="sidebar" ref={column} style={previewWidth() === undefined ? undefined : { width: `${width()}px` }}>
+    <aside
+      class="sidebar"
+      aria-label="Agents"
+      style={previewWidth() === undefined ? undefined : { width: `${width()}px` }}
+    >
       <div
         class={["sidebar-width-handle", { dragging: previewWidth() !== undefined }]}
         role="separator"
@@ -129,66 +92,22 @@ export function Sidebar() {
         onLostPointerCapture={(event) => stopResize(event, false)}
         onKeyDown={resizeByKey}
       />
-      <section
-        class="sidebar-tree"
-        aria-label="Workspace tree"
-        style={tabOpen() ? { flex: `0 0 ${fraction() * 100}%` } : { flex: "1 1 0" }}
-      >
-        <AgentsTree />
-      </section>
-      <Show when={tabOpen()}>
-        <div
-          class={["sidebar-divider", { dragging: dragging() }]}
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize workspace tree"
-          onPointerDown={startDrag}
-        />
-      </Show>
-      <Show when={tabOpen()}>
-        <section class="sidebar-pane" aria-label={sidebarTab(tab()).title}>
-          <header class="sidebar-title">
-            <span>{sidebarTab(tab()).title}</span>
-            <Show when={sidebarTab(tab()).actions}>
-              {(actions) => (
-                <span class="sidebar-title-actions">
-                  <Dynamic component={actions()} />
-                </span>
-              )}
-            </Show>
-          </header>
-          <div class="sidebar-content">
-            <Dynamic component={sidebarTab(tab()).component} />
-          </div>
-        </section>
-      </Show>
-      <nav class="sidebar-tabs" aria-label="Sidebar tabs">
+      <AgentsTree />
+      <footer class="sidebar-foot">
+        <button type="button" class="sidebar-new" aria-haspopup="menu" onClick={newAgent}>
+          <Icon slot="add" /> New agent
+        </button>
         <button
           type="button"
-          class="sidebar-tab sidebar-add"
+          class="sidebar-add"
           aria-label="Add"
-          title="Add"
+          title="Add a project, a worker, a shell…"
           aria-haspopup="menu"
-          onClick={addMenu}
+          onClick={(event) => menuAbove(event, creationMenu(creationEntries(app)))}
         >
-          <Icon slot="add" />
+          <Icon slot="ellipsis" />
         </button>
-        <span class="sidebar-tabs-separator" aria-hidden="true" />
-        <For each={sidebarTabs()} keyed={(t) => t.id}>
-          {(t) => (
-            <button
-              type="button"
-              class={["sidebar-tab", { active: tabOpen() && tab() === t().id }]}
-              title={t().key ? `${t().title} (${t().key})` : t().title}
-              aria-label={t().title}
-              aria-expanded={tabOpen() && tab() === t().id ? "true" : "false"}
-              onClick={() => app.workspace.showSidebarTab(t().id)}
-            >
-              <Icon slot={t().icon} />
-            </button>
-          )}
-        </For>
-      </nav>
+      </footer>
     </aside>
   );
 }

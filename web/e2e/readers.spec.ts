@@ -1,5 +1,6 @@
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { allFiles, codeColumn, openAllFiles, openCheckout } from "./codeScreen";
 import { expect, type Page, runPaletteCommand, test } from "./fixtures";
 
 // The native Markdown and image readers, and CodeMirror code panes.
@@ -10,10 +11,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openDoc(page: Page, name: string) {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   const folder = files.locator(".browse-row").filter({ hasText: /^docs/ }).first();
   if ((await folder.getAttribute("aria-expanded")) !== "true") await folder.click();
   await files.locator(".browse-row").filter({ hasText: name }).click();
@@ -23,10 +21,7 @@ async function openDoc(page: Page, name: string) {
 const body = (page: Page) => page.locator(".pane-host:not(.hidden) .reader-body");
 
 async function openEditable(page: Page) {
-  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   const pane = page.locator(".pane-host:not(.hidden)");
@@ -104,7 +99,7 @@ test("Markdown renders GFM, keeps HTML safe, and loads only checkout images", as
   await page.locator(".pane-host:not(.hidden) .reader-toolbar").getByRole("button", { name: "Preview" }).click();
 
   // The Open row ends with the reader's own controls.
-  const row = page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /guide\.md/ });
+  const row = codeColumn(page).locator(".open-file").filter({ hasText: "guide.md" });
   await row.click({ button: "right" });
   await expect(page.getByRole("menuitem").last()).toHaveText("Close");
   await expect(page.getByRole("menuitem").nth(-2)).toHaveText("Keep open");
@@ -142,10 +137,9 @@ test("an open reader follows its file: reloads on change and closes when it is g
     await writeFile(file, "# Changed\n");
     await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
     await unlink(file);
-    await expect(page.getByRole("tree", { name: "Agents" }).getByRole("treeitem", { name: /live\.md/ })).toHaveCount(
-      0,
-      { timeout: 15_000 },
-    );
+    await expect(codeColumn(page).locator(".open-file").filter({ hasText: "live.md" })).toHaveCount(0, {
+      timeout: 15_000,
+    });
   } finally {
     await writeFile(file, "# Live\n");
   }
@@ -171,10 +165,7 @@ test("a restored terminal pane whose session ended while away closes on connect"
 
 test("a code pane views, diffs and saves edits only against the file the user read", async ({ page, pageErrors }) => {
   pageErrors.allow(/status of 400/);
-  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   const row = files.locator(".browse-row").filter({ hasText: "editable.txt" });
   await row.click();
   const visible = page.locator(".pane-host:not(.hidden)");
@@ -213,11 +204,12 @@ test("a code pane views, diffs and saves edits only against the file the user re
     await expect(visible).toContainText("File changed on disk");
     await expect(editor).toHaveText("new draft");
     expect(await readFile(file, "utf8")).toBe("agent edit");
-    await page.keyboard.press("F3");
-    const git = page.getByRole("region", { name: "Git" });
-    const heading = git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" }).first();
-    if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
-    const changed = git.locator(".browse-row").filter({ hasText: "editable.txt" }).first();
+    const code = await openCheckout(page);
+    const changed = code
+      .getByRole("tree", { name: "Checkouts" })
+      .locator(".browse-row")
+      .filter({ hasText: "editable.txt" })
+      .first();
     await changed.click();
     await expect(editor).toContainText("+agent edit");
     await expect(editor).toHaveAttribute("contenteditable", "false");
@@ -280,10 +272,7 @@ test("Cut keeps the document if writing to the clipboard fails", async ({ page }
 });
 
 test("a code pane has its own text menu and a legible search panel", async ({ page }) => {
-  if (!(await page.getByRole("region", { name: "Files" }).count())) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
-  const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+  const files = await openAllFiles(page);
   await files.locator(".browse-row").filter({ hasText: "editable.txt" }).click();
   const visible = page.locator(".pane-host:not(.hidden)");
   const editor = visible.locator(".cm-content");
@@ -317,7 +306,7 @@ test("a file over the read limit opens as its head, read-only", async ({ page })
   await expect(visible.locator(".cm-activeLine")).toHaveText("");
   await expect(visible.locator(".cm-line").filter({ hasText: /^083886 x{92}$/ })).toBeVisible();
   // Edit cannot save a head over the whole file.
-  const files = page.getByRole("region", { name: "Files" });
+  const files = allFiles(page);
   await files.locator(".browse-row").filter({ hasText: "huge.log" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(visible.getByRole("status").filter({ hasText: "larger than 8 MiB" })).toBeVisible();
@@ -339,7 +328,7 @@ test("Files and readers follow the disk without polling it", async ({ page }) =>
   reads.length = 0;
   await page.waitForTimeout(8_000);
   expect(reads).toEqual([]);
-  const row = page.getByRole("region", { name: "Files" }).locator(".browse-row").filter({ hasText: "added.md" });
+  const row = allFiles(page).locator(".browse-row").filter({ hasText: "added.md" });
   try {
     await writeFile(added, "# Added\n");
     await expect(row).toBeVisible({ timeout: 2_000 });

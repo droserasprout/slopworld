@@ -10,7 +10,7 @@ spawns its own running image (`/proc/self/exe`) in a wrapper mode that a pre-mai
 catches. The wrapper applies the seccomp filter (no new processes) to itself, then execs
 Git. Worktree mutations run under the same filter with no write confinement: refusing
 writes through agent-planted metadata symlinks would guard against a deliberate attack,
-which is outside the sandbox threat model. The exception is the Git tab's root-only
+which is outside the sandbox threat model. The exception is the Code screen's root-only
 actions (`git/mutation.rs`: stage, unstage, discard, commit), which start `git` directly
 and unfiltered, because they are the user's own Git and commit hooks must run. Never
 restrict a Git child with `pre_exec`: std then forks the whole daemon instead of using
@@ -42,12 +42,12 @@ a temporary copy of the index, so one diff covers them; the repository's index i
 never written.
 
 [Worktrees](daemon-worktrees.md) own checkout allocation/removal and metadata
-coordination. The Git UI (`web/src/sidebar/git/`, `web/src/views/git/`) owns presentation and interpreting partial replies. Root-only POST /api/git resolves the configured checkout and verifies the expected repository root. Rust owns stage, unstage, discard and commit arguments, rename sources and current status validation.
+coordination. The Git UI (`web/src/views/browse/CheckoutTree.tsx`, `web/src/views/git/`) owns presentation and interpreting partial replies. Root-only POST /api/git resolves the configured checkout and verifies the expected repository root. Rust owns stage, unstage, discard and commit arguments, rename sources and current status validation.
 Mutations run the repository's hooks, so they get minutes, not seconds; a timeout sends
 SIGTERM before SIGKILL. They run in their own task, so a dropped request never kills
 a commit mid-hook. The worktree gate is held only while the checkout is resolved.
 
-`git/watch.rs` follows a checkout so the Git tab reads status only after a change. It
+`git/watch.rs` follows a checkout so the Code screen reads status only after a change. It
 watches every folder status would look into, asking `check-ignore` which to skip, plus
 `HEAD`, the index, refs and the shared folder of a linked worktree; that folder's index is
 the main worktree's, so writes to it stay silent. `git/checkout_watches.rs` keeps one watch

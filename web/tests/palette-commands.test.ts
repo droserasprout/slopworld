@@ -32,7 +32,7 @@ vi.mock("../src/terminal/commands", () => ({ terminalCommands: () => [] }));
 vi.mock("../src/views/jukebox/jukeboxCommands", () => ({ jukeboxCommands: () => [] }));
 
 import { workspaceCommands } from "../src/app/commands";
-import { registerSidebarTabs } from "../src/sidebar/registry";
+import { registerScreens } from "../src/views/screens";
 
 type SessionInit = Exclude<MessageInitShape<typeof SessionViewSchema>, { $typeName: string }>;
 
@@ -311,8 +311,7 @@ describe("session navigation", () => {
 
 describe("view commands", () => {
   it("fold and unfold the tree's projects", () => {
-    const { workspace, command, rows } = setup();
-    workspace.sidebarTabOpen.set(false);
+    const { command, rows } = setup();
     const [fold, unfold] = [command("view.fold-all"), command("view.unfold-all")];
     expect([fold.enabled!(), unfold.enabled!()]).toEqual([true, false]);
     fold.run();
@@ -323,14 +322,25 @@ describe("view commands", () => {
     expect([fold.enabled!(), unfold.enabled!()]).toEqual([false, false]);
   });
 
-  it("refresh the shown tab, else the agents", () => {
+  it("refresh the shown screen, else the agents", () => {
     const { app, workspace, command } = setup();
     const refresh = vi.fn();
-    registerSidebarTabs([{ id: "files", title: "Files", icon: "files", order: 1, component: () => null, refresh }]);
+    registerScreens([
+      {
+        id: "code",
+        title: "Code",
+        command: "sidebar.files",
+        keys: [],
+        shows: ({ view }) => view === "browse",
+        toggle: () => {},
+        refresh,
+      },
+    ]);
+    const code = workspace.open("browse");
     command("view.refresh-sidebar").run();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(command("view.dotfiles").enabled!()).toBe(true);
-    workspace.sidebarTabOpen.set(false);
+    workspace.close(code);
     command("view.refresh-sidebar").run();
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(app.commands.run).toHaveBeenCalledWith("agents.refresh");
@@ -348,11 +358,16 @@ describe("view commands", () => {
     expect(layers.get().device.uiScale).toBe(1.1);
   });
 
-  it("F9 folds the Open section and brings a hidden sidebar back", () => {
-    const { workspace, command } = setup();
-    workspace.sidebarVisible.set(false);
+  it("F9 shows the Open list, and folds it while Code is shown", () => {
+    const { layers, workspace, command } = setup();
+    const folded = () => (layers.get().device.sidebarFolds as string[] | undefined) ?? [];
     command("sidebar.files.toggle").run();
-    expect(workspace.sidebarVisible.get()).toBe(true);
+    expect(workspace.focusedPane()?.view).toBe("browse");
+    expect(folded()).toEqual([]);
+    command("sidebar.files.toggle").run();
+    expect(folded()).toEqual(["section:open"]);
+    command("sidebar.files.toggle").run();
+    expect(folded()).toEqual([]);
   });
 
   it("offer the developer tools only in the desktop app", () => {

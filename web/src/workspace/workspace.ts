@@ -1,4 +1,4 @@
-//! Workspace store: the layout tree, focused pane, sidebar tab and their persistence.
+//! Workspace store: the layout tree, focused pane, sidebar visibility and their persistence.
 //!
 //! Framework-free; the UI adapts the values to signals. `layout.ts` owns tree
 //! operations; this store owns which tree is current, focus rules and saving.
@@ -15,10 +15,12 @@ import {
   findView,
   type Group,
   groups,
+  ITEM_VIEWS,
+  inCode,
+  isScreen,
   type LayoutNode,
   movePane,
   neighbor,
-  OVERLAY_VIEWS,
   type PaneRef,
   pane,
   parseLayout,
@@ -44,20 +46,18 @@ interface Selection {
 }
 
 interface DeviceLayout {
-  sidebarTab: string;
   sidebarVisible: boolean;
-  sidebarTabOpen: boolean;
 }
 
 export class Workspace {
   readonly layout = new Value<LayoutNode | null>(null);
   readonly focused = new Value<string | null>(null);
-  /** Tab shown in the lower sidebar pane (Files, Git, Search, Tasks, Library). */
-  readonly sidebarTab = new Value<string>("files");
-  /** The whole sidebar column (tree and tab pane); the palette's Toggle Sidebar. */
+  /** The sidebar column, which holds the agent list; the palette's Toggle Sidebar. */
   readonly sidebarVisible = new Value(true);
-  /** The lower tab pane below the always-on tree; F2–F6 toggle it. */
-  readonly sidebarTabOpen = new Value(true);
+  /** The agent list covers a narrow screen. Not saved: a phone opens on its last pane. */
+  readonly agentsOpen = new Value(false);
+  /** Panes with edits not saved yet, for the marks on Code and its Open list. */
+  readonly unsaved = new Value<ReadonlySet<string>>(new Set());
   /** Bumped when keyboard focus should move into the focused pane's content. */
   readonly focusRequest = new Value(0);
   /**
@@ -81,11 +81,7 @@ export class Workspace {
   /** Focused panes, most recent last; may name panes since closed. */
   #recent: string[] = [];
   #selection: Selection = { active: {}, focused: null };
-  #overlay: DeviceLayout = {
-    sidebarTab: "files",
-    sidebarVisible: true,
-    sidebarTabOpen: true,
-  };
+  #overlay: DeviceLayout = { sidebarVisible: true };
 
   constructor(
     readonly knownView: (view: string) => boolean,
@@ -120,26 +116,47 @@ export class Workspace {
         return existing.id;
       }
     }
+    // One pane per item screen: the next run or flow takes the last one's place.
+    const item =
+      root && ITEM_VIEWS.has(view)
+        ? groups(root)
+            .flatMap(({ panes }) => panes)
+            .find((each) => each.view === view && !this.closeGuards.has(each.id))
+        : undefined;
+    if (item) return this.replace(item.id, view, props);
     const ref = pane(view, props);
     const focused = this.focused.get();
     const host = root && focused ? findPane(root, focused)?.group.id : undefined;
     const next =
-      root && options.side && focused ? splitBeside(root, focused, ref, options.side) : addTab(root, ref, host);
+      root && options.side && focused && !isScreen(ref)
+        ? splitBeside(root, focused, ref, options.side)
+        : addTab(root, ref, host);
     this.#set(next);
     this.focus(ref.id);
     return ref.id;
   }
 
-  /** Replace the props of the focused pane if it shows `view`, else open it. */
+  /**
+   * Replace the props of the focused pane if it shows `view`, else open it. A session that is
+   * already open is focused, and one picked from a screen or a file takes the last terminal.
+   */
   show(view: string, props: Record<string, string>, options: OpenOptions = {}): string {
     const root = this.layout.get();
+    const open =
+      root && view === "terminal" && !options.side ? findView(root, view, { session: props.session ?? "" }) : null;
+    if (open) {
+      this.focus(open.id);
+      return open.id;
+    }
     const focused = this.focused.get();
-    const current = root && focused ? findPane(root, focused)?.pane : undefined;
+    let current = root && focused ? findPane(root, focused)?.pane : undefined;
+    if (root && view === "terminal" && current?.view !== view) current = this.lastPane((each) => each.view === view);
     if (current && current.view === view && !options.side && !this.closeGuards.has(current.id)) {
       // Replace, never merge: the pane now shows something else, and props left from
       // the old one (an editor's intent) would misdescribe it.
       this.#set(replacePane(root!, current.id, view, props));
-      this.requestFocus();
+      if (current.id === focused) this.requestFocus();
+      else this.focus(current.id);
       return current.id;
     }
     return this.open(view, props, options);
@@ -156,34 +173,59 @@ export class Workspace {
     const closed = closePane(root, paneId);
     const focused = this.focused.get() === paneId;
     const successor = closed && this.#successor(closed, found, focused);
-    const next = closed && successor ? activate(closed, successor) : closed;
+    const shown = closed && successor ? findPane(closed, successor)?.pane : undefined;
+    const next = closed && shown ? activate(isScreen(shown) ? closed : this.#withoutScreens(closed), shown.id) : closed;
     // Focus moves first: `#set` sends a focus left on the closed pane to the first group.
     if (focused) this.focused.set(successor ?? (next ? groups(next)[0]!.active : null));
     this.#set(next);
   }
 
-  /** The pane to show after a close: the last one used for an overlay view, else the group's neighbor. */
+  /** The pane to show after a close: the last one used for a screen, else the group's neighbor. */
   #successor(layout: LayoutNode, closed: { group: Group; pane: PaneRef }, focused: boolean): string | undefined {
-    if (focused && OVERLAY_VIEWS.has(closed.pane.view)) {
-      const last = this.#recent.filter((id) => findPane(layout, id)).at(-1);
-      if (last) return last;
+    if (focused && isScreen(closed.pane)) {
+      const open = this.#recent.flatMap((id) => findPane(layout, id)?.pane ?? []);
+      // Closing a file stays in Code while Code has another pane.
+      const last = (inCode(closed.pane) && closed.pane.view !== "browse" && open.filter(inCode).at(-1)) || open.at(-1);
+      if (last) return last.id;
     }
     const group = groups(layout).find((each) => each.id === closed.group.id);
     const neighbor = group?.panes.find((each) => each.id === group.active);
     if (!group || !neighbor) return undefined;
-    // An overlay left behind this pane has no row, so it must not surface by itself.
-    if (closed.group.active !== closed.pane.id || !OVERLAY_VIEWS.has(neighbor.view)) return neighbor.id;
-    const listed = group.panes.filter((each) => !OVERLAY_VIEWS.has(each.view)).map((each) => each.id);
+    // A screen left behind this pane must not surface by itself.
+    if (closed.group.active !== closed.pane.id || !isScreen(neighbor)) return neighbor.id;
+    const listed = group.panes.filter((each) => !isScreen(each)).map((each) => each.id);
     return this.#recent.filter((id) => listed.includes(id)).at(-1) ?? listed.at(-1) ?? neighbor.id;
   }
 
   focus(paneId: string): void {
     const root = this.layout.get();
-    if (!root || !findPane(root, paneId)) return;
-    this.#set(activate(root, paneId));
+    const found = root && findPane(root, paneId);
+    if (!found) return;
+    this.#set(activate(isScreen(found.pane) ? root : this.#withoutScreens(root), paneId));
     this.focused.set(paneId);
     this.requestFocus();
     this.#cache();
+  }
+
+  /**
+   * Groups showing a screen go back to the pane they showed before it: the user left the
+   * screen for a pane, which may be in another group. A group left with only screens, whose
+   * file was closed meanwhile, joins another so it takes no room.
+   */
+  #withoutScreens(root: LayoutNode): LayoutNode {
+    let next = root;
+    const kept = groups(root).find(({ panes }) => !panes.every(isScreen));
+    if (!kept) return root;
+    for (const { panes } of groups(root))
+      if (panes.every(isScreen)) for (const each of panes) next = movePane(next, each.id, kept.id);
+    for (const group of groups(next)) {
+      const active = group.panes.find(({ id }) => id === group.active);
+      if (!active || !isScreen(active)) continue;
+      const rest = group.panes.filter((each) => !isScreen(each)).map(({ id }) => id);
+      const back = this.#recent.filter((id) => rest.includes(id)).at(-1) ?? rest.at(-1);
+      if (back) next = activate(next, back);
+    }
+    return next;
   }
 
   requestFocus(): void {
@@ -247,6 +289,27 @@ export class Workspace {
     if (root) this.#set(resizeSplit(root, splitId, sizes));
   }
 
+  /** The last pane used that `matches`, else any open one that does. */
+  lastPane(matches: (pane: PaneRef) => boolean): PaneRef | undefined {
+    const root = this.layout.get();
+    if (!root) return undefined;
+    const used = this.#recent.flatMap((id) => findPane(root, id)?.pane ?? []).filter(matches);
+    return (
+      used.at(-1) ??
+      groups(root)
+        .flatMap(({ panes }) => panes)
+        .find(matches)
+    );
+  }
+
+  setUnsaved(paneId: string, unsaved: boolean): void {
+    if (this.unsaved.get().has(paneId) === unsaved) return;
+    const next = new Set(this.unsaved.get());
+    if (unsaved) next.add(paneId);
+    else next.delete(paneId);
+    this.unsaved.set(next);
+  }
+
   focusedPane(): PaneRef | null {
     const root = this.layout.get();
     const focused = this.focused.get();
@@ -255,36 +318,11 @@ export class Workspace {
 
   // ---- sidebar -----------------------------------------------------------------
 
-  revealSidebarTab(id: string): void {
-    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) return;
-    this.sidebarTab.set(id);
-    this.sidebarTabOpen.set(true);
-    this.sidebarVisible.set(true);
-    this.#persist();
-  }
+  /** Bumped when keyboard focus should move into the open screen's list or search field. */
+  readonly screenFocusRequest = new Value<{ readonly search: boolean; readonly at: number }>({ search: false, at: 0 });
 
-  /** The tab button and its key: a second press closes the open tab. */
-  showSidebarTab(id: string): void {
-    if (this.sidebarTab.get() === id && this.sidebarTabOpen.get() && this.sidebarVisible.get()) {
-      this.sidebarTabOpen.set(false);
-    } else {
-      this.sidebarTab.set(id);
-      this.sidebarTabOpen.set(true);
-      this.sidebarVisible.set(true);
-    }
-    this.#persist();
-  }
-
-  /** Bumped when keyboard focus should move into the open sidebar tab (F2–F6). */
-  readonly tabFocusRequest = new Value(0);
-
-  /**
-   * F2–F6: show or hide the tab like its button, and focus it when shown. Only the key
-   * takes focus; a click on the button leaves the terminal focused.
-   */
-  toggleSidebarTabByKey(id: string): void {
-    this.showSidebarTab(id);
-    if (this.sidebarTabOpen.get()) this.tabFocusRequest.set(this.tabFocusRequest.get() + 1);
+  requestScreenFocus(search = false): void {
+    this.screenFocusRequest.set({ search, at: Date.now() });
   }
 
   /** Bumped when keyboard focus should move to the sidebar tree (F1). */
@@ -325,15 +363,10 @@ export class Workspace {
   #applyOverlay(value: unknown): void {
     const saved = object(value);
     const next = {
-      // The Agents tree is not a tab; older layouts named it here.
-      sidebarTab: typeof saved.sidebarTab === "string" && saved.sidebarTab !== "agents" ? saved.sidebarTab : "files",
       sidebarVisible: typeof saved.sidebarVisible === "boolean" ? saved.sidebarVisible : true,
-      sidebarTabOpen: typeof saved.sidebarTabOpen === "boolean" ? saved.sidebarTabOpen : saved.sidebarTab !== "agents",
     };
     this.#overlay = next;
-    this.sidebarTab.set(next.sidebarTab);
     this.sidebarVisible.set(next.sidebarVisible);
-    this.sidebarTabOpen.set(next.sidebarTabOpen);
   }
 
   #applyLayout(layout: LayoutNode | null): void {
@@ -361,11 +394,7 @@ export class Workspace {
   }
 
   #persist(): void {
-    this.#overlay = {
-      sidebarTab: this.sidebarTab.get(),
-      sidebarVisible: this.sidebarVisible.get(),
-      sidebarTabOpen: this.sidebarTabOpen.get(),
-    };
+    this.#overlay = { sidebarVisible: this.sidebarVisible.get() };
     this.preferences?.set("device", "workspace", this.#overlay);
     this.#cache();
   }

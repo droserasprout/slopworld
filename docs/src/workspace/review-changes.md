@@ -1,6 +1,6 @@
 # Git
 
-The **Git** tab shows changes in the checkouts selected in the
+**Code** (**F2**) shows changes in the checkouts selected in the
 [Project filter](project-worktrees.md#browse-several-checkouts). Actions run on the
 daemon host.
 
@@ -25,7 +25,7 @@ page closes; a failure shows the hooks' output.
 ## Land a worktree {#land}
 
 Workers do not commit, merge or remove their worktree. Commit there, then choose
-**Land…** on the worktree row, the checkout heading in **Git**, or a card's
+**Land…** on the worktree row, **Land…** beside its commits in Code, or a card's
 worktree link. A dry run lists commits, blockers with fixes, checks and steps.
 
 Land fast-forwards the main checkout's branch to the worktree's, comments on linked

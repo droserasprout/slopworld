@@ -1,4 +1,4 @@
-//! A header icon button of a sidebar tab. Filter buttons
+//! A header icon button of a list or screen. Filter buttons
 //! light up while their filter is active and reset it on a middle click.
 
 import type { JSX } from "@solidjs/web";

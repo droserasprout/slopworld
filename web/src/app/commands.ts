@@ -1,12 +1,11 @@
 //! Workspace-level commands and their default chords.
 //!
 //! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
-//! workspace tree, F2–F6 sidebar tabs, F7 flows, F8 inbox, F9 the Open section, F10 board, F12 terminal,
+//! agent list, F2–F6 screens, F7 flows, F8 queue, F9 the Open list, F10 board, F12 terminal,
 //! ? help, Ctrl+` palette, Alt+Z/X sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
 //! splits and pane focus. Feature commands live with their features and register through
 //! `CommandRegistry`.
 
-import { sidebarTabs } from "../sidebar/registry";
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
@@ -14,6 +13,7 @@ import { openPaletteAt } from "../ui/CommandPalette";
 import { showHint } from "../ui/kit/bubble";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
+import { showCode } from "../views/browse/codeScreen";
 import { newFlowDialog, toggleFlows } from "../views/flows/FlowsView";
 import { browseCommands } from "../views/git/gitCommands";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
@@ -21,9 +21,11 @@ import { toggleInbox } from "../views/inbox/InboxView";
 import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
 import { libraryCommands } from "../views/library/libraryCommands";
 import { projectCommands } from "../views/projects/projectCommands";
+import { registeredScreens } from "../views/screens";
 import { openSettings } from "../views/settings/SettingsView";
 import { taskCommands } from "../views/tasks/taskCommands";
 import type { Command } from "../workspace/commands";
+import { inCode } from "../workspace/layout";
 import type { AppContext } from "./context";
 import { creationEntries } from "./creation";
 import { visibleAgentState } from "./services/sessions";
@@ -72,7 +74,7 @@ export function workspaceCommands(app: AppContext): Command[] {
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
     { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F10"], run: () => toggleBoard(app) },
     { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F7"], run: () => toggleFlows(app) },
-    { id: "inbox.toggle", title: "Toggle Inbox", category: "View", keys: ["F8"], run: () => toggleInbox(app) },
+    { id: "inbox.toggle", title: "Toggle Queue", category: "View", keys: ["F8"], run: () => toggleInbox(app) },
     { id: "flows.new", title: "New flow", category: "Create", run: () => newFlowDialog() },
     {
       id: "jukebox.open",
@@ -147,9 +149,19 @@ export function workspaceCommands(app: AppContext): Command[] {
       keys: ["F9"],
       run: () => {
         const preferences = services.preferences;
-        setFolded(preferences, [OPEN_SECTION], !foldedIds(preferences.layers.get().device).has(OPEN_SECTION));
-        if (!workspace.sidebarVisible.get()) workspace.toggleSidebar();
+        const folded = foldedIds(preferences.layers.get().device).has(OPEN_SECTION);
+        const pane = workspace.focusedPane();
+        // From elsewhere the key shows the list; in Code it folds it.
+        setFolded(preferences, [OPEN_SECTION], !folded && !!pane && inCode(pane));
+        if (!pane || !inCode(pane)) showCode(app);
       },
+    },
+    {
+      id: "sidebar.search",
+      title: "Search",
+      category: "Focus",
+      keys: ["F4"],
+      run: () => showCode(app, { search: true }),
     },
     {
       id: "pane.close",
@@ -268,13 +280,13 @@ export function workspaceCommands(app: AppContext): Command[] {
     });
   }
 
-  for (const tab of sidebarTabs()) {
+  for (const screen of registeredScreens()) {
     commands.push({
-      id: `sidebar.${tab.id}`,
-      title: tab.title,
+      id: screen.command,
+      title: screen.title,
       category: "Focus",
-      keys: tab.key ? [tab.key] : [],
-      run: () => workspace.toggleSidebarTabByKey(tab.id),
+      keys: screen.keys,
+      run: () => screen.toggle(app),
     });
   }
 

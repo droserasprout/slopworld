@@ -10,11 +10,12 @@ import { type AppContext, AppCtx, installApp } from "../app/context";
 import { bindNotifications } from "../app/notifications";
 import { createServices } from "../app/services";
 import { Hub } from "../hub/hub";
-import "../sidebar/index";
 import { SidebarModel } from "../sidebar/tree/model";
 import { App } from "../ui/App";
 import { applyAppearance } from "../ui/themes/themes";
 import "../views/index";
+import { installTouchMenus } from "../platform/touchMenu";
+import { bindVisualViewport } from "../platform/viewport";
 import { isKnownView } from "../views/registry";
 import { bindPreferences } from "../views/settings/bindings";
 import { CommandRegistry } from "../workspace/commands";
@@ -46,6 +47,8 @@ bindNotifications(app, {
   show: () => undefined,
 });
 applyAppearance(services.preferences);
+installTouchMenus();
+bindVisualViewport();
 hub.start();
 // As in the real entry point: the app is reachable from the console.
 (globalThis as { slopApp?: AppContext }).slopApp = app;

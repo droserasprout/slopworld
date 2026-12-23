@@ -9,6 +9,7 @@ import { Button, Status } from "../../ui/kit/Fields";
 import { showNotice } from "../../ui/kit/notice";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
+import { PaneActions } from "../browse/PaneActions";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { type ImageSize, ReaderImage } from "./ReaderImage";
@@ -208,6 +209,7 @@ function ReaderView(props: ViewProps) {
           </form>
         </Show>
         <Button onClick={() => setRevision((value) => value + 1)}>Reload</Button>
+        <PaneActions pane={props.pane} />
       </header>
       <Status busy={busy()} error={error() || (catalog() && !scope() ? "Checkout unavailable." : "")} />
       <Show

@@ -118,7 +118,7 @@ export class SearchService {
     if (!draft) return [];
     const abort = new AbortController();
     this.#abort = abort;
-    // Hidden files follow the Files tab's setting.
+    // Hidden files follow the Code screen's file filter.
     const hidden = this.files.listingOptions.get().hidden;
     const groups = await Promise.all(
       this.projects.selected.get().map(async (scope): Promise<SearchGroup> => {

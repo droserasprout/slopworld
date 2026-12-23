@@ -4,7 +4,9 @@
 import type { AppContext } from "../app/context";
 import { gentleTips } from "../app/tips";
 import { openSessionEditor } from "../views/agents/SessionEditor";
+import { showCodeList } from "../views/browse/codeScreen";
 import { openFileView } from "../views/readers/targets";
+import { leaveScreens } from "../views/screens";
 import { groups, type LayoutNode } from "../workspace/layout";
 import { bold, dim, green, orange, red } from "./content";
 import type { Run } from "./daemon";
@@ -200,12 +202,12 @@ function setState(world: World, name: string, state: "working" | "idle"): void {
 function click(label: string, within = "button, [role=tab]"): void {
   [...document.querySelectorAll<HTMLElement>(within)]
     .find((each) =>
-      each.childElementCount === 0 || within !== ".sidebar *" ? each.textContent?.trim() === label : false,
+      each.childElementCount === 0 || within !== ".library-list *" ? each.textContent?.trim() === label : false,
     )
     ?.click();
 }
-/** Select a sidebar row by its text. */
-const pick = (label: string) => click(label, ".sidebar *");
+/** Select a Library row by its text. */
+const pick = (label: string) => click(label, ".library-list *");
 
 // ---- agent programs: a transcript over a pinned input box, as their TUIs draw it ----
 
@@ -499,7 +501,7 @@ const FILES = ["slopd/src/sandbox/presets.rs", "notes/sandbox-isolation.md"];
 /** Open the canned files as pinned code tabs, in the group that has focus. */
 function openFiles({ app }: Stage): void {
   for (const path of FILES) {
-    app.workspace.open("code", { ...fileScope, path, intent: "view", line: "0", pinned: "1" });
+    app.workspace.open("code", { ...fileScope, path, intent: "view", line: "0", pinned: "1", place: "code" });
   }
 }
 
@@ -570,7 +572,6 @@ const MIN_TURN_MS = 30_000;
 /** The workspace the hero replay and the tour open on: the lead over a test watcher, two files in tabs. */
 function arrange(stage: Stage): void {
   const { app } = stage;
-  app.workspace.showSidebarTab("tasks");
   openFiles(stage);
   const lead = app.workspace.open("terminal", { session: "lead" });
   // A phone has no room for a split.
@@ -849,7 +850,7 @@ const scenes: Record<string, Scene> = {
       await replaying();
       document.querySelector(".dialog")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
-      app.workspace.showSidebarTab("git");
+      showCodeList(app);
       const diff = openDiff(stage, "slopd/src/sandbox/presets.rs");
       await wait(4000);
       await replaying();
@@ -863,7 +864,7 @@ const scenes: Record<string, Scene> = {
 
       await replaying();
       app.workspace.close(diff);
-      app.workspace.showSidebarTab("tasks");
+      leaveScreens(app);
       reset();
       await wait(1200);
     },
@@ -1013,8 +1014,8 @@ const scenes: Record<string, Scene> = {
   // The Git tab: read a diff, stage it, read the next one.
   git: {
     setup(stage) {
-      stage.app.workspace.showSidebarTab("git");
       openFiles(stage);
+      showCodeList(stage.app);
       void ambient(stage).catch(ended);
     },
     async play(stage) {
@@ -1051,11 +1052,9 @@ const scenes: Record<string, Scene> = {
   // review to your decision in the Inbox, and the answer that lands the branch.
   deliver: {
     setup({ app, world }) {
-      app.workspace.showSidebarTab("tasks");
       world.flows.deliver.restart();
       app.workspace.open("flow", { project: "p-slopworld", name: "deliver" }, { reuseBy: ["project", "name"] });
-      // A phone shows the run alone, in a tab beside the flow.
-      app.workspace.open("run", { id: "r-13" }, innerWidth >= 900 ? { side: "right" } : {});
+      app.workspace.open("run", { id: "r-13" });
     },
     async play({ app, world, wait, replaying }) {
       const { deliver } = world.flows;
@@ -1081,7 +1080,7 @@ const scenes: Record<string, Scene> = {
       await wait(1600);
       await replaying();
       const decision = deliver.decision;
-      const inbox = app.workspace.open("inbox", { decision }, innerWidth >= 900 ? { side: "down" } : {});
+      const inbox = app.workspace.open("inbox", { decision });
       await wait(4800);
       await replaying();
       click("Land", `[data-decision="${CSS.escape(decision)}"] button`);
@@ -1096,7 +1095,7 @@ const scenes: Record<string, Scene> = {
   // The Library tab: saved items one after another, and an errand that comes and goes.
   library: {
     async setup({ app, wait }) {
-      app.workspace.showSidebarTab("library");
+      app.workspace.open("library");
       await wait(600);
       pick("Review instructions");
     },
@@ -1140,7 +1139,6 @@ interface View {
   layout: LayoutNode | null;
   focused: string | null;
   sidebarVisible: boolean;
-  sidebarTab: string;
 }
 
 export async function runScene(name: string, app: AppContext, world: World): Promise<void> {
@@ -1238,14 +1236,12 @@ export async function runScene(name: string, app: AppContext, world: World): Pro
       layout: workspace.layout.get(),
       focused: workspace.focused.get(),
       sidebarVisible: workspace.sidebarVisible.get(),
-      sidebarTab: workspace.sidebarTab.get(),
     });
     showing = next;
     const view = views.get(next);
     workspace.layout.set(view?.layout ?? null);
     workspace.focused.set(view?.focused ?? null);
     if (workspace.sidebarVisible.get() !== (view?.sidebarVisible ?? true)) workspace.toggleSidebar();
-    if (view) workspace.sidebarTab.set(view.sidebarTab);
     if (started.has(next)) wake();
     else void start(next, sidebar).catch(ended);
   });

@@ -1,4 +1,4 @@
-/* Sidebar node tree: project headers, agent rows, compact shell/worker rows, open files. */
+/* Sidebar node tree: project headers, agent rows, compact shell/worker rows. */
 
 .tree-sidebar {
   padding: var(--space-2) 0;
@@ -207,31 +207,28 @@
   background: var(--surface-2);
 }
 .tree-row:hover:has(> .agent-more),
-.node-tree:focus-within .tree-row.cursor:has(> .agent-more),
 .tree-row:has(> .agent-more:focus-visible) {
   padding-right: calc(var(--space-1) + var(--row-action-w));
 }
-.tree-row.selected .agent-more,
-.tree-row.current .agent-more {
+.tree-row.selected .agent-more {
   background: var(--selection);
 }
-/* The keyboard cursor shows it only while the tree has focus. */
 .tree-row:hover .agent-more,
-.node-tree:focus-within .tree-row.cursor .agent-more,
 .tree-row .agent-more:focus-visible {
   visibility: visible;
 }
-/* Without hover (phones, tablets) the selected session and the current pane show theirs. */
-@media (hover: none) {
-  .tree-row:is(.selected, .current):has(> .agent-more) {
+/* The keyboard cursor shows it only while the tree has focus. Without hover (phones, tablets) a
+   tap moves the cursor too, so no row shows it: a long press opens the same menu. */
+@media (hover: hover) {
+  .node-tree:focus-within .tree-row.cursor:has(> .agent-more) {
     padding-right: calc(var(--space-1) + var(--row-action-w));
   }
-  .tree-row:is(.selected, .current) .agent-more {
+  .node-tree:focus-within .tree-row.cursor .agent-more {
     visibility: visible;
   }
 }
 
-/* Tree pane header and pane rows (the Open section). */
+/* The list's header. */
 .tree-sidebar {
   height: 100%;
   min-height: 0;
@@ -299,33 +296,57 @@
   color: var(--fg);
   background: var(--surface-2);
 }
-.tree-section {
+.tree-title .input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
+.tree-sidebar > .project-filter {
+  flex: none;
+  align-self: stretch;
+  padding: 6px 12px 4px;
+}
+/* What needs the user comes first, and says so. */
+.tree-attention {
   margin-top: 0;
-}
-.role-view {
-  font-size: var(--text-sm);
-}
-.role-view .tree-name {
-  color: var(--fg-muted);
-}
-.role-view.shown .tree-name {
-  color: var(--fg);
-}
-.role-view.preview .tree-name {
-  font-style: italic;
-}
-/* Reader marks tint by action: edits warn, diffs inform. */
-.role-view.reader-edit .tree-mark {
   color: var(--warning);
 }
-.role-view.reader-diff .tree-mark {
-  color: var(--idle);
+.tree-stopped {
+  margin-top: 0;
+  border-bottom: 0;
 }
-.tree-row.current {
-  background: var(--selection);
-}
-.tree-row.open:not(.role-view) .tree-name {
+.tree-row.open .tree-name {
   font-weight: 600;
+}
+.agent-empty {
+  padding: var(--space-3);
+  color: var(--fg-muted);
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .tree-title {
+    height: 48px;
+    padding-inline: var(--space-3);
+  }
+  .tree-title .input {
+    height: 36px;
+    font-size: 16px;
+  }
+  .tree-title .browse-action,
+  .tree-title-button {
+    width: 32px;
+    height: 36px;
+  }
+  /* Dense, but still a full-width target: two lines set an agent's height, one line the rest. */
+  .tree-row,
+  .tree-head {
+    min-height: 28px;
+    padding-block: 2px;
+    font-size: var(--text-md);
+  }
+  .tree-row:has(.tree-sub) {
+    min-height: 38px;
+  }
 }
 
 /* A flow run that spawned workers, above them. */

@@ -1,12 +1,11 @@
-//! Sidebar view history: Back and Forward move through the
-//! locations actually visited; each tab also keeps its latest target for Ctrl+tab key.
-//! A location names a tab and, when it has one, the pane it showed (view and props),
-//! so it survives pane and row rebuilds.
+//! View history: Back and Forward move through the locations actually visited; each screen
+//! also keeps its latest target for Ctrl+its key. A location names the pane it showed (view
+//! and props), so it survives pane and row rebuilds.
 
 export interface ViewLocation {
-  /** Sidebar tab id, or "agents" for the always-on tree. */
+  /** The screen, or "agents" for terminals. */
   readonly tab: string;
-  readonly view?: string;
+  readonly view: string;
   readonly props?: Readonly<Record<string, string>>;
 }
 
@@ -34,12 +33,6 @@ export class ViewHistory {
   }
   get current(): ViewLocation | undefined {
     return this.#current;
-  }
-
-  /** Reselecting the visible tab is a refresh, not a new location. */
-  visitTab(tab: string): void {
-    if (this.#current?.tab === tab) return;
-    this.visit({ tab });
   }
 
   visit(location: ViewLocation): void {
@@ -71,7 +64,7 @@ export class ViewHistory {
 
   #settle(location: ViewLocation): void {
     this.#current = location;
-    if (location.view) this.#last.set(location.tab, location);
+    this.#last.set(location.tab, location);
   }
 }
 

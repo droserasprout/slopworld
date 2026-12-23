@@ -9,6 +9,7 @@ import { Button, Status } from "../../../ui/kit/Fields";
 import { confirmDialog, promptText } from "../../../ui/kit/prompts";
 import { type Column, Table } from "../../../ui/kit/Table";
 import { useValue } from "../../../ui/reactive";
+import { showCodeList } from "../../browse/codeScreen";
 
 const importNote =
   "Import copies settings, instructions, skills, agents, commands, plugins and MCP servers from this computer. Logins, transcripts and history are never copied: log in once inside an agent.";
@@ -123,7 +124,7 @@ export function ProfilesSection() {
           <Button
             onClick={() => {
               app.services.files.focusStorage(profile.path, `${entry.label}: ${profile.name}`);
-              app.workspace.revealSidebarTab("files");
+              showCodeList(app);
             }}
           >
             Explore

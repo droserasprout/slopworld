@@ -2,7 +2,7 @@
 
 The Library stores prompts, shell scripts, file actions and
 [agent templates](../agents/configuring-agents.md#templates). Add items with
-**+ > Library**; right-click one to run it.
+**New**; right-click one to run it.
 
 <a id="library-management"></a>
 

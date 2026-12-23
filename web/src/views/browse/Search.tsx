@@ -1,5 +1,5 @@
-//! Search sidebar: a query with option toggles,
-//! then results grouped project › checkout › file › match. The daemon runs ripgrep.
+//! Search in the Code screen: a query, its options while in use, and
+//! results in place of the checkouts, grouped project › checkout › file › match. The daemon runs ripgrep.
 
 import { For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
@@ -7,16 +7,14 @@ import type { FileTarget } from "../../app/services/files";
 import type { SearchDraft, SearchGroup } from "../../app/services/search";
 import { writeClipboard } from "../../platform/clipboard";
 import type { SearchMatch } from "../../protocol/gen/slopworld_pb";
+import { HeadingRow, NoteRow, type RowAct, RowActions } from "../../sidebar/browse/BrowseRows";
+import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { fail } from "../../ui/kit/failure";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
-import { editInEditor, fileActionItems } from "../../views/files/FileMenu";
-import { CheckoutStatus } from "../../views/projects/CheckoutStatus";
-import { openCodeFile } from "../../views/readers/codePanes";
-import { HeadingRow, NoteRow, type RowAct, RowActions } from "../browse/BrowseRows";
-import { keyboardRows } from "../browse/keyboardRows";
-import type { SidebarTab } from "../registry";
-import { FoldAction } from "../TabAction";
+import { editInEditor, fileActionItems } from "../files/FileMenu";
+import { openCodeFile } from "../readers/codePanes";
+import { searching } from "./codeScreen";
 import "./search.css";
 import { Icon } from "../../ui/kit/Icon";
 
@@ -34,35 +32,13 @@ function resultKeys(): string[] {
   ];
 }
 
-const searchFolds = {
+export const searchFolds = {
   allFolded: () => {
     const keys = resultKeys();
     return keys.length > 0 && keys.every((key) => currentApp().services.search.folds.isCollapsed(key));
   },
   setAll: (folded: boolean) => currentApp().services.search.folds.setAll(resultKeys(), folded),
 };
-
-export const searchTab: SidebarTab = {
-  id: "search",
-  title: "Search",
-  icon: "search",
-  key: "F4",
-  order: 4,
-  component: SearchTab,
-  actions: SearchActions,
-  folds: searchFolds,
-};
-
-/** Fold all. */
-function SearchActions() {
-  const {
-    services: { search },
-  } = useApp();
-  const collapsed = useValue(search.folds.collapsed);
-  const results = useValue(search.results.value);
-  const folded = () => (collapsed(), results(), searchFolds.allFolded());
-  return <FoldAction folded={folded()} setAll={searchFolds.setAll} />;
-}
 
 type Option = "case" | "word" | "regex" | "ignored" | "useInclude" | "useExclude";
 const OPTIONS: readonly { key: Option; label: string; tip: string }[] = [
@@ -76,16 +52,16 @@ const OPTIONS: readonly { key: Option; label: string; tip: string }[] = [
 const PATH_TIP = "Path or glob, e.g. notes, *.cs, src/**, or *.{cs,rs}";
 const INDENT = 11;
 
-function SearchTab() {
+/** The query field. Results show once a query is submitted; clearing it brings the checkouts back. */
+export function SearchForm() {
   const app = useApp();
   const { library, search } = app.services;
   const draft = useValue(search.draft);
   let query!: HTMLInputElement;
+  const active = useValue(searching);
   onSettled(() => library.items.retain());
-  // Closing the tab stops a search in flight; reopening it runs that search again.
+  // Closing the screen stops a search in flight; reopening it runs that search again.
   onSettled(() => search.retain());
-  // The tab focuses its field when it opens.
-  onSettled(() => query.focus());
 
   /** Option toggles apply the current draft, query text included. */
   const toggle = (key: Option) => {
@@ -97,77 +73,80 @@ function SearchTab() {
   };
 
   return (
-    <section class="workspace-search">
-      <CheckoutStatus />
-      <form
-        class="search-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          query.blur();
-          search.submit();
-        }}
-      >
-        <div class="search-query">
+    <form
+      class={["search-form", { active: active() }]}
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        query.blur();
+        search.submit();
+        searching.set(!!search.draft.get().q);
+      }}
+    >
+      <div class="search-query">
+        <input
+          ref={(element) => {
+            query = element;
+            seed("q")(element);
+          }}
+          class="input"
+          type="search"
+          aria-label="Search files"
+          placeholder="Search files"
+          data-screen-search=""
+          spellcheck={false}
+          onInput={(event) => {
+            search.update({ q: event.currentTarget.value });
+            if (!event.currentTarget.value) searching.set(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              searching.set(false);
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        <button type="submit" class="btn primary" title="Search">
+          ›
+        </button>
+      </div>
+      <div class="search-options">
+        <For each={OPTIONS}>
+          {(option) => (
+            <button
+              type="button"
+              class={["search-option", { on: draft()[option.key] }]}
+              title={option.tip}
+              aria-pressed={draft()[option.key] ? "true" : "false"}
+              onClick={() => toggle(option.key)}
+            >
+              {option.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={draft().useInclude}>
+        <label class="search-path" title={PATH_TIP}>
           <input
-            ref={(element) => {
-              query = element;
-              seed("q")(element);
-            }}
-            class="input"
-            type="search"
-            aria-label="Search files"
-            data-tab-focus=""
-            spellcheck={false}
-            onInput={(event) => search.update({ q: event.currentTarget.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.currentTarget.blur();
-              }
-            }}
+            class="input mono"
+            ref={seed("include")}
+            onInput={(event) => search.update({ include: event.currentTarget.value })}
           />
-          <button type="submit" class="btn primary" title="Search">
-            ›
-          </button>
-        </div>
-        <div class="search-options">
-          <For each={OPTIONS}>
-            {(option) => (
-              <button
-                type="button"
-                class={["search-option", { on: draft()[option.key] }]}
-                title={option.tip}
-                aria-pressed={draft()[option.key] ? "true" : "false"}
-                onClick={() => toggle(option.key)}
-              >
-                {option.label}
-              </button>
-            )}
-          </For>
-        </div>
-        <Show when={draft().useInclude}>
-          <label class="search-path" title={PATH_TIP}>
-            <input
-              class="input mono"
-              ref={seed("include")}
-              onInput={(event) => search.update({ include: event.currentTarget.value })}
-            />
-            <span>inc</span>
-          </label>
-        </Show>
-        <Show when={draft().useExclude}>
-          <label class="search-path" title={PATH_TIP}>
-            <input
-              class="input mono"
-              ref={seed("exclude")}
-              onInput={(event) => search.update({ exclude: event.currentTarget.value })}
-            />
-            <span>exc</span>
-          </label>
-        </Show>
-      </form>
-      <Results />
-    </section>
+          <span>inc</span>
+        </label>
+      </Show>
+      <Show when={draft().useExclude}>
+        <label class="search-path" title={PATH_TIP}>
+          <input
+            class="input mono"
+            ref={seed("exclude")}
+            onInput={(event) => search.update({ exclude: event.currentTarget.value })}
+          />
+          <span>exc</span>
+        </label>
+      </Show>
+    </form>
   );
 }
 
@@ -189,7 +168,7 @@ function byFile(matches: readonly SearchMatch[]): [string, SearchMatch[]][] {
 }
 
 /** The result hierarchy. */
-function Results() {
+export function SearchResults() {
   const {
     services: { search },
   } = useApp();
@@ -267,7 +246,7 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
   } = useApp();
   const folds = useValue(search.folds.collapsed);
   const main = () => props.group.scope.worktree === "main";
-  const label = () => (main() ? "" : props.group.scope.name);
+  const label = () => (main() ? "main" : props.group.scope.name);
   const base = () => (props.merged ? 1 : 2);
   return (
     <>

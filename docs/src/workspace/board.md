@@ -30,7 +30,7 @@ boards start with all six; on older boards an Admin sets them.
 - Right-click a card to move, assign, prioritize, archive or delete it, or spawn a
   worker. Read-only boards and archives offer only **Open card**.
 
-The **Tasks** sidebar tab (**F5**) lists every visible task, with or without a card.
+**Queue > Tasks** (**F5**) lists every visible task, with or without a card.
 
 ## Archive cards
 

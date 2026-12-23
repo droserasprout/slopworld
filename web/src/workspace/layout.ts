@@ -49,10 +49,42 @@ export function pane(view: string, props: Record<string, string> = {}): PaneRef 
 }
 
 /**
- * Views over the workspace rather than open in it: the tree and Alt+A/S leave them out,
- * and closing one returns to the pane used before it.
+ * Screens: views that cover the whole workspace instead of sharing it. Alt+A/S and the
+ * Open list leave them out, and closing one returns to the pane used before it.
  */
-export const OVERLAY_VIEWS: ReadonlySet<string> = new Set(["settings", "board", "flows", "inbox"]);
+const OVERLAY_VIEWS: ReadonlySet<string> = new Set([
+  "settings",
+  "inbox",
+  "tasks",
+  "task",
+  "board",
+  "flows",
+  "flow",
+  "run",
+  "browse",
+  "library",
+  "projects",
+  "help",
+  "jukebox",
+]);
+
+/** Screens that show one item: another item takes the open pane, unless it holds a draft. */
+export const ITEM_VIEWS: ReadonlySet<string> = new Set(["flow", "run", "task"]);
+
+/** The `place` prop of a file pane shown in the Code screen rather than beside an agent. */
+export const CODE_PLACE = "code";
+
+const isFileView = (view: string) => view === "code" || view === "reader";
+
+/** A file pane of the Code screen, or that screen with no file. */
+export function inCode(pane: PaneRef): boolean {
+  return pane.view === "browse" || (isFileView(pane.view) && pane.props.place === CODE_PLACE);
+}
+
+/** The pane covers the whole workspace while it has focus. */
+export function isScreen(pane: PaneRef): boolean {
+  return OVERLAY_VIEWS.has(pane.view) || inCode(pane);
+}
 
 // ---- queries -----------------------------------------------------------------
 

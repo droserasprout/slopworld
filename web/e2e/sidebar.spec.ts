@@ -1,9 +1,10 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openAllFiles, openCode, openNotes } from "./codeScreen";
 import { expect, type Page, test } from "./fixtures";
 
-// Wave 3: the sidebar node tree, the F9 open-files pane, keys and the stopped grid.
+// Wave 3: the agent list, the Code screen and its open files, keys and the stopped grid.
 
 test.beforeEach(async ({ page }) => {
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
@@ -80,36 +81,28 @@ test("sidebar keys act on the cursor row and Alt+1 selects by position", async (
   await expect(page.locator(".pane-host:not(.hidden) .terminal-view")).toHaveCount(1);
 });
 
-test("the tree is always on; panes are tree rows; tab buttons sit in a row below", async ({ page }) => {
-  // The tree stays while the lower tab pane toggles with F2.
-  const tabs = page.getByRole("navigation", { name: "Sidebar tabs" });
-  const buttons = tabs.getByRole("button");
-  const [one, two] = [await buttons.nth(0).boundingBox(), await buttons.nth(1).boundingBox()];
-  expect(Math.abs(one!.y - two!.y)).toBeLessThan(2);
-  expect(two!.x).toBeGreaterThan(one!.x);
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  await expect(page.getByRole("region", { name: "Files" })).toBeVisible();
-  await page.keyboard.press("F2");
-  await expect(page.getByRole("region", { name: "Files" })).toHaveCount(0);
+test("Code covers the terminals and lists open files; the agent list stays", async ({ page }) => {
+  await row(page, "E2E-Shell").click();
+  const code = await openCode(page);
+  await expect(page.locator(".terminal-view:visible")).toHaveCount(0);
   await expect(tree(page)).toBeVisible();
   await page.keyboard.press("F2");
+  await expect(code).toBeHidden();
+  await expect(page.locator(".terminal-view:visible")).toHaveCount(1);
 
-  // Opening a file adds a preview row to the Open section, not a tab strip.
-  const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
-  await page.locator("aside .browse-row").filter({ hasText: "notes.md" }).click();
-  const open = tree(page).locator(".tree-section");
+  // Opening a file adds a preview row to the Open list, not a tab strip.
+  await openNotes(page);
+  const open = code.getByRole("button", { name: /^Open \d/ });
   await expect(open).toHaveAttribute("aria-expanded", "true");
-  const entry = tree(page).locator("[data-pane]").filter({ hasText: "notes.md" });
+  const entry = code.locator("[data-pane]").filter({ hasText: "notes.md" });
   await expect(entry).toHaveClass(/\bpreview\b/);
-  // No tab strip or pane header: the top bar names the focused pane.
   await expect(page.locator(".group-header, .tabs, [role=tab]")).toHaveCount(0);
   await expect(page.locator(".topbar-context")).toContainText("notes.md");
 
   await entry.dblclick();
   await expect(entry).not.toHaveClass(/\bpreview\b/);
 
-  // F9 folds the Open section without closing anything.
+  // F9 folds the Open list without closing anything.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("F9");
   await expect(open).toHaveAttribute("aria-expanded", "false");
@@ -117,6 +110,14 @@ test("the tree is always on; panes are tree rows; tab buttons sit in a row below
   await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
   await page.keyboard.press("F9");
   await expect(entry).toBeVisible();
+
+  // Beside the shell, then back in Code.
+  await page.getByRole("button", { name: /^Beside / }).click();
+  await expect(code).toBeHidden();
+  await expect(page.locator(".terminal-view:visible")).toHaveCount(1);
+  await expect(page.locator(".reader-path:visible")).toContainText("notes.md");
+  await page.getByRole("button", { name: "Open in Code" }).click();
+  await expect(code).toBeVisible();
 
   await entry.click({ button: "middle" });
   await expect(page.locator(".topbar-context")).not.toContainText("notes.md");
@@ -134,7 +135,7 @@ test("? opens shortcut help outside a terminal", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
   // The sidebar session keys are configurable bindings now, grouped together.
   await expect(page.getByRole("region", { name: "Configurable · Agent" })).toContainText("Duplicate selected agent");
-  await expect(page.getByRole("region", { name: "Built-in · Navigation" })).toContainText("Ctrl+sidebar key");
+  await expect(page.getByRole("region", { name: "Built-in · Navigation" })).toContainText("Ctrl+screen key");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toHaveCount(0);
@@ -170,29 +171,10 @@ test("the + menu opens a project shell, and a stopped shell shows its action gri
   await expect(tree(page).locator(`[data-session="${name}"]`)).toHaveCount(0);
 });
 
-test("dragging the divider moves the tree by the pointer distance below the filter", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const divider = page.getByRole("separator", { name: "Resize workspace tree" });
-  const box = (await divider.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  const saved = () => page.evaluate(() => localStorage.getItem("slopworld.preferences.v1"));
-  const before = await saved();
-  await page.mouse.move(x, y + 12);
-  // The drag previews locally: a preference write per pointer move republishes every layer.
-  await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
-  expect(await saved()).toBe(before);
-  await page.mouse.up();
-  await expect.poll(saved).not.toBe(before);
-  await expect.poll(async () => Math.abs((await divider.boundingBox())!.y - box.y - 12)).toBeLessThan(2);
-});
-
 test("the shared project filter hides browsing roots and project rows without hiding loose shells", async ({
   page,
 }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
+  await openCode(page);
   const project = tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" });
   const root = page.locator("aside .browse-heading").filter({ hasText: "E2E-Checkout" });
   await expect(project).toBeVisible();
@@ -236,9 +218,8 @@ test("the sidebar and palette open the corresponding preset creation forms", asy
   await expect(page.getByRole("heading", { name: "e2e-command-draft" })).toBeVisible();
 });
 
-test("the Git tab lists untracked files under Unstaged for the checkout", async ({ page }) => {
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Git" }).click();
-  const git = page.getByRole("region", { name: "Git" });
+test("Code lists untracked files under Unstaged for the checkout", async ({ page }) => {
+  const git = await openCode(page);
   await expect(git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" })).toBeVisible();
   // No separate Untracked section: untracked files sit under Unstaged, marked "?".
   await expect(git.getByRole("treeitem").filter({ hasText: "Unstaged" })).toBeVisible();
@@ -247,9 +228,8 @@ test("the Git tab lists untracked files under Unstaged for the checkout", async 
 });
 
 test("Search groups matches by checkout and file with line:column", async ({ page }) => {
-  await page.getByRole("navigation", { name: "Sidebar tabs" }).getByRole("button", { name: "Search" }).click();
-  const search = page.getByRole("region", { name: "Search" });
-  await expect(search.getByText("Type a query and press Enter.")).toBeVisible();
+  await page.keyboard.press("F4");
+  const search = page.getByRole("complementary", { name: "Code" });
   const query = search.getByRole("searchbox", { name: "Search files" });
   await query.fill("second line");
   await query.press("Enter");
@@ -261,9 +241,8 @@ test("Search groups matches by checkout and file with line:column", async ({ pag
   await expect(search.getByText("No results.")).toBeVisible();
 });
 
-test("Files header folds every checkout and filters dotfiles and Git-ignored files", async ({ page }) => {
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
+test("Code's header folds every checkout and filters dotfiles and Git-ignored files", async ({ page }) => {
+  const files = await openCode(page);
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
   if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
 
@@ -333,8 +312,7 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
   // The page loaded before the folder existed; list it afresh.
   await page.reload();
   await expect(page.locator(".status")).toHaveText("connected");
-  if ((await page.getByRole("region", { name: "Files" }).count()) === 0) await page.keyboard.press("F2");
-  const files = page.getByRole("region", { name: "Files" });
+  let files = await openCode(page);
   const filter = files.getByRole("button", { name: /Click to (change the filters|choose which files to show)\./ });
   const dotfiles = page.getByRole("menuitemcheckbox", { name: "Dotfiles" });
   let shown: string | null = null;
@@ -346,6 +324,7 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
     await page.keyboard.press("Escape");
     const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
     if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
+    files = await openAllFiles(page);
     const dir = files.locator(".browse-row").filter({ hasText: "icon-probe" });
     await expect(dir).toBeVisible({ timeout: 10_000 });
     await expect(dir.locator("img.browse-file-icon")).toHaveAttribute("src", await url("folder-base"));
@@ -364,46 +343,36 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
   }
 });
 
-test("on a narrow screen the top bar folds the floating sidebar and the tools row", async ({ page }) => {
+test("on a narrow screen the bottom bar opens the agent list and the screens", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   const sidebar = page.locator("aside.sidebar");
-  const topbar = page.locator(".topbar");
-  await expect(sidebar).toBeVisible();
-  // Floating under the top bar: the workspace keeps the full width beneath it.
-  const column = await page.locator(".workspace-column").boundingBox();
-  expect(column?.x).toBe(0);
-  expect(column?.width).toBe(390);
-  const bar = (await topbar.boundingBox())!;
-  expect(Math.abs((await sidebar.boundingBox())!.y - (bar.y + bar.height))).toBeLessThanOrEqual(1);
-
-  // The sidebar toggle leads the bar; the tools wait behind the button at its end.
-  const fold = topbar.getByRole("button", { name: "Hide sidebar" });
-  expect((await fold.boundingBox())!.x).toBeLessThan(bar.x + 40);
-  const tools = topbar.getByRole("button", { name: "Tools" });
-  const settings = topbar.getByRole("button", { name: "Settings" });
-  await expect(settings).toBeHidden();
-  await tools.click();
-  await expect(tools).toHaveAttribute("aria-expanded", "true");
-  await expect(settings).toBeVisible();
-  expect((await settings.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-  await tools.click();
-  await expect(settings).toBeHidden();
-
-  await fold.click();
+  const bar = page.locator(".bottom-bar");
   await expect(sidebar).toBeHidden();
-  await topbar.getByRole("button", { name: "Show sidebar" }).click();
-  await expect(sidebar).toBeVisible();
+  await expect(bar.getByRole("button")).toHaveCount(5);
 
-  // Picking an agent shows it and folds the sidebar out of its way.
+  // The list covers the workspace; picking an agent shows it with the running ones below.
+  await bar.getByRole("button", { name: "Agents" }).click();
+  await expect(sidebar).toBeVisible();
+  expect((await sidebar.boundingBox())!.width).toBe(390);
   await row(page, "E2E-Shell").click();
   await expect(sidebar).toBeHidden();
   await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
+  await expect(page.locator(".agent-strip [aria-current=true]")).toContainText("E2E-Shell");
 
-  // A wide window keeps the tools in the bar and needs neither toggle.
+  // Code shows its list, then the file with a way back.
+  await bar.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Code", exact: true }).click();
+  await openNotes(page);
+  const code = page.getByRole("complementary", { name: "Code" });
+  await expect(code).toBeHidden();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(code).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  // A wide window has the names in the top bar.
   await page.setViewportSize({ width: 1280, height: 760 });
-  await expect(topbar.getByRole("button", { name: "Show sidebar" })).toBeHidden();
-  await expect(topbar.getByRole("button", { name: "Tools" })).toBeHidden();
-  await expect(settings).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator(".topbar").getByRole("button", { name: "Settings" })).toBeVisible();
 });
 
 test("a row's action button leaves with the pointer once the tree loses focus", async ({ page }) => {
