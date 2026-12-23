@@ -359,6 +359,18 @@ test("on a narrow screen the bottom bar opens the agent list and the screens", a
   await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
   await expect(page.locator(".agent-strip [aria-current=true]")).toContainText("E2E-Shell");
 
+  // The list only covers the screen under it: that screen's button brings it back.
+  for (const name of [/^Queue/, /^Board/]) {
+    const button = bar.getByRole("button", { name });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-current", "page");
+    await bar.getByRole("button", { name: "Agents" }).click();
+    await expect(sidebar).toBeVisible();
+    await button.click();
+    await expect(sidebar).toBeHidden();
+    await expect(button).toHaveAttribute("aria-current", "page");
+  }
+
   // Code shows its list, then the file with a way back.
   await bar.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Code", exact: true }).click();

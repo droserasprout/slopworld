@@ -33,15 +33,15 @@ export function BottomBar(props: { nav: ReturnType<typeof useScreenNav> }) {
 
   const show = (command: string, on: boolean) => {
     app.workspace.agentsOpen.set(false);
-    // A tap on the shown screen keeps it: going back is the top bar's button.
+    // A tap on the shown screen keeps it, also from under the agent list: going back is the
+    // top bar's button.
     if (!on) app.commands.run(command);
   };
   const more = (): MenuItem[] => {
     const screen = props.nav.current();
-    const visible = (id: string) => !agentsOpen() && screen === id;
     return [
-      { label: "Code", run: () => show("sidebar.files", visible("code")) },
-      { label: "Library", run: () => show("sidebar.library", visible("library")) },
+      { label: "Code", run: () => show("sidebar.files", screen === "code") },
+      { label: "Library", run: () => show("sidebar.library", screen === "library") },
       { label: "Tasks", run: () => app.workspace.open("tasks", {}, { reuseBy: [] }) },
       { label: "", separator: true },
       { label: "Commands", run: () => app.workspace.paletteOpen.set(true) },
@@ -53,12 +53,11 @@ export function BottomBar(props: { nav: ReturnType<typeof useScreenNav> }) {
     );
   };
   const press = (id: Slot, event: MouseEvent & { currentTarget: HTMLElement }) => {
-    const on = !agentsOpen() && current() === id;
     if (id === "agents") app.workspace.agentsOpen.set(!agentsOpen());
     else if (id === "more") {
       const box = event.currentTarget.getBoundingClientRect();
       openMenu(box.right, box.top - 4, more());
-    } else show(id === "queue" ? "inbox.toggle" : `${id}.toggle`, on);
+    } else show(id === "queue" ? "inbox.toggle" : `${id}.toggle`, props.nav.current() === id);
   };
 
   return (
