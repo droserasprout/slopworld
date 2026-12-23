@@ -502,7 +502,8 @@ impl FlowFiles {
 
     // ── Runs, read only (the engine owns them) ──
 
-    /// Live runs of the project's flows: per flow, how many and how many wait on a decision.
+    /// Live runs of the project's flows: per flow, how many, and how many wait on you: on a
+    /// decision, or on retry or skip of an interrupted call.
     pub(crate) async fn live_counts(&self, project: &str) -> Result<BTreeMap<String, LiveCount>> {
         let project = project.to_owned();
         self.with_db(move |db| {
@@ -518,7 +519,7 @@ impl FlowFiles {
                 let (flow, status) = row?;
                 let count = counts.entry(flow).or_default();
                 count.live += 1;
-                if status == "needs_you" {
+                if status == "needs_you" || status == "uncertain" {
                     count.needs_you += 1;
                 }
             }

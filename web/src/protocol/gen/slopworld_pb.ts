@@ -7808,7 +7808,7 @@ export type FlowSummary = Message<"slopworld.FlowSummary"> & {
   liveRuns: number;
 
   /**
-   * Live runs parked on a decision.
+   * Live runs parked on you: a decision, or an interrupted (`uncertain`) call.
    *
    * @generated from field: uint32 needs_you = 7;
    */
@@ -8546,7 +8546,7 @@ export type RunSummary = Message<"slopworld.RunSummary"> & {
   calls: number;
 
   /**
-   * The open decision when `needs_you`.
+   * The open decision when `needs_you` or `uncertain`.
    *
    * @generated from field: optional string decision = 17;
    */

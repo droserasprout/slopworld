@@ -244,3 +244,49 @@ fn the_review_hash_covers_the_flow_and_what_it_loads() {
         .review_hash("m", missing);
     assert_ne!(without, with, "creating a loaded file changes it");
 }
+
+#[tokio::test]
+async fn runs_parked_on_you_are_counted_whichever_way_they_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = store(dir.path());
+    files
+        .with_db(|db| {
+            db.execute(
+                "INSERT INTO sources VALUES ('h', ?1, 'deliver.star', '', 0)",
+                [PROJECT],
+            )?;
+            for (id, flow, status) in [
+                ("r1", "deliver", "running"),
+                ("r2", "deliver", "needs_you"),
+                // An interrupted call waits for retry or skip.
+                ("r3", "deliver", "uncertain"),
+                ("r4", "deliver", "done"),
+                ("r5", "tidy", "waiting"),
+            ] {
+                db.execute(
+                    "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+                         started_ms, updated_ms)
+                     VALUES (?1, ?2, ?3, 'h', '{}', '{}', '{}', 'on', ?4, 0, 0)",
+                    [id, PROJECT, flow, status],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let counts = files.live_counts(PROJECT).await.unwrap();
+    assert_eq!(
+        counts["deliver"],
+        LiveCount {
+            live: 3,
+            needs_you: 2
+        }
+    );
+    assert_eq!(
+        counts["tidy"],
+        LiveCount {
+            live: 1,
+            needs_you: 0
+        }
+    );
+}

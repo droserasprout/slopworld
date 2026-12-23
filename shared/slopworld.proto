@@ -1862,7 +1862,7 @@ message FlowSummary {
   // `not_required`, `pending`, `approved`.
   string approval = 5;
   uint32 live_runs = 6;
-  // Live runs parked on a decision.
+  // Live runs parked on you: a decision, or an interrupted (`uncertain`) call.
   uint32 needs_you = 7;
   string description = 8;
   repeated FlowTrigger triggers = 9;
@@ -2043,7 +2043,7 @@ message RunSummary {
   string error = 14;
   optional string parent = 15;
   uint32 calls = 16;
-  // The open decision when `needs_you`.
+  // The open decision when `needs_you` or `uncertain`.
   optional string decision = 17;
   // Source line of the current call, for the diagram.
   uint32 line = 18;
