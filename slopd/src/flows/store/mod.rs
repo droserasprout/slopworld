@@ -44,34 +44,8 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    migrate(&tx)?;
     tx.commit()?;
     Ok(db)
-}
-
-/// Columns added after a table first shipped: `CREATE TABLE IF NOT EXISTS` leaves an older
-/// file's table as it was, so each is added here when missing. Additive only, in the open
-/// transaction; a new file already has them from `schema.sql`.
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
-    ("decisions", "items", "TEXT NOT NULL DEFAULT '[]'"),
-    ("decisions", "answer_items", "TEXT"),
-];
-
-fn migrate(db: &Connection) -> Result<()> {
-    for (table, column, declaration) in ADDED_COLUMNS {
-        let present: bool = db
-            .prepare(&format!(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name=?1)"
-            ))?
-            .query_row([column], |row| row.get(0))?;
-        if !present {
-            db.execute_batch(&format!(
-                "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
-            ))
-            .with_context(|| format!("adding {table}.{column}"))?;
-        }
-    }
-    Ok(())
 }
 
 macro_rules! text_enum {
