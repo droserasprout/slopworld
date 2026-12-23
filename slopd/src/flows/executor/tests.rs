@@ -439,6 +439,15 @@ async fn a_dry_run_reads_for_real_and_answers_writes_with_placeholders() {
         .value(&ctx, "worker.result", json!({"task": task}))
         .await;
     assert_eq!(result, json!({"notes": "", "verdict": "approve"}));
+    // A waited follow-up on it answers the same fields.
+    let followed = fixture
+        .value(
+            &ctx,
+            "task.followup",
+            json!({"task": task, "text": "Again", "wait": true}),
+        )
+        .await;
+    assert_eq!(followed["fields"], result);
     let waited = fixture
         .value(
             &ctx,

@@ -1152,3 +1152,45 @@ async fn a_failure_states_the_gates_reason_not_the_workers_note() {
         assert_eq!(value["error"], error);
     }
 }
+
+#[tokio::test]
+async fn a_send_links_each_card_once_however_often_the_link_names_it() {
+    let fixture = Fixture::new(&[]).await;
+    let first = fixture.card("First", "ready").await;
+    let second = fixture.card("Second one", "ready").await;
+    let mut ctx = fixture.ctx();
+    ctx.index = 2;
+    let tree = json!({"$ref": "worktree", "id": crate::flows::executor::tests::TREE});
+    fixture
+        .value(
+            &ctx,
+            "card.link",
+            json!({"cards": [first.key, second.key], "target": tree}),
+        )
+        .await;
+    ctx.index = 3;
+    // The worktree's cards are First and Second; First again is not adjacent to itself.
+    let sent = fixture
+        .value(
+            &ctx,
+            "task.send",
+            json!({"to": agent_ref("agent", AGENT), "text": "Review it",
+                   "link": [tree, {"$ref": "card", "id": first.id, "key": first.key}]}),
+        )
+        .await;
+    let projects = vec![(super::super::tests::PROJECT.into(), "repo".into())];
+    let boards = &fixture.app.services.boards;
+    let catalog = boards.run(projects, None).await.unwrap();
+    let linked: Vec<_> = catalog.boards[0]
+        .columns
+        .iter()
+        .flat_map(|column| &column.cards)
+        .map(|card| {
+            card.links
+                .iter()
+                .filter(|link| link.kind == "task" && link.target == id(&sent))
+                .count()
+        })
+        .collect();
+    assert_eq!(linked, [1, 1]);
+}

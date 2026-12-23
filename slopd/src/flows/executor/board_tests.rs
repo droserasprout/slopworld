@@ -216,3 +216,30 @@ async fn a_card_column_wait_is_satisfied_at_once_or_once_the_card_moves() {
     let moved = ready(fixture.check(&ctx, "card.wait_column", args, &spec).await);
     assert_eq!(moved["column"], "done");
 }
+
+#[tokio::test]
+async fn a_card_named_twice_is_edited_once() {
+    let fixture = Fixture::new(&[]).await;
+    let card = fixture.card("Twice", "backlog").await;
+    let ctx = fixture.ctx();
+    // By key and by ID: the same card.
+    let updated = fixture
+        .value(
+            &ctx,
+            "card.update",
+            json!({"cards": [card.key, card.id, card.key], "comment": "once"}),
+        )
+        .await;
+    assert_eq!(updated.as_array().unwrap().len(), 1, "{updated}");
+    assert_eq!(updated[0]["id"], card.id);
+    let projects = vec![(super::super::tests::PROJECT.into(), "repo".into())];
+    let boards = &fixture.app.services.boards;
+    let catalog = boards.run(projects, None).await.unwrap();
+    let comments = catalog.boards[0]
+        .columns
+        .iter()
+        .flat_map(|column| &column.cards)
+        .flat_map(|card| &card.comments)
+        .count();
+    assert_eq!(comments, 1);
+}

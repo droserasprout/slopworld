@@ -160,6 +160,10 @@ fn agent_write(ctx: &RunContext, call: &Call) -> Result<Executed> {
                 "done".clone_into(&mut task.status);
                 task.ok = true;
                 task.error.clear();
+                // A task this dry run sent declared its fields; a real one's are unknown here.
+                if let Some(fields) = fields(&task.id) {
+                    task.fields = fields;
+                }
             }
             let note = format!("would follow up on task {}", task.id);
             noted(task, note)

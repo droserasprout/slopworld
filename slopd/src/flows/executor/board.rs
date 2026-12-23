@@ -77,6 +77,7 @@ fn listed(columns: &[Column]) -> String {
 }
 
 /// A card where it is: its board, the board's columns and its own column.
+#[derive(Clone)]
 pub(super) struct Placed {
     board: String,
     columns: Vec<Column>,
@@ -209,7 +210,8 @@ impl Boards {
             .await
     }
 
-    /// The cards `references` name, in that order; a card the run cannot see is unknown.
+    /// The cards `references` name, in that order, a card named twice once; a card the run
+    /// cannot see is unknown.
     pub(super) async fn cards(
         &self,
         app: &Application,
@@ -230,17 +232,17 @@ impl Boards {
         if references.is_empty() {
             return Ok(Ok(Vec::new()));
         }
-        let mut found = placed(self.read(app, references.to_vec()).await?);
-        Ok(references
-            .iter()
-            .map(|reference| {
-                let index = found
-                    .iter()
-                    .position(|place| names(&place.card, reference))
-                    .ok_or_else(|| format!("no card {reference}"))?;
-                Ok(found.swap_remove(index))
-            })
-            .collect())
+        let found = placed(self.read(app, references.to_vec()).await?);
+        let mut named: Vec<Placed> = Vec::new();
+        for reference in references {
+            let Some(place) = found.iter().find(|place| names(&place.card, reference)) else {
+                return Ok(Err(format!("no card {reference}")));
+            };
+            if !named.iter().any(|known| known.card.id == place.card.id) {
+                named.push(place.clone());
+            }
+        }
+        Ok(Ok(named))
     }
 
     /// Every card of the run's project board that links `kind`/`target`.

@@ -10,6 +10,8 @@
 //! is `ok` when done. A `wait=True` call resumes on any end: a task that did not pass
 //! (failed, cancelled, checks exhausted or skipped) is a value with `ok` false, never an
 //! error. Reads keep to the run's read scope (`readable`).
+use std::collections::HashSet;
+
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
@@ -336,7 +338,7 @@ async fn link_cards(
         return Ok(None);
     }
     let boards = Boards::open(app, ctx, BoardAccess::Write).await?;
-    let mut cards = Vec::new();
+    let mut cards: Vec<String> = Vec::new();
     for subject in subjects {
         match subject {
             Subject::Card(card) => {
@@ -357,7 +359,9 @@ async fn link_cards(
             }
         }
     }
-    cards.dedup();
+    // A worktree's cards may include one also given: each card is linked once.
+    let mut seen = HashSet::new();
+    cards.retain(|card| seen.insert(card.clone()));
     Ok(Some((boards, cards)))
 }
 
