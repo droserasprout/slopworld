@@ -1027,13 +1027,12 @@ const scenes: Record<string, Scene> = {
     },
   },
 
-  // The Deliver flow's run page: rebase, checks and an AI review, the wait for your
-  // decision, and the answer that lands the branch.
+  // The Flows screen: a Deliver run in its list goes through rebase, checks and an AI review,
+  // waits for your decision, and lands the branch on the answer.
   automate: {
     setup({ app, world }) {
       world.flows.deliver.restart();
-      app.workspace.open("flow", { project: "p-slopworld", name: "deliver" }, { reuseBy: ["project", "name"] });
-      app.workspace.open("run", { id: "r-13" });
+      app.workspace.open("flows");
     },
     async play({ world, wait, replaying }) {
       const { deliver } = world.flows;
