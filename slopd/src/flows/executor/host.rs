@@ -3,8 +3,8 @@
 //! `host.run` executes an allowlisted program outside the sandbox: the command must equal
 //! an entry of `ctx.host_commands` (the owner's grant narrowed by the flow's limits), is
 //! resolved on the daemon's PATH before the script's environment applies, and runs without
-//! a shell (values reach it only as arguments and environment variables; `PATH`, loader and
-//! shell startup variables are refused), in a worktree of the run's project or the project
+//! a shell (values reach it only as arguments and environment variables; `PATH`, loader,
+//! shell and interpreter startup variables are refused), in a worktree of the run's project or the project
 //! checkout, in its own process group with a timeout (default 10m) and each output stream
 //! capped at [`OUTPUT_CAP`]. A non-zero exit or a timeout is a value.
 //!
@@ -61,14 +61,52 @@ fn env_value(value: &Json) -> String {
     }
 }
 
+/// Variables a script may not set by exact name, beside [`FORBIDDEN_PREFIXES`].
+const FORBIDDEN_ENV: &[&str] = &[
+    // Which program a name finds, and shell startup, options and traces that run code.
+    "PATH",
+    "ENV",
+    "SHELLOPTS",
+    "PS4",
+    "ZDOTDIR",
+    "FPATH",
+    "GCONV_PATH",
+    // Where programs read their configuration (Git's aliases and hooks, Python's user site).
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CONFIG_DIRS",
+    // Interpreters' startup options and module paths.
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "CLASSPATH",
+    "PHPRC",
+    "PHP_INI_SCAN_DIR",
+    // Commands other programs run.
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+    "SSH_ASKPASS",
+    "MAKEFLAGS",
+];
+
+/// Families of the same: the dynamic loader, Bash (startup file, options, exported
+/// functions), interpreters, and Git, whose variables name commands and configuration.
+const FORBIDDEN_PREFIXES: &[&str] = &[
+    "LD_", "DYLD_", "BASH", "PYTHON", "NODE_", "NPM_", "PERL", "RUBY", "GEM_", "BUNDLE_", "LUA_",
+    "GIT_",
+];
+
 /// Environment variables a script may not set: they change which program runs or what it
-/// loads before its own code (the program search path, the dynamic loader, shell startup
-/// files), which would get around the exact-program allowlist.
+/// loads or executes beside its own code, which would get around the exact-program
+/// allowlist. A deny list covers the common shells and interpreters, not every program's
+/// own variables: an allowed program must not take commands from other variables.
 fn forbidden_env(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    matches!(upper.as_str(), "PATH" | "BASH_ENV" | "ENV")
-        || upper.starts_with("LD_")
-        || upper.starts_with("DYLD_")
+    FORBIDDEN_ENV.contains(&upper.as_str())
+        || FORBIDDEN_PREFIXES
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
 }
 
 /// The allowlisted program as an absolute path, found before the script's environment

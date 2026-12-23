@@ -123,6 +123,20 @@ async fn a_script_cannot_choose_which_program_runs_or_what_it_loads() {
         "DYLD_INSERT_LIBRARIES",
         "BASH_ENV",
         "ENV",
+        // Bash imports exported functions and takes options and traces from these.
+        "BASH_FUNC_git%%",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "PS4",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "NODE_OPTIONS",
+        "PERL5OPT",
+        "PERL5LIB",
+        "RUBYOPT",
+        "GIT_SSH_COMMAND",
+        "GIT_CONFIG_COUNT",
+        "HOME",
     ] {
         let refused = fixture
             .error(
