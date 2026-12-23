@@ -2,7 +2,8 @@
 //! `application::inbox` (notices, cards, pushes) over `flows::decisions` (the decisions
 //! table, validation, deadlines, threads). A run asks under thread `run:<run>:<index>`, so a
 //! repeated ask of the same step shows the earlier answers; it parks on a `Decision` wait
-//! that a check reads back from the store.
+//! that a check reads back from the store. An ask repeated while its question is still open (a
+//! crash before the engine parked it, then Retry) waits on that question.
 //!
 //! The run's read scope applies to what it asks about, as to `task.get` and `card.get`: a
 //! task it may not read or a card on a board it may not read is refused before the Inbox
@@ -114,12 +115,16 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
     }
     let deadline = deadline(ctx, args.deadline.as_deref())?;
     let about = references(app, ctx, &args.about, false).await?;
+    let thread = format!("run:{}:{}", ctx.run, ctx.index);
+    if let Some(open) = open_question(app, &ctx.run, &thread).await? {
+        return Ok(parked(&open));
+    }
     let request = AskRequest {
         project: ctx.project.clone(),
         asker: ctx.actor.clone(),
         run: Some(ctx.run.clone()),
         idx: Some(i64::from(ctx.index)),
-        thread: Some(format!("run:{}:{}", ctx.run, ctx.index)),
+        thread: Some(thread),
         title: args.title.unwrap_or_default(),
         body: args.text,
         about,
@@ -128,19 +133,40 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
         // Without a default the decision still carries the deadline: the Inbox expires it
         // then, so an answer and the timeout are one transition on the decision.
         deadline_ms: deadline,
-        default_choice: args.default.clone(),
+        default_choice: args.default,
     };
     let decision = Inbox::new(app)
         .ask(request, Viewer::Any)
         .await
         .map_err(|error| anyhow!("{error}"))?;
-    Ok(Executed::Wait {
+    Ok(parked(&decision))
+}
+
+/// The run's question on `thread` that is still open: this step's own, asked before a crash.
+async fn open_question(app: &Application, run: &str, thread: &str) -> Result<Option<Decision>> {
+    let open = app
+        .services
+        .decisions
+        .open()
+        .await
+        .map_err(|error| anyhow!("{error}"))?;
+    Ok(open
+        .into_iter()
+        .find(|decision| decision.run.as_deref() == Some(run) && decision.thread == thread))
+}
+
+/// The wait on a step's question. The decision's deadline is also the wait's unless a default
+/// answers at it.
+fn parked(decision: &Decision) -> Executed {
+    Executed::Wait {
         spec: WaitSpec::Decision {
             decision: decision.id.clone(),
         },
-        deadline_ms: deadline.filter(|_| args.default.is_none()),
+        deadline_ms: decision
+            .deadline_ms
+            .filter(|_| decision.default_choice.is_none()),
         effect: json!({ "decision": decision.id }),
-    })
+    }
 }
 
 /// The decision's `about`, each subject one the run may read. A dry run's placeholders

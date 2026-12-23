@@ -127,6 +127,26 @@ async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
 }
 
 #[tokio::test]
+async fn an_ask_repeated_after_a_crash_waits_on_the_question_still_open() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    let args = json!({"text": "Go?", "choices": [{"key": "yes", "label": "Yes"}],
+                      "deadline": "1h"});
+    let (first, _, deadline) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    // The daemon died before the engine parked the wait; Retry asks again, later.
+    ctx.now_ms += 60_000;
+    let (second, _, again) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    assert_eq!(second, first);
+    assert_eq!(again, deadline, "the open question's own deadline");
+    let decisions = &fixture.app.services.decisions;
+    assert_eq!(decisions.open().await.unwrap().len(), 1);
+    // Another step's ask is a question of its own.
+    ctx.index += 1;
+    let (other, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
+    assert_ne!(other, first);
+}
+
+#[tokio::test]
 async fn a_deadline_with_a_default_is_the_inboxs_and_without_one_the_waits() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();
