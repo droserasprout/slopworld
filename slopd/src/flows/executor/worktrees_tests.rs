@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use crate::flows::events::{Actor, EventKind, EventSource};
 use crate::flows::exec::{Checked, Executed};
 use crate::flows::executor::tests::{Fixture, TREE, ready};
-use crate::flows::store::WaitSpec;
+use crate::flows::store::{Outcome, WaitSpec};
 use crate::test_support::run_git;
 
 fn worktree_ref() -> Json {
@@ -255,4 +255,48 @@ async fn a_land_as_the_run_lands_or_reports_why_not() {
         .value(&ctx, "worktree.land", json!({"worktree": "nowhere"}))
         .await;
     assert_eq!(unknown["ok"], false);
+}
+
+/// The check run records as a daemon stopped mid-run leaves them.
+async fn interrupt(fixture: &Fixture, id: &str, check: &str) -> WaitSpec {
+    crate::application::checks::Checks::new(&fixture.app)
+        .record(crate::checks::CheckRun {
+            id: id.into(),
+            project_id: super::super::tests::PROJECT.into(),
+            worktree_id: TREE.into(),
+            check: check.into(),
+            status: crate::checks::RunStatus::Interrupted,
+            detail: "the daemon stopped during the run".into(),
+            ..Default::default()
+        })
+        .await;
+    WaitSpec::Check {
+        runs: vec![id.into()],
+    }
+}
+
+#[tokio::test]
+async fn checks_a_restart_interrupted_run_again_instead_of_failing() {
+    let fixture = Fixture::new(&["true"]).await;
+    let spec = interrupt(&fixture, "cut", "check0").await;
+    let ctx = fixture.ctx();
+    assert_eq!(
+        fixture.check(&ctx, "checks.run", Json::Null, &spec).await,
+        Checked::Pending
+    );
+    let result = verdict(&fixture, &spec).await;
+    assert_eq!(result["passed"], true, "{result}");
+    assert_eq!(result["runs"], json!(["cut"]));
+}
+
+#[tokio::test]
+async fn an_interrupted_check_that_cannot_run_again_is_an_error_not_a_failure() {
+    let fixture = Fixture::new(&["true"]).await;
+    let spec = interrupt(&fixture, "cut", "removed").await;
+    let ctx = fixture.ctx();
+    let checked = fixture.check(&ctx, "checks.run", Json::Null, &spec).await;
+    let Checked::Ready(Outcome::Error(error)) = checked else {
+        panic!("expected an error, got {checked:?}");
+    };
+    assert!(error.contains("interrupted by a daemon restart"), "{error}");
 }

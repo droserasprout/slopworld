@@ -422,7 +422,7 @@ pub(super) async fn check<R: ChildRuns>(
             };
             settle(app, runs, ctx, &members, *all).await
         }
-        WaitSpec::Check { runs: ids } => worktrees::check_runs(app, ids).await,
+        WaitSpec::Check { runs: ids } => worktrees::check_runs(app, ctx, ids).await,
         WaitSpec::Decision { decision } => inbox::check(app, decision).await,
         WaitSpec::CardColumn { cards, column, .. } => {
             board::check_column(app, ctx, cards, column).await

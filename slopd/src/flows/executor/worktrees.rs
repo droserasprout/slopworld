@@ -320,12 +320,25 @@ async fn run_checks(app: &Application, ctx: &RunContext, call: &Call) -> Result<
     })
 }
 
-/// Re-checks a `Check` wait: ready once every run ended; a run record gone counts failed.
-pub(super) async fn check_runs(app: &Application, ids: &[String]) -> Result<Checked> {
+/// Re-checks a `Check` wait: ready once every run ended; a run record gone counts failed. A
+/// run a daemon stop interrupted gave no verdict: it is queued again, and one that cannot run
+/// again ends the wait with an error, never as failed checks.
+pub(super) async fn check_runs(
+    app: &Application,
+    ctx: &RunContext,
+    ids: &[String],
+) -> Result<Checked> {
     let checks = Checks::new(app);
     let mut runs: Vec<CheckRun> = Vec::new();
     for id in ids {
-        runs.extend(checks.get(id).await);
+        match checks.requeue(id, &ctx.actor).await? {
+            Ok(run) => runs.extend(run),
+            Err(reason) => {
+                return Ok(Checked::Ready(Outcome::Error(format!(
+                    "check run {id} was interrupted by a daemon restart and cannot run again: {reason}"
+                ))));
+            }
+        }
     }
     if runs.len() == ids.len() && !runs.iter().all(|run| run.status.is_terminal()) {
         return Ok(Checked::Pending);

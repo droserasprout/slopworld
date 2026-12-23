@@ -250,6 +250,11 @@ impl Checks {
             .ok_or_else(|| anyhow!("no project {project}"))?
             .clone();
         drop(config);
+        self.target(project, selector)
+    }
+
+    /// The ready worktree `selector` names in `project`.
+    fn target(&self, project: ProjectCfg, selector: &str) -> Result<Target> {
         let store = self.app.workspace.configuration.records.worktrees();
         let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
         if id == "main" || id.is_empty() {
@@ -266,7 +271,7 @@ impl Checks {
         Ok(Target { project, worktree })
     }
 
-    /// Records the run as queued, then starts its task, which owns the run from here.
+    /// Records the run as queued, then starts its task.
     async fn queue(
         &self,
         target: &Target,
@@ -275,7 +280,6 @@ impl Checks {
         inputs_changed: bool,
         actor: &Actor,
     ) -> Result<CheckRun> {
-        let (sender, receiver) = watch::channel(false);
         let run = {
             let mut store = self.state().store.lock().await;
             let id = crate::storage_id::allocate(|id| Ok(store.get(id).is_some()))?;
@@ -292,23 +296,95 @@ impl Checks {
                 ..CheckRun::default()
             };
             store.insert(run.clone()).await?;
-            self.state()
-                .cancels
-                .lock()
-                .await
-                .insert(run.id.clone(), sender);
+            self.spawn_run(&run.id, target.clone(), check.clone(), actor.clone())
+                .await;
             run
         };
+        Ok(run)
+    }
+
+    /// Queues an interrupted run again under its own ID, so whoever waits on it goes on
+    /// waiting: a run an earlier daemon left unfinished gave no verdict. The check runs as it
+    /// is configured now. Answers the run as it stands after; one that is not interrupted
+    /// (another waiter requeued it, or it was pruned) stays as it is. The inner error says
+    /// why it cannot run again; the outer one is a failed write, to try again.
+    pub(crate) async fn requeue(
+        &self,
+        id: &str,
+        actor: &Actor,
+    ) -> Result<Result<Option<CheckRun>, String>> {
+        let run = match self.get(id).await {
+            Some(run) if run.status == RunStatus::Interrupted => run,
+            other => return Ok(Ok(other)),
+        };
+        let (target, check) = match self.interrupted_target(&run).await {
+            Ok(found) => found,
+            Err(error) => return Ok(Err(format!("{error:#}"))),
+        };
+        let mut store = self.state().store.lock().await;
+        let before = match store.get(id).cloned() {
+            Some(run) if run.status == RunStatus::Interrupted => run,
+            other => return Ok(Ok(other)),
+        };
+        let queued = CheckRun {
+            command_sha: crate::checks::command_sha(&check.command),
+            status: RunStatus::Queued,
+            queued_ms: crate::clock::unix_ms(),
+            head: String::new(),
+            tree: String::new(),
+            exit: None,
+            started_ms: 0,
+            ended_ms: 0,
+            tail: String::new(),
+            detail: String::new(),
+            ..before.clone()
+        };
+        if let Err(error) = store.update(id, |run| run.clone_from(&queued)).await {
+            // Nothing will run it: it is interrupted still, for the next attempt.
+            drop(store.update(id, |run| *run = before).await);
+            return Err(error);
+        }
+        self.spawn_run(id, target, check, actor.clone()).await;
+        Ok(Ok(Some(queued)))
+    }
+
+    /// The worktree and the configured check an interrupted run was for.
+    async fn interrupted_target(&self, run: &CheckRun) -> Result<(Target, CheckCfg)> {
+        let project = {
+            let config = self.app.config_authority.read_config().await;
+            let found = config.projects.iter().find(|p| p.id == run.project_id);
+            found.cloned()
+        }
+        .ok_or_else(|| anyhow!("its project is gone"))?;
+        let target = self.target(project, &run.worktree_id)?;
+        let check = target
+            .project
+            .checks
+            .iter()
+            .find(|check| check.name == run.check)
+            .cloned()
+            .ok_or_else(|| anyhow!("project {} has no check {}", target.project.name, run.check))?;
+        Ok((target, check))
+    }
+
+    /// Starts a queued run's task, which owns the run from here. The caller holds the store,
+    /// so nothing sees the run queued before it can be cancelled.
+    async fn spawn_run(&self, id: &str, target: Target, check: CheckCfg, actor: Actor) {
+        let (sender, receiver) = watch::channel(false);
+        self.state()
+            .cancels
+            .lock()
+            .await
+            .insert(id.to_owned(), sender);
         let task = RunTask {
             app: self.app.clone(),
-            id: run.id.clone(),
-            target: target.clone(),
-            check: check.clone(),
+            id: id.to_owned(),
+            target,
+            check,
             cancel: receiver,
-            actor: actor.clone(),
+            actor,
         };
         tokio::spawn(task.run());
-        Ok(run)
     }
 }
 
