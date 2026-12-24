@@ -42,12 +42,19 @@ const screenEvent = (name: string, seq: bigint, lines: string[], baseSeq?: bigin
     }),
   );
 
+/** A started hub on a fake transport whose first connect has landed. */
+async function started(page?: ManualVisibility, liveness?: ManualLiveness) {
+  const transport = new FakeTransport();
+  const clock = new ManualClock();
+  const hub = new Hub(transport, clock, page, liveness);
+  hub.start();
+  await tick();
+  return { transport, clock, hub };
+}
+
 describe("Hub", () => {
   it("ignores a late catalog read when a push landed first", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     // A connect reads nothing (the snapshot push carries the catalog); an explicit read can still lose.
     expect(transport.pendingHttp.length).toBe(0);
     void hub.refreshSessions();
@@ -88,11 +95,7 @@ describe("Hub", () => {
   });
 
   it("drops events from a replaced socket", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     const old = transport.sockets[0]!;
     old.handlers.closed("gone");
     expect(hub.status.get().kind).toBe("offline");
@@ -104,11 +107,7 @@ describe("Hub", () => {
   });
 
   it("resubscribes open terminals on reconnect", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     hub.openTerminal("agent");
     transport.sockets[0]!.handlers.closed("gone");
     clock.fire();
@@ -118,10 +117,7 @@ describe("Hub", () => {
   });
 
   it("subscribes an open terminal again when its session starts a new run", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const { handlers, sent } = transport.sockets[0]!;
     const runs = (runId?: bigint) =>
       handlers.message(
@@ -149,11 +145,7 @@ describe("Hub", () => {
   });
 
   it("holds terminal input on a new socket until its session list names the run", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     const runs = (socket: number, runId: bigint) =>
       transport.sockets[socket]!.handlers.message(
         toBinary(
@@ -186,11 +178,7 @@ describe("Hub", () => {
   });
 
   it("subscribes once on a new socket whose first session list renumbers the run", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     const runs = (socket: number, runId: bigint) =>
       transport.sockets[socket]!.handlers.message(
         toBinary(
@@ -217,11 +205,7 @@ describe("Hub", () => {
   });
 
   it("counts held input lost with a socket that closed before its session list", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     const { feed } = hub.openTerminal("shell");
     expect(feed.keys(["héllo"], true)).toBe(true);
     expect(feed.keys(["Enter"], false)).toBe(true);
@@ -238,11 +222,7 @@ describe("Hub", () => {
   });
 
   it("reconnects on a desynchronized screen delta", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const { feed } = hub.openTerminal("agent");
     const socket = transport.sockets[0]!;
     socket.handlers.message(screenEvent("agent", 1n, ["a"]));
@@ -253,10 +233,7 @@ describe("Hub", () => {
   });
 
   it("applies a title delta to listed titles alone, leaving the catalog and its rows untouched", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const { handlers } = transport.sockets[0]!;
     const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
       handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
@@ -301,10 +278,7 @@ describe("Hub", () => {
   });
 
   it("keeps a title delta that lands while an older catalog read is in flight", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const { handlers } = transport.sockets[0]!;
     const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
       handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
@@ -473,10 +447,7 @@ describe("Hub", () => {
   });
 
   it("returns an open terminal to live when the library sends a paste prompt", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     const { feed } = hub.openTerminal("agent");
     socket.handlers.message(
@@ -502,10 +473,7 @@ const runs = (name: string, runId: bigint) =>
 
 describe("Hub row-delta baselines", () => {
   it("keeps decoding a delta already in flight when a pane closes and reopens", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     const first = hub.openTerminal("s");
     socket.handlers.message(screenEvent("s", 1n, ["a"]));
@@ -519,10 +487,7 @@ describe("Hub row-delta baselines", () => {
   });
 
   it("keeps the baseline of a terminal no pane shows", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     hub.openTerminal("s").release();
     socket.handlers.message(screenEvent("s", 1n, ["a"]));
@@ -533,10 +498,7 @@ describe("Hub row-delta baselines", () => {
   });
 
   it("decodes a delta for a new run that the daemon sent before the new subscription", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     socket.handlers.message(runs("s", 1n));
     const { feed } = hub.openTerminal("s");
@@ -550,10 +512,7 @@ describe("Hub row-delta baselines", () => {
 
 describe("Hub row-delta baseline pruning", () => {
   it("forgets the baseline of an unshown session the catalog no longer lists", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     socket.handlers.message(pushSessions("s"));
     hub.openTerminal("s").release();
@@ -565,10 +524,7 @@ describe("Hub row-delta baseline pruning", () => {
   });
 
   it("keeps the baseline of a subscribed terminal a stale catalog read omits", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     void hub.refreshSessions();
     const { feed } = hub.openTerminal("s");
@@ -589,10 +545,7 @@ describe("Hub terminal visibility", () => {
       .map((p) => `${p.case}:${(p.value as { name: string }).name}`);
 
   it("subscribes only the shown tab of a group and follows tab switches", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock(), new ManualVisibility());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(new ManualVisibility());
     const socket = transport.sockets[0]!;
     const a = hub.openTerminal("a", true);
     const b = hub.openTerminal("b", false);
@@ -609,10 +562,7 @@ describe("Hub terminal visibility", () => {
   });
 
   it("keeps a feed subscribed while any of its panes shows it", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock(), new ManualVisibility());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(new ManualVisibility());
     const socket = transport.sockets[0]!;
     const first = hub.openTerminal("s", true);
     const second = hub.openTerminal("s", true);
@@ -644,11 +594,7 @@ describe("Hub terminal visibility", () => {
   });
 
   it("subscribes only shown terminals on a new socket or a new run", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock, new ManualVisibility());
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started(new ManualVisibility());
     hub.openTerminal("shown");
     hub.openTerminal("hidden", false);
     transport.sockets[0]!.handlers.closed("gone");
@@ -684,10 +630,7 @@ describe("Hub connection lifecycle", () => {
   });
 
   it("sends no acknowledgements to a daemon without frame pacing", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport } = await started();
     const socket = transport.sockets[0]!;
     socket.handlers.message(event({ payload: { case: "capabilities", value: {} } }));
     socket.handlers.message(runs("shell", 0n));
@@ -735,11 +678,7 @@ describe("Hub connection lifecycle", () => {
   });
 
   it("backs off protocol-error reconnects until a connection stays up", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     clock.fire();
     const delays: number[] = [];
     for (let i = 0; i < 4; i++) {
@@ -753,10 +692,7 @@ describe("Hub connection lifecycle", () => {
   });
 
   it("reconnects at once from the palette while waiting to retry", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     transport.sockets[0]!.handlers.closed("gone");
     expect(hub.status.get().kind).toBe("offline");
     hub.reconnect("requested from the palette");
@@ -770,10 +706,7 @@ describe("Hub connection lifecycle", () => {
     const errors: unknown[] = [];
     listenerErrors.report = (error) => errors.push(error);
     try {
-      const transport = new FakeTransport();
-      const hub = new Hub(transport, new ManualClock());
-      hub.start();
-      await tick();
+      const { transport, hub } = await started();
       hub.sessions.subscribe(() => {
         throw new Error("view failed");
       });
@@ -813,10 +746,7 @@ describe("Hub connection lifecycle", () => {
   });
 
   it("forgets the last screen of a session the catalog no longer lists (TerminalSessionCaches.Prune)", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const catalog = (...names: string[]) =>
       transport.sockets[0]!.handlers.message(
         toBinary(
@@ -838,11 +768,7 @@ describe("Hub connection lifecycle", () => {
 
 describe("Hub held input", () => {
   it("drops an image upload whose run is not current, and retargets typing", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     transport.sockets[0]!.handlers.message(runs("agent", 3n));
     const { feed } = hub.openTerminal("agent");
     transport.sockets[0]!.handlers.closed("gone");
@@ -858,11 +784,7 @@ describe("Hub held input", () => {
   });
 
   it("sends a held image upload when its run is still current", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     transport.sockets[0]!.handlers.message(runs("agent", 3n));
     const { feed } = hub.openTerminal("agent");
     transport.sockets[0]!.handlers.closed("gone");
@@ -897,10 +819,7 @@ describe("Hub history budget", () => {
     });
 
   it("keeps the socket's captures within the daemon's queue and hands freed slots on", async () => {
-    const transport = new FakeTransport();
-    const hub = new Hub(transport, new ManualClock());
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     const names = ["a", "b", "c", "d", "e"];
     for (const name of names) hub.openTerminal(name);
@@ -955,11 +874,7 @@ describe("Hub history budget", () => {
 
 describe("Hub connection failures", () => {
   it("stop while offline cancels the retry and stays stopped after the clock fires", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     transport.sockets[0]!.handlers.closed("gone");
     expect(clock.timers.size).toBe(1);
     hub.stop();
@@ -995,11 +910,7 @@ describe("Hub connection failures", () => {
   });
 
   it("a late close from a socket replaced by reconnect() leaves the new connection connected", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     hub.reconnect("protocol error");
     expect(transport.sockets[0]!.closed).toBe(true);
     expect(clock.delays).toEqual([0]);
@@ -1124,11 +1035,7 @@ describe("Hub connection failures", () => {
   });
 
   it("an anchor saved on an old generation is not restored when the terminal reopens", async () => {
-    const transport = new FakeTransport();
-    const clock = new ManualClock();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, clock, hub } = await started();
     const frame = (socket: number) =>
       transport.sockets[socket]!.handlers.message(
         toBinary(

@@ -21,15 +21,21 @@ class Socketed implements Transport {
   }
 }
 
+/** A started hub on a hand-driven socket; its timers never fire unless `on` says so. */
+async function started(on: HubClock = clock) {
+  const transport = new Socketed();
+  const hub = new Hub(transport, on);
+  hub.start();
+  await tick();
+  return { transport, hub };
+}
+
 const libraryPush = (name: string) =>
   toBinary(EventSchema, create(EventSchema, { payload: { case: "library", value: { library: [{ name }] } } }));
 
 describe("Resource", () => {
   it("coalesces refreshes during a read into one trailing read", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
@@ -65,10 +71,7 @@ describe("Resource", () => {
   });
 
   it("starts a new read at once when a publish superseded the one in flight", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { hub } = await started();
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
@@ -100,10 +103,7 @@ describe("Resource", () => {
 
   it("keeps the newest read when one from a replaced connection settles later", async () => {
     const manual = new ManualClock();
-    const transport = new Socketed();
-    const hub = new Hub(transport, manual);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(manual);
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
@@ -125,10 +125,7 @@ describe("Resource", () => {
   });
 
   it("resolves a refresh only after the newest overlapping read publishes", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { hub } = await started();
     const reads = [deferred<string>(), deferred<string>(), deferred<string>()];
     let n = 0;
     const resource = new Resource(hub, { load: () => reads[n++]!.promise });
@@ -180,10 +177,7 @@ describe("Resource", () => {
   });
 
   it("refreshes on a named push instead of trusting it", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     let loads = 0;
     const resource = new Resource(hub, { load: async () => ++loads, refreshOn: ["projects"] });
     resource.retain();
@@ -197,10 +191,7 @@ describe("Resource", () => {
   });
 
   it("drops a read that started on a replaced connection", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const read = deferred<string>();
     const resource = new Resource(hub, { load: () => read.promise });
     resource.retain();
@@ -211,10 +202,7 @@ describe("Resource", () => {
   });
 
   it("clears loading when a read in flight settles after an offline refresh", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const read = deferred<string>();
     const resource = new Resource(hub, { load: () => read.promise });
     resource.retain();
@@ -229,10 +217,7 @@ describe("Resource", () => {
   });
 
   it("a direct push wins over a read that started before it", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const read = deferred<string>();
     const resource = new Resource<string, "library">(hub, {
       load: () => read.promise,
@@ -251,10 +236,7 @@ describe("Resource", () => {
 
   it("keeps the newest build of an ordered value, whichever path delivers it last", async () => {
     const manual = new ManualClock();
-    const transport = new Socketed();
-    const hub = new Hub(transport, manual);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(manual);
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource<string, "library">(hub, {
       load: () => {
@@ -294,10 +276,7 @@ describe("Resource", () => {
   });
 
   it("a failed read sets error and the next success clears it; a superseded failure is ignored", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started();
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
@@ -338,10 +317,7 @@ describe("Resource", () => {
 
   it("after the last release, pushes and reconnects no longer refresh", async () => {
     const manual = new ManualClock();
-    const transport = new Socketed();
-    const hub = new Hub(transport, manual);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(manual);
     let loads = 0;
     const resource = new Resource(hub, { load: async () => ++loads, refreshOn: ["projects"] });
     const first = resource.retain();
@@ -370,10 +346,7 @@ describe("Resource", () => {
 
   it("an endpoint identity change drops the cached value and a read from the old endpoint", async () => {
     const manual = new ManualClock();
-    const transport = new Socketed();
-    const hub = new Hub(transport, manual);
-    hub.start();
-    await tick();
+    const { transport, hub } = await started(manual);
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
@@ -404,10 +377,7 @@ describe("Resource", () => {
   });
 
   it("two concurrent refresh() callers both resolve once the newest read settles", async () => {
-    const transport = new Socketed();
-    const hub = new Hub(transport, clock);
-    hub.start();
-    await tick();
+    const { hub } = await started();
     const reads: ReturnType<typeof deferred<string>>[] = [];
     const resource = new Resource(hub, {
       load: () => {
