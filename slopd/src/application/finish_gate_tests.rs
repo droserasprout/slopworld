@@ -596,6 +596,36 @@ async fn a_followup_to_a_checking_task_stops_its_checks_and_an_undelivered_one_r
     assert_eq!(checks.worktree_runs(PROJECT, TREE).await.len(), 2);
 }
 
+/// The delivery fails at once, so the ended round's watcher still holds its runs when the
+/// task is back in `checking`.
+#[tokio::test]
+async fn an_ended_round_settles_nothing_once_its_task_is_checking_again() {
+    let fixture = Fixture::new("sleep 3", 0, true, TREE).await;
+    let task = fixture.task().await;
+    let old = fixture.finish(&task.id, None).await.unwrap().gate.unwrap();
+    let id = task.id.clone();
+    let reopened = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.reopen_for_followup(&id, STATE, "host"))
+        .await
+        .unwrap()
+        .unwrap();
+    super::super::worker_tasks::undo_reopen(&fixture.app, &task.id, reopened).await;
+    let passed = GateSettle::Passed("Checks passed: client.".into());
+    let late = settle_round(&fixture.app, &task.id, &old.round, &old.runs, passed).await;
+    assert!(late.unwrap().is_none());
+    assert_eq!(fixture.get(&task.id).await.status, Status::Checking);
+
+    // With no retries, a canceled run read as a failure would end the task without a pass.
+    let done = fixture.settled(&task.id).await;
+    assert!(done.gate.unwrap().passed, "{:?}", done.note);
+    let runs = Checks::new(&fixture.app).worktree_runs(PROJECT, TREE).await;
+    let ended = runs.iter().find(|run| run.id == old.runs[0]).unwrap();
+    assert_eq!((runs.len(), ended.status), (2, RunStatus::Canceled));
+}
+
 /// A round whose checks are still starting when a follow-up reopens its task, and the
 /// worker finishes again: the older round records no runs on the newer finish.
 #[tokio::test]

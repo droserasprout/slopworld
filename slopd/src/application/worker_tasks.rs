@@ -259,8 +259,10 @@ pub(crate) async fn followup(
         .await
 }
 
-/// Undoes the reopen of a follow-up that was not delivered; a round it ended starts again.
+/// Undoes the reopen of a follow-up that was not delivered; the checks of a round it ended
+/// start again, as a new round.
 pub(super) async fn undo_reopen(m: &Application, id: &str, reopened: crate::tasks::Reopened) {
+    let ended = reopened.ended_runs().to_vec();
     let restored = m
         .sessions
         .task_store()
@@ -271,6 +273,8 @@ pub(super) async fn undo_reopen(m: &Application, id: &str, reopened: crate::task
             // Not awaited: starting checks must not hold the session boundary.
             let app = m.clone();
             tokio::spawn(async move {
+                // The old watcher does so too, but only once it reads the task again.
+                super::finish_gate::cancel_runs(&app, &ended).await;
                 super::finish_gate::FinishGates::new(&app)
                     .restart(task)
                     .await;

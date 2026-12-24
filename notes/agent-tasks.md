@@ -63,8 +63,10 @@ them in `fields`. A follow-up reopen clears `fields` and the gate's verdict (`pa
 `reason`) and `attempts`, so a stale answer never reads as the new one and the next finish
 has all the retries; it keeps them in `set_aside` and restores them when the recipient exits without taking the follow-up (any other status change drops them).
 A follow-up also reopens a `checking` task and drops its round's runs, so the watcher cancels
-them and no verdict on the earlier work settles the task. If the delivery fails, the restored
-task needs its round started again (`FinishGates::restart`); if the recipient exits first, the
+them and no verdict on the earlier work settles the task. If the delivery fails, the
+restore puts the task on a new round without runs, attempts kept, in the same write, so the old
+watcher cannot settle it; the caller then cancels the old runs and starts the round
+(`FinishGates::restart`); if the recipient exits first, the
 unchecked result fails the task. `hold_gate` (set by the sender only, e.g. a flow's
 `wait=True`, before a follow-up delivers; a finished task can be held for its next finish) gates the task when the project has checks; the gate record's `passed` says
 whether the round passed, which is what a gated waiter reads as `ok`, and its `reason` keeps

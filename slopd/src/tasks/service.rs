@@ -48,6 +48,13 @@ pub(crate) struct Reopened {
     history: usize,
 }
 
+impl Reopened {
+    /// The check runs of the round the reopen ended.
+    pub(crate) fn ended_runs(&self) -> &[String] {
+        self.previous.gate.as_ref().map_or(&[], |gate| &gate.runs)
+    }
+}
+
 /// The finish a follow-up reopened, while no recipient update followed: a final result, or
 /// one whose checks still ran (`checking`).
 fn untaken_reopen(task: &Task) -> Option<&TaskUpdate> {
@@ -653,7 +660,9 @@ impl Tasks {
     }
 
     /// Undo a reopen whose delivery failed; `None` when the task changed since. A task
-    /// restored to `checking` needs its round started again: the reopen ended it.
+    /// restored to `checking` is on a new round without runs, which the caller starts: the
+    /// reopen ended the old one, so its watcher must not settle the task, least of all by the
+    /// runs the reopen canceled. The attempts stay.
     pub(crate) fn restore_reopened(&mut self, mut reopened: Reopened) -> Result<Option<Task>> {
         let Some(entry) = self.entry(&reopened.previous.id).filter(|e| {
             e.incarnation == reopened.incarnation
@@ -663,6 +672,11 @@ impl Tasks {
         }) else {
             return Ok(None);
         };
+        if reopened.previous.status == Status::Checking {
+            let gate = reopened.previous.gate.get_or_insert_default();
+            gate.round = crate::storage_id::allocate(|_| Ok(false))?;
+            gate.runs.clear();
+        }
         // Readers may have cached the reopened record. Restoring its previous
         // history is still a new change to the task.
         reopened.previous.updated_ms =

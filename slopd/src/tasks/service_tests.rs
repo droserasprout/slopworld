@@ -1326,14 +1326,61 @@ fn a_followup_ends_the_round_of_a_checking_task() {
 fn an_undelivered_followup_puts_a_checking_task_back() {
     let mut f = Fixture::new();
     let task = checking(&mut f, "Built it.", &["run-1"]);
+    let failed = GateSettle::Retry {
+        note: "Checks failed.".into(),
+        hand_back: "Fix it.".into(),
+    };
+    f.tasks
+        .settle_gate(&task.id, &["run-1".into()], failed)
+        .unwrap()
+        .unwrap();
+    let gate = super::super::Gate {
+        round: "round-2".into(),
+        attempts: 1,
+        finish_note: "Built it.".into(),
+        ..Default::default()
+    };
+    f.tasks
+        .update_gated(
+            "worker",
+            "worker",
+            &task.id,
+            Status::Checking,
+            None,
+            Some(gate.clone()),
+            None,
+        )
+        .unwrap();
+    let runs = vec!["run-2".to_owned()];
+    let task = f.tasks.set_gate_runs(&task.id, runs.clone()).unwrap();
+    let task = task.unwrap();
     let reopened = f
         .tasks
         .reopen_for_followup(&task.id, "worker", "host")
         .unwrap()
         .unwrap();
+    assert_eq!(reopened.ended_runs(), runs);
     let restored = f.tasks.restore_reopened(reopened).unwrap().unwrap();
-    assert_eq!(restored.status, Status::Checking);
-    assert_eq!((restored.gate, restored.history), (task.gate, task.history));
+    assert_eq!(
+        (restored.status, restored.history),
+        (Status::Checking, task.history)
+    );
+    // The same finish, on a round of its own that has no runs yet.
+    let now = restored.gate.unwrap();
+    assert!(!["", "round-2"].contains(&now.round.as_str()), "{now:?}");
+    let expected = super::super::Gate {
+        round: now.round.clone(),
+        ..gate
+    };
+    assert_eq!(now, expected);
+    // The ended round's watcher settles nothing before the new round's runs start.
+    let passed = GateSettle::Passed("Checks passed: client.".into());
+    assert!(
+        f.tasks
+            .settle_gate(&task.id, &runs, passed)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

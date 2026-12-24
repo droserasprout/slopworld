@@ -610,7 +610,7 @@ async fn publish(app: &Application, task: &Task, verdict: &str) {
     }
 }
 
-async fn cancel_runs(app: &Application, runs: &[String]) {
+pub(super) async fn cancel_runs(app: &Application, runs: &[String]) {
     let checks = Checks::new(app);
     for id in runs {
         checks.cancel(id).await;
