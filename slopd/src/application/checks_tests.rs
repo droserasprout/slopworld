@@ -172,6 +172,55 @@ async fn a_check_that_edits_tracked_files_fails_and_a_dirty_run_vouches_for_no_t
 }
 
 #[tokio::test]
+async fn a_check_that_rewrites_an_already_changed_file_fails() {
+    let fixture = Fixture::new(
+        vec![
+            check("format", "echo formatted > web/a.txt", &[]),
+            check("read", "cat web/a.txt", &[]),
+        ],
+        Vec::new(),
+    )
+    .await;
+    std::fs::write(fixture.path.join("web/a.txt"), "dirty before").unwrap();
+    let read = fixture.start("read").await.unwrap();
+    let read = fixture.settled(&read.runs[0].id).await;
+    assert_eq!(read.status, RunStatus::Passed, "{read:?}");
+    let format = fixture.start("format").await.unwrap();
+    let format = fixture.settled(&format.runs[0].id).await;
+    assert_eq!(format.status, RunStatus::Failed, "{format:?}");
+    assert_eq!(format.detail, "check changed tracked files");
+}
+
+#[tokio::test]
+async fn the_tracked_state_covers_staged_renamed_linked_and_deleted_files() {
+    let repo = crate::worktrees::tests::repo();
+    std::fs::write(repo.join("old name.txt"), "content\n".repeat(20)).unwrap();
+    std::fs::write(repo.join("gone.txt"), "gone").unwrap();
+    std::os::unix::fs::symlink("one", repo.join("link")).unwrap();
+    run_git(&repo, &["add", "-A"]);
+    run_git(&repo, &["commit", "-qm", "Files"]);
+    run_git(&repo, &["mv", "old name.txt", "new name.txt"]);
+    std::fs::remove_file(repo.join("gone.txt")).unwrap();
+    let relink = |target: &str| {
+        std::fs::remove_file(repo.join("link")).unwrap();
+        std::os::unix::fs::symlink(target, repo.join("link")).unwrap();
+    };
+    relink("two");
+    let before = tree::snapshot(&repo).await.unwrap();
+    assert_eq!(before, tree::snapshot(&repo).await.unwrap());
+    relink("six");
+    let relinked = tree::snapshot(&repo).await.unwrap();
+    assert_ne!(before.contents, relinked.contents);
+    std::fs::write(repo.join("new name.txt"), "first edit").unwrap();
+    let edited = tree::snapshot(&repo).await.unwrap();
+    std::fs::write(repo.join("new name.txt"), "other edit").unwrap();
+    let again = tree::snapshot(&repo).await.unwrap();
+    assert_eq!(edited.tracked, again.tracked);
+    assert_ne!(edited.contents, again.contents);
+    std::fs::remove_dir_all(repo).unwrap();
+}
+
+#[tokio::test]
 async fn one_slot_runs_checks_one_after_another_and_a_queued_run_can_be_canceled() {
     let fixture = Fixture::new(
         vec![

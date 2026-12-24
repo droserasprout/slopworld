@@ -62,6 +62,9 @@ impl RunStatus {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct CheckRun {
     pub id: String,
+    /// The first run of the request that queued this one: a waiter reads all of them.
+    #[serde(default)]
+    pub round: String,
     pub project_id: String,
     pub worktree_id: String,
     /// HEAD before the run.
@@ -200,7 +203,9 @@ pub(crate) fn judge(
             let changed = match after {
                 None => Some("could not read the worktree after the check"),
                 Some(after) if after.head != before.head => Some("check moved HEAD"),
-                Some(after) if after.tracked != before.tracked => {
+                Some(after)
+                    if after.tracked != before.tracked || after.contents != before.contents =>
+                {
                     Some("check changed tracked files")
                 }
                 Some(_) => None,

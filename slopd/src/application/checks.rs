@@ -152,10 +152,12 @@ impl Checks {
                 started.not_needed.push(check.name.clone());
                 continue;
             }
+            let round = started.runs.first().map(|run| run.id.as_str());
             let run = match self
                 .queue(
                     &target,
                     check,
+                    round,
                     request.trigger,
                     inputs_changed,
                     &request.actor,
@@ -271,11 +273,13 @@ impl Checks {
         Ok(Target { project, worktree })
     }
 
-    /// Records the run as queued, then starts its task.
+    /// Records the run as queued, then starts its task. `round` is the request's first run,
+    /// unless this is it.
     async fn queue(
         &self,
         target: &Target,
         check: &CheckCfg,
+        round: Option<&str>,
         trigger: Trigger,
         inputs_changed: bool,
         actor: &Actor,
@@ -284,6 +288,7 @@ impl Checks {
             let mut store = self.state().store.lock().await;
             let id = crate::storage_id::allocate(|id| Ok(store.get(id).is_some()))?;
             let run = CheckRun {
+                round: round.unwrap_or(&id).to_owned(),
                 id,
                 project_id: target.project.id.clone(),
                 worktree_id: target.worktree.id.clone(),

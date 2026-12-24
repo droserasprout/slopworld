@@ -1,5 +1,6 @@
-//! Recent check runs in `checks.json`: the last [`KEEP`] per worktree. The owner holds it
-//! under one lock and saves after each change; a run's log lives beside it in `checks/`.
+//! Recent check runs in `checks.json`: the last [`KEEP`] per worktree, and the rounds a
+//! finish gate or a flow may still wait on. The owner holds it under one lock and saves
+//! after each change; a run's log lives beside it in `checks/`.
 
 use super::{CheckRun, RunStatus};
 use anyhow::{Context, Result};
@@ -7,6 +8,10 @@ use std::path::PathBuf;
 
 /// Finished runs kept per worktree; unfinished ones are never pruned.
 pub(crate) const KEEP: usize = 20;
+
+/// How long a round stays whole after its last run ended, however many runs it has: its
+/// waiter reads every run once all have ended.
+const ROUND_GRACE_MS: u64 = 10 * 60 * 1000;
 
 pub(crate) struct Store {
     path: PathBuf,
@@ -110,9 +115,18 @@ impl Store {
         self.path.with_file_name("checks").join(format!("{id}.log"))
     }
 
-    /// Drops the oldest finished runs of each worktree beyond [`KEEP`]. The caller
-    /// removes their logs once it accepts the new set of records.
+    /// Drops the oldest finished runs of each worktree beyond [`KEEP`], except those of a
+    /// round that still runs or ended within [`ROUND_GRACE_MS`]. The caller removes their
+    /// logs once it accepts the new set of records.
     fn prune(&mut self) -> Vec<CheckRun> {
+        let settled_before = crate::clock::unix_ms().saturating_sub(ROUND_GRACE_MS);
+        let waited: std::collections::HashSet<String> = self
+            .runs
+            .iter()
+            .filter(|run| !run.status.is_terminal() || run.ended_ms > settled_before)
+            .map(|run| run.round.clone())
+            .filter(|round| !round.is_empty())
+            .collect();
         self.runs
             .sort_by(|a, b| b.queued_ms.cmp(&a.queued_ms).then_with(|| b.id.cmp(&a.id)));
         let mut seen: std::collections::HashMap<(String, String), usize> = Default::default();
@@ -122,7 +136,7 @@ impl Store {
                     .entry((run.project_id.clone(), run.worktree_id.clone()))
                     .or_default();
                 *count += 1;
-                *count > KEEP && run.status.is_terminal()
+                *count > KEEP && run.status.is_terminal() && !waited.contains(&run.round)
             })
             .collect()
     }

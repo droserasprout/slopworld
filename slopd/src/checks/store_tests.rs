@@ -122,3 +122,39 @@ async fn only_the_newest_finished_runs_of_each_worktree_are_kept_with_their_logs
     );
     assert!(!store.update("gone", |_| {}).await.unwrap());
 }
+
+#[tokio::test]
+async fn a_round_larger_than_the_limit_stays_whole_for_its_waiter() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::empty(dir.path().join("checks.json"));
+    let ids: Vec<String> = (0..KEEP + 5).map(|index| format!("r{index:02}")).collect();
+    for (index, id) in ids.iter().enumerate() {
+        store
+            .insert(CheckRun {
+                round: "r00".into(),
+                ..run(id, "w", index as u64, RunStatus::Queued)
+            })
+            .await
+            .unwrap();
+    }
+    let now = crate::clock::unix_ms();
+    for id in &ids {
+        store
+            .update(id, |run| {
+                run.status = RunStatus::Passed;
+                run.ended_ms = now;
+            })
+            .await
+            .unwrap();
+    }
+    assert!(ids.iter().all(|id| store.get(id).is_some()));
+
+    // Once nobody can still wait on it, the round is pruned like any other.
+    for id in &ids {
+        store
+            .update(id, |run| run.ended_ms = now - ROUND_GRACE_MS - 1)
+            .await
+            .unwrap();
+    }
+    assert_eq!(store.list("p", Some("w")).len(), KEEP);
+}

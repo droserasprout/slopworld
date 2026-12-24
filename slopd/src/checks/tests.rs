@@ -36,6 +36,7 @@ fn manifests_and_recipes_are_check_inputs() {
 #[test]
 fn a_passing_exit_fails_when_the_check_changed_head_or_tracked_files() {
     let before = Snapshot {
+        contents: "one".into(),
         head: "a".into(),
         tracked: String::new(),
         tree: Some("t".into()),
