@@ -1,5 +1,5 @@
 //! The daemon in the top bar, and in the agent list on a narrow screen: the SlopWorld mark,
-//! its host and the connection as a dot. A lost connection says so and offers Reconnect.
+//! its host, coloured by the connection. A lost connection says so and offers Reconnect.
 //! Hovering shows the details; a click opens the persona core's menu, Reconnect and About.
 //! A newer client build (`app/bundleUpdates.ts`) marks the chip and heads the menu with Reload.
 

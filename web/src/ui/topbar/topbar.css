@@ -77,23 +77,30 @@
   border-radius: 50%;
   background: var(--accent);
 }
+/* The name's colour is the connection's. */
 .host-name {
   white-space: nowrap;
+}
+.host-chip.connected .host-name {
+  color: var(--working);
+}
+.host-chip.connecting .host-name {
+  color: var(--warning);
+}
+.host-chip.offline .host-name {
+  color: var(--danger);
 }
 .host-chip .status {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A live connection is a dot; its word stays for screen readers. */
+/* The name says a live connection; its word stays for screen readers. */
 .host-chip .status.connected {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  text-indent: 100%;
-  white-space: nowrap;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 .host-reconnect {
   flex: none;
@@ -137,7 +144,7 @@
     display: none;
   }
 }
-/* The mark and the dot say enough where the box needs the room. */
+/* The mark says enough where the box needs the room. */
 @media (max-width: 1080px) {
   .host-chip.connected .host-name {
     display: none;
