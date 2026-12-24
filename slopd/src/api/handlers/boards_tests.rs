@@ -91,7 +91,6 @@ async fn board_app() -> App {
 fn scoped(name: &str) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: name.into(),
-        sessions: Default::default(),
         revoked: Default::default(),
     })
 }

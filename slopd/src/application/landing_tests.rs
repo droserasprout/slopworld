@@ -246,7 +246,6 @@ fn agent(name: &str) -> Lander {
         root: false,
         cap: crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
             grantor: name.into(),
-            sessions: Default::default(),
             revoked: Default::default(),
         }),
         actor: crate::flows::events::Actor::Agent {

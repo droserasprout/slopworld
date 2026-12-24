@@ -68,7 +68,6 @@ async fn admitted_callers_keep_their_authenticated_identity() {
     let agent = |name: &str| {
         Cap::Scoped(AgentCredential {
             grantor: name.into(),
-            sessions: Default::default(),
             revoked: Default::default(),
         })
     };

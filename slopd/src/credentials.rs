@@ -2,7 +2,7 @@
 //! in `session/caps.rs` authorizes other targets. Root credentials remain separate.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -24,9 +24,6 @@ impl std::fmt::Display for CredentialPersistence {
 pub struct AgentCredential {
     /// The authenticated agent name, bound to its saved identity by the credential store.
     pub grantor: String,
-    // Test fixtures deliberately carry ignored scopes to detect bypasses.
-    #[cfg(test)]
-    pub sessions: HashSet<String>,
     /// All resolved copies share revocation state.
     pub(crate) revoked: Arc<AtomicBool>,
 }
@@ -181,8 +178,6 @@ impl CredentialStore {
                 launch: true,
                 grant: AgentCredential {
                     grantor: stored.grantor,
-                    #[cfg(test)]
-                    sessions: HashSet::new(),
                     revoked: Default::default(),
                 },
                 grantor_state_id: stored.grantor_state_id,
@@ -219,7 +214,7 @@ impl CredentialStore {
     /// Create an in-memory grant for callers that do not own a persistent store.
     #[cfg(test)]
     pub fn mint(&mut self, grant: AgentCredential) -> String {
-        self.mint_with_identity(grant, String::new(), BTreeMap::new(), false)
+        self.mint_with_identity(grant, String::new(), false)
             .expect("in-memory grant cannot fail to persist")
     }
 
@@ -231,9 +226,8 @@ impl CredentialStore {
         &mut self,
         grant: AgentCredential,
         grantor_state_id: String,
-        session_state_ids: BTreeMap<String, String>,
     ) -> Result<String> {
-        self.mint_with_identity(grant, grantor_state_id, session_state_ids, false)
+        self.mint_with_identity(grant, grantor_state_id, false)
     }
 
     /// Process credentials belong to one launch.
@@ -241,12 +235,9 @@ impl CredentialStore {
         self.mint_with_identity(
             AgentCredential {
                 grantor: name.into(),
-                #[cfg(test)]
-                sessions: [name.into()].into(),
                 revoked: Default::default(),
             },
             state_id.into(),
-            [(name.into(), state_id.into())].into(),
             true,
         )
     }
@@ -263,7 +254,6 @@ impl CredentialStore {
         &mut self,
         grant: AgentCredential,
         grantor_state_id: String,
-        _session_state_ids: BTreeMap<String, String>,
         launch: bool,
     ) -> Result<String> {
         let token = loop {
@@ -292,7 +282,7 @@ impl CredentialStore {
         self.revoke_matching(|entry| entry.grant.grantor == grantor)
     }
 
-    /// Revoke the entire grant when any target or the grantor no longer exists, before session name reuse.
+    /// Revoke the grants of a session that no longer exists, before its name is reused.
     #[cfg(test)]
     pub fn invalidate_session(&mut self, name: &str) -> bool {
         self.try_invalidate_session(name).unwrap_or(false)

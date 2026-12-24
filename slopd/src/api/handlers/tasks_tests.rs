@@ -50,7 +50,6 @@ fn caller(name: &str) -> HeaderMap {
 fn scoped(name: &str) -> Cap {
     Cap::Scoped(crate::credentials::AgentCredential {
         grantor: name.into(),
-        sessions: Default::default(),
         revoked: Default::default(),
     })
 }

@@ -1,16 +1,15 @@
 use super::*;
 
-fn grant(sessions: &[&str]) -> AgentCredential {
+fn grant() -> AgentCredential {
     AgentCredential {
         grantor: "g".into(),
-        sessions: sessions.iter().map(|s| s.to_string()).collect(),
         revoked: Default::default(),
     }
 }
 
 #[test]
-fn identity_credentials_supply_self_access_and_ignore_legacy_scopes() {
-    let cap = Cap::Scoped(grant(&["other", "host"]));
+fn identity_credentials_supply_only_self_access() {
+    let cap = Cap::Scoped(grant());
     assert!(cap.allows("g", false));
     assert!(!cap.allows("other", false));
     assert!(!cap.allows("g", true));
@@ -88,11 +87,7 @@ fn revocation_save_failure_invalidates_live_caps_and_reports_disk_cleanup() {
         let path = root.join("credentials.toml");
         let mut grants = CredentialStore::load_data(&root).unwrap();
         let token = grants
-            .mint_persisted(
-                grant(&["a"]),
-                "1111111111111111".into(),
-                BTreeMap::from([("a".into(), "2222222222222222".into())]),
-            )
+            .mint_persisted(grant(), "1111111111111111".into())
             .unwrap();
         let cap = grants.resolve(Some(&token), "root").unwrap();
         if cleanup != "present" {

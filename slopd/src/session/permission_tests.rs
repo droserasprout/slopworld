@@ -31,7 +31,6 @@ async fn current_policy_selects_direct_workers_or_project_agents_and_denies_host
     let manager = test_manager(cfg);
     let cap = Cap::Scoped(AgentCredential {
         grantor: "parent".into(),
-        sessions: ["outside".into()].into(),
         revoked: Default::default(),
     });
     for (scope, allowed) in [
@@ -87,7 +86,6 @@ async fn replacement_parent_identity_does_not_inherit_own_worker_permissions() {
     });
     let cap = Cap::Scoped(AgentCredential {
         grantor: "parent".into(),
-        sessions: Default::default(),
         revoked: Default::default(),
     });
     assert!(manager.worker_access(&cap, "child").await.unwrap().followup);

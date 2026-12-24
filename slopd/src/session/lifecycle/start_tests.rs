@@ -28,10 +28,7 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
         std::fs::create_dir_all(&private).unwrap();
         let unrelated = root.join("data/sessions/unrelated");
         std::fs::create_dir_all(&unrelated).unwrap();
-        let token = manager
-            .mint_grant("worker".into(), vec!["worker".into()])
-            .await
-            .unwrap();
+        let token = manager.mint_grant("worker".into()).await.unwrap();
         let cap = manager
             .config_authority
             .resolve_cap(Some(&token))
@@ -463,10 +460,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     let mut row = Live::new(session);
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), row);
-    let token = manager
-        .mint_grant("agent".into(), vec!["agent".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("agent".into()).await.unwrap();
     let cap = manager
         .config_authority
         .resolve_cap(Some(&token))
@@ -628,10 +622,7 @@ async fn temporary_agent_adoption_preserves_configuration_and_cleans_original_st
 async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rotates_it() {
     let manager = manager_for_start();
     let session = manager.config().await.sessions[0].clone();
-    let manual = manager
-        .mint_grant("agent".into(), vec!["agent".into()])
-        .await
-        .unwrap();
+    let manual = manager.mint_grant("agent".into()).await.unwrap();
     let old = manager
         .config_authority
         .mint_launch_credential("agent", &session.state_id)
@@ -724,10 +715,7 @@ async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_gr
     let session = SessionCfg::named("agent");
     cfg.sessions.push(session.clone());
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
-    let manual = manager
-        .mint_grant("agent".into(), vec!["agent".into()])
-        .await
-        .unwrap();
+    let manual = manager.mint_grant("agent".into()).await.unwrap();
     for fail in [true, false] {
         let token = manager
             .config_authority

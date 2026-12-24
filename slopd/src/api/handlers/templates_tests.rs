@@ -290,7 +290,6 @@ async fn spawnable_catalog_filters_policy_and_enforces_agent_project() {
     }
     let cap = Cap::Scoped(AgentCredential {
         grantor: "caller".into(),
-        sessions: Default::default(),
         revoked: Default::default(),
     });
     let catalog = list_spawnable_templates(

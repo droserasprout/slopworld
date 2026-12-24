@@ -107,7 +107,7 @@ async fn storage_routes_reject_missing_invalid_and_scoped_credentials_without_ef
     let token = fixture
         .owner
         .sessions
-        .mint_grant("agent".into(), vec!["agent".into()])
+        .mint_grant("agent".into())
         .await
         .unwrap();
     tokens.push((Some(token), StatusCode::FORBIDDEN));

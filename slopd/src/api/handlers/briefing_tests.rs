@@ -30,7 +30,6 @@ async fn read(app: &App, cap: Cap, session: Option<&str>) -> Result<wire::Briefi
 fn scoped(name: &str) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: name.into(),
-        sessions: Default::default(),
         revoked: Default::default(),
     })
 }

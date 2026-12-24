@@ -195,12 +195,9 @@ impl ConfigAuthority {
         &self,
         grant: crate::credentials::AgentCredential,
         grantor_state_id: String,
-        session_state_ids: std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
-        self.mutate_grants(move |grants| {
-            grants.mint_persisted(grant, grantor_state_id, session_state_ids)
-        })
-        .await
+        self.mutate_grants(move |grants| grants.mint_persisted(grant, grantor_state_id))
+            .await
     }
     /// Lifecycle supplies a non-host identity under the session operation guard.
     pub(crate) async fn mint_launch_credential(

@@ -210,10 +210,7 @@ async fn add_unrelated_sessions(manager: &Arc<SessionRuntime>) -> crate::config:
 #[tokio::test]
 async fn stalled_scoped_uploads_allow_revocation_and_recheck_authority_on_completion() {
     let manager = manager();
-    let token = manager
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("grantor".into()).await.unwrap();
     let app = app(&manager);
     let (entered, observed) = tokio::sync::oneshot::channel();
     let (release, resume) = tokio::sync::oneshot::channel();
@@ -269,10 +266,7 @@ async fn stalled_scoped_uploads_allow_revocation_and_recheck_authority_on_comple
 #[tokio::test]
 async fn scoped_uploads_preserve_body_limits_and_accept_valid_json() {
     let manager = manager();
-    let token = manager
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("grantor".into()).await.unwrap();
     let app = app(&manager);
     for (body, expected) in [
         (
@@ -328,10 +322,7 @@ async fn api_auth_requires_the_configured_root_token() {
 #[tokio::test]
 async fn scoped_tokens_reach_shared_routes_but_not_root_routes() {
     let manager = manager();
-    let scoped = manager
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let scoped = manager.mint_grant("grantor".into()).await.unwrap();
     let app = app(&manager);
 
     for route in ["/media/radio", "/media/radio/title"] {
@@ -416,10 +407,7 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
         .create(excluded)
         .await
         .unwrap();
-    let token = manager
-        .mint_grant("caller".into(), vec!["caller".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("caller".into()).await.unwrap();
     let app = app(&manager);
     let request = Request::builder()
         .uri(shared::protocol::routes::SPAWNABLE_TEMPLATES)
@@ -448,10 +436,7 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
 async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
     let manager = manager();
     manager.sync_from_config().await;
-    let scoped = manager
-        .mint_grant("target".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let scoped = manager.mint_grant("target".into()).await.unwrap();
     let app = app(&manager);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -547,14 +532,8 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
         for rename in [false, true] {
             let manager = manager();
             let mut cfg = add_unrelated_sessions(&manager).await;
-            let token = manager
-                .mint_grant("target".into(), vec!["target".into(), "other".into()])
-                .await
-                .unwrap();
-            let unrelated = manager
-                .mint_grant("other".into(), vec!["other".into()])
-                .await
-                .unwrap();
+            let token = manager.mint_grant("target".into()).await.unwrap();
+            let unrelated = manager.mint_grant("other".into()).await.unwrap();
             let app = app(&manager);
             let rest = app.clone();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

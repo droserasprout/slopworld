@@ -131,13 +131,12 @@ impl SessionRuntime {
     }
 
     #[cfg(test)]
-    pub async fn mint_grant(&self, grantor: String, sessions: Vec<String>) -> Result<String> {
-        self.session_operation(self.mint_grant_inner(grantor, sessions))
-            .await
+    pub async fn mint_grant(&self, grantor: String) -> Result<String> {
+        self.session_operation(self.mint_grant_inner(grantor)).await
     }
 
     #[cfg(test)]
-    async fn mint_grant_inner(&self, grantor: String, sessions: Vec<String>) -> Result<String> {
+    async fn mint_grant_inner(&self, grantor: String) -> Result<String> {
         if !self.session_known(&grantor).await {
             bail!("no such session to grant to: {grantor}");
         }
@@ -158,36 +157,14 @@ impl SessionRuntime {
         {
             bail!("session {grantor} has no stable identity for a grant");
         }
-        let mut scope = std::collections::HashSet::new();
-        let mut session_state_ids = std::collections::BTreeMap::new();
-        for s in sessions {
-            if live.get(&s).map(|l| l.role.is_host()).unwrap_or(false) {
-                bail!("the host terminal cannot be granted: {s}");
-            }
-            if !live.contains_key(&s) && cfg.session(&s).is_none() {
-                bail!("no such session to grant: {s}");
-            }
-            let state_id = live
-                .get(&s)
-                .map(|session| session.cfg.state_id.clone())
-                .or_else(|| cfg.session(&s).map(|session| session.state_id.clone()))
-                .unwrap_or_default();
-            if state_id.is_empty() {
-                bail!("session {s} has no stable identity for a grant");
-            }
-            session_state_ids.insert(s.clone(), state_id);
-            scope.insert(s);
-        }
         drop(live);
         self.config_authority
             .mint_grant(
                 crate::credentials::AgentCredential {
                     grantor,
-                    sessions: scope,
                     revoked: Default::default(),
                 },
                 grantor_state_id,
-                session_state_ids,
             )
             .await
     }
@@ -198,7 +175,7 @@ impl SessionRuntime {
             .await
     }
 
-    /// Revoke whole grants owned by or targeting a disappearing session.
+    /// Revoke the grants of a disappearing session.
     pub async fn invalidate_session(&self, name: &str) {
         self.session_operation(self.config_authority.invalidate_session_credentials(name))
             .await

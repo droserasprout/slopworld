@@ -34,10 +34,7 @@ async fn capabilities_resolve_and_grants_stay_scoped() {
             .is_none()
     );
 
-    let token = manager
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("grantor".into()).await.unwrap();
     assert_eq!(manager.config_authority.grant_count().await, 1);
     let cap = manager
         .config_authority
@@ -61,31 +58,10 @@ async fn capabilities_resolve_and_grants_stay_scoped() {
 }
 
 #[tokio::test]
-async fn minting_requires_existing_grantor_and_targets() {
-    let manager = test_manager(config());
-    let missing_grantor = manager
-        .mint_grant("missing".into(), vec![])
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(missing_grantor.contains("no such session to grant to"));
-
-    let missing_target = manager
-        .mint_grant("grantor".into(), vec!["missing".into()])
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(missing_target.contains("no such session to grant"));
-}
-
-#[tokio::test]
 async fn config_replacement_invalidates_grants_without_a_live_row() {
     for name in ["grantor", "target"] {
         let manager = test_manager(config());
-        let token = manager
-            .mint_grant("grantor".into(), vec!["target".into()])
-            .await
-            .unwrap();
+        let token = manager.mint_grant("grantor".into()).await.unwrap();
         let cap = manager
             .config_authority
             .resolve_cap(Some(&token))
@@ -99,7 +75,7 @@ async fn config_replacement_invalidates_grants_without_a_live_row() {
             .state_id = crate::storage_id::draft_identity();
         cfg.sessions.sort_by_key(|session| session.name == name);
         manager.replace_workspace_fixture(&cfg).await.unwrap();
-        assert!(!manager.cap_ok(&cap, "target").await);
+        assert_eq!(cap.is_valid(), name != "grantor");
     }
 }
 #[tokio::test]
@@ -107,10 +83,7 @@ async fn durable_stop_preserves_grants_but_ephemeral_removal_invalidates_them() 
     for subject in ["grantor", "target"] {
         let manager = test_manager(config());
         manager.sync_from_config().await;
-        let token = manager
-            .mint_grant(subject.into(), vec![subject.into()])
-            .await
-            .unwrap();
+        let token = manager.mint_grant(subject.into()).await.unwrap();
         let cap = manager
             .config_authority
             .resolve_cap(Some(&token))
@@ -132,10 +105,7 @@ async fn durable_stop_preserves_grants_but_ephemeral_removal_invalidates_them() 
 async fn only_root_rotation_advances_the_root_credential_generation() {
     let manager = test_manager(config());
     let generation = manager.config_authority.root_generation();
-    manager
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    manager.mint_grant("grantor".into()).await.unwrap();
     manager.revoke_grants("grantor").await.unwrap();
     assert_eq!(manager.config_authority.root_generation(), generation);
     manager
@@ -174,7 +144,6 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     let manager = test_manager(cfg);
     let cap = Cap::Scoped(crate::credentials::AgentCredential {
         grantor: "grantor".into(),
-        sessions: ["grantor".into()].into(),
         revoked: Default::default(),
     });
     for bits in 0..16 {
@@ -211,9 +180,6 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     manager.config_authority.write().await.sessions[0].state_id = "2222222222222222".into();
     assert_eq!(manager.worker_access(&renamed, "target").await, None);
     // A manual grant gives no access to another session without relationship authority.
-    if let Cap::Scoped(grant) = &mut renamed {
-        grant.sessions.insert("target".into());
-    }
     assert!(!manager.terminal_cap_ok(&renamed, "target").await);
     manager.config_authority.write().await.sessions[1]
         .parent_id

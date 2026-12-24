@@ -40,10 +40,7 @@ async fn shared_request_keeps_scoped_capability_valid_until_it_finishes() {
         sessions: vec![SessionCfg::named("agent")],
         ..Default::default()
     });
-    let token = manager
-        .mint_grant("agent".into(), vec!["agent".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("agent".into()).await.unwrap();
     let cap = manager
         .config_authority
         .resolve_cap(Some(&token))
@@ -90,10 +87,7 @@ async fn replacement_waits_for_authorized_use_and_then_rejects_the_old_capabilit
             .collect(),
         ..Default::default()
     });
-    let token = manager
-        .mint_grant("target".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("target".into()).await.unwrap();
     let cap = manager
         .config_authority
         .resolve_cap(Some(&token))

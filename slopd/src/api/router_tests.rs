@@ -238,11 +238,7 @@ async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_
         .layer(middleware::from_fn(
             super::super::protobuf::normalize_errors,
         ));
-    let scoped = owner
-        .sessions
-        .mint_grant("grantor".into(), vec!["target".into()])
-        .await
-        .unwrap();
+    let scoped = owner.sessions.mint_grant("grantor".into()).await.unwrap();
 
     let request = |method: &str, path: &str, token: Option<&str>| {
         let mut request = Request::builder().method(method).uri(path);
@@ -563,11 +559,7 @@ async fn a_save_whose_credential_is_revoked_while_it_checks_answers_401() {
 
     // Alice's scoped grant is revoked; her session lives on.
     let (owner, app) = flow_fixture();
-    let token = owner
-        .sessions
-        .mint_grant("alice".into(), vec!["alice".into()])
-        .await
-        .unwrap();
+    let token = owner.sessions.mint_grant("alice".into()).await.unwrap();
     let revoked = save_while(&owner, &app, &token, "alice", async {
         owner.sessions.revoke_grants("alice").await.unwrap();
     })

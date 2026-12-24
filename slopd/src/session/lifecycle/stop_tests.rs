@@ -176,10 +176,7 @@ async fn stopping_a_temporary_worker_revokes_authority_and_cleans_owned_state() 
         },
     );
 
-    let token = manager
-        .mint_grant("child".into(), vec!["child".into()])
-        .await
-        .unwrap();
+    let token = manager.mint_grant("child".into()).await.unwrap();
     let cap = manager
         .config_authority
         .resolve_cap(Some(&token))

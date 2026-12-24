@@ -155,7 +155,6 @@ async fn preset_routes_persist_reload_notify_and_reject_failed_mutations() {
     let scoped =
         crate::api::router(manager.clone()).layer(Extension(Cap::Scoped(AgentCredential {
             grantor: "agent".into(),
-            sessions: ["agent".into()].into(),
             revoked: Default::default(),
         })));
     for (method, endpoint, body) in [

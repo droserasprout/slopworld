@@ -101,10 +101,7 @@ async fn removing_and_replacing_sessions_revokes_only_changed_identities() {
     manager.config_authority.write().await.daemon.token = "root-for-revocation-test".into();
     let mut caps = Vec::new();
     for name in ["kept", "removed", "replaced"] {
-        let token = manager
-            .mint_grant(name.into(), vec![name.into()])
-            .await
-            .unwrap();
+        let token = manager.mint_grant(name.into()).await.unwrap();
         caps.push(
             manager
                 .config_authority

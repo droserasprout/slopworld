@@ -247,7 +247,6 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
         .await
         .mint(crate::credentials::AgentCredential {
             grantor: "worker".into(),
-            sessions: ["worker".into()].into(),
             revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
     assert!(
@@ -556,10 +555,7 @@ async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grant
             ..Default::default()
         };
         let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
-        let token = manager
-            .mint_grant("reused".into(), vec!["reused".into()])
-            .await
-            .unwrap();
+        let token = manager.mint_grant("reused".into()).await.unwrap();
         let cap = manager
             .config_authority
             .resolve_cap(Some(&token))
