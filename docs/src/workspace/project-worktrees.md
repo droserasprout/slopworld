@@ -25,12 +25,18 @@ sessions are gone and no check, land or rebase uses it. External checkouts canno
 
 ## Removal
 
-[Land](review-changes.md#land) merges and removes in one step. Otherwise detach
-all sessions, stopped workers and host shells included, then **Remove**, or
-**Unregister** an external checkout (its files stay). **Main** cannot be removed;
-remove worktrees before their project. A managed checkout needs no uncommitted or
-extra files, ignored ones included, its commit on a kept local branch, and intact
-cache links. Branches and cache data are kept.
+[Land](review-changes.md#land) merges and removes in one step. Otherwise **Remove** a
+managed checkout, or **Unregister** an external one (its files stay). **Main** cannot be
+removed; remove worktrees before their project.
+
+**Remove** deletes the checkout and keeps its branch and cache data. It is refused unless:
+
+- no session is attached, stopped workers and host shells included (this also applies to
+  **Unregister**);
+- the checkout has no uncommitted, untracked or ignored files (`git clean -fdX` deletes
+  ignored ones, such as build output and an ignored `.env`);
+- a local branch contains its current commit;
+- its cache links are unchanged.
 
 `slopctl worktree remove` takes names, IDs or quoted globs:
 
