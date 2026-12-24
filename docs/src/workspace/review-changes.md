@@ -10,7 +10,8 @@ Wait for the agent to report completion (**Idle** only means a quiet terminal),
 then right-click a file in its checkout for **Diff** or **Edit**.
 **Staged** compares the index with HEAD and **Unstaged** working files with the
 index. **Diff all** compares working files, untracked ones included, with HEAD; a
-folder's **Diff** includes its new files. Open diffs do not refresh: **Refresh**
+folder's **Diff** includes its new files. Code in a diff is colored by each file's
+language. Open diffs do not refresh: **Refresh**
 the checkout and reopen them. If totals are truncated, use
 **Terminal (host)** on the checkout heading.
 

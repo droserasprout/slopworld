@@ -37,6 +37,11 @@ export function codeTheme(slot: Appearance) {
         borderRight: "1px solid var(--line)",
       },
       ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: mix("var(--surface-3)", 60) },
+      // After the active line, which would otherwise hide what kind of line the cursor is on.
+      ".cm-patch-added": { backgroundColor: mix("var(--working)", 14) },
+      ".cm-patch-deleted": { backgroundColor: mix("var(--danger)", 14) },
+      ".cm-patch-header": { color: "var(--fg-muted)" },
+      ".cm-patch-hunk": { color: "var(--accent-2)" },
       ".cm-foldPlaceholder": { backgroundColor: "var(--surface-3)", color: "var(--fg-muted)", border: "none" },
       ".cm-searchMatch": {
         backgroundColor: mix("var(--warning)", 25),

@@ -49,7 +49,8 @@ The About inventory comes from `just generate-client-attributions`.
 Appearance > Code stores only the line-number preference. Code panes
 (`web/src/views/readers/`) are the only file, diff and search readers; they read through
 the scoped file and Git routes and highlight in the client with one Lezer
-`tagHighlighter` shared with Markdown fences. Each pane keeps its file's line separator.
+`tagHighlighter` shared with Markdown fences. A diff parses the old and new side of each
+hunk apart, with its file's grammar (`patchHighlight.ts`). Each pane keeps its file's line separator.
 A pane with unsaved edits registers a close guard; replacing it opens a new tab instead.
 A failed reload of the same editable file retains its buffer, undo history and save baseline.
 Edit config.toml is a dialog: its `DraftEditor` registers with the dialog frame

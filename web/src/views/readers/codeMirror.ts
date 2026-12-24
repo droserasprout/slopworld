@@ -1,7 +1,6 @@
 //! The lazily loaded CodeMirror widget. File I/O and pane lifetime belong to CodeView.
 
-import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { diff } from "@codemirror/legacy-modes/mode/diff";
+import { syntaxHighlighting } from "@codemirror/language";
 import { openSearchPanel } from "@codemirror/search";
 import { Compartment, EditorSelection, EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -10,6 +9,7 @@ import { noteFailedImport } from "../../app/bundleUpdates";
 import { appearance } from "../../ui/themes/themes";
 import { codeHighlighter, findLanguage } from "./codeHighlight";
 import { codeTheme } from "./codeTheme";
+import { patchHighlighting } from "./patchHighlight";
 
 /**
  * The one separator CodeMirror splits and joins on. With it set, other line breaks stay
@@ -70,12 +70,14 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
       basicSetup,
       theme.of(codeTheme(appearance.get())),
       syntaxHighlighting(codeHighlighter),
-      language.of(intent === "diff" ? StreamLanguage.define(diff) : []),
+      language.of([]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) options.changed?.();
       }),
     ],
   });
+  // After mounting, for the document as CodeMirror split it.
+  if (intent === "diff") view.dispatch({ effects: language.reconfigure(patchHighlighting(view.state)) });
   if (options.cursor) {
     // Clamped to the document, which counts a CRLF break as one position.
     const clamp = (at: number) => Math.min(Math.max(0, at), view.state.doc.length);
