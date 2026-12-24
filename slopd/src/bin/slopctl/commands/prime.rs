@@ -24,7 +24,8 @@ use std::fmt::Write;
 /// UTF-16 units, the larger count wherever the two differ.
 const BRIEFING_LIMIT: usize = 9500;
 
-/// Longer task bodies end with a pointer to `task show`; the briefing stays small.
+/// Longer task bodies end with a pointer to `task show`; the briefing stays small. Measured
+/// as printed ([`fitting`]).
 const TASK_BODY_LIMIT: usize = 800;
 /// More cards than this end with a count and a pointer to `board show --assignee me`,
 /// which lists every card assigned to the caller, Done included.
@@ -52,7 +53,7 @@ const START_TASK: &str = "Start with `slopctl task accept`; it prints the whole 
 
 /// More flows than this end with a count and a pointer to `flow list`.
 const FLOW_LIMIT: usize = 12;
-/// The flows section's budget in bytes; flows past it are counted, not shown.
+/// The whole flows section's budget in bytes; flows past it are counted, not shown.
 const FLOW_SECTION_LIMIT: usize = 1200;
 /// Per-field budgets in characters for flow text in the briefing.
 const FIELD_LIMIT: usize = 200;
@@ -60,7 +61,7 @@ const NAME_LIMIT: usize = 40;
 
 /// More open tasks than this end with a count and a pointer to `task list --received`.
 const TASK_LIMIT: usize = 8;
-/// One-line summaries of open tasks are cut here.
+/// One-line summaries of open tasks are cut here, measured as printed ([`fitting`]).
 const SUMMARY_LIMIT: usize = 120;
 
 /// What the briefing knows; a section that could not be read carries its error.
@@ -217,17 +218,8 @@ pub(super) fn run_prime(
         .as_ref()
         .ok()
         .and_then(|catalog| BoardRoles::of(catalog, project.as_deref()));
-    // A grant can outlive its board, which only the catalog tells.
-    let boardless = catalog
-        .as_ref()
-        .is_ok_and(|catalog| catalog.boards.iter().all(|board| board.archived));
+    let rules = read_rules(endpoint, session, catalog.as_ref().ok());
     let cards = catalog.map(|catalog| open_cards(&catalog, session, &tasks.ids()));
-    let mut rules = request(endpoint, session, "GET", routes::BRIEFING, None).and_then(|reply| {
-        serde_json::from_value::<BriefingReply>(reply).map_err(|error| error.to_string())
-    });
-    if let (Ok(rules), true) = (&mut rules, boardless) {
-        rules.rules.retain(|rule| rule.id != briefing::BOARD.id);
-    }
     let flows = project_flows(endpoint, session, project.as_deref());
     let text = compose(&Briefing {
         session,
@@ -244,6 +236,22 @@ pub(super) fn run_prime(
         out!("{text}");
     }
     Ok(())
+}
+
+/// The caller's rules, without the Board rule when `catalog` has no active board: a grant
+/// can outlive its board, which only the catalog tells. An unread catalog (`None`) keeps it.
+fn read_rules(
+    endpoint: &Endpoint,
+    session: &str,
+    catalog: Option<&BoardCatalog>,
+) -> Result<BriefingReply, String> {
+    let reply = request(endpoint, session, "GET", routes::BRIEFING, None)?;
+    let mut rules: BriefingReply =
+        serde_json::from_value(reply).map_err(|error| error.to_string())?;
+    if catalog.is_some_and(|catalog| catalog.boards.iter().all(|board| board.archived)) {
+        rules.rules.retain(|rule| rule.id != briefing::BOARD.id);
+    }
+    Ok(rules)
 }
 
 /// The project's flows, for agents in a project; none on any failure.
@@ -291,33 +299,71 @@ fn open_cards(catalog: &BoardCatalog, session: &str, tasks: &[&str]) -> Vec<Card
     linked
 }
 
-/// How much of the lists a rendering keeps.
+/// How much a rendering keeps of what other commands can show.
 #[derive(Clone, Copy)]
 struct Detail {
     flows: bool,
     cards: bool,
+    /// The task body's budget, at most [`TASK_BODY_LIMIT`].
+    task_body: usize,
 }
 
 /// The briefing as printed, within [`BRIEFING_LIMIT`]: when it is too long, the flow list
-/// and then the card list become a count. Task bodies and card titles come from other
-/// agents, so the text is made safe to print first, which can lengthen it.
+/// and then the card list become a count, and then the task's body gives way to the rules
+/// and the project's text, which no other command shows. Task bodies and card titles come
+/// from other agents, so the text is made safe to print first, which can lengthen it.
 fn compose(briefing: &Briefing<'_>) -> String {
-    let mut text = String::new();
+    let print = |flows, cards, task_body| {
+        terminal_safe(&render(
+            briefing,
+            Detail {
+                flows,
+                cards,
+                task_body,
+            },
+        ))
+    };
     for (flows, cards) in [(true, true), (false, true), (false, false)] {
-        text = terminal_safe(&render(briefing, Detail { flows, cards }));
+        let text = print(flows, cards, TASK_BODY_LIMIT);
         if length(&text) <= BRIEFING_LIMIT {
             return text;
         }
     }
-    cut_to_limit(&text)
+    let without_body = print(false, false, 0);
+    let room = BRIEFING_LIMIT
+        .saturating_sub(length(&without_body) + QUOTED_BREAK)
+        .min(TASK_BODY_LIMIT);
+    let text = print(false, false, room);
+    if length(&text) <= BRIEFING_LIMIT {
+        return text;
+    }
+    cut_to_limit(&without_body)
 }
 
 fn length(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// The last resort, for what no limit bounds: long column or agent names, many placeholders,
-/// text that is mostly escapes. Losing the end beats the app hiding the whole briefing.
+/// What a line break costs in a quoted body: itself and the next line's `> `.
+const QUOTED_BREAK: usize = 3;
+
+/// The longest start of `text` that prints within `limit` UTF-16 units. Escapes and quoted
+/// line breaks count at their printed length, or a short text could crowd out the rules.
+fn fitting(text: &str, limit: usize) -> String {
+    let mut used = 0;
+    text.chars()
+        .take_while(|c| {
+            used += match c {
+                '\n' => QUOTED_BREAK,
+                c => length(&terminal_safe(c.encode_utf8(&mut [0; 4]))),
+            };
+            used <= limit
+        })
+        .collect()
+}
+
+/// The last resort, for what no limit bounds: long column or agent names, and rules with many
+/// placeholders or escapes. Losing the end beats the app hiding the whole briefing.
 fn cut_to_limit(text: &str) -> String {
     const NOTE: &str = "…\n\nThis briefing was too long; its end is missing.\n";
     let mut room = BRIEFING_LIMIT.saturating_sub(length(NOTE) + length(CLOSING));
@@ -355,7 +401,7 @@ fn render(briefing: &Briefing<'_>, detail: Detail) -> String {
         Tasks::One(id, task) => {
             out.push_str("\n## Your task\n");
             match task {
-                Ok(task) => render_task(&mut out, id, task),
+                Ok(task) => render_task(&mut out, id, task, detail.task_body),
                 Err(error) => writeln!(out, "Task `{id}` could not be read: {error}")
                     .expect("writing to a String cannot fail"),
             }
@@ -501,31 +547,29 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
     if flows.is_empty() {
         return;
     }
-    out.push_str("\n## Flows in this project\n");
-    let mut section = 0;
+    const HEADING: &str = "\n## Flows in this project\n";
+    const HINT: &str = "`slopctl flow show NAME` explains one and its inputs.\n";
+    let omitted = |count: usize| match count {
+        0 => String::new(),
+        _ => format!("- {count} more; `slopctl flow list` lists them\n"),
+    };
+    let mut entries = String::new();
     let mut shown = 0;
     for flow in flows.iter().take(FLOW_LIMIT) {
         let entry = flow_entry(flow);
         // Agent-written text must not crowd out the briefing: stop at the section budget,
         // the first entry included (escapes can make even one entry too long), and count
         // the rest rather than cut an entry (and its command) in the middle.
-        if section + entry.len() > FLOW_SECTION_LIMIT {
+        let rest = omitted(flows.len() - shown - 1);
+        let section = HEADING.len() + entries.len() + entry.len() + rest.len() + HINT.len();
+        if section > FLOW_SECTION_LIMIT {
             break;
         }
-        section += entry.len();
+        entries.push_str(&entry);
         shown += 1;
-        out.push_str(&entry);
     }
-    if flows.len() > shown {
-        push_line(
-            out,
-            &format!(
-                "- {} more; `slopctl flow list` lists them",
-                flows.len() - shown
-            ),
-        );
-    }
-    out.push_str("`slopctl flow show NAME` explains one and its inputs.\n");
+    let rest = omitted(flows.len() - shown);
+    out.extend([HEADING, &entries, &rest, HINT]);
 }
 
 /// One flow's lines, each field cut to its budget; the Start command is whole or left out.
@@ -602,7 +646,7 @@ fn identifier(name: &str) -> bool {
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render_task(out: &mut String, id: &str, task: &Value) {
+fn render_task(out: &mut String, id: &str, task: &Value, body_limit: usize) {
     let text = |key: &str| task[key].as_str().unwrap_or("?");
     writeln!(
         out,
@@ -612,7 +656,7 @@ fn render_task(out: &mut String, id: &str, task: &Value) {
     )
     .expect("writing to a String cannot fail");
     let body = task["body"].as_str().unwrap_or("").trim();
-    let shown: String = body.chars().take(TASK_BODY_LIMIT).collect();
+    let shown = fitting(body, body_limit);
     for line in shown.lines() {
         writeln!(out, "> {line}").expect("writing to a String cannot fail");
     }
@@ -637,10 +681,11 @@ fn render_task_line(out: &mut String, task: &Value) {
         .lines()
         .next()
         .unwrap_or("");
-    let summary = clip(first, SUMMARY_LIMIT);
+    let shown = fitting(first, SUMMARY_LIMIT);
+    let more = if shown.len() < first.len() { "…" } else { "" };
     writeln!(
         out,
-        "- `{}` from `{}`, status {}: {summary}",
+        "- `{}` from `{}`, status {}: {shown}{more}",
         text("id"),
         text("from"),
         text("status")

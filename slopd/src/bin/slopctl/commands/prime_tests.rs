@@ -511,6 +511,28 @@ fn briefing_without_flows_has_no_flows_section_and_long_lists_are_cut() {
 }
 
 #[test]
+fn the_board_rule_needs_an_active_board_unless_the_boards_could_not_be_read() {
+    let archived = r#"{"boards":[{"id":"b2","name":"Old","prefix":"OLD","archived":true}]}"#;
+    let read = |json: &str| Some(serde_json::from_str::<BoardCatalog>(json).unwrap());
+    for (catalog, kept) in [
+        (read(r#"{"boards":[]}"#), false),
+        (read(archived), false),
+        // One active board beside an archived one.
+        (read(CATALOG), true),
+        (None, true),
+    ] {
+        let reply = serde_json::to_string(&rules()).unwrap();
+        let (endpoint, server) = serve_sequence(vec![("200 OK", reply)]);
+        let rules = read_rules(&endpoint, "agent", catalog.as_ref()).unwrap();
+        server.join().unwrap().unwrap();
+        let ids: Vec<&str> = rules.rules.iter().map(|rule| rule.id.as_str()).collect();
+        let mut expected = vec![WORKTREES.id, DELEGATION.id, BOARD.id, ASKING.id];
+        expected.retain(|id| kept || *id != BOARD.id);
+        assert_eq!(ids, expected, "{catalog:?}");
+    }
+}
+
+#[test]
 fn project_flows_are_read_for_the_project_and_a_failed_read_leaves_none() {
     let (endpoint, server) = serve_sequence(vec![(
         "200 OK",
@@ -627,16 +649,42 @@ fn long_flow_text_is_cut_and_the_section_bounded_with_whole_commands() {
         .collect();
     let mut text = String::new();
     render_flows(&mut text, &many);
-    assert!(
-        text.len() < FLOW_SECTION_LIMIT + 200,
-        "{} bytes",
-        text.len()
-    );
+    assert!(text.len() <= FLOW_SECTION_LIMIT, "{} bytes", text.len());
     assert!(
         text.contains(" more; `slopctl flow list` lists them\n"),
         "{text}"
     );
     assert!(text.contains("- `flow-0`"), "{text}");
+}
+
+#[test]
+fn the_flows_budget_includes_the_heading_the_hint_and_the_omitted_count() {
+    // Around the length where six entries alone fill the budget.
+    for (flows, description) in (6..8).flat_map(|flows| (120..200).map(move |d| (flows, d))) {
+        let many: Vec<FlowSummary> = (0..flows)
+            .map(|n| {
+                let mut flow = deliver_flow();
+                flow.name = format!("flow-{n}");
+                flow.description = "d".repeat(description);
+                flow.triggers[0].r#type = "schedule".into();
+                flow
+            })
+            .collect();
+        let mut text = String::new();
+        render_flows(&mut text, &many);
+        assert!(
+            text.len() <= FLOW_SECTION_LIMIT,
+            "{flows} flows of {description}: {} bytes",
+            text.len()
+        );
+        let shown = text.matches("- `flow-").count();
+        assert!(shown >= 4, "{text}");
+        assert_eq!(
+            text.contains(&format!("- {} more; ", flows - shown)),
+            shown < flows,
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -729,6 +777,67 @@ fn the_longest_briefing_fits_with_its_lists_counted_and_every_rule_whole() {
     });
     assert!(length(&text) <= BRIEFING_LIMIT, "{}", length(&text));
     assert!(!text.contains("too long"), "{text}");
+}
+
+#[test]
+fn a_task_preview_is_shortened_before_the_project_instructions_are_cut() {
+    let project = format!("{}\nLast line.", "p".repeat(PROJECT_TEXT_LIMIT - 11));
+    let with = |status: &str, body: String, rule: String| {
+        let mut briefing = longest();
+        let reply = briefing.rules.as_mut().unwrap();
+        reply.project.clone_from(&project);
+        for each in &mut reply.rules {
+            each.text.clone_from(&rule);
+        }
+        briefing.tasks = Tasks::One(
+            "0123456789abcdef".into(),
+            Ok(json!({"from": "flow:feature#2110a007", "status": status, "body": body})),
+        );
+        compose(&briefing)
+    };
+    let plain = "r".repeat(RULE_LIMIT);
+    for (body, rule) in [
+        // Quoting each line, escapes and surrogate pairs lengthen the preview.
+        (format!("x{}y", "\n".repeat(798)), plain.clone()),
+        ("\u{202e}".repeat(TASK_BODY_LIMIT), plain.clone()),
+        ("🦀".repeat(TASK_BODY_LIMIT), plain),
+        // Rules longer than their limit once printed leave the preview less room.
+        (
+            "x".repeat(TASK_BODY_LIMIT + 1),
+            format!("{}{}", "r".repeat(RULE_LIMIT - 60), "🦀".repeat(60)),
+        ),
+        (
+            "x\n".repeat(TASK_BODY_LIMIT),
+            format!("{}{}", "r".repeat(RULE_LIMIT - 200), "🦀".repeat(200)),
+        ),
+    ] {
+        for (status, pointer) in [
+            ("queued", START_TASK),
+            ("working", "Read the rest with `slopctl task show`.\n"),
+        ] {
+            let text = with(status, body.clone(), rule.clone());
+            assert!(length(&text) <= BRIEFING_LIMIT, "{}", length(&text));
+            assert!(text.contains(&format!("{project}\n")), "{text}");
+            assert!(text.contains(&format!("\n> …\n{pointer}")), "{text}");
+            assert!(text.contains("\n> x") || !body.starts_with('x'), "{text}");
+        }
+    }
+}
+
+#[test]
+fn escapes_in_several_tasks_leave_the_project_instructions_whole() {
+    let mut briefing = longest();
+    let Tasks::Several(tasks) = &mut briefing.tasks else {
+        panic!("the longest briefing lists several tasks");
+    };
+    for task in tasks {
+        task["body"] = json!("\u{202e}".repeat(SUMMARY_LIMIT));
+    }
+    let text = compose(&briefing);
+    assert!(
+        text.contains(&format!("\n{}\n", "é".repeat(PROJECT_TEXT_LIMIT))),
+        "{text}"
+    );
 }
 
 #[test]

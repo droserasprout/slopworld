@@ -853,6 +853,66 @@ fn lifecycle_commands_send_the_intended_status_and_note() {
 }
 
 #[test]
+fn lifecycle_commands_with_json_print_only_the_daemons_whole_reply() {
+    const CHILD: &str = "SLOPCTL_TEST_LIFECYCLE_JSON";
+    const END: &str = "END OF REPLY";
+    const REPLY: &str = r#"{"task":{"id":"t1","from":"lead","to":"agent","status":"checking",
+        "body":"Fix it.\nThen test it.","note":"halfway","created_ms":1,"updated_ms":2,
+        "history":[{"sender":"agent","status":"accepted","timestamp_ms":1},
+                   {"sender":"agent","status":"working","note":"halfway","timestamp_ms":2}],
+        "result":[{"name":"verdict","kind":"choice","choices":["ok","bad"]}]}}"#;
+    let actions = [
+        UpdateAction::Accept,
+        UpdateAction::Progress,
+        UpdateAction::Finish,
+        UpdateAction::Fail,
+    ];
+    // The commands write to the process's stdout, so a child runs them.
+    if std::env::var_os(CHILD).is_some() {
+        println!("{END}");
+        for action in actions {
+            let (endpoint, server) = serve("200 OK", REPLY);
+            RemoteCommand::Update {
+                action,
+                id: "t1".into(),
+                note: None,
+                skip_checks: None,
+                fields: Vec::new(),
+            }
+            .run(&endpoint, "agent", true)
+            .unwrap();
+            server.join().unwrap().unwrap();
+            println!("{END}");
+        }
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::lifecycle_commands_with_json_print_only_the_daemons_whole_reply",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let printed: Vec<&str> = stdout.split(&format!("{END}\n")).collect();
+    // The test harness's own lines surround the replies.
+    let replies = &printed[1..printed.len() - 1];
+    assert_eq!(replies.len(), actions.len(), "{stdout}");
+    let (endpoint, server) = serve("200 OK", REPLY);
+    let whole = request(&endpoint, "agent", "GET", "/api/tasks/t1", None).unwrap();
+    server.join().unwrap().unwrap();
+    assert_eq!(whole["task"]["body"], "Fix it.\nThen test it.");
+    assert_eq!(whole["task"]["history"][1]["note"], "halfway");
+    for reply in replies {
+        let parsed: Value = serde_json::from_str(reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
+        assert_eq!(parsed, whole);
+    }
+}
+
+#[test]
 fn task_dispatch_uses_read_delete_and_prune_routes() {
     for (command, route, response) in [
         (
