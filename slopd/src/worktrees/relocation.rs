@@ -2,16 +2,10 @@
 //! Pending records retain both paths across daemon termination; recovery never guesses which tree to delete.
 
 use super::{RelocationIntent, Store, Worktree, WorktreePhase, relocate_tree};
+use crate::config::transactions::Transactions;
 use anyhow::{Result, anyhow};
 use std::path::Path;
 
-/// Persistence is selected by the manager; Git relocation never chooses a layout.
-pub(crate) trait Persistence {
-    fn save_worktree_records(
-        &self,
-        store: &Store,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
-}
 pub(crate) struct Relocations {
     original: Store,
     candidate: Store,
@@ -48,7 +42,7 @@ impl Relocations {
         })
     }
 
-    async fn record_intent(&self, owner: &(impl Persistence + Sync + ?Sized)) -> Result<()> {
+    async fn record_intent(&self, configuration: &Transactions) -> Result<()> {
         if self.moves.is_empty() {
             return Ok(());
         }
@@ -68,14 +62,11 @@ impl Relocations {
                 source.path, destination.path
             );
         }
-        owner.save_worktree_records(&pending).await
+        configuration.save_worktrees(&pending).await
     }
 
-    pub(crate) async fn execute_pending(
-        &mut self,
-        owner: &(impl Persistence + Sync + ?Sized),
-    ) -> Result<()> {
-        self.record_intent(owner).await?;
+    pub(crate) async fn execute_pending(&mut self, configuration: &Transactions) -> Result<()> {
+        self.record_intent(configuration).await?;
         for (index, destination) in &self.moves {
             let source = self
                 .original
@@ -118,17 +109,14 @@ impl Relocations {
 
     /// On failure, roll records back to `Ready` when every checkout can return; intent
     /// remains only when a checkout is stranded.
-    pub(crate) async fn execute_or_restore(
-        &mut self,
-        owner: &(impl Persistence + Sync + ?Sized),
-    ) -> Result<()> {
-        let Err(error) = self.execute_pending(owner).await else {
+    pub(crate) async fn execute_or_restore(&mut self, configuration: &Transactions) -> Result<()> {
+        let Err(error) = self.execute_pending(configuration).await else {
             return Ok(());
         };
         if self.stranded {
             return Err(error);
         }
-        match self.rollback(owner).await {
+        match self.rollback(configuration).await {
             Ok(()) => Err(error),
             Err(rollback) => Err(anyhow!(
                 "{error:#}; restoring the worktree records also failed: {rollback:#}"
@@ -136,15 +124,12 @@ impl Relocations {
         }
     }
 
-    pub(crate) async fn execute(
-        &mut self,
-        owner: &(impl Persistence + Sync + ?Sized),
-    ) -> Result<()> {
-        self.execute_or_restore(owner).await?;
+    pub(crate) async fn execute(&mut self, configuration: &Transactions) -> Result<()> {
+        self.execute_or_restore(configuration).await?;
         if !self.moves.is_empty()
-            && let Err(error) = owner.save_worktree_records(&self.candidate).await
+            && let Err(error) = configuration.save_worktrees(&self.candidate).await
         {
-            return match self.rollback(owner).await {
+            return match self.rollback(configuration).await {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(anyhow!("{error:#}; rollback also failed: {rollback:#}")),
             };
@@ -168,18 +153,15 @@ impl Relocations {
         Ok(())
     }
 
-    pub(crate) async fn rollback(
-        &mut self,
-        owner: &(impl Persistence + Sync + ?Sized),
-    ) -> Result<()> {
+    pub(crate) async fn rollback(&mut self, configuration: &Transactions) -> Result<()> {
         if self.moves.is_empty() {
             return Ok(());
         }
         // A committed candidate may already be on disk. Record reverse recovery intent
         // before moving anything back, so a failed rollback never leaves a ready stale path.
-        self.record_intent(owner).await?;
+        self.record_intent(configuration).await?;
         self.restore_completed().await?;
-        owner.save_worktree_records(&self.original).await
+        configuration.save_worktrees(&self.original).await
     }
 }
 

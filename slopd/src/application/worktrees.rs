@@ -9,7 +9,6 @@ use crate::worktrees::checkout::{
 };
 use crate::worktrees::directories::CreatedDirectories;
 use crate::worktrees::land::{GitCall, GitLog, sweep_ignored};
-use crate::worktrees::relocation::Persistence;
 use crate::worktrees::{Store, Worktree, WorktreePhase, git};
 use anyhow::{Context, Result, anyhow, bail};
 use futures::StreamExt;
@@ -253,7 +252,9 @@ impl<'a> Coordinator<'a> {
                 store,
                 vec![(index, updated.clone())],
             )?;
-            let moved = relocations.execute(self.runtime).await;
+            let moved = relocations
+                .execute(&self.runtime.app.workspace.configuration)
+                .await;
             self.runtime.publish_projects().await;
             moved?;
         }
@@ -369,7 +370,12 @@ impl<'a> Coordinator<'a> {
             }
         }
         store.worktrees.push(worktree.clone());
-        self.runtime.save_worktree_records(&store).await?;
+        self.runtime
+            .app
+            .workspace
+            .configuration
+            .save_worktrees(&store)
+            .await?;
         // The allocating record now owns crash recovery for this directory.
         directories.commit();
         Ok(())
@@ -398,7 +404,12 @@ impl<'a> Coordinator<'a> {
             .find(|w| w.id == worktree.id && w.phase == WorktreePhase::Allocating)
             .ok_or_else(|| anyhow!("created worktree disappeared before publication"))?;
         *record = worktree.clone();
-        self.runtime.save_worktree_records(&store).await?;
+        self.runtime
+            .app
+            .workspace
+            .configuration
+            .save_worktrees(&store)
+            .await?;
         self.runtime.publish_projects().await;
         if worktree.phase == WorktreePhase::Ready {
             let created = EventKind::WorktreeCreated {
@@ -515,7 +526,12 @@ impl<'a> Coordinator<'a> {
             }
         }
         if changed {
-            self.runtime.save_worktree_records(&store).await?;
+            self.runtime
+                .app
+                .workspace
+                .configuration
+                .save_worktrees(&store)
+                .await?;
         }
         Ok(())
     }
@@ -542,14 +558,24 @@ impl WorktreeRemoval {
 
     async fn forget(mut self, manager: &Worktrees) -> Result<()> {
         self.store.worktrees.remove(self.index);
-        manager.save_worktree_records(&self.store).await?;
+        manager
+            .app
+            .workspace
+            .configuration
+            .save_worktrees(&self.store)
+            .await?;
         manager.record_removed(&self.worktree, self.actor).await;
         Ok(())
     }
 
     async fn record_intent(&mut self, manager: &Worktrees) -> Result<()> {
         self.record_mut()?.phase = WorktreePhase::Removing;
-        manager.save_worktree_records(&self.store).await
+        manager
+            .app
+            .workspace
+            .configuration
+            .save_worktrees(&self.store)
+            .await
     }
 
     async fn finish(mut self, manager: &Worktrees, result: Result<()>) -> Result<()> {
@@ -569,7 +595,12 @@ impl WorktreeRemoval {
         match result {
             Ok(()) => {
                 self.store.worktrees.remove(self.index);
-                manager.save_worktree_records(&self.store).await?;
+                manager
+                    .app
+                    .workspace
+                    .configuration
+                    .save_worktrees(&self.store)
+                    .await?;
                 manager.record_removed(&self.worktree, self.actor).await;
                 Ok(())
             }
@@ -586,7 +617,12 @@ impl WorktreeRemoval {
                 let record = self.record_mut()?;
                 record.phase = phase;
                 record.error = format!("{error:#}");
-                manager.save_worktree_records(&self.store).await?;
+                manager
+                    .app
+                    .workspace
+                    .configuration
+                    .save_worktrees(&self.store)
+                    .await?;
                 Err(error)
             }
         }
@@ -996,12 +1032,6 @@ impl Worktrees {
 #[cfg(test)]
 #[path = "worktrees_tests.rs"]
 mod tests;
-
-impl crate::worktrees::relocation::Persistence for Worktrees {
-    async fn save_worktree_records(&self, store: &Store) -> Result<()> {
-        self.app.workspace.configuration.save_worktrees(store).await
-    }
-}
 
 impl crate::application::worktrees::Catalog for Worktrees {
     async fn config(&self) -> std::sync::Arc<Config> {

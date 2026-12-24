@@ -8,41 +8,6 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Sync {
-    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
-    fn worktree_records(&self) -> Store;
-    fn worktree_attachments(
-        &self,
-        worktree: &Worktree,
-    ) -> impl std::future::Future<Output = Vec<String>> + Send;
-    /// Refuses a worktree whose path is in use by Git or a check ([`Worktrees::ensure_idle`]).
-    ///
-    /// [`Worktrees::ensure_idle`]: super::worktrees::Worktrees::ensure_idle
-    fn ensure_idle(
-        &self,
-        worktree: &Worktree,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
-    fn prepare(
-        &self,
-        replacement: ProjectReplacement,
-    ) -> impl std::future::Future<Output = Result<Option<PreparedConfigChange>>> + Send;
-    fn commit(
-        &self,
-        prepared: PreparedConfigChange,
-        worktrees: Option<&Store>,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
-    fn after_relocations(&self) -> impl std::future::Future<Output = ()> + Send;
-    fn unsaved_project_users(
-        &self,
-        cfg: &Config,
-        project: &str,
-    ) -> impl std::future::Future<Output = Vec<String>> + Send;
-    fn temporary_project_exists(
-        &self,
-        name: &str,
-    ) -> impl std::future::Future<Output = bool> + Send;
-}
-
 /// Running one-shot workers and errands hold their project by name in live state only,
 /// so renames and removals wait until they end.
 fn check_unsaved_users(name: &str, users: &[String]) -> Result<()> {
@@ -90,7 +55,7 @@ pub(crate) fn add(cfg: &mut Config, p: ProjectCfg) -> Result<()> {
 }
 /// Validated project edit, prepared before any checkout movement. The session and
 /// worktree operation guards keep its source identity stable through application.
-pub(crate) struct ProjectReplacement {
+struct ProjectReplacement {
     name: String,
     old: ProjectCfg,
     next: ProjectCfg,
@@ -119,7 +84,7 @@ impl ProjectReplacement {
         })
     }
 
-    pub(crate) fn apply(self, cfg: &mut Config) -> Result<()> {
+    fn apply(self, cfg: &mut Config) -> Result<()> {
         let project = cfg
             .projects
             .iter_mut()
@@ -190,122 +155,10 @@ pub(crate) fn remove(cfg: &mut Config, name: &str) -> Result<()> {
     cfg.projects.retain(|p| p.name != name);
     Ok(())
 }
-pub(crate) async fn update(runtime: &impl ProjectRuntime, name: &str, p: ProjectCfg) -> Result<()> {
-    let cfg = runtime.config().await;
-    let replacement = ProjectReplacement::prepare(&cfg, name, p)?;
-    if replacement.next.name != name {
-        check_unsaved_users(name, &runtime.unsaved_project_users(&cfg, name).await)?;
-        if runtime
-            .temporary_project_exists(&replacement.next.name)
-            .await
-        {
-            bail!("project {} already exists", replacement.next.name);
-        }
-    }
-    let RelocationPlan {
-        store,
-        moves,
-        mut directories,
-    } = plan_relocations(runtime, name, &replacement.old, &replacement.next).await?;
-    let mut relocations = crate::worktrees::relocation::Relocations::new(store, moves)?;
-    relocations.execute_or_restore(runtime).await?;
-    runtime.after_relocations().await;
-    let result = runtime.prepare(replacement).await;
-    let result = match result {
-        Ok(Some(prepared)) => {
-            if relocations.has_moves() {
-                runtime
-                    .commit(prepared, Some(relocations.candidate()))
-                    .await
-            } else {
-                runtime.commit(prepared, None).await
-            }
-        }
-        Ok(None) => Ok(()),
-        Err(error) => Err(error),
-    };
-    if let Err(error) = result {
-        return match relocations.rollback(runtime).await {
-            Ok(()) => Err(error),
-            Err(rollback) => Err(anyhow!(
-                "{error:#}; restoring project worktrees also failed: {rollback:#}"
-            )),
-        };
-    }
-    directories.commit();
-    Ok(())
-}
-
 struct RelocationPlan {
     store: Store,
     moves: Vec<(usize, Worktree)>,
     directories: CreatedDirectories,
-}
-
-async fn plan_relocations(
-    runtime: &impl ProjectRuntime,
-    name: &str,
-    old_project: &ProjectCfg,
-    p: &ProjectCfg,
-) -> Result<RelocationPlan> {
-    let store = runtime.worktree_records();
-    let mut planned = Vec::new();
-    let mut directories = CreatedDirectories::default();
-    if p.name != name {
-        crate::config::project_name_component(&p.name)?;
-        let local_root = PathBuf::from(expand(&old_project.dir)).join(".worktrees");
-        let local_root = local_root.canonicalize().unwrap_or(local_root);
-        for (i, w) in store
-            .worktrees
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| w.managed && w.project_id == old_project.id)
-        {
-            // Project-local worktrees do not depend on the project's display name.
-            if Path::new(&w.path).parent() == Some(local_root.as_path()) {
-                continue;
-            }
-            if w.phase != WorktreePhase::Ready {
-                bail!(
-                    "finish worktree {} recovery before renaming the project",
-                    w.id
-                );
-            }
-            let users = runtime.worktree_attachments(w).await;
-            if !users.is_empty() {
-                bail!(
-                    "Worktree {} remains attached to {}. Remove or move these sessions first.",
-                    w.name,
-                    users.join(", ")
-                );
-            }
-            runtime.ensure_idle(w).await?;
-            let old_path = Path::new(&w.path);
-            if old_path.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
-                bail!("worktree path does not match its recorded name");
-            }
-            let root = old_path
-                .parent()
-                .and_then(Path::parent)
-                .context("worktree root")?;
-            let project_dir = root.join(&p.name);
-            directories.create_all(&project_dir)?;
-            let dest =
-                crate::worktrees::checkout::checked_worktree_destination(&project_dir, &w.name)
-                    .await?;
-            if std::fs::symlink_metadata(&dest).is_ok() {
-                bail!("destination {} already exists", dest.display());
-            }
-            let mut destination = w.clone();
-            destination.path = dest.to_string_lossy().into_owned();
-            planned.push((i, destination));
-        }
-    }
-    Ok(RelocationPlan {
-        store,
-        moves: planned,
-        directories,
-    })
 }
 
 /// Editable project configuration alongside its daemon-expanded directory.
@@ -408,7 +261,144 @@ impl Projects {
 
     async fn update_project_inner(&self, name: &str, p: ProjectCfg) -> Result<()> {
         let _lock = self.app.workspace.worktrees.mutation.lock().await;
-        update(self, name, p).await
+        let cfg = self.configuration().config().await;
+        let replacement = ProjectReplacement::prepare(&cfg, name, p)?;
+        if replacement.next.name != name {
+            check_unsaved_users(
+                name,
+                &self.app.sessions.unsaved_project_users(&cfg, name).await,
+            )?;
+            if self
+                .app
+                .sessions
+                .temporary_project_exists(&replacement.next.name)
+                .await
+            {
+                bail!("project {} already exists", replacement.next.name);
+            }
+        }
+        let RelocationPlan {
+            store,
+            moves,
+            mut directories,
+        } = self
+            .plan_relocations(name, &replacement.old, &replacement.next)
+            .await?;
+        let mut relocations = crate::worktrees::relocation::Relocations::new(store, moves)?;
+        relocations
+            .execute_or_restore(&self.app.workspace.configuration)
+            .await?;
+        #[cfg(test)]
+        super::worktrees::test_pause(&self.app.workspace.worktrees.relocation_pause).await;
+        let result = match self.prepare(replacement).await {
+            Ok(Some(prepared)) => {
+                if relocations.has_moves() {
+                    self.configuration()
+                        .commit_project_relocation(prepared, relocations.candidate())
+                        .await
+                } else {
+                    self.configuration().commit_prepared_cfg(prepared).await
+                }
+            }
+            Ok(None) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            return match relocations
+                .rollback(&self.app.workspace.configuration)
+                .await
+            {
+                Ok(()) => Err(error),
+                Err(rollback) => Err(anyhow!(
+                    "{error:#}; restoring project worktrees also failed: {rollback:#}"
+                )),
+            };
+        }
+        directories.commit();
+        Ok(())
+    }
+
+    async fn plan_relocations(
+        &self,
+        name: &str,
+        old_project: &ProjectCfg,
+        p: &ProjectCfg,
+    ) -> Result<RelocationPlan> {
+        let store = self.app.workspace.configuration.records.worktrees();
+        let mut planned = Vec::new();
+        let mut directories = CreatedDirectories::default();
+        if p.name != name {
+            crate::config::project_name_component(&p.name)?;
+            let local_root = PathBuf::from(expand(&old_project.dir)).join(".worktrees");
+            let local_root = local_root.canonicalize().unwrap_or(local_root);
+            for (i, w) in store
+                .worktrees
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| w.managed && w.project_id == old_project.id)
+            {
+                // Project-local worktrees do not depend on the project's display name.
+                if Path::new(&w.path).parent() == Some(local_root.as_path()) {
+                    continue;
+                }
+                if w.phase != WorktreePhase::Ready {
+                    bail!(
+                        "finish worktree {} recovery before renaming the project",
+                        w.id
+                    );
+                }
+                let users = self.app.sessions.worktree_attachments(w).await;
+                if !users.is_empty() {
+                    bail!(
+                        "Worktree {} remains attached to {}. Remove or move these sessions first.",
+                        w.name,
+                        users.join(", ")
+                    );
+                }
+                super::worktrees::Worktrees::new(&self.app)
+                    .ensure_idle(w)
+                    .await?;
+                let old_path = Path::new(&w.path);
+                if old_path.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
+                    bail!("worktree path does not match its recorded name");
+                }
+                let root = old_path
+                    .parent()
+                    .and_then(Path::parent)
+                    .context("worktree root")?;
+                let project_dir = root.join(&p.name);
+                directories.create_all(&project_dir)?;
+                let dest =
+                    crate::worktrees::checkout::checked_worktree_destination(&project_dir, &w.name)
+                        .await?;
+                if std::fs::symlink_metadata(&dest).is_ok() {
+                    bail!("destination {} already exists", dest.display());
+                }
+                let mut destination = w.clone();
+                destination.path = dest.to_string_lossy().into_owned();
+                planned.push((i, destination));
+            }
+        }
+        Ok(RelocationPlan {
+            store,
+            moves: planned,
+            directories,
+        })
+    }
+
+    /// Saving a project, even unchanged, is the documented repair for its cache links.
+    async fn prepare(
+        &self,
+        replacement: ProjectReplacement,
+    ) -> Result<Option<PreparedConfigChange>> {
+        let id = replacement.next.id.clone();
+        self.configuration()
+            .prepare_cfg_change(ConfigMutation::ProjectReferences, |cfg| {
+                replacement.apply(cfg)?;
+                Ok(((), true))
+            })
+            .await
+            .map(|((), prepared)| prepared.map(|prepared| prepared.relink(&id)))
     }
 
     pub(crate) async fn remove_project(&self, name: &str) -> Result<()> {
@@ -592,75 +582,3 @@ impl Drop for ResetOnPanic {
 #[cfg(test)]
 #[path = "projects_tests.rs"]
 mod tests;
-
-impl crate::application::projects::ProjectRuntime for Projects {
-    async fn config(&self) -> std::sync::Arc<Config> {
-        self.configuration().config().await
-    }
-    fn worktree_records(&self) -> crate::worktrees::Store {
-        self.app.workspace.configuration.records.worktrees()
-    }
-    async fn worktree_attachments(&self, worktree: &crate::worktrees::Worktree) -> Vec<String> {
-        self.app.sessions.worktree_attachments(worktree).await
-    }
-    async fn ensure_idle(&self, worktree: &crate::worktrees::Worktree) -> Result<()> {
-        super::worktrees::Worktrees::new(&self.app)
-            .ensure_idle(worktree)
-            .await
-    }
-    async fn prepare(
-        &self,
-        replacement: crate::application::projects::ProjectReplacement,
-    ) -> Result<Option<crate::config::transactions::PreparedConfigChange>> {
-        // Saving a project, even unchanged, is the documented repair for its cache links.
-        let id = replacement.next.id.clone();
-        self.configuration()
-            .prepare_cfg_change(ConfigMutation::ProjectReferences, |cfg| {
-                replacement.apply(cfg)?;
-                Ok(((), true))
-            })
-            .await
-            .map(|((), prepared)| prepared.map(|prepared| prepared.relink(&id)))
-    }
-    async fn commit(
-        &self,
-        prepared: crate::config::transactions::PreparedConfigChange,
-        worktrees: Option<&crate::worktrees::Store>,
-    ) -> Result<()> {
-        if let Some(store) = worktrees {
-            self.configuration()
-                .commit_project_relocation(prepared, store)
-                .await
-        } else {
-            self.configuration().commit_prepared_cfg(prepared).await
-        }
-    }
-    async fn unsaved_project_users(&self, cfg: &Config, project: &str) -> Vec<String> {
-        self.app.sessions.unsaved_project_users(cfg, project).await
-    }
-    async fn temporary_project_exists(&self, name: &str) -> bool {
-        self.app.sessions.temporary_project_exists(name).await
-    }
-    async fn after_relocations(&self) {
-        #[cfg(test)]
-        {
-            let pause = self
-                .app
-                .workspace
-                .worktrees
-                .relocation_pause
-                .lock()
-                .unwrap()
-                .take();
-            if let Some((reached, release)) = pause {
-                reached.notify_one();
-                release.notified().await;
-            }
-        }
-    }
-}
-impl crate::worktrees::relocation::Persistence for Projects {
-    async fn save_worktree_records(&self, store: &crate::worktrees::Store) -> Result<()> {
-        self.app.workspace.configuration.save_worktrees(store).await
-    }
-}

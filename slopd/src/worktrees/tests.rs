@@ -1390,16 +1390,12 @@ async fn relocation_rollback_restores_checkout_registration_and_catalog() {
     let mut relocation = relocation::Relocations::new(store, vec![(0, moved.clone())])
         .expect("test relocation uses a catalog entry that exists");
     relocation
-        .execute(&Worktrees::new(
-            &crate::application::Application::from_runtime(&manager),
-        ))
+        .execute(&manager.workspace.configuration)
         .await
         .unwrap();
     assert_eq!(manager.worktree_records().worktrees[0].path, moved.path);
     relocation
-        .rollback(&Worktrees::new(
-            &crate::application::Application::from_runtime(&manager),
-        ))
+        .rollback(&manager.workspace.configuration)
         .await
         .unwrap();
     assert!(!destination.exists());
@@ -1412,9 +1408,7 @@ async fn relocation_rollback_restores_checkout_registration_and_catalog() {
     );
     // Repeated cleanup remains safe after all moves have been restored.
     relocation
-        .rollback(&Worktrees::new(
-            &crate::application::Application::from_runtime(&manager),
-        ))
+        .rollback(&manager.workspace.configuration)
         .await
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
