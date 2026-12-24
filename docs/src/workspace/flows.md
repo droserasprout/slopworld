@@ -81,7 +81,8 @@ Filters are optional. Columns match by role (`backlog`, `ready`, `in_progress`, 
 ### Inputs
 
 `param.worktree()`, `param.agent()`, `param.card()`, `param.string()`, `param.int()`,
-`param.boolean()` and `param.choice(["a", "b"])` take `default=` and `description=`.
+`param.boolean()` and `param.choice(["a", "b"])` take `description=`. All but
+`param.worktree()` and `param.card()` take `default=`.
 `param.agent(default="attached")` picks an agent attached to the worktree.
 
 ### API by module
@@ -276,7 +277,7 @@ refused and names the live run.
 | `workers_per_day`, `live_workers` | Workers the flow may spawn per day and at once. |
 | `runs_per_minute`, `live_runs` | Starts per minute and live runs at once (20 by default). |
 | `wall_time` | How long a run may live (7 days by default). |
-| `board` | The board the flow edits. |
+| `board` | Board access: `"off"`, `"read"` or `"write"`; full by default. Any other value gives none. |
 
 The daemon also stops a chain of runs started by each other's changes at depth 5, caps a
 run at 1000 calls, and bounds the work of each evaluation. Flow code runs in a separate
