@@ -83,6 +83,14 @@ pub struct SessionRuntime {
     #[cfg(test)]
     pub(crate) landing_record_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    /// Holds a checked land before its merge.
+    #[cfg(test)]
+    pub(crate) landing_merge_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    /// Holds a rebase after it claimed its worktree, before Git runs.
+    #[cfg(test)]
+    pub(crate) worktree_rebase_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     /// Holds a gated finish between its `checking` commit and its round.
     #[cfg(test)]
     pub(crate) finish_round_pause:

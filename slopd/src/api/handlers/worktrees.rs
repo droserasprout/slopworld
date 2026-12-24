@@ -204,7 +204,7 @@ pub(crate) async fn land_worktree(
         },
         skip_checks_reason: q.skip_checks_reason.trim().to_owned(),
     };
-    let admit = manage_admission(&m, &cap, generation);
+    let admit = land_admission(&m, &cap, generation);
     let report = Box::pin(Landing::new(&m).land(request, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -300,6 +300,28 @@ fn manage_admission(
                 m.config_authority.still_admits(&cap, generation)
                     && m.sessions.manage_worktrees_ok(&cap).await,
                 "Worktree management is denied."
+            );
+            Ok(())
+        })
+    }
+}
+
+/// [`manage_admission`] with the Land permission: a land may wait for its turn, and what
+/// admitted the request may be gone by then.
+fn land_admission(
+    m: &App,
+    cap: &Cap,
+    generation: Option<u64>,
+) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
+    let manage = manage_admission(m, cap, generation);
+    let (m, cap) = (m.clone(), cap.clone());
+    move || {
+        let (manage, m, cap) = (manage(), m.clone(), cap.clone());
+        Box::pin(async move {
+            manage.await?;
+            anyhow::ensure!(
+                m.sessions.land_worktrees_ok(&cap).await,
+                "Landing is denied: it needs the Land permission."
             );
             Ok(())
         })

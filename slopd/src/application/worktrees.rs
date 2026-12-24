@@ -8,6 +8,7 @@ use crate::worktrees::checkout::{
     remove_worktree_checkout, validate_external_worktree,
 };
 use crate::worktrees::directories::CreatedDirectories;
+use crate::worktrees::land::{GitCall, GitLog, sweep_ignored};
 use crate::worktrees::relocation::Persistence;
 use crate::worktrees::{Store, Worktree, WorktreePhase, git};
 use anyhow::{Context, Result, anyhow, bail};
@@ -59,6 +60,13 @@ pub(crate) struct WorktreeView {
 pub(crate) struct ProjectCheckouts {
     pub project: String,
     pub worktrees: Vec<WorktreeView>,
+}
+
+/// What a removal's sweep of ignored files did.
+#[derive(Debug)]
+pub(crate) struct Swept {
+    pub calls: Vec<GitCall>,
+    pub done: bool,
 }
 
 struct PreparedWorktree {
@@ -222,6 +230,7 @@ impl<'a> Coordinator<'a> {
                 users.join(", ")
             );
         }
+        self.runtime.ensure_idle(&old).await?;
         let old_path = Path::new(&old.path);
         if old_path.file_name().and_then(|s| s.to_str()) != Some(&old.name) {
             bail!("worktree path does not match its recorded name");
@@ -645,6 +654,29 @@ impl Worktrees {
             }))
             .await
     }
+
+    /// Under the exclusive boundary and catalog guard, before a worktree moves: refuses one
+    /// whose path a land, a rebase or a check uses while it runs with neither guard held.
+    pub(crate) async fn ensure_idle(&self, worktree: &Worktree) -> Result<()> {
+        if self.app.workspace.worktrees.is_occupied(&worktree.id) {
+            bail!(
+                "Worktree {} is being landed or rebased. Try again when that ends.",
+                worktree.name
+            );
+        }
+        let running = super::checks::Checks::new(&self.app)
+            .unfinished(worktree)
+            .await;
+        if !running.is_empty() {
+            bail!(
+                "Worktree {} has queued or running checks: {}. Wait for them or cancel them first.",
+                worktree.name,
+                running.join(", ")
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) async fn worktree_base(
         &self,
         caller: &str,
@@ -786,6 +818,48 @@ impl Worktrees {
         A: Fn() -> F + Send + Sync + 'static,
         F: std::future::Future<Output = Result<()>> + Send,
     {
+        self.remove_claimed(project, selector, options, actor, admit, None)
+            .await
+            .1
+    }
+
+    /// Land's removal: with the branch, after deleting the ignored files, which a removal
+    /// refuses. The claim comes first, so no session can start among files being deleted.
+    /// The sweep is `None` when the claim was refused; a failed one restores the record.
+    pub(crate) async fn sweep_and_remove<A, F>(
+        &self,
+        project: String,
+        id: String,
+        actor: Actor,
+        admit: A,
+    ) -> (Option<Swept>, Result<()>)
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
+        let options = RemovalOptions {
+            delete_branch: true,
+            ..RemovalOptions::default()
+        };
+        self.remove_claimed(project, id, options, actor, admit, Some(GitLog::default()))
+            .await
+    }
+
+    /// The stages of both removals; `sweep` deletes the ignored files, recording its Git
+    /// calls there.
+    async fn remove_claimed<A, F>(
+        &self,
+        project: String,
+        selector: String,
+        options: RemovalOptions,
+        actor: Actor,
+        admit: A,
+        sweep: Option<GitLog>,
+    ) -> (Option<Swept>, Result<()>)
+    where
+        A: Fn() -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
@@ -801,27 +875,46 @@ impl Worktrees {
                         .claim_removal(&project, &selector, options, actor)
                         .await
                 })
-                .await?;
-            let Some(removal) = removal else {
-                return Ok(());
+                .await;
+            let removal = match removal {
+                Ok(Some(removal)) => removal,
+                Ok(None) => return (None, Ok(())),
+                Err(error) => return (None, Err(error)),
             };
             #[cfg(test)]
             test_pause(&manager.app.sessions.worktree_removal_pause).await;
-            let result = remove_worktree_checkout(
-                &removal.project,
-                &removal.worktree,
-                options,
-                &manager.app.workspace.worktrees.branch_deletion,
-            )
-            .await;
-            manager
+            let (swept, result) = match sweep {
+                None => (None, Ok(())),
+                Some(mut log) => {
+                    let result = sweep_ignored(&mut log, Path::new(&removal.worktree.path)).await;
+                    let swept = Swept {
+                        calls: log.take(),
+                        done: result.is_ok(),
+                    };
+                    (Some(swept), result)
+                }
+            };
+            let result = match result {
+                Ok(()) => {
+                    remove_worktree_checkout(
+                        &removal.project,
+                        &removal.worktree,
+                        options,
+                        &manager.app.workspace.worktrees.branch_deletion,
+                    )
+                    .await
+                }
+                Err(error) => Err(error),
+            };
+            let removed = manager
                 .app
                 .sessions
                 .session_read_operation(async {
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
                     coordinator.publish_removal(removal, result).await
                 })
-                .await
+                .await;
+            (swept, removed)
         }))
         .await
     }
@@ -841,9 +934,17 @@ impl Worktrees {
     ) -> Result<crate::worktrees::rebase::Rebased> {
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
-            let _landing = manager.app.workspace.worktrees.landing.lock().await;
-            let worktree = manager.rebase_target(&project, &selector).await?;
-            let mut log = crate::worktrees::land::GitLog::default();
+            let state = &manager.app.workspace.worktrees;
+            let _landing = state.landing.lock().await;
+            let (worktree, _occupied) = {
+                let _mutation = state.mutation.lock().await;
+                let worktree = manager.rebase_target(&project, &selector).await?;
+                let occupied = state.occupy(&worktree.id);
+                (worktree, occupied)
+            };
+            #[cfg(test)]
+            test_pause(&manager.app.sessions.worktree_rebase_pause).await;
+            let mut log = GitLog::default();
             let rebased =
                 crate::worktrees::rebase::rebase(&mut log, Path::new(&worktree.path), &onto)
                     .await?;

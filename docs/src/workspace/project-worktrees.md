@@ -19,7 +19,7 @@ Pick one in **Spawn worker** or agent settings (stop the agent first). Ignore
 ## Renaming
 
 **Rename** moves a managed worktree's directory, not its branch, once attached
-sessions are gone. External checkouts cannot be renamed.
+sessions are gone and no check, land or rebase uses it. External checkouts cannot be renamed.
 
 <a id="remove-a-worktree"></a>
 

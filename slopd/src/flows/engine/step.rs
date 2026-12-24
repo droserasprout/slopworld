@@ -152,6 +152,23 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(self.judge(row, grant))
     }
 
+    /// [`Self::verdict`] now, for an effect that waited after its step's guard: an error
+    /// says why the run may no longer act.
+    pub(crate) async fn still_granted(&self, run: &str) -> Result<()> {
+        let id = run.to_owned();
+        let row = self
+            .db(move |db| runs::load_run(db, &id))
+            .await?
+            .filter(|row| row.status.is_live());
+        let Some(row) = row else {
+            anyhow::bail!("run {run} has ended");
+        };
+        match self.verdict(&row).await? {
+            Guarded::Go(_) => Ok(()),
+            Guarded::Fail(why) => anyhow::bail!(why),
+        }
+    }
+
     async fn read_grant(&self, row: &RunRow) -> Result<Result<Grant, Gone>> {
         let (_, meta) = meta::split(&row.inputs);
         self.run_grant(row, &meta)

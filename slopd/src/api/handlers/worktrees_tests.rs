@@ -354,4 +354,24 @@ async fn land_needs_the_land_permission_and_overrides_need_root() {
     // Admitted: the catalog has no such worktree.
     let missing = land("lander", wire::LandReq::default()).await.unwrap_err();
     assert_eq!(missing.0, StatusCode::BAD_REQUEST);
+    assert!(missing.1.0.error.contains("missing"), "{:?}", missing.1.0);
+
+    // The permission goes while the land waits for another one.
+    let turn = manager.workspace.worktrees.landing.lock().await;
+    let revoke = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let mut config = manager.config_authority.write().await;
+        config
+            .sessions
+            .iter_mut()
+            .find(|session| session.name == "lander")
+            .unwrap()
+            .permissions
+            .land = false;
+        drop(config);
+        drop(turn);
+    };
+    let (revoked, ()) = tokio::join!(land("lander", wire::LandReq::default()), revoke);
+    let revoked = revoked.unwrap_err().1.0;
+    assert!(revoked.error.contains("Landing is denied"), "{revoked:?}");
 }

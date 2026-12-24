@@ -87,8 +87,10 @@ reconciliation uses prepared checkout paths. User procedures belong to
 
 Landing (`application/landing.rs` coordinates, `worktrees/land.rs` runs Git) fast-forwards
 the original checkout's current branch to a worktree's HEAD, records it on linked cards,
-then sweeps ignored files and removes the worktree and its branch through the ordinary
-removal. It holds the gate-free `landing` mutex, not the session boundary or gate, so one
+then removes the worktree and its branch through the ordinary removal, which sweeps
+ignored files once `Removing` is recorded, so no session starts among them. A land may wait
+long for its turn: its admission (credential, worktree management and Land, or the run still
+live) is rechecked when its turn comes, right before the merge and before the removal. It holds the gate-free `landing` mutex, not the session boundary or gate, so one
 lander runs at a time and Git runs unguarded. It reports every blocker at once; only
 `checklist_open` and `review_moved` are overridable, and only by root. It never stashes:
 any dirty or untracked file in the main checkout is `target_dirty`. The merge rechecks the
@@ -121,3 +123,7 @@ A dirty tree, detached HEAD, unknown target, conflict or timeout is an `ok: fals
 A stopped replay is aborted; on timeout Git first gets a SIGTERM grace to drop its locks,
 and files its stopped checkout had begun to add are removed. Only a rebase that moved the
 branch appends `worktree.rebased`. Rewritten commits are unsigned.
+
+A worktree moves (its own rename, or its project's) only while nothing uses its path without a
+guard. A land or rebase claims its worktree with `WorktreeState::occupy`, and check runs are
+queued under the gate; `Worktrees::ensure_idle` refuses the move for either.

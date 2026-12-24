@@ -249,6 +249,50 @@ async fn one_slot_runs_checks_one_after_another_and_a_queued_run_can_be_canceled
 }
 
 #[tokio::test]
+async fn a_worktree_moves_only_when_no_check_waits_or_runs_on_it() {
+    let checks = vec![check("slow", "sleep 30", &[])];
+    let fixture = Fixture::new(checks, Vec::new()).await;
+    let worktrees = crate::application::worktrees::Worktrees::new(&fixture.app);
+    let rename = || worktrees.rename_worktree("repo".into(), TREE.into(), "renamed".into());
+    let started = fixture.start("").await.unwrap();
+    let refused = rename().await.unwrap_err().to_string();
+    assert!(
+        refused.contains("queued or running checks: slow"),
+        "{refused}"
+    );
+    // Renaming the project would move its worktrees too.
+    let projects = crate::application::projects::Projects::new(&fixture.app);
+    let mut project = projects.projects().await.remove(0).config;
+    project.name = "other".into();
+    let refused = projects.update_project("repo", project).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("queued or running checks"),
+        "{refused:#}"
+    );
+    assert!(fixture.path.exists());
+
+    Checks::new(&fixture.app).cancel(&started.runs[0].id).await;
+    fixture.settled(&started.runs[0].id).await;
+    let renamed = rename().await.unwrap();
+    assert!(!fixture.path.exists());
+    // A run queued now finds the worktree where it is.
+    let again = Checks::new(&fixture.app)
+        .start(StartRequest {
+            project: "repo".into(),
+            worktree: renamed.id,
+            check: "slow".into(),
+            trigger: Trigger::Manual,
+            only_worktree: None,
+            actor: crate::flows::events::Actor::Host,
+        })
+        .await
+        .unwrap();
+    Checks::new(&fixture.app).cancel(&again.runs[0].id).await;
+    let ended = fixture.settled(&again.runs[0].id).await;
+    assert_eq!(ended.status, RunStatus::Canceled, "{ended:?}");
+}
+
+#[tokio::test]
 async fn refusals_name_what_is_missing() {
     let none = Fixture::new(Vec::new(), Vec::new()).await;
     let error = none.start("").await.unwrap_err().to_string();

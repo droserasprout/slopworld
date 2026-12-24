@@ -28,8 +28,40 @@ pub(crate) struct WorktreeState {
     /// One lander at a time (`application/landing.rs`), taken with no session boundary or
     /// `mutation` held; removal takes those itself.
     pub(crate) landing: tokio::sync::Mutex<()>,
+    /// The worktree a land or rebase works in ([`WorktreeState::occupy`]).
+    occupied: std::sync::Mutex<Option<String>>,
     #[cfg(test)]
     pub(crate) relocation_pause: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+}
+
+/// Keeps a worktree where it is while Git runs in it with neither guard held.
+pub(crate) struct Occupied<'a>(&'a WorktreeState);
+
+impl Drop for Occupied<'_> {
+    fn drop(&mut self) {
+        *self.0.occupied() = None;
+    }
+}
+
+impl WorktreeState {
+    /// Claims the worktree `id` for a land or rebase until the guard drops. The caller holds
+    /// `landing` for as long, and `mutation` while it selects the record and claims it, so
+    /// no move is between its check and its rename.
+    pub(crate) fn occupy(&self, id: &str) -> Occupied<'_> {
+        *self.occupied() = Some(id.to_owned());
+        Occupied(self)
+    }
+
+    /// Whether a land or rebase works in the worktree `id`. The caller holds `mutation`.
+    pub(crate) fn is_occupied(&self, id: &str) -> bool {
+        self.occupied().as_deref() == Some(id)
+    }
+
+    fn occupied(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.occupied
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 impl Workspace {

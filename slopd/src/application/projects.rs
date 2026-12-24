@@ -15,6 +15,13 @@ pub(crate) trait ProjectRuntime: crate::worktrees::relocation::Persistence + Syn
         &self,
         worktree: &Worktree,
     ) -> impl std::future::Future<Output = Vec<String>> + Send;
+    /// Refuses a worktree whose path is in use by Git or a check ([`Worktrees::ensure_idle`]).
+    ///
+    /// [`Worktrees::ensure_idle`]: super::worktrees::Worktrees::ensure_idle
+    fn ensure_idle(
+        &self,
+        worktree: &Worktree,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
     fn prepare(
         &self,
         replacement: ProjectReplacement,
@@ -272,6 +279,7 @@ async fn plan_relocations(
                     users.join(", ")
                 );
             }
+            runtime.ensure_idle(w).await?;
             let old_path = Path::new(&w.path);
             if old_path.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
                 bail!("worktree path does not match its recorded name");
@@ -594,6 +602,11 @@ impl crate::application::projects::ProjectRuntime for Projects {
     }
     async fn worktree_attachments(&self, worktree: &crate::worktrees::Worktree) -> Vec<String> {
         self.app.sessions.worktree_attachments(worktree).await
+    }
+    async fn ensure_idle(&self, worktree: &crate::worktrees::Worktree) -> Result<()> {
+        super::worktrees::Worktrees::new(&self.app)
+            .ensure_idle(worktree)
+            .await
     }
     async fn prepare(
         &self,

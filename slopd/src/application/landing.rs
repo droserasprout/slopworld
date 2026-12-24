@@ -13,7 +13,6 @@
 use crate::application::Application;
 use crate::application::boards::LandingCard;
 use crate::config::{ProjectCfg, expand};
-use crate::worktrees::checkout::RemovalOptions;
 use crate::worktrees::land::{self, GitCall, GitLog, LandCommit, Observation, PATH_LIMIT};
 use crate::worktrees::{LandedTip, Worktree, WorktreePhase};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -471,7 +470,8 @@ impl Landing {
     }
 
     /// Owned: a dropped request cannot stop the merge or the removal half-way.
-    /// `admit` rechecks the requester before the removal claims its record.
+    /// `admit` rechecks the requester: once this land has its turn, right before the merge,
+    /// and before the removal claims its record. A land may wait long for its turn.
     pub(crate) async fn land<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
     where
         A: Fn() -> F + Send + Sync + 'static,
@@ -493,9 +493,20 @@ impl Landing {
         A: Fn() -> F + Send + Sync + 'static,
         F: std::future::Future<Output = Result<()>> + Send,
     {
-        let _landing = self.app.workspace.worktrees.landing.lock().await;
+        let state = &self.app.workspace.worktrees;
+        let _landing = state.landing.lock().await;
         let options = request.options;
-        let selected = self.select(&request.project, &request.selector).await?;
+        let (selected, _occupied) = self
+            .app
+            .sessions
+            .session_read_operation(async {
+                admit().await?;
+                let _mutation = state.mutation.lock().await;
+                let selected = self.select(&request.project, &request.selector).await?;
+                let occupied = state.occupy(&selected.worktree.id);
+                anyhow::Ok((selected, occupied))
+            })
+            .await?;
         let mut report = LandReport::default();
         let mut log = GitLog::default();
 
@@ -507,6 +518,13 @@ impl Landing {
             Self::plan(&mut report, &readiness, &selected, &request);
             return Ok(report);
         }
+
+        #[cfg(test)]
+        super::worktrees::test_pause(&self.app.sessions.landing_merge_pause).await;
+        self.app
+            .sessions
+            .session_read_operation(async { admit().await })
+            .await?;
 
         // Commit: the fast-forward, unless an earlier land got that far.
         let Some(merged) = Self::merge(&mut report, &mut log, &readiness, &selected).await else {
@@ -552,7 +570,6 @@ impl Landing {
         }
         self.clean_up(
             &mut report,
-            &mut log,
             &readiness,
             selected,
             request.lander.actor.clone(),
@@ -745,7 +762,6 @@ impl Landing {
     async fn clean_up<A, F>(
         &self,
         report: &mut LandReport,
-        log: &mut GitLog,
         readiness: &Readiness,
         selected: Selected,
         lander: crate::flows::events::Actor,
@@ -769,30 +785,29 @@ impl Landing {
             report.step("remove", StepState::Skipped, why);
             return;
         }
-        let swept = land::sweep_ignored(log, Path::new(&selected.worktree.path)).await;
-        let calls = log.take();
-        if let Err(error) = swept {
-            report.traced("sweep", StepState::Failed, format!("{error:#}"), calls);
-            report.step(
-                "remove",
-                StepState::Skipped,
-                "run land again, or `slopctl worktree remove --delete-branch`",
-            );
-            return;
-        }
-        report.traced("sweep", StepState::Ok, "removed ignored files", calls);
-        let removed = crate::application::worktrees::Worktrees::new(&self.app)
-            .remove_selected_worktree(
-                selected.project.name,
-                selected.worktree.id,
-                RemovalOptions {
-                    delete_branch: true,
-                    ..RemovalOptions::default()
-                },
-                lander,
-                admit,
-            )
+        let (swept, removed) = crate::application::worktrees::Worktrees::new(&self.app)
+            .sweep_and_remove(selected.project.name, selected.worktree.id, lander, admit)
             .await;
+        match (swept, &removed) {
+            (Some(swept), Err(error)) if !swept.done => {
+                report.traced(
+                    "sweep",
+                    StepState::Failed,
+                    format!("{error:#}"),
+                    swept.calls,
+                );
+                report.step(
+                    "remove",
+                    StepState::Skipped,
+                    "run land again, or `slopctl worktree remove --delete-branch`",
+                );
+                return;
+            }
+            (Some(swept), _) => {
+                report.traced("sweep", StepState::Ok, "removed ignored files", swept.calls);
+            }
+            (None, _) => report.step("sweep", StepState::Skipped, "the removal did not start"),
+        }
         match removed {
             Ok(()) => report.step(
                 "remove",

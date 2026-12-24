@@ -143,6 +143,11 @@ impl Checks {
         )
         .await?;
         let inputs_changed = crate::checks::inputs_changed(&changed);
+        // The worktree may have moved during the Git reads. From here until its runs end it
+        // stays: moves hold this guard and refuse a worktree with unfinished runs.
+        let _mutation = self.app.workspace.worktrees.mutation.lock().await;
+        let target = self.target(target.project, &target.worktree.id)?;
+        let checks = &target.project.checks;
         let mut started = Started::default();
         for check in checks {
             if named.is_some_and(|name| name != check.name) {
@@ -208,6 +213,16 @@ impl Checks {
             .lock()
             .await
             .list(project_id, Some(worktree_id))
+    }
+
+    /// The names of the checks queued or running on a worktree.
+    pub(crate) async fn unfinished(&self, worktree: &Worktree) -> Vec<String> {
+        self.worktree_runs(&worktree.project_id, &worktree.id)
+            .await
+            .into_iter()
+            .filter(|run| !run.status.is_terminal())
+            .map(|run| run.check)
+            .collect()
     }
 
     /// A finished run recorded as if it had run, for tests of what runs vouch for.
@@ -321,6 +336,8 @@ impl Checks {
         deadline_ms: Option<u64>,
     ) -> Result<Result<Option<CheckRun>, String>> {
         let id = run.id.as_str();
+        // As in `start`: the worktree stays where it is found.
+        let _mutation = self.app.workspace.worktrees.mutation.lock().await;
         let (target, check) = match self.interrupted_target(run).await {
             Ok(found) => found,
             Err(error) => return Ok(Err(format!("{error:#}"))),

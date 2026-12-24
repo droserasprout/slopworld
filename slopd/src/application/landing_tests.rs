@@ -7,6 +7,7 @@ use crate::shared::wire::{BoardEdit, ProjectBoard};
 use crate::test_support::run_git;
 use crate::worktrees::Store;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PROJECT: &str = "2222222222222222";
 const TREE: &str = "1111111111111111";
@@ -177,21 +178,16 @@ impl Fixture {
         options: LandOptions,
         reason: &str,
     ) -> LandReport {
+        let options = LandOptions {
+            skip_checks: !reason.is_empty(),
+            ..options
+        };
+        let request = LandRequest {
+            skip_checks_reason: reason.into(),
+            ..request(lander, options)
+        };
         Landing::new(&self.app)
-            .land(
-                LandRequest {
-                    expected_head: None,
-                    project: "repo".into(),
-                    selector: "feature".into(),
-                    lander,
-                    options: LandOptions {
-                        skip_checks: !reason.is_empty(),
-                        ..options
-                    },
-                    skip_checks_reason: reason.into(),
-                },
-                || async { Ok(()) },
-            )
+            .land(request, || async { Ok(()) })
             .await
             .unwrap()
     }
@@ -207,6 +203,31 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         drop(std::fs::remove_dir_all(&self.trees));
         drop(std::fs::remove_dir_all(&self.root));
+    }
+}
+
+fn request(lander: Lander, options: LandOptions) -> LandRequest {
+    LandRequest {
+        expected_head: None,
+        project: "repo".into(),
+        selector: "feature".into(),
+        lander,
+        options,
+        skip_checks_reason: String::new(),
+    }
+}
+
+/// An admission that `revoked` turns down, as a revoked credential or permission would.
+fn admission(
+    revoked: &Arc<AtomicBool>,
+) -> impl Fn() -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync + 'static {
+    let revoked = Arc::clone(revoked);
+    move || {
+        let revoked = Arc::clone(&revoked);
+        Box::pin(async move {
+            ensure!(!revoked.load(Ordering::SeqCst), "Landing is denied.");
+            Ok(())
+        })
     }
 }
 
@@ -457,6 +478,110 @@ async fn a_removal_during_the_landed_record_appends_after_it() {
         .map(|event| event.kind.name())
         .collect();
     assert_eq!(names, ["worktree.landed", "worktree.removed"]);
+}
+
+#[tokio::test]
+async fn a_land_whose_admission_ends_before_its_merge_changes_nothing() {
+    let fixture = Fixture::new(Vec::new()).await;
+    let before = fixture.main_head();
+    let landing = Landing::new(&fixture.app);
+
+    // Revoked while the land waits for its turn.
+    let revoked = Arc::new(AtomicBool::new(false));
+    let turn = fixture.app.workspace.worktrees.landing.lock().await;
+    let queued = landing.land(request(host(), LandOptions::default()), admission(&revoked));
+    let revoke = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        revoked.store(true, Ordering::SeqCst);
+        drop(turn);
+    };
+    let (refused, ()) = within_seconds(Box::pin(async { tokio::join!(queued, revoke) })).await;
+    assert!(refused.unwrap_err().to_string().contains("denied"));
+    assert_eq!(fixture.main_head(), before);
+
+    // Revoked between the check and the merge.
+    let revoked = Arc::new(AtomicBool::new(false));
+    let (reached, release) = pause(&fixture.manager.landing_merge_pause);
+    let checked = landing.land(request(host(), LandOptions::default()), admission(&revoked));
+    let revoke = async {
+        reached.notified().await;
+        revoked.store(true, Ordering::SeqCst);
+        release.notify_one();
+    };
+    let (refused, ()) = within_seconds(Box::pin(async { tokio::join!(checked, revoke) })).await;
+    assert!(refused.unwrap_err().to_string().contains("denied"));
+    assert_eq!(fixture.main_head(), before);
+    assert!(fixture.path.exists());
+}
+
+#[tokio::test]
+async fn ignored_files_are_deleted_only_once_the_removal_claimed_the_worktree() {
+    let fixture = Fixture::new(Vec::new()).await;
+    std::fs::write(fixture.path.join(".gitignore"), ".env\n").unwrap();
+    run_git(&fixture.path, &["add", ".gitignore"]);
+    run_git(&fixture.path, &["commit", "-qm", "Ignore .env"]);
+    let ignored = fixture.path.join(".env");
+    std::fs::write(&ignored, "SECRET=1").unwrap();
+    let (reached, release) = pause(&fixture.manager.worktree_removal_pause);
+    let claimed = async {
+        reached.notified().await;
+        let phase = fixture.manager.worktree_records().worktrees[0].phase;
+        let kept = ignored.exists();
+        release.notify_one();
+        (phase, kept)
+    };
+    let (report, (phase, kept)) = within_seconds(Box::pin(async {
+        tokio::join!(fixture.land(host(), LandOptions::default()), claimed)
+    }))
+    .await;
+    assert_eq!(phase, WorktreePhase::Removing);
+    assert!(kept, "swept before the claim");
+    assert_eq!(step(&report, "sweep").state, StepState::Ok, "{report:?}");
+    assert_eq!(step(&report, "remove").state, StepState::Ok, "{report:?}");
+    assert!(!fixture.path.exists());
+}
+
+#[tokio::test]
+async fn a_worktree_cannot_be_renamed_while_a_rebase_or_land_works_in_it() {
+    use crate::flows::events::Actor;
+    let fixture = Fixture::new(Vec::new()).await;
+    let worktrees = crate::application::worktrees::Worktrees::new(&fixture.app);
+    let rename = || worktrees.rename_worktree("repo".into(), TREE.into(), "renamed".into());
+    let busy = async |reached: Arc<tokio::sync::Notify>, release: Arc<tokio::sync::Notify>| {
+        reached.notified().await;
+        let refused = rename().await;
+        release.notify_one();
+        refused.unwrap_err().to_string()
+    };
+
+    let (reached, release) = pause(&fixture.manager.worktree_rebase_pause);
+    let rebase = worktrees.rebase_worktree(
+        PROJECT.into(),
+        "feature".into(),
+        "master".into(),
+        Actor::Host,
+    );
+    let (rebased, refused) = within_seconds(Box::pin(async {
+        tokio::join!(rebase, busy(reached, release))
+    }))
+    .await;
+    assert!(refused.contains("being landed or rebased"), "{refused}");
+    assert!(rebased.unwrap().ok);
+
+    let (reached, release) = pause(&fixture.manager.landing_merge_pause);
+    let kept = LandOptions {
+        keep_worktree: true,
+        ..Default::default()
+    };
+    let (report, refused) = within_seconds(Box::pin(async {
+        tokio::join!(fixture.land(host(), kept), busy(reached, release))
+    }))
+    .await;
+    assert!(refused.contains("being landed or rebased"), "{refused}");
+    assert!(report.landed, "{report:?}");
+
+    // Nothing works in it any more.
+    assert_eq!(rename().await.unwrap().name, "renamed");
 }
 
 type PauseSlot = std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;

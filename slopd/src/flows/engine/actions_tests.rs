@@ -26,9 +26,13 @@ async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_canc
         id: "a1".to_owned(),
         name: "slop-1".to_owned(),
     };
+    // An effect that waited asks again before it acts.
+    h.engine.still_granted(&run).await.unwrap();
     let row = h.engine.act(&run, RunAction::Cancel, &by).await.unwrap();
     assert_eq!(row.status, RunStatus::Cancelled);
     assert_eq!(row.error.as_deref(), Some("cancelled by slop-1"));
+    let ended = h.engine.still_granted(&run).await.unwrap_err();
+    assert!(ended.to_string().contains("has ended"), "{ended}");
     // Its lane cleans up, once.
     h.settle().await;
     assert!(h.pending_cleanups().await.is_empty());

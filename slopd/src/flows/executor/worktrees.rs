@@ -224,7 +224,7 @@ async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
         options: LandOptions::default(),
         skip_checks_reason: String::new(),
     };
-    let result = match Box::pin(Landing::new(app).land(request, || async { Ok(()) })).await {
+    let result = match Box::pin(Landing::new(app).land(request, still_granted(app, ctx))).await {
         Ok(report) => values::LandResult {
             ok: report.landed,
             error: refusal(&report),
@@ -241,6 +241,25 @@ async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
         },
     };
     done(result)
+}
+
+/// The run may still act: a land may wait for its turn, and the step's guard is long past
+/// by then. Only the engine runs calls, so without one (tests) nothing can end the run.
+fn still_granted(
+    app: &Application,
+    ctx: &RunContext,
+) -> impl Fn() -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync + 'static {
+    let engine = app.services.flow_engine.get().cloned();
+    let run = ctx.run.clone();
+    move || {
+        let (engine, run) = (engine.clone(), run.clone());
+        Box::pin(async move {
+            match engine {
+                Some(engine) => engine.still_granted(&run).await,
+                None => Ok(()),
+            }
+        })
+    }
 }
 
 /// Why a land did not happen, or what failed after it: its blockers, else failed steps.
