@@ -47,7 +47,7 @@ value capped by that fresh access, so an edit only narrows current policy; unedi
 settings take the fresh value.
 A refusal or a vanished parent (for example an exited one-shot orchestrator) fails
 the task. A direct `agent start` of a queued worker bypasses the cap; dispatch then delivers
-its worker prompt. The queue is in memory only: recovery after a restart fails queued
+its first message. The queue is in memory only: recovery after a restart fails queued
 workers' tasks because their panes never existed, and a queued one-shot's new checkout is
 removed only by a detached task at shutdown, so it can outlive the daemon.
 
@@ -119,7 +119,7 @@ viewers before stopping them. Stop, forget, and restart retain guards through cl
 after disconnect.
 
 See [redeploy](daemon-redeploy.md) for adoption, `web/src/sidebar/tree/` for hierarchy,
-[Workers settings](../docs/src/customization/settings.md#workers) for prompt policy,
+[Instructions settings](../docs/src/customization/settings.md#instructions) for the briefing rules,
 and [slopctl](../docs/src/reference/slopctl.md) for commands.
 
 ## Delegation and permissions
@@ -127,11 +127,16 @@ and [slopctl](../docs/src/reference/slopctl.md) for commands.
 `config/worker_policy.rs` owns portable delegation settings. Delegation is opt-in
 per agent or template. The caller's policy controls spawning;
 the child template may narrow inherited delegation, permissions, and template selection.
-The daemon owns only the shared initial worker prompt. It starts the worker; the flow
-itself comes from `slopctl prime` (`bin/slopctl/commands/prime.rs`), which the app
-`briefing` features run on session start, so it returns after compaction. The prompt
-still asks apps without hooks to run prime. Spawn captures the parent
-state ID and the child’s initial policy.
+A worker's first message is fixed (`WORKER_PROMPT` in `application/workers.rs`) and names
+one command, `slopctl task accept`, which prints the task, how to report on it, and a
+pointer to `slopctl prime` for apps without session-start hooks. The app `briefing`
+features run prime on session start, so it returns after compaction. Spawn captures the
+parent state ID and the child’s initial policy.
+`application/briefing.rs` chooses the rules prime prints from the caller's permissions,
+the global settings and its project, so an agent never reads a rule it may not follow;
+`shared/briefing.rs` holds the built-in texts and limits, and `slopctl`
+(`commands/prime.rs`) lays them out below the size at which Claude Code stops showing
+hook output whole. A new limit or section must keep the longest briefing within that.
 `config/permissions.rs` owns current CLI/API action scopes. Permission edits apply to
 existing workers immediately. Parent identity remains captured. Worker spawning and template restrictions remain independent.
 
@@ -148,5 +153,5 @@ then revalidate authority, task state, and run identity. Exclusive admission spa
 submission; lost readiness fails without another wait. Delivery rechecks
 the foreground command before paste and Enter to avoid sending input to a shell
 after agent exit. Follow-ups deliver the supplied text directly. One that reopens a
-finished task ([tasks](agent-tasks.md)) appends a fixed notice asking for accept, then
-finish or fail, since the worker prompt arrived only at spawn.
+finished task ([tasks](agent-tasks.md)) appends a fixed notice asking for accept, which
+prints the task and its reporting commands again.

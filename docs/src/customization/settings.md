@@ -54,10 +54,27 @@ for changes** polls every few seconds instead, on this device.
 
 See [Storage and caches](../maintenance/storage.md) for **Settings > Storage**.
 
+## Instructions
+
+**Settings > Agents > Instructions** edits the rules in every agent's
+[briefing](../reference/slopctl.md#agent-briefing): **Worktrees**, **Delegation**, **Board**
+and **Asking the user**. Clear a checkbox to leave a rule out.
+
+- A text has at most 1,200 characters. Blank or **Reset** returns to the built-in text,
+  which follows updates.
+- `{{ in_progress }}` and `{{ blocked }}` become the names of the board's columns with
+  those [roles](../workspace/board.md).
+- An agent without the permission for a rule gets a fixed line instead, or nothing.
+- Changes reach an agent at its next start, after compaction, or when it runs
+  `slopctl prime`.
+
+A project adds its own text in the
+[project editor](../workspace/configuring-projects.md#project-setup).
+
 ## Workers
 
-**Settings > Agents > Workers** sets **Initial worker instructions** (new workers) and
-**Most running workers** (0: no limit; see [slopctl](../reference/slopctl.md#workers-and-templates)).
+**Settings > Agents > Workers** sets **Most running workers** (0: no limit; see
+[slopctl](../reference/slopctl.md#workers-and-templates)).
 Delegation is set per agent in [Edit agent > Permissions](../agents/agent-collaboration.md#parent-worker-access).
 
 ## Notifications

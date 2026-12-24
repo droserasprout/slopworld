@@ -18,6 +18,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `GET` | `/api/boards` | `scoped` | `Empty` | `BoardCatalog` |
 | `POST` | `/api/boards` | `scoped` | `BoardEdit` | `BoardCatalog` |
 | `GET` | `/api/boards/attachments/:id` | `scoped` | `Empty` | `BoardAttachmentData` |
+| `GET` | `/api/briefing` | `scoped` | `Empty` | `BriefingReply` |
 | `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
 | `GET` | `/api/checks` | `scoped` | `Empty` | `CheckRuns` |
 | `POST` | `/api/checks` | `scoped` | `StartChecksReq` | `StartChecksReply` |

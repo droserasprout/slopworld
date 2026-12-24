@@ -14,6 +14,9 @@ A project is the folder its agents work in, plus the extra paths they share.
 Agents read and write the project directory. The **Access** tab hides or shares paths
 and sets build caches ([Project access](project-mounts.md)); **Worktrees** manages Git
 checkouts of a saved project ([Project worktrees](project-worktrees.md)).
+**Instructions** adds up to 2,000 characters to the
+[briefing](../reference/slopctl.md#agent-briefing) of every agent in the project, after
+the global [rules](../customization/settings.md#instructions).
 
 ## Scratch projects
 

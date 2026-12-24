@@ -70,9 +70,10 @@ slopctl task delegate AGENT "task description"
 slopctl task wait ID
 ```
 
-The recipient runs `slopctl task show ID`, `task accept --id ID`,
-`task progress --id ID "note"`, then `task finish --id ID "result"` or
-`task fail --id ID "reason"`.
+The recipient runs `slopctl task accept --id ID`, which prints the task and the commands
+to report on it: `task progress --id ID "note"`, then `task finish --id ID "result"` or
+`task fail --id ID "reason"`. These three print only the task's header line;
+`task show ID` prints the whole task.
 
 A task can ask for a [structured result](../agents/agent-collaboration.md#structured-results):
 `--result NAME=KIND` on `task delegate` or `worker spawn`, where `KIND` is `text`, `int`,
@@ -334,7 +335,7 @@ A spawn over the cap still creates its session and task; `task show` (not
 first once the parent passes again (same agent or unrotated root credential, current
 spawn policy, current access, which the worker gets); otherwise the task fails. `slopctl worker queue` lists waiting spawns (agents: their
 project's); `task cancel ID` drops one; `agent start` skips queue and cap but still
-sends the worker prompt. A daemon restart clears the queue and fails those tasks.
+sends the worker its first message. A daemon restart clears the queue and fails those tasks.
 
 ### Usage and agents
 
@@ -350,15 +351,27 @@ manages it.
 
 ## Agent briefing
 
-`slopctl prime` prints the calling agent's name, project, open tasks (or the
-`SLOPWORLD_TASK_ID` launch task), cards linked to those tasks or assigned to it outside
-the `done`-role column (all, without roles), the flows of its project with their
-triggers, inputs and start command (left out when there are none or they cannot be
-read), and the house rules for worktrees, delegation, tasks, the board and asking the
-user through `decision ask`. The Claude Code and Codex
-`briefing` feature runs it at session start and after compaction
-([App features](../sandbox/sandbox-presets.md#app-features)). An unreadable section,
-such as the board without permission, becomes one line; the command still succeeds.
+`slopctl prime` prints, for the calling agent:
+
+- its name and project, and its open tasks (or the `SLOPWORLD_TASK_ID` launch task);
+- cards linked to those tasks or assigned to it outside the `done`-role column (all,
+  without roles);
+- how work is done: a fixed part about tasks, then the
+  [rules](../customization/settings.md#instructions) for worktrees, delegation, the board
+  and asking the user. A rule the agent lacks the permission for becomes a fixed line or
+  is left out;
+- the project's own [instructions](../workspace/configuring-projects.md#project-setup);
+- the project's flows with their description and start command; workers get only their
+  number.
+
+It stays below 9,500 characters, because Claude Code does not show an agent longer hook
+output whole. A longer briefing first counts its flows, then its cards, instead of
+listing them.
+
+The Claude Code and Codex `briefing` feature runs it at session start and after
+compaction ([App features](../sandbox/sandbox-presets.md#app-features)). An unreadable
+section, such as the board without permission, becomes one line; the command still
+succeeds.
 
 ## Diagnostics
 

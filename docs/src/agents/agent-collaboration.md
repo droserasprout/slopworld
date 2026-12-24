@@ -19,11 +19,12 @@ one task. Saved permissions set each agent's access; host sessions use the root 
 
 4. Follow it with **Task: Open** in the command palette, or `slopctl task wait ID`.
 
-The worker runs the [task commands](../reference/slopctl.md#task-commands) on
-`$SLOPWORLD_TASK_ID`. Claude Code and Codex workers with the `briefing` app feature get
-the [agent briefing](../reference/slopctl.md#agent-briefing), also after compaction;
-the worker prompt in **Settings > Agents > Workers** tells other apps to run
-`slopctl prime`. For file changes see [Git](../workspace/review-changes.md) and
+The worker's first message tells it to run `slopctl task accept`, which prints the task
+and [how to report on it](../reference/slopctl.md#task-commands). Claude Code and Codex
+workers with the `briefing` app feature also get the
+[agent briefing](../reference/slopctl.md#agent-briefing) at start and after compaction;
+others are told to run `slopctl prime`. Its rules are in
+[Settings](../customization/settings.md#instructions). For file changes see [Git](../workspace/review-changes.md) and
 [worktrees](../workspace/project-worktrees.md#create-and-use-a-worktree). Cleanup,
 `--one-shot` and retries: [Workers and templates](../reference/slopctl.md#workers-and-templates).
 
