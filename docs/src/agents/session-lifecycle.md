@@ -11,10 +11,13 @@
 | Restart | Fresh process with saved settings. | Kept. |
 | Reboot the host | Ends. | Agents start again per autostart. |
 | Reset private state | Stops the agent. | Private state goes to trash. |
-| Delete | Must be stopped first. | Private state goes to trash; project files stay. |
+| Remove | Must be stopped first. | Private state goes to trash; project files stay. |
 
-These actions are in an agent row's context menu; Resume is also **R** and in the
-command palette, but not for workers and host shells. **Autostart** starts an agent
+**Start**, **Stop**, **Resume** and **Remove** are in an agent row's context menu.
+**Agent: Restart** and **Agent: Reset private state** are in the command palette; the
+agent editor also has **Reset private state**. From a shell, run
+`slopctl agent restart NAME`. Resume is also **R** and in the command palette; workers and
+host shells have no Resume. **Autostart** starts an agent
 with the daemon; one you stop stays stopped until then. See also
 [auto-resume](configuring-agents.md#preview-and-restart) and
 [Applying changes](../customization/settings.md#applying-changes).
