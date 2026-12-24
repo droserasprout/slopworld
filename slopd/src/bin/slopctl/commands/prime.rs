@@ -304,40 +304,38 @@ fn open_cards(catalog: &BoardCatalog, session: &str, tasks: &[&str]) -> Vec<Card
 struct Detail {
     flows: bool,
     cards: bool,
-    /// The task body's budget, at most [`TASK_BODY_LIMIT`].
-    task_body: usize,
+    /// The budget for the text of all shown tasks, on top of the limit of each.
+    task_text: usize,
 }
 
 /// The briefing as printed, within [`BRIEFING_LIMIT`]: when it is too long, the flow list
-/// and then the card list become a count, and then the task's body gives way to the rules
-/// and the project's text, which no other command shows. Task bodies and card titles come
-/// from other agents, so the text is made safe to print first, which can lengthen it.
+/// and then the card list become a count, and then the text of the tasks gives way to the
+/// rules and the project's text, which no other command shows. Task bodies and card titles
+/// come from other agents, so the text is made safe to print first, which can lengthen it.
 fn compose(briefing: &Briefing<'_>) -> String {
-    let print = |flows, cards, task_body| {
+    let print = |flows, cards, task_text| {
         terminal_safe(&render(
             briefing,
             Detail {
                 flows,
                 cards,
-                task_body,
+                task_text,
             },
         ))
     };
     for (flows, cards) in [(true, true), (false, true), (false, false)] {
-        let text = print(flows, cards, TASK_BODY_LIMIT);
+        let text = print(flows, cards, usize::MAX);
         if length(&text) <= BRIEFING_LIMIT {
             return text;
         }
     }
-    let without_body = print(false, false, 0);
-    let room = BRIEFING_LIMIT
-        .saturating_sub(length(&without_body) + QUOTED_BREAK)
-        .min(TASK_BODY_LIMIT);
+    let bare = print(false, false, 0);
+    let room = BRIEFING_LIMIT.saturating_sub(length(&bare) + QUOTED_BREAK);
     let text = print(false, false, room);
     if length(&text) <= BRIEFING_LIMIT {
         return text;
     }
-    cut_to_limit(&without_body)
+    cut_to_limit(&bare)
 }
 
 fn length(text: &str) -> usize {
@@ -401,7 +399,7 @@ fn render(briefing: &Briefing<'_>, detail: Detail) -> String {
         Tasks::One(id, task) => {
             out.push_str("\n## Your task\n");
             match task {
-                Ok(task) => render_task(&mut out, id, task, detail.task_body),
+                Ok(task) => render_task(&mut out, id, task, detail.task_text),
                 Err(error) => writeln!(out, "Task `{id}` could not be read: {error}")
                     .expect("writing to a String cannot fail"),
             }
@@ -414,8 +412,11 @@ fn render(briefing: &Briefing<'_>, detail: Detail) -> String {
                 tasks.len()
             )
             .expect("writing to a String cannot fail");
-            for task in tasks.iter().take(TASK_LIMIT) {
-                render_task_line(&mut out, task);
+            let shown = tasks.len().min(TASK_LIMIT);
+            let mut room = detail.task_text;
+            for (n, task) in tasks.iter().take(shown).enumerate() {
+                // An even share of what is left, so short summaries leave more to the rest.
+                room -= render_task_line(&mut out, task, room / (shown - n));
             }
             if tasks.len() > TASK_LIMIT {
                 writeln!(
@@ -646,7 +647,7 @@ fn identifier(name: &str) -> bool {
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render_task(out: &mut String, id: &str, task: &Value, body_limit: usize) {
+fn render_task(out: &mut String, id: &str, task: &Value, room: usize) {
     let text = |key: &str| task[key].as_str().unwrap_or("?");
     writeln!(
         out,
@@ -656,7 +657,7 @@ fn render_task(out: &mut String, id: &str, task: &Value, body_limit: usize) {
     )
     .expect("writing to a String cannot fail");
     let body = task["body"].as_str().unwrap_or("").trim();
-    let shown = fitting(body, body_limit);
+    let shown = fitting(body, room.min(TASK_BODY_LIMIT));
     for line in shown.lines() {
         writeln!(out, "> {line}").expect("writing to a String cannot fail");
     }
@@ -671,8 +672,9 @@ fn render_task(out: &mut String, id: &str, task: &Value, body_limit: usize) {
     }
 }
 
+/// One task's line with its summary cut to `room`; returns how much of it the summary took.
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render_task_line(out: &mut String, task: &Value) {
+fn render_task_line(out: &mut String, task: &Value, room: usize) -> usize {
     let text = |key: &str| task[key].as_str().unwrap_or("?");
     let first = task["body"]
         .as_str()
@@ -681,7 +683,7 @@ fn render_task_line(out: &mut String, task: &Value) {
         .lines()
         .next()
         .unwrap_or("");
-    let shown = fitting(first, SUMMARY_LIMIT);
+    let shown = fitting(first, room.min(SUMMARY_LIMIT));
     let more = if shown.len() < first.len() { "…" } else { "" };
     writeln!(
         out,
@@ -691,6 +693,7 @@ fn render_task_line(out: &mut String, task: &Value) {
         text("status")
     )
     .expect("writing to a String cannot fail");
+    length(&terminal_safe(&shown))
 }
 
 #[cfg(test)]

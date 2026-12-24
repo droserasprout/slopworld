@@ -841,6 +841,55 @@ fn escapes_in_several_tasks_leave_the_project_instructions_whole() {
 }
 
 #[test]
+fn the_summaries_of_several_tasks_are_shortened_before_the_project_instructions_are_cut() {
+    let with = |crabs: usize, first: &str| {
+        let mut briefing = longest();
+        for rule in &mut briefing.rules.as_mut().unwrap().rules {
+            rule.text = format!("{}{}", "r".repeat(RULE_LIMIT - crabs), "🦀".repeat(crabs));
+        }
+        let Tasks::Several(tasks) = &mut briefing.tasks else {
+            panic!("the longest briefing lists several tasks");
+        };
+        tasks[0]["body"] = json!(first);
+        compose(&briefing)
+    };
+    let long = "é".repeat(SUMMARY_LIMIT + 1);
+    // A short summary leaves its share to the others; the last case has almost no room.
+    for (crabs, first, kept) in [
+        (200, long.as_str(), 40),
+        (200, "Short.", 50),
+        (290, &long, 1),
+    ] {
+        let text = with(crabs, first);
+        assert!(length(&text) <= BRIEFING_LIMIT, "{}", length(&text));
+        assert!(
+            text.contains(&format!("\n{}\n", "é".repeat(PROJECT_TEXT_LIMIT))),
+            "{text}"
+        );
+        assert!(!text.contains("too long"), "{text}");
+        for n in 0..TASK_LIMIT {
+            let line = format!("- `{n:016}` from `flow:feature#2110a007`, status accepted: ");
+            let (_, rest) = text
+                .split_once(&line)
+                .unwrap_or_else(|| panic!("{line}: {text}"));
+            let summary = rest.lines().next().unwrap();
+            if n == 0 && first == "Short." {
+                assert_eq!(summary, first);
+            } else {
+                assert!(
+                    summary.ends_with('…') && length(summary) > kept,
+                    "{summary}"
+                );
+            }
+        }
+        assert!(
+            text.contains("- 1 more; `slopctl task list --received`"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn a_long_briefing_counts_its_flows_first_and_keeps_the_cards_when_that_is_enough() {
     let mut briefing = longest();
     briefing.rules.as_mut().unwrap().project = "é".repeat(500);
