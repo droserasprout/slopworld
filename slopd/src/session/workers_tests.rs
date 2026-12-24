@@ -1705,17 +1705,16 @@ async fn queued_own_board_revocation_survives_a_parent_switch_to_the_checkbox() 
     .await;
 }
 
-/// A flow `spawner` in `repo`, saved by the user and owned by `caller` (whose identity
-/// `add_agent_caller` fixes), with one worker running and a one-shot worker its run spawned
-/// queued behind it.
+/// A flow `spawner` in `repo`, with one worker running and a one-shot worker its run spawned
+/// within `limits` queued behind it.
 async fn queued_run_spawn(
     manager: &Arc<SessionRuntime>,
     workers: &Workers,
+    limits: crate::flows::api::decl::LimitsSpec,
 ) -> (WorkerSpawn, WorkerSpawn) {
     use crate::application::flows::{Flows, SaveRequest};
     use crate::application::workers::RunCaller;
 
-    add_agent_caller(manager).await;
     let app = crate::application::Application::from_runtime(manager);
     let text = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
     Flows::new(&app)
@@ -1732,21 +1731,14 @@ async fn queued_run_spawn(
         )
         .await
         .unwrap();
-    let project_id = {
-        let mut config = manager.config_authority.write().await;
-        let project = config
-            .projects
-            .iter_mut()
-            .find(|project| project.name == "repo")
-            .unwrap();
-        project.flows.entry("spawner".into()).or_default().owner =
-            crate::config::FlowOwner::Agent {
-                id: "caller-identity".into(),
-                name: "caller".into(),
-            };
-        project.id.clone()
-    };
-    let owner = manager.session_cfg("caller").await.unwrap();
+    let project_id = manager
+        .config_authority
+        .snapshot()
+        .await
+        .project("repo")
+        .unwrap()
+        .id
+        .clone();
     let running = workers
         .create_worker(worker_request(
             false,
@@ -1759,13 +1751,9 @@ async fn queued_run_spawn(
         project: "repo".into(),
         project_id,
         flow: "spawner".into(),
-        owner: crate::flows::events::Actor::Agent {
-            id: "caller-identity".into(),
-            name: "caller".into(),
-        },
-        limits: Some(crate::flows::api::decl::LimitsSpec::default()),
-        permissions: owner.permissions,
-        policy: owner.workers,
+        limits: Some(limits),
+        // As its step read them, before the queue: the dispatch reads its own.
+        permissions: crate::flows::access::run_grant(&Default::default()).permissions,
     };
     let queued = workers
         .create_worker(WorkerRequest {
@@ -1779,28 +1767,19 @@ async fn queued_run_spawn(
     (running, queued)
 }
 
-async fn edit_caller(manager: &Arc<SessionRuntime>, edit: impl FnOnce(&mut SessionCfg)) {
-    edit(
-        manager
-            .config_authority
-            .write()
-            .await
-            .sessions
-            .iter_mut()
-            .find(|session| session.name == "caller")
-            .unwrap(),
-    );
-}
-
 #[tokio::test]
-async fn a_queued_run_spawn_fails_when_its_owner_lost_the_spawn_permission() {
+async fn a_queued_run_spawn_fails_when_its_flow_was_deleted() {
     let Some(_) = isolated_worker_runtime() else {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
-    // The owner may no longer spawn workers by the time a slot frees.
-    edit_caller(&manager, |caller| caller.workers.enabled = false).await;
+    let (running, queued) =
+        Box::pin(queued_run_spawn(&manager, &workers, Default::default())).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    crate::application::flows::Flows::new(&app)
+        .delete(&crate::flows::access::Caller::Host, "repo", "spawner")
+        .await
+        .unwrap();
     manager.stop(&running.session).await.unwrap();
     workers.dispatch_queued().await;
 
@@ -1814,7 +1793,7 @@ async fn a_queued_run_spawn_fails_when_its_owner_lost_the_spawn_permission() {
         .unwrap();
     assert_eq!(task.status, crate::tasks::Status::Failed);
     let note = task.note.unwrap_or_default();
-    assert!(note.contains("cannot spawn workers"), "{note}");
+    assert!(note.contains("the flow was deleted"), "{note}");
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -1824,7 +1803,8 @@ async fn a_queued_run_spawn_stays_queued_while_its_grant_cannot_be_read() {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
+    let (running, queued) =
+        Box::pin(queued_run_spawn(&manager, &workers, Default::default())).await;
     let app = crate::application::Application::from_runtime(&manager);
     // A busy host: the flow's check finds no free child, so its grant has no verdict.
     app.services.flows.set_children_unavailable(true);
@@ -1847,21 +1827,20 @@ async fn a_queued_run_spawn_stays_queued_while_its_grant_cannot_be_read() {
 }
 
 #[tokio::test]
-async fn a_queued_run_spawn_starts_with_its_owners_current_access() {
+async fn a_queued_run_spawn_starts_within_its_runs_limits() {
     use crate::config::BoardAccess;
 
     let Some(_) = isolated_worker_runtime() else {
         return;
     };
     let (manager, root, workers) = capped_worker_fixture(1).await;
-    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers)).await;
+    let limits = crate::flows::api::decl::LimitsSpec {
+        board: Some("read".into()),
+        ..Default::default()
+    };
+    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers, limits)).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
-    // The owner's board access narrows while the worker waits.
-    edit_caller(&manager, |caller| {
-        caller.permissions.board_access = BoardAccess::Read;
-    })
-    .await;
     manager.stop(&running.session).await.unwrap();
     workers.dispatch_queued().await;
 

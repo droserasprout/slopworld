@@ -23,7 +23,7 @@ const PROJECT_HELP: &str = "Project ID or name; an agent's own project by defaul
 
 #[derive(Debug, PartialEq, Eq, clap::Subcommand)]
 pub(crate) enum FlowArgs {
-    /// List flows: mode, owner, approval, validity and live runs
+    /// List flows: mode, approval, validity and live runs
     List {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: Option<String>,
@@ -84,7 +84,7 @@ pub(crate) enum FlowArgs {
         )]
         words: Vec<String>,
     },
-    /// Turn a flow on; it must be valid and, when required, approved
+    /// Turn a flow on; it must be valid and not await approval
     Enable {
         #[arg(long, help = PROJECT_HELP, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: Option<String>,

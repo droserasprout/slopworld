@@ -229,7 +229,7 @@ pub(crate) async fn set_flow_settings(
 /// cannot exhaust the host; past the slot wait a check reports that evaluation is busy. The
 /// user's tokens may check; an agent needs a `flows` permission other than `deny`. In a
 /// project the caller may read, `load()` resolves among the project's saved flows and the
-/// live workspace checks run for the owner a save would give the flow.
+/// live workspace checks run.
 pub(crate) async fn check_flow(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
@@ -329,7 +329,7 @@ fn test_result(t: &TestResult) -> wire::FlowTestResult {
     }
 }
 
-/// The checked text's summary. Mode, owner and approval belong to a saved flow's settings
+/// The checked text's summary. Mode and approval belong to a saved flow's settings
 /// ([`flow_summary`]); a check leaves them empty.
 fn summary(project: &str, name: &str, s: &check::Summary) -> wire::FlowSummary {
     wire::FlowSummary {
@@ -370,8 +370,7 @@ fn summary(project: &str, name: &str, s: &check::Summary) -> wire::FlowSummary {
 fn flow_summary(view: &FlowView) -> wire::FlowSummary {
     wire::FlowSummary {
         mode: view.settings.mode.as_str().to_owned(),
-        owner: view.owner.clone(),
-        approval: view.approval.to_owned(),
+        approval: view.settings.approval.as_str().to_owned(),
         live_runs: view.live.live,
         needs_you: view.live.needs_you,
         review_hash: view.review_hash.clone(),
@@ -641,7 +640,7 @@ pub(crate) async fn act_on_run(
         .map_err(flow_runs::internal)?
         .filter(|row| caller.reads(&row.project))
         .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
-    caller.may_change(&row.owner, &row.project)?;
+    caller.may_change(&row.project)?;
     let action = match q.action.trim() {
         "cancel" => RunAction::Cancel,
         "retry" => RunAction::Retry,

@@ -1,7 +1,7 @@
 //! `host.run` and `prompt`.
 //!
 //! `host.run` executes an allowlisted program outside the sandbox: the command must equal
-//! an entry of `ctx.host_commands` (the owner's grant narrowed by the flow's limits), is
+//! an entry of `ctx.host_commands` (the flow's `limits(host_commands=)`), is
 //! resolved on the daemon's PATH before the script's environment applies, and runs without
 //! a shell (values reach it only as arguments and environment variables; `PATH`, loader,
 //! shell and interpreter startup variables are refused), in a worktree of the run's project or the project

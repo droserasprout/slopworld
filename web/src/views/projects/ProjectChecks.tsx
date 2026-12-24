@@ -1,5 +1,5 @@
 //! The project editor's Checks tab: the commands that check a worktree, and the land and
-//! finish gates that require them, and whether agent-written flows need approval.
+//! finish gates that require them.
 //! `projectDraft` validates and maps the draft.
 
 import { type Accessor, For, type Setter, Show } from "solid-js";
@@ -43,11 +43,6 @@ export function ChecksTab(props: {
           <TextInput type="number" value={gates().retries} onInput={(retries) => gate({ retries })} />
         </Field>
       </Show>
-      <Checkbox
-        label="Agent-written flows need your approval before they can be turned on"
-        checked={() => gates().flowApproval}
-        onChange={(flowApproval) => gate({ flowApproval })}
-      />
       <div class="browse-toolbar">
         <Button onClick={props.add}>Add check</Button>
       </div>

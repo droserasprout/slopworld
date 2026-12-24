@@ -25,8 +25,8 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
 | `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
 | `library.rs` | The flow files (`<CONFIG>/flows/<project-id>/`): reads, change builders for the config journal, and the source copies kept by hash in `flows.sqlite3`. |
-| `access.rs` | Flow policy, pure: who reads and changes flows, what a save or settings change does to mode, owner and approval, and a run's grant. |
-| `workspace.rs` | The live workspace checks of the check pipeline (owner, templates, agents, prompts, columns, permissions). |
+| `access.rs` | Flow policy, pure: who reads and changes flows, what a save or settings change does to mode and approval, and a run's grant. |
+| `workspace.rs` | The live workspace checks of the check pipeline (templates, agents, prompts, columns). |
 
 The executor never journals and the engine never touches the workspace: `exec.rs` is the
 only contract between them.
@@ -38,7 +38,7 @@ first (shared for reads and starts, exclusive where configuration is written), t
 write lock; nothing takes the boundary under the write lock, and nothing that may wait on an
 evaluation child runs under the exclusive boundary. A save, settings change or approval
 settlement prepares outside every lock (loads, checks and tests in children, kept by text);
-then save, delete, settings change, settlement and owner sweep each commit as one owned task
+then save, delete, settings change and settlement each commit as one owned task
 (`Flows::exclusive`) holding the exclusive boundary and the write lock through revalidation
 (texts unchanged since preparation, or prepare again), commit and publication, so a cancelled
 request cannot release them early. Replies are built after both are released; a tick with
@@ -47,27 +47,25 @@ holding no boundary while they prepare (the commit rechecks the credential, 401,
 caller, 403, under the boundary), and delete
 exclusively (`flow_request`). It commits a save's files and its settings in one config
 recovery journal (the reply is the prepared files' view), runs the
-maintenance tick (disk edits reloaded as the user's, approval requests settled, flows of
-departed owners turned Off) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
+maintenance tick (disk edits reloaded as the user's, approval requests settled) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
 passes to `engine::daemon::spawn`). The engine admits a start (explicit, trigger, schedule,
 `flows.start`) or a dry run on one snapshot of the flow, read under the write lock: files,
-settings, approval and the owner's grant within that version's limits. The starter is
+settings, approval and the grant that version's limits leave. The starter is
 authorized against that snapshot, a flow awaiting approval never starts On, and the run pins
 the snapshot's sources and `limits()` (run meta). A trigger start re-matches what fired (the
 event, or the schedule it carries) against that snapshot; a version that no longer declares it
 starts nothing, and the event or firing counts as consumed. The commit holds the write lock
 again (`hold`) and needs the flow to still exist, so a delete, which refuses while runs are
 live, never passes a start; the hold moves into the blocking admission, so a dropped start
-releases it only after its row is in. Each step's grant is the run's own owner, found by stable identity,
-with current permissions narrowed by the pinned limits: never the flow's current owner. A
-departed owner or a deleted file fails the run; a run with no pinned limits fails rather
-than act unnarrowed. A saved file whose check declares no flow is `Gone::Undeclared`. Check
+releases it only after its row is in. Each step's grant is `access::run_grant` of the pinned limits: a newer
+version of the flow never changes a live run's. A deleted file fails the run; a run with no
+pinned limits fails rather than act unnarrowed. A saved file whose check declares no flow is `Gone::Undeclared`. Check
 results are kept in memory only, so after a restart the engine's reads run checks again; a
 check that finds no free child (`CheckParts.settled` false) makes `saved` and `active` an
 `Err` (typed `EvalUnavailable`, so start, dry run, check and test answer 503), and an approval
 wait for the next tick: never a failed run, a dropped event, a paused
-schedule or a lost approval. Settings live in `ProjectCfg.flows` (mode, owner, `approved`,
-`needs_review`, `approval_request`), off the project and config wire views. An agent's request
+schedule or a lost approval. Settings live in `ProjectCfg.flows` (mode, `approval`,
+`approval_request`), off the project and config wire views. An agent's request
 to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
 `about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save
 withdraws it.
@@ -144,12 +142,14 @@ executor issues after its first suspension are not covered: the `Executor` contr
 
 ## Safety
 
-- A run acts as `flow:NAME#RUN` with its owner's current permissions intersected with the
-  flow's `limits`, re-read at every step and again right before each call executes and
-  before success, after every await (grant first, clock after): an owner or flow gone, or the
-  wall time passed, fails the run there.
-  `host_commands` is the flow's `limits(host_commands=)` for a host-owned flow and the owning
-  agent's `host_commands` ∩ those limits for an agent-owned one (`host::host_commands`).
+- A run acts as `flow:NAME#RUN` with full permissions in its project narrowed by the
+  flow's `limits` (`access::run_grant`), read at every step and again right before each call
+  executes and before success, after every await (grant first, clock after): the flow gone, or
+  the wall time passed, fails the run there. `host_commands` is exactly the flow's
+  `limits(host_commands=)`.
+- Flows have no owner. What bounds an agent-written flow is the user's approval: an agent's
+  save of a flow, or of a file it loads, turns it Off with `FlowApproval::Pending`, and only the
+  user approves, by review hash. Nothing else narrows a run to its author's permissions.
 - A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
 - The trigger event's value and the wall-time deadline are fixed at start and kept under
   the reserved `$engine` inputs key (`engine/meta.rs`); views and evaluation strip it.
@@ -171,8 +171,8 @@ executor issues after its first suspension are not covered: the `Executor` contr
   and ended runs with a `cleanups` row, hold open reservations. A retried uncertain spawn
   reuses its open attempt, or opens the next one when its original worker turned out to
   exist; its limits come from a replay that reached it.
-- Both dry-run previews and recorded dry starts use the flow owner's read permissions.
-  An agent or its run may dry-run a flow awaiting approval only if that agent owns it.
+- Dry-run previews and recorded dry starts read with the run's grant, so an agent or a run
+  may not dry-run a flow awaiting approval; the user may.
   Typed agent inputs to child flows resolve by stable identity within the child's scope.
 - Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
   satisfied at once (`executor/dry.rs`).

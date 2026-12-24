@@ -217,7 +217,7 @@ impl<X: Executor + 'static> Engine<X> {
         Ok(())
     }
 
-    /// The context a cancelled run's cleanup acts in. The owner may be gone; cleanup then acts
+    /// The context a cancelled run's cleanup acts in. The flow may be gone; cleanup then acts
     /// with no permissions beyond the run's own.
     pub(super) async fn cleanup_context(&self, row: &RunRow) -> RunContext {
         let (_, meta) = super::meta::split(&row.inputs);

@@ -166,7 +166,7 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// An agent by name, read in `run`'s scope, for `run reassign`. Outside the run's lane,
-    /// so it only reads the grant: failing the run (wall time, owner gone) is the lane's.
+    /// so it only reads the grant: failing the run (wall time, flow gone) is the lane's.
     pub(crate) async fn resolve_agent(&self, row: &RunRow, name: &str) -> Result<Json, StartError> {
         if !row.status.is_live() {
             return Err(StartError::Refused(format!("run {} has ended", row.id)));

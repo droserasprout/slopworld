@@ -137,8 +137,8 @@ pub(crate) struct FakeHost {
     pub(crate) grant_reads: AtomicU32,
     /// Holds the `grant` read with this number (from 1) before it answers.
     pub(crate) grant_hold: Mutex<Option<(u32, Held)>>,
-    /// Every run grant asked for: the owner and the limits it named.
-    pub(crate) granted: Mutex<Vec<(Actor, LimitsSpec)>>,
+    /// The limits of every run grant asked for.
+    pub(crate) granted: Mutex<Vec<LimitsSpec>>,
     /// `hold` finds the flow deleted (a delete between a start's snapshot and its commit).
     pub(crate) deleted_before_commit: std::sync::atomic::AtomicBool,
     /// What the next `active_flows` answers instead of the saved flows: a read from before a save.
@@ -205,7 +205,6 @@ impl FakeHost {
             project: project.to_owned(),
             name: name.to_owned(),
             mode,
-            owner: Actor::Host,
             valid: true,
             sources,
             declaration: declared.declaration,
@@ -370,7 +369,7 @@ impl EngineHost for FakeHost {
     }
 
     fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
-        lock(&self.granted).push((run.owner.clone(), run.limits.clone()));
+        lock(&self.granted).push(run.limits.clone());
         let exists = lock(&self.flows)
             .iter()
             .any(|saved| saved.project == run.project && saved.name == run.flow);

@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS runs (
     trigger TEXT NOT NULL,            -- JSON of RunTrigger
     key TEXT,                         -- value of the declared key input, when declared
     subject TEXT,                     -- JSON reference: {"$ref": "worktree", "id": ..}
-    owner TEXT NOT NULL,              -- JSON of events::Actor (Host or Agent)
     mode TEXT NOT NULL,               -- on | dry_run
     status TEXT NOT NULL,             -- RunStatus
     agent_override TEXT,              -- JSON agent reference after `run reassign`

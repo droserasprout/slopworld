@@ -24,7 +24,6 @@ use crate::flows::api::values;
 use crate::flows::decisions::{
     AnsweredBy, AskRequest, Decision, RefKind, Reference, validate_items,
 };
-use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, RunContext};
 use crate::flows::store::{
     CommentRule, DecisionChoice, DecisionItem, DecisionState, Outcome, WaitSpec,
@@ -260,7 +259,7 @@ struct NotifyArgs {
 
 /// A transient notice: shown, never an Inbox item. There is no notification kind for flow
 /// notices yet (reported as a contract gap), so it goes out as the informational kind
-/// `turn_ended` under that setting, titled by the run, on the owner agent's session if any.
+/// `turn_ended` under that setting, titled by the run, on no session.
 async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: NotifyArgs = decode(call)?;
     // Checked like an ask's subjects, though a notice only names them.
@@ -272,17 +271,13 @@ async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
         .daemon
         .notifications
         .clone();
-    let session = match &ctx.owner {
-        Actor::Agent { name, .. } => name.clone(),
-        Actor::Host | Actor::Run { .. } | Actor::Daemon => String::new(),
-    };
     let first_line = args.text.lines().next().unwrap_or_default();
     let title: String = first_line.chars().take(NOTICE_TITLE_CHARS).collect();
     app.services.notifications.raise(
         &settings,
         NotificationDraft {
             kind: NotificationKind::TurnEnded,
-            session,
+            session: String::new(),
             title: format!("{}: {title}", ctx.actor.label()),
             body: args.text,
             task_id: String::new(),

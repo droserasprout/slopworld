@@ -18,7 +18,7 @@ use super::capacity::{self, Settled};
 use super::evaluate::{Sources, larger_than, sha256_hex, too_large_message};
 use super::host::LiveWorker;
 use crate::flows::api::call::Call;
-use crate::flows::events::{Actor, Outbox};
+use crate::flows::events::Outbox;
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, RunTrigger, WaitSpec};
 
 // ── Sources ────────────────────────────────────────────────────────────
@@ -78,7 +78,6 @@ pub(crate) struct NewRun {
     pub(crate) trigger: RunTrigger,
     pub(crate) key: Option<String>,
     pub(crate) subject: Option<Json>,
-    pub(crate) owner: Actor,
     pub(crate) mode: FlowMode,
     pub(crate) parent: Option<String>,
     pub(crate) depth: u32,
@@ -97,7 +96,6 @@ pub(crate) struct RunRow {
     pub(crate) trigger: RunTrigger,
     pub(crate) key: Option<String>,
     pub(crate) subject: Option<Json>,
-    pub(crate) owner: Actor,
     pub(crate) mode: FlowMode,
     pub(crate) status: RunStatus,
     pub(crate) agent_override: Option<Json>,
@@ -246,9 +244,9 @@ pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result
 /// Inserts a run row inside the caller's transaction; the caller commits on `Created::Run`.
 fn insert_run(tx: &Connection, run: &NewRun) -> Result<Created> {
     let inserted = tx.execute(
-        "INSERT INTO runs (id, project, flow, entry, loads, inputs, trigger, key, subject, owner,
+        "INSERT INTO runs (id, project, flow, entry, loads, inputs, trigger, key, subject,
                            mode, status, parent, depth, started_ms, updated_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
         params![
             run.id,
             run.project,
@@ -262,7 +260,6 @@ fn insert_run(tx: &Connection, run: &NewRun) -> Result<Created> {
                 .as_ref()
                 .map(serde_json::to_string)
                 .transpose()?,
-            serde_json::to_string(&run.owner)?,
             run.mode.as_str(),
             RunStatus::Running.as_str(),
             run.parent,
@@ -318,7 +315,7 @@ pub(super) fn require_live(db: &Connection, run: &str) -> Result<()> {
     Ok(())
 }
 
-const RUN_COLUMNS: &str = "id, project, flow, entry, loads, inputs, trigger, key, subject, owner, mode, \
+const RUN_COLUMNS: &str = "id, project, flow, entry, loads, inputs, trigger, key, subject, mode, \
      status, agent_override, parent, depth, result, error, evaluations, started_ms, updated_ms, finished_ms";
 
 pub(crate) fn load_run(db: &Connection, id: &str) -> Result<Option<RunRow>> {
@@ -557,7 +554,6 @@ struct RawRun {
     trigger: String,
     key: Option<String>,
     subject: Option<String>,
-    owner: String,
     mode: String,
     status: String,
     agent_override: Option<String>,
@@ -583,18 +579,17 @@ impl RawRun {
             trigger: row.get(6)?,
             key: row.get(7)?,
             subject: row.get(8)?,
-            owner: row.get(9)?,
-            mode: row.get(10)?,
-            status: row.get(11)?,
-            agent_override: row.get(12)?,
-            parent: row.get(13)?,
-            depth: row.get(14)?,
-            result: row.get(15)?,
-            error: row.get(16)?,
-            evaluations: row.get(17)?,
-            started_ms: row.get(18)?,
-            updated_ms: row.get(19)?,
-            finished_ms: row.get(20)?,
+            mode: row.get(9)?,
+            status: row.get(10)?,
+            agent_override: row.get(11)?,
+            parent: row.get(12)?,
+            depth: row.get(13)?,
+            result: row.get(14)?,
+            error: row.get(15)?,
+            evaluations: row.get(16)?,
+            started_ms: row.get(17)?,
+            updated_ms: row.get(18)?,
+            finished_ms: row.get(19)?,
         })
     }
 
@@ -610,7 +605,6 @@ impl RawRun {
             trigger: serde_json::from_str(&self.trigger).with_context(|| context("trigger"))?,
             key: self.key,
             subject: json_opt(self.subject.as_deref()).with_context(|| context("subject"))?,
-            owner: serde_json::from_str(&self.owner).with_context(|| context("owner"))?,
             mode: FlowMode::parse(&self.mode).with_context(|| context("mode"))?,
             status: RunStatus::parse(&self.status).with_context(|| context("status"))?,
             agent_override: json_opt(self.agent_override.as_deref())

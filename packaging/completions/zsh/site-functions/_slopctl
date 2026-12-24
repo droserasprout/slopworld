@@ -3804,7 +3804,7 @@ _slopctl__subcmd__endpoint__subcmd__list_commands() {
 (( $+functions[_slopctl__subcmd__flow_commands] )) ||
 _slopctl__subcmd__flow_commands() {
     local commands; commands=(
-'list:List flows\: mode, owner, approval, validity and live runs' \
+'list:List flows\: mode, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
 'templates:List the built-in flow templates (Deliver first)' \
@@ -3812,7 +3812,7 @@ _slopctl__subcmd__flow_commands() {
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
-'enable:Turn a flow on; it must be valid and, when required, approved' \
+'enable:Turn a flow on; it must be valid and not await approval' \
 'disable:Turn a flow off; live runs continue' \
 'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
@@ -3855,7 +3855,7 @@ _slopctl__subcmd__flow__subcmd__enable_commands() {
 (( $+functions[_slopctl__subcmd__flow__subcmd__help_commands] )) ||
 _slopctl__subcmd__flow__subcmd__help_commands() {
     local commands; commands=(
-'list:List flows\: mode, owner, approval, validity and live runs' \
+'list:List flows\: mode, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
 'templates:List the built-in flow templates (Deliver first)' \
@@ -3863,7 +3863,7 @@ _slopctl__subcmd__flow__subcmd__help_commands() {
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
-'enable:Turn a flow on; it must be valid and, when required, approved' \
+'enable:Turn a flow on; it must be valid and not await approval' \
 'disable:Turn a flow off; live runs continue' \
 'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \
@@ -4501,7 +4501,7 @@ _slopctl__subcmd__help__subcmd__endpoint__subcmd__list_commands() {
 (( $+functions[_slopctl__subcmd__help__subcmd__flow_commands] )) ||
 _slopctl__subcmd__help__subcmd__flow_commands() {
     local commands; commands=(
-'list:List flows\: mode, owner, approval, validity and live runs' \
+'list:List flows\: mode, approval, validity and live runs' \
 'show:Show a flow\: summary, triggers, inputs, mode, approval and diagnostics' \
 'apply:Save a local NAME.star, and NAME_test.star beside it, as the project'\''s flow NAME' \
 'templates:List the built-in flow templates (Deliver first)' \
@@ -4509,7 +4509,7 @@ _slopctl__subcmd__help__subcmd__flow_commands() {
 'check:Check a local NAME.star and its tests without saving; exits 1 on errors or failed tests' \
 'test:Run a saved flow'\''s tests; exits 1 on errors or failed tests' \
 'dry-run:Run a saved flow against a recorded event or given inputs, with no side effects' \
-'enable:Turn a flow on; it must be valid and, when required, approved' \
+'enable:Turn a flow on; it must be valid and not await approval' \
 'disable:Turn a flow off; live runs continue' \
 'approve:Approve the version of a flow you reviewed, named by its review hash (requires the root token)' \
 'start:Start a flow; its inputs are flags after NAME' \

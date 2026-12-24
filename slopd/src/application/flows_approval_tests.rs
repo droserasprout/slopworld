@@ -1,8 +1,9 @@
 use super::super::tests::{
-    FLOW, FLOW_2, OWN, app, app_with, caller, flow_dir, hash, refused, review, save, settings,
+    FLOW, FLOW_2, OWN, app, caller, flow_dir, hash, refused, review, save, settings,
 };
 use super::*;
 use crate::application::Application;
+use crate::config::FlowApproval;
 use crate::flows::access::Refusal;
 use crate::flows::decisions::{Decision, Reply};
 use std::sync::Arc;
@@ -25,8 +26,8 @@ async fn asked(app: &Application, mode: FlowMode) -> ApprovalRequestCfg {
         .await
         .expect("asks");
     assert_eq!(
-        (view.settings.mode, view.approval),
-        (FlowMode::Off, "pending"),
+        (view.settings.mode, view.settings.approval),
+        (FlowMode::Off, FlowApproval::Pending),
         "the settings wait for the answer"
     );
     settings(app, "m")
@@ -90,7 +91,7 @@ async fn an_agent_turning_on_a_flow_needing_approval_asks_and_approval_applies_i
     assert!(
         question
             .body
-            .contains("its runs act with alice's permissions"),
+            .contains("its runs act with full permissions in the project"),
         "{}",
         question.body
     );
@@ -119,8 +120,8 @@ async fn an_agent_turning_on_a_flow_needing_approval_asks_and_approval_applies_i
     flows.maintain().await;
     let settled = settings(&app, "m").await.expect("settings");
     assert_eq!(
-        (settled.mode, settled.approved, &settled.approval_request),
-        (FlowMode::On, true, &None)
+        (settled.mode, settled.approval, &settled.approval_request),
+        (FlowMode::On, FlowApproval::Approved, &None)
     );
     // Settled once: the next tick changes nothing.
     flows.maintain().await;
@@ -140,8 +141,8 @@ async fn a_rejected_or_withdrawn_request_clears_and_changes_nothing_else() {
     flows.maintain().await;
     let rejected = settings(&app, "m").await.expect("settings");
     assert_eq!(
-        (rejected.mode, rejected.approved, rejected.approval_request),
-        (FlowMode::Off, false, None)
+        (rejected.mode, rejected.approval, rejected.approval_request),
+        (FlowMode::Off, FlowApproval::Pending, None)
     );
 
     // The agent takes its own question back.
@@ -212,7 +213,10 @@ async fn a_new_save_withdraws_the_open_request() {
             .await,
         Err(DecisionError::Closed(_))
     ));
-    assert_eq!(settings(&app, "m").await.map(|s| s.approved), Some(false));
+    assert_eq!(
+        settings(&app, "m").await.map(|s| s.approval),
+        Some(FlowApproval::Pending)
+    );
 }
 
 #[tokio::test]
@@ -227,8 +231,8 @@ async fn an_edit_on_disk_withdraws_the_open_request_on_the_tick() {
     );
     let settled = settings(&app, "m").await.expect("settings");
     assert_eq!(
-        (settled.mode, settled.approved, settled.approval_request),
-        (FlowMode::Off, false, None)
+        (settled.mode, settled.approval, settled.approval_request),
+        (FlowMode::Off, FlowApproval::Pending, None)
     );
 }
 
@@ -246,8 +250,8 @@ async fn the_users_own_approval_settles_the_open_request() {
         .await
         .expect("approved");
     assert_eq!(
-        (view.settings.mode, view.approval),
-        (FlowMode::On, "approved")
+        (view.settings.mode, view.settings.approval),
+        (FlowMode::On, FlowApproval::Approved)
     );
     assert_eq!(view.settings.approval_request, None);
     assert_eq!(
@@ -276,8 +280,8 @@ async fn an_invalid_flow_asks_nobody() {
 }
 
 #[tokio::test]
-async fn an_agents_library_edit_never_runs_under_the_users_grant_unreviewed() {
-    let app = app_with(|config| config.projects[0].flow_approval = false);
+async fn an_agents_library_edit_never_runs_unapproved() {
+    let app = app();
     let flows = Flows::new(&app);
     let lib = "def one():\n    return 1\n";
     let main = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"Main\", on=start(), main=main)\n";
@@ -305,16 +309,16 @@ async fn an_agents_library_edit_never_runs_under_the_users_grant_unreviewed() {
     .expect("bob edits the library");
     let reviewing = settings(&app, "main").await.expect("settings");
     assert_eq!(
-        (reviewing.mode, reviewing.needs_review, &reviewing.owner),
-        (FlowMode::Off, true, &crate::config::FlowOwner::Host)
+        (reviewing.mode, reviewing.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
     let view = flows
         .set_settings(&bob, "own", "main", turn(FlowMode::On))
         .await
         .expect("asks");
     assert_eq!(
-        (view.settings.mode, view.approval),
-        (FlowMode::Off, "pending")
+        (view.settings.mode, view.settings.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
     assert!(flows.active().await.expect("active").is_empty());
     let request = settings(&app, "main")
@@ -323,13 +327,13 @@ async fn an_agents_library_edit_never_runs_under_the_users_grant_unreviewed() {
         .expect("the user is asked");
     assert_eq!(request.hash, review(&app, "main").await);
 
-    // The user approves: the flow is theirs, reviewed and on.
+    // The user approves: the flow is on again.
     answer(&app, &request.decision, APPROVE).await;
     flows.maintain().await;
     let approved = settings(&app, "main").await.expect("settings");
     assert_eq!(
-        (approved.mode, approved.approved, approved.needs_review),
-        (FlowMode::On, true, false)
+        (approved.mode, approved.approval),
+        (FlowMode::On, FlowApproval::Approved)
     );
 }
 
@@ -353,18 +357,11 @@ async fn an_agent_asks_before_turning_on_the_users_flow() {
         (request.mode, settings(&app, "m").await.map(|s| s.mode)),
         (FlowMode::DryRun, Some(FlowMode::Off))
     );
-    // Its runs would act with the user's permissions, not bob's: the question says so.
-    let body = decision(&app, &request.decision).await.body;
-    assert!(
-        body.contains("its runs act with your permissions"),
-        "{body}"
-    );
-    assert!(!body.contains("bob's permissions"), "{body}");
     answer(&app, &request.decision, APPROVE).await;
     flows.maintain().await;
     assert_eq!(
-        settings(&app, "m").await.map(|s| (s.mode, s.approved)),
-        Some((FlowMode::DryRun, true))
+        settings(&app, "m").await.map(|s| (s.mode, s.approval)),
+        Some((FlowMode::DryRun, FlowApproval::Approved))
     );
 }
 
@@ -383,34 +380,11 @@ async fn an_agent_asks_to_turn_on_a_flow_written_on_disk() {
         .expect("asks");
     assert_eq!(view.settings.mode, FlowMode::Off);
     let settled = settings(&app, "disk").await.expect("an entry");
-    assert_eq!(settled.owner, crate::config::FlowOwner::Host);
+    assert_eq!(settled.approval, FlowApproval::NotRequired);
     let request = settled.approval_request.expect("the request");
     assert_eq!(
         decision(&app, &request.decision).await.state,
         DecisionState::Open
-    );
-}
-
-#[tokio::test]
-async fn the_question_names_another_agents_permissions() {
-    let app = app();
-    let alice = caller(&app, "alice").await;
-    save(&app, &alice, "m", FLOW, None)
-        .await
-        .expect("alice's flow");
-    let bob = caller(&app, "bob").await;
-    Flows::new(&app)
-        .set_settings(&bob, "own", "m", turn(FlowMode::On))
-        .await
-        .expect("asks");
-    let request = settings(&app, "m")
-        .await
-        .and_then(|s| s.approval_request)
-        .expect("a request");
-    let body = decision(&app, &request.decision).await.body;
-    assert!(
-        body.contains("bob asks") && body.contains("the permissions of its owner alice"),
-        "{body}"
     );
 }
 
@@ -502,10 +476,10 @@ async fn an_approval_waits_for_a_check_that_ran_and_keeps_its_mode() {
     assert_eq!(
         (
             waiting.mode,
-            waiting.approved,
+            waiting.approval,
             waiting.approval_request.as_ref()
         ),
-        (FlowMode::Off, false, Some(&request)),
+        (FlowMode::Off, FlowApproval::Pending, Some(&request)),
         "no verdict: the request and its mode wait"
     );
     // A settings change answers "try again", never "invalid".
@@ -522,8 +496,8 @@ async fn an_approval_waits_for_a_check_that_ran_and_keeps_its_mode() {
     flows.maintain().await;
     let settled = settings(&app, "m").await.expect("settings");
     assert_eq!(
-        (settled.mode, settled.approved, settled.approval_request),
-        (FlowMode::On, true, None)
+        (settled.mode, settled.approval, settled.approval_request),
+        (FlowMode::On, FlowApproval::Approved, None)
     );
 }
 

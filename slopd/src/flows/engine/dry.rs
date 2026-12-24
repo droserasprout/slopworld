@@ -182,7 +182,6 @@ fn dry_row(flow: &super::host::FlowEntry, now: u64) -> RunRow {
         trigger: RunTrigger::Start { by: Actor::Host },
         key: None,
         subject: None,
-        owner: flow.owner.clone(),
         mode: FlowMode::DryRun,
         status: RunStatus::Running,
         agent_override: None,

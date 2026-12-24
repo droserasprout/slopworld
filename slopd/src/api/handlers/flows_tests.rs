@@ -538,7 +538,11 @@ async fn checking_needs_the_flows_permission_for_agents() {
                 "aaaaaaaaaaaaaaaa",
                 crate::config::FlowAccess::Deny,
             ),
-            session("writer", "bbbbbbbbbbbbbbbb", crate::config::FlowAccess::Own),
+            session(
+                "writer",
+                "bbbbbbbbbbbbbbbb",
+                crate::config::FlowAccess::Project,
+            ),
         ],
         ..Default::default()
     });
@@ -685,10 +689,7 @@ async fn flow_lists_are_conditional_on_their_content() {
     .await
     .expect("saved");
     let summary = saved.summary.expect("summary");
-    assert_eq!(
-        (summary.mode.as_str(), summary.owner.as_str()),
-        ("off", "host")
-    );
+    assert_eq!(summary.mode, "off");
     assert_eq!(summary.approval, "not_required");
     assert!(summary.valid);
     // What an approval names: the source and what it loads, not the entry's hash alone.

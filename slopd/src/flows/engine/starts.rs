@@ -1,10 +1,10 @@
 //! Starting runs: explicit starts (the route), event and schedule triggers, and child runs
 //! (`flows.start`, the engine's side of [`ChildRuns`](crate::flows::exec::ChildRuns)). Stages:
 //!
-//! 1. **Admit the flow**: one snapshot of it from the store (files, settings, owner, approval
-//!    and grant read together). The starter is authorized against that snapshot; it exists,
+//! 1. **Admit the flow**: one snapshot of it from the store (files, settings, approval and
+//!    grant read together). The starter is authorized against that snapshot; it exists,
 //!    declares itself, passes its checks, has a `start()` trigger for explicit starts, is not
-//!    Off, is approved when it runs On, and its owner can still act. Nothing is read again by
+//!    Off, and is approved when it runs On. Nothing is read again by
 //!    name afterwards: the run pins the snapshot's sources and limits.
 //! 2. **Guards**: chain depth from the causing run (at most `MAX_CHAIN_DEPTH`), no reaction to
 //!    the flow's own runs unless `self_trigger=True`.
@@ -70,91 +70,45 @@ pub(crate) enum Starter {
     Trigger,
     /// The user.
     Host,
-    /// An agent through the routes or slopctl: its stable identity, its project's ID and its
-    /// `flows` permission.
+    /// An agent through the routes or slopctl: its project's ID and its `flows` permission.
     Agent {
-        identity: String,
         project: Option<String>,
         access: FlowAccess,
     },
-    /// A run's `flows.start`: as the run's owner's `flows` permission allows.
-    Run {
-        flow: String,
-        owner: Actor,
-        access: FlowAccess,
-    },
+    /// A run's `flows.start`, in the run's own project.
+    Run,
 }
 
 impl Starter {
-    /// Both preview and recorded dry runs read with the flow owner's permissions.
+    /// Dry runs, preview and recorded, read for real with a run's full permissions: code the
+    /// user has not approved is dry-run only by the user, or by a trigger they left in Dry run.
     pub(super) fn authorize_dry_run(&self, flow: &FlowEntry) -> Result<(), StartError> {
-        let identity = match self {
-            Self::Agent { identity, .. } => identity,
-            Self::Run {
-                owner: Actor::Agent { id, .. },
-                ..
-            } => id,
-            _ => return Ok(()),
-        };
-        if flow.approval_pending
-            && !matches!(&flow.owner, Actor::Agent { id, .. } if id == identity)
-        {
-            return Err(StartError::Forbidden(format!(
-                "Flow {} awaits the user's approval; until then only the user or its owner may dry-run it.",
-                flow.name
-            )));
+        match self {
+            Starter::Agent { .. } | Starter::Run if flow.approval_pending => {
+                Err(StartError::Forbidden(format!(
+                    "Flow {} awaits the user's approval; until then only the user may dry-run it.",
+                    flow.name
+                )))
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
-    /// Whether this starter may start (or dry-run) `flow`: the user and triggers any flow; an
-    /// agent, or a run of an agent's flow, by its `flows` permission (`deny` nothing, `own`
-    /// the agent's own flows, `project` any flow of its project).
+    /// Whether this starter may start (or dry-run) `flow`: the user, triggers and runs any
+    /// flow; an agent the flows of its project, with the `flows` permission.
     fn authorize(&self, flow: &FlowEntry) -> Result<(), StartError> {
-        let (identity, label, access) = match self {
-            Starter::Agent {
-                identity,
-                project,
-                access,
-            } => {
-                if project.as_deref() != Some(flow.project.as_str()) {
-                    return Err(StartError::Forbidden(
-                        "Agents act only on flows of their own project.".to_owned(),
-                    ));
-                }
-                (identity, None, *access)
-            }
-            Starter::Run {
-                owner: Actor::Agent { id, name },
-                flow: parent,
-                access,
-            } => (id, Some((parent, name)), *access),
-            // The user, the engine, and a run of the user's flow start any flow.
-            Starter::Trigger | Starter::Host | Starter::Run { .. } => return Ok(()),
+        let Starter::Agent { project, access } = self else {
+            return Ok(());
         };
-        // (no permission, only its own flows) in the starter's words.
-        let (deny, own) = match label {
-            None => (
-                "Running flows needs the flows permission.".to_owned(),
-                "Your flows permission covers only flows you own.".to_owned(),
-            ),
-            Some((parent, name)) => (
-                format!(
-                    "flow {parent} cannot start flow {}: its owner {name} has no flows permission",
-                    flow.name
-                ),
-                format!(
-                    "flow {parent} cannot start flow {}: its owner {name}'s flows permission covers only flows {name} owns",
-                    flow.name
-                ),
-            ),
-        };
+        if project.as_deref() != Some(flow.project.as_str()) {
+            return Err(StartError::Forbidden(
+                "Agents act only on flows of their own project.".to_owned(),
+            ));
+        }
         match access {
-            FlowAccess::Deny => Err(StartError::Forbidden(deny)),
-            FlowAccess::Own => match &flow.owner {
-                Actor::Agent { id, .. } if id == identity => Ok(()),
-                _ => Err(StartError::Forbidden(own)),
-            },
+            FlowAccess::Deny => Err(StartError::Forbidden(
+                "Running flows needs the flows permission.".to_owned(),
+            )),
             FlowAccess::Project => Ok(()),
         }
     }
@@ -167,7 +121,7 @@ pub(crate) enum StartError {
     NotFound(String),
     /// The starter may not start this flow.
     Forbidden(String),
-    /// The flow cannot start now (Off, invalid, no `start()`, owner gone, own event).
+    /// The flow cannot start now (Off, invalid, no `start()`, own event).
     Refused(String),
     /// A live run holds the key value.
     KeyHeld {
@@ -313,7 +267,7 @@ impl<X: Executor + 'static> Engine<X> {
     ) -> Result<(NewRun, Caps), StartError> {
         let now = self.host.now_ms();
         let id = runs::new_run_id();
-        let ctx = start_context(flow, &flow.owner, grant, &id, mode, now);
+        let ctx = start_context(flow, grant, &id, mode, now);
         let inputs = self
             .resolve_inputs(
                 &ctx,
@@ -365,7 +319,6 @@ impl<X: Executor + 'static> Engine<X> {
             trigger: request.trigger.clone(),
             key,
             subject,
-            owner: flow.owner.clone(),
             mode,
             parent: request.parent.clone(),
             depth,
@@ -425,7 +378,7 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// The flow's snapshot if `starter` may start it and it may run now: saved, declared,
-    /// valid, owner able to act. Approval and mode are [`start_mode`]'s, on the same snapshot.
+    /// valid, able to act. Approval and mode are [`start_mode`]'s, on the same snapshot.
     pub(super) async fn admissible(
         &self,
         project: &str,
@@ -492,7 +445,7 @@ impl<X: Executor + 'static> Engine<X> {
     // ── Inputs ──
 
     /// The declared inputs, checked and resolved. Typed inputs read their value through the
-    /// executor with the run's scope, so a run starts only on what its owner may read.
+    /// executor with the run's scope, so a run starts only on what it may read.
     pub(super) async fn resolve_inputs(
         &self,
         ctx: &RunContext,
@@ -718,12 +671,7 @@ impl<X: Executor + 'static> Engine<X> {
             event: None,
             schedule: None,
             caller_agent: None,
-            // The run starts flows as its owner may: the `flows` permission the routes apply.
-            starter: Starter::Run {
-                flow: ctx.flow.clone(),
-                owner: ctx.owner.clone(),
-                access: ctx.permissions.flows,
-            },
+            starter: Starter::Run,
         };
         match self.start(request).await {
             Ok(row) => serde_json::to_value(values::Run {
@@ -771,7 +719,6 @@ impl<X: Executor + 'static> Engine<X> {
 /// The context inputs resolve in: the new run's identity with the flow's grant.
 fn start_context(
     flow: &FlowEntry,
-    owner: &Actor,
     grant: &super::host::Grant,
     id: &str,
     mode: FlowMode,
@@ -787,7 +734,6 @@ fn start_context(
         trigger: RunTrigger::Schedule { at_ms: now },
         key: None,
         subject: None,
-        owner: owner.clone(),
         mode,
         status: crate::flows::store::RunStatus::Running,
         agent_override: None,
@@ -811,7 +757,7 @@ enum Committed {
 }
 
 /// An explicit start needs a `start()` trigger; Off refuses; Dry run (or a dry start) runs
-/// dry; On needs the approval the flow's project asks for.
+/// dry; On needs a flow that awaits no approval.
 fn start_mode(
     Admissible {
         flow, declaration, ..

@@ -18,7 +18,7 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `config.toml` | Machine settings, seeded on first run; saves keep comments. `0600`. |
 | `endpoints/local.toml` | Running local daemon's URL and token (`SLOPD_ENDPOINT` overrides). `0600`. |
 | `endpoints/<name>.toml` | Peer URL and key: `slopctl endpoint add`, `--endpoint NAME`. `0600`. |
-| `projects/<id>.toml` | Projects; each flow's mode, owner and approval too. |
+| `projects/<id>.toml` | Projects; each flow's mode and approval too. |
 | `flows/<project-id>/<name>.star` | A project's flows; `<name>_test.star` holds a flow's tests. Edits here count as the user's. |
 | `prompts/<name>.toml` | Personal prompts. |
 | `file_actions/<name>.toml` | Personal file actions. |

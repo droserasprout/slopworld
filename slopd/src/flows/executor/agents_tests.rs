@@ -3,13 +3,12 @@
 use serde_json::json;
 
 use crate::config::PermissionScope;
-use crate::flows::events::Actor;
-use crate::flows::executor::tests::{AGENT, Fixture, STRANGER, TREE, agent_ref};
+use crate::flows::executor::tests::{AGENT, Fixture, TREE, agent_ref};
 
 #[tokio::test]
-async fn a_run_reads_its_projects_agents_and_its_owner_only() {
+async fn a_run_reads_its_projects_agents_only() {
     let fixture = Fixture::new(&[]).await;
-    let mut ctx = fixture.ctx();
+    let ctx = fixture.ctx();
     let agent = fixture
         .value(&ctx, "agent.get", json!({"name": "agent"}))
         .await;
@@ -23,16 +22,6 @@ async fn a_run_reads_its_projects_agents_and_its_owner_only() {
     assert!(
         outside.contains("no agent stranger in this project"),
         "{outside}"
-    );
-    ctx.owner = Actor::Agent {
-        id: STRANGER.into(),
-        name: "stranger".into(),
-    };
-    assert_eq!(
-        fixture
-            .value(&ctx, "agent.get", json!({"name": "stranger"}))
-            .await["id"],
-        STRANGER
     );
 }
 

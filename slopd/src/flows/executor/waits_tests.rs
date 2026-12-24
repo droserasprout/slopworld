@@ -354,7 +354,7 @@ async fn a_woken_event_wait_checks_the_given_event_without_scanning() {
 async fn an_event_shows_only_what_the_run_may_read() {
     let fixture = Fixture::new(&[]).await;
     let card = fixture.card("Visible", "ready").await;
-    let theirs = fixture
+    let ours = fixture
         .app
         .sessions
         .create_task_with(
@@ -372,7 +372,7 @@ async fn an_event_shows_only_what_the_run_may_read() {
     let finished = handed(
         1,
         EventKind::TaskFinished {
-            task: theirs.id.clone(),
+            task: ours.id.clone(),
             status: "queued".into(),
         },
     );
@@ -395,7 +395,7 @@ async fn an_event_shows_only_what_the_run_may_read() {
     );
     let app = &fixture.app;
 
-    // The host-owned run with board access reads both subjects.
+    // A run reads the tasks and cards of its project.
     let ctx = fixture.ctx();
     let task = super::event_value(app, &ctx, &finished)
         .await
@@ -404,34 +404,26 @@ async fn an_event_shows_only_what_the_run_may_read() {
         .unwrap();
     assert_eq!(
         (task.id.as_str(), task.recipient.as_str()),
-        (theirs.id.as_str(), "other")
+        (ours.id.as_str(), "other")
     );
     let event = super::event_value(app, &ctx, &moved).await.unwrap();
     assert_eq!(event.card.unwrap().key, card.key);
     assert_eq!(event.details["to"]["name"], "Done");
 
-    // A run owned by `agent` sees the task only by ID ...
-    let mut owned = fixture.ctx();
-    owned.owner = Actor::Agent {
-        id: AGENT.into(),
-        name: "agent".into(),
-    };
-    let task = super::event_value(app, &owned, &finished)
-        .await
-        .unwrap()
-        .task
-        .unwrap();
-    assert_eq!(task.id, theirs.id);
-    assert!(task.recipient.is_empty() && task.status.is_empty() && task.note.is_none());
-    // ... in the details too, which keep only the ID ...
-    let event = super::event_value(app, &owned, &finished).await.unwrap();
-    assert_eq!(event.kind, "task.finished");
-    assert_eq!(event.details, json!({"task": theirs.id}));
-    // ... while the run that may read it sees the status there.
     let event = super::event_value(app, &ctx, &finished).await.unwrap();
     assert_eq!(event.details["status"], "queued");
 
-    // ... and a run without board access sees no card and no details of a card event.
+    // A run of another project sees the task only by ID, in the details too.
+    let mut outside = fixture.ctx();
+    outside.project = ELSEWHERE.into();
+    let event = super::event_value(app, &outside, &finished).await.unwrap();
+    assert_eq!(event.kind, "task.finished");
+    assert_eq!(event.details, json!({"task": ours.id}));
+    let task = event.task.unwrap();
+    assert_eq!(task.id, ours.id);
+    assert!(task.recipient.is_empty() && task.status.is_empty() && task.note.is_none());
+
+    // A run without board access sees no card and no details of a card event.
     let mut blind = fixture.ctx();
     blind.permissions.board_access = crate::config::BoardAccess::Off;
     let event = super::event_value(app, &blind, &moved).await.unwrap();

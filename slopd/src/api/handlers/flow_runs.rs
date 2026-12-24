@@ -3,8 +3,8 @@
 //! shapes `RunSummary`, `RunDetail` and call transcripts.
 //!
 //! Permissions: the user (root, as `host`) may do everything. An agent's `flows` permission
-//! decides: `deny` nothing; `own` reads the runs of its project and starts or acts only on
-//! flows it owns; `project` starts and acts on every flow of its project.
+//! decides: `deny` nothing; `project` reads the runs of its project, and starts and acts on
+//! them.
 use super::{App, err};
 use crate::api::protobuf::ApiError;
 use crate::config::FlowAccess;
@@ -13,7 +13,6 @@ use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::runs::JournalEntry;
 use crate::flows::engine::starts::{StartError, Starter};
 use crate::flows::engine::views::{RunDetailView, RunView, references};
-use crate::flows::events::Actor;
 use crate::flows::store::{JournalState, Outcome};
 use crate::shared::wire;
 use axum::http::StatusCode;
@@ -45,11 +44,9 @@ impl FlowCaller {
         }
     }
 
-    /// Whether the caller may start, dry-run or act on runs of a flow owned by `owner` in
-    /// `project`; the refusal says why.
-    pub(super) fn may_change(&self, owner: &Actor, project: &str) -> Result<(), ApiError> {
+    /// Whether the caller may act on runs of `project`; the refusal says why.
+    pub(super) fn may_change(&self, project: &str) -> Result<(), ApiError> {
         let FlowCaller::Agent {
-            identity,
             project: own,
             access,
             ..
@@ -63,10 +60,6 @@ impl FlowCaller {
         }
         match access {
             FlowAccess::Deny => forbidden("Running flows needs the flows permission."),
-            FlowAccess::Own => match owner {
-                Actor::Agent { id, .. } if id == identity => Ok(()),
-                _ => forbidden("Your flows permission covers only flows you own."),
-            },
             FlowAccess::Project => Ok(()),
         }
     }
@@ -107,12 +100,8 @@ impl FlowCaller {
         match self {
             FlowCaller::Host => Starter::Host,
             FlowCaller::Agent {
-                identity,
-                project,
-                access,
-                ..
+                project, access, ..
             } => Starter::Agent {
-                identity: identity.clone(),
                 project: project.clone(),
                 access: *access,
             },
@@ -241,7 +230,6 @@ pub(super) fn summary(view: &RunView) -> wire::RunSummary {
         mode: row.mode.as_str().to_owned(),
         subject: row.subject.as_ref().and_then(link),
         key: row.key.clone(),
-        owner: row.owner.label(),
         waiting_on: view.waiting_on(),
         deadline_ms: view.wait.as_ref().and_then(|wait| wait.deadline_ms),
         started_ms: row.started_ms,

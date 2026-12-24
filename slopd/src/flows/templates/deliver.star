@@ -4,9 +4,9 @@
 # - an agent template named "claude-reviewer" (any one-shot reviewer works; edit REVIEWER);
 # - a Library prompt named "review-worktree" for the reviewer's task ({{cards}} lists the cards);
 # - for the demo VM: a "vm-live" command on the host that deploys a branch ("vm-live NAME"),
-#   prints the name that is live ("vm-live status") and switches back ("vm-live main"), granted
-#   to the flow's owner in host_commands. Without one, start with demo_vm off (or make its
-#   default False): Deliver then never offers Deploy and never runs vm-live.
+#   prints the name that is live ("vm-live status") and switches back ("vm-live main"). Without
+#   one, start with demo_vm off (or make its default False): Deliver then never offers Deploy
+#   and never runs vm-live.
 #
 # Deliver stops (cards to Blocked, an Inbox alert, the run failed) when a fix does not pass,
 # a vm-live call fails or the land is refused. Land needs no session left in the worktree.

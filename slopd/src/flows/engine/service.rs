@@ -8,7 +8,7 @@
 //! - **Loop** ([`Engine::run`]): resumes every live run once, then reads the outboxes after
 //!   their saved positions whenever the event journal signals and on every tick; the tick
 //!   also wakes waits past their deadline, re-checks every live run each [`RECHECK_MS`]
-//!   (timeouts, wall time, owners gone, waits whose event was missed) and retries the pending
+//!   (timeouts, wall time, flows gone, waits whose event was missed) and retries the pending
 //!   cleanup of ended runs, retries evaluations the host could not run, fires schedules
 //!   and prunes start counters.
 //! - **Shutdown** ([`Engine::shutdown`]): no new lanes start and running steps start no further

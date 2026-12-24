@@ -30,7 +30,6 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError } from "../src/transport/types";
 import { runsNeedingYou } from "../src/ui/shell/screenNav";
-import { parseHostCommands } from "../src/views/agents/AgentPermissionsForm";
 import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine, placeRuns } from "../src/views/flows/diagramLayout";
 import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
@@ -414,11 +413,6 @@ describe("run helpers", () => {
     expect(startBlocked(flow({ triggers: [{ type: "schedule" }] }))).toMatch(/on=start\(\)/);
     expect(startBlocked(flow({ valid: false }))).toMatch(/invalid/);
     expect(startBlocked(flow({ mode: "off" }))).toMatch(/On or to Dry run/);
-  });
-
-  it("parses host commands as program names", () => {
-    expect(parseHostCommands(" vm-live, make  make\n")).toEqual(["vm-live", "make"]);
-    expect(parseHostCommands("")).toEqual([]);
   });
 });
 

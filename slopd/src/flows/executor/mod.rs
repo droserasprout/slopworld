@@ -185,8 +185,7 @@ fn nothing() -> Result<Executed> {
     Ok(Executed::Done(Outcome::Value(Json::Null)))
 }
 
-/// Refuses unless `granted`, naming the permission the run's owner (or the flow's limits)
-/// does not give.
+/// Refuses unless `granted`, naming the permission the flow's limits do not give.
 fn require(granted: bool, permission: &str) -> Result<()> {
     ensure!(
         granted,

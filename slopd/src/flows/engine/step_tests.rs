@@ -347,17 +347,14 @@ flow(name="Slow", on=start(), inputs={"wt": param.worktree()}, limits=limits(wal
 }
 
 #[tokio::test]
-async fn a_run_whose_owner_is_gone_fails_at_its_next_step() {
+async fn a_run_whose_flow_is_gone_fails_at_its_next_step() {
     let h = Harness::new();
     let run = parked_waiter(&h).await;
-    *h.host.gone.lock().unwrap() = Some(Gone::Owner("slop-9".to_owned()));
+    *h.host.gone.lock().unwrap() = Some(Gone::Flow);
     h.recheck().await;
     let row = h.run(&run).await;
     assert_eq!(row.status, RunStatus::Failed);
-    assert_eq!(
-        row.error.as_deref(),
-        Some("the flow's owner slop-9 no longer exists")
-    );
+    assert_eq!(row.error.as_deref(), Some("the flow was deleted"));
 }
 
 #[tokio::test]
@@ -756,19 +753,16 @@ async fn a_long_call_past_the_wall_time_fails_the_run_instead_of_succeeding() {
 }
 
 #[tokio::test]
-async fn an_owner_gone_during_a_long_call_fails_the_run_before_its_next_call() {
+async fn a_flow_gone_during_a_long_call_fails_the_run_before_its_next_call() {
     let h = Harness::new();
     h.host.save("reader", READER, FlowMode::On);
     let run = across_a_long_call(&h, "reader", |h| {
-        *h.host.gone.lock().unwrap() = Some(Gone::Owner("slop-9".to_owned()));
+        *h.host.gone.lock().unwrap() = Some(Gone::Flow);
     })
     .await;
     let row = h.run(&run).await;
     assert_eq!(row.status, RunStatus::Failed);
-    assert_eq!(
-        row.error.as_deref(),
-        Some("the flow's owner slop-9 no longer exists")
-    );
+    assert_eq!(row.error.as_deref(), Some("the flow was deleted"));
     assert_eq!(h.exec().calls(), ["task.get"], "the next call never ran");
 }
 

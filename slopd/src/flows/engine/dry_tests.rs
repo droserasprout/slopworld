@@ -140,37 +140,26 @@ flow(name="Broken", on=start(), main=main)
 }
 
 #[tokio::test]
-async fn an_agent_may_not_dry_run_anothers_flow_awaiting_approval() {
+async fn only_the_user_dry_runs_a_flow_awaiting_approval() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::Off);
-    let as_agent = |id: &str| {
+    let as_agent = || {
         let mut asked = request("waiter", None);
         asked.starter = Starter::Agent {
-            identity: id.to_owned(),
             project: Some(PROJECT.to_owned()),
             access: crate::config::FlowAccess::Project,
         };
         asked
     };
-    // The user's flow loads code agent a1 changed: its reads would be the user's.
+    // An agent changed it: its reads would have a run's full permissions, not the agent's.
     h.host.edit("waiter", |flow| flow.approval_pending = true);
-    let refused = h.engine.dry_run(as_agent("a1")).await.unwrap_err();
+    let refused = h.engine.dry_run(as_agent()).await.unwrap_err();
     assert!(
         matches!(&refused, StartError::Forbidden(message) if message.contains("approval")),
         "{refused:?}"
     );
     assert!(h.exec().calls().is_empty(), "nothing was read");
     h.engine.dry_run(request("waiter", None)).await.unwrap();
-
-    // Its owner tries its own flow with its own permissions.
-    h.host.edit("waiter", |flow| {
-        flow.owner = Actor::Agent {
-            id: "a1".to_owned(),
-            name: "alice".to_owned(),
-        };
-    });
-    h.engine.dry_run(as_agent("a1")).await.unwrap();
-    h.engine.dry_run(as_agent("a2")).await.unwrap_err();
     h.host.edit("waiter", |flow| flow.approval_pending = false);
-    h.engine.dry_run(as_agent("a2")).await.unwrap();
+    h.engine.dry_run(as_agent()).await.unwrap();
 }

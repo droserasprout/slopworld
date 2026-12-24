@@ -36,8 +36,6 @@ pub enum BoardAccess {
 pub enum FlowAccess {
     #[default]
     Deny,
-    /// Flows the agent owns.
-    Own,
     /// Every flow in the agent's project.
     Project,
 }
@@ -57,9 +55,6 @@ pub struct AgentPermissions {
     /// Land worktrees, which moves the project's base branch. Never inherited.
     pub land: bool,
     pub flows: FlowAccess,
-    /// Programs `host.run` may execute outside the sandbox. Never inherited by spawned workers;
-    /// agent-written flows get only what the user grants.
-    pub host_commands: std::collections::BTreeSet<String>,
 }
 
 impl Default for AgentPermissions {
@@ -76,7 +71,6 @@ impl Default for AgentPermissions {
             worktrees: false,
             land: false,
             flows: FlowAccess::Deny,
-            host_commands: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -122,8 +116,6 @@ impl AgentPermissions {
             // would otherwise merge its own work into the base branch.
             land: false,
             flows: self.flows.min(ceiling.flows),
-            // Like landing: a spawned worker never inherits host commands.
-            host_commands: std::collections::BTreeSet::new(),
         }
     }
 }

@@ -264,9 +264,9 @@ async fn runs_parked_on_you_are_counted_whichever_way_they_wait() {
                 ("r5", "tidy", "waiting"),
             ] {
                 db.execute(
-                    "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+                    "INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status,
                          started_ms, updated_ms)
-                     VALUES (?1, ?2, ?3, 'h', '{}', '{}', '{}', 'on', ?4, 0, 0)",
+                     VALUES (?1, ?2, ?3, 'h', '{}', '{}', 'on', ?4, 0, 0)",
                     [id, PROJECT, flow, status],
                 )?;
             }

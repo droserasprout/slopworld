@@ -526,9 +526,9 @@ async fn cancelling_a_run_withdraws_its_questions_and_their_notices() {
         let db = crate::flows::store::open(app.services.decisions.path()).unwrap();
         db.execute_batch(
             "INSERT INTO sources VALUES ('h', '0123456789abcdef', 'deliver.star', '', 0);
-             INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+             INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status,
                  started_ms, updated_ms)
-             VALUES ('r1', '0123456789abcdef', 'deliver', 'h', '{}', '{}', '{}', 'on', 'needs_you', 0, 0);",
+             VALUES ('r1', '0123456789abcdef', 'deliver', 'h', '{}', '{}', 'on', 'needs_you', 0, 0);",
         )
         .unwrap();
     }
@@ -1090,9 +1090,9 @@ async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
         let db = crate::flows::store::open(app.services.decisions.path()).unwrap();
         db.execute_batch(
             "INSERT INTO sources VALUES ('h', '0123456789abcdef', 'deliver.star', '', 0);
-             INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+             INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status,
                  started_ms, updated_ms)
-             VALUES ('r1', '0123456789abcdef', 'deliver', 'h', '{}', '{}', '{}', 'on', 'running', 0, 0);",
+             VALUES ('r1', '0123456789abcdef', 'deliver', 'h', '{}', '{}', 'on', 'running', 0, 0);",
         )
         .unwrap();
     }
@@ -1120,11 +1120,7 @@ async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
         flows,
         ..Default::default()
     };
-    let (deny, own, project) = (
-        with(FlowAccess::Deny),
-        with(FlowAccess::Own),
-        with(FlowAccess::Project),
-    );
+    let (deny, allow) = (with(FlowAccess::Deny), with(FlowAccess::Project));
     let agent = |permissions, project| Viewer::Agent {
         identity: "a",
         permissions,
@@ -1145,16 +1141,14 @@ async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
             "{present}"
         );
         // An agent of another project reads nothing here either.
-        refusal(ask(&inbox, present, agent(&project, OTHER)).await);
+        refusal(ask(&inbox, present, agent(&allow, OTHER)).await);
     }
 
-    // Allowed: own and project read their project's flows and runs.
-    for permissions in [&own, &project] {
-        let asked = ask(&inbox, &flow, agent(permissions, P1)).await.unwrap();
-        assert_eq!(asked.about[0].label, "deliver");
-        let asked = ask(&inbox, "run:r1", agent(permissions, P1)).await.unwrap();
-        assert_eq!(asked.about[0].label, "flow:deliver#r1");
-    }
+    // Allowed: it reads its project's flows and runs.
+    let asked = ask(&inbox, &flow, agent(&allow, P1)).await.unwrap();
+    assert_eq!(asked.about[0].label, "deliver");
+    let asked = ask(&inbox, "run:r1", agent(&allow, P1)).await.unwrap();
+    assert_eq!(asked.about[0].label, "flow:deliver#r1");
 }
 
 /// The time of the card's activity row with `text`.

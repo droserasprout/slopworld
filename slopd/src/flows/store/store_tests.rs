@@ -10,8 +10,8 @@ fn schema_is_idempotent_and_enforces_one_live_run_per_key() {
         .expect("source");
     let insert = |id: &str, status: &str| {
         db.execute(
-            "INSERT INTO runs (id, project, flow, entry, inputs, trigger, key, owner, mode, status, started_ms, updated_ms)
-             VALUES (?1, 'p', 'deliver', 'h', '{}', '{}', 'wt1', '{}', 'on', ?2, 0, 0)",
+            "INSERT INTO runs (id, project, flow, entry, inputs, trigger, key, mode, status, started_ms, updated_ms)
+             VALUES (?1, 'p', 'deliver', 'h', '{}', '{}', 'wt1', 'on', ?2, 0, 0)",
             [id, status],
         )
     };
@@ -43,8 +43,8 @@ fn a_pending_cleanup_clears_only_at_the_generation_an_attempt_read() {
     db.execute("INSERT INTO sources VALUES ('h', 'p', 'd.star', '', 0)", [])
         .expect("source");
     db.execute(
-        "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status, started_ms, updated_ms)
-         VALUES ('r1', 'p', 'deliver', 'h', '{}', '{}', '{}', 'on', 'cancelled', 0, 0)",
+        "INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status, started_ms, updated_ms)
+         VALUES ('r1', 'p', 'deliver', 'h', '{}', '{}', 'on', 'cancelled', 0, 0)",
         [],
     )
     .expect("run");

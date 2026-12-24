@@ -14,8 +14,8 @@ use super::api::call::Call;
 use super::events::{Actor, WorkspaceEvent};
 use super::store::{FlowMode, Outcome, WaitSpec};
 
-/// Who and where a call runs as. Built by the engine per step from the run row and the owner's
-/// current permissions narrowed by the flow's limits.
+/// Who and where a call runs as. Built by the engine per step from the run row and the
+/// run's grant.
 #[derive(Clone, Debug)]
 pub(crate) struct RunContext {
     pub(crate) run: String,
@@ -24,14 +24,12 @@ pub(crate) struct RunContext {
     /// The run's own identity: `Actor::Run`, labelled `flow:NAME#RUN` on board activity, task
     /// senders and worker parents.
     pub(crate) actor: Actor,
-    /// The flow's owner (Host or Agent), whose permissions bound the run.
-    pub(crate) owner: Actor,
     /// The `limits()` the run pinned at its start (`None` for a run from before limits were
     /// pinned): a queued worker spawn reads its grant at dispatch within these.
     pub(crate) limits: Option<super::api::decl::LimitsSpec>,
-    /// The owner's permissions intersected with the flow's `limits()`.
+    /// Full permissions in the project, narrowed by the pinned `limits()`.
     pub(crate) permissions: crate::config::AgentPermissions,
-    /// Commands `host.run` may execute (owner grant ∩ flow limits).
+    /// Commands `host.run` may execute (the pinned `limits(host_commands=)`).
     pub(crate) host_commands: Vec<String>,
     /// `DryRun`: reads execute, writes return a placeholder value and touch nothing.
     pub(crate) mode: FlowMode,

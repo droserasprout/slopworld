@@ -230,9 +230,7 @@ describe("project drafts", () => {
       requireSigned: false,
       finishGate: false,
       retries: "2",
-      flowApproval: true,
     });
-    expect(draftGates({ flowApproval: false, checks: [] } as never).flowApproval).toBe(false);
     const edited = gatesRequest([{ ...rows[0]!, paths: "web/, docs/", timeout: "60" }], {
       ...gates,
       finishGate: true,
@@ -243,7 +241,6 @@ describe("project drafts", () => {
     ]);
     expect(edited.finishGate).toEqual({ enabled: true, retries: 0 });
     expect(edited.land).toEqual({ requireChecks: true, requireSigned: false });
-    expect(gatesRequest([], { ...gates, flowApproval: false }).flowApproval).toBe(false);
     const bad =
       (patch: object, gatePatch: object = {}) =>
       () =>

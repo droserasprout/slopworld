@@ -7,7 +7,6 @@ fn summary() -> FlowSummary {
         name: "deliver".into(),
         title: "Deliver".into(),
         mode: "on".into(),
-        owner: "host".into(),
         approval: "not_required".into(),
         valid: true,
         hash: "0123456789abcdef".into(),
@@ -43,21 +42,20 @@ fn diagnostic(severity: &str, line: u32, column: u32, code: &str) -> FlowDiagnos
 }
 
 #[test]
-fn the_list_shows_mode_owner_approval_validity_and_live_runs() {
+fn the_list_shows_mode_approval_validity_and_live_runs() {
     let mut pending = summary();
     pending.name = "triage".into();
     pending.title = String::new();
     pending.mode = "off".into();
-    pending.owner = "agent-a".into();
     pending.approval = "pending".into();
     pending.valid = false;
     pending.live_runs = 0;
     pending.description = String::new();
     assert_eq!(
         flow_list(&[summary(), pending]),
-        "p-1/deliver (Deliver)  on       owner host  2 live, 1 need you\n\
+        "p-1/deliver (Deliver)  on       2 live, 1 need you\n\
          \x20 Rebase, check, review and land a worktree.\n\
-         p-1/triage  off      owner agent-a  approval pending  invalid"
+         p-1/triage  off      approval pending  invalid"
     );
     assert_eq!(flow_list(&[]), "No flows.");
 }
@@ -141,7 +139,6 @@ fn run_summary_value() -> RunSummary {
             id: "wt-a".into(),
             label: "feature x".into(),
         }),
-        owner: "host".into(),
         waiting_on: "your decision".into(),
         decision: Some("d-3".into()),
         started_ms: 1,

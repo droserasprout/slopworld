@@ -25,7 +25,7 @@ mod validation;
 pub(crate) use validation::check_belongs;
 
 pub use daemon::*;
-pub use flows::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg};
+pub use flows::{ApprovalRequestCfg, FlowApproval, FlowSettingsCfg};
 pub(crate) use flows::{check_flow_settings, valid_flow_name};
 pub use library::*;
 pub use model::*;

@@ -14,7 +14,6 @@ use crate::application::{Application, Configuration};
 use crate::config::SessionCfg;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
-use crate::flows::events::Actor;
 use crate::flows::exec::{Executed, RunContext};
 
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
@@ -35,14 +34,13 @@ pub(super) fn value(session: &SessionCfg) -> values::Agent {
     }
 }
 
-/// An agent the run may name: one of its project's, or its owner.
+/// An agent the run may name: one of its project's.
 async fn visible(app: &Application, ctx: &RunContext, agent: &AgentRef) -> Result<SessionCfg> {
     let session = session(app, agent)
         .await?
         .ok_or_else(|| anyhow!("the host is no agent"))?;
     let project = project(app, ctx).await?;
-    let owner = matches!(&ctx.owner, Actor::Agent { id, .. } if *id == session.state_id);
-    if session.project != project.name && !owner {
+    if session.project != project.name {
         bail!("no agent {} in this project", session.name);
     }
     Ok(session)

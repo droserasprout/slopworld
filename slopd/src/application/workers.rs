@@ -7,7 +7,6 @@ use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
 use crate::config::transactions::ConfigMutation;
 use crate::config::{Config, NetworkMode, SessionCfg};
-use crate::flows::events::Actor;
 use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
@@ -67,9 +66,9 @@ pub(crate) struct WorkerRequest {
 }
 
 /// A flow run spawning a worker (SW-693). A run is no session: it acts in its own project
-/// with its owner's permissions and worker policy, captured by the engine, and the worker
+/// with its grant's permissions, captured by the engine, and any template, and the worker
 /// records the run's label (`flow:NAME#RUN`) as its parent and parent identity. A queued
-/// spawn reads the grant, policy included, again at dispatch ([`RunCaller::current`]).
+/// spawn reads the grant again at dispatch ([`RunCaller::current`]).
 #[derive(Clone, Debug)]
 pub(crate) struct RunCaller {
     pub label: String,
@@ -78,12 +77,10 @@ pub(crate) struct RunCaller {
     /// The project's ID and the flow's name.
     pub project_id: String,
     pub flow: String,
-    /// The run's owner and the limits it pinned: a queued spawn's grant is read from these,
-    /// as the run's own steps read it, never from the flow's current owner.
-    pub owner: Actor,
+    /// The limits the run pinned: a queued spawn's grant is read within these, as the run's
+    /// own steps read it.
     pub limits: Option<crate::flows::api::decl::LimitsSpec>,
     pub permissions: crate::config::AgentPermissions,
-    pub policy: crate::config::WorkerPolicy,
 }
 
 /// A queued run spawn's grant could not be read now (its flow's check found no free child,
@@ -100,33 +97,10 @@ impl std::fmt::Display for GrantUnavailable {
 
 impl std::error::Error for GrantUnavailable {}
 
-/// The worker policy of a run's owner now, resolved by its stable identity: an agent's from
-/// its session (a departed owner refuses), the host's all templates.
-pub(crate) async fn run_owner_policy(
-    app: &super::Application,
-    owner: &Actor,
-) -> Result<crate::config::WorkerPolicy> {
-    match owner {
-        Actor::Host => Ok(crate::config::WorkerPolicy {
-            enabled: true,
-            all_templates: true,
-            recursive: true,
-            ..crate::config::WorkerPolicy::default()
-        }),
-        Actor::Agent { id, name } => app
-            .sessions
-            .session_cfg_by_identity(id)
-            .await
-            .map(|session| session.workers)
-            .ok_or_else(|| anyhow!("the flow's owner {name} no longer exists")),
-        Actor::Run { .. } | Actor::Daemon => bail!("a flow is owned by the host or an agent"),
-    }
-}
-
 impl RunCaller {
     /// The run as it may spawn now, from one read of the run's grant, as the run's next
-    /// step reads it: its owner within its pinned limits. A run without pinned limits, or a
-    /// flow or owner that is gone, refuses; a grant that cannot be read now is
+    /// step reads it: within its pinned limits. A run without pinned limits, or a flow that is
+    /// gone, refuses; a grant that cannot be read now is
     /// [`GrantUnavailable`].
     async fn current(&self, app: &super::Application) -> Result<Self> {
         let Some(limits) = &self.limits else {
@@ -136,23 +110,15 @@ impl RunCaller {
             .run_grant(crate::flows::engine::host::RunGrant {
                 project: &self.project_id,
                 flow: &self.flow,
-                owner: &self.owner,
                 limits,
             })
             .await
             .map_err(|error| GrantUnavailable(format!("{error:#}")))?
             .map_err(|gone| anyhow!("{}", gone.message()))?;
-        Ok(self.granted(grant))
-    }
-
-    /// The run with `grant`'s permissions and worker policy: both from the same owner read,
-    /// never the permissions of one owner with the policy of another.
-    fn granted(&self, grant: crate::flows::engine::host::Grant) -> Self {
-        Self {
+        Ok(Self {
             permissions: grant.permissions,
-            policy: grant.workers,
             ..self.clone()
-        }
+        })
     }
 
     /// The run as a spawning agent: the same project, template and access checks.
@@ -160,7 +126,7 @@ impl RunCaller {
         Caller::Agent {
             project: self.project.clone(),
             identity: self.label.clone(),
-            policy: self.policy.clone(),
+            policy: crate::flows::access::run_workers(),
             permissions: self.permissions.clone(),
         }
     }
@@ -311,7 +277,6 @@ fn keep_queued_edits(
         worktrees,
         land,
         flows,
-        host_commands: _,
     } = &saved.permissions;
     let (g, f) = (&granted.permissions, &fresh.permissions);
     // Seeing the worker's own project board is one setting with two routes, the dynamic
@@ -340,7 +305,6 @@ fn keep_queued_edits(
         worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
         land: pick(land, &g.land, &f.land),
         flows: pick(flows, &g.flows, &f.flows),
-        host_commands: std::collections::BTreeSet::new(),
     };
     fresh.permissions = edited.intersect(f, project);
 
@@ -1234,7 +1198,7 @@ impl Workers {
         session: &SessionCfg,
     ) -> Result<()> {
         let sessions = &self.app.sessions;
-        // A run parent is no session: its grant and its owner's policy are read again now.
+        // A run parent is no session: its grant is read again now.
         if let Some(run) = &entry.request.run {
             let run = run.current(&self.app).await?;
             let mut request = entry.request.clone();

@@ -51,7 +51,6 @@ impl Record for ProjectCfg {
             "land",
             "finish_gate",
             "flows",
-            "flow_approval",
         ]
     }
     fn validate(&self) -> Result<()> {

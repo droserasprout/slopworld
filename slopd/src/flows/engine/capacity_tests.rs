@@ -25,7 +25,6 @@ fn create(db: &mut Connection, id: &str) {
         trigger: RunTrigger::Start { by: Actor::Host },
         key: None,
         subject: None,
-        owner: Actor::Host,
         mode: FlowMode::On,
         parent: None,
         depth: 1,

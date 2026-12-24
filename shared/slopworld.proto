@@ -90,8 +90,7 @@ message Project {
   repeated ProjectCheck checks = 8;
   ProjectLand land = 9;
   ProjectFinishGate finish_gate = 10;
-  // Agent-written flows need the user's approval before they can be turned on (default on).
-  optional bool flow_approval = 11;
+  reserved 11;
 }
 
 message ProjectFinishGate {
@@ -132,11 +131,10 @@ message AgentPermissions {
   optional bool worktrees = 6;
   // Land worktrees: move the project's base branch. Never inherited by spawned workers.
   optional bool land = 13;
-  // Write, change, start and cancel flows: `deny` (default), `own` (flows it owns), `project`.
+  // Write, change, start and cancel flows: `deny` (default), `project` (every flow of the
+  // agent's project). What an agent writes runs only once the user approves it.
   optional string flows = 14;
-  // Commands `host.run` may execute outside the sandbox (exact program names). Empty by
-  // default; never inherited by agent-written flows unless the user grants it.
-  repeated string host_commands = 15;
+  reserved 15;
 }
 
 message AgentPermissionsReq {
@@ -1857,9 +1855,9 @@ message FlowSummary {
   string name = 2;
   // `off`, `dry_run`, `on`.
   string mode = 3;
-  // `host` or an agent name.
-  string owner = 4;
-  // `not_required`, `pending`, `approved`.
+  reserved 4;
+  // `not_required` (only the user wrote it), `pending` (an agent changed it or a file it
+  // loads since the last approval) or `approved`.
   string approval = 5;
   uint32 live_runs = 6;
   // Live runs parked on you: a decision, or an interrupted (`uncertain`) call.
@@ -2033,7 +2031,7 @@ message RunSummary {
   // What the run is about, e.g. the worktree.
   FlowLink subject = 6;
   optional string key = 7;
-  string owner = 8;
+  reserved 8;
   // Readable current wait (`task 3f2a finished`, `your decision`).
   string waiting_on = 9;
   optional uint64 deadline_ms = 10;

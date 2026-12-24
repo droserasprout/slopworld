@@ -143,7 +143,7 @@ fn board_routes(m: App) -> Router<App> {
 
 // Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save and
 // settings change are staged and its delete exclusive (`flow_request`); handlers check the
-// `flows` permission and run ownership themselves. Answering is root-only (in `root_routes`).
+// `flows` permission themselves. Answering is root-only (in `root_routes`).
 fn flow_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::FLOWS, get(list_flows).post(save_flow))

@@ -15,13 +15,11 @@ fn new_run(db: &Connection, id: &str, key: Option<&str>) -> NewRun {
         entry,
         loads: BTreeMap::from([("lib.star".to_owned(), lib)]),
         inputs: json!({"worktree": {"$type": "Worktree", "id": "w1"}}),
-        trigger: RunTrigger::Start { by: Actor::Host },
+        trigger: RunTrigger::Start {
+            by: crate::flows::events::Actor::Host,
+        },
         key: key.map(str::to_owned),
         subject: Some(json!({"$ref": "worktree", "id": "w1"})),
-        owner: Actor::Agent {
-            id: "a1".to_owned(),
-            name: "slop-1".to_owned(),
-        },
         mode: FlowMode::On,
         parent: None,
         depth: 1,
@@ -71,7 +69,6 @@ fn a_created_run_reads_back_whole() {
     assert_eq!(row.trigger, run.trigger);
     assert_eq!(row.key.as_deref(), Some("w1"));
     assert_eq!(row.subject, run.subject);
-    assert_eq!(row.owner, run.owner);
     assert_eq!(row.mode, FlowMode::On);
     assert_eq!(row.status, RunStatus::Running);
     assert_eq!(

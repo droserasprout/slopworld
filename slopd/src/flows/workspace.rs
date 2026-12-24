@@ -1,11 +1,7 @@
 //! The live workspace checks of the check pipeline (`check::WorkspaceChecks`, stage
 //! `workspace`): what a flow names must exist in the project now (agent templates, agents,
-//! board columns by role or name, Library prompts), and its owner must hold every permission
-//! the flow uses (board read of the project's board for card reads and column waits, board
-//! write for card writes, the worker policy for `worker.spawn`,
-//! `worktrees` and `land` for worktree calls, `host_commands` for the commands `host.run` is
-//! limited to). Only literal arguments are checked; a name computed at run time is the
-//! executor's to refuse.
+//! board columns by role or name, Library prompts). Only literal
+//! arguments are checked; a name computed at run time is the executor's to refuse.
 //!
 //! Pure over a [`LiveWorkspace`] snapshot that `application::flows` reads from live
 //! configuration before a check; the static rules are `engine::check`'s.
@@ -14,19 +10,15 @@ use std::collections::BTreeSet;
 
 use serde_json::Value as Json;
 
-use super::access::Grant;
 use super::api::decl::{FlowDecl, TriggerSpec};
 use super::engine::check::{
     CallSite, Diagnostic, FlowFacts, Range, Severity, Stage, WorkspaceChecks,
 };
 use super::events::ColumnRef;
-use crate::config::BoardAccess;
 
-/// What a flow may name and its owner may do, read from live configuration.
+/// What a flow may name, read from live configuration.
 #[derive(Clone, Debug)]
 pub(crate) struct LiveWorkspace {
-    /// The flow's project ID: its board is the one card calls reach.
-    pub(crate) project: String,
     pub(crate) templates: BTreeSet<String>,
     /// Agent names.
     pub(crate) agents: BTreeSet<String>,
@@ -35,16 +27,6 @@ pub(crate) struct LiveWorkspace {
     pub(crate) columns: Option<Vec<ColumnRef>>,
     /// Library prompts by name.
     pub(crate) prompts: BTreeSet<String>,
-    pub(crate) owner: Owner,
-}
-
-/// The flow's owner as the checks see it.
-#[derive(Clone, Debug)]
-pub(crate) enum Owner {
-    /// `label` is `host` or the agent's name.
-    Present { label: String, grant: Grant },
-    /// The owner agent no longer exists.
-    Gone { name: String },
 }
 
 impl WorkspaceChecks for LiveWorkspace {
@@ -77,24 +59,6 @@ impl LiveWorkspace {
                 message,
             ));
         };
-        match &self.owner {
-            Owner::Gone { name } => push(
-                "owner-gone",
-                format!("the flow's owner {name} no longer exists; save the flow to make it yours"),
-            ),
-            Owner::Present { label, grant } => {
-                let missing = grant.missing_commands(&decl.limits);
-                if !missing.is_empty() {
-                    push(
-                        "owner-permission",
-                        format!(
-                            "{label} may not run host commands {}: limits(host_commands=) must be within the owner's host_commands",
-                            missing.join(", ")
-                        ),
-                    );
-                }
-            }
-        }
         // Column filters of card event triggers.
         for trigger in &decl.triggers {
             let TriggerSpec::Event { kind, filter } = trigger else {
@@ -124,7 +88,6 @@ impl LiveWorkspace {
                 message,
             ));
         };
-        let method = site.callee.rsplit('.').next().unwrap_or(&site.callee);
         match site.callee.as_str() {
             "worker.spawn" => self.spawn(&mut push, site),
             "task.send" => self.agent(&mut push, "task.send", literal(site.keyword("to"))),
@@ -150,11 +113,9 @@ impl LiveWorkspace {
                 }
             }
             "card.create" | "card.update" | "card.comment" | "card.check_add" | "card.link" => {
-                self.card_write(&mut push, site);
+                self.card_column(&mut push, site);
             }
-            "card.get" => self.card_read(&mut push, site),
             "card.wait_column" => {
-                self.card_read(&mut push, site);
                 let column = literal(site.positional.get(1).or_else(|| site.keyword("column")));
                 if let Some(column) = column
                     && let Some(message) = self.unknown_column(column)
@@ -162,38 +123,11 @@ impl LiveWorkspace {
                     push("unknown-column", format!("card.wait_column: {message}"));
                 }
             }
-            "worktree.create" | "worktree.remove" | "checks.run" => {
-                self.owner_may(
-                    &mut push,
-                    &site.callee,
-                    |grant| grant.permissions.worktrees,
-                    "worktrees",
-                );
-            }
-            // `host.run`'s commands: declared (`engine::check`) and within the owner's grant
-            // (the declaration's check above).
-            // Worktree handle methods: `wt.rebase(...)`, `wt.land()`.
-            _ if method == "rebase" && site.callee.contains('.') => {
-                self.owner_may(
-                    &mut push,
-                    &site.callee,
-                    |grant| grant.permissions.worktrees,
-                    "worktrees",
-                );
-            }
-            _ if method == "land" && site.callee.contains('.') => {
-                self.owner_may(
-                    &mut push,
-                    &site.callee,
-                    |grant| grant.permissions.worktrees && grant.permissions.land,
-                    "worktrees and land",
-                );
-            }
             _ => {}
         }
     }
 
-    /// `worker.spawn`: a known template, within the owner's worker policy.
+    /// `worker.spawn`: a known template.
     fn spawn(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
         let template = literal(site.keyword("template"));
         if let Some(template) = template
@@ -204,66 +138,15 @@ impl LiveWorkspace {
                 format!("worker.spawn: no agent template `{template}`"),
             );
         }
-        self.owner_may(
-            push,
-            "worker.spawn",
-            |grant| match template {
-                Some(template) => grant.workers.allows(template),
-                None => grant.workers.enabled,
-            },
-            "spawning workers with this template (its worker policy)",
-        );
     }
 
-    /// Card reads: board read access to the project's board, as the executor requires.
-    fn card_read(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
-        self.owner_may(
-            push,
-            &site.callee,
-            |grant| {
-                grant.permissions.board_access >= BoardAccess::Read
-                    && grant
-                        .permissions
-                        .sees_board(&self.project, Some(&self.project))
-            },
-            "read access to the project board",
-        );
-    }
-
-    /// Card writes: board write access, and a known column.
-    fn card_write(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
-        self.owner_may(
-            push,
-            &site.callee,
-            |grant| {
-                grant.permissions.board_access >= BoardAccess::Write
-                    && grant.permissions.own_project_board
-            },
-            "board write access",
-        );
+    /// Card writes: a known column.
+    fn card_column(&self, push: &mut impl FnMut(&str, String), site: &CallSite) {
         let column = literal(site.keyword("column"));
         if let Some(column) = column
             && let Some(message) = self.unknown_column(column)
         {
             push("unknown-column", format!("{}: {message}", site.callee));
-        }
-    }
-
-    /// Reports when the owner (present) lacks what `granted` asks for.
-    fn owner_may(
-        &self,
-        push: &mut impl FnMut(&str, String),
-        callee: &str,
-        granted: impl Fn(&Grant) -> bool,
-        what: &str,
-    ) {
-        if let Owner::Present { label, grant } = &self.owner
-            && !granted(grant)
-        {
-            push(
-                "owner-permission",
-                format!("{callee}: the flow's owner {label} lacks {what}"),
-            );
         }
     }
 

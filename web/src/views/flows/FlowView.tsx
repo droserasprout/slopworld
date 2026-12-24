@@ -26,7 +26,7 @@ import { CallRow } from "./CallRow";
 import { diagnosticCounts } from "./diagnostics";
 import { placeRuns } from "./diagramLayout";
 import { FlowDiagramView } from "./FlowDiagramView";
-import { ownerLabel, projectLabel } from "./FlowsView";
+import { projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
 import {
   canApprove,
@@ -266,9 +266,6 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
             <span>
               {projectLabel(catalog(), project())} · {name()}.star
             </span>
-            <Show when={summary() && ownerLabel(summary()!.owner) !== "you"}>
-              <span>owner {summary()!.owner}</span>
-            </Show>
             <Show when={summary()?.approval === "pending" || summary()?.approval === "approved"}>
               <span>{approvalLabel(summary()!.approval)}</span>
             </Show>
@@ -318,8 +315,8 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
       <Show when={summary()?.approval === "pending"}>
         <div class="flow-banner pending">
           <span>
-            {ownerLabel(summary()?.owner ?? "")} wrote this flow. Read it and approve it to switch it On; a dry run
-            needs no approval.
+            An agent changed this flow or a file it loads. Read it and approve it to switch it On: its runs act with
+            full permissions in the project, within its limits(). A dry run needs no approval.
           </span>
           {/* Approval covers what you read, so it is given beside the source. */}
           <Show

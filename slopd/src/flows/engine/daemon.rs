@@ -43,8 +43,7 @@ pub(crate) trait FlowCatalog: Send + Sync {
         project: &'a str,
         flow: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<Held>>>;
-    /// A run's owner's current permissions ∩ its pinned limits, `host_commands` per the
-    /// ownership rule ([`super::host::host_commands`]), or why it can no longer act.
+    /// What a run may do within its pinned limits, or why it can no longer act.
     fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted>;
 }
 

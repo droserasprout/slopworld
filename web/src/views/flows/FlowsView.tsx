@@ -51,11 +51,6 @@ export function projectLabel(catalog: readonly { project: Project }[] | null, id
   return catalog?.find((each) => each.project.id === id)?.project.name || id;
 }
 
-/** Who owns a flow, from the host's side. */
-export function ownerLabel(owner: string): string {
-  return !owner || owner === "host" ? "you" : owner;
-}
-
 function FlowsView(props: ViewProps) {
   const app = useApp();
   const { flows, projects, runs } = app.services;
@@ -165,17 +160,14 @@ function FlowRow(props: { flow: FlowSummary }) {
             </span>
           </Show>
           <Show when={props.flow.approval === "pending"}>
-            <span class="flows-chip pending" title="An agent wrote it: approve it before turning it on">
+            <span class="flows-chip pending" title="An agent changed it: approve it before turning it on">
               {approvalLabel(props.flow.approval)}
             </span>
           </Show>
           <span class={["flows-chip", `mode-${mode()}`]}>{MODE_LABELS[mode()]}</span>
         </span>
-        <Show when={props.flow.description || ownerLabel(props.flow.owner) !== "you"}>
-          <span class="flows-row-description">
-            {props.flow.description}
-            <Show when={ownerLabel(props.flow.owner) !== "you"}> By {props.flow.owner}.</Show>
-          </span>
+        <Show when={props.flow.description}>
+          <span class="flows-row-description">{props.flow.description}</span>
         </Show>
       </button>
     </li>

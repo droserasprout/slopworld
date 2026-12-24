@@ -24,7 +24,6 @@ import type { ViewDefinition, ViewProps } from "../registry";
 import { CallRow } from "./CallRow";
 import { callText } from "./callText";
 import { FlowDiagramView } from "./FlowDiagramView";
-import { ownerLabel } from "./FlowsView";
 import { LinkChip } from "./LinkChip";
 import { deadlineText, prettyJson, waitText } from "./runText";
 import "./flows.css";
@@ -190,9 +189,6 @@ function RunHeader(props: { run: RunSummary; busy: boolean; actions: () => MenuI
           <span title={when(props.run.startedMs)}>started {agoText(props.run.startedMs, now())}</span>
           <Show when={props.run.finishedMs}>
             {(ended) => <span title={when(ended())}>ended {agoText(ended(), now())}</span>}
-          </Show>
-          <Show when={ownerLabel(props.run.owner) !== "you"}>
-            <span>owner {props.run.owner}</span>
           </Show>
           <Show when={props.run.parent}>{(parent) => <LinkChip link={parentLink(parent())} />}</Show>
         </span>

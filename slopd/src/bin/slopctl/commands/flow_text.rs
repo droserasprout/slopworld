@@ -63,7 +63,7 @@ pub(super) fn templates(templates: &[FlowTemplate]) -> String {
     out.text()
 }
 
-/// One line per flow: project, name, mode, owner, approval, validity and live runs.
+/// One line per flow: project, name, mode, approval, validity and live runs.
 pub(super) fn flow_list(flows: &[FlowSummary]) -> String {
     if flows.is_empty() {
         return "No flows.".into();
@@ -77,11 +77,10 @@ pub(super) fn flow_list(flows: &[FlowSummary]) -> String {
             (live, needs) => format!("  {live} live, {needs} need you"),
         };
         out.line(format!(
-            "{}/{}  {:<7}  owner {}{}{invalid}{live}",
+            "{}/{}  {:<7}{}{invalid}{live}",
             flow.project,
             title(flow),
             flow.mode,
-            flow.owner,
             approval(flow)
         ));
         if !flow.description.is_empty() {
@@ -111,12 +110,7 @@ fn summary_lines(out: &mut Lines, summary: &FlowSummary) {
         }
     }
     out.line(format!("project   {}", summary.project));
-    out.line(format!(
-        "mode      {}  owner {}{}",
-        summary.mode,
-        summary.owner,
-        approval(summary)
-    ));
+    out.line(format!("mode      {}{}", summary.mode, approval(summary)));
     out.line(format!(
         "source    {}",
         if summary.valid {
@@ -423,9 +417,8 @@ fn run_head(out: &mut Lines, run: &RunSummary) {
         out.line(format!("key       {key}"));
     }
     out.line(format!(
-        "started   {} by owner {}{}",
+        "started   {}{}",
         age(run.started_ms),
-        run.owner,
         run.parent
             .as_ref()
             .map(|parent| format!(", child of run {parent}"))

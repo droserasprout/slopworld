@@ -47,22 +47,19 @@ fn spawned_workers_never_inherit_land() {
 }
 
 #[test]
-fn flow_access_narrows_and_host_commands_are_never_inherited() {
-    let parent = AgentPermissions {
+fn flow_access_narrows() {
+    let allowed = AgentPermissions {
         flows: FlowAccess::Project,
-        host_commands: ["vm-live".into()].into(),
         ..Default::default()
     };
-    let template = AgentPermissions {
-        flows: FlowAccess::Own,
-        host_commands: ["vm-live".into()].into(),
-        ..Default::default()
+    let denied = AgentPermissions::default();
+    assert_eq!(denied.flows, FlowAccess::Deny);
+    let inherits = |template: &AgentPermissions, parent: &AgentPermissions| {
+        template.clone().intersect(parent, "project").flows
     };
-    let inherited = template.intersect(&parent, "project");
-    assert_eq!(inherited.flows, FlowAccess::Own);
-    assert!(inherited.host_commands.is_empty());
-    let parsed: AgentPermissions =
-        serde_json::from_str(r#"{"flows":"project","host_commands":["vm-live"]}"#).unwrap();
+    assert_eq!(inherits(&allowed, &allowed), FlowAccess::Project);
+    assert_eq!(inherits(&allowed, &denied), FlowAccess::Deny);
+    assert_eq!(inherits(&denied, &allowed), FlowAccess::Deny);
+    let parsed: AgentPermissions = serde_json::from_str(r#"{"flows":"project"}"#).unwrap();
     assert_eq!(parsed.flows, FlowAccess::Project);
-    assert_eq!(AgentPermissions::default().flows, FlowAccess::Deny);
 }

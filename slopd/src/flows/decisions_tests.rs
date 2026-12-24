@@ -125,8 +125,8 @@ fn seed_run(path: &std::path::Path, run: &str) {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status, started_ms, updated_ms)
-         VALUES (?1, 'p1', 'deliver', 'h', '{}', '{}', '{}', 'on', 'needs_you', 0, 0)",
+        "INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status, started_ms, updated_ms)
+         VALUES (?1, 'p1', 'deliver', 'h', '{}', '{}', 'on', 'needs_you', 0, 0)",
         [run],
     )
     .unwrap();

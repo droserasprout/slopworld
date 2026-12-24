@@ -103,7 +103,6 @@ async fn dry_deliver(inputs: Json, between: &[&str]) -> Json {
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
         host_commands: vec!["true".into()],
-        ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
     let engine = Arc::new(Engine::new(

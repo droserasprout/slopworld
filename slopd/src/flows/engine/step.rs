@@ -1,9 +1,8 @@
 //! One step of a run: from its rows to its next resting point (a wait, an uncertain call, its
 //! end). Stages:
 //!
-//! 1. **Guards**: wall time, then the run's grant: the owner it started under, by stable
-//!    identity, narrowed by the limits it pinned (a deleted flow or a departed owner fail the
-//!    run); the grant becomes the [`RunContext`].
+//! 1. **Guards**: wall time, then the run's grant within the limits it pinned (a deleted
+//!    flow fails the run); the grant becomes the [`RunContext`].
 //! 2. **Resume**: a call left `started` is either parked (its wait is re-checked, and timed
 //!    out when still pending past its deadline), uncertain (its decision is read back), or was
 //!    cut off by a crash (repeatable calls and dry runs re-execute; others make the run uncertain).
@@ -128,7 +127,7 @@ impl<X: Executor + 'static> Engine<X> {
 
     // ── Guards ──
 
-    /// Fails the run past its wall time or when its flow or owner is gone; otherwise its
+    /// Fails the run past its wall time or when its flow is gone; otherwise its
     /// context for this step. A grant that could not be read is an `Err` and a retry.
     pub(super) async fn guard(&self, row: &RunRow) -> Result<Option<RunContext>> {
         match self.verdict(row).await {
@@ -173,8 +172,7 @@ impl<X: Executor + 'static> Engine<X> {
         }
     }
 
-    /// The run's grant now: its stored owner's current permissions within the limits it
-    /// pinned at start ([`RunMeta::limits`]).
+    /// The run's grant now, within the limits it pinned at start ([`RunMeta::limits`]).
     pub(super) async fn run_grant(&self, row: &RunRow, meta: &RunMeta) -> super::host::Granted {
         let Some(limits) = &meta.limits else {
             return Ok(Err(super::host::Gone::Unpinned));
@@ -183,7 +181,6 @@ impl<X: Executor + 'static> Engine<X> {
             .grant(super::host::RunGrant {
                 project: &row.project,
                 flow: &row.flow,
-                owner: &row.owner,
                 limits,
             })
             .await
@@ -1030,7 +1027,6 @@ pub(super) fn context(row: &RunRow, grant: Grant, now: u64) -> RunContext {
             flow: row.flow.clone(),
             run: row.id.clone(),
         },
-        owner: row.owner.clone(),
         limits: meta::split(&row.inputs).1.limits,
         permissions: grant.permissions,
         host_commands: grant.host_commands,

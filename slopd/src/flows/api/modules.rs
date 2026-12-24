@@ -223,7 +223,7 @@ pub(crate) fn core(builder: &mut GlobalsBuilder) {
         }))
     }
 
-    /// Run limits narrowing the owner's permissions and bounding cost.
+    /// Run limits narrowing its permissions and bounding cost.
     fn limits<'v>(
         #[starlark(require = named, default = NoneOr::None)] workers_per_day: NoneOr<i32>,
         #[starlark(require = named, default = NoneOr::None)] live_workers: NoneOr<i32>,

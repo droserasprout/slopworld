@@ -4,7 +4,7 @@
 //! - `library`: the flow files of each project and their kept versions (the flow store's disk
 //!   side; `application::flows` coordinates it with settings and policy).
 //! - `access`: who may read and change flows, and what a save or a settings change does to
-//!   mode, owner and approval.
+//!   mode and approval.
 //! - `workspace`: the live workspace checks of the check pipeline.
 //! - `events`: typed workspace events each store appends to its outbox.
 //! - `store`: `flows.sqlite3` (sources, runs, journals, waits, decisions, positions).

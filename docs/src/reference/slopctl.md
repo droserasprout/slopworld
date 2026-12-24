@@ -196,7 +196,7 @@ workspace events or is started with inputs. Commands take a flow name; `--projec
 `SLOPWORLD_PROJECT`, and without it a name found in one project only is enough. See
 `slopctl flow --help`.
 
-- `flow list` prints each flow's mode (`off`, `dry_run`, `on`), owner, approval,
+- `flow list` prints each flow's mode (`off`, `dry_run`, `on`), approval,
   validity and live runs; `flow show NAME` adds its triggers, inputs, diagnostics, the
   full source hash (`hash`) and the review hash (`review`: the source and every file it
   loads).

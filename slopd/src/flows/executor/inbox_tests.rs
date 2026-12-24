@@ -4,9 +4,8 @@ use serde_json::{Value as Json, json};
 use crate::application::inbox::Inbox;
 use crate::config::BoardAccess;
 use crate::flows::decisions::{RefKind, Reply};
-use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, Executor};
-use crate::flows::executor::tests::{AGENT, Fixture, OTHER, TREE, ready};
+use crate::flows::executor::tests::{Fixture, STRANGER, TREE, ready};
 use crate::flows::store::{CommentRule, DecisionItemAnswer, DecisionState, Outcome, WaitSpec};
 
 /// Asks and answers the decision's ID with the wait's deadline.
@@ -306,8 +305,8 @@ async fn an_ask_names_only_what_the_run_may_read() {
         .create_task_with(
             crate::tasks::Participant::named("host".into()),
             crate::tasks::Participant {
-                name: "other".into(),
-                identity: OTHER.into(),
+                name: "stranger".into(),
+                identity: STRANGER.into(),
             },
             "Theirs".into(),
             None,
@@ -316,10 +315,6 @@ async fn an_ask_names_only_what_the_run_may_read() {
         .await
         .unwrap();
     let mut ctx = fixture.ctx();
-    ctx.owner = Actor::Agent {
-        id: AGENT.into(),
-        name: "agent".into(),
-    };
     let task = fixture
         .error(
             &ctx,

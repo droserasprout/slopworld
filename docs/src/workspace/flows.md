@@ -6,7 +6,7 @@ reacts to workspace events or starts when you start it, waits for agents and for
 and survives daemon restarts.
 
 **F7** opens Flows. It lists the runs that need you first, then the running and the recent
-ones, each named after its subject, beside each project's flows with their mode, owner,
+ones, each named after its subject, beside each project's flows with their mode,
 approval and live runs. Select a flow to open its page:
 
 - **Overview**: its steps as a diagram, and its runs.
@@ -24,8 +24,8 @@ steps.
 | **Dry run** | Handles real events and starts, reads for real, and records what it would change without changing it. |
 | **On** | Runs. |
 
-A flow with errors or failing tests cannot be turned on or dry-run. An agent-written flow
-starts Off and may need your [approval](#approval).
+A flow with errors or failing tests cannot be turned on or dry-run. A flow an agent wrote or changed
+stays Off until you [approve](#approval) it.
 
 ## Write a flow
 
@@ -165,7 +165,7 @@ stages, and the editor and `slopctl flow check` show the same diagnostics:
 3. **Types** against the API, so a misspelled attribute fails before any side effect.
 4. **Workspace**: unknown agent templates, agents, columns and Library prompts; a wait
    without a timeout; an `ask.host` without choices; an explicit start without `key`;
-   `host.run` without `limits(host_commands=)`; an owner without a permission the flow uses.
+   `host.run` without `limits(host_commands=)`.
 5. **Tests**.
 
 Diagnostics never block saving. Errors block turning a flow on.
@@ -287,36 +287,26 @@ board access: treat it as untrusted when a flow puts it in a prompt or a command
 
 ## Permissions
 
-A run acts as `flow:NAME#RUN`, with its owner's current permissions narrowed by the
-flow's limits. Board activity, task senders and worker parents show that name, and the
-agent tree shows a run's workers under it.
+A flow belongs to its project, whoever wrote it. A run acts as `flow:NAME#RUN` with full
+permissions in that project, narrowed by the flow's `limits()`: `board=` lowers its board
+access, and `host.run` may execute only the programs `host_commands=` lists, none by default.
+A run reads its own tasks and the project's. Board activity, task senders and worker parents
+show the run's name, and the agent tree shows a run's workers under it.
 
-**Edit agent > Permissions** sets two fields for agents:
-
-- **Flows (write, change, start and cancel)**: **Deny** (default), **Flows it owns** or
-  **Project flows**.
-- **Host commands for flows**: the programs `host.run` may execute for flows this agent
-  owns. Empty by default.
-
-A flow you own may run the commands its `limits(host_commands=)` lists. A flow an agent
-owns may run only those also in the agent's **Host commands for flows**.
+**Edit agent > Permissions > Flows** is **Deny** (default) or **Allow**: the agent may write,
+change, start and cancel every flow of its project. A flow can do more than the agent that
+wrote it, so read what you approve, its `limits()` first.
 
 ### Approval
 
-**Project Edit > Checks > Agent-written flows need your approval** is on by default. An
-agent-written flow then stays Off until you read it and select **Approve** beside its source, or
-run `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints.
-Approval covers the version you saw and every file it loads: if any of them changed since you
-read it, nothing is approved. An agent's later edit resets it and stops the flow. You may dry-run an unapproved
-flow yourself; an agent may only when it owns the flow.
+A flow you write needs no approval. When an agent changes a flow or a file it loads, the flow
+turns Off until you read it and select **Approve** beside its source, or run
+`slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints. Approval
+covers the version you saw and every file it loads: if any of them changed since you read it,
+nothing is approved. Until then only you may dry-run the flow.
 
-Whatever that setting, a flow that loads a file an agent changed needs your approval again
-unless it is that agent's own, and an agent turns on a flow it does not own only once you
-approved it. When you save a flow whose agent is gone, the flow becomes yours; if it loads
-other files, approve it before you turn it on.
-
-When an agent turns such a flow on or to Dry run, the Inbox asks you, naming the version's
-review hash. **Approve** approves that version and applies the mode the agent asked for;
+An agent turns on, or to Dry run, only a flow you approved. For any other the Inbox asks you,
+naming the version's review hash. **Approve** approves that version and applies the mode the agent asked for;
 **Reject** leaves the flow as it was. A change to the flow or a file it loads withdraws the
 question.
 
@@ -358,7 +348,7 @@ detach or remove the agent before you choose **Land**, or Deliver stops with the
 
 Before turning it on, create a `claude-reviewer` agent template and a `review-worktree`
 Library prompt (`{{cards}}` lists the card keys). For Deploy, add a `vm-live` command on the
-host and allow it in `host_commands`. Without a demo VM, start Deliver with **demo_vm** off
+host; Deliver's `limits(host_commands=)` already names it. Without a demo VM, start Deliver with **demo_vm** off
 (`--demo_vm false`) or set its default to `False` in your copy: it then offers no Deploy and
 never runs `vm-live`. Its tests cover each path above, with and without the demo VM.
 

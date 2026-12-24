@@ -7,14 +7,12 @@ export type DraftMount = Pick<Mount, "from" | "to" | "mode">;
 
 /** One check as the editor holds it: paths and the time limit as typed. */
 export type DraftCheck = { name: string; command: string; paths: string; timeout: string; network: boolean };
-/** The land and finish gates, and flow approval, as the editor holds them. */
+/** The land and finish gates as the editor holds them. */
 export type DraftGates = {
   requireChecks: boolean;
   requireSigned: boolean;
   finishGate: boolean;
   retries: string;
-  /** Agent-written flows need the user's approval before they can be turned on. */
-  flowApproval: boolean;
 };
 
 const CHECK_TIMEOUT_S = 1800;
@@ -33,13 +31,12 @@ export function draftChecks(project: Pick<Project, "checks"> | undefined): Draft
 }
 
 /** The daemon's defaults fill what a project leaves unset. */
-export function draftGates(project: Pick<Project, "land" | "finishGate" | "flowApproval"> | undefined): DraftGates {
+export function draftGates(project: Pick<Project, "land" | "finishGate"> | undefined): DraftGates {
   return {
     requireChecks: project?.land?.requireChecks ?? true,
     requireSigned: project?.land?.requireSigned ?? false,
     finishGate: project?.finishGate?.enabled ?? false,
     retries: String(project?.finishGate?.retries ?? FINISH_RETRIES),
-    flowApproval: project?.flowApproval ?? true,
   };
 }
 
@@ -55,7 +52,7 @@ function whole(text: string, min: number, max: number, what: string): number {
 export function gatesRequest(
   checks: readonly DraftCheck[],
   gates: DraftGates,
-): { checks: ProjectCheckInit[]; land: ProjectLandInit; finishGate: ProjectFinishGateInit; flowApproval: boolean } {
+): { checks: ProjectCheckInit[]; land: ProjectLandInit; finishGate: ProjectFinishGateInit } {
   const names = new Set<string>();
   const rows = checks.map((check) => {
     const name = check.name.trim();
@@ -80,7 +77,6 @@ export function gatesRequest(
       enabled: gates.finishGate,
       retries: whole(gates.retries, 0, MAX_FINISH_RETRIES, "Finish gate retries"),
     },
-    flowApproval: gates.flowApproval,
   };
 }
 
@@ -118,7 +114,6 @@ export function projectRequest(
     checks?: readonly ProjectCheckInit[];
     land?: ProjectLandInit;
     finishGate?: ProjectFinishGateInit;
-    flowApproval?: boolean;
   } = {},
 ): RequestOf<"projects", "POST"> {
   const name = fields.name.trim();
@@ -145,6 +140,5 @@ export function projectRequest(
     ...(saved.finishGate && {
       finishGate: { enabled: saved.finishGate.enabled, retries: saved.finishGate.retries },
     }),
-    ...(saved.flowApproval !== undefined && { flowApproval: saved.flowApproval }),
   };
 }

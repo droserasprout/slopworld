@@ -1,5 +1,5 @@
-//! Requests to approve a flow (SW-690 M2): an agent that turns a flow needing approval On or
-//! Dry run asks the user through the Inbox instead. The request lives in the flow's settings
+//! Requests to approve a flow (SW-690 M2): an agent that turns a flow the user has not approved
+//! On or Dry run asks the user through the Inbox instead. The request lives in the flow's settings
 //! (`FlowSettingsCfg.approval_request`) beside a decision (`application::inbox`) with the
 //! choices `approve` and `reject`, about the flow, naming the saved version's review hash (its
 //! source and every file it loads).
@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{Flows, ProjectFiles, Result, SavedState, flow_file, project_mut, too_many};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::transactions::ConfigMutation;
-use crate::config::{ApprovalRequestCfg, FlowOwner, FlowSettingsCfg, ProjectCfg};
+use crate::config::{ApprovalRequestCfg, FlowSettingsCfg, ProjectCfg};
 use crate::flows::access::{self, AgentCaller, Caller, SettingsChange, Settled};
 use crate::flows::decisions::{AskRequest, DecisionError, RefKind, Reference};
 use crate::flows::events::Actor;
@@ -64,10 +64,7 @@ impl Flows {
             return Ok(());
         }
         let decision = Inbox::new(&self.app)
-            .ask(
-                question(agent, &project.id, name, &current.owner, hash, mode),
-                Viewer::Any,
-            )
+            .ask(question(agent, &project.id, name, hash, mode), Viewer::Any)
             .await
             .map_err(|error| match error {
                 DecisionError::Invalid(message) => access::Refusal::Invalid(message).into(),
@@ -275,7 +272,7 @@ impl Flows {
             {
                 let saved = self.saved_state(config, project, files, name).await;
                 if saved.settled {
-                    approved(project, settings, request, &saved)
+                    approved(settings, request, &saved)
                 } else {
                     // No child checked it (a busy host): no verdict, so the request and its
                     // mode wait for the next tick.
@@ -311,7 +308,6 @@ fn has_requests(config: &crate::config::Config) -> bool {
 /// user's own change would; approved alone when the flow can no longer turn on, and nothing
 /// when the version changed.
 fn approved(
-    project: &ProjectCfg,
     settings: &FlowSettingsCfg,
     request: &ApprovalRequestCfg,
     saved: &SavedState,
@@ -321,7 +317,7 @@ fn approved(
         approved: Some(true),
         approved_hash: Some(request.hash.clone()),
     };
-    let state = saved.state(project);
+    let state = saved.state();
     match access::change_settings(&Caller::Host, settings, state, &approve(Some(request.mode))) {
         Ok(Settled::Apply(next)) => Settle::Apply(next),
         Ok(Settled::Ask(_)) | Err(_) => {
@@ -333,13 +329,12 @@ fn approved(
     }
 }
 
-/// The question: about the flow, naming the version it approves and whose permissions its
-/// runs act with: the owner's, which need not be the asking agent's.
+/// The question: about the flow, naming the version it approves and what its runs may do,
+/// which is more than the asking agent may.
 fn question(
     agent: &AgentCaller,
     project: &str,
     name: &str,
-    owner: &FlowOwner,
     hash: &str,
     mode: FlowMode,
 ) -> AskRequest {
@@ -349,16 +344,9 @@ fn question(
     };
     let agent_name = &agent.name;
     let file = flow_file(name);
-    let permissions = match owner {
-        FlowOwner::Host => "your permissions".to_owned(),
-        FlowOwner::Agent { id, .. } if *id == agent.identity => {
-            format!("{agent_name}'s permissions")
-        }
-        FlowOwner::Agent { name: owner, .. } => format!("the permissions of its owner {owner}"),
-    };
     let body = format!(
         "{agent_name} asks to turn flow `{name}` {turn}. It needs your approval: its runs act \
-         with {permissions}.\n\n\
+         with full permissions in the project, within the flow's `limits()`.\n\n\
          Approving approves `{file}` and every file it loads as they are now (review hash \
          `{hash}`) and turns the flow {turn}. Review them in Flows first; a new save of any of \
          them withdraws this question."

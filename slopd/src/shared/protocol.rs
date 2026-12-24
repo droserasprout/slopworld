@@ -242,7 +242,6 @@ pub(crate) mod enums {
     }
     pub(crate) mod flow_permission {
         pub(crate) const DENY: &str = "deny";
-        pub(crate) const OWN: &str = "own";
         pub(crate) const PROJECT: &str = "project";
     }
 }

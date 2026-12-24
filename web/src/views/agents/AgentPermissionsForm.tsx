@@ -1,9 +1,9 @@
 //! Shared permissions and worker-spawning controls for the agent and template editor.
 
-import { For, Show, untrack } from "solid-js";
+import { For, Show } from "solid-js";
 import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, ProjectBoard } from "../../protocol/gen/slopworld_pb";
-import { Checkbox, Field, Status, TextInput } from "../../ui/kit/Fields";
+import { Checkbox, Field, Status } from "../../ui/kit/Fields";
 import { MultiSelect, Selector } from "../../ui/kit/Selector";
 
 const scopes = [
@@ -13,14 +13,8 @@ const scopes = [
 ];
 const flowScopes = [
   { value: "deny", label: "Deny" },
-  { value: "own", label: "Flows it owns" },
-  { value: "project", label: "Project flows" },
+  { value: "project", label: "Allow" },
 ];
-
-/** Host commands as typed: program names separated by spaces or commas, each once. */
-export function parseHostCommands(text: string): string[] {
-  return [...new Set(text.split(/[\s,]+/).filter(Boolean))];
-}
 
 const permissionFields = [
   { key: "followup", label: "Send follow-ups", fallback: "own_workers" },
@@ -126,18 +120,10 @@ export function AgentPermissionsForm(props: {
           onChange={(flows) => setPermissions({ flows })}
         />
       </Field>
-      <Field
-        label="Host commands for flows"
-        hint="Programs host.run may execute outside the sandbox, by exact name; separate them with spaces. Flows this agent writes get them only when you grant them."
-      >
-        <TextInput
-          label="Host commands for flows"
-          initial={untrack(() => (permissions()?.hostCommands ?? []).join(" "))}
-          placeholder="none"
-          monospace
-          onInput={(text) => setPermissions({ hostCommands: parseHostCommands(text) })}
-        />
-      </Field>
+      <Status>
+        Flows of the agent’s project. A flow it changes turns Off until you approve it: runs act with full permissions
+        in the project, not the agent’s.
+      </Status>
       <Status>
         {props.recipe
           ? "New agents copy these permissions."

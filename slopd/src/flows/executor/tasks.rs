@@ -1,7 +1,7 @@
 //! `task.*` and `worker.*`: tasks the run sends, follows up on, cancels and waits for, and
 //! workers it spawns. The run is a task participant under its label (`flow:NAME#RUN`, also
 //! its identity) and the parent of its workers. Recipients are bounded like an agent
-//! caller's: the run's owner, the run's own workers, or agents its `followup` scope reaches.
+//! caller's: the run's own workers, or agents its `followup` scope reaches.
 //!
 //! `wait=True` holds the task to the recipient project's finish gate
 //! (`TaskOptions::hold_gate`; a follow-up holds before it delivers) and parks on a task wait.
@@ -22,13 +22,11 @@ use super::refs::{AgentRef, Subject};
 use super::waits::Member;
 use super::{deadline, done, dry, nothing, project, require};
 use crate::application::Application;
-use crate::application::workers::{
-    RunCaller, WorkerCheckout, WorkerRequest, Workers, run_owner_policy,
-};
+use crate::application::workers::{RunCaller, WorkerCheckout, WorkerRequest, Workers};
 use crate::config::{BoardAccess, SessionCfg};
+use crate::flows::access::run_workers;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
-use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, RunContext};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::shared::wire;
@@ -141,17 +139,12 @@ async fn task(app: &Application, id: &str) -> Result<Task> {
         .ok_or_else(|| anyhow!("no task {id}"))
 }
 
-/// Whether the run may read `task`: one it sent or received, or one its owner may read
-/// (the host reads every task).
+/// Whether the run may read `task`: one it sent or received, or one of its project.
 pub(super) fn readable(ctx: &RunContext, task: &Task) -> bool {
     let label = ctx.actor.label();
     task.from_id == label
         || task.to_id == label
-        || match &ctx.owner {
-            Actor::Host => true,
-            Actor::Agent { id, .. } => !id.is_empty() && (task.from_id == *id || task.to_id == *id),
-            Actor::Run { .. } | Actor::Daemon => false,
-        }
+        || (!task.project_id.is_empty() && task.project_id == ctx.project)
 }
 
 /// Whether `task`'s finish gate has checks to run: those of the project the gate ran in,
@@ -188,7 +181,7 @@ pub(super) async fn value_of(app: &Application, task: &Task, gated: bool) -> val
 // ── Recipients ─────────────────────────────────────────────────────────
 
 /// Whether the run may direct work at `session`, whose project ID is `session_project`: its
-/// owner, its own worker, or an agent its `followup` scope reaches (the permission an agent
+/// own worker, or an agent its `followup` scope reaches (the permission an agent
 /// caller needs for another's session). The run's project is its stable ID, never a name
 /// looked up again, so renaming a project or reusing its name moves no authorization.
 fn reaches(
@@ -197,8 +190,6 @@ fn reaches(
     session_project: &str,
     permission: &str,
 ) -> Result<()> {
-    let owner =
-        matches!(&ctx.owner, Actor::Agent { id, .. } if !id.is_empty() && *id == session.state_id);
     let own = session.worker && session.parent_id == ctx.actor.label();
     let same_project = !session_project.is_empty() && session_project == ctx.project;
     let scope = match permission {
@@ -207,7 +198,7 @@ fn reaches(
         "lifecycle" => ctx.permissions.lifecycle,
         _ => ctx.permissions.followup,
     };
-    require(owner || scope.allows(own, same_project), permission)
+    require(scope.allows(own, same_project), permission)
 }
 
 /// `reaches`, resolving the session's project name to its ID in the configuration read
@@ -401,9 +392,8 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
         }
         "worker.spawn" => {
             let args: SpawnArgs = decode(call)?;
-            let policy = run_owner_policy(app, &ctx.owner).await?;
             require(
-                policy.allows(&args.template),
+                run_workers().allows(&args.template),
                 &format!("workers: {}", args.template),
             )?;
         }
@@ -650,10 +640,8 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
         project: project.name.clone(),
         project_id: project.id.clone(),
         flow: ctx.flow.clone(),
-        owner: ctx.owner.clone(),
         limits: ctx.limits.clone(),
         permissions: ctx.permissions.clone(),
-        policy: run_owner_policy(app, &ctx.owner).await?,
     };
     let request = WorkerRequest {
         name: args.name.unwrap_or_default(),
@@ -849,7 +837,7 @@ pub(super) async fn group_member(app: &Application, ctx: &RunContext, id: &str) 
 /// created stay.
 pub(super) async fn cancel_sent(app: &Application, ctx: &RunContext) -> Result<()> {
     let label = ctx.actor.label();
-    // The run's cancellation is its owner's: the run supervises every task it sent.
+    // The run supervises every task it sent.
     let by = Writer::from(&participant(ctx));
     // Listed and cancelled under one store lock, so no task ends in between.
     let result = app

@@ -457,16 +457,14 @@ async fn nested_extensions_survive_repeated_clearing() {
 /// bring the old value back on the next load.
 #[tokio::test]
 async fn project_settings_reset_to_defaults_stay_reset() {
-    use crate::config::{FlowOwner, FlowSettingsCfg, ProjectCfg};
+    use crate::config::{FlowApproval, FlowSettingsCfg, ProjectCfg};
     let mut project = ProjectCfg::at("p", "/tmp").with_id(FIRST);
     project.finish_gate.enabled = true;
     project.land.require_signed = true;
-    project.flow_approval = false;
     project.flows.insert(
         "deliver".into(),
         FlowSettingsCfg {
-            owner: FlowOwner::Host,
-            approved: true,
+            approval: FlowApproval::Approved,
             ..FlowSettingsCfg::default()
         },
     );
@@ -481,7 +479,6 @@ async fn project_settings_reset_to_defaults_stay_reset() {
     let mut f = Fixture::<ProjectCfg>::new();
     f.change(|rows| rows.push(project)).await.unwrap();
     f.reload().await.unwrap();
-    assert!(!f.value(FIRST).flow_approval);
     assert_eq!(f.value(FIRST).flows.len(), 1);
     f.change(|rows| {
         let defaults = ProjectCfg::at("p", "/tmp").with_id(FIRST);
@@ -491,6 +488,6 @@ async fn project_settings_reset_to_defaults_stay_reset() {
     .unwrap();
     f.reload().await.unwrap();
     let back = f.value(FIRST);
-    assert!(back.flow_approval && back.flows.is_empty());
+    assert!(back.flows.is_empty());
     assert!(!back.finish_gate.enabled && !back.land.require_signed);
 }

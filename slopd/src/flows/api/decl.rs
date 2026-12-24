@@ -75,7 +75,7 @@ pub(crate) struct ParamSpec {
     pub(crate) choices: Vec<String>,
 }
 
-/// Limits that narrow the owner's permissions and bound cost (`limits(...)`). Unset fields take
+/// Limits that narrow a run's permissions and bound cost (`limits(...)`). Unset fields take
 /// the engine defaults (`flows::engine::DEFAULT_LIMITS`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LimitsSpec {
@@ -85,9 +85,9 @@ pub(crate) struct LimitsSpec {
     pub(crate) live_runs: Option<u32>,
     /// A duration (`"24h"`).
     pub(crate) wall_time: Option<String>,
-    /// Commands `host.run` may use; must be within the owner's `host_commands` permission.
+    /// Commands `host.run` may use.
     pub(crate) host_commands: Vec<String>,
-    /// `off`, `read`, `write`: board access, narrowing the owner's.
+    /// `off`, `read`, `write`: board access (full by default).
     pub(crate) board: Option<String>,
 }
 

@@ -2,6 +2,7 @@ use super::*;
 use crate::config::{FlowAccess, ProjectCfg, SessionCfg};
 use crate::flows::access::Refusal;
 use crate::flows::api::decl::LimitsSpec;
+use crate::flows::engine::host::Grant;
 use crate::flows::engine::runs::{Created, Finish, NewRun, create_run, finish_run, new_run_id};
 use crate::flows::events::Actor;
 use crate::flows::store::RunTrigger;
@@ -39,7 +40,7 @@ pub(super) fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
             ProjectCfg::at("other", "/tmp").with_id(OTHER),
         ],
         sessions: vec![
-            agent("alice", ALICE, FlowAccess::Own),
+            agent("alice", ALICE, FlowAccess::Project),
             agent("bob", BOB, FlowAccess::Project),
             agent("dan", "dddddddddddddddd", FlowAccess::Deny),
         ],
@@ -97,7 +98,7 @@ pub(super) async fn settings(app: &Application, name: &str) -> Option<FlowSettin
 }
 
 /// The grant a run started now would act with: the saved flow's snapshot's.
-async fn entry_grant(app: &Application, flow: &str) -> Result<RunGrant, Gone> {
+async fn entry_grant(app: &Application, flow: &str) -> Result<Grant, Gone> {
     Flows::new(app)
         .saved(OWN, flow)
         .await
@@ -240,8 +241,7 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
         .await
         .expect("alice creates");
     assert_eq!(view.settings.mode, FlowMode::Off);
-    assert_eq!(view.owner, "alice");
-    assert_eq!(view.approval, "pending");
+    assert_eq!(view.settings.approval, FlowApproval::Pending);
 
     // Agents never turn on a flow that needs approval (they ask: `approval`), nor approve.
     let on = SettingsChange {
@@ -253,8 +253,8 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
         .await
         .expect("asks");
     assert_eq!(
-        (asked.settings.mode, asked.approval),
-        (FlowMode::Off, "pending")
+        (asked.settings.mode, asked.settings.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
     let approve = |hash: &str| SettingsChange {
         mode: Some(FlowMode::On),
@@ -282,21 +282,24 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
         .await
         .expect("the user approves");
     assert_eq!(
-        (approved.settings.mode, approved.approval),
-        (FlowMode::On, "approved")
+        (approved.settings.mode, approved.settings.approval),
+        (FlowMode::On, FlowApproval::Approved)
     );
 
     // The user's save keeps the approval; the agent's resets it and turns the flow off.
     save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
         .await
         .expect("user edit");
-    assert_eq!(settings(&app, "m").await.map(|s| s.approved), Some(true));
+    assert_eq!(
+        settings(&app, "m").await.map(|s| s.approval),
+        Some(FlowApproval::Approved)
+    );
     let view = save(&app, &alice, "m", FLOW, Some(&hash(FLOW_2)))
         .await
         .expect("agent edit");
     assert_eq!(
-        (view.settings.mode, view.approval),
-        (FlowMode::Off, "pending")
+        (view.settings.mode, view.settings.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
 }
 
@@ -342,7 +345,7 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
         FlowMode::Off,
         "the user's flow would run bob's code"
     );
-    assert_eq!(uses.owner, FlowOwner::Host);
+    assert_eq!(uses.approval, FlowApproval::Pending);
 }
 
 #[tokio::test]
@@ -371,8 +374,8 @@ async fn an_agents_library_edit_marks_a_disk_written_loader_for_review() {
     .expect("bob edits the library");
     let marked = settings(&app, "uses").await.expect("an entry now");
     assert_eq!(
-        (marked.mode, &marked.owner, marked.needs_review),
-        (FlowMode::Off, &FlowOwner::Host, true)
+        (marked.mode, marked.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
     // The user's turn-on asks for the approval first.
     let refusal = refused(
@@ -419,8 +422,7 @@ async fn the_users_save_of_a_loader_keeps_it_awaiting_review() {
     let view = save(&app, &Caller::Host, "deliver", &fixed, Some(&hash(deliver)))
         .await
         .expect("the user's save");
-    assert!(view.settings.needs_review);
-    assert_eq!(view.approval, "pending");
+    assert_eq!(view.settings.approval, FlowApproval::Pending);
     let reviewed = review(&app, "deliver").await;
     let on = |approved: Option<bool>| SettingsChange {
         mode: Some(FlowMode::On),
@@ -439,7 +441,7 @@ async fn the_users_save_of_a_loader_keeps_it_awaiting_review() {
         .await
         .expect("approved");
     assert_eq!(approved.settings.mode, FlowMode::On);
-    assert!(!approved.settings.needs_review);
+    assert_eq!(approved.settings.approval, FlowApproval::Approved);
 }
 
 #[tokio::test]
@@ -482,8 +484,8 @@ async fn an_agents_save_resets_a_loader_that_does_not_parse() {
     .expect("bob edits the library");
     let marked = settings(&app, "deliver").await.expect("settings");
     assert_eq!(
-        (marked.mode, marked.needs_review, marked.approved),
-        (FlowMode::Off, true, false),
+        (marked.mode, marked.approval),
+        (FlowMode::Off, FlowApproval::Pending),
         "its loads are unknown: it is reset like any loader"
     );
 
@@ -493,8 +495,8 @@ async fn an_agents_save_resets_a_loader_that_does_not_parse() {
     assert_eq!(
         settings(&app, "deliver")
             .await
-            .map(|s| (s.mode, s.needs_review)),
-        Some((FlowMode::Off, true))
+            .map(|s| (s.mode, s.approval)),
+        Some((FlowMode::Off, FlowApproval::Pending))
     );
 }
 
@@ -521,7 +523,7 @@ async fn an_approval_names_the_loaded_files_as_the_user_reviewed_them() {
         .read(&Caller::Host, OWN, "deliver", None)
         .await
         .expect("read");
-    assert!(read.settings.needs_review);
+    assert_eq!(read.settings.approval, FlowApproval::Pending);
     let approve = |hash: &str| SettingsChange {
         mode: Some(FlowMode::On),
         approved: Some(true),
@@ -552,8 +554,8 @@ async fn an_approval_names_the_loaded_files_as_the_user_reviewed_them() {
     assert!(matches!(late, Refusal::Conflict(_)), "{late:?}");
     let unchanged = settings(&app, "deliver").await.expect("settings");
     assert_eq!(
-        (unchanged.mode, unchanged.approved, unchanged.needs_review),
-        (FlowMode::Off, false, true)
+        (unchanged.mode, unchanged.approval),
+        (FlowMode::Off, FlowApproval::Pending)
     );
 
     // Approving what is saved now works.
@@ -567,8 +569,8 @@ async fn an_approval_names_the_loaded_files_as_the_user_reviewed_them() {
         .await
         .expect("approved");
     assert_eq!(
-        (approved.settings.mode, approved.settings.needs_review),
-        (FlowMode::On, false)
+        (approved.settings.mode, approved.settings.approval),
+        (FlowMode::On, FlowApproval::Approved)
     );
 }
 
@@ -579,11 +581,7 @@ async fn agents_reach_flows_by_their_permission() {
     save(&app, &Caller::Host, "users", FLOW, None)
         .await
         .expect("user flow");
-    let (alice, bob, dan) = (
-        caller(&app, "alice").await,
-        caller(&app, "bob").await,
-        caller(&app, "dan").await,
-    );
+    let (bob, dan) = (caller(&app, "bob").await, caller(&app, "dan").await);
 
     // deny: nothing.
     assert!(flows.list(&dan, None).await.expect("list").is_empty());
@@ -596,33 +594,15 @@ async fn agents_reach_flows_by_their_permission() {
         Refusal::Forbidden(_)
     ));
 
-    // own: reads all of its project, changes only its own.
-    assert_eq!(flows.list(&alice, None).await.expect("list").len(), 1);
-    flows
-        .read(&alice, "own", "users", None)
-        .await
-        .expect("reads");
-    assert!(matches!(
-        refused(save(&app, &alice, "users", FLOW_2, Some(&hash(FLOW))).await),
-        Refusal::Forbidden(_)
-    ));
-    assert!(matches!(
-        refused(flows.delete(&alice, "own", "users").await),
-        Refusal::Forbidden(_)
-    ));
-    save(&app, &alice, "mine", FLOW, None)
-        .await
-        .expect("creates its own");
-    flows
-        .delete(&alice, "own", "mine")
-        .await
-        .expect("deletes its own");
-
-    // project: every flow of its project, which it then owns.
+    // project: reads, changes and deletes every flow of its project.
+    assert_eq!(flows.list(&bob, None).await.expect("list").len(), 1);
+    flows.read(&bob, "own", "users", None).await.expect("reads");
     let view = save(&app, &bob, "users", FLOW_2, Some(&hash(FLOW)))
         .await
         .expect("bob edits");
-    assert_eq!(view.owner, "bob");
+    assert_eq!(view.settings.approval, FlowApproval::Pending);
+    save(&app, &bob, "mine", FLOW, None).await.expect("creates");
+    flows.delete(&bob, "own", "mine").await.expect("deletes");
 
     // Never another project's.
     let mut elsewhere = save_request("x", FLOW, None);
@@ -699,7 +679,6 @@ async fn start_run_with(app: &Application, flow: &str, loads: BTreeMap<String, S
         trigger: RunTrigger::Start { by: Actor::Host },
         key: None,
         subject: None,
-        owner: Actor::Host,
         mode: FlowMode::On,
         parent: None,
         depth: 1,
@@ -949,14 +928,17 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
         .read(&Caller::Host, "own", "m", None)
         .await
         .expect("read");
-    assert_eq!((view.text.as_str(), view.approval), (FLOW_2, "approved"));
+    assert_eq!(
+        (view.text.as_str(), view.settings.approval),
+        (FLOW_2, FlowApproval::Approved)
+    );
     let added = flows
         .read(&Caller::Host, "own", "added", None)
         .await
         .expect("added");
     assert_eq!(
-        (added.owner.as_str(), added.settings.mode),
-        ("host", FlowMode::Off)
+        (added.settings.approval, added.settings.mode),
+        (FlowApproval::NotRequired, FlowMode::Off)
     );
 
     // Nothing changed: no push.
@@ -964,136 +946,39 @@ async fn files_edited_on_disk_reload_as_the_users_and_keep_approval() {
     assert!(events.try_recv().is_err());
 }
 
+/// Approves the saved version of `m` and turns it on.
+async fn approve_on(app: &Application) {
+    let approve = SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: Some(true),
+        approved_hash: Some(review(app, "m").await),
+    };
+    Flows::new(app)
+        .set_settings(&Caller::Host, "own", "m", approve)
+        .await
+        .expect("approved and on");
+}
+
 #[tokio::test]
-async fn a_flow_whose_owner_is_deleted_turns_off() {
-    let app = app_with(|config| config.projects[0].flow_approval = false);
+async fn an_approved_flow_outlives_the_agent_that_wrote_it() {
+    let app = app();
     let flows = Flows::new(&app);
     let alice = caller(&app, "alice").await;
     save(&app, &alice, "m", FLOW, None)
         .await
         .expect("alice's flow");
-    flows
-        .set_settings(
-            &alice,
-            "own",
-            "m",
-            SettingsChange {
-                mode: Some(FlowMode::DryRun),
-                ..SettingsChange::default()
-            },
-        )
+    approve_on(&app).await;
+    crate::application::Configuration::new(&app)
+        .remove_agent_record("alice")
         .await
-        .expect("its own flow, approval not required");
+        .expect("alice removed");
     flows.maintain().await;
+    assert_eq!(
+        settings(&app, "m").await.map(|s| (s.mode, s.approval)),
+        Some((FlowMode::On, FlowApproval::Approved))
+    );
     entry_grant(&app, "m").await.expect("granted");
     assert_eq!(flows.active().await.expect("active").len(), 1);
-
-    crate::application::Configuration::new(&app)
-        .remove_agent_record("alice")
-        .await
-        .expect("alice removed");
-    assert!(matches!(
-        entry_grant(&app, "m").await,
-        Err(Gone::Owner(name)) if name == "alice"
-    ));
-    assert!(flows.active().await.expect("active").is_empty());
-    flows.maintain().await;
-    assert_eq!(
-        settings(&app, "m").await.map(|s| s.mode),
-        Some(FlowMode::Off)
-    );
-    let view = flows
-        .read(&Caller::Host, "own", "m", None)
-        .await
-        .expect("read");
-    assert!(
-        view.report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "owner-gone")
-    );
-
-    // The user's save makes it theirs.
-    let view = save(&app, &Caller::Host, "m", FLOW, Some(&hash(FLOW)))
-        .await
-        .expect("adopted");
-    assert_eq!(view.owner, "host");
-    assert!(view.report.summary.valid);
-}
-
-#[tokio::test]
-async fn taking_over_a_departed_agents_flow_asks_for_a_review_of_what_it_loads() {
-    let app = app_with(|config| config.projects[0].flow_approval = false);
-    let alice = caller(&app, "alice").await;
-    let lib = "def one():\n    return 1\n";
-    let loader = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"D\", on=start(), main=main)\n";
-    for (name, text) in [("lib", lib), ("loader", loader), ("m", FLOW)] {
-        save(&app, &alice, name, text, None).await.expect("alice's");
-    }
-    crate::application::Configuration::new(&app)
-        .remove_agent_record("alice")
-        .await
-        .expect("alice removed");
-    let mut approval = Vec::new();
-    for (name, text) in [("loader", loader), ("m", FLOW)] {
-        let edited = format!("{text}# mine\n");
-        let view = save(&app, &Caller::Host, name, &edited, Some(&hash(text)))
-            .await
-            .expect("the user's save");
-        assert_eq!(view.settings.owner, FlowOwner::Host);
-        approval.push(view.approval);
-    }
-    assert_eq!(approval, ["pending", "not_required"]);
-}
-
-#[tokio::test]
-async fn the_owner_sweep_spares_a_flow_the_user_took_over_since_its_read() {
-    let app = app_with(|config| config.projects[0].flow_approval = false);
-    let flows = Flows::new(&app);
-    let alice = caller(&app, "alice").await;
-    save(&app, &alice, "m", FLOW, None)
-        .await
-        .expect("alice's flow");
-    flows
-        .set_settings(
-            &alice,
-            "own",
-            "m",
-            SettingsChange {
-                mode: Some(FlowMode::DryRun),
-                ..SettingsChange::default()
-            },
-        )
-        .await
-        .expect("dry run");
-    crate::application::Configuration::new(&app)
-        .remove_agent_record("alice")
-        .await
-        .expect("alice removed");
-
-    // The sweep reads alice's flow as orphaned, then waits before its write lock.
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.flows.change_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
-    let sweep = tokio::spawn({
-        let app = app.clone();
-        async move { Flows::new(&app).maintain().await }
-    });
-    reached.notified().await;
-    // The user's save takes the flow over and keeps it running.
-    let view = save(&app, &Caller::Host, "m", FLOW_2, Some(&hash(FLOW)))
-        .await
-        .expect("adopted");
-    assert_eq!(
-        (view.owner.as_str(), view.settings.mode),
-        ("host", FlowMode::DryRun)
-    );
-    release.notify_one();
-    sweep.await.expect("sweep");
-    assert_eq!(
-        settings(&app, "m").await.map(|s| (s.owner, s.mode)),
-        Some((FlowOwner::Host, FlowMode::DryRun))
-    );
 }
 
 #[tokio::test]
@@ -1199,61 +1084,34 @@ async fn saved_flows_carry_the_declaration_their_check_read() {
 }
 
 #[tokio::test]
-async fn runs_act_with_the_owners_grant_narrowed_by_the_flows_limits() {
-    let app = app_with(|config| {
-        let bob = config
-            .sessions
-            .iter_mut()
-            .find(|s| s.name == "bob")
-            .expect("bob");
-        bob.permissions.host_commands = ["vm-live".to_owned(), "deploy".to_owned()].into();
-    });
+async fn runs_act_with_the_projects_grant_whoever_wrote_the_flow() {
+    let app = app();
     let text = "def main():\n    host.run(\"vm-live\", [\"status\"])\n\nflow(name=\"H\", on=start(), main=main, limits=limits(host_commands=[\"vm-live\", \"rm\"], board=\"read\"))\n";
-    // The user's flow runs every command it declares.
-    save(&app, &Caller::Host, "h", text, None)
-        .await
-        .expect("saved");
-    let grant = entry_grant(&app, "h").await.expect("present");
-    assert_eq!(
-        grant.host_commands,
-        vec!["vm-live".to_owned(), "rm".to_owned()],
-        "the user's own commands are every command the flow declares"
-    );
-    assert_eq!(
-        grant.permissions.host_commands,
-        ["rm".to_owned(), "vm-live".to_owned()].into()
-    );
-    assert_eq!(
-        grant.permissions.board_access,
-        crate::config::BoardAccess::Read
-    );
-
-    // An agent's flow runs its own host_commands ∩ the declared ones, and the check says
-    // which declared command its owner lacks.
-    let bob = caller(&app, "bob").await;
-    let view = save(&app, &bob, "b", text, None).await.expect("bob's flow");
-    assert!(
-        view.report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "owner-permission" && d.message.contains("commands rm")),
-        "{:?}",
-        view.report.diagnostics
-    );
-    // Bob's commands ∩ the declared ones.
-    let grant = entry_grant(&app, "b").await.expect("present");
-    assert_eq!(grant.host_commands, vec!["vm-live".to_owned()]);
-    assert_eq!(
-        grant.permissions.host_commands,
-        ["vm-live".to_owned()].into()
-    );
-    let saved = Flows::new(&app)
-        .saved("own", "b")
-        .await
-        .expect("saved")
-        .expect("exists");
-    assert_eq!(saved.entry(), "b.star");
-    assert_eq!(saved.sources.get("b.star").map(String::as_str), Some(text));
+    for (who, name) in [
+        (Caller::Host, "users"),
+        (caller(&app, "bob").await, "agents"),
+    ] {
+        let view = save(&app, &who, name, text, None).await.expect("saved");
+        assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
+        let saved = Flows::new(&app)
+            .saved("own", name)
+            .await
+            .expect("read")
+            .expect("exists");
+        assert_eq!(saved.entry(), format!("{name}.star"));
+        assert_eq!(
+            saved.sources.get(&saved.entry()).map(String::as_str),
+            Some(text)
+        );
+        assert_eq!(saved.approval_pending, who != Caller::Host);
+        let grant = saved.grant.expect("granted");
+        assert_eq!(grant.host_commands, ["vm-live", "rm"], "every declared one");
+        assert_eq!(
+            grant.permissions.board_access,
+            crate::config::BoardAccess::Read
+        );
+        assert!(grant.permissions.land);
+    }
 }
 
 /// Polls `check` every 20 ms for up to 10 s; the engine's loop runs on its own task.
@@ -1344,7 +1202,6 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
         "{:?}",
         run.trigger
     );
-    assert_eq!(run.owner, Actor::Host);
     assert_eq!(run.mode, FlowMode::On);
     assert_eq!(run.entry, hash(text));
 
@@ -1394,10 +1251,9 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
     // A run's guard reads the declaration of its flow's cached check: none settled, so it
     // retries, never fails the run as undeclared.
     let limits = LimitsSpec::default();
-    let run = HostRunGrant {
+    let run = RunGrant {
         project: OWN,
         flow: "m",
-        owner: &Actor::Host,
         limits: &limits,
     };
     let error = flows
@@ -1615,34 +1471,13 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
     );
 }
 
-/// alice's (own access) flow `m`, On without approval in a project that asks for none.
-async fn alices_flow_on(app: &Application) {
-    let alice = caller(app, "alice").await;
-    save(app, &alice, "m", FLOW, None)
-        .await
-        .expect("alice's flow");
-    Flows::new(app)
-        .set_settings(
-            &alice,
-            "own",
-            "m",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
-        .await
-        .expect("on, approval not required");
-}
-
 #[tokio::test]
-async fn a_project_that_starts_asking_for_approval_holds_back_flows_already_on() {
-    let app = app_with(|config| config.projects[0].flow_approval = false);
-    alices_flow_on(&app).await;
-    let flows = Flows::new(&app);
-    let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
-    assert!(!entry.approval_pending);
-
+async fn an_unapproved_flow_never_runs_on_whatever_its_mode_says() {
+    let app = app();
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    // A project file edited by hand may say so; no route commits it.
     app.config_authority
         .write()
         .await
@@ -1650,81 +1485,58 @@ async fn a_project_that_starts_asking_for_approval_holds_back_flows_already_on()
         .iter_mut()
         .find(|project| project.id == OWN)
         .expect("project")
-        .flow_approval = true;
+        .flows
+        .insert(
+            "m".into(),
+            FlowSettingsCfg {
+                mode: FlowMode::On,
+                approval: FlowApproval::Pending,
+                approval_request: None,
+            },
+        );
+    let flows = Flows::new(&app);
     let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
-    assert_eq!(entry.mode, FlowMode::On, "still On");
-    assert!(entry.approval_pending, "but every start waits for approval");
+    assert_eq!(entry.mode, FlowMode::On);
+    assert!(entry.approval_pending, "every start waits for approval");
     assert!(flows.active().await.expect("active").is_empty());
 }
 
 #[tokio::test]
-async fn a_runs_grant_is_its_own_owners_within_its_pinned_limits() {
-    let app = app_with(|config| {
-        config.projects[0].flow_approval = false;
-        let bob = config
-            .sessions
-            .iter_mut()
-            .find(|s| s.name == "bob")
-            .expect("bob");
-        bob.permissions.host_commands = ["deploy".to_owned()].into();
-    });
-    alices_flow_on(&app).await;
+async fn a_live_runs_grant_keeps_its_pinned_limits_when_an_agent_replaces_the_flow() {
+    let app = app();
+    let alice = caller(&app, "alice").await;
+    save(&app, &alice, "m", FLOW, None)
+        .await
+        .expect("alice's flow");
+    approve_on(&app).await;
     let flows = Flows::new(&app);
-    let alice = Actor::Agent {
-        id: ALICE.to_owned(),
-        name: "alice".to_owned(),
-    };
     let pinned = LimitsSpec {
         board: Some("read".to_owned()),
         host_commands: vec!["deploy".to_owned()],
         ..LimitsSpec::default()
     };
-    let grant_of = |owner: Actor| {
-        let flows = flows.clone();
-        let pinned = pinned.clone();
-        async move {
-            flows
-                .run_grant(HostRunGrant {
-                    project: OWN,
-                    flow: "m",
-                    owner: &owner,
-                    limits: &pinned,
-                })
-                .await
-                .expect("read")
-        }
+    let run = RunGrant {
+        project: OWN,
+        flow: "m",
+        limits: &pinned,
     };
-    let granted = grant_of(alice.clone()).await.expect("alice's");
-    assert_eq!(
-        granted.permissions.board_access,
-        crate::config::BoardAccess::Read
-    );
-    assert!(granted.host_commands.is_empty(), "alice may run no command");
-
-    // Bob, who may deploy, replaces the flow: alice's run keeps alice's permissions.
     let bob = caller(&app, "bob").await;
     save(&app, &bob, "m", FLOW_2, Some(&hash(FLOW)))
         .await
         .expect("bob's version");
-    let granted = grant_of(alice.clone()).await.expect("still alice's");
-    assert!(granted.host_commands.is_empty(), "never bob's commands");
-    let bobs = Actor::Agent {
-        id: BOB.to_owned(),
-        name: "bob".to_owned(),
-    };
+    let granted = flows.run_grant(run).await.expect("read").expect("granted");
+    assert_eq!(granted.host_commands, ["deploy"]);
     assert_eq!(
-        grant_of(bobs).await.expect("bob's").host_commands,
-        vec!["deploy".to_owned()]
+        granted.permissions.board_access,
+        crate::config::BoardAccess::Read
     );
-
-    // alice goes: her run stops, whoever owns the flow now.
-    crate::application::Configuration::new(&app)
-        .remove_agent_record("alice")
+    flows
+        .delete(&Caller::Host, "own", "m")
         .await
-        .expect("alice removed");
+        .expect("deleted");
     assert_eq!(
-        grant_of(alice).await.expect_err("gone"),
-        Gone::Owner("alice".to_owned())
+        flows.run_grant(run).await.expect("read").expect_err("gone"),
+        Gone::Flow
     );
 }
 
@@ -1789,8 +1601,7 @@ async fn a_snapshot_waits_for_a_save_under_way() {
     assert_eq!(entry.sources.get("m.star").map(String::as_str), Some(FLOW));
 }
 
-/// Brings one maintenance change (an approval settlement or the owner sweep) to its pause,
-/// then, under the shared boundary as a start's request holds it, lets it go on and reads a
+/// Brings an approval settlement to its pause, then, under the shared boundary as a start's request holds it, lets it go on and reads a
 /// start's snapshot. The change waits for the exclusive boundary before the write lock, so
 /// the snapshot is read and the request ends; the change then commits.
 async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str) {
@@ -1825,9 +1636,9 @@ async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str)
 }
 
 #[tokio::test]
-async fn a_starts_snapshot_under_a_shared_request_never_deadlocks_with_settling_or_sweeping() {
+async fn a_starts_snapshot_under_a_shared_request_never_deadlocks_with_settling() {
     // Settling: an open request whose decision is gone is cleared.
-    let app = app_with(|config| config.projects[0].flow_approval = false);
+    let app = app();
     save(&app, &Caller::Host, "m", FLOW, None)
         .await
         .expect("saved");
@@ -1851,37 +1662,6 @@ async fn a_starts_snapshot_under_a_shared_request_never_deadlocks_with_settling_
         settings(&app, "m")
             .await
             .is_some_and(|s| s.approval_request.is_none())
-    );
-
-    // Sweeping: a flow whose owner is gone turns off.
-    let app = app_with(|config| config.projects[0].flow_approval = false);
-    save(&app, &Caller::Host, "m", FLOW, None)
-        .await
-        .expect("saved");
-    let alice = caller(&app, "alice").await;
-    save(&app, &alice, "a", FLOW, None)
-        .await
-        .expect("alice's flow");
-    Flows::new(&app)
-        .set_settings(
-            &alice,
-            "own",
-            "a",
-            SettingsChange {
-                mode: Some(FlowMode::DryRun),
-                ..SettingsChange::default()
-            },
-        )
-        .await
-        .expect("dry run");
-    crate::application::Configuration::new(&app)
-        .remove_agent_record("alice")
-        .await
-        .expect("alice removed");
-    Box::pin(a_snapshot_under_a_shared_request_passes(&app, "sweeping")).await;
-    assert_eq!(
-        settings(&app, "a").await.map(|s| s.mode),
-        Some(FlowMode::Off)
     );
 }
 

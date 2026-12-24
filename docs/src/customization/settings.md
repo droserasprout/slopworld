@@ -68,8 +68,7 @@ See [Notifications](../agents/notifications.md) for **Settings > Agents > Notifi
 ## Flows
 
 Flow settings live with each flow and project, not in Settings: the mode on the flow's
-page, **Agent-written flows need your approval** in **Project Edit > Checks**, and the
-**Flows** and **Host commands for flows** permissions in **Edit agent > Permissions**.
+page, and the **Flows** permission in **Edit agent > Permissions**.
 See [Flows](../workspace/flows.md#permissions).
 
 ## Configuration file

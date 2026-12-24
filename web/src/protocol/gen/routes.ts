@@ -680,7 +680,7 @@ export const enums = {
   runStatus: ["running", "waiting", "needs_you", "uncertain", "done", "failed", "cancelled"] as const,
   flowMode: ["off", "dry_run", "on"] as const,
   decisionState: ["open", "answered", "withdrawn", "expired"] as const,
-  flowPermission: ["deny", "own", "project"] as const,
+  flowPermission: ["deny", "project"] as const,
 };
 
 export const constants = {

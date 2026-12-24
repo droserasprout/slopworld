@@ -19,8 +19,8 @@ pub(crate) struct RunMeta {
     /// When the run fails for its wall time (`limits(wall_time=)`, default 7 days).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) wall_ms: Option<u64>,
-    /// The started version's `limits()`: every step's grant is its owner's current
-    /// permissions narrowed by these, whatever the flow's file says now.
+    /// The started version's `limits()`: every step's grant is narrowed by
+    /// these, whatever the flow's file says now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) limits: Option<LimitsSpec>,
 }

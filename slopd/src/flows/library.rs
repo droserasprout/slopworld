@@ -219,12 +219,6 @@ impl ProjectFiles {
             .collect()
     }
 
-    /// Whether the flow `name` loads any other file (one that does not parse counts as loading).
-    pub(crate) fn loads_any(&self, name: &str) -> bool {
-        self.text(name)
-            .is_some_and(|text| self.loads_of(text).is_none_or(|loads| !loads.is_empty()))
-    }
-
     /// What `text` loads, as its child read it; a text never read counts as not parsing
     /// (loading every file), the reading that hides nothing.
     fn loads_of(&self, text: &str) -> Option<&BTreeSet<String>> {

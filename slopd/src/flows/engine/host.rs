@@ -1,5 +1,5 @@
 //! What the engine loop needs from the rest of the daemon, as one trait: the flow store's
-//! read side (saved flows, modes, owners, grants), the decisions an uncertain call raises,
+//! read side (saved flows, modes, grants), the decisions an uncertain call raises,
 //! the event outboxes, run pushes and the clock. `flows::engine::daemon` implements it over the
 //! application services; the engine's tests implement it in memory.
 //!
@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use super::evaluate::Sources;
 use crate::config::AgentPermissions;
 use crate::flows::api::decl::{FlowDecl, LimitsSpec};
-use crate::flows::events::{Actor, EventSource, NewEvent, Outbox, WorkspaceEvent};
+use crate::flows::events::{EventSource, NewEvent, Outbox, WorkspaceEvent};
 use crate::flows::exec::RunContext;
 use crate::flows::store::FlowMode;
 
@@ -27,19 +27,15 @@ pub(crate) struct FlowEntry {
     pub(crate) project: String,
     pub(crate) name: String,
     pub(crate) mode: FlowMode,
-    /// Host, or the agent that wrote it (stable identity and name).
-    pub(crate) owner: Actor,
     /// The saved version passed every check and test.
     pub(crate) valid: bool,
     /// `<name>.star` and the project's other flow files `load()` may name (never test files).
     pub(crate) sources: Sources,
     /// The saved version's `flow(...)` declaration; `None` when its top level does not declare.
     pub(crate) declaration: Option<FlowDecl>,
-    /// The flow needs the user's approval to run On and does not have it (dry runs need
-    /// none, but an agent dry-runs another's flow only once approved).
+    /// The flow awaits the user's approval: it does not run On, and only the user dry-runs it.
     pub(crate) approval_pending: bool,
-    /// What its runs may do: the owner's current permissions narrowed by this version's
-    /// limits, with `host_commands` per [`host_commands`]; or why they cannot act.
+    /// What its runs may do within this version's limits, or why they cannot act.
     pub(crate) grant: Result<Grant, Gone>,
 }
 
@@ -50,46 +46,22 @@ impl FlowEntry {
     }
 }
 
-/// What a run of a flow may do now: its owner's current permissions narrowed by the flow's
-/// `limits()`, the commands `host.run` may execute (owner grant ∩ flow limits), and the
-/// owner's worker policy, all read for one owner in one read.
+/// What a run of a flow may do now: full permissions in its project narrowed by the `limits()`
+/// it pinned, and the commands `host.run` may execute (`flows::access::run_grant`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Grant {
     pub(crate) permissions: AgentPermissions,
     pub(crate) host_commands: Vec<String>,
-    /// The owner's worker policy (the host's: every template). A queued worker a run spawned
-    /// takes its parent's policy from here at dispatch, beside `permissions`.
-    pub(crate) workers: crate::config::WorkerPolicy,
-}
-
-/// The commands a flow's `host.run` may execute: a host-owned flow's own
-/// `limits(host_commands=)`; an agent-owned flow's owner's `host_commands` permission ∩ those
-/// limits. `owner_commands` is what the flow store exposes for the owner (ignored for the host).
-pub(crate) fn host_commands(
-    owner: &Actor,
-    owner_commands: &[String],
-    limits: &[String],
-) -> Vec<String> {
-    match owner {
-        Actor::Host => limits.to_vec(),
-        _ => limits
-            .iter()
-            .filter(|command| owner_commands.contains(command))
-            .cloned()
-            .collect(),
-    }
 }
 
 /// A start's hold on the store ([`EngineHost::hold`]): released when dropped.
 pub(crate) type Held = Box<dyn Send>;
 
-/// Whose grant a run acts with: its stored owner and pinned limits.
+/// Which run's grant to read: its flow and pinned limits.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RunGrant<'a> {
     pub(crate) project: &'a str,
     pub(crate) flow: &'a str,
-    /// The owner the run started under: host or an agent by stable identity.
-    pub(crate) owner: &'a Actor,
     /// The `limits()` of the version the run pinned.
     pub(crate) limits: &'a LimitsSpec,
 }
@@ -107,8 +79,6 @@ pub(crate) enum Gone {
     Flow,
     /// Its saved version, checked, declares no flow (`flow(...)` removed or never there).
     Undeclared,
-    /// The owning agent no longer exists under any name.
-    Owner(String),
 }
 
 impl Gone {
@@ -119,7 +89,6 @@ impl Gone {
             }
             Gone::Flow => "the flow was deleted".to_owned(),
             Gone::Undeclared => "the flow's saved version no longer declares a flow".to_owned(),
-            Gone::Owner(name) => format!("the flow's owner {name} no longer exists"),
         }
     }
 }
@@ -182,9 +151,8 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
         flow: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<Held>>>;
 
-    /// What a run may do now: the owner it started under (by stable identity, never the
-    /// flow's current owner) with its current permissions, narrowed by `limits` (the version
-    /// the run pinned), or why it cannot act at all. The outer `Err` is a read that failed (a
+    /// What a run may do now, within `limits` (those of the version the run pinned), or why it
+    /// cannot act at all. The outer `Err` is a read that failed (a
     /// busy store): the step is retried, never failed.
     fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted>;
 
@@ -243,7 +211,3 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// These runs changed (status, wait, journal): `RunsChanged` for root sockets.
     fn runs_changed(&self, runs: Vec<String>);
 }
-
-#[cfg(test)]
-#[path = "host_tests.rs"]
-mod tests;

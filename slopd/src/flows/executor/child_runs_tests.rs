@@ -46,7 +46,6 @@ fn engine_for(fixture: &Fixture, child: &str) -> Arc<DaemonEngine> {
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
         host_commands: Vec::new(),
-        ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
     Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {

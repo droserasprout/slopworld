@@ -195,8 +195,8 @@ pub(crate) struct CheckReport {
 }
 
 /// Live checks against workspace configuration: unknown template, agent, column or Library
-/// prompt; an owner lacking a permission the flow uses. Implemented by the flow service
-/// (wave 2), which knows the project and the owner; checking alone uses [`NoWorkspaceChecks`].
+/// prompt. Implemented by the flow service
+/// (wave 2), which knows the project; checking alone uses [`NoWorkspaceChecks`].
 pub(crate) trait WorkspaceChecks {
     fn check(&self, flow: &FlowFacts) -> Vec<Diagnostic>;
 }

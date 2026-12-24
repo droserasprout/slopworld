@@ -136,7 +136,6 @@ async fn a_chain_of_runs_stops_at_its_depth() {
             trigger: RunTrigger::Start { by: Actor::Host },
             key: None,
             subject: None,
-            owner: Actor::Host,
             mode: FlowMode::On,
             parent: None,
             depth,
@@ -476,74 +475,26 @@ def main(wt: Worktree):
 flow(name="Child", on=start(), inputs={"wt": param.worktree()}, main=main)
 "#;
 
-/// A context of a run owned by agent `a1` with `flows` permission `access`.
-fn agent_run(h: &Harness, run: &RunRow, access: crate::config::FlowAccess) -> RunContext {
-    let mut ctx = super::super::step::context(run, Default::default(), h.host.now_ms());
-    ctx.owner = Actor::Agent {
-        id: "a1".to_owned(),
-        name: "slop-1".to_owned(),
-    };
-    ctx.permissions.flows = access;
-    ctx
-}
-
-fn owned_by_a1(h: &Harness, name: &str) {
-    for flow in h.host.flows.lock().unwrap().iter_mut() {
-        if flow.name == name {
-            flow.owner = Actor::Agent {
-                id: "a1".to_owned(),
-                name: "slop-1".to_owned(),
-            };
-        }
-    }
-}
-
 #[tokio::test]
-async fn a_run_starts_child_flows_only_as_its_owners_flows_permission_allows() {
-    use crate::config::FlowAccess;
+async fn a_run_starts_any_approved_flow_of_its_project() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
     waiting(&h);
     let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
-    h.host.save("host_child", CHILD_WT, FlowMode::On);
-    h.host.save("own_child", CHILD_WT, FlowMode::On);
-    owned_by_a1(&h, "own_child");
+    h.host.save("child", CHILD_WT, FlowMode::On);
+    h.host.save("unapproved", CHILD_WT, FlowMode::On);
+    h.host
+        .edit("unapproved", |flow| flow.approval_pending = true);
+    let ctx = super::super::step::context(&parent, Default::default(), h.host.now_ms());
     let inputs = json!({"wt": "w1"});
-    let start = |ctx: RunContext, flow: &'static str| {
-        let engine = h.engine.clone();
-        let inputs = inputs.clone();
-        async move { engine.start_child(&ctx, flow, &inputs).await }
-    };
-
-    // Own: its owner's flows only, never the host's.
-    let own = agent_run(&h, &parent, FlowAccess::Own);
-    let Outcome::Error(refused) = start(own.clone(), "host_child").await else {
-        panic!("an own-scoped run started a host flow");
-    };
-    assert_eq!(
-        refused,
-        "flow waiter cannot start flow host_child: its owner slop-1's flows permission covers \
-         only flows slop-1 owns"
-    );
-    assert!(matches!(start(own, "own_child").await, Outcome::Value(_)));
-
-    // Deny: nothing, its own flows included.
-    let denied = agent_run(&h, &parent, FlowAccess::Deny);
-    for flow in ["host_child", "own_child"] {
-        let Outcome::Error(refused) = start(denied.clone(), flow).await else {
-            panic!("a deny-scoped run started {flow}");
-        };
-        assert!(refused.contains("has no flows permission"), "{refused}");
-    }
-
-    // Project: any flow of the project; a host-owned run likewise.
-    let project = agent_run(&h, &parent, FlowAccess::Project);
     assert!(matches!(
-        start(project, "host_child").await,
+        h.engine.start_child(&ctx, "child", &inputs).await,
         Outcome::Value(_)
     ));
-    let host = super::super::step::context(&parent, Default::default(), h.host.now_ms());
-    assert!(matches!(start(host, "own_child").await, Outcome::Value(_)));
+    let Outcome::Error(refused) = h.engine.start_child(&ctx, "unapproved", &inputs).await else {
+        panic!("a run started a flow awaiting approval");
+    };
+    assert!(refused.contains("awaits the user's approval"), "{refused}");
     h.settle().await;
 }
 
@@ -554,47 +505,30 @@ def main():
 flow(name="Quick", on=start(), main=main)
 "#;
 
-fn agent(id: &str) -> Actor {
-    Actor::Agent {
-        id: id.to_owned(),
-        name: format!("agent-{id}"),
-    }
-}
-
-fn agent_starter(id: &str, access: FlowAccess) -> Starter {
+fn agent_starter(project: &str, access: FlowAccess) -> Starter {
     Starter::Agent {
-        identity: id.to_owned(),
-        project: Some(PROJECT.to_owned()),
+        project: Some(project.to_owned()),
         access,
     }
 }
 
 #[tokio::test]
-async fn recorded_dry_starts_restrict_unapproved_reads_to_the_owner_and_host() {
+async fn recorded_dry_starts_leave_unapproved_reads_to_the_user() {
     for (mode, dry) in [(FlowMode::On, true), (FlowMode::DryRun, false)] {
         let h = Harness::new();
         h.host.save("quick", QUICK, mode);
-        h.host.edit("quick", |flow| {
-            flow.owner = agent("a1");
-            flow.approval_pending = true;
-        });
-        for starter in [
-            agent_starter("a2", FlowAccess::Project),
-            Starter::Run {
-                flow: "parent".into(),
-                owner: agent("a2"),
-                access: FlowAccess::Project,
-            },
-        ] {
+        h.host.edit("quick", |flow| flow.approval_pending = true);
+        for starter in [agent_starter(PROJECT, FlowAccess::Project), Starter::Run] {
             assert!(matches!(
                 h.start_as("quick", json!({}), starter, dry).await,
                 Err(StartError::Forbidden(_))
             ));
         }
-        for starter in [Starter::Host, agent_starter("a1", FlowAccess::Own)] {
-            let row = h.start_as("quick", json!({}), starter, dry).await.unwrap();
-            assert_eq!(row.mode, FlowMode::DryRun);
-        }
+        let row = h
+            .start_as("quick", json!({}), Starter::Host, dry)
+            .await
+            .unwrap();
+        assert_eq!(row.mode, FlowMode::DryRun);
     }
 }
 
@@ -602,17 +536,8 @@ async fn recorded_dry_starts_restrict_unapproved_reads_to_the_owner_and_host() {
 async fn real_starts_wait_for_a_pending_approval_whoever_asks() {
     let h = Harness::new();
     h.host.save("quick", QUICK, FlowMode::On);
-    // On before the project asked for approval; then it does.
     h.host.edit("quick", |flow| flow.approval_pending = true);
-    for starter in [
-        Starter::Host,
-        Starter::Trigger,
-        Starter::Run {
-            flow: "parent".to_owned(),
-            owner: Actor::Host,
-            access: FlowAccess::Project,
-        },
-    ] {
+    for starter in [Starter::Host, Starter::Trigger, Starter::Run] {
         let refused = h
             .start_as("quick", json!({}), starter.clone(), false)
             .await
@@ -635,93 +560,46 @@ async fn real_starts_wait_for_a_pending_approval_whoever_asks() {
 }
 
 #[tokio::test]
-async fn starters_are_authorized_against_the_snapshot_that_starts() {
+async fn agents_start_flows_of_their_project_with_the_flows_permission() {
     let h = Harness::new();
     h.host.save("quick", QUICK, FlowMode::On);
-    h.host.edit("quick", |flow| flow.owner = agent("a1"));
-    let forbidden = |result: Result<RunRow, StartError>| match result {
-        Err(StartError::Forbidden(message)) => message,
-        other => panic!("expected a refusal: {other:?}"),
-    };
-    assert_eq!(
-        forbidden(
-            h.start_as(
-                "quick",
-                json!({}),
-                agent_starter("a2", FlowAccess::Own),
-                false
-            )
-            .await
+    for (starter, expected) in [
+        (
+            agent_starter(PROJECT, FlowAccess::Deny),
+            "Running flows needs the flows permission.",
         ),
-        "Your flows permission covers only flows you own."
-    );
-    assert_eq!(
-        forbidden(
-            h.start_as(
-                "quick",
-                json!({}),
-                agent_starter("a1", FlowAccess::Deny),
-                false
-            )
-            .await
+        (
+            agent_starter("p2", FlowAccess::Project),
+            "Agents act only on flows of their own project.",
         ),
-        "Running flows needs the flows permission."
-    );
-    let elsewhere = Starter::Agent {
-        identity: "a1".to_owned(),
-        project: Some("p2".to_owned()),
-        access: FlowAccess::Project,
-    };
-    forbidden(h.start_as("quick", json!({}), elsewhere, false).await);
-    let child = Starter::Run {
-        flow: "parent".to_owned(),
-        owner: agent("a2"),
-        access: FlowAccess::Own,
-    };
-    assert!(
-        forbidden(h.start_as("quick", json!({}), child, false).await)
-            .starts_with("flow parent cannot start flow quick: its owner agent-a2's")
-    );
+    ] {
+        let Err(StartError::Forbidden(refused)) =
+            h.start_as("quick", json!({}), starter.clone(), false).await
+        else {
+            panic!("{starter:?} started it");
+        };
+        assert_eq!(refused, expected);
+        let dry = h
+            .engine
+            .dry_run(super::super::dry::DryRunRequest {
+                project: PROJECT.to_owned(),
+                flow: "quick".to_owned(),
+                event: None,
+                inputs: json!({}),
+                caller_agent: None,
+                starter,
+            })
+            .await;
+        assert!(matches!(dry, Err(StartError::Forbidden(_))), "{dry:?}");
+    }
     h.start_as(
         "quick",
         json!({}),
-        agent_starter("a1", FlowAccess::Own),
+        agent_starter(PROJECT, FlowAccess::Project),
         false,
     )
     .await
     .unwrap();
-    h.start_as(
-        "quick",
-        json!({}),
-        agent_starter("a2", FlowAccess::Project),
-        false,
-    )
-    .await
-    .unwrap();
-
-    // The flow changes hands: the same starter is judged on the new snapshot.
-    h.host.edit("quick", |flow| flow.owner = agent("a2"));
-    forbidden(
-        h.start_as(
-            "quick",
-            json!({}),
-            agent_starter("a1", FlowAccess::Own),
-            false,
-        )
-        .await,
-    );
-    let dry = h
-        .engine
-        .dry_run(super::super::dry::DryRunRequest {
-            project: PROJECT.to_owned(),
-            flow: "quick".to_owned(),
-            event: None,
-            inputs: json!({}),
-            caller_agent: None,
-            starter: agent_starter("a1", FlowAccess::Own),
-        })
-        .await;
-    assert!(matches!(dry, Err(StartError::Forbidden(_))), "{dry:?}");
 }
 
 #[tokio::test]
@@ -738,7 +616,7 @@ async fn a_flow_deleted_before_the_commit_starts_nothing() {
 }
 
 #[tokio::test]
-async fn runs_act_with_their_stored_owner_within_their_pinned_limits() {
+async fn runs_act_within_the_limits_they_pinned() {
     let h = Harness::new();
     h.host.save(
         "waiter",
@@ -747,19 +625,17 @@ async fn runs_act_with_their_stored_owner_within_their_pinned_limits() {
     );
     waiting(&h);
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
-    // Replaced by another owner with other limits while the run waits.
+    // Replaced with other limits while the run waits.
     h.host.save(
         "waiter",
         &WAITER.replace("key=\"wt\",", "key=\"wt\", limits=limits(board=\"write\"),"),
         FlowMode::On,
     );
-    h.host.edit("waiter", |flow| flow.owner = agent("a9"));
     h.host.granted.lock().unwrap().clear();
     h.recheck().await;
     let granted = h.host.granted.lock().unwrap().clone();
     assert!(!granted.is_empty(), "the step read its grant");
-    for (owner, limits) in granted {
-        assert_eq!(owner, Actor::Host, "the owner it started under");
+    for limits in granted {
         assert_eq!(
             limits.board.as_deref(),
             Some("read"),
@@ -788,7 +664,6 @@ async fn a_run_without_pinned_limits_fails_rather_than_act_unnarrowed() {
                 trigger: RunTrigger::Start { by: Actor::Host },
                 key: None,
                 subject: None,
-                owner: Actor::Host,
                 mode: FlowMode::On,
                 parent: None,
                 depth: 1,

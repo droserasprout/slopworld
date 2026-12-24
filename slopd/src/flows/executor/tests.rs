@@ -176,15 +176,14 @@ impl Fixture {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO runs (id, project, flow, entry, inputs, trigger, owner, mode, status,
+            "INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status,
                  started_ms, updated_ms)
-             VALUES (?1, ?2, 'deliver', 'h', '{}', ?3, ?4, 'on', 'running', 0, 0)",
+             VALUES (?1, ?2, 'deliver', 'h', '{}', ?3, 'on', 'running', 0, 0)",
             rusqlite::params![
                 id,
                 PROJECT,
                 serde_json::to_string(&crate::flows::store::RunTrigger::Start { by: Actor::Host })
                     .unwrap(),
-                serde_json::to_string(&Actor::Host).unwrap(),
             ],
         )
         .unwrap();
@@ -209,7 +208,7 @@ impl Fixture {
             .unwrap();
     }
 
-    /// A host-owned run `deliver#r1` with wide permissions, at journal index 1, now.
+    /// A run `deliver#r1` with wide permissions, at journal index 1, now.
     pub(super) fn ctx(&self) -> RunContext {
         RunContext {
             run: "r1".into(),
@@ -219,7 +218,6 @@ impl Fixture {
                 flow: "deliver".into(),
                 run: "r1".into(),
             },
-            owner: Actor::Host,
             limits: Some(crate::flows::api::decl::LimitsSpec::default()),
             permissions: AgentPermissions {
                 followup: PermissionScope::ProjectAgents,

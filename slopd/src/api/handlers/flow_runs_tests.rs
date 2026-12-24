@@ -18,17 +18,10 @@ fn agent(access: FlowAccess) -> FlowCaller {
     }
 }
 
-fn owned_by(id: &str) -> Actor {
-    Actor::Agent {
-        id: id.into(),
-        name: "someone".into(),
-    }
-}
-
 #[test]
 fn the_host_reads_and_changes_every_run() {
     assert!(FlowCaller::Host.reads("any"));
-    FlowCaller::Host.may_change(&Actor::Host, "any").unwrap();
+    FlowCaller::Host.may_change("any").unwrap();
     assert_eq!(FlowCaller::Host.agent_name(), None);
 }
 
@@ -36,31 +29,18 @@ fn the_host_reads_and_changes_every_run() {
 fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
     let denied = agent(FlowAccess::Deny);
     assert!(!denied.reads(OWN));
-    assert_eq!(
-        denied.may_change(&Actor::Host, OWN).unwrap_err().0,
-        StatusCode::FORBIDDEN
-    );
+    assert_eq!(denied.may_change(OWN).unwrap_err().0, StatusCode::FORBIDDEN);
 
-    let own = agent(FlowAccess::Own);
-    assert!(own.reads(OWN));
-    assert!(!own.reads("elsewhere"), "only its own project's runs");
-    own.may_change(&owned_by("aaaaaaaaaaaaaaaa"), OWN).unwrap();
-    let (status, Proto(message)) = own.may_change(&Actor::Host, OWN).unwrap_err();
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(
-        message.error,
-        "Your flows permission covers only flows you own."
-    );
-    assert!(own.may_change(&owned_by("bbbbbbbbbbbbbbbb"), OWN).is_err());
-
-    let project = agent(FlowAccess::Project);
-    project.may_change(&Actor::Host, OWN).unwrap();
-    let (_, Proto(message)) = project.may_change(&Actor::Host, "elsewhere").unwrap_err();
+    let allowed = agent(FlowAccess::Project);
+    assert!(allowed.reads(OWN));
+    assert!(!allowed.reads("elsewhere"), "only its own project's runs");
+    allowed.may_change(OWN).unwrap();
+    let (_, Proto(message)) = allowed.may_change("elsewhere").unwrap_err();
     assert_eq!(
         message.error,
         "Agents act only on flows of their own project."
     );
-    assert_eq!(project.agent_name().as_deref(), Some("alice"));
+    assert_eq!(allowed.agent_name().as_deref(), Some("alice"));
 }
 
 #[test]
@@ -70,7 +50,7 @@ fn an_agent_lists_runs_of_its_own_project_only() {
         FlowCaller::Host.run_scope(Some("x".into())),
         Some(Some("x".into()))
     );
-    let own = agent(FlowAccess::Own);
+    let own = agent(FlowAccess::Project);
     assert_eq!(
         own.run_scope(None),
         Some(Some(OWN.into())),
@@ -170,7 +150,7 @@ fn app() -> App {
         state_id: "aaaaaaaaaaaaaaaa".into(),
         ..Default::default()
     };
-    alice.permissions.flows = FlowAccess::Own;
+    alice.permissions.flows = FlowAccess::Project;
     crate::application::test_application(Config {
         projects: vec![
             ProjectCfg::at("own", "/tmp").with_id(OWN),
@@ -207,10 +187,11 @@ async fn seed(m: &App, project: &'static str, id: &'static str, at_ms: u64, done
                     entry,
                     loads: Default::default(),
                     inputs: json!({}),
-                    trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
+                    trigger: crate::flows::store::RunTrigger::Start {
+                        by: crate::flows::events::Actor::Host,
+                    },
                     key: None,
                     subject: None,
-                    owner: Actor::Host,
                     mode: crate::flows::store::FlowMode::On,
                     parent: None,
                     depth: 1,
@@ -450,77 +431,70 @@ async fn start_as(
 
 #[tokio::test]
 async fn starts_are_judged_on_the_flow_the_engine_starts() {
+    use crate::flows::access::{Caller, SettingsChange};
+    use crate::flows::store::FlowMode;
     let m = app();
     let looping = crate::flows::engine::daemon::spawn(
         &m,
         std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
     );
-    {
-        let mut cfg = m.config_authority.write().await;
-        cfg.projects[0].flow_approval = false;
-    }
     let flows = crate::application::flows::Flows::new(&m);
-    let save = |name: &str, who: crate::flows::access::Caller| {
-        let flows = flows.clone();
-        let name = name.to_owned();
-        async move {
-            flows
-                .save(
-                    &who,
-                    crate::application::flows::SaveRequest {
-                        project: "own".into(),
-                        name: name.clone(),
-                        text: STARTABLE.into(),
-                        test_text: None,
-                        base_hash: None,
-                        base_tests_hash: None,
-                    },
-                )
-                .await
-                .expect("saved");
-            flows
-                .set_settings(
-                    &who,
-                    "own",
-                    &name,
-                    crate::flows::access::SettingsChange {
-                        mode: Some(crate::flows::store::FlowMode::On),
-                        ..Default::default()
-                    },
-                )
-                .await
-                .expect("on");
-        }
+    let turn = |approved: Option<String>| SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: approved.is_some().then_some(true),
+        approved_hash: approved,
     };
-    save("users", crate::flows::access::Caller::Host).await;
-    let alice = flows.caller("alice").await.expect("alice");
-    save("alices", alice).await;
-
-    // An own-only agent starts its own flow, never the user's.
-    start_as(&m, "alice", "alices", false).await.expect("hers");
-    let (status, _) = start_as(&m, "alice", "users", false)
+    let save = |who: Caller, base: Option<String>| {
+        let request = crate::application::flows::SaveRequest {
+            project: "own".into(),
+            name: "s".into(),
+            text: STARTABLE.into(),
+            test_text: None,
+            base_hash: base,
+            base_tests_hash: None,
+        };
+        let flows = flows.clone();
+        async move { flows.save(&who, request).await.expect("saved") }
+    };
+    let saved = save(Caller::Host, None).await;
+    flows
+        .set_settings(&Caller::Host, "own", "s", turn(None))
         .await
-        .expect_err("the user's");
-    assert_eq!(status, StatusCode::FORBIDDEN);
+        .expect("on");
+    // An agent with the permission starts the user's flow.
+    start_as(&m, "alice", "s", false).await.expect("started");
 
-    // The project starts asking for approval: alice's flow, already On, waits for it.
-    {
-        let mut cfg = m.config_authority.write().await;
-        cfg.projects[0].flow_approval = true;
-    }
-    let (status, Proto(message)) = start_as(&m, "host", "alices", false)
+    // Its edit stops the flow; the user dry-runs it, and the agent may not.
+    let alice = flows.caller("alice").await.expect("alice");
+    let edited = save(alice, Some(saved.report.summary.hash)).await;
+    let (status, _) = start_as(&m, "host", "s", false).await.expect_err("off");
+    assert_eq!(status, StatusCode::CONFLICT);
+    let dry_mode = SettingsChange {
+        mode: Some(FlowMode::DryRun),
+        ..Default::default()
+    };
+    flows
+        .set_settings(&Caller::Host, "own", "s", dry_mode)
+        .await
+        .expect("dry run");
+    let dry = start_as(&m, "host", "s", true).await.expect("a dry start");
+    assert_eq!(dry.0.mode, "dry_run");
+    let (status, Proto(message)) = start_as(&m, "alice", "s", true)
         .await
         .expect_err("awaits approval");
-    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(
         message.error.contains("awaits the user's approval"),
         "{}",
         message.error
     );
-    let dry = start_as(&m, "host", "alices", true)
+
+    // Approved: it starts again.
+    flows
+        .set_settings(&Caller::Host, "own", "s", turn(Some(edited.review_hash)))
         .await
-        .expect("a dry start");
-    assert_eq!(dry.0.mode, "dry_run");
+        .expect("approved");
+    start_as(&m, "alice", "s", false).await.expect("started");
 
     if let Some(engine) = m.services.flow_engine.get() {
         engine.shutdown().await;
@@ -536,10 +510,6 @@ async fn busy_host() -> (App, tokio::task::JoinHandle<()>) {
         &m,
         std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
     );
-    {
-        let mut cfg = m.config_authority.write().await;
-        cfg.projects[0].flow_approval = false;
-    }
     let flows = crate::application::flows::Flows::new(&m);
     flows
         .save(

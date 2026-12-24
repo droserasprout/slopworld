@@ -54,7 +54,7 @@ const AGENT_ROUTES: &[(&str, &str)] = &[
     ("GET", "SPAWNABLE_TEMPLATES"),
     ("GET", "WORKER_QUEUE"),
     ("GET", "USAGE"),
-    // flow_routes: handlers check the `flows` permission and run or decision ownership.
+    // flow_routes: handlers check the `flows` permission and run or decision access.
     ("GET", "FLOWS"),
     ("POST", "FLOWS"),
     ("GET", "FLOW"),
@@ -480,7 +480,7 @@ fn flow_fixture() -> (crate::application::Application, axum::Router) {
     let mut alice = SessionCfg::named("alice");
     alice.project = "own".into();
     alice.state_id = "aaaaaaaaaaaaaaaa".into();
-    alice.permissions.flows = crate::config::FlowAccess::Own;
+    alice.permissions.flows = crate::config::FlowAccess::Project;
     let owner = crate::application::test_application(Config {
         projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
         sessions: vec![alice],
