@@ -18,21 +18,12 @@ pub(crate) const FILE_NAME: &str = "flows.sqlite3";
 /// Opens (creating 0600 in a 0700 directory) and prepares the schema. WAL when the filesystem
 /// allows; `synchronous` stays FULL, like `boards.sqlite3`.
 pub(crate) fn open(path: &Path) -> Result<Connection> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let parent = path
         .parent()
         .context("flows database needs a data directory")?;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)
+    crate::paths::create_private_dir_all(parent)
         .with_context(|| format!("creating {}", parent.display()))?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(path)
+    crate::paths::create_private_file(path)
         .with_context(|| format!("creating {}", path.display()))?;
     let mut db = Connection::open(path).context("opening flows database")?;
     db.busy_timeout(Duration::from_secs(5))?;

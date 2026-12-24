@@ -10,12 +10,13 @@
 
 use super::events::{Actor, Cause, EventKind, EventSink, NewEvent};
 use super::store::{CommentRule, DecisionChoice, DecisionItem, DecisionItemAnswer, DecisionState};
+use crate::storage::sqlite::connection;
 use anyhow::Context;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 /// Most characters in a title.
 pub(crate) const MAX_TITLE_CHARS: usize = 200;
@@ -750,15 +751,6 @@ fn default_items(id: &str, items: &str) -> anyhow::Result<String> {
             .map(DecisionItem::default_answer)
             .collect::<Vec<_>>(),
     )
-}
-
-/// A connection slot. A panic mid-transaction drops the connection; the next call reopens it.
-fn connection(slot: &Mutex<Option<Connection>>) -> MutexGuard<'_, Option<Connection>> {
-    slot.lock().unwrap_or_else(|poisoned| {
-        let mut slot = poisoned.into_inner();
-        *slot = None;
-        slot
-    })
 }
 
 // ── Validation ──

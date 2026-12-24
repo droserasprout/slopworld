@@ -15,13 +15,14 @@ pub(crate) use outbox::BoardOutbox;
 mod once;
 mod snapshot;
 use crate::shared::wire;
+use crate::storage::sqlite::connection;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 pub(crate) use snapshot::Filter;
 use std::{
     cell::Cell,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tokio::sync::Notify;
@@ -333,15 +334,6 @@ impl Store {
     }
 }
 
-/// A connection slot. A panic mid-transaction drops the connection; the next call reopens it.
-fn connection(slot: &Mutex<Option<Connection>>) -> MutexGuard<'_, Option<Connection>> {
-    slot.lock().unwrap_or_else(|poisoned| {
-        let mut slot = poisoned.into_inner();
-        *slot = None;
-        slot
-    })
-}
-
 /// What a read shows. Everything but `known` selects content; a reader that changes
 /// any of it drops its revision.
 #[derive(Clone, Debug, Default)]
@@ -443,21 +435,12 @@ impl Revision {
 
 /// The writer connection, after it prepares the schema, and whether it keeps a write-ahead log.
 fn open(path: &Path) -> Result<(Connection, bool)> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let parent = path
         .parent()
         .context("board database needs a data directory")?;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)
+    crate::paths::create_private_dir_all(parent)
         .with_context(|| format!("creating board directory {}", parent.display()))?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(path)
+    crate::paths::create_private_file(path)
         .with_context(|| format!("creating board database {}", path.display()))?;
     let mut db = Connection::open(path).context("opening board database")?;
     db.busy_timeout(Duration::from_secs(5))?;

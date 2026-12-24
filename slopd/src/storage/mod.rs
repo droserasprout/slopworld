@@ -5,6 +5,7 @@
 pub(crate) mod document;
 mod session_document;
 pub(crate) mod sessions;
+pub(crate) mod sqlite;
 pub(crate) mod target;
 pub(crate) mod transaction;
 

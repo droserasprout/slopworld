@@ -4,10 +4,11 @@
 //! failure drops the connection. Appends signal the shared [`Notify`] so the engine wakes.
 use super::outbox::{self, WORKSPACE_TABLE};
 use crate::flows::events::{EventSink, EventSource, NewEvent, Outbox, WorkspaceEvent};
+use crate::storage::sqlite::connection;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 
@@ -93,31 +94,13 @@ impl EventSource for WorkspaceLog {
     }
 }
 
-/// A poisoned slot drops its connection; the next call reopens it.
-fn connection(slot: &Mutex<Option<Connection>>) -> MutexGuard<'_, Option<Connection>> {
-    slot.lock().unwrap_or_else(|poisoned| {
-        let mut slot = poisoned.into_inner();
-        *slot = None;
-        slot
-    })
-}
-
 fn open(path: &Path) -> Result<Connection> {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let parent = path
         .parent()
         .context("event database needs a data directory")?;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)
+    crate::paths::create_private_dir_all(parent)
         .with_context(|| format!("creating event directory {}", parent.display()))?;
-    std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(path)
+    crate::paths::create_private_file(path)
         .with_context(|| format!("creating event database {}", path.display()))?;
     let db = Connection::open(path).context("opening event database")?;
     db.busy_timeout(Duration::from_secs(5))?;

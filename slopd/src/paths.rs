@@ -96,6 +96,19 @@ pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
     builder.create(path)
 }
 
+/// Creates `path` owner-only (`0600`) when it is missing; an existing file keeps its contents
+/// and mode.
+pub(crate) fn create_private_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .map(drop)
+}
+
 /// [`create_private_dir_all`] for async callers.
 pub(crate) async fn create_private_dir_all_async(path: &Path) -> std::io::Result<()> {
     let mut builder = tokio::fs::DirBuilder::new();
