@@ -1,6 +1,7 @@
 //! The board outbox: each card action writes its typed event in the edit's transaction,
 //! no-op repeats and refused edits write none, payloads carry no card text, and the
 //! outbox reads, resumes after a reopen and keeps retention through `BoardOutbox`.
+use super::tests::edit;
 use super::*;
 use crate::application::flow_events::outbox::{BOARD_TABLE, read_after};
 use crate::flows::events::{Actor, CardRef, Cause, EventKind, EventSource, Outbox, WorkspaceEvent};
@@ -17,16 +18,6 @@ fn board(db: &mut Connection) -> (Transaction<'_>, Vec<String>) {
         .map(|column| column.id.clone())
         .collect();
     (tx, columns)
-}
-
-fn edit(action: &str, card: &str, text: &str) -> BoardEdit {
-    BoardEdit {
-        board: "root".into(),
-        action: action.into(),
-        card: card.into(),
-        text: text.into(),
-        ..Default::default()
-    }
 }
 
 fn add(tx: &Transaction<'_>, column: &str, title: &str) -> String {

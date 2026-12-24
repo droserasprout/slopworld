@@ -1,26 +1,9 @@
 //! Archiving cards: they leave the board's reads, keep their discussion, refuse edits
 //! until restored, and outlive their column.
+use super::tests::board_with_cards;
 use super::*;
 use snapshot::Filter;
 use wire::BoardEdit;
-
-fn board_with_cards<'a>(db: &'a mut Connection, titles: &[&str]) -> Transaction<'a> {
-    create_tables(db).unwrap();
-    let tx = db.transaction().unwrap();
-    ensure_board(&tx, "root", "Root", "SW").unwrap();
-    let column = snapshot::read(&tx).unwrap().boards[0].columns[0].id.clone();
-    for title in titles {
-        let add = BoardEdit {
-            board: "root".into(),
-            column: column.clone(),
-            action: "add-card".into(),
-            text: (*title).into(),
-            ..Default::default()
-        };
-        edits::apply(&tx, &add, "host").unwrap();
-    }
-    tx
-}
 
 fn card_edit(action: &str, card: &str) -> BoardEdit {
     BoardEdit {

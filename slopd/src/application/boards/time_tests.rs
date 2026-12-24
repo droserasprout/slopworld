@@ -1,35 +1,8 @@
 //! Card times: `created_ms` is set once when a card is added; `updated_ms` follows what
 //! a person sees change. Older stores take both from the cards' recorded history.
+use super::tests::{board_with_cards, edit};
 use super::*;
 use wire::BoardEdit;
-
-fn board_with_cards<'a>(db: &'a mut Connection, titles: &[&str]) -> Transaction<'a> {
-    create_tables(db).unwrap();
-    let tx = db.transaction().unwrap();
-    ensure_board(&tx, "root", "Root", "SW").unwrap();
-    let board = snapshot::read(&tx).unwrap().boards.remove(0);
-    for title in titles {
-        let add = BoardEdit {
-            board: "root".into(),
-            column: board.columns[0].id.clone(),
-            action: "add-card".into(),
-            text: (*title).into(),
-            ..Default::default()
-        };
-        edits::apply(&tx, &add, "host").unwrap();
-    }
-    tx
-}
-
-fn edit(action: &str, card: &str, text: &str) -> BoardEdit {
-    BoardEdit {
-        board: "root".into(),
-        action: action.into(),
-        card: card.into(),
-        text: text.into(),
-        ..Default::default()
-    }
-}
 
 /// `(created_ms, updated_ms)` of a card.
 fn times(tx: &Transaction<'_>, key: &str) -> (i64, i64) {
