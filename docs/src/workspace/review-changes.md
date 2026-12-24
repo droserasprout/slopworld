@@ -48,11 +48,16 @@ Land refuses while:
   shows output);
 - signatures are required and a commit has none.
 
-Root may override checklist, review and check blockers with a reason recorded on
-the cards. If a step after the fast-forward fails, **Land again** finishes once the
-fast-forward is recorded; otherwise resolve the cards and remove the worktree by
-hand. Move the demo VM off the worktree first. See `slopctl worktree land`. To land by hand, merge
-in a terminal, then [remove the worktree](project-worktrees.md#remove-a-worktree).
+If a demo VM runs this worktree, switch it to another one first.
+
+**Override.** Root may override checklist, review and check blockers. Skipping the checks
+takes a reason, recorded on the cards.
+
+**If landing stops partway.** Once the fast-forward is recorded, **Land again** finishes
+the rest. Otherwise move the cards to done and remove the worktree by hand.
+
+**From a shell.** Use `slopctl worktree land`. To land by hand, merge in a terminal, then
+[remove the worktree](project-worktrees.md#remove-a-worktree).
 
 ## Project checks {#checks}
 
