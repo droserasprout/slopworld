@@ -55,10 +55,12 @@ takes a reason, recorded on the cards.
 
 **If landing stops partway.**
 
-- The fast-forward failed: nothing has landed. Fix the error and land again.
+- The fast-forward failed: check the main checkout with `git status` and `git log`, as a
+  timeout can leave it partly updated. Fix the error, then land again.
 - It succeeded but could not be recorded: move the cards to done and remove the worktree
   by hand.
-- It was recorded: **Land again** finishes the rest.
+- It was recorded: **Land again** finishes the rest. If the worktree is already gone, move
+  the remaining cards by hand.
 
 **From a shell.** Use `slopctl worktree land`. To land by hand, merge in a terminal, then
 [remove the worktree](project-worktrees.md#remove-a-worktree).
