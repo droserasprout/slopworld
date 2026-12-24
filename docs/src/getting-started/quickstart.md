@@ -26,7 +26,8 @@ sandbox, and outlives the client ([Host shells](../terminals/host-shells.md)).
 ## Add a project
 
 Open **[+] > Project**, name it, set its directory to the repository's absolute path on
-the daemon host, and save. Agents can write there; for more paths or read-only access see
+the daemon host, and save. The review steps below need a Git repository. Agents can write
+there; for more paths or read-only access see
 [Configuring projects](../workspace/configuring-projects.md).
 
 ## Create an agent
@@ -61,14 +62,15 @@ Type a small request in its terminal:
 
 ## Review the result
 
-1. In **Git**, click `hello-world.md` to see its diff.
-2. In **Files**, click it for the rendered preview.
-3. In **Git**, right-click it and choose **Stage**.
-4. Right-click the checkout, choose **Terminal (host)** and run `git diff --cached`.
+1. Open **Code** (**F2**) and find the project's checkout. Click `hello-world.md` among its
+   changes to see the diff.
+2. Under **All files**, click it for the rendered preview.
+3. Right-click it among the changes and choose **Stage**.
+4. Right-click the checkout's heading, choose **Terminal (host)** and run `git diff --cached`.
 
 More in [Git](../workspace/review-changes.md) and [Files and search](../workspace/files-and-search.md).
 
-<!-- Screenshot: Git view with the hello-world.md diff open. -->
+<!-- Screenshot: Code with the hello-world.md diff open. -->
 <!-- Screenshot: rendered hello-world.md preview. -->
 
 ## Save your agent as a template
