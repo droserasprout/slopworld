@@ -77,12 +77,12 @@ describe("project mutations", () => {
   });
 
   it("shows the project of a new worktree through the filter, not of an edited one", async () => {
-    const { projects, last } = await projectsSetup();
+    const { projects, last } = await projectsSetup({ "POST worktrees": () => tree("w") });
     projects.setProjectFilter([]);
     await projects.saveWorktree({ project: "repo", name: "w" }, "id");
     expect(last("PUT worktree")).toMatchObject({ params: { id: "id" }, query: { project: "repo" } });
     expect(projects.projectFilter.get()).toEqual([]);
-    await projects.saveWorktree({ project: "repo", name: "w" });
+    expect(await projects.saveWorktree({ project: "repo", name: "w" })).toMatchObject({ id: "w" });
     expect(projects.projectFilter.get()).toEqual(["p"]);
   });
 

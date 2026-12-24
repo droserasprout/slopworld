@@ -44,6 +44,9 @@ import {
   attachedAgents,
   chosenCheckout,
   initialDraft,
+  inputHint,
+  NEW_WORKTREE,
+  newWorktreeInputs,
   prefillAttached,
   startInputs,
 } from "../src/views/flows/startInputs";
@@ -465,6 +468,25 @@ describe("start inputs", () => {
     // A bool goes as the checkbox shows it, set or not.
     const flags = [input("quick", "bool"), input("dry", "bool")];
     expect(startInputs(flags, initialDraft(flags)).inputs).toEqual({ quick: false, dry: false });
+  });
+
+  it("names the inputs that need a new worktree, which has no attached agent", () => {
+    const draft = { ...initialDraft(declared), worktree: NEW_WORKTREE, mode: "fast", card: "SW-1" };
+    expect(newWorktreeInputs(declared, draft)).toEqual(["worktree"]);
+    expect(newWorktreeInputs(declared, { ...draft, worktree: "w1", note: NEW_WORKTREE })).toEqual([]);
+    expect(startInputs(declared, draft).problems).toEqual({
+      agent: "Pick an agent: a new worktree has none attached.",
+    });
+    expect(startInputs(declared, { ...draft, agent: "bob" }).problems).toEqual({});
+  });
+
+  it("describes a field in whole sentences", () => {
+    const hint = (kind: string, fields: Record<string, unknown>, key = false) =>
+      inputHint(input("x", kind, fields), key);
+    expect(hint("int", { description: "1 to 4 hunters", defaultJson: "3" })).toBe("1 to 4 hunters. Left empty: 3.");
+    expect(hint("str", { description: "Optional scope.", defaultJson: '""' })).toBe("Optional scope.");
+    expect(hint("agent", { defaultJson: '"attached"' })).toBe("Left empty: the agent attached to the worktree.");
+    expect(hint("worktree", {}, true)).toBe("The key: one live run per value.");
   });
 
   it("maps a dry run's inputs as for Start, on a recorded event too", () => {

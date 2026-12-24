@@ -11,7 +11,30 @@ import type { StartInputs } from "../../app/services/runs";
 import type { FlowInput, SessionView } from "../../protocol/gen/slopworld_pb";
 
 /** The default that means "the agent attached to the worktree". */
-export const ATTACHED = "attached";
+const ATTACHED = "attached";
+
+/** A worktree field's value for one the dialog creates before the start; never sent. */
+export const NEW_WORKTREE = "@new";
+
+/** The worktree inputs set to a new worktree. */
+export function newWorktreeInputs(inputs: readonly FlowInput[], draft: Draft): string[] {
+  return inputs
+    .filter((input) => inputKind(input) === "worktree" && draft[input.name] === NEW_WORKTREE)
+    .map(({ name }) => name);
+}
+
+/** What a field says under it: the description as a sentence, then what leaving it empty means. */
+export function inputHint(input: FlowInput, isKey: boolean): string {
+  const description = input.description.trim();
+  const parts = [description && !/[.!?:]$/.test(description) ? `${description}.` : description];
+  const fallback = declaredDefault(input);
+  if (inputKind(input) === "agent" && fallback === ATTACHED)
+    parts.push("Left empty: the agent attached to the worktree.");
+  else if (hasDefault(input) && inputKind(input) !== "bool" && fallback !== "")
+    parts.push(`Left empty: ${JSON.stringify(fallback ?? input.defaultJson)}.`);
+  if (isKey) parts.push("The key: one live run per value.");
+  return parts.filter(Boolean).join(" ");
+}
 
 export type InputKind = "worktree" | "agent" | "card" | "str" | "int" | "bool" | "choice";
 
@@ -23,7 +46,7 @@ export function inputKind(input: FlowInput): InputKind {
 }
 
 /** An input's declared default, parsed; undefined when it has none or it does not parse. */
-export function declaredDefault(input: FlowInput): unknown {
+function declaredDefault(input: FlowInput): unknown {
   if (input.defaultJson === undefined) return undefined;
   try {
     return JSON.parse(input.defaultJson) as unknown;
@@ -127,6 +150,8 @@ export interface StartMapping {
 export function startInputs(declared: readonly FlowInput[], draft: Draft): StartMapping {
   const inputs: Record<string, string | number | boolean> = {};
   const problems: Record<string, string> = {};
+  // The daemon looks for the attached agent in the first worktree input.
+  const onNew = chosenCheckout(declared, draft, "").worktree === NEW_WORKTREE;
   for (const input of declared) {
     const kind = inputKind(input);
     const raw = draft[input.name];
@@ -138,6 +163,8 @@ export function startInputs(declared: readonly FlowInput[], draft: Draft): Start
     const text = typeof raw === "string" ? raw.trim() : "";
     if (!text) {
       if (!hasDefault(input)) problems[input.name] = NEEDS[kind];
+      else if (onNew && kind === "agent" && declaredDefault(input) === ATTACHED)
+        problems[input.name] = "Pick an agent: a new worktree has none attached.";
       continue;
     }
     if (kind === "int") {

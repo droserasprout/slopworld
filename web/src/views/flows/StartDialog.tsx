@@ -1,30 +1,34 @@
 //! Start a flow, or try it: a dialog built from its typed inputs (`startInputs.ts` maps them).
 //! Start posts `flow_start`; a start refused because a run with the same key value is live
-//! names that run with a link to it. Try posts `flow_dry_run`, optionally with a recorded event
-//! as the trigger, and shows the planned calls; nothing acts. `dryRun.ts` owns what a Try sends
-//! (the inputs as for Start, event or not) and which transcript still shows.
+//! names that run with a link to it. A worktree input may name a new worktree: Start creates it
+//! first and then holds its ID, so a refused start does not create another. Try posts
+//! `flow_dry_run`, optionally with a recorded event as the trigger, and shows the planned calls;
+//! nothing acts. `dryRun.ts` owns what a Try sends (the inputs as for Start, event or not) and
+//! which transcript still shows.
 
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { currentApp } from "../../app/context";
 import { LiveKeyRefusal } from "../../app/services/runs";
-import type { FlowDryRunReply, FlowInput, FlowSummary } from "../../protocol/gen/slopworld_pb";
+import type { FlowDryRunReply, FlowSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Checkbox, Field, Status, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { Selector, type SelectorOption } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
+import { canCreateWorktree } from "../agents/forms";
 import { openRun } from "../inbox/links";
 import { CallRow } from "./CallRow";
 import { DryRuns, dryRunRequest } from "./dryRun";
 import {
-  ATTACHED,
   attachedAgents,
   chosenCheckout,
   type Draft,
-  declaredDefault,
   hasDefault,
   initialDraft,
+  inputHint,
   inputKind,
+  NEW_WORKTREE,
+  newWorktreeInputs,
   prefillAttached,
   startInputs,
 } from "./startInputs";
@@ -49,10 +53,13 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   const app = currentApp();
   const { runs, projects, boards } = app.services;
   const scopes = useValue(projects.scopes);
+  const entries = useValue(projects.catalog.value);
   const catalog = useValue(boards.catalog.value);
   const sessions = useValue(app.hub.sessions);
   const inputs = () => props.summary.inputs;
   const [draft, setDraft] = createSignal<Draft>(initialDraft(props.summary.inputs));
+  // Name and base revision of the worktree each worktree input creates.
+  const [newTrees, setNewTrees] = createSignal<Readonly<Record<string, { name?: string; base?: string }>>>({});
   const [problems, setProblems] = createSignal<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -92,11 +99,26 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
   const projectName = createMemo(
     () => scopes().find((scope) => scope.projectId === props.summary.project)?.project ?? "",
   );
-  const worktreeOptions = createMemo((): SelectorOption<string>[] =>
-    scopes()
-      .filter((scope) => scope.projectId === props.summary.project)
-      .map((scope) => ({ value: scope.worktree, label: scope.name, tip: scope.branch })),
-  );
+  // Flows refuse the main checkout as a worktree. A Try changes nothing, so it creates none.
+  const worktreeOptions = createMemo((): SelectorOption<string>[] => {
+    const trees = scopes()
+      .filter((scope) => scope.projectId === props.summary.project && scope.worktree !== "main")
+      .map((scope) => ({ value: scope.worktree, label: scope.name, tip: scope.branch }));
+    if (props.mode === "try") return trees;
+    const entry = entries()?.find(({ project }) => project.id === props.summary.project);
+    const creatable = canCreateWorktree(entry?.worktrees ?? []);
+    return [
+      ...trees,
+      {
+        value: NEW_WORKTREE,
+        label: "Create a worktree",
+        disabled: !creatable,
+        tip: creatable ? undefined : "This project has no Git commit to start a worktree from.",
+      },
+    ];
+  });
+  const setNewTree = (input: string, field: "name" | "base", text: string) =>
+    setNewTrees((current) => ({ ...current, [input]: { ...current[input], [field]: text } }));
   const agentOptions = createMemo((): SelectorOption<string>[] => {
     const attached = new Set(
       attachedAgents(sessions(), chosenCheckout(inputs(), draft(), projectName())).map(({ name }) => name),
@@ -140,8 +162,21 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
     setBusy(true);
     setError(null);
     setRefusal(null);
-    void runs
-      .start(props.summary.project, props.summary.name, mapping.inputs, props.summary.key)
+    const start = async () => {
+      const values = { ...mapping.inputs };
+      for (const input of newWorktreeInputs(inputs(), draft())) {
+        const { name, base } = newTrees()[input] ?? {};
+        const tree = await projects.saveWorktree({
+          project: projectName(),
+          name: name?.trim() || undefined,
+          base: base?.trim() || undefined,
+        });
+        values[input] = tree.id;
+        if (!disposed) set(input, tree.id);
+      }
+      return runs.start(props.summary.project, props.summary.name, values, props.summary.key);
+    };
+    void start()
       .then(
         (run) => {
           if (disposed) return;
@@ -157,17 +192,6 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       .finally(() => {
         if (!disposed) setBusy(false);
       });
-  };
-
-  const hint = (input: FlowInput) => {
-    const parts = [input.description];
-    const fallback = declaredDefault(input);
-    if (inputKind(input) === "agent" && fallback === ATTACHED)
-      parts.push("Left empty: the agent attached to the worktree.");
-    else if (hasDefault(input) && inputKind(input) !== "bool")
-      parts.push(`Left empty: ${JSON.stringify(fallback ?? input.defaultJson)}.`);
-    if (props.summary.key === input.name) parts.push("The key: one live run per value.");
-    return parts.filter(Boolean).join(" ");
   };
 
   return (
@@ -205,62 +229,83 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       </Show>
       <For each={inputs()} keyed={(input) => input.name}>
         {(input) => (
-          <Field label={input().name} hint={hint(input())} error={problems()[input().name]}>
-            <Switch
-              fallback={
-                <TextInput
-                  initial={String(draft()[input().name] ?? "")}
-                  type={inputKind(input()) === "int" ? "number" : "text"}
-                  onInput={(text) => set(input().name, text)}
-                />
-              }
+          <>
+            <Field
+              label={input().name}
+              hint={inputHint(input(), props.summary.key === input().name)}
+              error={problems()[input().name]}
             >
-              <Match when={inputKind(input()) === "bool"}>
-                <Checkbox
-                  checked={() => draft()[input().name] === true}
-                  label={input().name}
-                  bare
-                  onChange={(value) => set(input().name, value)}
+              <Switch
+                fallback={
+                  <TextInput
+                    initial={String(draft()[input().name] ?? "")}
+                    type={inputKind(input()) === "int" ? "number" : "text"}
+                    onInput={(text) => set(input().name, text)}
+                  />
+                }
+              >
+                <Match when={inputKind(input()) === "bool"}>
+                  <Checkbox
+                    checked={() => draft()[input().name] === true}
+                    label={input().name}
+                    bare
+                    onChange={(value) => set(input().name, value)}
+                  />
+                </Match>
+                <Match when={inputKind(input()) === "worktree"}>
+                  <Selector
+                    value={() => String(draft()[input().name] ?? "")}
+                    options={worktreeOptions()}
+                    placeholder="Pick a worktree"
+                    label={input().name}
+                    onChange={(value) => set(input().name, value)}
+                  />
+                </Match>
+                <Match when={inputKind(input()) === "agent"}>
+                  <Selector
+                    value={() => String(draft()[input().name] ?? "")}
+                    options={agentOptions()}
+                    placeholder={hasDefault(input()) ? "Default" : "Pick an agent"}
+                    label={input().name}
+                    onChange={(value) => set(input().name, value)}
+                  />
+                </Match>
+                <Match when={inputKind(input()) === "card"}>
+                  <Selector
+                    value={() => String(draft()[input().name] ?? "")}
+                    options={cardOptions()}
+                    placeholder="Pick a card"
+                    label={input().name}
+                    onChange={(value) => set(input().name, value)}
+                  />
+                </Match>
+                <Match when={inputKind(input()) === "choice"}>
+                  <Selector
+                    value={() => String(draft()[input().name] ?? "")}
+                    options={input().choices.map((choice) => ({ value: choice, label: choice }))}
+                    placeholder={hasDefault(input()) ? "Default" : "Pick one"}
+                    label={input().name}
+                    onChange={(value) => set(input().name, value)}
+                  />
+                </Match>
+              </Switch>
+            </Field>
+            <Show when={inputKind(input()) === "worktree" && draft()[input().name] === NEW_WORKTREE}>
+              <Field label="Worktree name (optional)">
+                <TextInput
+                  initial={newTrees()[input().name]?.name ?? ""}
+                  onInput={(text) => setNewTree(input().name, "name", text)}
                 />
-              </Match>
-              <Match when={inputKind(input()) === "worktree"}>
-                <Selector
-                  value={() => String(draft()[input().name] ?? "")}
-                  options={worktreeOptions()}
-                  placeholder="Pick a worktree"
-                  label={input().name}
-                  onChange={(value) => set(input().name, value)}
+              </Field>
+              <Field label="Base revision" hint="Left empty: the main checkout's HEAD. Uncommitted changes stay there.">
+                <TextInput
+                  initial={newTrees()[input().name]?.base ?? ""}
+                  monospace
+                  onInput={(text) => setNewTree(input().name, "base", text)}
                 />
-              </Match>
-              <Match when={inputKind(input()) === "agent"}>
-                <Selector
-                  value={() => String(draft()[input().name] ?? "")}
-                  options={agentOptions()}
-                  placeholder={hasDefault(input()) ? "Default" : "Pick an agent"}
-                  label={input().name}
-                  onChange={(value) => set(input().name, value)}
-                />
-              </Match>
-              <Match when={inputKind(input()) === "card"}>
-                <Selector
-                  value={() => String(draft()[input().name] ?? "")}
-                  options={cardOptions()}
-                  placeholder="Pick a card"
-                  label={input().name}
-                  onChange={(value) => set(input().name, value)}
-                />
-              </Match>
-              <Match when={inputKind(input()) === "choice"}>
-                <Selector
-                  value={() => String(draft()[input().name] ?? "")}
-                  options={input().choices.map((choice) => ({ value: choice, label: choice }))}
-                  placeholder={hasDefault(input()) ? "Default" : "Pick one"}
-                  label={input().name}
-                  onChange={(value) => set(input().name, value)}
-                />
-              </Match>
-            </Switch>
-          </Field>
+              </Field>
+            </Show>
+          </>
         )}
       </For>
       <Show when={refusal()}>

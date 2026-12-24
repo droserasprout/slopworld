@@ -290,13 +290,15 @@ export class ProjectsService {
     return result.dir;
   }
 
-  async saveWorktree(body: RequestOf<"worktrees", "POST">, id?: string): Promise<void> {
-    await this.#mutate(() =>
+  /** Create or register a worktree, or rename the one with `id`; resolves to its record. */
+  async saveWorktree(body: RequestOf<"worktrees", "POST">, id?: string): Promise<Worktree> {
+    const saved = await this.#mutate(() =>
       id
         ? this.hub.call("worktree", "PUT", { params: { id }, query: { project: body.project }, body })
         : this.hub.call("worktrees", "POST", { body }),
     );
     if (!id && body.project) this.showProject(body.project);
+    return saved;
   }
 
   async removeWorktree(project: string, id: string): Promise<void> {

@@ -213,7 +213,8 @@ The transcript lists every call it would make. `slopctl flow dry-run NAME` does 
 ## Start a flow
 
 **Start** on a flow's page opens a dialog built from its inputs. The agent input lists the
-worktree's attached agents first. From a shell:
+worktree's attached agents first. A worktree input can also create a worktree: name it and
+its base revision, or leave both empty. From a shell:
 
 ```sh
 slopctl flow start deliver --worktree sandbox-docs
