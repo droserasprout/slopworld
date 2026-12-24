@@ -8,6 +8,8 @@ import os
 import shlex
 import sys
 import tempfile
+from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
 from tools import ROOT
@@ -80,27 +82,60 @@ def package_products(
         raise ValueError('Unsupported product or architecture')
     products = staging.NATIVE_PRODUCTS if product == 'native' else (product,)
     names = [archive_names(distribution, version, name, architecture) for name in products]
+    return publish(
+        output,
+        f'.{distribution}-container-',
+        names,
+        lambda workspace: compile_package(
+            ROOT, distribution, workspace, revision, version, product=product, architecture=architecture
+        ),
+    )
+
+
+def publish(
+    output: Path, prefix: str, names: Sequence[tuple[str, str]], compile_into: Callable[[Path], None]
+) -> list[Path]:
+    """Compile into a temporary directory and move its (generated, published) archives to `output` as one set."""
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     # Fresh output prevents stale package reuse; the same filesystem allows atomic rename.
-    with tempfile.TemporaryDirectory(prefix=f'.{distribution}-container-', dir=output) as temporary:
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=output) as temporary:
         workspace = Path(temporary)
         # Docker preserves the host runner's UID on /output. Arch's Bubblewrap
         # maps container root to an ordinary UID, which must traverse this mount
         # to reach its own writable staging directory. TemporaryDirectory is 0700.
         workspace.chmod(0o755)
-        compile_package(ROOT, distribution, workspace, revision, version, product=product, architecture=architecture)
+        compile_into(workspace)
         # Validate the whole set before replacing any previous artifact.
         for generated_name, _ in names:
             generated = workspace / generated_name
             if not generated.is_file() or generated.stat().st_size == 0:
                 raise ValueError(f'Missing or empty container package: {generated_name}')
-        archives = []
-        for generated_name, archive_name in names:
-            archive = output / archive_name
-            (workspace / generated_name).replace(archive)
-            archives.append(archive)
-    return archives
+        return [(workspace / generated_name).replace(output / name) for generated_name, name in names]
+
+
+def build_image(root: Path, folder: str, image: str, architecture: str) -> None:
+    run(
+        engine(
+            'build',
+            '--platform',
+            f'linux/{architecture}',
+            '-t',
+            image,
+            '-f',
+            str(root / f'packaging/{folder}/Dockerfile'),
+            str(root / f'packaging/{folder}'),
+        )
+    )
+
+
+def cache_mounts(cache: Path, entries: Sequence[tuple[str, str]]) -> list[str]:
+    mounts = []
+    for name, destination in entries:
+        directory = cache / name
+        directory.mkdir(parents=True, exist_ok=True)
+        mounts.extend(['--volume', f'{directory}:{destination}'])
+    return mounts
 
 
 def compile_package(
@@ -115,28 +150,15 @@ def compile_package(
 ) -> None:
     suffix = '' if architecture == 'amd64' else '-arm64'
     image = f'slopworld-{distribution}{suffix}-release'
-    run(
-        engine(
-            'build',
-            '--platform',
-            f'linux/{architecture}',
-            '-t',
-            image,
-            '-f',
-            str(root / f'packaging/{distribution}/Dockerfile'),
-            str(root / f'packaging/{distribution}'),
-        )
+    build_image(root, distribution, image, architecture)
+    mounts = cache_mounts(
+        root / f'dist/{distribution}{suffix}-build',
+        (
+            ('target', '/build/target'),
+            ('registry', '/usr/local/cargo/registry'),
+            ('git', '/usr/local/cargo/git'),
+        ),
     )
-    cache = root / f'dist/{distribution}{suffix}-build'
-    mounts = []
-    for name, destination in (
-        ('target', '/build/target'),
-        ('registry', '/usr/local/cargo/registry'),
-        ('git', '/usr/local/cargo/git'),
-    ):
-        directory = cache / name
-        directory.mkdir(parents=True, exist_ok=True)
-        mounts.extend(['--volume', f'{directory}:{destination}'])
     common = Path(
         run(['git', 'rev-parse', '--git-common-dir'], cwd=root, capture_output=True, text=True).stdout.strip()
     )
@@ -206,51 +228,27 @@ def package_desktop(
         raise ValueError('Unsupported architecture')
     names = desktop_names(distributions, version, architecture)
     formats = [kind for kind, distribution in DESKTOP_FORMATS.items() if distribution in distributions]
-    output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.desktop-container-', dir=output) as temporary:
-        workspace = Path(temporary)
-        workspace.chmod(0o755)
-        compile_desktop(ROOT, workspace, version, formats, architecture)
-        # Validate the whole set before replacing any previous artifact.
-        for name in names:
-            generated = workspace / name
-            if not generated.is_file() or generated.stat().st_size == 0:
-                raise ValueError(f'Missing or empty container package: {name}')
-        archives = []
-        for name in names:
-            archive = output / name
-            (workspace / name).replace(archive)
-            archives.append(archive)
-    return archives
+    return publish(
+        output,
+        '.desktop-container-',
+        [(name, name) for name in names],
+        lambda workspace: compile_desktop(ROOT, workspace, version, formats, architecture),
+    )
 
 
 def compile_desktop(root: Path, output: Path, version: str, formats: list[str], architecture: str = 'amd64') -> None:
     suffix = '' if architecture == 'amd64' else '-arm64'
     image = f'slopworld-desktop{suffix}-release'
-    run(
-        engine(
-            'build',
-            '--platform',
-            f'linux/{architecture}',
-            '-t',
-            image,
-            '-f',
-            str(root / 'packaging/desktop/Dockerfile'),
-            str(root / 'packaging/desktop'),
-        )
+    build_image(root, 'desktop', image, architecture)
+    mounts = cache_mounts(
+        root / f'dist/desktop{suffix}-build',
+        (
+            ('registry', '/usr/local/cargo/registry'),
+            ('git', '/usr/local/cargo/git'),
+            # tauri-build writes capability schemas beside the sources; the checkout is read-only.
+            ('gen', str(root / 'web/src-tauri/gen')),
+        ),
     )
-    cache = root / f'dist/desktop{suffix}-build'
-    mounts = []
-    for name, destination in (
-        ('registry', '/usr/local/cargo/registry'),
-        ('git', '/usr/local/cargo/git'),
-        # tauri-build writes capability schemas beside the sources; the checkout is read-only.
-        ('gen', str(root / 'web/src-tauri/gen')),
-    ):
-        directory = cache / name
-        directory.mkdir(parents=True, exist_ok=True)
-        mounts.extend(['--volume', f'{directory}:{destination}'])
     # The engine needs the ignored mount point to exist under the read-only checkout.
     (root / 'web/src-tauri/gen').mkdir(exist_ok=True)
     run(
