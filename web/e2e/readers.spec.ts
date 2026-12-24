@@ -295,7 +295,9 @@ test("a code pane has its own text menu and a legible search panel", async ({ pa
 test("a file over the read limit opens as its head, read-only", async ({ page }) => {
   await openDoc(page, "huge.log");
   const visible = page.locator(".pane-host:not(.hidden)");
-  await expect(visible.getByRole("status").filter({ hasText: "larger than 8 MiB" })).toBeVisible();
+  // Reading and laying out 8 MiB takes most of the default 5 s on a runner with few CPUs.
+  const notice = visible.getByRole("status").filter({ hasText: "larger than 8 MiB" });
+  await expect(notice).toBeVisible({ timeout: 20_000 });
   const editor = visible.locator(".cm-content");
   await expect(editor).toHaveAttribute("contenteditable", "false");
   // 8 MiB holds 83,886 whole 100-byte lines; the last one is whole.
