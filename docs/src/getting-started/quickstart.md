@@ -16,8 +16,10 @@ in **Appearance**. If the workspace cannot connect, see [Troubleshooting](../res
 
 ## Open a host shell
 
-Select **[+] > Host shell > ~**. It runs in tmux on the daemon host, outside the
-sandbox, and outlives the client ([Host shells](../terminals/host-shells.md)).
+Select **New > Host shell** above the agent list (**Alt+N** opens the menu). It opens in
+the project named in the menu's first row, which also picks another; with no project, in
+`~`. The shell runs in tmux on the daemon host, outside the sandbox, and outlives the
+client ([Host shells](../terminals/host-shells.md)).
 **F12** toggles the terminal; **?** lists shortcuts.
 
 <a id="add-your-project"></a>
@@ -25,14 +27,14 @@ sandbox, and outlives the client ([Host shells](../terminals/host-shells.md)).
 
 ## Add a project
 
-Open **[+] > Project**, name it, set its directory to the repository's absolute path on
+Open **New > Project…**, name it, set its directory to the repository's absolute path on
 the daemon host, and save. The review steps below need a Git repository. Agents can write
 there; for more paths or read-only access see
 [Configuring projects](../workspace/configuring-projects.md).
 
 ## Create an agent
 
-1. Open **[+] > Agent > Custom**, name it and select the project.
+1. Open **New > Agent > Custom…**, name it and select the project.
 2. Leave **Worktree** at **Main checkout** and select your CLI's preset under **Command**.
 
    For `claude` and `codex`, the first agent also needs a profile: SlopWorld's own copy of
@@ -40,10 +42,10 @@ there; for more paths or read-only access see
    Choose **Import from this computer** to copy your settings, or **Start empty**. Logins
    are never copied, so log in once in the agent's terminal. See
    [Agent configuration](../sandbox/sandbox-presets.md#agent-configuration).
-3. Enable the **Sandbox** presets the project needs.
-4. Check **Preview**, then save.
-5. Select the agent in the Agents tree. Press **S** to start it if stopped and **T** to open
-   its terminal (both also in its context menu).
+3. Leave the **Sandbox** tab at its defaults.
+4. Check **Preview**, then save. The agent starts and its terminal opens.
+
+Later, select the agent in the list and press **T** to reopen its terminal.
 
 Finish the CLI's setup prompts. See [Configuring agents](../agents/configuring-agents.md).
 
