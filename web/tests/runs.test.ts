@@ -6,7 +6,6 @@ import {
   needsYou,
   parseRunLabel,
   RunsService,
-  runLabel,
   runsByAttention,
   statedLiveRun,
 } from "../src/app/services/runs";
@@ -355,8 +354,7 @@ describe("run helpers", () => {
     expect(openingTab("elsewhere")).toBe("overview");
   });
 
-  it("reads and writes run identities", () => {
-    expect(runLabel("deliver", "r-12")).toBe("flow:deliver#r-12");
+  it("reads run identities", () => {
     expect(parseRunLabel("flow:deliver#r-12")).toEqual({ flow: "deliver", run: "r-12" });
     expect(parseRunLabel("lead")).toBeNull();
     expect(parseRunLabel("flow:deliver")).toBeNull();

@@ -186,10 +186,6 @@ export class InboxService {
     return this.inbox.retain();
   }
 
-  find(id: string): Decision | undefined {
-    return this.inbox.value.get()?.decisions.find((decision) => decision.id === id);
-  }
-
   /**
    * Answer a decision with a choice (empty for an open question) and a comment, sent only
    * where the choice takes one, and every item as `items` sets it or at its default. A

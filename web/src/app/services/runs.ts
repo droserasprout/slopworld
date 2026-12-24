@@ -53,11 +53,6 @@ export function statusLabel(status: string): string {
   return STATUS_LABELS[status as RunStatus] ?? status;
 }
 
-/** A run's identity as the daemon records it on what the run did: `flow:NAME#RUN`. */
-export function runLabel(flow: string, run: string): string {
-  return `flow:${flow}#${run}`;
-}
-
 /** The flow and run an author label (`flow:NAME#RUN`) names, or null for any other author. */
 export function parseRunLabel(label: string): { flow: string; run: string } | null {
   const match = /^flow:([^#\s]+)#(\S+)$/.exec(label);

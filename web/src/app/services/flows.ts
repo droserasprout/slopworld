@@ -171,11 +171,6 @@ export class FlowsService {
     return this.list.retain();
   }
 
-  /** The listed summary of one flow. */
-  find(project: string, name: string): FlowSummary | undefined {
-    return this.list.value.get()?.flows.find((flow) => flow.project === project && flow.name === name);
-  }
-
   /** One flow's saved source, read now and again whenever its project's flows change. */
   watchSource(project: string, name: string): HeldFlow {
     const key = flowKey(project, name);

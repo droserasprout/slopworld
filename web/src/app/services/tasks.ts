@@ -178,11 +178,6 @@ export class Tasks {
     return this.feed.value.get()?.find((task) => task.id === id);
   }
 
-  /** The daemon revision a feed value was read at, if it reported one. */
-  revisionOf(tasks: Task[] | null | undefined): string | undefined {
-    return tasks ? this.#revisions.get(tasks) : undefined;
-  }
-
   /** A whole task is at least as new as its feed row; the daemon's change times rise per task. */
   static fresh(task: Task | undefined, row: Task): boolean {
     return !!task && task.updatedMs >= row.updatedMs;
@@ -239,10 +234,6 @@ export class Tasks {
     await this.#change(() => this.hub.call("task", "POST", { params: { id }, body: { status, note }, caller: HOST }));
   }
 
-  async cancel(id: string): Promise<void> {
-    await this.cancelMany([id]);
-  }
-
   /** Cancel for both participants; throws the batch summary when any task stayed. */
   async cancelMany(ids: readonly string[]): Promise<void> {
     const result = await this.#change(() =>
@@ -250,10 +241,6 @@ export class Tasks {
     );
     const error = batchError(result);
     if (error) throw new Error(error);
-  }
-
-  async remove(id: string): Promise<void> {
-    await this.removeMany([id]);
   }
 
   /** Remove from both participants' lists; throws the batch summary when any task stayed. */

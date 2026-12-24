@@ -26,10 +26,6 @@ export class HistoryRows {
 
   constructor(private readonly maxHistory: () => number) {}
 
-  get size(): number {
-    return this.#lines.size;
-  }
-
   reset(): void {
     this.#lines.clear();
     this.#origin = 0;

@@ -31,9 +31,6 @@ export class ViewHistory {
   get canForward(): boolean {
     return this.#forward.length > 0;
   }
-  get current(): ViewLocation | undefined {
-    return this.#current;
-  }
 
   visit(location: ViewLocation): void {
     if (this.#current && sameLocation(this.#current, location)) return;

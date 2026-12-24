@@ -96,14 +96,4 @@ export class FoldState {
     }
     this.collapsed.set(next);
   }
-
-  /** Visible when neither the heading nor its project heading is folded. */
-  headingOpen(heading: CheckoutHeading): boolean {
-    return !this.isCollapsed(heading.key) && (!heading.parentKey || !this.isCollapsed(heading.parentKey));
-  }
-
-  /** Whether a heading row is shown at all (its project heading is open). */
-  headingShown(heading: CheckoutHeading): boolean {
-    return !heading.parentKey || !this.isCollapsed(heading.parentKey);
-  }
 }
