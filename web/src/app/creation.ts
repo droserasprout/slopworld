@@ -23,8 +23,6 @@ export interface CreationEntry {
   readonly label: string;
   readonly detail?: string;
   readonly separator?: boolean;
-  /** A small heading over the entries below it. */
-  readonly heading?: boolean;
   readonly icon?: IconSlot;
   /** The entry's key while the New menu is open. */
   readonly chord?: string;
@@ -61,12 +59,8 @@ export function currentProject(app: AppContext): string {
   return focused && names.includes(focused) ? focused : (names[0] ?? "");
 }
 
-/** What New makes in `project`: agents by template, then what else a project holds. */
-export function newEntries(app: AppContext, project: string): CreationEntry[] {
-  const lead = focusedAgent(app);
-  // An agent that may not spawn workers would leave the dialog without a template to pick.
-  const parent =
-    lead && !lead.host && lead.project === project && lead.launch?.workers?.enabled ? lead.name : undefined;
+/** New's agents in `project`: one per template, then a custom one. */
+export function agentEntries(app: AppContext, project: string): CreationEntry[] {
   const templates = templatesByName(app).map(
     (template, index): CreationEntry => ({
       label: template.name,
@@ -76,11 +70,18 @@ export function newEntries(app: AppContext, project: string): CreationEntry[] {
       run: () => openNewAgent(project, template),
     }),
   );
+  if (templates.length) templates.push({ label: "", separator: true });
+  return [...templates, { label: "Custom…", icon: "edit", chord: "C", run: () => openNewAgent(project) }];
+}
+
+/** What New makes in `project`. */
+export function newEntries(app: AppContext, project: string): CreationEntry[] {
+  const lead = focusedAgent(app);
+  // An agent that may not spawn workers would leave the dialog without a template to pick.
+  const parent =
+    lead && !lead.host && lead.project === project && lead.launch?.workers?.enabled ? lead.name : undefined;
   return [
-    { label: templates.length ? "Agent from a template" : "Agent", heading: true },
-    ...templates,
-    { label: "Custom…", icon: "edit", chord: "A", run: () => openNewAgent(project) },
-    { label: "", separator: true },
+    { label: "Agent", icon: "agents", chord: "A", children: () => agentEntries(app, project) },
     {
       label: "Worker",
       detail: parent ? `for ${parent}` : project && `in ${project}`,
@@ -226,7 +227,6 @@ export function creationMenu(entries: readonly CreationEntry[]): MenuItem[] {
     detail: entry.detail,
     icon: entry.icon,
     chord: entry.chord,
-    heading: entry.heading,
     separator: entry.separator,
     disabled: entry.enabled ? !entry.enabled() : false,
     children: entry.children ? () => creationMenu(entry.children!()) : undefined,

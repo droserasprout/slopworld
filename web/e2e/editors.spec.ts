@@ -77,6 +77,7 @@ async function savedSession(page: Page, name: string) {
 test("the agent editor saves every tab and reopens with the saved values", async ({ page }) => {
   const name = "editor-agent";
   await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Agent", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Custom/ }).click();
   const dialog = page.getByRole("dialog", { name: "New agent" });
   await expect(dialog.getByRole("tab")).toHaveText(["General", "Sandbox", "Resource limits", "Permissions", "Preview"]);
@@ -568,6 +569,7 @@ async function expectSubmitState(
 
 test("agent and project editors lock while saving and keep the form after a failed save", async ({ page }) => {
   await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Agent", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Custom/ }).click();
   const agent = page.getByRole("dialog", { name: "New agent" });
   await input(agent, "Name").fill("editor-submit");

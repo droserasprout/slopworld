@@ -3,7 +3,7 @@
 //! the focused agent's actions, who needs you, what to create and where to go.
 
 import type { AppContext } from "../app/context";
-import { currentProject, newEntries, projectChoices } from "../app/creation";
+import { agentEntries, type CreationEntry, currentProject, newEntries, projectChoices } from "../app/creation";
 import type { SessionView } from "../protocol/gen/slopworld_pb";
 import { rowSummary } from "../sidebar/agents/agentModel";
 import { pickFromSidebar } from "../sidebar/floating";
@@ -89,13 +89,20 @@ export function focusedSessionEntries(app: AppContext): PaletteEntry[] {
     }));
 }
 
-/** New, in the project the New menu would start in; its last row picks another. */
-export function creationEntriesHere(app: AppContext): PaletteEntry[] {
+/**
+ * New, in the project the New menu would start in; its last row picks another. A search also
+ * looks through the `agents`, which are otherwise a level below Agent.
+ */
+export function creationEntriesHere(app: AppContext, agents = false): PaletteEntry[] {
   const project = currentProject(app);
   const group = `New in ${project || "~"}`;
-  const entries = newEntries(app, project).filter(({ separator, heading }) => !separator && !heading);
+  const rows = (entries: CreationEntry[], prefix: string): PaletteEntry[] =>
+    entries
+      .filter(({ separator }) => !separator)
+      .map(({ chord: _, ...entry }) => ({ ...entry, key: `${prefix}:${entry.label}`, group }));
   return [
-    ...entries.map(({ chord: _, ...entry }) => ({ ...entry, key: `new:${entry.label}`, group })),
+    ...rows(newEntries(app, project), "new"),
+    ...(agents ? rows(agentEntries(app, project), "new-agent") : []),
     {
       key: "new:elsewhere",
       group,
@@ -136,8 +143,6 @@ function placeEntries(app: AppContext, narrow: boolean): PaletteEntry[] {
   ];
 }
 
-/** How many templates the home lists; the + scope has them all. */
-const HOME_TEMPLATES = 3;
 /** Left for a query: the home is a glance, not the whole menu. */
 const RARE_ACTIONS: readonly string[] = ["Duplicate", "Storage"];
 
@@ -148,13 +153,11 @@ export function homeEntries(app: AppContext, narrow: boolean): { first: PaletteE
     .flatMap((node) => (node.kind === "section" && node.id === ATTENTION_SECTION ? node.children : []))
     .flatMap((node) => (node.kind === "session" ? [sessionEntry(app, node.session, "Needs you")] : []));
   const created = creationEntriesHere(app).filter(({ enabled }) => !enabled || enabled());
-  const templates = app.services.launchCatalog.templates.value.get()?.length ?? 0;
   return {
     first: [
       ...focusedSessionEntries(app).filter(({ label }) => !RARE_ACTIONS.includes(label)),
       ...waiting,
-      ...created.slice(0, Math.min(templates, HOME_TEMPLATES)),
-      ...created.filter(({ label }) => ["Custom…", "Worker", "Host shell"].includes(label)),
+      ...created.filter(({ label }) => ["Agent", "Worker", "Host shell"].includes(label)),
     ],
     last: placeEntries(app, narrow),
   };

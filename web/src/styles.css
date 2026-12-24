@@ -1131,11 +1131,6 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.menu-heading {
-  padding: 5px 10px 2px;
-  color: var(--fg-faint);
-  font-size: var(--text-xs);
-}
 .menu-icon {
   width: 14px;
   flex: none;

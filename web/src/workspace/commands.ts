@@ -11,8 +11,6 @@ export interface CommandChoice {
   readonly label: string;
   readonly detail?: string;
   readonly separator?: boolean;
-  /** A heading in a menu made from the same entries; the palette leaves it out. */
-  readonly heading?: boolean;
   readonly checked?: boolean;
   readonly enabled?: () => boolean;
   readonly children?: () => CommandChoice[];

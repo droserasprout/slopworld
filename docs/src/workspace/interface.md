@@ -12,10 +12,10 @@ worker of a flow, or one whose parent is gone, wears a grey one. Workers show wh
 parent or one of them is focused; otherwise the parent's row counts them. Click that line,
 or press Left and Right, to fold them.
 
-**New** (**Alt+N**) above the list starts an agent from a template, a worker, a shell or a
-project. Its first row picks the project, and starts at the focused agent's; **+** on a
-project's heading opens the menu there. Right-click a row for its menu. While a menu is
-open, the key beside an item runs it.
+**New** (**Alt+N**) above the list starts an agent, a worker, a shell or a project. The
+menu's first row picks the project, and starts at the focused agent's; **+** on a
+project's heading opens the menu there. **Agent** lists your templates. Right-click a row
+for its menu. While a menu is open, the key beside an item runs it.
 
 ## Command palette
 

@@ -38,7 +38,7 @@ export type KeyOutcome =
   | "ignored";
 
 export function selectable(item: MenuItem | undefined): boolean {
-  return !!item && !item.separator && !item.heading && !item.disabled && !item.buttons;
+  return !!item && !item.separator && !item.disabled && !item.buttons;
 }
 
 export function isChecked(item: MenuItem): boolean | undefined {

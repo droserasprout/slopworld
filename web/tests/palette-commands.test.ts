@@ -405,17 +405,14 @@ describe("Add…", () => {
 describe("New", () => {
   const pick = (entries: ReturnType<typeof newEntries>, label: string) => entries.find((e) => e.label === label)!;
 
-  it("numbers the templates and starts an agent in its project", () => {
+  it("keeps the templates under Agent, numbered, and starts an agent in its project", () => {
     const { app } = setup();
-    const entries = newEntries(app as unknown as AppContext, "p");
-    expect(entries.flatMap(({ label, chord }) => (chord ? [`${chord} ${label}`] : []))).toEqual([
-      "1 alpha",
-      "2 Zed",
-      "A Custom…",
-      "W Worker",
-      "S Host shell",
-      "P Project…",
-    ]);
+    const keyed = (entries: ReturnType<typeof newEntries>) =>
+      entries.flatMap(({ label, chord }) => (chord ? [`${chord} ${label}`] : []));
+    const top = newEntries(app as unknown as AppContext, "p");
+    expect(keyed(top)).toEqual(["A Agent", "W Worker", "S Host shell", "P Project…"]);
+    const entries = pick(top, "Agent").children!();
+    expect(keyed(entries)).toEqual(["1 alpha", "2 Zed", "C Custom…"]);
     pick(entries, "alpha").run!();
     expect(ui.openNewAgent).toHaveBeenLastCalledWith("p", { name: "alpha" });
     pick(entries, "Custom…").run!();

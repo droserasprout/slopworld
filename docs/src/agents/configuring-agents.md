@@ -8,7 +8,7 @@ Save and restart rules: [Settings](../customization/settings.md#applying-changes
 
 ## Agent settings
 
-Create an agent with **New**, from a template or **Custom…**. Its [command preset](../workspace/command-presets.md)
+Create an agent with **New > Agent**, from a template or **Custom…**. Its [command preset](../workspace/command-presets.md)
 tells the sandbox which configuration to mount: keep it selected when overriding the
 command line. **Arguments** extends the command: `args = '--model "my model"'` adds two
 arguments. See [Sandbox presets](../sandbox/sandbox-presets.md#network) for network
@@ -16,7 +16,7 @@ and limits.
 
 ## Templates
 
-A new agent copies the template picked in **New**. **Save as template** copies an agent's
+A new agent copies the template picked in **New > Agent**. **Save as template** copies an agent's
 saved settings. Library lists templates; **New > Library item or preset > Agent template** adds one.
 
 - An agent copies its template once, with **Access** switches and app profile.

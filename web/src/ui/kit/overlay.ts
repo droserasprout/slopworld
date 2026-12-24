@@ -17,8 +17,6 @@ export interface MenuItem {
   readonly detail?: string;
   /** Before the label. Rows without one leave the column empty while any row has one. */
   readonly icon?: IconSlot;
-  /** A small heading over the rows below it. */
-  readonly heading?: boolean;
   /** A normalized chord that acts on the row while its menu is open, shown at the row's end. */
   readonly chord?: string;
   /** What `chord` runs when that is not `run`: the key may ask first where a click does not. */

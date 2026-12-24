@@ -357,7 +357,7 @@ function PaletteBody() {
 
   const levelRows = (level: Level): Row[] => {
     if (level.files) return fileLevelRows();
-    const choices = level.entries.filter((entry) => !entry.separator && !entry.heading);
+    const choices = level.entries.filter((entry) => !entry.separator);
     const entries: SearchEntry[] = choices.map((entry) => ({
       label: entry.label,
       enabled: !entry.enabled || entry.enabled(),
@@ -494,7 +494,7 @@ function PaletteBody() {
     return [
       ...found.filter(named),
       ...commands.rows,
-      ...entryRows([...focusedSessionEntries(app), ...creationEntriesHere(app)], filter),
+      ...entryRows([...focusedSessionEntries(app), ...creationEntriesHere(app, true)], filter),
       ...found.filter((row) => !named(row)),
       ...fileRows(FILES_BELOW).map((row) => ({ ...row, heading: "Files" })),
     ];
@@ -510,7 +510,7 @@ function PaletteBody() {
       case "agents":
         return entryRows(sessionEntries(app), filter);
       case "new":
-        return entryRows(creationEntriesHere(app), filter);
+        return entryRows(creationEntriesHere(app, !!filter), filter);
       case "commands":
         return commandRows(filter).rows;
       case "files":

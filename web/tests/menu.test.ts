@@ -80,7 +80,6 @@ describe("menu keyboard", () => {
   it("runs a row by its own key, or what the key runs instead", () => {
     const ran: string[] = [];
     const items: MenuItem[] = [
-      { label: "head", heading: true },
       { label: "open", chord: "T", run: () => ran.push("open") },
       { label: "stop", chord: "S", run: () => ran.push("stop"), onKey: () => ran.push("ask, then stop") },
       { label: "gone", chord: "X", disabled: true, run: () => ran.push("gone") },
@@ -101,10 +100,6 @@ describe("menu keyboard", () => {
     expect(t.active.selected).toBe(0);
     press(t, "T");
     expect(ran.at(-1)).toBe("inner");
-    // The first arrow skips the heading.
-    const { tree: arrows } = tree(items);
-    key(arrows, "ArrowDown");
-    expect(arrows.active.selected).toBe(1);
   });
 
   it("lets other keys through after dismissing, but not lone modifiers", () => {

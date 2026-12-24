@@ -249,18 +249,7 @@ function MenuPanel(props: {
       <Show when={items().length > 0} fallback={<div class="menu-empty">Nothing here</div>}>
         <For each={items()}>
           {(item, index) => (
-            <Show
-              when={!item.separator && !item.heading}
-              fallback={
-                item.heading ? (
-                  <div class="menu-heading" role="presentation">
-                    {item.label}
-                  </div>
-                ) : (
-                  <div class="menu-separator" role="separator" />
-                )
-              }
-            >
+            <Show when={!item.separator} fallback={<div class="menu-separator" role="separator" />}>
               <Show when={!item.input} fallback={<MenuInput item={item} index={index()} />}>
                 <Show when={!item.buttons} fallback={<MenuButtons item={item} index={index()} tree={props.tree} />}>
                   <div

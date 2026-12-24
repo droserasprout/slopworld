@@ -80,7 +80,7 @@ describe("palette entries", () => {
     const labels = (group: string) => first.filter((each) => each.group === group).map(({ label }) => label);
     expect(labels("lead")).toEqual(["Spawn worker", "Shell", "Edit label", "Edit", "Stop"]);
     expect(labels("Needs you")).toEqual(["docs"]);
-    expect(labels("New in p")).toEqual(["a", "b", "c", "Custom…", "Worker", "Host shell"]);
+    expect(labels("New in p")).toEqual(["Agent", "Worker", "Host shell"]);
     last.find(({ label }) => label === "Board")!.run!();
     expect(run).toHaveBeenCalledWith("board.toggle");
   });
@@ -89,6 +89,14 @@ describe("palette entries", () => {
     const { first, last } = homeEntries(setup().app, true);
     expect(first[0]!.group).toBe("Needs you");
     expect(last.map(({ label }) => label)).toEqual(["Code", "Library", "Tasks", "Usage", "Jukebox", "Settings"]);
+  });
+
+  it("keeps the templates a level below Agent, but for a search", () => {
+    const { app } = setup();
+    const labels = (agents?: boolean) => creationEntriesHere(app, agents).map(({ label }) => label);
+    expect(labels()).toContain("Agent");
+    expect(labels()).not.toContain("a");
+    expect(labels(true)).toEqual(expect.arrayContaining(["Agent", "a", "d", "Custom…"]));
   });
 
   it("creates in another project from a nested level", () => {
