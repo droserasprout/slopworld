@@ -109,7 +109,8 @@ pub(crate) async fn followup_target(
 pub(crate) struct FollowupDestination {
     pub(crate) name: String,
     pub(crate) recipient: String,
-    /// Only the sender, the root token or the client reopens a finished task; others just deliver.
+    /// Only the sender, the root token or the client reopens a finished or checking task;
+    /// others just deliver.
     pub(crate) may_reopen: bool,
 }
 
@@ -223,7 +224,8 @@ pub(crate) async fn followup(
                     .await
                     .map_err(|e| err(Failure::Invalid, e))?,
             );
-            let (sessions, id, body) = (m.sessions.clone(), id.clone(), body.clone());
+            let (app, sessions) = (m.clone(), m.sessions.clone());
+            let (id, body) = (id.clone(), body.clone());
             // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
                 .owned_session_operation(async move {
@@ -246,16 +248,8 @@ pub(crate) async fn followup(
                     let delivered = sessions.submit_followup(&target, &body).await;
                     if delivered.is_err()
                         && let Some(reopened) = reopened
-                        && let Err(error) = sessions
-                            .task_store()
-                            .run(move |tasks| tasks.restore_reopened(reopened))
-                            .await
                     {
-                        tracing::warn!(
-                            task = %id,
-                            error = %format!("{error:#}"),
-                            "could not restore a task after a failed follow-up"
-                        );
+                        undo_reopen(&app, &id, reopened).await;
                     }
                     delivered
                 })
@@ -263,6 +257,32 @@ pub(crate) async fn followup(
                 .map_err(|e| err(Failure::Invalid, e))
         })
         .await
+}
+
+/// Undoes the reopen of a follow-up that was not delivered; a round it ended starts again.
+pub(super) async fn undo_reopen(m: &Application, id: &str, reopened: crate::tasks::Reopened) {
+    let restored = m
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.restore_reopened(reopened))
+        .await;
+    match restored {
+        Ok(Some(task)) if task.status == crate::tasks::Status::Checking => {
+            // Not awaited: starting checks must not hold the session boundary.
+            let app = m.clone();
+            tokio::spawn(async move {
+                super::finish_gate::FinishGates::new(&app)
+                    .restart(task)
+                    .await;
+            });
+        }
+        Ok(_) => {}
+        Err(error) => tracing::warn!(
+            task = %id,
+            error = %format!("{error:#}"),
+            "could not restore a task after a failed follow-up"
+        ),
+    }
 }
 
 /// Plain text only: control characters were checked on the caller's text.

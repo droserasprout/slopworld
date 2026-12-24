@@ -60,7 +60,11 @@ or spawns (`--result name=text|int|bool|a|b`). The recipient's `finish` must the
 every field (`--field name=value`); the store checks them before the gate runs and keeps
 them in `fields`. A follow-up reopen clears `fields` and the gate's verdict (`passed`,
 `reason`) and `attempts`, so a stale answer never reads as the new one and the next finish
-has all the retries; it keeps them in `set_aside` and restores them when the recipient exits without taking the follow-up (any other status change drops them). `hold_gate` (set by the sender only, e.g. a flow's
+has all the retries; it keeps them in `set_aside` and restores them when the recipient exits without taking the follow-up (any other status change drops them).
+A follow-up also reopens a `checking` task and drops its round's runs, so the watcher cancels
+them and no verdict on the earlier work settles the task. If the delivery fails, the restored
+task needs its round started again (`FinishGates::restart`); if the recipient exits first, the
+unchecked result fails the task. `hold_gate` (set by the sender only, e.g. a flow's
 `wait=True`, before a follow-up delivers; a finished task can be held for its next finish) gates the task when the project has checks; the gate record's `passed` says
 whether the round passed, which is what a gated waiter reads as `ok`, and its `reason` keeps
 the headline of a failing verdict, which a flow's `Task.error` reads (the note also carries the
@@ -96,7 +100,7 @@ a stray `progress` after `finish` would let the later worker exit fail the resul
 Only the recipient, the session that owns the work, may replace `done` with `failed` or
 the reverse; root does so only by acting as that session. Only the sender's (or root's)
 follow-up reopens: inside the owned delivery operation, before submission, the store
-moves the task to `queued`. Failed delivery restores the previous result unless the
+moves the task to `queued`, a `checking` one too. Failed delivery restores the previous result unless the
 task changed meanwhile. If the worker exits while the reopen is still the latest
 update, slopd appends the previous status with a note that the follow-up went
 unanswered, instead of failing the task.

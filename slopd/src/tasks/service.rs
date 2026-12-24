@@ -48,15 +48,20 @@ pub(crate) struct Reopened {
     history: usize,
 }
 
-/// A follow-up reopened a finished result and no recipient update followed.
-fn untaken_reopen(task: &Task) -> bool {
+/// The finish a follow-up reopened, while no recipient update followed: a final result, or
+/// one whose checks still ran (`checking`).
+fn untaken_reopen(task: &Task) -> Option<&TaskUpdate> {
     let [.., result, reopen] = task.history.as_slice() else {
-        return false;
+        return None;
     };
-    task.status == Status::Queued
+    (task.status == Status::Queued
         && reopen.status == Status::Queued
         && reopen.note.as_deref() == Some(REOPEN_NOTE)
-        && matches!(result.status, Status::Done | Status::Failed)
+        && matches!(
+            result.status,
+            Status::Done | Status::Failed | Status::Checking
+        ))
+    .then_some(result)
 }
 
 #[derive(Clone)]
@@ -575,7 +580,9 @@ impl Tasks {
     }
 
     /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
-    /// blocks; open tasks stay. The caller owns authorization.
+    /// blocks; so does one whose finish is being checked, which ends that round: its verdict
+    /// would settle the task without the follow-up's work. Other open tasks stay. The caller
+    /// owns authorization.
     pub(crate) fn reopen_for_followup(
         &mut self,
         id: &str,
@@ -589,7 +596,7 @@ impl Tasks {
             "Worker identity changed."
         );
         ensure!(entry.task.status != Status::Canceled, "Task is canceled.");
-        if !entry.task.status.is_terminal() {
+        if !entry.task.status.is_terminal() && entry.task.status != Status::Checking {
             return Ok(None);
         }
         let previous = entry.task.clone();
@@ -609,6 +616,9 @@ impl Tasks {
             set_aside.reason = std::mem::take(&mut gate.reason);
             set_aside.attempts = std::mem::take(&mut gate.attempts);
             gate.hand_back.clear();
+            // Without its runs the round's watcher stops, and cancels them.
+            gate.runs.clear();
+            gate.worker_exited = false;
         }
         task.set_aside = Some(set_aside);
         let history = task.history.len();
@@ -642,22 +652,23 @@ impl Tasks {
         self.persist(task, order, &by)
     }
 
-    /// Undo a reopen whose delivery failed, unless the task changed since.
-    pub(crate) fn restore_reopened(&mut self, mut reopened: Reopened) -> Result<bool> {
+    /// Undo a reopen whose delivery failed; `None` when the task changed since. A task
+    /// restored to `checking` needs its round started again: the reopen ended it.
+    pub(crate) fn restore_reopened(&mut self, mut reopened: Reopened) -> Result<Option<Task>> {
         let Some(entry) = self.entry(&reopened.previous.id).filter(|e| {
             e.incarnation == reopened.incarnation
                 && e.order == reopened.order
                 && e.task.history.len() == reopened.history
                 && e.task.status == Status::Queued
         }) else {
-            return Ok(false);
+            return Ok(None);
         };
         // Readers may have cached the reopened record. Restoring its previous
         // history is still a new change to the task.
         reopened.previous.updated_ms =
             crate::clock::unix_ms().max(entry.task.updated_ms.saturating_add(1));
-        self.persist(reopened.previous, reopened.order, &Writer::Daemon)?;
-        Ok(true)
+        self.persist(reopened.previous, reopened.order, &Writer::Daemon)
+            .map(Some)
     }
 
     fn cancel(
@@ -696,22 +707,26 @@ impl Tasks {
             return Ok(None);
         }
         // The worker never took the reopened task: keep its earlier result.
-        if untaken_reopen(&task) {
-            let result = task
-                .history
-                .iter()
-                .rev()
-                .nth(1)
-                .cloned()
-                .context("missing reopened result")?;
-            let kept = match result.note {
-                Some(previous) => {
-                    format!("Follow-up not answered ({note}). Kept the earlier result: {previous}")
-                }
-                None => format!("Follow-up not answered ({note}). Kept the earlier result."),
+        if let Some(result) = untaken_reopen(&task).cloned() {
+            let mut set_aside = task.set_aside.take().unwrap_or_default();
+            let (status, kept) = if result.status == Status::Checking {
+                // The follow-up ended the round, so nothing vouches for that result.
+                let verdict = format!(
+                    "Follow-up not answered ({note}). It stopped the earlier result's checks."
+                );
+                set_aside.reason.clone_from(&verdict);
+                let gate = task.gate.clone().unwrap_or_default();
+                (Status::Failed, kept_result(&gate, verdict))
+            } else {
+                let kept = match result.note {
+                    Some(previous) => format!(
+                        "Follow-up not answered ({note}). Kept the earlier result: {previous}"
+                    ),
+                    None => format!("Follow-up not answered ({note}). Kept the earlier result."),
+                };
+                (result.status, kept)
             };
-            let set_aside = task.set_aside.take().unwrap_or_default();
-            task.record_update(Writer::DAEMON.into(), result.status, Some(kept));
+            task.record_update(Writer::DAEMON.into(), status, Some(kept));
             task.fields = set_aside.fields;
             if let Some(gate) = &mut task.gate {
                 gate.passed = set_aside.passed;

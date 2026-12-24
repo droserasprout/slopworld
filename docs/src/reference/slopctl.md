@@ -139,9 +139,11 @@ dialog makes it fail, naming the dialog; `task show` and `task wait` report the 
 until it is answered.
 
 From the sender, the root token (any host shell) or the client, a follow-up to a
-`done` or `failed` task reopens it as `queued`: the worker must accept and finish or
-fail it again, and `task wait ID` waits for that. If delivery fails or the worker stops
-first, the old result stays. Other follow-ups change no status or history.
+`done`, `failed` or `checking` task reopens it as `queued`: the worker must accept and
+finish or fail it again, and `task wait ID` waits for that. If delivery fails or the
+worker stops first, the old result stays. Reopening a `checking` task cancels its
+checks: they run again if delivery fails, and the task fails if the worker stops first.
+Other follow-ups change no status or history.
 
 `slopctl task cancel ID` (unknown IDs fail) is open to parents with cancel
 permission for their workers' unfinished tasks, root for any unfinished task, and

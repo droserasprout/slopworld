@@ -884,7 +884,7 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
         .unwrap()
         .unwrap();
     let queued = f.tasks.get("host", &task.id).unwrap();
-    assert!(f.tasks.restore_reopened(reopened).unwrap());
+    assert!(f.tasks.restore_reopened(reopened).unwrap().is_some());
     let restored = Tasks::load_records(&f.root)
         .unwrap()
         .get("host", &task.id)
@@ -906,7 +906,7 @@ fn failed_followup_delivery_restores_the_result_unless_the_worker_moved_on() {
     f.tasks
         .update("worker", "worker", &task.id, Status::Accepted, None)
         .unwrap();
-    assert!(!f.tasks.restore_reopened(reopened).unwrap());
+    assert!(f.tasks.restore_reopened(reopened).unwrap().is_none());
     assert_eq!(
         f.tasks.get("host", &task.id).unwrap().status,
         Status::Accepted
@@ -1179,7 +1179,7 @@ fn a_reopened_task_drops_the_previous_finishs_fields_and_verdict() {
     // The next finish has all the gate's retries.
     assert_eq!(gate.attempts, 0);
     // A failed delivery restores the finish as it was.
-    assert!(f.tasks.restore_reopened(handle).unwrap());
+    assert!(f.tasks.restore_reopened(handle).unwrap().is_some());
     let restored = f.tasks.get("host", &worker.id).unwrap();
     assert_eq!(restored.status, Status::Done);
     assert!(restored.fields.is_some());
@@ -1288,6 +1288,75 @@ fn a_gate_failures_reason_is_set_aside_by_a_reopen_and_restored_after_a_reload()
     assert_eq!(kept.status, Status::Failed);
     assert!(kept.note.unwrap().starts_with("Follow-up not answered"));
     assert_eq!(kept.gate.unwrap().reason, reason);
+}
+
+#[test]
+fn a_followup_ends_the_round_of_a_checking_task() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "Built it.", &["run-1"]);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    let reopened = f.tasks.get("host", &task.id).unwrap();
+    assert_eq!(reopened.status, Status::Queued);
+    assert!(reopened.gate.unwrap().runs.is_empty());
+    // The checks of the earlier finish pass late: they say nothing about the follow-up.
+    let passed = GateSettle::Passed("Checks passed: client.".into());
+    let late = f.tasks.settle_gate(&task.id, &["run-1".into()], passed);
+    assert!(late.unwrap().is_none());
+    // The worker takes the follow-up, and its next finish is gated as any other.
+    f.tasks
+        .update("worker", "worker", &task.id, Status::Accepted, None)
+        .unwrap();
+    finish_round(&mut f, &task.id, "round-2", "Built more.", &["run-2"]);
+    let passed = GateSettle::Passed("Checks passed: client.".into());
+    let done = f
+        .tasks
+        .settle_gate(&task.id, &["run-2".into()], passed)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        done.note.as_deref(),
+        Some("Built more.\n\nChecks passed: client.")
+    );
+}
+
+#[test]
+fn an_undelivered_followup_puts_a_checking_task_back() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "Built it.", &["run-1"]);
+    let reopened = f
+        .tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    let restored = f.tasks.restore_reopened(reopened).unwrap().unwrap();
+    assert_eq!(restored.status, Status::Checking);
+    assert_eq!((restored.gate, restored.history), (task.gate, task.history));
+}
+
+#[test]
+fn a_worker_exit_after_an_untaken_followup_to_a_checking_task_reports_it_unchecked() {
+    let mut f = Fixture::new();
+    let task = checking(&mut f, "Built it.", &["run-1"]);
+    f.tasks
+        .reopen_for_followup(&task.id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    f.tasks
+        .fail_worker(&task.id, "worker", "worker session stopped".into())
+        .unwrap();
+    let failed = Tasks::load_records(&f.root)
+        .unwrap()
+        .get("host", &task.id)
+        .unwrap();
+    assert_eq!(failed.status, Status::Failed);
+    let verdict = "Follow-up not answered (worker session stopped). \
+                   It stopped the earlier result's checks.";
+    assert_eq!(failed.note.unwrap(), format!("Built it.\n\n{verdict}"));
+    let gate = failed.gate.unwrap();
+    assert_eq!((gate.passed, gate.reason.as_str()), (false, verdict));
 }
 
 #[test]

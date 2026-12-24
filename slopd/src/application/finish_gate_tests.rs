@@ -559,6 +559,86 @@ async fn canceling_a_checking_task_cancels_its_runs() {
     assert_eq!(fixture.get(&task.id).await.status, Status::Canceled);
 }
 
+#[tokio::test]
+async fn a_followup_to_a_checking_task_stops_its_checks_and_an_undelivered_one_restarts_them() {
+    let fixture = Fixture::new("sleep 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let checking = fixture.finish(&task.id, None).await.unwrap();
+    let store = || fixture.app.sessions.task_store();
+    let id = task.id.clone();
+    let reopened = store()
+        .run(move |tasks| tasks.reopen_for_followup(&id, STATE, "host"))
+        .await
+        .unwrap()
+        .unwrap();
+    let checks = Checks::new(&fixture.app);
+    let run = &checking.gate.unwrap().runs[0];
+    for _ in 0..600 {
+        if checks.get(run).await.unwrap().status.is_terminal() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Whether the run was canceled or had passed already, it settles nothing.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fixture.get(&task.id).await.status, Status::Queued);
+
+    // Nothing watches the round any more, so the restored task needs a new one.
+    super::super::worker_tasks::undo_reopen(&fixture.app, &task.id, reopened).await;
+    assert_eq!(fixture.get(&task.id).await.status, Status::Checking);
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done, "{:?}", done.note);
+    assert!(
+        done.note
+            .unwrap()
+            .starts_with("Built it.\n\nChecks passed:")
+    );
+    assert_eq!(checks.worktree_runs(PROJECT, TREE).await.len(), 2);
+}
+
+/// A round whose checks are still starting when a follow-up reopens its task, and the
+/// worker finishes again: the older round records no runs on the newer finish.
+#[tokio::test]
+async fn a_round_that_starts_late_leaves_the_next_finish_alone() {
+    let fixture = Fixture::new("sleep 30", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let on = |round: &str| Gate {
+        round: round.into(),
+        project_id: PROJECT.into(),
+        worktree_id: TREE.into(),
+        ..Gate::default()
+    };
+    let (id, first, next) = (task.id.clone(), on("round-1"), on("round-2"));
+    let older = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            let mut finish = |gate| {
+                let status = Status::Checking;
+                tasks.update_gated(STATE, "worker", &id, status, None, Some(gate), None)
+            };
+            let older = finish(first)?;
+            tasks.reopen_for_followup(&id, STATE, "host")?;
+            tasks.update_gated(
+                STATE,
+                "worker",
+                &id,
+                Status::Checking,
+                None,
+                Some(next),
+                None,
+            )?;
+            Ok(older)
+        })
+        .await
+        .unwrap();
+    FinishGates::new(&fixture.app).restart(older).await;
+    let kept = fixture.get(&task.id).await;
+    assert_eq!(kept.status, Status::Checking);
+    assert_eq!(kept.gate, Some(on("round-2")));
+}
+
 #[test]
 fn failure_output_keeps_the_last_lines_within_the_byte_limit() {
     let tail: String = (0..200).map(|line| format!("line {line}\n")).collect();

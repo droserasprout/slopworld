@@ -415,6 +415,6 @@ mod service;
 #[cfg(test)]
 #[path = "tasks_tests.rs"]
 mod tests;
-pub(crate) use service::{BatchResult, GateSettle, Tasks};
+pub(crate) use service::{BatchResult, GateSettle, Reopened, Tasks};
 
 pub(crate) mod io;

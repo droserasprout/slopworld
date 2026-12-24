@@ -162,11 +162,17 @@ impl FinishGates {
             if task.status != Status::Checking {
                 continue;
             }
-            let gated = self.recover_gate(&task).await;
-            let id = task.id.clone();
-            if let Err(error) = self.round(task, gated).await {
-                tracing::warn!(task = %id, "could not restart the finish gate: {error:#}");
-            }
+            self.restart(task).await;
+        }
+    }
+
+    /// Runs a `checking` task's round again, uncounted: its daemon stopped, or a follow-up
+    /// that was not delivered had ended it.
+    pub(crate) async fn restart(&self, task: Task) {
+        let gated = self.recover_gate(&task).await;
+        let id = task.id.clone();
+        if let Err(error) = self.round(task, gated).await {
+            tracing::warn!(task = %id, "could not restart the finish gate: {error:#}");
         }
     }
 
@@ -223,28 +229,32 @@ impl FinishGates {
                 "the recipient or its project's gate is gone"
             ))
         };
-        let stale = task
-            .gate
-            .as_ref()
-            .map(|gate| gate.runs.clone())
-            .unwrap_or_default();
+        let Gate {
+            runs: stale, round, ..
+        } = task.gate.clone().unwrap_or_default();
         let (status, verdict) = match started {
             Err(error) => (Status::Failed, format!("Checks did not run: {error:#}.")),
             Ok(started) if started.runs.is_empty() => {
                 let verdict = format!("Checks not needed: {}.", started.not_needed.join(", "));
                 return self
-                    .settle(&task.id, &stale, GateSettle::Passed(verdict))
+                    .settle(&task.id, &round, &stale, GateSettle::Passed(verdict))
                     .await
                     .map(|settled| settled.unwrap_or(task));
             }
             Ok(started) => {
                 let runs: Vec<String> = started.runs.into_iter().map(|run| run.id).collect();
                 let (id, recorded) = (task.id.clone(), runs.clone());
+                let on = round.clone();
                 let armed = self
                     .app
                     .sessions
                     .task_store()
-                    .run(move |tasks| tasks.set_gate_runs(&id, recorded))
+                    .run(move |tasks| {
+                        if !on_round(tasks, &id, &on) {
+                            return Ok(None);
+                        }
+                        tasks.set_gate_runs(&id, recorded)
+                    })
                     .await;
                 let armed = match armed {
                     Ok(armed) => armed,
@@ -254,6 +264,7 @@ impl FinishGates {
                         return self
                             .settle(
                                 &task.id,
+                                &round,
                                 &stale,
                                 GateSettle::Settle(Status::Failed, verdict),
                             )
@@ -262,7 +273,7 @@ impl FinishGates {
                     }
                 };
                 let Some(armed) = armed else {
-                    // The task left `checking` meanwhile: nothing waits for these runs.
+                    // The task left this round meanwhile: nothing waits for these runs.
                     cancel_runs(&self.app, &runs).await;
                     let id = task.id.clone();
                     let now = self.app.sessions.task_store().task_any_async(&id).await?;
@@ -271,6 +282,7 @@ impl FinishGates {
                 let watcher = Watcher {
                     app: self.app.clone(),
                     task: armed.id.clone(),
+                    round,
                     runs,
                     retries: gated.as_ref().map_or(0, |gate| gate.retries),
                 };
@@ -278,13 +290,20 @@ impl FinishGates {
                 return Ok(armed);
             }
         };
-        self.settle(&task.id, &stale, GateSettle::Settle(status, verdict))
+        let settle = GateSettle::Settle(status, verdict);
+        self.settle(&task.id, &round, &stale, settle)
             .await
             .map(|settled| settled.unwrap_or(task))
     }
 
-    async fn settle(&self, id: &str, runs: &[String], settle: GateSettle) -> Result<Option<Task>> {
-        settle_round(&self.app, id, runs, settle).await
+    async fn settle(
+        &self,
+        id: &str,
+        round: &str,
+        runs: &[String],
+        settle: GateSettle,
+    ) -> Result<Option<Task>> {
+        settle_round(&self.app, id, round, runs, settle).await
     }
 
     async fn publish(&self, task: &Task, verdict: &str) {
@@ -296,6 +315,7 @@ impl FinishGates {
 struct Watcher {
     app: Application,
     task: String,
+    round: String,
     runs: Vec<String>,
     retries: u32,
 }
@@ -396,14 +416,14 @@ impl Watcher {
             note: headline,
             hand_back,
         };
-        match settle_round(&self.app, &self.task, &self.runs, retry).await? {
+        match settle_round(&self.app, &self.task, &self.round, &self.runs, retry).await? {
             Some(task) => deliver_failure(&self.app, &task).await,
             None => Ok(()),
         }
     }
 
     async fn settle(&self, settle: GateSettle) -> Result<()> {
-        settle_round(&self.app, &self.task, &self.runs, settle)
+        settle_round(&self.app, &self.task, &self.round, &self.runs, settle)
             .await
             .map(drop)
     }
@@ -505,10 +525,23 @@ async fn unreachable(app: &Application, task: &Task, round: &str, error: &str) -
     Ok(())
 }
 
+/// Whether the task is still on the finish `round`. While a round's checks start, a
+/// follow-up can reopen the task and the worker finish it again: that finish has runs of its
+/// own, and none recorded yet looks like the older round.
+fn on_round(tasks: &crate::tasks::Tasks, id: &str, round: &str) -> bool {
+    tasks
+        .get_any(id)
+        .and_then(|task| task.gate)
+        .unwrap_or_default()
+        .round
+        == round
+}
+
 /// Settles a round and tells the sender and the linked cards.
 async fn settle_round(
     app: &Application,
     id: &str,
+    round: &str,
     runs: &[String],
     settle: GateSettle,
 ) -> Result<Option<Task>> {
@@ -517,11 +550,16 @@ async fn settle_round(
             note.clone()
         }
     };
-    let (id, runs) = (id.to_owned(), runs.to_vec());
+    let (id, round, runs) = (id.to_owned(), round.to_owned(), runs.to_vec());
     let settled = app
         .sessions
         .task_store()
-        .run(move |tasks| tasks.settle_gate(&id, &runs, settle))
+        .run(move |tasks| {
+            if !on_round(tasks, &id, &round) {
+                return Ok(None);
+            }
+            tasks.settle_gate(&id, &runs, settle)
+        })
         .await?;
     if let Some(task) = &settled {
         publish(app, task, &verdict).await;

@@ -1144,6 +1144,50 @@ async fn assert_followup_delivery(worker: bool) {
     assert!(rx.try_recv().is_err());
 }
 
+/// The worker finished and its checks run; the sender sends more work.
+#[tokio::test]
+async fn a_followup_to_a_checking_task_reopens_it() {
+    use crate::tasks::{Gate, Status};
+    let (manager, mut rx, task) = task_worker_delivery_fixture().await;
+    spawn_followup_receiver(&manager).await;
+    let (who, id) = (task.to_id.clone(), task.id.clone());
+    manager
+        .task_store()
+        .run(move |tasks| {
+            let gate = Some(Gate {
+                round: "round-1".into(),
+                finish_note: "Built it.".into(),
+                ..Default::default()
+            });
+            tasks.update_gated(&who, "worker", &id, Status::Checking, None, gate, None)?;
+            tasks.set_gate_runs(&id, vec!["run-1".into()])
+        })
+        .await
+        .unwrap();
+    let app = crate::application::Application::from_runtime(&manager);
+    crate::application::worker_tasks::followup(
+        &app,
+        &crate::credentials::Cap::Root,
+        Some(app.config_authority.root_generation()),
+        Some(crate::tasks::HOST.into()),
+        task.id.clone(),
+        "Also update the docs".into(),
+    )
+    .await
+    .unwrap();
+    let reopened = manager.task_store().task_any_async(&task.id).await.unwrap();
+    let reopened = reopened.unwrap();
+    assert_eq!(reopened.status, Status::Queued);
+    assert!(reopened.gate.unwrap().runs.is_empty());
+    let text =
+        crate::application::worker_tasks::reopened_followup_text("Also update the docs", &task.id);
+    let paste = rx.recv().await.unwrap();
+    assert!(
+        matches!(&paste.command, Input::AgentPaste { bytes } if *bytes == text.as_bytes()),
+        "the worker is told to finish the task again"
+    );
+}
+
 #[tokio::test]
 async fn a_failed_round_an_earlier_daemon_left_reaches_the_worker_once() {
     let (manager, mut rx, task) = task_worker_delivery_fixture().await;
