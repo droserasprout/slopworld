@@ -55,16 +55,21 @@ fn root_replacement_retains_workspace_and_redacted_secret() {
 #[test]
 fn patch_preserves_omission_and_applies_explicit_empty_false_and_zero() {
     let old = workspace();
-    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 9\n[daemon.usage_items.claude]\npoll = true\n[extension]\nkeep = 'yes'\nflag = true\ncount = 5\nitems = ['a']\n";
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 9\n[daemon.usage_items.claude]\npoll = true\n[daemon.extension]\nenabled = true\n[extension]\nkeep = 'yes'\nscalar = 'old'\nflag = true\ncount = 5\nitems = ['a']\n";
     let patch =
-        toml::from_str("[daemon]\ntoken = ''\nusage_poll_secs = 0\n[daemon.usage_items.claude]\npoll = false\n[extension]\nflag = false\ncount = 0\nitems = []\n")
+        toml::from_str("[daemon]\ntoken = ''\nusage_poll_secs = 0\n[daemon.usage_items.claude]\npoll = false\n[extension]\nflag = false\ncount = 0\nitems = []\n[extension.scalar]\nreplacement = 'new'\n")
             .unwrap();
     let prepared = document::patch(&old, text, patch).unwrap();
     let raw: toml::Value = toml::from_str(&prepared.text).unwrap();
     assert_eq!(prepared.candidate.daemon.token, "");
     assert_eq!(prepared.candidate.daemon.usage_poll_secs, 0);
     assert!(!prepared.candidate.daemon.usage_items["claude"].poll);
+    assert_eq!(raw["daemon"]["extension"]["enabled"].as_bool(), Some(true));
     assert_eq!(raw["extension"]["keep"].as_str(), Some("yes"));
+    assert_eq!(
+        raw["extension"]["scalar"]["replacement"].as_str(),
+        Some("new")
+    );
     assert_eq!(raw["extension"]["flag"].as_bool(), Some(false));
     assert_eq!(raw["extension"]["count"].as_integer(), Some(0));
     assert!(raw["extension"]["items"].as_array().unwrap().is_empty());

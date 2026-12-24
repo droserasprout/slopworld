@@ -32,25 +32,5 @@ pub(crate) fn json_to_toml(value: Value) -> Result<toml::Value> {
 }
 
 #[cfg(test)]
-pub(crate) fn merge_toml(base: &mut toml::Value, patch: toml::Value) {
-    match patch {
-        toml::Value::Table(patch) => {
-            let Some(base) = base.as_table_mut() else {
-                *base = toml::Value::Table(patch);
-                return;
-            };
-            for (key, value) in patch {
-                if let Some(existing) = base.get_mut(&key) {
-                    merge_toml(existing, value);
-                } else {
-                    base.insert(key, value);
-                }
-            }
-        }
-        patch => *base = patch,
-    }
-}
-
-#[cfg(test)]
 #[path = "patch_tests.rs"]
 mod tests;
