@@ -324,7 +324,7 @@ select {
     min-height: 40px;
   }
   /* The bottom bar and the screen's own heading name it. */
-  .topbar:has(.nav-named):not(:has(> .update-offer, > .host-chip:not(.connected))) {
+  .topbar:has(.nav-named):not(:has(> .host-chip:not(.connected))) {
     display: none;
   }
   .menu .menu-item {

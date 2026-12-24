@@ -1,8 +1,10 @@
 //! The daemon in the top bar, and in the agent list on a narrow screen: the SlopWorld mark,
 //! its host and the connection as a dot. A lost connection says so and offers Reconnect.
 //! Hovering shows the details; a click opens the persona core's menu, Reconnect and About.
+//! A newer client build (`app/bundleUpdates.ts`) marks the chip and heads the menu with Reload.
 
 import { Show } from "solid-js";
+import { clientUpdate } from "../../app/bundleUpdates";
 import { useApp } from "../../app/context";
 import { randomTip } from "../../app/tips";
 import type { ConnectionStatus } from "../../hub/hub";
@@ -33,6 +35,7 @@ export function HostChip() {
   const app = useApp();
   const status = useValue(app.hub.status);
   const health = useValue(app.hub.health);
+  const update = useValue(clientUpdate);
   const host = () => health()?.hostname ?? "";
   const details = () =>
     [
@@ -40,6 +43,7 @@ export function HostChip() {
       host() ? `Daemon: ${host()}` : "Daemon",
       health()?.version ? `slopd ${health()!.version}` : "",
       connectionText(status()),
+      update() ? "Update available" : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -55,6 +59,15 @@ export function HostChip() {
     openMenuUnder(
       event.currentTarget,
       menuGroups(
+        update()
+          ? [
+              {
+                label: "Update available · Reload",
+                tip: "A newer build of the web client is available",
+                run: () => location.reload(),
+              },
+            ]
+          : [],
         [
           { label: "Hint", run: () => showHint(at, randomTip) },
           { label: "Keyboard shortcuts", run: () => toggleHelp(app) },
@@ -73,11 +86,13 @@ export function HostChip() {
         type="button"
         class="host-chip-button"
         title={details()}
-        aria-label="Daemon status"
+        aria-label={update() ? "Daemon status, update available" : "Daemon status"}
         aria-haspopup="menu"
         onClick={menu}
       >
-        <img class="host-mark" src={logo} alt="SlopWorld" />
+        <span class={["host-mark", { update: update() }]}>
+          <img src={logo} alt="SlopWorld" />
+        </span>
         <span class="host-name">{host()}</span>
         <span class={["status", status().kind]}>{connectionText(status())}</span>
       </button>

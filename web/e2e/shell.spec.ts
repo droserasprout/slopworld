@@ -158,6 +158,28 @@ test("the SlopWorld mark's menu and Help: Hint show the persona core's bubble", 
   expect(box.y).toBeGreaterThanOrEqual(mark.y + mark.height);
 });
 
+test("a newer client build marks the host and heads its menu with Reload", async ({ page }) => {
+  test.skip(!!process.env.SLOPWORLD_E2E_PREVIEW, "A bundle has no source modules to import");
+  const host = page.getByRole("button", { name: "Daemon status" });
+  await host.click();
+  await expect(page.getByRole("menuitem", { name: "Hint", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Update available/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(async () => {
+    const module = "/src/app/bundleUpdates.ts";
+    const { clientUpdate } = await import(module);
+    clientUpdate.set(true);
+  });
+  await expect(host).toHaveAccessibleName("Daemon status, update available");
+  await host.click();
+  await expect(page.getByRole("menuitem").first()).toHaveText("Update available · Reload");
+  const reloaded = page.waitForEvent("load");
+  await page.getByRole("menuitem", { name: /^Update available/ }).click();
+  await reloaded;
+  await expect(host).toHaveAccessibleName("Daemon status");
+});
+
 test("Space ticks a palette checklist row in place", async ({ page }) => {
   await palette(page, "View: Filter Agents by Status");
   const dialog = page.getByRole("dialog", { name: "Command palette" });

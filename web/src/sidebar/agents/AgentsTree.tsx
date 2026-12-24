@@ -46,7 +46,6 @@ import { narrowScreen } from "../../platform/narrow";
 import { SessionFace } from "../../ui/faces/SessionFace";
 import { Icon } from "../../ui/kit/Icon";
 import { HostChip } from "../../ui/topbar/HostChip";
-import { UpdateOffer } from "../../ui/topbar/UpdateOffer";
 
 export function openSession(name: string, newTab: boolean): void {
   openSessionWith(currentApp(), name, newTab);
@@ -293,9 +292,6 @@ export function AgentsTree() {
           </button>
         </span>
       </div>
-      <Show when={narrow()}>
-        <UpdateOffer />
-      </Show>
       <Status busy={!sessionsKnown()} />
       <Show when={sessionsKnown() && rows().length === 0}>
         <p class="agent-empty">{filter().trim() ? `No agent matches "${filter().trim()}"` : "No sessions"}</p>

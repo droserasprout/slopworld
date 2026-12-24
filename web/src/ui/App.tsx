@@ -26,7 +26,6 @@ import { TopBarContext } from "./TopBarContext";
 import { HostChip } from "./topbar/HostChip";
 import { JukeboxButton } from "./topbar/JukeboxButton";
 import { PaletteBox } from "./topbar/PaletteBox";
-import { UpdateOffer } from "./topbar/UpdateOffer";
 import { UsageWidget } from "./topbar/UsageWidget";
 import { WorkspaceView } from "./WorkspaceView";
 
@@ -119,7 +118,6 @@ export function App() {
             <Show when={!narrow()}>
               <PaletteBox />
             </Show>
-            <UpdateOffer />
             <div class="topbar-tools">
               <UsageWidget />
             </div>

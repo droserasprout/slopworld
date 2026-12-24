@@ -64,7 +64,8 @@ the Jukebox and [Settings](../customization/settings.md). **Settings > Appearanc
 Workspace** hides Board, usage or the Jukebox.
 
 The dot beside the host is the connection. A lost one is spelled out, with **Reconnect**.
-Click the host for its version, a hint or the shortcuts.
+Click the host for its version, a hint or the shortcuts. A mark on its icon means a newer
+client is ready: **Update available · Reload** is the menu's first row.
 
 ## Phone
 

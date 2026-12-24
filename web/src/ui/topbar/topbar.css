@@ -1,4 +1,4 @@
-/* The top bar's own items: the daemon, the reload offer and the jukebox. */
+/* The top bar's own items: the daemon and the jukebox. */
 
 /* Takes the room the navigation and the tools leave, up to the palette's own width. */
 .palette-box {
@@ -58,9 +58,24 @@
   color: var(--fg);
 }
 .host-mark {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.host-mark > img {
   width: 16px;
   height: 16px;
-  flex: none;
+}
+/* A newer client build waits in the menu. */
+.host-mark.update::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 .host-name {
   white-space: nowrap;
@@ -80,8 +95,7 @@
   text-indent: 100%;
   white-space: nowrap;
 }
-.host-reconnect,
-.update-offer {
+.host-reconnect {
   flex: none;
   padding: 2px 8px;
   border: 1px solid var(--line);
@@ -92,8 +106,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.host-reconnect:hover,
-.update-offer:hover {
+.host-reconnect:hover {
   background: var(--surface-2);
 }
 
@@ -137,8 +150,7 @@
     display: none;
   }
   .host-chip-button,
-  .host-reconnect,
-  .update-offer {
+  .host-reconnect {
     min-height: 36px;
   }
 }
