@@ -92,11 +92,6 @@ impl EventSource for MemoryOutbox {
             .cloned()
             .collect())
     }
-
-    fn prune(&self, upto: i64) -> anyhow::Result<()> {
-        lock(&self.events).retain(|event| event.seq > upto);
-        Ok(())
-    }
 }
 
 // ── Host ──

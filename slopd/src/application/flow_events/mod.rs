@@ -6,8 +6,7 @@
 //! - Tasks, check runs and worktrees append to [`WorkspaceLog`] (`events.sqlite3`) after
 //!   their own record commits. An append failure is logged and never fails the change.
 //! - [`FlowEvents::appended`] wakes the engine after either outbox grows. The engine owns
-//!   read positions (`flows.sqlite3`) and prunes what every consumer has read; retention
-//!   here caps each outbox so an absent engine cannot grow it without bound.
+//!   read positions (`flows.sqlite3`); retention here caps each outbox.
 pub(crate) mod outbox;
 mod tasks;
 mod workspace;

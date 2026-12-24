@@ -91,10 +91,6 @@ impl EventSource for WorkspaceLog {
     fn read_after(&self, after: i64, limit: usize) -> Result<Vec<WorkspaceEvent>> {
         self.with(|db| outbox::read_after(db, WORKSPACE_TABLE, Outbox::Workspace, after, limit))
     }
-
-    fn prune(&self, upto: i64) -> Result<()> {
-        self.with(|db| outbox::prune(db, WORKSPACE_TABLE, upto).map(drop))
-    }
 }
 
 /// A poisoned slot drops its connection; the next call reopens it.

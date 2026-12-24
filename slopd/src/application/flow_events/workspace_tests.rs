@@ -1,5 +1,5 @@
 //! The workspace log: ordered appends that wake the engine, reads after a position that
-//! survive a reopen, prune and retention, a private file, and appends that fail without
+//! survive a reopen, retention, a private file, and appends that fail without
 //! failing their caller.
 use super::*;
 use crate::flows::events::{Actor, CardRef, EventKind};
@@ -72,22 +72,6 @@ fn a_reopened_log_resumes_from_a_saved_position() {
 }
 
 #[test]
-fn prune_drops_consumed_events_and_never_reissues_their_sequences() {
-    let dir = tempfile::tempdir().unwrap();
-    let (log, _) = log(&dir.path().join("events.sqlite3"));
-    let a = log.append(removed("a")).unwrap();
-    let b = log.append(removed("b")).unwrap();
-    log.prune(a).unwrap();
-    assert_eq!(tasks(&log.read_after(0, 10).unwrap()), ["b"]);
-    log.prune(b).unwrap();
-    assert!(log.read_after(0, 10).unwrap().is_empty());
-    assert!(log.append(removed("c")).unwrap() > b);
-    // Pruning again is harmless.
-    log.prune(b).unwrap();
-    assert_eq!(tasks(&log.read_after(b, 10).unwrap()), ["c"]);
-}
-
-#[test]
 fn retention_keeps_the_newest_events_and_none_past_the_cutoff() {
     let dir = tempfile::tempdir().unwrap();
     let (log, _) = log(&dir.path().join("events.sqlite3"));
@@ -102,6 +86,12 @@ fn retention_keeps_the_newest_events_and_none_past_the_cutoff() {
     assert_eq!(log.cap(2, 0).unwrap(), 1);
     assert_eq!(tasks(&log.read_after(0, 10).unwrap()), ["b", "c"]);
     assert_eq!(log.cap(2, 0).unwrap(), 0);
+    // A dropped sequence is never reissued, so saved positions stay valid.
+    let last = log.read_after(0, 10).unwrap()[1].seq;
+    assert_eq!(log.cap(10, u64::MAX).unwrap(), 2);
+    assert!(log.read_after(0, 10).unwrap().is_empty());
+    assert!(log.append(removed("d")).unwrap() > last);
+    assert_eq!(tasks(&log.read_after(last, 10).unwrap()), ["d"]);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! The board outbox: each card action writes its typed event in the edit's transaction,
 //! no-op repeats and refused edits write none, payloads carry no card text, and the
-//! outbox reads, resumes after a reopen and prunes through `BoardOutbox`.
+//! outbox reads, resumes after a reopen and keeps retention through `BoardOutbox`.
 use super::*;
 use crate::application::flow_events::outbox::{BOARD_TABLE, read_after};
 use crate::flows::events::{Actor, CardRef, Cause, EventKind, EventSource, Outbox, WorkspaceEvent};
@@ -465,7 +465,7 @@ async fn committed_edits_signal_and_refused_edits_roll_their_events_back() {
 }
 
 #[tokio::test]
-async fn reads_resume_from_a_position_after_reopening_and_prune_drops_consumed_events() {
+async fn reads_resume_from_a_position_after_reopening() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("boards.sqlite3");
     let (store, column) = store(&path).await;
@@ -477,27 +477,12 @@ async fn reads_resume_from_a_position_after_reopening_and_prune_drops_consumed_e
     let position = first[1].seq;
     drop(store);
 
-    let (reopened, column) = (Store::new(path.clone()), column);
+    let reopened = Store::new(path.clone());
     let outbox = reopened.outbox();
     let rest = outbox.read_after(position, 10).unwrap();
     assert_eq!(rest.len(), 1);
     assert!(rest[0].seq > position);
     assert_eq!(rest[0].outbox, Outbox::Board);
-
-    outbox.prune(position).unwrap();
-    let left = outbox.read_after(0, 10).unwrap();
-    assert_eq!(
-        left.iter().map(|e| e.seq).collect::<Vec<_>>(),
-        [rest[0].seq]
-    );
-    // A pruned sequence is never reissued, so saved positions stay valid.
-    add_through(&reopened, &column, "Four").await.unwrap();
-    let after = outbox.read_after(rest[0].seq, 10).unwrap();
-    assert_eq!(after.len(), 1);
-    assert!(after[0].seq > rest[0].seq);
-    outbox.prune(i64::MAX).unwrap();
-    add_through(&reopened, &column, "Five").await.unwrap();
-    assert!(outbox.read_after(after[0].seq, 10).unwrap()[0].seq > after[0].seq);
 }
 
 #[tokio::test]
@@ -513,4 +498,9 @@ async fn retention_keeps_the_newest_events_and_drops_old_ones() {
     assert_eq!(kept.len(), 2);
     assert_eq!(outbox.cap(10, u64::MAX).unwrap(), 2);
     assert!(outbox.read_after(0, 10).unwrap().is_empty());
+    // A dropped sequence is never reissued, so saved positions stay valid.
+    add_through(&store, &column, "Four").await.unwrap();
+    let after = outbox.read_after(kept[1].seq, 10).unwrap();
+    assert_eq!(after.len(), 1);
+    assert!(after[0].seq > kept[1].seq);
 }

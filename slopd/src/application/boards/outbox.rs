@@ -169,7 +169,7 @@ pub(super) fn last_seq(tx: &Connection) -> Result<i64> {
         .query_row([BOARD_TABLE], |r| r.get(0))?)
 }
 
-/// Reads and prunes the board outbox for the engine, on the store's writer connection.
+/// Reads the board outbox for the engine, on the store's writer connection.
 #[derive(Clone)]
 pub(crate) struct BoardOutbox {
     pub(super) store: Store,
@@ -196,10 +196,5 @@ impl EventSource for BoardOutbox {
     fn read_after(&self, after: i64, limit: usize) -> Result<Vec<WorkspaceEvent>> {
         self.store
             .blocking(|db| outbox::read_after(db, BOARD_TABLE, Outbox::Board, after, limit))
-    }
-
-    fn prune(&self, upto: i64) -> Result<()> {
-        self.store
-            .blocking(|db| outbox::prune(db, BOARD_TABLE, upto).map(drop))
     }
 }

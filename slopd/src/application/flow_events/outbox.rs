@@ -1,7 +1,7 @@
 //! SQL for one outbox table, shared by the board store (`flow_events` in `boards.sqlite3`,
 //! written inside each edit's transaction) and the workspace log (`events` in
 //! `events.sqlite3`). Callers own the connection, its transaction and its locking; this
-//! module owns the row encoding (`events::OUTBOX_SCHEMA`) and the reads, prunes and caps.
+//! module owns the row encoding (`events::OUTBOX_SCHEMA`) and the reads and caps.
 use crate::flows::events::{Actor, Cause, EventKind, NewEvent, Outbox, WorkspaceEvent};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, params};
@@ -97,22 +97,8 @@ pub(crate) fn read_after(
     Ok(events)
 }
 
-/// Drops events with `seq <= upto`. `AUTOINCREMENT` never reissues a pruned sequence,
-/// so a saved read position stays valid after any prune.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "dry runs replay recorded events, so the engine leaves them to retention"
-    )
-)]
-pub(crate) fn prune(db: &Connection, table: &str, upto: i64) -> Result<usize> {
-    Ok(db
-        .prepare_cached(&format!("DELETE FROM {table} WHERE seq<=?"))?
-        .execute([upto])?)
-}
-
 /// Retention: drops events beyond the newest `keep` and those older than `before_ms`.
+/// `AUTOINCREMENT` never reissues a dropped sequence, so saved read positions stay valid.
 pub(crate) fn cap(db: &Connection, table: &str, keep: i64, before_ms: u64) -> Result<usize> {
     let before_ms = i64::try_from(before_ms).unwrap_or(i64::MAX);
     Ok(db
