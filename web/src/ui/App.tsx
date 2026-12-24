@@ -8,7 +8,7 @@ import { useApp } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { describeError } from "../protocol/wire";
 import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
-import { backToSettingsList, toggleSettings } from "../views/settings/SettingsView";
+import { toggleSettings } from "../views/settings/SettingsView";
 import { inCode } from "../workspace/layout";
 import { CommandPalette } from "./CommandPalette";
 import { routeGlobalKey } from "./keyRouting";
@@ -189,10 +189,9 @@ function BackButton() {
         class="topbar-button topbar-back"
         aria-label="Back"
         title="Back"
-        onClick={() => {
-          if (target() === "list") app.workspace.open("browse", {}, { reuseBy: [] });
-          else if (app.workspace.focusedPane()?.view !== "settings" || !backToSettingsList()) app.workspace.close();
-        }}
+        onClick={() =>
+          target() === "list" ? app.workspace.open("browse", {}, { reuseBy: [] }) : app.workspace.close()
+        }
       >
         <Icon slot="arrow_left" />
       </button>

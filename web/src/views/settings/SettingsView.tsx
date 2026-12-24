@@ -1,7 +1,7 @@
 //! Settings pane: the grouped page list and the selected page.
 //! Pages live in `pages/` and are listed in `pages.tsx`.
 
-import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { AppContext } from "../../app/context";
 import { useApp } from "../../app/context";
 import { Value } from "../../hub/value";
@@ -31,8 +31,6 @@ interface PageRequest {
 const requestedPage = new Value<PageRequest | undefined>(undefined);
 /** Bumped to move focus into the open Settings pane's search box. */
 const searchRequests = new Value(0);
-/** The open pane's way back from a page to a list the page covers; false when both show. */
-let leavePage: (() => boolean) | undefined;
 
 export function openSettings(app: AppContext, page?: PageId, newPreset = false, target?: string): void {
   if (page) requestedPage.set({ page, newPreset, target });
@@ -49,11 +47,6 @@ export function settingsFocused(app: AppContext): boolean {
 /** Alt+F in Settings: focus its search box. */
 export function focusSettingsSearch(): void {
   searchRequests.set(searchRequests.get() + 1);
-}
-
-/** Back in a pane too narrow for the list beside the page: return to the list, if it is hidden. */
-export function backToSettingsList(): boolean {
-  return leavePage?.() ?? false;
 }
 
 /** The gear: close Settings when focused, else open it or bring it forward. */
@@ -74,8 +67,6 @@ const targetWaitMs = 3000;
 
 function SettingsView() {
   const [page, setPage] = createSignal<PageId>("interface");
-  /** A narrow pane shows the page list or the page, never both; settings.css decides the width. */
-  const [listing, setListing] = createSignal(true);
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
   const results = createMemo(() => searchSettings(settingsPages, query()));
@@ -111,7 +102,6 @@ function SettingsView() {
     newPreset.set(false);
     storageAgent.set("");
     setPage(id);
-    setListing(false);
     body.scrollTop = 0;
     reveal(target);
   };
@@ -120,7 +110,6 @@ function SettingsView() {
     requestedPage.set(undefined);
     storageAgent.set(request.agent ?? "");
     setPage(request.page);
-    setListing(false);
     newPreset.set(request.newPreset);
     reveal(request.target);
   };
@@ -130,25 +119,10 @@ function SettingsView() {
   });
   onSettled(() =>
     searchRequests.subscribe(() => {
-      setListing(true);
-      // A narrow pane reveals the search box only once the list is back.
-      queueMicrotask(() => {
-        search.focus();
-        search.select();
-      });
+      search.focus();
+      search.select();
     }),
   );
-  onSettled(() => {
-    const leave = () => {
-      if (nav.getClientRects().length) return false;
-      setListing(true);
-      return true;
-    };
-    leavePage = leave;
-    return () => {
-      if (leavePage === leave) leavePage = undefined;
-    };
-  });
   const {
     hub,
     services: { preferences },
@@ -156,7 +130,23 @@ function SettingsView() {
   const endpoint = useValue(hub.endpointIdentity);
   const error = useValue(preferences.error);
   const shown = () => resolvePage(page());
-  const open = (result: SearchResult<PageId>) => show(result.page, result.target);
+  createEffect(
+    () => ({ page: shown().id, listed: !query() }),
+    ({ listed }) => {
+      if (!listed) return;
+      requestAnimationFrame(() =>
+        nav?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" }),
+      );
+    },
+  );
+  const open = (result: SearchResult<PageId>) => {
+    // In a narrow pane the results cover the page: put them and the soft keyboard away.
+    if (!body.getClientRects().length) {
+      setQuery("");
+      search.blur();
+    }
+    show(result.page, result.target);
+  };
   const onSearchKey = (event: KeyboardEvent) => {
     const count = results().length;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -174,8 +164,8 @@ function SettingsView() {
   };
   return (
     <div class="settings-view">
-      <div class={["settings-band", { listing: listing() }]}>
-        <nav ref={nav} class="settings-nav" aria-label="Settings pages">
+      <div class="settings-band">
+        <nav ref={nav} class={["settings-nav", { searching: !!query() }]} aria-label="Settings pages">
           <input
             ref={search}
             class="input settings-search"
@@ -194,20 +184,20 @@ function SettingsView() {
           <Show
             when={query()}
             fallback={
-              <For each={settingsPages}>
-                {(entry) => (
-                  <button
-                    type="button"
-                    class={{ "settings-subpage": !!entry.parent }}
-                    aria-current={
-                      shown().id === entry.id || (!entry.parent && shown().parent === entry.id) ? "page" : undefined
-                    }
-                    onClick={() => show(entry.id)}
-                  >
-                    {entry.label}
-                  </button>
-                )}
-              </For>
+              <div class="settings-pages">
+                <For each={settingsPages}>
+                  {(entry) => (
+                    <button
+                      type="button"
+                      class={{ "settings-subpage": !!entry.parent, "settings-category": !entry.component }}
+                      aria-current={shown().id === entry.id ? "page" : shown().parent === entry.id ? "true" : undefined}
+                      onClick={() => show(entry.id)}
+                    >
+                      {entry.label}
+                    </button>
+                  )}
+                </For>
+              </div>
             }
           >
             <div

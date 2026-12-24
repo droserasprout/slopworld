@@ -96,7 +96,7 @@ test("Find Setting in the palette opens Settings on the row", async ({ page }) =
   await expect(page.locator(".settings-flash")).toContainText("Ligatures");
 });
 
-test("on a narrow screen Settings opens on the page list and Back returns to it", async ({ page }) => {
+test("on a narrow screen a strip under the page switches pages and search covers the page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
@@ -105,34 +105,34 @@ test("on a narrow screen Settings opens on the page list and Back returns to it"
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   };
   const nav = page.getByRole("navigation", { name: "Settings pages" });
+  const chip = (name: string) => nav.getByRole("button", { name, exact: true });
   const body = page.locator(".settings-page");
-  const back = page.getByRole("button", { name: "Back", exact: true });
 
   await openFromMore("Settings");
-  await expect(body).toBeHidden();
-  for (const name of ["General", "Display", "Interface", "Terminal", "Notifications"])
-    await expect(nav.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
-  expect((await nav.boundingBox())!.width).toBeGreaterThan(340);
+  await expect(body.locator("h2")).toHaveText("Appearance › Interface");
+  for (const name of ["Interface", "Workspace", "Terminal"]) await expect(chip(name)).toBeInViewport({ ratio: 1 });
+  // A category only repeats its first page.
+  await expect(chip("Appearance")).toBeHidden();
+  const strip = (await page.locator(".settings-pages").boundingBox())!;
+  const shown = (await body.boundingBox())!;
+  expect(strip.y).toBeGreaterThanOrEqual(shown.y + shown.height - 1);
 
-  await nav.getByRole("button", { name: "Terminal", exact: true }).click();
-  await expect(nav).toBeHidden();
+  await chip("Terminal").click();
   await expect(body.locator("h2")).toHaveText("Appearance › Terminal");
-  await back.click();
-  await expect(nav).toBeVisible();
+  await expect(chip("Terminal")).toHaveAttribute("aria-current", "page");
+
+  // A picked result puts the results away and lands on its row.
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("time zone");
   await expect(body).toBeHidden();
-
-  // A search result lands on its row; the list closes with a second Back.
-  await nav.getByRole("searchbox", { name: "Search settings" }).fill("time zone");
   await nav.getByRole("option").first().click();
+  await expect(search).toHaveValue("");
   await expect(page.locator(".settings-flash")).toBeInViewport();
-  await back.click();
-  await expect(nav).toBeVisible();
-  await back.click();
-  await expect(page.locator(".settings-view")).toHaveCount(0);
+  await expect(chip("General")).toBeInViewport({ ratio: 1 });
 
-  // A link to one page skips the list, and Back still leads there.
+  // A link to a page far along the strip brings its chip into view.
   await openFromMore("Usage");
   await expect(body.locator("h2")).toHaveText("Integrations › Usage");
-  await back.click();
-  await expect(nav).toBeVisible();
+  await expect(chip("Usage")).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

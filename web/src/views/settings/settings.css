@@ -91,27 +91,6 @@
   margin-block-start: auto;
 }
 
-@container (max-width: 620px) {
-  .settings-band {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* One at a time: the page list, or the page picked from it. */
-  .settings-band.listing .settings-page,
-  .settings-band:not(.listing) .settings-nav {
-    display: none;
-  }
-  .settings-nav {
-    border-inline-end: 0;
-  }
-  .settings-nav button {
-    min-height: 40px;
-  }
-  /* No page shows beside the list, so none is current. */
-  .settings-nav button[aria-current]:not(:hover) {
-    background: transparent;
-    color: var(--fg-muted);
-  }
-}
 .settings-nav button.settings-subpage {
   padding-inline-start: calc(var(--space-4) * 2.5);
 }
@@ -441,4 +420,68 @@
 }
 .settings-search-skip {
   display: contents;
+}
+
+/* Narrow: search on top, the page, and the pages as a strip of chips below, like the agent strip. */
+@container (max-width: 620px) {
+  .settings-band {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .settings-nav {
+    display: contents;
+  }
+  .settings-search {
+    margin-block: var(--space-3);
+  }
+  .settings-page {
+    grid-row: 2;
+    padding: var(--space-3) 0;
+  }
+  .settings-nav.searching ~ .settings-page {
+    display: none;
+  }
+  .settings-search-results {
+    grid-row: 2;
+    align-content: start;
+    overflow: auto;
+  }
+  .settings-pages {
+    grid-row: 3;
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding-block: var(--space-2);
+    border-block-start: 1px solid var(--line);
+    scrollbar-width: thin;
+  }
+  .settings-nav .settings-pages button {
+    flex: none;
+    width: auto;
+    min-height: 40px;
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    white-space: nowrap;
+  }
+  .settings-nav .settings-pages button[aria-current="true"] {
+    background: transparent;
+    color: var(--fg-muted);
+  }
+  .settings-nav .settings-pages button[aria-current="page"] {
+    border-color: var(--accent);
+  }
+  /* A category only opens its first page, which has its own chip. */
+  .settings-nav .settings-pages button.settings-category {
+    display: none;
+  }
+  /* Typing needs the room more than switching does. */
+  :root[data-soft-keyboard] .settings-pages {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .settings-pages {
+    scrollbar-width: none;
+  }
 }
