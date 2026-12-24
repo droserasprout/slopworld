@@ -252,6 +252,14 @@ const notificationsSearch: readonly SearchEntry[] = [
     keywords: ["alert", "notify"],
   },
   {
+    label: "Decision waiting in the Inbox: in the workspace",
+    keywords: ["alert", "notify", "question"],
+  },
+  {
+    label: "Decision waiting in the Inbox: system notification",
+    keywords: ["alert", "notify", "question"],
+  },
+  {
     label: "Minimum turn length before notifying (seconds)",
     keywords: ["threshold", "delay"],
   },

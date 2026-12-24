@@ -1,7 +1,7 @@
 //! Shared theme file import, font discovery and settings preview layout.
 
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { object } from "../../app/services/preferences";
 import {
@@ -153,7 +153,8 @@ export function FontPicker(props: { kind: FontKind }) {
       if (current()) setBusy(false);
     }
   };
-  createEffect(connected, () => void rescan());
+  // The scan is an action: it reads what it needs once, whenever the connection changes.
+  createEffect(connected, () => untrack(() => void rescan()));
   const fit = (fonts: readonly InstalledFont[]) =>
     fonts.filter((font) => props.kind === "ui" || font.monospace).map(({ family }) => family);
   const entries = (source: FontSource, names: readonly string[]): SelectorOption<string>[] => {
