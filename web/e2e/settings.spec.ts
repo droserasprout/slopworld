@@ -127,13 +127,25 @@ test("disabling an app feature removes its tuning from the launch command line",
     return fromBinary(PresetsReplySchema, await reply.body()).commands.find(({ name }) => name === "codex")?.launchCmd;
   };
   await openClient(page);
+  // The presets arrive late: their menu must not open empty before that.
+  let deliver!: () => void;
+  const delivered = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  await page.route("**/api/presets", async (route) => {
+    await delivered;
+    await route.continue();
+  });
   try {
     expect(await launch()).toContain("--yolo");
     await page.keyboard.press("Control+Backquote");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("textbox").fill("Settings: Apps");
     await palette.getByText(/^Settings: .*Apps$/).click();
-    await page.getByRole("button", { name: "System presets", exact: true }).click();
+    const system = page.getByRole("button", { name: "System presets", exact: true });
+    await expect(system).toBeDisabled();
+    deliver();
+    await system.click();
     await page.getByRole("menuitemcheckbox", { name: "codex", exact: true }).click();
     // A system app shows its features read-only until it is copied.
     await expect(page.getByRole("checkbox", { name: /^auto-approve/ })).toBeDisabled();

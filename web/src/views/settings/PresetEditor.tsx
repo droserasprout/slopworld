@@ -227,7 +227,8 @@ export function PresetEditor<T extends Preset>(props: {
                     : group().options
                 }
                 placeholder="Select preset"
-                disabled={busy()}
+                // A menu keeps the rows it opened with: opened before the list arrives, it stays empty.
+                disabled={busy() || !catalog()}
                 onChange={select}
               />
             </SettingRow>
