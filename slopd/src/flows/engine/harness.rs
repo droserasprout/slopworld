@@ -590,6 +590,8 @@ pub(crate) struct FakeExecutor {
     pub(crate) executed: Mutex<Vec<(String, FlowMode, Call)>>,
     /// The `host_commands` each executed call's context carried.
     pub(crate) commands: Mutex<Vec<Vec<String>>>,
+    /// The journal index and source line each executed call's context carried.
+    pub(crate) places: Mutex<Vec<(u32, Option<u32>)>>,
     /// Events `check` saw.
     pub(crate) checked: Mutex<Vec<(String, Option<i64>)>>,
     pub(crate) cancelled: Mutex<Vec<String>>,
@@ -688,6 +690,7 @@ impl Executor for FakeExecutor {
     async fn execute(&self, ctx: &RunContext, call: &Call) -> Executed {
         lock(&self.executed).push((ctx.run.clone(), ctx.mode, call.clone()));
         lock(&self.commands).push(ctx.host_commands.clone());
+        lock(&self.places).push((ctx.index, ctx.place.as_ref().map(|place| place.line)));
         let held = lock(&self.hold).remove(&call.name);
         if let Some((entered, release)) = held {
             entered.notify_one();

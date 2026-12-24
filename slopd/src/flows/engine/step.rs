@@ -244,7 +244,8 @@ impl<X: Executor + 'static> Engine<X> {
             }
             None if row.mode == FlowMode::DryRun || self.executor.repeatable(&last.call) => {
                 // Cut off mid-call; safe to run again.
-                self.execute_call(row, ctx, last.idx, &last.call, Before::Resumed)
+                let place = last.place.as_ref();
+                self.execute_call(row, ctx, last.idx, &last.call, place, Before::Resumed)
                     .await
             }
             None => {
@@ -531,7 +532,8 @@ impl<X: Executor + 'static> Engine<X> {
             Dispatch::Refused => Ok(Resumed::Ready),
             Dispatch::Go => {
                 self.reopen(row, ctx).await?;
-                self.execute_call(row, ctx, entry.idx, &entry.call, Before::Retried(wait))
+                let (place, before) = (entry.place.as_ref(), Before::Retried(wait));
+                self.execute_call(row, ctx, entry.idx, &entry.call, place, before)
                     .await
             }
         }
@@ -662,7 +664,11 @@ impl<X: Executor + 'static> Engine<X> {
                 Dispatch::Refused => continue,
                 Dispatch::Go => {}
             }
-            match self.execute_call(row, ctx, idx, &call, Before::New).await? {
+            let place = evaluation.place.as_ref();
+            match self
+                .execute_call(row, ctx, idx, &call, place, Before::New)
+                .await?
+            {
                 Resumed::Ready => {}
                 Resumed::Stopped => return Ok(()),
             }
@@ -743,8 +749,8 @@ impl<X: Executor + 'static> Engine<X> {
         })
     }
 
-    /// Executes the call journaled `started` at `idx` and records its outcome or parks its
-    /// wait. Under the run's lock: the final guards, then the call's start (the executor's
+    /// Executes the call journaled `started` at `idx` and `place` and records its outcome or
+    /// parks its wait. Under the run's lock: the final guards, then the call's start (the executor's
     /// future polled once); the rest of the call runs without it, so a cancel never waits on a
     /// long call.
     pub(super) async fn execute_call(
@@ -753,6 +759,7 @@ impl<X: Executor + 'static> Engine<X> {
         ctx: &mut RunContext,
         idx: usize,
         call: &Call,
+        place: Option<&Place>,
         before: Before<'_>,
     ) -> Result<Resumed> {
         let run_lock = self.run_locks.lock(&row.id).await;
@@ -766,6 +773,7 @@ impl<X: Executor + 'static> Engine<X> {
             return Ok(Resumed::Stopped);
         }
         ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
+        ctx.place = place.cloned();
         let executed = {
             let mut execution = std::pin::pin!(self.executor.execute(ctx, call));
             let started = futures::poll!(execution.as_mut());
@@ -1045,6 +1053,7 @@ pub(super) fn context(row: &RunRow, grant: Grant, now: u64) -> RunContext {
         mode: row.mode,
         agent_override: row.agent_override.clone(),
         index: 0,
+        place: None,
         wait_deadline_ms: None,
         now_ms: now,
     }

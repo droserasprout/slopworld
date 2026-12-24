@@ -62,7 +62,7 @@ async fn an_ask_parks_on_its_decision_until_the_user_answers() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(decision.thread, "run:r1:12");
+    assert_eq!(decision.thread, "run:r1::7");
     assert_eq!(
         (decision.run.as_deref(), decision.idx),
         (Some("r1"), Some(12))
@@ -102,7 +102,7 @@ async fn an_ask_parks_on_its_decision_until_the_user_answers() {
 #[tokio::test]
 async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
     let fixture = Fixture::new(&[]).await;
-    let ctx = fixture.ctx();
+    let mut ctx = fixture.ctx();
     let (first, ..) = asked(fixture.execute(&ctx, "ask.host", review(&Json::Null)).await);
     let reply = Reply {
         choice: "land".into(),
@@ -113,6 +113,8 @@ async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
         .answer(&first, reply)
         .await
         .unwrap();
+    // The loop comes back to the same line; the journal has moved on.
+    ctx.index += 2;
     let (second, ..) = asked(fixture.execute(&ctx, "ask.host", review(&Json::Null)).await);
     let decision = fixture
         .app
@@ -122,9 +124,16 @@ async fn a_repeated_ask_of_the_same_step_shares_its_thread() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(decision.thread, "run:r1:1");
     let earlier: Vec<_> = decision.earlier.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(earlier, [first.as_str()]);
+
+    // The same line of a file it loads is another step.
+    ctx.index += 1;
+    ctx.place.as_mut().unwrap().path = "review.star".into();
+    let (other, ..) = asked(fixture.execute(&ctx, "ask.host", review(&Json::Null)).await);
+    let decisions = &fixture.app.services.decisions;
+    let other = decisions.get(&other).await.unwrap().unwrap();
+    assert!(other.earlier.is_empty());
 }
 
 #[tokio::test]
@@ -141,7 +150,7 @@ async fn an_ask_repeated_after_a_crash_waits_on_the_question_still_open() {
     assert_eq!(again, deadline, "the open question's own deadline");
     let decisions = &fixture.app.services.decisions;
     assert_eq!(decisions.open().await.unwrap().len(), 1);
-    // Another step's ask is a question of its own.
+    // The next ask is a question of its own, though it is on the same line.
     ctx.index += 1;
     let (other, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
     assert_ne!(other, first);

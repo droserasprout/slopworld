@@ -116,8 +116,8 @@ impl Reference {
     }
 }
 
-/// A question as asked. Runs pass their journal position and the thread `run:<id>:<line>`;
-/// agents and the user leave `thread` empty and get a fresh one.
+/// A question as asked. Runs pass their journal position and the thread of the call site,
+/// `run:<id>:<file>:<line>`; agents and the user leave `thread` empty and get a fresh one.
 #[derive(Clone, Debug)]
 pub(crate) struct AskRequest {
     /// Project ID.

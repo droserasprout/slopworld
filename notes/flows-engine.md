@@ -20,7 +20,7 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `engine/host.rs`, `engine/daemon.rs` | `EngineHost`, all the engine needs from the daemon (flow store, grants, outboxes, Inbox, clock); `DaemonHost` implements it, the tests fake it (`engine/harness.rs`). |
 | `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
 | `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
-| `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding. `application::inbox` owns notices, card activity and pushes. |
+| `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding (a run's thread is its call site, not its journal index). `application::inbox` owns notices, card activity and pushes. |
 | `diagram.rs` | The diagram, pure over the AST of the flow and the files it loads; drawn in the check's child. |
 | `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
 | `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |

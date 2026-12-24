@@ -11,6 +11,7 @@ use std::future::Future;
 use serde_json::Value as Json;
 
 use super::api::call::Call;
+use super::engine::evaluate::Place;
 use super::events::{Actor, WorkspaceEvent};
 use super::store::{FlowMode, Outcome, WaitSpec};
 
@@ -38,6 +39,9 @@ pub(crate) struct RunContext {
     /// Journal index of the call being executed or checked. With `run`, the idempotency key of
     /// repeatable writes (board edits), so a retried call after a crash does not apply twice.
     pub(crate) index: u32,
+    /// Where the executed call is in the flow's source: the same for each repeat of a call in
+    /// a loop, unlike `index`. `None` outside `execute`, or when its journal entry has none.
+    pub(crate) place: Option<Place>,
     /// Deadline of the parked call during a wait re-check.
     pub(crate) wait_deadline_ms: Option<u64>,
     pub(crate) now_ms: u64,

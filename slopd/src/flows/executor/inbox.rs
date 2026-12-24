@@ -1,9 +1,9 @@
 //! `ask.host` and `notify.host`, and the decision half of a cancelled run, through the Inbox:
 //! `application::inbox` (notices, cards, pushes) over `flows::decisions` (the decisions
-//! table, validation, deadlines, threads). A run asks under thread `run:<run>:<index>`, so a
-//! repeated ask of the same step shows the earlier answers; it parks on a `Decision` wait
-//! that a check reads back from the store. An ask repeated while its question is still open (a
-//! crash before the engine parked it, then Retry) waits on that question.
+//! table, validation, deadlines, threads). A run asks under its call site's thread
+//! ([`thread`]), so a repeated ask of the same step shows the earlier answers; it parks on a
+//! `Decision` wait that a check reads back from the store. An ask repeated while its question
+//! is still open (a crash before the engine parked it, then Retry) waits on that question.
 //!
 //! The run's read scope applies to what it asks about, as to `task.get` and `card.get`: a
 //! task it may not read or a card on a board it may not read is refused before the Inbox
@@ -159,8 +159,8 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
     }
     let deadline = deadline(ctx, args.deadline.as_deref())?;
     let about = references(app, ctx, &args.about, false).await?;
-    let thread = format!("run:{}:{}", ctx.run, ctx.index);
-    if let Some(open) = open_question(app, &ctx.run, &thread).await? {
+    let thread = thread(ctx);
+    if let Some(open) = open_question(app, ctx, &thread).await? {
         return Ok(parked(&open));
     }
     let request = AskRequest {
@@ -187,17 +187,35 @@ async fn ask(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
     Ok(parked(&decision))
 }
 
-/// The run's question on `thread` that is still open: this step's own, asked before a crash.
-async fn open_question(app: &Application, run: &str, thread: &str) -> Result<Option<Decision>> {
+/// The thread of the run's asks at this call site: `run:<run>:<file>:<line>`, the file empty
+/// for the flow's own. The journal index would name one ask, never its repeats; it stands in
+/// for a call journaled without its place.
+fn thread(ctx: &RunContext) -> String {
+    match &ctx.place {
+        Some(place) => format!("run:{}:{}:{}", ctx.run, place.path, place.line),
+        None => format!("run:{}:{}", ctx.run, ctx.index),
+    }
+}
+
+/// This step's own question, asked before a crash and still open: the call's journal index
+/// tells it from another ask of the same call site, the thread from the engine's question
+/// about the uncertain call.
+async fn open_question(
+    app: &Application,
+    ctx: &RunContext,
+    thread: &str,
+) -> Result<Option<Decision>> {
     let open = app
         .services
         .decisions
         .open()
         .await
         .map_err(|error| anyhow!("{error}"))?;
-    Ok(open
-        .into_iter()
-        .find(|decision| decision.run.as_deref() == Some(run) && decision.thread == thread))
+    Ok(open.into_iter().find(|decision| {
+        decision.run.as_deref() == Some(ctx.run.as_str())
+            && decision.idx == Some(i64::from(ctx.index))
+            && decision.thread == thread
+    }))
 }
 
 /// The wait on a step's question. The decision's deadline is also the wait's unless a default

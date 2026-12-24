@@ -170,6 +170,27 @@ flow(name="Asker", on=start(), main=main)
     assert_eq!(h.run(&run).await.result, Some(json!("yes")));
 }
 
+#[tokio::test]
+async fn a_repeated_call_executes_at_its_line_and_its_own_index() {
+    let h = Harness::new();
+    h.host.save(
+        "looper",
+        r#"
+def main():
+    for _ in range(2):
+        notify.host(text="again")
+    notify.host(text="done")
+
+flow(name="Looper", on=start(), main=main)
+"#,
+        FlowMode::On,
+    );
+    let run = h.start("looper", json!({})).await.unwrap().id;
+    assert_eq!(h.run(&run).await.status, RunStatus::Done);
+    let places = h.exec().places.lock().unwrap().clone();
+    assert_eq!(places, [(0, Some(4)), (1, Some(4)), (2, Some(5))]);
+}
+
 /// A non-repeatable call recorded `started` with no wait: the daemon stopped mid-call.
 async fn crashed_mid_call(h: &Harness, name: &str) -> String {
     h.host.save(
