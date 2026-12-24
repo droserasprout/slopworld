@@ -19,6 +19,9 @@ pub(crate) struct WorktreeRequest {
     pub project: String,
     #[serde(default)]
     pub name: String,
+    /// Names an unnamed managed worktree: this, or the first free `NAME-2`, `NAME-3`.
+    #[serde(default)]
+    pub base_name: String,
     #[serde(default)]
     pub base: String,
     /// An existing external checkout path. An empty path allocates a managed worktree.
@@ -39,6 +42,7 @@ impl Default for WorktreeRequest {
         Self {
             project: String::new(),
             name: String::new(),
+            base_name: String::new(),
             base: String::new(),
             path: String::new(),
             actor: Actor::Daemon,
@@ -270,13 +274,16 @@ impl Worktrees {
         )
         .await?;
         let id = self.app.sessions.allocate_worktree_identity().await?;
-        let name = if q.name.is_empty() {
-            id.get(..8).unwrap_or(&id).to_string()
-        } else {
+        let managed = q.path.is_empty();
+        let name = if !q.name.is_empty() {
             q.name.clone()
+        } else if managed && !q.base_name.is_empty() {
+            self.free_worktree_name(&root, &project, &q.base_name)
+                .await?
+        } else {
+            id.get(..8).unwrap_or(&id).to_string()
         };
         crate::worktrees::check_name(&name)?;
-        let managed = q.path.is_empty();
         if managed {
             crate::worktrees::validate_new_branch(&root, &name).await?;
         }
@@ -325,6 +332,49 @@ impl Worktrees {
             },
             actor: q.actor.clone(),
         })
+    }
+
+    /// `base`, or the first of `base-2`, `base-3` that no worktree, local branch or file has.
+    /// Nothing holds the name until it is recorded: of two creations racing for it, recording
+    /// refuses the second.
+    async fn free_worktree_name(
+        &self,
+        root: &Path,
+        project: &ProjectCfg,
+        base: &str,
+    ) -> Result<String> {
+        // Numbered, a reserved base (`main`) is a valid name; any other fault is the base's own.
+        crate::worktrees::check_name(&format!("{base}-2"))?;
+        let branches = git(
+            root,
+            &["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"],
+        )
+        .await?;
+        // A branch `NAME/x` also keeps Git from creating `NAME`.
+        let mut taken: std::collections::HashSet<String> = branches
+            .lines()
+            .map(|branch| branch.split('/').next().unwrap_or(branch).to_owned())
+            .collect();
+        taken.extend(
+            self.worktree_records()
+                .worktrees
+                .iter()
+                .filter(|worktree| worktree.project_id == project.id)
+                .map(|worktree| worktree.name.clone()),
+        );
+        let parent = crate::worktrees::project_root(project);
+        let mut name = base.to_owned();
+        let mut number = 1;
+        while taken.contains(&name)
+            || crate::worktrees::check_name(&name).is_err()
+            || tokio::fs::symlink_metadata(parent.join(&name))
+                .await
+                .is_ok()
+        {
+            number += 1;
+            name = format!("{base}-{number}");
+        }
+        Ok(name)
     }
 
     /// Under the catalog guard: the `Allocating` record claims the identity and path, and

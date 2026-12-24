@@ -113,6 +113,10 @@ Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, n
 commit, for example during a review. Without `expected_head` it lands the current tip,
 subject to the usual checks.
 
+A worker's `name=` gets a number when it is taken (`hunter`, `hunter-2`), so a flow can run
+again while an earlier worker remains. Without a name, workers are called after the flow
+and the template: `feature-implementer`.
+
 `wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
 passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
 to the agent within the gate's retries first. A task that ends any other way (failed,
@@ -224,7 +228,8 @@ The transcript lists every call it would make. `slopctl flow dry-run NAME` does 
 
 **Start** on a flow's page opens a dialog built from its inputs. The agent input lists the
 worktree's attached agents first. A worktree input can also create a worktree: name it and
-its base revision, or leave both empty. From a shell:
+its base revision, or leave both empty. Without a name it is called after the flow:
+`bughunt`, then `bughunt-2`. From a shell:
 
 ```sh
 slopctl flow start deliver --worktree sandbox-docs

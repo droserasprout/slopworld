@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { dirname } from "node:path";
+import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import {
   FlowSaveSchema,
@@ -6,6 +9,7 @@ import {
   RunActionSchema,
   RunDetailSchema,
   RunSummarySchema,
+  WorktreesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, openClient, PROTOBUF, protobuf, test } from "./fixtures";
 
@@ -185,5 +189,61 @@ test("runs are cancelled, removed and cleared, and the flow deleted, from their 
       409,
     );
     await cleaned(await page.request.delete(`${url()}/api/flows/${project}/${name}`, { headers }));
+  }
+});
+
+const run = promisify(execFile);
+
+const HUNT = `def hunt(worktree):
+    return worktree.name
+
+flow(
+    name="E2E hunt",
+    description="Needs a worktree",
+    on=start(),
+    inputs={"worktree": param.worktree()},
+    main=hunt,
+)
+`;
+
+test("a flow started on a new worktree without a name calls it after the flow", async ({ page }) => {
+  // A worktree starts from a commit, and the fixture checkout has none.
+  const identity = ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false"];
+  const checkout = dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
+  await run("git", ["-C", checkout, ...identity, "commit", "--quiet", "--allow-empty", "-m", "Start"]);
+  await openClient(page);
+  const project = "E2E-Checkout";
+  const headers = { ...PROTOBUF, ...host };
+  const trees = async () => {
+    const reply = await page.request.get(`${url()}/api/worktrees?project=${project}`, { headers });
+    expect(reply.ok(), await reply.text()).toBe(true);
+    return fromBinary(WorktreesReplySchema, await reply.body()).worktrees.filter(({ name }) =>
+      name.startsWith("e2e-hunt"),
+    );
+  };
+  const post = async (path: string, data: ReturnType<typeof protobuf>, method = "POST") => {
+    const reply = await page.request.fetch(`${url()}/api/${path}`, { ...data, method });
+    expect(reply.ok(), await reply.text()).toBe(true);
+  };
+  await post("flows", protobuf(FlowSaveSchema, { project, name: "e2e-hunt", text: HUNT }, host));
+  await post(`flows/${project}/e2e-hunt/settings`, protobuf(FlowSettingsSchema, { mode: "on" }, host), "PUT");
+  try {
+    for (const names of [["e2e-hunt"], ["e2e-hunt", "e2e-hunt-2"]]) {
+      await page.keyboard.press("F7");
+      await page.locator(".flows-row", { hasText: "E2E hunt" }).first().click();
+      await page.getByRole("button", { name: "Start", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Start E2E hunt" });
+      await dialog.getByLabel("worktree", { exact: true }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Create a worktree" }).click();
+      await expect(dialog).toContainText("Left empty: e2e-hunt, numbered when that is taken.");
+      await page.screenshot({ path: test.info().outputPath("start-dialog.png") });
+      await dialog.getByRole("button", { name: "Start", exact: true }).click();
+      await expect.poll(async () => (await trees()).map(({ name }) => name).sort()).toEqual(names);
+      await expect(dialog).toBeHidden();
+    }
+  } finally {
+    for (const { id } of await trees())
+      await cleaned(await page.request.delete(`${url()}/api/worktrees/${id}?project=${project}`, { headers }));
+    await cleaned(await page.request.delete(`${url()}/api/flows/${project}/e2e-hunt`, { headers }));
   }
 });

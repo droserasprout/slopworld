@@ -166,7 +166,7 @@ async fn worker_names_are_explicitly_coined_without_name_inference() {
         .insert("caller-worker".into(), Live::new(SessionCfg::default()));
     assert_eq!(fresh("caller").await, "caller-worker-2");
 
-    // Names are derived from the task caller, never from the selected template.
+    // An agent's workers are named after it, never after the selected template.
     assert_eq!(fresh("other").await, "other-worker");
 }
 
@@ -777,6 +777,36 @@ async fn automatic_worker_names_use_project_for_host_and_caller_for_agents() {
                 .await
                 .unwrap();
             assert_eq!(session.name, "reviewer-worker-2");
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn numbered_worker_names_skip_every_taken_name() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(
+        Config {
+            sessions: vec![SessionCfg::named("hunt-fixer")],
+            ..Default::default()
+        },
+        socket.path.clone(),
+    );
+    manager
+        .session_operation(async {
+            let second = manager.reserve_numbered_worker_name("hunt-fixer").await;
+            let second = second.unwrap();
+            assert_eq!(second.name, "hunt-fixer-2");
+            let third = manager.reserve_numbered_worker_name("hunt-fixer").await;
+            assert_eq!(third.unwrap().name, "hunt-fixer-3");
+            drop(second);
+            let again = manager.reserve_numbered_worker_name("hunt-fixer").await;
+            assert_eq!(again.unwrap().name, "hunt-fixer-2");
+            // The host's own name is no worker's.
+            let host = manager
+                .reserve_numbered_worker_name(crate::tasks::HOST)
+                .await;
+            assert_eq!(host.unwrap().name, format!("{}-2", crate::tasks::HOST));
+            assert!(manager.reserve_numbered_worker_name("a:b").await.is_err());
         })
         .await;
 }
@@ -1794,6 +1824,8 @@ async fn queued_run_spawn(
         .await
         .unwrap();
     assert_eq!(queued.queued_ahead, Some(0));
+    // A run's worker is named after the flow and the template.
+    assert_eq!(queued.session, "spawner-review");
     (running, queued)
 }
 

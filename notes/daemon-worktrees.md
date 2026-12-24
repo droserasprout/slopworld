@@ -10,7 +10,8 @@ Acquire the session boundary, then `application/workspace.rs`'s worktree gate, t
 persistence. Creation runs Git with neither held: it records an `Allocating` record
 under the shared boundary and gate, runs `git worktree add` unguarded, then publishes
 under them again. That record claims the ID and path; removal, rename and attachment
-refuse it, and a second creation of the path is refused. Removal mirrors it: under the
+refuse it, and a second creation of the path is refused. A name picked from `base_name` is
+not held before that record, so of two racing creations the second fails. Removal mirrors it: under the
 exclusive boundary and gate it checks attachments and records `Removing`, runs Git checks
 and the recursive delete with neither held, then retires the record under the shared
 boundary and gate. Every other operation refuses a `Removing` record (config validation

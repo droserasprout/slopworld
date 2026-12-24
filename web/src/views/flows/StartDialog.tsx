@@ -169,6 +169,7 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
         const tree = await projects.saveWorktree({
           project: projectName(),
           name: name?.trim() || undefined,
+          baseName: props.summary.name,
           base: base?.trim() || undefined,
         });
         values[input] = tree.id;
@@ -291,7 +292,10 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
               </Switch>
             </Field>
             <Show when={inputKind(input()) === "worktree" && draft()[input().name] === NEW_WORKTREE}>
-              <Field label="Worktree name (optional)">
+              <Field
+                label="Worktree name (optional)"
+                hint={`Left empty: ${props.summary.name}, numbered when that is taken.`}
+              >
                 <TextInput
                   initial={newTrees()[input().name]?.name ?? ""}
                   onInput={(text) => setNewTree(input().name, "name", text)}

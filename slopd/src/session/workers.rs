@@ -2,6 +2,7 @@
 //! Application workers coordinates checkouts, tasks, startup and rollback.
 use super::*;
 use crate::application::workers;
+use anyhow::anyhow;
 use std::collections::HashSet;
 
 /// A worker name held between spawn stages; dropping it releases the name.
@@ -41,13 +42,46 @@ impl SessionRuntime {
         self.worker_spawn.lock().await
     }
 
-    /// Reserve under the exclusive boundary; the name stays taken until the token drops.
+    /// Reserve under the exclusive boundary; the name stays taken until the token drops. A
+    /// requested name is exact; without one the worker is named after its caller.
     pub(crate) async fn reserve_worker_name(
         &self,
         project: &str,
         caller: &str,
         requested_name: &str,
     ) -> Result<WorkerName> {
+        if requested_name.is_empty() {
+            let prefix = if caller == crate::tasks::HOST {
+                super::validation::name_slug(project, "project")
+            } else {
+                caller.to_owned()
+            };
+            return self
+                .reserve_numbered_worker_name(&format!("{prefix}-worker"))
+                .await;
+        }
+        check_name(requested_name)?;
+        self.reserve_first_free([requested_name.to_owned()])
+            .await?
+            .ok_or_else(|| {
+                anyhow!("Worker name {requested_name:?} is already in use. Choose another name.")
+            })
+    }
+
+    /// As [`Self::reserve_worker_name`]: `base`, or the first free `base-2`, `base-3`.
+    pub(crate) async fn reserve_numbered_worker_name(&self, base: &str) -> Result<WorkerName> {
+        check_name(base)?;
+        let names =
+            std::iter::once(base.to_owned()).chain((2..=u32::MAX).map(|n| format!("{base}-{n}")));
+        self.reserve_first_free(names)
+            .await?
+            .ok_or_else(|| anyhow!("No free worker name for {base:?}."))
+    }
+
+    async fn reserve_first_free(
+        &self,
+        names: impl IntoIterator<Item = String>,
+    ) -> Result<Option<WorkerName>> {
         assert!(
             self.session_write_operation_active(),
             "worker name reservation requires session boundary"
@@ -60,33 +94,18 @@ impl SessionRuntime {
             .worker_names
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let taken = |name: &str| name_taken(&cfg, &live, &tmux, name) || reserved.contains(name);
-        let name = if requested_name.is_empty() {
-            let prefix = if caller == crate::tasks::HOST {
-                super::validation::name_slug(project, "project")
-            } else if let Some(run) = crate::flows::events::Actor::run_label(caller) {
-                // A run's label is no session name; its workers are named after the flow.
-                super::validation::name_slug(&run.flow, "flow")
-            } else {
-                caller.to_owned()
-            };
-            let base = format!("{prefix}-worker");
-            std::iter::once(base.clone())
-                .chain((2..).map(|n| format!("{base}-{n}")))
-                .find(|name| !taken(name))
-                .unwrap_or_else(|| format!("{base}-{}", uuid::Uuid::new_v4()))
-        } else {
-            check_name(requested_name)?;
-            if taken(requested_name) || requested_name == crate::tasks::HOST {
-                bail!("Worker name {requested_name:?} is already in use. Choose another name.");
+        let free = names.into_iter().find(|name| {
+            name != crate::tasks::HOST
+                && !name_taken(&cfg, &live, &tmux, name)
+                && !reserved.contains(name)
+        });
+        Ok(free.map(|name| {
+            reserved.insert(name.clone());
+            WorkerName {
+                name,
+                reserved: self.worker_names.clone(),
             }
-            requested_name.to_owned()
-        };
-        reserved.insert(name.clone());
-        Ok(WorkerName {
-            name,
-            reserved: self.worker_names.clone(),
-        })
+        }))
     }
 
     /// Recheck the reservation against records that changed while the boundary was released,

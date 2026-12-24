@@ -1595,6 +1595,43 @@ async fn create_and_rename_refuse_names_with_tmux_format_syntax() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn an_unnamed_worktree_takes_the_first_free_name_of_its_base() {
+    use crate::application::worktrees::WorktreeRequest;
+    let (root, manager, first) = Box::pin(local_worktree_fixture("hunt")).await;
+    let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+    let create = |name: &str, base_name: &str| {
+        Box::pin(worktrees.create_worktree(WorktreeRequest {
+            project: "repo".into(),
+            name: name.into(),
+            base_name: base_name.into(),
+            ..Default::default()
+        }))
+    };
+    // `hunt` is a worktree, `hunt-2` a branch left by one, `hunt-3/x` blocks a branch
+    // `hunt-3`, and `hunt-4` is a stray directory.
+    for branch in ["hunt-2", "hunt-3/x"] {
+        git(&root, &["branch", branch]).await.unwrap();
+    }
+    std::fs::create_dir(Path::new(&first.path).with_file_name("hunt-4")).unwrap();
+    let next = create("", "hunt").await.unwrap();
+    assert_eq!(
+        (next.name.as_str(), next.initial_branch.as_str()),
+        ("hunt-5", "hunt-5")
+    );
+    assert_eq!(create("", "docs").await.unwrap().name, "docs");
+    // `main` is reserved, so its first name is numbered.
+    assert_eq!(create("", "main").await.unwrap().name, "main-2");
+    // A given name wins, and an unusable base is refused rather than searched forever.
+    assert_eq!(create("own", "docs").await.unwrap().name, "own");
+    let error = create("", "a/b").await.unwrap_err();
+    assert!(
+        format!("{error:#}").contains("invalid worktree name"),
+        "{error:#}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A project with a default (project-local) worktree root and one managed worktree.
 async fn local_worktree_fixture(
     name: &str,

@@ -1888,7 +1888,12 @@ export class World {
       commit: this.#base(String(request.base ?? ""), caller),
     }));
     daemon.change("worktrees", ({ request, caller }) => ({
-      ...this.#addWorktree(String(request.name ?? ""), String(request.base ?? ""), String(request.path ?? ""), caller),
+      ...this.#addWorktree(
+        String(request.name ?? "") || this.#freeName(String(request.baseName ?? "")),
+        String(request.base ?? ""),
+        String(request.path ?? ""),
+        caller,
+      ),
     }));
     daemon.change("worktree", ({ method, params, request }) => {
       const id = params.id ?? "";
@@ -1977,6 +1982,15 @@ export class World {
     if (tree) return tree.head;
     const commit = Object.keys(this.log).find((sha) => revision.length >= 4 && sha.startsWith(revision.slice(0, 7)));
     return commit ?? refuse(400, `unknown revision ${revision}`);
+  }
+
+  /** The first free name of `base`, as the daemon picks one; empty without a base. */
+  #freeName(base: string): string {
+    const taken = (name: string) =>
+      name === "main" || this.worktrees.some((each) => each.name === name || each.branch === name);
+    let name = base;
+    for (let number = 2; name && taken(name); number++) name = `${base}-${number}`;
+    return name;
   }
 
   /** A new worktree at `.worktrees/NAME` from `base`, or one registered at `path`. */

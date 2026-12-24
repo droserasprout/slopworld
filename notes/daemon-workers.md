@@ -74,7 +74,9 @@ while a worker is being registered.
 
 Worker names are reserved across live sessions, saved agents, host tabs, and other
 in-flight spawns until commit, before task creation. Names confer neither project membership nor
-parent authority. Naming options belong to [slopctl](../docs/src/reference/slopctl.md).
+parent authority. Host and agent spawns take a requested name exactly or fail; a flow run's
+name is a base that is numbered when taken, since the same flow spawns it on every run.
+Naming options belong to [slopctl](../docs/src/reference/slopctl.md).
 
 Workers are durable by default; one-shot workers disappear on exit, and the daemon stops them
 once their tasks end (`application/one_shot.rs`). The startup sweep takes the spawn task ID

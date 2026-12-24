@@ -126,6 +126,17 @@ impl RunCaller {
         })
     }
 
+    /// The name a worker of this run gets, numbered when taken: the one the flow gives, else the
+    /// flow and the template. A flow runs again and again, so an exact name would fail
+    /// whenever an earlier run's worker still has it.
+    pub(crate) fn worker_base_name(&self, requested: &str, template: &str) -> String {
+        if requested.is_empty() {
+            crate::session::name_slug(&format!("{}-{}", self.flow, template.trim()), "flow")
+        } else {
+            requested.to_owned()
+        }
+    }
+
     /// The run as a spawning agent: the same project, template and access checks.
     fn caller(&self) -> Caller {
         Caller::Agent {
@@ -662,18 +673,25 @@ impl Workers {
                     request: WorktreeRequest {
                         project: session.project.clone(),
                         name,
-                        base: String::new(),
-                        path: String::new(),
                         actor: spawner,
+                        ..WorktreeRequest::default()
                     },
                 })
             }
         };
-        let name = self
-            .app
-            .sessions
-            .reserve_worker_name(&session.project, &caller, &name)
-            .await?;
+        let sessions = &self.app.sessions;
+        let name = match &request.run {
+            Some(run) => {
+                sessions
+                    .reserve_numbered_worker_name(&run.worker_base_name(&name, &request.template))
+                    .await?
+            }
+            None => {
+                sessions
+                    .reserve_worker_name(&session.project, &caller, &name)
+                    .await?
+            }
+        };
         Ok(SpawnPlan {
             request,
             name,

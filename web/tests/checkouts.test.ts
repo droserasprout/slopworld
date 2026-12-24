@@ -42,4 +42,9 @@ describe("checkout headings", () => {
     expect(checkoutLabel(scope("app", "topic"), "")).toBe("topic");
     expect(checkoutLabel(scope("app", "main"), "")).toBe("");
   });
+
+  it("names a branch only when it differs from the worktree", () => {
+    expect(checkoutLabel(scope("app", "topic"), "topic")).toBe("topic");
+    expect(checkoutLabel(scope("app", "topic"), "other")).toBe("topic  · other");
+  });
 });

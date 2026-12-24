@@ -1644,6 +1644,9 @@ message CreateWorktreeReq {
   optional string name = 2;
   optional string base = 3;
   optional string path = 4;
+  // Without a name, a new worktree takes this one or, when taken, the first free `NAME-2`,
+  // `NAME-3`. Without either it is named after its ID.
+  optional string base_name = 5;
 }
 
 message WorktreeBase { string commit = 1; }

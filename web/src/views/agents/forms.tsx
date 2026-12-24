@@ -70,7 +70,7 @@ export function WorktreeField(props: {
             .filter((tree) => tree.phase === "ready" || tree.id === props.value)
             .map((tree) => ({
               value: tree.id,
-              label: tree.branch ? `${tree.name} · ${tree.branch}` : tree.name,
+              label: tree.branch && tree.branch !== tree.name ? `${tree.name} · ${tree.branch}` : tree.name,
             })),
           ...(props.allowNew
             ? [

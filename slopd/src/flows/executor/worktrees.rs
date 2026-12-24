@@ -167,8 +167,8 @@ async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
         project: project.name.clone(),
         name: args.name,
         base: args.base,
-        path: String::new(),
         actor: ctx.actor.clone(),
+        ..WorktreeRequest::default()
     };
     let worktree = Worktrees::new(app)
         .create_admitted_worktree(request, || async { Ok(()) })
