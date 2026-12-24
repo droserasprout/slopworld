@@ -31,7 +31,12 @@ worktree link. A dry run lists commits, blockers with fixes, checks and steps.
 
 Land fast-forwards the main checkout's branch to the worktree's, comments on linked
 cards and moves them to done, deletes the worktree's ignored files, then removes the
-worktree and branch. It never merges, rebases, stashes or pushes. It refuses while:
+worktree and branch. It never merges, rebases, stashes or pushes.
+
+Landing needs the root token, or **Land worktrees** and **Manage worktrees** in the
+agent's **Edit agent > Permissions**. Workers an agent spawns never get it.
+
+Land refuses while:
 
 - either checkout has uncommitted or untracked files;
 - the branch is not a fast-forward (rebase it);
@@ -46,8 +51,7 @@ worktree and branch. It never merges, rebases, stashes or pushes. It refuses whi
 Root may override checklist, review and check blockers with a reason recorded on
 the cards. If a step after the fast-forward fails, **Land again** finishes once the
 fast-forward is recorded; otherwise resolve the cards and remove the worktree by
-hand. Move the demo VM off the worktree first. Landing needs the root token or the
-**Land** template permission; see `slopctl worktree land`. To land by hand, merge
+hand. Move the demo VM off the worktree first. See `slopctl worktree land`. To land by hand, merge
 in a terminal, then [remove the worktree](project-worktrees.md#remove-a-worktree).
 
 ## Project checks {#checks}

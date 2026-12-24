@@ -38,6 +38,7 @@ connections. Templates only seed new agents.
 | Send follow-ups, Cancel tasks | Deny, Own workers, Project agents | Own workers |
 | Type in terminals; start, stop, restart; delete agents | same | Deny |
 | Manage worktrees (create, rename, remove) | Deny, Project worktrees | Deny |
+| Land worktrees (moves the base branch; needs Manage worktrees) | Deny, Project worktrees | Deny |
 
 - Own workers are direct children of the parent's stable identity. Project agents
   excludes host terminals.
