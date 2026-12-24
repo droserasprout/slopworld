@@ -26,7 +26,8 @@ pub(crate) async fn stored_states(
     measure_entries(entries, crate::sandbox::measure_stored_entry).await
 }
 
-// Bound blocking filesystem walks per request and retain inventory order. Cancellation drops queued work; admitted read-only walks finish.
+// Bound blocking filesystem walks per request and retain inventory order regardless
+// of completion order. Cancellation drops queued work; admitted read-only walks finish.
 async fn measure_entries(
     entries: Vec<crate::sandbox::StoredState>,
     measure: impl Fn(crate::sandbox::StoredState) -> crate::sandbox::StoredState
@@ -34,17 +35,21 @@ async fn measure_entries(
     + Send
     + 'static,
 ) -> Result<Vec<crate::sandbox::StoredState>> {
-    stream::iter(entries.into_iter().map(|entry| {
-        let measure = measure.clone();
-        async move {
-            tokio::task::spawn_blocking(move || measure(entry))
-                .await
-                .map_err(|e| anyhow!("measuring private state: {e}"))
-        }
-    }))
-    .buffered(4)
-    .try_collect()
-    .await
+    let mut measured: Vec<_> =
+        stream::iter(entries.into_iter().enumerate().map(|(index, entry)| {
+            let measure = measure.clone();
+            async move {
+                tokio::task::spawn_blocking(move || measure(entry))
+                    .await
+                    .map(|entry| (index, entry))
+                    .map_err(|e| anyhow!("measuring private state: {e}"))
+            }
+        }))
+        .buffer_unordered(4)
+        .try_collect()
+        .await?;
+    measured.sort_unstable_by_key(|(index, _)| *index);
+    Ok(measured.into_iter().map(|(_, entry)| entry).collect())
 }
 
 /// Run blocking detachment only from an owned lifecycle operation. The outer owned

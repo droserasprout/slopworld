@@ -1,9 +1,8 @@
 use super::*;
 use std::future::Future;
 
-#[tokio::test]
-async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
-    let entries = (0..8)
+fn entries(count: u64) -> Vec<crate::sandbox::StoredState> {
+    (0..count)
         .map(|index| crate::sandbox::StoredState {
             kind: "orphan".into(),
             key: index.to_string(),
@@ -13,11 +12,15 @@ async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
             bytes: 0,
             modified: 0,
         })
-        .collect();
+        .collect()
+}
+
+#[tokio::test]
+async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
     let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
     let (release, released) = std::sync::mpsc::channel();
     let released = std::sync::Arc::new(std::sync::Mutex::new(released));
-    let task = tokio::spawn(measure_entries(entries, move |mut entry| {
+    let task = tokio::spawn(measure_entries(entries(8), move |mut entry| {
         let index: u64 = entry.key.parse().unwrap();
         started.send(index).unwrap();
         if index < 4 {
@@ -52,6 +55,41 @@ async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
     assert_eq!(
         measured.iter().map(|entry| entry.bytes).collect::<Vec<_>>(),
         (1..=8).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn a_slow_first_measurement_does_not_hold_back_later_ones() {
+    let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Arc::new(std::sync::Mutex::new(released));
+    let task = tokio::spawn(measure_entries(entries(5), move |mut entry| {
+        let index: u64 = entry.key.parse().unwrap();
+        started.send(index).unwrap();
+        if index == 0 {
+            // A failing test drops `release`, which ends this wait too.
+            released.lock().unwrap().recv().unwrap();
+        }
+        entry.bytes = index + 1;
+        entry
+    }));
+    // The first entry is still held: the last one takes a slot a finished one freed.
+    let mut admitted = Vec::new();
+    for _ in 0..5 {
+        admitted.push(
+            tokio::time::timeout(std::time::Duration::from_secs(5), starts.recv())
+                .await
+                .expect("every entry starts while the first is held")
+                .unwrap(),
+        );
+    }
+    admitted.sort_unstable();
+    assert_eq!(admitted, vec![0, 1, 2, 3, 4]);
+    release.send(()).unwrap();
+    let measured = task.await.unwrap().unwrap();
+    assert_eq!(
+        measured.iter().map(|entry| entry.bytes).collect::<Vec<_>>(),
+        (1..=5).collect::<Vec<_>>()
     );
 }
 
