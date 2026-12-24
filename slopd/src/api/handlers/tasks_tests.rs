@@ -904,14 +904,6 @@ async fn worker_api_maps_checkouts_and_returns_committed_identity() {
         runtime.application.templates.store_for_test().write().await.templates = vec![serde_json::from_value(serde_json::json!({
             "name": "review", "defaults": { "cmd": "/bin/sleep 60", "network": "host", "persistent_tmp": false }
         })).unwrap()];
-        runtime
-            .config_authority
-            .write()
-            .await
-            .daemon
-            .instructions
-            .worker_prompt
-            .clear();
         let manager = crate::application::Application::from_runtime(&runtime);
         let existing = crate::application::worktrees::Worktrees::new(&manager)
             .create_worktree(crate::application::worktrees::WorktreeRequest {

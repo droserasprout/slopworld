@@ -14,6 +14,7 @@ mod config;
 #[cfg(test)]
 pub(crate) use config::config_patch;
 mod boards;
+mod briefing;
 mod client_preferences;
 mod files;
 mod flow_runs;
@@ -31,6 +32,7 @@ mod templates;
 mod web_sessions;
 
 pub(crate) use actions::*;
+pub(crate) use briefing::*;
 pub(crate) use client_preferences::*;
 pub(crate) use config::*;
 pub(crate) use files::*;

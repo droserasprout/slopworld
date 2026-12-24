@@ -1,7 +1,7 @@
 use super::{
-    Config, DEFAULT_WORKER_PROMPT, DnsConfig, FileActionMode, HostTerminalCfg, LibraryItemCfg,
-    LibraryItemKind, LibraryItemLink, Limits, NetworkMode, ProjectCfg, SessionCfg, TOKEN_REDACTED,
-    expand, mount_target, redact_token_text,
+    Config, DnsConfig, FileActionMode, HostTerminalCfg, LibraryItemCfg, LibraryItemKind,
+    LibraryItemLink, Limits, NetworkMode, ProjectCfg, SessionCfg, TOKEN_REDACTED, expand,
+    mount_target, redact_token_text,
 };
 use crate::paths::temp_dir;
 use crate::storage::workspace::{Record, Store};
@@ -159,10 +159,25 @@ fn unknown_daemon_settings_load() {
 }
 
 #[test]
-fn worker_prompt_defaults() {
-    let instructions = &Config::default().daemon.instructions;
-    assert_eq!(instructions.worker_prompt, DEFAULT_WORKER_PROMPT);
-    assert!(!instructions.worker_prompt.contains("SLOPWORLD_TASK_ID"));
+fn an_old_worker_prompt_loads_and_leaves_the_briefing_rules_at_their_defaults() {
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\n\n[daemon.instructions]\n\
+                worker_prompt = 'Old prompt'\n\n[daemon.instructions.board]\ntext = 'Mine'\n";
+    let loaded = super::settings::document::replace(&Config::default(), text)
+        .unwrap()
+        .candidate
+        .daemon
+        .instructions
+        .clone();
+    let expected = super::InstructionsCfg {
+        board: super::InstructionBlock {
+            enabled: true,
+            text: "Mine".into(),
+        },
+        ..Default::default()
+    };
+    assert_eq!(loaded, expected);
+    assert!(loaded.worktrees.enabled && loaded.worktrees.text.is_empty());
+    assert!(!toml::to_string(&loaded).unwrap().contains("worker_prompt"));
 }
 
 /// Redact nonempty tokens from client responses.

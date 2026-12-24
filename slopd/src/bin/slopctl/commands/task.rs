@@ -2,7 +2,7 @@
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{emit, print_json, print_task};
+use super::super::format::{emit, one_line, print_json, print_task, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, request, send};
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
@@ -459,8 +459,77 @@ pub(super) fn run_update(
         &task_path(id),
         Some(Value::Object(body)),
     )?;
-    emit(&v, json);
+    if json {
+        print_json(&v);
+        return Ok(());
+    }
+    let task = v
+        .get("task")
+        .ok_or_else(|| "response is missing task".to_string())?;
+    if *action == UpdateAction::Accept {
+        emit(&v, false);
+        out!("\n{}", reporting(task));
+    } else {
+        out!("{}", updated(task));
+    }
     Ok(())
+}
+
+/// What `progress`, `finish` and `fail` print: the caller knows the rest of its task.
+fn updated(task: &Value) -> String {
+    let mut out = task_header(task);
+    out.push('\n');
+    if task["status"].as_str() == Some(task_status::CHECKING) {
+        out.push_str("Checks are running; a failure comes back as your next message.\n");
+    }
+    out
+}
+
+/// What `task accept` prints after the task: how to report on it, with its ID and declared
+/// result fields filled in, and where the rest of the rules are.
+pub(super) fn reporting(task: &Value) -> String {
+    let id = one_line(task["id"].as_str().unwrap_or("ID"));
+    let fields: Vec<String> = task["result"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(field_option)
+        .collect();
+    let (options, required) = if fields.is_empty() {
+        (String::new(), "")
+    } else {
+        (
+            format!("{} ", fields.join(" ")),
+            "; every field is required",
+        )
+    };
+    format!(
+        "Report on this task:\n\
+         - `slopctl task progress --id {id} \"NOTE\"` when something worth knowing happens\n\
+         - `slopctl task finish --id {id} {options}\"RESULT\"` when it is done{required}\n\
+         - `slopctl task fail --id {id} \"REASON\"` when it cannot be done\n\
+         If the project checks finished work, a failure comes back as your next message: fix \
+         it and finish again.\n\
+         If no \"SlopWorld briefing\" is in your context, run `slopctl prime` and follow it.\n"
+    )
+}
+
+/// `--field NAME='VALUE'`, or `--field NAME='a|b'` for a choice. Choices are the sender's
+/// text and agents paste this into a shell, so the value is quoted whole.
+fn field_option(field: &Value) -> String {
+    let name = field["name"].as_str().unwrap_or("NAME");
+    let choices: Vec<&str> = field["choices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let value = if choices.is_empty() {
+        "VALUE".to_owned()
+    } else {
+        choices.join("|").replace('\'', r"'\''")
+    };
+    one_line(&format!("--field {name}='{value}'"))
 }
 
 pub(super) fn run_followup(
@@ -659,3 +728,7 @@ pub(crate) fn task_id_from_env() -> Option<String> {
         .ok()
         .filter(|id| !id.trim().is_empty())
 }
+
+#[cfg(test)]
+#[path = "task_tests.rs"]
+mod tests;

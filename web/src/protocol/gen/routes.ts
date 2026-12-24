@@ -10,6 +10,7 @@ import {
   BoardAttachmentDataSchema,
   BoardCatalogSchema,
   BoardEditSchema,
+  BriefingReplySchema,
   BrowseResultSchema,
   BrowserPairingSchema,
   BrowserSessionsSchema,
@@ -221,6 +222,12 @@ export const routes = {
     scope: "scoped",
     caller: true,
     GET: [EmptySchema, TemplatesReplySchema],
+  },
+  briefing: {
+    path: "/api/briefing",
+    scope: "scoped",
+    caller: true,
+    GET: [EmptySchema, BriefingReplySchema],
   },
   template: {
     path: "/api/templates/:name",

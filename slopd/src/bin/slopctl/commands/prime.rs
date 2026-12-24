@@ -3,18 +3,26 @@
 //! and Codex repeat after compaction, so the briefing survives long sessions. Hooks
 //! add plain stdout to the agent's context; every section degrades to one line and the
 //! command never fails, because a failed hook would only leave the agent unbriefed.
+//!
+//! The daemon decides which rules the caller gets (`application/briefing.rs`); this module
+//! lays them out with what it reads itself, within [`BRIEFING_LIMIT`].
 
 use super::super::format::{one_line, print_json, terminal_safe};
 use super::super::http::{Endpoint, request};
 use super::board::fetch;
 use super::common::encode_component;
 use super::flow::{list_flows, valid_name};
-use super::flow_inputs::describe_kind;
 use super::task::open_received;
-use crate::shared::protocol::routes;
-use crate::shared::wire::{BoardCatalog, FlowInput, FlowSummary};
+use crate::shared::briefing;
+use crate::shared::protocol::{enums::task_status, routes};
+use crate::shared::wire::{BoardCatalog, BriefingReply, FlowSummary};
 use serde_json::{Value, json};
 use std::fmt::Write;
+
+/// Claude Code replaces hook output over 10,000 characters with a file path and a short
+/// preview (code.claude.com/docs/en/hooks), so the briefing stays below that. Counted in
+/// UTF-16 units, the larger count wherever the two differ.
+const BRIEFING_LIMIT: usize = 9500;
 
 /// Longer task bodies end with a pointer to `task show`; the briefing stays small.
 const TASK_BODY_LIMIT: usize = 800;
@@ -22,44 +30,33 @@ const TASK_BODY_LIMIT: usize = 800;
 /// which lists every card assigned to the caller, Done included.
 const CARD_LIMIT: usize = 8;
 
-const FLOW: &str = "\
-## How work is done in SlopWorld
-- Worktrees: work in a worktree, never in the project's main checkout. Create one with \
-`slopctl worktree create --name NAME --base BRANCH`; remove it with `slopctl worktree remove ID`, \
-the ID from `slopctl worktree list` (if it refuses, clear ignored build output with \
-`git clean -fdX` first). Do not use `git worktree` or your app's own worktree tools. One \
-worktree may serve several related cards.
-- Delegation: hand work to another agent with `slopctl worker spawn`, not your app's \
-built-in subagents. Keep the task ID and run `slopctl task wait ID` until the task ends, \
-without short timeouts; do not poll `task show`, `task list` or `status`.
-- Assigned task: `slopctl task show`, then `slopctl task accept`. Report with `slopctl task \
-progress NOTE` and end with `slopctl task finish RESULT` or `slopctl task fail REASON`. \
-Without `--id ID` these act on your one open task; with several open, pass `--id ID`. \
-When the project gates finishes, `task finish` runs its checks; the task shows `checking`, \
-and a failure comes back as your next input.
-- Board: read a card with `slopctl board card KEY`; take one with `slopctl board assign KEY` \
-(one assignee per card) and move it to the board's in-progress column. Plan as checklist \
-items (`board check-add`) and tick them as they land (`board check`). Link the worktree, \
-related cards and tasks as soon as they exist. Comment only what a later reader needs: \
-decisions, findings that change the plan, what was left out; no narration, no restating the \
-diff. A finding outside the card's scope is a new card: file it in one call, \
-`slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL \
---link card:KEY`, and take its key from the first line printed; never guess the next key. \
-Blocked or needing a decision: ask the user with `slopctl decision ask TEXT --choice A \
---choice B`, move the card to the board's blocked column while you wait, and wait for the \
-answer with `slopctl decision wait ID`; do not guess.
+/// Card titles are cut here.
+const TITLE_LIMIT: usize = 120;
 
+/// The fixed start of the rules; the daemon's rules follow as `### Title` sections.
+const RULES: &str = "\
+## How work is done in SlopWorld
+Your task comes first, then the project's own instructions, then these rules.
+
+### Tasks
+Start an assigned task with `slopctl task accept`: it prints the task and how to report on \
+it. Report with `slopctl task progress`; end with `slopctl task finish` or `slopctl task \
+fail`. With several tasks open, pass `--id ID`.
+";
+
+const CLOSING: &str = "
 Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
 ";
+
+const START_TASK: &str = "Start with `slopctl task accept`; it prints the whole task.\n";
 
 /// More flows than this end with a count and a pointer to `flow list`.
 const FLOW_LIMIT: usize = 12;
 /// The flows section's budget in bytes; flows past it are counted, not shown.
-const FLOW_SECTION_LIMIT: usize = 3000;
+const FLOW_SECTION_LIMIT: usize = 1200;
 /// Per-field budgets in characters for flow text in the briefing.
 const FIELD_LIMIT: usize = 200;
 const NAME_LIMIT: usize = 40;
-const DEFAULT_LIMIT: usize = 40;
 
 /// More open tasks than this end with a count and a pointer to `task list --received`.
 const TASK_LIMIT: usize = 8;
@@ -75,16 +72,20 @@ struct Briefing<'a> {
     cards: Result<Vec<CardLine>, String>,
     /// The caller's board's columns by role, when the board could be read.
     roles: Option<BoardRoles>,
+    /// The rules the daemon chose for the caller, and its project's text.
+    rules: Result<BriefingReply, String>,
     /// Flows of the caller's project; empty when there are none or they could not be read,
     /// since the section only informs and agents without the flows permission see none.
     flows: Vec<FlowSummary>,
 }
 
-/// The names of the caller's board columns that the flow refers to by role. An untyped
-/// board has none, and the flow keeps its generic wording.
+/// The names of the caller's board columns that the rules refer to by role. An untyped
+/// board has none, and the rules get a generic wording.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct BoardRoles {
     typed: bool,
+    /// The caller may set column roles.
+    admin: bool,
     in_progress: Option<String>,
     blocked: Option<String>,
 }
@@ -108,22 +109,49 @@ impl BoardRoles {
         };
         Some(Self {
             typed: board.columns.iter().any(|column| !column.role.is_empty()),
+            admin: catalog.can_admin,
             in_progress: named("in_progress"),
             blocked: named("blocked"),
         })
     }
+}
 
-    /// The flow with role phrases replaced by the board's real column names.
-    fn flow(&self) -> String {
-        let mut flow = FLOW.to_owned();
-        if let Some(name) = &self.in_progress {
-            flow = flow.replace("the board's in-progress column", &format!("*{name}*"));
+/// `text` with `{{ in_progress }}` and `{{ blocked }}` replaced by the board's column names,
+/// or by a generic wording without one. Other placeholders stay as written.
+fn fill_columns(text: &str, roles: Option<&BoardRoles>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("{{") {
+        out.push_str(before);
+        let Some((name, following)) = after.split_once("}}") else {
+            out.push_str("{{");
+            rest = after;
+            continue;
+        };
+        let (column, generic) = match name.trim() {
+            "in_progress" => (
+                roles.and_then(|roles| roles.in_progress.as_deref()),
+                "the board's in-progress column",
+            ),
+            "blocked" => (
+                roles.and_then(|roles| roles.blocked.as_deref()),
+                "the board's blocked column",
+            ),
+            // Only the braces: the text after them may hold a known placeholder.
+            _ => {
+                out.push_str("{{");
+                rest = after;
+                continue;
+            }
+        };
+        match column {
+            Some(column) => out.push_str(&format!("*{}*", one_line(column))),
+            None => out.push_str(generic),
         }
-        if let Some(name) = &self.blocked {
-            flow = flow.replace("the board's blocked column", &format!("*{name}*"));
-        }
-        flow
+        rest = following;
     }
+    out.push_str(rest);
+    out
 }
 
 /// The caller's tasks. A durable agent can receive tasks after launch, so open received
@@ -189,21 +217,31 @@ pub(super) fn run_prime(
         .as_ref()
         .ok()
         .and_then(|catalog| BoardRoles::of(catalog, project.as_deref()));
+    // A grant can outlive its board, which only the catalog tells.
+    let boardless = catalog
+        .as_ref()
+        .is_ok_and(|catalog| catalog.boards.iter().all(|board| board.archived));
     let cards = catalog.map(|catalog| open_cards(&catalog, session, &tasks.ids()));
+    let mut rules = request(endpoint, session, "GET", routes::BRIEFING, None).and_then(|reply| {
+        serde_json::from_value::<BriefingReply>(reply).map_err(|error| error.to_string())
+    });
+    if let (Ok(rules), true) = (&mut rules, boardless) {
+        rules.rules.retain(|rule| rule.id != briefing::BOARD.id);
+    }
     let flows = project_flows(endpoint, session, project.as_deref());
-    let text = render(&Briefing {
+    let text = compose(&Briefing {
         session,
         project: project.as_deref(),
         tasks,
         cards,
         roles,
+        rules,
         flows,
     });
     if json_output {
         print_json(&json!({ "briefing": text }));
     } else {
-        // Task bodies and card titles come from other agents.
-        out!("{}", terminal_safe(&text));
+        out!("{text}");
     }
     Ok(())
 }
@@ -253,8 +291,54 @@ fn open_cards(catalog: &BoardCatalog, session: &str, tasks: &[&str]) -> Vec<Card
     linked
 }
 
+/// How much of the lists a rendering keeps.
+#[derive(Clone, Copy)]
+struct Detail {
+    flows: bool,
+    cards: bool,
+}
+
+/// The briefing as printed, within [`BRIEFING_LIMIT`]: when it is too long, the flow list
+/// and then the card list become a count. Task bodies and card titles come from other
+/// agents, so the text is made safe to print first, which can lengthen it.
+fn compose(briefing: &Briefing<'_>) -> String {
+    let mut text = String::new();
+    for (flows, cards) in [(true, true), (false, true), (false, false)] {
+        text = terminal_safe(&render(briefing, Detail { flows, cards }));
+        if length(&text) <= BRIEFING_LIMIT {
+            return text;
+        }
+    }
+    cut_to_limit(&text)
+}
+
+fn length(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The last resort, for what no limit bounds: long column or agent names, many placeholders,
+/// text that is mostly escapes. Losing the end beats the app hiding the whole briefing.
+fn cut_to_limit(text: &str) -> String {
+    const NOTE: &str = "…\n\nThis briefing was too long; its end is missing.\n";
+    let mut room = BRIEFING_LIMIT.saturating_sub(length(NOTE) + length(CLOSING));
+    let body = text.strip_suffix(CLOSING).unwrap_or(text);
+    let mut out: String = body
+        .chars()
+        .take_while(|c| match room.checked_sub(c.len_utf16()) {
+            Some(left) => {
+                room = left;
+                true
+            }
+            None => false,
+        })
+        .collect();
+    out.push_str(NOTE);
+    out.push_str(CLOSING);
+    out
+}
+
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render(briefing: &Briefing<'_>) -> String {
+fn render(briefing: &Briefing<'_>, detail: Detail) -> String {
     let mut out = String::from("# SlopWorld briefing\n");
     match briefing.project {
         Some(project) => writeln!(
@@ -307,10 +391,19 @@ fn render(briefing: &Briefing<'_>) -> String {
 
     match &briefing.cards {
         Ok(cards) if cards.is_empty() => {}
+        Ok(cards) if !detail.cards => {
+            let (count, them) = counted(cards.len(), "card");
+            writeln!(
+                out,
+                "\n## Your cards\n{count}; `slopctl board show --assignee me` lists {them}."
+            )
+            .expect("writing to a String cannot fail");
+        }
         Ok(cards) => {
             out.push_str("\n## Your cards\n");
             for card in cards.iter().take(CARD_LIMIT) {
-                write!(out, "- {} ({}): {}", card.key, card.column, card.title)
+                let title = clip(&card.title, TITLE_LIMIT);
+                write!(out, "- {} ({}): {title}", card.key, card.column)
                     .expect("writing to a String cannot fail");
                 if !card.worktrees.is_empty() {
                     write!(out, "; worktree {}", card.worktrees.join(", "))
@@ -331,26 +424,79 @@ fn render(briefing: &Briefing<'_>) -> String {
             .expect("writing to a String cannot fail"),
     }
 
-    render_flows(&mut out, &briefing.flows);
+    // It explains the card list, so it goes with it.
+    if detail.cards && briefing.roles.as_ref().is_some_and(|roles| !roles.typed) {
+        out.push_str("\nYour board has no column roles, so every card counts as open.");
+        if briefing.roles.as_ref().is_some_and(|roles| roles.admin) {
+            out.push_str(" Set column roles: `slopctl board column-role COLUMN ROLE`.");
+        }
+        out.push('\n');
+    }
 
-    if briefing.roles.as_ref().is_some_and(|roles| !roles.typed) {
-        out.push_str(
-            "\nYour board has no column roles, so every card counts as open. \
-             Set column roles: `slopctl board column-role COLUMN ROLE`.\n",
-        );
+    render_rules(&mut out, &briefing.rules, briefing.roles.as_ref());
+    let worker = briefing.rules.as_ref().is_ok_and(|rules| rules.worker);
+    if worker || !detail.flows {
+        count_flows(&mut out, briefing.flows.len());
+    } else {
+        render_flows(&mut out, &briefing.flows);
     }
-    out.push('\n');
-    match &briefing.roles {
-        Some(roles) => out.push_str(&roles.flow()),
-        None => out.push_str(FLOW),
-    }
+    out.push_str(CLOSING);
     out
 }
 
-/// What happens to the agent's work: each flow's triggers and inputs, and for flows started
-/// explicitly the command that starts one. Every field is written as one line
-/// ([`one_line`]): flows may be agent-written, and their text must not open sections or
-/// rules of its own in the briefing.
+/// The fixed part, the caller's rules, then its project's text.
+#[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
+fn render_rules(
+    out: &mut String,
+    rules: &Result<BriefingReply, String>,
+    roles: Option<&BoardRoles>,
+) {
+    out.push('\n');
+    out.push_str(RULES);
+    let reply = match rules {
+        Ok(reply) => reply,
+        Err(error) => {
+            writeln!(
+                out,
+                "\nThe other rules could not be read: {}",
+                one_line(error)
+            )
+            .expect("writing to a String cannot fail");
+            return;
+        }
+    };
+    for rule in &reply.rules {
+        let text = fill_columns(&rule.text, roles);
+        writeln!(out, "\n### {}\n{text}", rule.title).expect("writing to a String cannot fail");
+    }
+    if !reply.project.is_empty() {
+        writeln!(out, "\n## Project instructions\n{}", reply.project)
+            .expect("writing to a String cannot fail");
+    }
+}
+
+/// `1 card` and `it`, `3 cards` and `them`.
+fn counted(count: usize, what: &str) -> (String, &'static str) {
+    if count == 1 {
+        (format!("1 {what}"), "it")
+    } else {
+        (format!("{count} {what}s"), "them")
+    }
+}
+
+/// The flows in one line: a worker has its task and rarely starts one.
+fn count_flows(out: &mut String, flows: usize) {
+    if flows > 0 {
+        let (count, them) = counted(flows, "flow");
+        out.push_str(&format!(
+            "\n## Flows in this project\nThis project has {count}; `slopctl flow list` lists {them}.\n"
+        ));
+    }
+}
+
+/// Each flow's name and description, and for flows started explicitly the command that
+/// starts one. Every field is written as one line ([`one_line`]): flows may be
+/// agent-written, and their text must not open sections or rules of its own in the briefing.
 fn render_flows(out: &mut String, flows: &[FlowSummary]) {
     if flows.is_empty() {
         return;
@@ -379,67 +525,35 @@ fn render_flows(out: &mut String, flows: &[FlowSummary]) {
             ),
         );
     }
-    out.push_str(
-        "Start a flow with `slopctl flow start NAME --INPUT VALUE`, for example \
-         `slopctl flow start deliver --worktree W`; `slopctl flow show NAME` explains one, \
-         `slopctl flow runs NAME` follows its runs.\n",
-    );
+    out.push_str("`slopctl flow show NAME` explains one and its inputs.\n");
 }
 
-/// One flow's lines, each field cut to its budget. A cut field ends with `…` and the
-/// entry then points to `flow show`; the Start command is whole or left out.
+/// One flow's lines, each field cut to its budget; the Start command is whole or left out.
 fn flow_entry(flow: &FlowSummary) -> String {
     let mut out = String::new();
-    let mut cut = false;
-    let mut head = format!("- `{}`", clip(&flow.name, NAME_LIMIT, &mut cut));
+    let mut head = format!("- `{}`", clip(&flow.name, NAME_LIMIT));
     if flow.mode != "on" {
         head.push_str(&format!(
             " ({})",
-            clip(&flow.mode.replace('_', " "), NAME_LIMIT, &mut cut)
+            clip(&flow.mode.replace('_', " "), NAME_LIMIT)
         ));
     }
     let description = flow.description.trim().lines().next().unwrap_or("");
     if !description.is_empty() {
-        head.push_str(&format!(": {}", clip(description, FIELD_LIMIT, &mut cut)));
+        head.push_str(&format!(": {}", clip(description, FIELD_LIMIT)));
     }
     push_line(&mut out, &head);
-    let triggers: Vec<&str> = flow
-        .triggers
-        .iter()
-        .map(|trigger| trigger.summary.as_str())
-        .collect();
-    if !triggers.is_empty() {
-        let triggers = clip(&triggers.join(", "), FIELD_LIMIT, &mut cut);
-        push_line(&mut out, &format!("  Runs on: {triggers}"));
-    }
-    if !flow.inputs.is_empty() {
-        let inputs: Vec<String> = flow
-            .inputs
-            .iter()
-            .map(|input| input_text(input, &mut cut))
-            .collect();
-        let inputs = clip(&inputs.join("; "), FIELD_LIMIT, &mut cut);
-        push_line(&mut out, &format!("  Inputs: {inputs}"));
-    }
     if let Some(command) = start_command(flow).filter(|command| command.len() <= FIELD_LIMIT) {
         push_line(&mut out, &format!("  Start: `{command}`"));
-    }
-    // The name is repeated whole only when it is short and safe to paste.
-    if cut && valid_name(&flow.name) && flow.name.len() <= NAME_LIMIT {
-        push_line(
-            &mut out,
-            &format!("  Details: `slopctl flow show {}`", flow.name),
-        );
     }
     out
 }
 
-/// `text` cut to `limit` characters with `…`, noting the cut in `cut`.
-fn clip(text: &str, limit: usize, cut: &mut bool) -> String {
+/// `text` cut to `limit` characters with `…`.
+fn clip(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
         return text.to_owned();
     }
-    *cut = true;
     let mut clipped: String = text.chars().take(limit).collect();
     clipped.push('…');
     clipped
@@ -448,20 +562,6 @@ fn clip(text: &str, limit: usize, cut: &mut bool) -> String {
 fn push_line(out: &mut String, line: &str) {
     out.push_str(&one_line(line));
     out.push('\n');
-}
-
-/// `worktree` (worktree, required), `agent` (agent, default: you).
-fn input_text(input: &FlowInput, cut: &mut bool) -> String {
-    let default = match input.default_json.as_deref() {
-        None => "required".to_owned(),
-        Some("\"attached\"") if input.kind == "agent" => "default: you".to_owned(),
-        Some(json) => format!("default {}", clip(json, DEFAULT_LIMIT, cut)),
-    };
-    format!(
-        "`{}` ({}, {default})",
-        clip(&input.name, NAME_LIMIT, cut),
-        clip(&describe_kind(input), NAME_LIMIT, cut)
-    )
 }
 
 /// `slopctl flow start deliver --worktree WORKTREE`: the required inputs as placeholders.
@@ -512,15 +612,18 @@ fn render_task(out: &mut String, id: &str, task: &Value) {
     )
     .expect("writing to a String cannot fail");
     let body = task["body"].as_str().unwrap_or("").trim();
-    if body.is_empty() {
-        return;
-    }
     let shown: String = body.chars().take(TASK_BODY_LIMIT).collect();
     for line in shown.lines() {
         writeln!(out, "> {line}").expect("writing to a String cannot fail");
     }
-    if shown.len() < body.len() {
-        out.push_str("> …\nRead the rest with `slopctl task show`.\n");
+    let cut = shown.len() < body.len();
+    if cut {
+        out.push_str("> …\n");
+    }
+    if task["status"].as_str() == Some(task_status::QUEUED) {
+        out.push_str(START_TASK);
+    } else if cut {
+        out.push_str("Read the rest with `slopctl task show`.\n");
     }
 }
 
@@ -534,10 +637,7 @@ fn render_task_line(out: &mut String, task: &Value) {
         .lines()
         .next()
         .unwrap_or("");
-    let mut summary: String = first.chars().take(SUMMARY_LIMIT).collect();
-    if summary.len() < first.len() {
-        summary.push('…');
-    }
+    let summary = clip(first, SUMMARY_LIMIT);
     writeln!(
         out,
         "- `{}` from `{}`, status {}: {summary}",

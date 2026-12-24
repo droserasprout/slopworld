@@ -50,6 +50,7 @@ impl Record for ProjectCfg {
             "checks",
             "land",
             "finish_gate",
+            "instructions",
             "flows",
         ]
     }

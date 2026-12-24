@@ -43,6 +43,7 @@ fn config_commands_require_exact_arguments_and_support_help() {
 #[test]
 fn patches_select_only_one_leaf_and_preserve_literal_strings_and_empty_values() {
     let values = json!({"daemon": {"token": "<redacted>", "bind": "local",
+        "instructions": {"board": {"enabled": true, "text": ""}},
         "usage_items": {"a.b~c": {"poll": true, "interval_secs": 12}}}});
     for (key, text, expected) in [
         ("daemon.token", "false", json!("false")),
@@ -51,7 +52,9 @@ fn patches_select_only_one_leaf_and_preserve_literal_strings_and_empty_values() 
             "192.168.1.10:7717",
             json!("192.168.1.10:7717"),
         ),
-        ("daemon.instructions.worker_prompt", "", json!("")),
+        ("daemon.instructions.board.text", "", json!("")),
+        ("daemon.instructions.board.text", "true", json!("true")),
+        ("daemon.instructions.board.enabled", "false", json!(false)),
         ("daemon.usage_items.a~1b~0c.poll", "false", json!(false)),
         ("daemon.usage_items.a~1b~0c.interval_secs", "0", json!(0)),
         ("daemon.usage_items.new.poll", "false", json!(false)),

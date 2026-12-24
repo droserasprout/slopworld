@@ -32,21 +32,26 @@ pub(crate) fn print_value(v: &Value) {
     }
 }
 
-pub(crate) fn print_task(t: &Value) {
+/// A task's first line: ID, sender, recipient, status and age.
+pub(crate) fn task_header(t: &Value) -> String {
     let created = t["created_ms"].as_u64().unwrap_or(0);
     let updated = t["updated_ms"].as_u64().unwrap_or(created);
     let mut when = age(created);
     if updated > created {
         when.push_str(&format!(", moved {}", age(updated)));
     }
-    outln!(
+    format!(
         "{}  {} -> {}  [{}]  {}",
         t["id"].as_str().unwrap_or("?"),
         t["from"].as_str().unwrap_or("?"),
         t["to"].as_str().unwrap_or("?"),
         t["status"].as_str().unwrap_or("?"),
         when
-    );
+    )
+}
+
+pub(crate) fn print_task(t: &Value) {
+    outln!("{}", task_header(t));
     print_task_text(t["body"].as_str().unwrap_or(""));
     if let Some(history) = t["history"]
         .as_array()

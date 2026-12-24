@@ -8,6 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 
 use super::{Config, ProjectCfg, mount_target};
+use crate::shared::briefing;
 
 /// Limit project names to one normal path component.
 /// This prevents configuration edits from creating ambiguous project identities or paths that traverse directories.
@@ -95,6 +96,7 @@ pub(crate) fn validate_loaded(cfg: &Config) -> Result<()> {
     for project in &cfg.projects {
         validate_mount_paths(project)?;
         validate_checks(project)?;
+        validate_project_instructions(project)?;
     }
 
     let mut state_ids = HashSet::new();
@@ -398,7 +400,9 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     for p in &cfg.projects {
         validate_mount_paths(p)?;
         validate_checks(p)?;
+        validate_project_instructions(p)?;
     }
+    validate_instructions(&cfg.daemon.instructions)?;
     crate::runtime::validate_config(cfg)?;
     Ok(())
 }
@@ -468,6 +472,40 @@ pub(crate) fn validate_checks(project: &ProjectCfg) -> Result<()> {
         "Project {:?} allows at most {} finish gate retries.",
         project.name,
         crate::config::MAX_FINISH_RETRIES
+    );
+    Ok(())
+}
+
+fn validate_instructions(cfg: &super::InstructionsCfg) -> Result<()> {
+    for (rule, block) in [
+        (briefing::WORKTREES, &cfg.worktrees),
+        (briefing::DELEGATION, &cfg.delegation),
+        (briefing::BOARD, &cfg.board),
+        (briefing::ASKING, &cfg.asking),
+    ] {
+        check_briefing_text(&block.text, briefing::RULE_LIMIT)
+            .with_context(|| format!("The {:?} instructions are invalid", rule.title))?;
+    }
+    Ok(())
+}
+
+fn validate_project_instructions(project: &ProjectCfg) -> Result<()> {
+    check_briefing_text(&project.instructions, briefing::PROJECT_TEXT_LIMIT)
+        .with_context(|| format!("The instructions of project {:?} are invalid", project.name))
+}
+
+/// The limits keep a whole briefing within what agent apps read from a hook.
+fn check_briefing_text(text: &str, limit: usize) -> Result<()> {
+    let length = text.chars().count();
+    anyhow::ensure!(
+        length <= limit,
+        "{length} characters; at most {limit} are allowed."
+    );
+    anyhow::ensure!(
+        !text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t')),
+        "control characters other than tabs and line breaks are not allowed."
     );
     Ok(())
 }

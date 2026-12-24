@@ -81,6 +81,7 @@ enum ResponseKind {
     AudioState,
     BoardAttachmentData,
     BoardCatalog,
+    BriefingReply,
     BrowseResult,
     BrowserPairing,
     BrowserSessions,
@@ -174,6 +175,7 @@ const ROUTES: &[Route] = &[
         Req::Empty,
         Resp::TemplatesReply,
     ),
+    ("GET /api/briefing", Req::Empty, Resp::BriefingReply),
     ("GET /api/tasks", Req::Empty, Resp::TasksReply),
     ("POST /api/tasks", Req::CreateTaskReq, Resp::TaskResult),
     ("DELETE /api/tasks", Req::Empty, Resp::TaskBatchResult),
@@ -489,6 +491,9 @@ pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow:
             wire::BoardAttachmentData::decode(value)?,
         )?),
         ResponseKind::BoardCatalog => Ok(serde_json::to_value(wire::BoardCatalog::decode(value)?)?),
+        ResponseKind::BriefingReply => {
+            Ok(serde_json::to_value(wire::BriefingReply::decode(value)?)?)
+        }
         ResponseKind::BrowseResult => Ok(serde_json::to_value(wire::BrowseResult::decode(value)?)?),
         ResponseKind::BrowserPairing => {
             Ok(serde_json::to_value(wire::BrowserPairing::decode(value)?)?)
@@ -714,6 +719,7 @@ pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow:
         ResponseKind::AudioState => encode_wire::<wire::AudioState>(value),
         ResponseKind::BoardAttachmentData => encode_wire::<wire::BoardAttachmentData>(value),
         ResponseKind::BoardCatalog => encode_wire::<wire::BoardCatalog>(value),
+        ResponseKind::BriefingReply => encode_wire::<wire::BriefingReply>(value),
         ResponseKind::BrowseResult => encode_wire::<wire::BrowseResult>(value),
         ResponseKind::BrowserPairing => encode_wire::<wire::BrowserPairing>(value),
         ResponseKind::BrowserSessions => encode_wire::<wire::BrowserSessions>(value),

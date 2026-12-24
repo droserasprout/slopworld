@@ -87,3 +87,42 @@ fn unresolved_default_preset_blocks_only_the_change_that_sets_it() {
     check_default_presets(None, &old).unwrap_err();
     check_default_presets(Some(&old), &fresh).unwrap();
 }
+
+#[test]
+fn briefing_texts_are_limited_in_characters_and_refuse_control_characters() {
+    use crate::shared::briefing::{PROJECT_TEXT_LIMIT, RULE_LIMIT};
+    let valid = || {
+        let mut cfg = Config::default();
+        cfg.daemon.token = "test-token".into();
+        cfg.projects.push(ProjectCfg::at("repo", "/tmp"));
+        cfg
+    };
+    let with_rule = |text: String| {
+        let mut cfg = valid();
+        cfg.daemon.instructions.board.text = text;
+        validate_config(&cfg)
+    };
+    let with_project = |text: String| {
+        let mut cfg = valid();
+        cfg.projects[0].instructions = text;
+        validate_config(&cfg)
+    };
+    with_rule("é".repeat(RULE_LIMIT)).unwrap();
+    with_rule("One.\n\tTwo.".into()).unwrap();
+    with_project("é".repeat(PROJECT_TEXT_LIMIT)).unwrap();
+    let message = |result: Result<()>| format!("{:#}", result.unwrap_err());
+    let error = message(with_rule("é".repeat(RULE_LIMIT + 1)));
+    assert!(
+        error.contains("\"Board\"") && error.contains("at most 1200"),
+        "{error}"
+    );
+    let error = message(with_project("é".repeat(PROJECT_TEXT_LIMIT + 1)));
+    assert!(
+        error.contains("\"repo\"") && error.contains("at most 2000"),
+        "{error}"
+    );
+    for text in ["\u{1b}[2K", "a\rb", "\0"] {
+        assert!(message(with_rule(text.into())).contains("control characters"));
+        assert!(message(with_project(text.into())).contains("control characters"));
+    }
+}

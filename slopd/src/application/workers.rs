@@ -11,6 +11,11 @@ use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
 
+/// A new worker's first message. `task accept` prints the task, how to report on it and
+/// where the briefing is, so apps without session-start hooks need nothing else.
+const WORKER_PROMPT: &str =
+    "You are a SlopWorld worker. Run `slopctl task accept` and follow what it prints.";
+
 #[derive(Debug, Clone)]
 pub struct WorkerSpawn {
     pub task: crate::tasks::Task,
@@ -828,7 +833,7 @@ impl Workers {
             ));
         }
 
-        self.launch(&session, durable, &context.config).await?;
+        self.launch(&session, durable).await?;
         Ok((
             WorkerSpawn {
                 task,
@@ -841,7 +846,7 @@ impl Workers {
 
     /// Start a registered worker and queue its prompt. Keep failed durable sessions for
     /// diagnosis; their checkout reference prevents allocation rollback.
-    async fn launch(&self, session: &SessionCfg, durable: bool, config: &Config) -> Result<()> {
+    async fn launch(&self, session: &SessionCfg, durable: bool) -> Result<()> {
         let sessions = &self.app.sessions;
         if let Err(error) = sessions.start(&session.name).await {
             sessions
@@ -857,10 +862,7 @@ impl Workers {
         }
         sessions.announce_sessions().await;
         sessions
-            .queue_delivery(
-                &session.name,
-                config.daemon.instructions.worker_prompt.clone(),
-            )
+            .queue_delivery(&session.name, WORKER_PROMPT.into())
             .await;
         Ok(())
     }
@@ -1133,7 +1135,7 @@ impl Workers {
                 return true;
             }
         };
-        let started = self.launch(&session, entry.durable, &config).await;
+        let started = self.launch(&session, entry.durable).await;
         if let Some(mut tree) = entry.worktree.take() {
             if started.is_ok() {
                 tree.keep();
@@ -1158,17 +1160,9 @@ impl Workers {
             Ok(Some(task)) if task.status == crate::tasks::Status::Queued
         );
         if queued {
-            let prompt = self
-                .configuration()
-                .config()
-                .await
-                .daemon
-                .instructions
-                .worker_prompt
-                .clone();
             self.app
                 .sessions
-                .queue_delivery(&session.name, prompt)
+                .queue_delivery(&session.name, WORKER_PROMPT.into())
                 .await;
         }
     }

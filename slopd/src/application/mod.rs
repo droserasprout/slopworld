@@ -9,6 +9,7 @@ pub(crate) use configuration::Configuration;
 pub(crate) use state::Application;
 #[cfg(test)]
 pub(crate) use state::{test_application, test_application_with_socket};
+pub(crate) mod briefing;
 pub(crate) mod browser_sessions;
 pub(crate) mod catalogs;
 pub(crate) mod checks;

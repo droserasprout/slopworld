@@ -74,6 +74,9 @@ pub struct ProjectCfg {
     /// Whether `task finish` from a worker runs the project checks first.
     #[serde(default, skip_serializing_if = "FinishGate::is_default")]
     pub finish_gate: FinishGate,
+    /// Added to the briefing of every agent in the project, after the global rules.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub instructions: String,
     /// Settings of the project's flows by name (`<CONFIG>/flows/<id>/<name>.star`): mode
     /// and approval. Changed only through the flow routes; kept off the wire views.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

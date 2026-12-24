@@ -43,8 +43,8 @@ pub struct Daemon {
     #[serde(default)]
     pub audio_output: AudioOutputSettings,
 
-    // Delegated workers.
-    /// Instructions delivered to newly spawned workers.
+    // Agent briefing and delegated workers.
+    /// Rules every agent's briefing prints.
     #[serde(default)]
     pub instructions: InstructionsCfg,
     /// Admission for task-owned workers.
@@ -139,27 +139,34 @@ pub struct WorkersCfg {
     pub max_running: u32,
 }
 
-/// Settings for the prompt delivered to a new task worker.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The editable rules of the agent briefing (`application/briefing.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstructionsCfg {
-    /// Prompt submitted to a newly spawned task worker before it retrieves its mailbox task.
-    #[serde(default = "default_worker_prompt")]
-    pub worker_prompt: String,
+    #[serde(default)]
+    pub worktrees: InstructionBlock,
+    #[serde(default)]
+    pub delegation: InstructionBlock,
+    #[serde(default)]
+    pub board: InstructionBlock,
+    #[serde(default)]
+    pub asking: InstructionBlock,
 }
 
-/// Initial instructions for delegated task workers.
-/// The `briefing` app feature supplies the flow through `slopctl prime`; this prompt
-/// starts the worker and covers apps without session-start hooks.
-pub const DEFAULT_WORKER_PROMPT: &str = "You are a SlopWorld worker with an assigned task. If no SlopWorld briefing is in your context, run `slopctl prime`. Then follow it: `slopctl task show`, `slopctl task accept`, do the work, and end with `slopctl task finish` or `slopctl task fail`.";
-
-fn default_worker_prompt() -> String {
-    DEFAULT_WORKER_PROMPT.into()
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionBlock {
+    /// Off prints nothing for this rule.
+    #[serde(default = "enabled")]
+    pub enabled: bool,
+    /// Blank uses the built-in text (`shared/briefing.rs`), which follows updates.
+    #[serde(default)]
+    pub text: String,
 }
 
-impl Default for InstructionsCfg {
+impl Default for InstructionBlock {
     fn default() -> Self {
         Self {
-            worker_prompt: default_worker_prompt(),
+            enabled: true,
+            text: String::new(),
         }
     }
 }

@@ -52,6 +52,7 @@ pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigRe
             "usage_catalog": crate::usage::catalog(),
             "temporary_root": crate::paths::TEMP_ROOT,
             "terminal": crate::runtime::terminal_capabilities(),
+            "builtin_instructions": crate::application::briefing::builtin(),
         },
     }))
 }

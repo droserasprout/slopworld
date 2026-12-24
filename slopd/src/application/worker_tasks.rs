@@ -269,8 +269,7 @@ pub(crate) async fn followup(
 pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
     format!(
         "{body}\n\n(This follow-up reopened task {id}. Run `slopctl task accept --id {id}` \
-         first, then report the result again with `slopctl task finish --id {id} \"result\"` \
-         or `slopctl task fail --id {id} \"reason\"`.)"
+         and follow what it prints.)"
     )
 }
 

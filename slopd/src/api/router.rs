@@ -107,6 +107,8 @@ fn shared_routes(m: App) -> Router<App> {
         .route(routes::SESSION_SANDBOX, get(sandbox))
         .route(routes::SPAWNABLE_TEMPLATES, get(list_spawnable_templates))
         .route(routes::WORKER_QUEUE, get(worker_queue))
+        // The caller's own briefing rules, for `slopctl prime`.
+        .route(routes::BRIEFING, get(get_briefing))
         // Account quota, read-only, so agents can pace work (SW-235). It returns the retained
         // snapshot and never wakes polling, so readers add no upstream requests.
         .route(routes::USAGE, get(usage))

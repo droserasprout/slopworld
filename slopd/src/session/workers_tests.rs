@@ -455,14 +455,6 @@ async fn worker_runtime_fixture() -> (Arc<SessionRuntime>, PathBuf) {
         .write()
         .await
         .templates = vec![selected];
-    manager
-        .config_authority
-        .write()
-        .await
-        .daemon
-        .instructions
-        .worker_prompt
-        .clear();
     (manager, root)
 }
 
@@ -1198,6 +1190,44 @@ async fn spawns_over_the_cap_wait_and_start_oldest_first_when_a_slot_frees() {
     assert!(manager.tmux.exists(&third.session).await);
     assert!(queue.is_empty());
     manager.stop(&third.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Waits until the pane shows the delivered text; the terminal wraps it anywhere.
+async fn pane_shows(manager: &Arc<SessionRuntime>, name: &str, text: &str) {
+    let squeezed = |text: &str| text.split_whitespace().collect::<String>();
+    let mut shown = String::new();
+    for _ in 0..500 {
+        shown = squeezed(&manager.tmux.capture(name, 0).await.unwrap().lines.concat());
+        if shown.contains(&squeezed(text)) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{name} never showed {text:?}: {shown}");
+}
+
+#[tokio::test]
+async fn spawned_and_directly_started_workers_get_the_same_fixed_first_message() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let message =
+        "You are a SlopWorld worker. Run `slopctl task accept` and follow what it prints.";
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let request = || worker_request(false, WorkerCheckout::Existing(String::new()));
+    let launched = workers.create_worker(request()).await.unwrap();
+    pane_shows(&manager, &launched.session, message).await;
+
+    // A direct start bypasses the cap; the next dispatch delivers the message.
+    let queued = workers.create_worker(request()).await.unwrap();
+    assert!(queued.queued_ahead.is_some());
+    manager.start(&queued.session).await.unwrap();
+    workers.dispatch_queued().await;
+    pane_shows(&manager, &queued.session, message).await;
+
+    manager.stop(&launched.session).await.unwrap();
+    manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 

@@ -22,8 +22,21 @@ message Daemon {
   reserved "agent_titles", "title_model", "summary_prompt", "title_min_chars", "pi_titles", "task_summaries";
 }
 
+// The editable rules of the agent briefing.
 message Instructions {
-  string worker_prompt = 1;
+  reserved 1;
+  reserved "worker_prompt";
+  InstructionBlock worktrees = 2;
+  InstructionBlock delegation = 3;
+  InstructionBlock board = 4;
+  InstructionBlock asking = 5;
+}
+
+message InstructionBlock {
+  // Off prints nothing for this rule.
+  bool enabled = 1;
+  // Empty: the built-in text.
+  string text = 2;
 }
 
 message WorkerAdmission {
@@ -91,6 +104,8 @@ message Project {
   ProjectLand land = 9;
   ProjectFinishGate finish_gate = 10;
   reserved 11;
+  // Added to the briefing of every agent in the project, after the global rules.
+  optional string instructions = 12;
 }
 
 message ProjectFinishGate {
@@ -932,6 +947,22 @@ message LibraryReply {
   repeated LibraryItem library = 1;
 }
 
+// What `slopctl prime` prints about how to work: only what the calling agent may do.
+message BriefingReply {
+  // The caller is a task worker.
+  bool worker = 1;
+  // In print order; their texts may hold the {{ in_progress }} and {{ blocked }} columns.
+  repeated BriefingRule rules = 2;
+  // The project's own text; empty when it has none.
+  string project = 3;
+}
+
+message BriefingRule {
+  string id = 1;
+  string title = 2;
+  string text = 3;
+}
+
 message TemplatesReply {
   repeated AgentTemplate templates = 1;
   optional string project = 2;
@@ -1176,6 +1207,8 @@ message ConfigMetadata {
   string temporary_root = 3;
   TerminalCapabilities terminal = 4;
   reserved 5;
+  // The briefing rules' built-in texts, which an empty stored text stands for.
+  Instructions builtin_instructions = 6;
 }
 
 message ConfigResult {
