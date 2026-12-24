@@ -83,12 +83,3 @@ impl SessionRuntime {
         self.workspace.configuration.save_worktrees(store).await
     }
 }
-
-impl crate::application::worktrees::Catalog for SessionRuntime {
-    async fn config(&self) -> std::sync::Arc<Config> {
-        SessionRuntime::config(self).await
-    }
-    fn worktree_records(&self) -> crate::worktrees::Store {
-        SessionRuntime::worktree_records(self)
-    }
-}

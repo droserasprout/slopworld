@@ -172,14 +172,10 @@ async fn assert_action_scope_rules(
     file: &str,
     mut store: Store,
 ) {
-    let cfg = crate::application::file_actions::config_for_action_scope(
-        manager.as_ref(),
-        "p",
-        TREE,
-        file,
-    )
-    .await
-    .unwrap();
+    let cfg = FileActions::new(&crate::application::Application::from_runtime(manager))
+        .config_for_action_scope("p", TREE, file)
+        .await
+        .unwrap();
     assert_eq!(Path::new(&cfg.projects[0].dir), tree);
     FileActions::new(&crate::application::Application::from_runtime(manager))
         .check_file_action_scope("p", TREE, file, true)
@@ -231,7 +227,8 @@ async fn assert_action_scope_rules(
     // Missing metadata must not fall back to the parent repository.
     let dotgit = std::fs::read(tree.join(".git")).unwrap();
     std::fs::remove_file(tree.join(".git")).unwrap();
-    crate::application::file_actions::config_for_action_scope(manager.as_ref(), "p", TREE, file)
+    FileActions::new(&crate::application::Application::from_runtime(manager))
+        .config_for_action_scope("p", TREE, file)
         .await
         .unwrap_err();
     // A standalone replacement also has the wrong repository identity.
@@ -244,7 +241,8 @@ async fn assert_action_scope_rules(
             .unwrap()
             .success()
     );
-    crate::application::file_actions::config_for_action_scope(manager.as_ref(), "p", TREE, file)
+    FileActions::new(&crate::application::Application::from_runtime(manager))
+        .config_for_action_scope("p", TREE, file)
         .await
         .unwrap_err();
     std::fs::remove_dir_all(tree.join(".git")).unwrap();

@@ -77,11 +77,6 @@ struct PreparedWorktree {
     actor: Actor,
 }
 
-pub(crate) trait Catalog: Sync {
-    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
-    fn worktree_records(&self) -> Store;
-}
-
 /// Callers retain session and catalog guards through commit, recovery, or rollback.
 struct Coordinator<'a> {
     runtime: &'a Worktrees,
@@ -639,6 +634,14 @@ impl Worktrees {
         super::Configuration::new(&self.app)
     }
 
+    async fn config(&self) -> std::sync::Arc<Config> {
+        self.configuration().config().await
+    }
+
+    fn worktree_records(&self) -> Store {
+        self.app.workspace.configuration.records.worktrees()
+    }
+
     /// Appends a worktree event once its record is saved, attributed to the actor the
     /// request carried from its admission (the daemon for its own work), under the same
     /// catalog guard as the save.
@@ -1007,7 +1010,7 @@ impl Worktrees {
             .ok_or_else(|| anyhow!("no project {project}"))?
             .clone();
         drop(config);
-        let store = self.app.workspace.configuration.records.worktrees();
+        let store = self.worktree_records();
         let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
         if id == "main" || id.is_empty() {
             bail!("the main checkout is what worktrees rebase onto; name a worktree");
@@ -1032,15 +1035,6 @@ impl Worktrees {
 #[cfg(test)]
 #[path = "worktrees_tests.rs"]
 mod tests;
-
-impl crate::application::worktrees::Catalog for Worktrees {
-    async fn config(&self) -> std::sync::Arc<Config> {
-        self.configuration().config().await
-    }
-    fn worktree_records(&self) -> Store {
-        self.app.workspace.configuration.records.worktrees()
-    }
-}
 
 #[cfg(test)]
 pub(crate) async fn test_pause(
