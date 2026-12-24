@@ -1,12 +1,14 @@
 //! `ask.host`, `notify.host` and a cancelled run's decisions against the real Inbox.
 use serde_json::{Value as Json, json};
 
-use crate::application::inbox::Inbox;
+use crate::application::inbox::{Inbox, Viewer};
 use crate::config::BoardAccess;
-use crate::flows::decisions::{RefKind, Reply};
+use crate::flows::decisions::{AskRequest, RefKind, Reply};
 use crate::flows::exec::{Checked, Executed, Executor};
 use crate::flows::executor::tests::{Fixture, STRANGER, TREE, ready};
-use crate::flows::store::{CommentRule, DecisionItemAnswer, DecisionState, Outcome, WaitSpec};
+use crate::flows::store::{
+    CommentRule, DecisionChoice, DecisionItemAnswer, DecisionState, Outcome, WaitSpec,
+};
 
 /// Asks and answers the decision's ID with the wait's deadline.
 #[track_caller]
@@ -154,6 +156,50 @@ async fn an_ask_repeated_after_a_crash_waits_on_the_question_still_open() {
     ctx.index += 1;
     let (other, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
     assert_ne!(other, first);
+}
+
+/// The run asked before an upgrade, under the thread of its journal index.
+#[tokio::test]
+async fn an_ask_repeated_after_an_upgrade_waits_on_the_question_of_the_earlier_daemon() {
+    let fixture = Fixture::new(&[]).await;
+    let mut ctx = fixture.ctx();
+    let args = json!({"text": "Go?", "choices": [{"key": "yes", "label": "Yes"}]});
+    let request = |thread: &str| AskRequest {
+        project: ctx.project.clone(),
+        asker: ctx.actor.clone(),
+        run: Some(ctx.run.clone()),
+        idx: Some(i64::from(ctx.index)),
+        thread: Some(thread.into()),
+        title: String::new(),
+        body: "Go?".into(),
+        about: Vec::new(),
+        choices: vec![DecisionChoice {
+            key: "yes".into(),
+            label: "Yes".into(),
+            comment: CommentRule::None,
+        }],
+        comment: CommentRule::None,
+        items: Vec::new(),
+        deadline_ms: None,
+        default_choice: None,
+    };
+    let inbox = Inbox::new(&fixture.app);
+    // The engine's question about the call is not the call's own.
+    let uncertain = request("run:r1:1:uncertain");
+    let uncertain = inbox.ask(uncertain, Viewer::Any).await.unwrap();
+    let legacy = request("run:r1:1");
+    let legacy = inbox.ask(legacy, Viewer::Any).await.unwrap();
+    let (again, ..) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    assert_eq!(again, legacy.id);
+    let decisions = &fixture.app.services.decisions;
+    assert_eq!(decisions.open().await.unwrap().len(), 2);
+
+    // The next ask is a new question, on its call site's thread.
+    ctx.index += 1;
+    let (next, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
+    assert!(![&uncertain.id, &legacy.id].contains(&&next));
+    let next = decisions.get(&next).await.unwrap().unwrap();
+    assert_eq!(next.thread, "run:r1::7");
 }
 
 #[tokio::test]

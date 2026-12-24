@@ -199,12 +199,14 @@ fn thread(ctx: &RunContext) -> String {
 
 /// This step's own question, asked before a crash and still open: the call's journal index
 /// tells it from another ask of the same call site, the thread from the engine's question
-/// about the uncertain call.
+/// about the uncertain call. An earlier daemon asked under the thread `run:<run>:<index>`; its
+/// open question is this step's too.
 async fn open_question(
     app: &Application,
     ctx: &RunContext,
     thread: &str,
 ) -> Result<Option<Decision>> {
+    let legacy = format!("run:{}:{}", ctx.run, ctx.index);
     let open = app
         .services
         .decisions
@@ -214,7 +216,7 @@ async fn open_question(
     Ok(open.into_iter().find(|decision| {
         decision.run.as_deref() == Some(ctx.run.as_str())
             && decision.idx == Some(i64::from(ctx.index))
-            && decision.thread == thread
+            && (decision.thread == thread || decision.thread == legacy)
     }))
 }
 
