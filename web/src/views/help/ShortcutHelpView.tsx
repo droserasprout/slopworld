@@ -44,7 +44,7 @@ const builtIn: readonly { title: string; rows: readonly [string, string][] }[] =
       ["Middle-click", "Paste the PRIMARY selection"],
       ["Shift+PgUp / Shift+PgDn", "Scroll terminal history on the primary screen"],
       ["Shift+Alt+A/S/Z/X/0..9", "Forward the Alt shortcut to the process without Shift"],
-      ["Ctrl+click", "Open a URL or navigate to a file"],
+      ["Ctrl+click", "Open a URL or a card, or navigate to a file"],
       ["Right-click", "Open the terminal context menu"],
       ["Double-click", "Select a word"],
       ["Triple-click", "Select a line"],

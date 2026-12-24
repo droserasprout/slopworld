@@ -442,19 +442,21 @@ describe("card links", () => {
   const catalog = (cards: { id: string; key: string }[]) =>
     create(BoardCatalogSchema, { boards: [{ id: "b1", columns: [{ id: "c1", cards }] }] });
 
+  const nowhere = () => Promise.resolve(create(BoardCatalogSchema));
+
   it("waits for a catalog not read yet and resolves a key to the card's ID", async () => {
     const daemon = await routedHub();
     const read = deferred<BoardCatalog>();
     const boards = new Resource<BoardCatalog>(daemon.hub, { load: () => read.promise });
     let resolved: unknown = "pending";
-    void resolveCardLink(boards, "SW-44").then((found) => {
+    void resolveCardLink({ catalog: boards, readCard: nowhere }, "SW-44").then((found) => {
       resolved = found;
     });
     await tick();
     expect(resolved).toBe("pending");
     read.resolve(catalog([{ id: "c-0042", key: "SW-44" }]));
     await tick();
-    expect(resolved).toEqual({ board: "b1", card: "c-0042" });
+    expect(resolved).toEqual({ board: "b1", card: "c-0042", archived: false });
   });
 
   it("reads again for a card the held catalog lacks, and reports one that is nowhere", async () => {
@@ -470,11 +472,28 @@ describe("card links", () => {
     boards.retain();
     await tick();
     cards = [...cards, { id: "c-2", key: "SW-2" }];
-    expect(await resolveCardLink(boards, "SW-2")).toEqual({ board: "b1", card: "c-2" });
-    expect(await resolveCardLink(boards, "c-1")).toEqual({ board: "b1", card: "c-1" });
-    expect(await resolveCardLink(boards, "SW-9")).toBeNull();
+    expect(await resolveCardLink({ catalog: boards, readCard: nowhere }, "SW-2")).toEqual({
+      board: "b1",
+      card: "c-2",
+      archived: false,
+    });
+    expect(await resolveCardLink({ catalog: boards, readCard: nowhere }, "c-1")).toEqual({
+      board: "b1",
+      card: "c-1",
+      archived: false,
+    });
+    expect(await resolveCardLink({ catalog: boards, readCard: nowhere }, "SW-9")).toBeNull();
+    const archived = create(BoardCatalogSchema, {
+      boards: [{ id: "b1", columns: [{ id: "c1", archivedCards: [{ id: "c-9", key: "SW-9", archivedMs: 5n }] }] }],
+    });
+    const readCard = () => Promise.resolve(archived);
+    expect(await resolveCardLink({ catalog: boards, readCard }, "SW-9")).toEqual({
+      board: "b1",
+      card: "c-9",
+      archived: true,
+    });
     failure = "boards unavailable";
-    await expect(resolveCardLink(boards, "SW-9")).rejects.toThrow("boards unavailable");
+    await expect(resolveCardLink({ catalog: boards, readCard: nowhere }, "SW-9")).rejects.toThrow("boards unavailable");
   });
 });
 

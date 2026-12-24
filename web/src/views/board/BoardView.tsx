@@ -241,13 +241,31 @@ function BoardView(props: ViewProps) {
       if (lost) setError("Move canceled. The card, column, or insertion point changed.");
     },
   );
+  // A link to an archived card shows the archive, once: the toggle owns it afterwards.
+  createEffect(
+    () => [props.pane.props.archive, props.pane.id] as const,
+    ([archive, pane]) => {
+      if (!archive) return;
+      setArchiveOpen(true);
+      app.workspace.setProps(pane, { archive: "" });
+    },
+  );
   // A card that disappears closes its window; one on another board takes the board along.
   createEffect(
-    () => [catalog(), props.pane.props.card ?? "", board()?.id, props.pane.id] as const,
-    ([value, id, shown, pane]) => {
+    () =>
+      [
+        catalog(),
+        props.pane.props.card ?? "",
+        board()?.id,
+        props.pane.id,
+        archiveOpen() || !!props.pane.props.archive,
+      ] as const,
+    ([value, id, shown, pane, archive]) => {
       if (!value || !id) return;
       const found = findCard(value.boards, id);
       if (!found) {
+        // It may be an archived card that the catalog does not carry yet.
+        if (archive && !carriesArchive(value)) return;
         setError("The open card was removed.");
         app.workspace.setProps(pane, { card: "" });
       } else if (found.board.id !== shown) {

@@ -7,7 +7,7 @@
 import type { BufferRows, TerminalFeed } from "../../hub/terminal";
 import type { ClipboardHost, ClipboardSelection } from "../../platform/clipboard";
 import { type Frame, shownLine, shownRowCount } from "../../terminal/frames";
-import { type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
+import { cardKeyAt, type LinkSpan, pathLinkAt, type TerminalPathRequest, urlAt } from "../../terminal/links";
 import { shownRowAt, type TerminalRenderer } from "../../terminal/renderer";
 import { type Cell, contentColumns, Selection } from "../../terminal/selection";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
@@ -27,8 +27,13 @@ interface Pane {
   copy(text: string, selection: ClipboardSelection): void;
   openUrl(href: string): void;
   openPath(request: TerminalPathRequest, x: number, y: number): void;
-  /** Hover moved onto, along or off a URL. */
-  hover(link: { href: string; spans: readonly LinkSpan[] } | null): void;
+  /** Whether a word shaped like a card key may name a card. */
+  mayNameCard(key: string): boolean;
+  /** Hover text for a card held in memory; undefined for any other key. */
+  cardTip(key: string): string | undefined;
+  openCard(key: string): void;
+  /** Hover moved onto, along or off a URL or a known card's key. */
+  hover(link: HoveredLink | null): void;
   menu(parts: MenuParts): readonly MenuItem[];
   /** Show the touch bubble at a client position, or hide it. */
   bubble(bubble: TouchBubble | null): void;
@@ -42,6 +47,12 @@ interface MenuParts {
   readonly current: (run: () => void) => () => void;
   copySelection(): void;
   selectAll(): void;
+}
+
+/** A link under the pointer: its hover text and the cells it covers. */
+export interface HoveredLink {
+  readonly tip: string;
+  readonly spans: readonly LinkSpan[];
 }
 
 interface Position {
@@ -194,15 +205,17 @@ export class TerminalPointer {
     if (event.button !== 0 || !frame) return;
     this.pane.sendText();
     const cell = this.cellAt(event, frame);
-    // Ctrl+click opens a URL, else a file path's menu, before any application sees
-    // the click: a TUI might consume it.
+    // Ctrl+click opens a URL, else a file path's menu, else a card, before any
+    // application sees the click: a TUI might consume it.
     if (event.ctrlKey) {
       const url = urlAt(frame, cell);
       const path = url ? undefined : pathLinkAt(frame, cell);
-      if (url || path) {
+      const card = url || path ? undefined : cardKeyAt(frame, cell);
+      if (url || path || (card && this.pane.mayNameCard(card.key))) {
         this.#click = null;
         if (url) this.pane.openUrl(url.href);
-        else this.pane.openPath(path!, event.clientX, event.clientY);
+        else if (path) this.pane.openPath(path, event.clientX, event.clientY);
+        else this.pane.openCard(card!.key);
         return;
       }
     }
@@ -372,13 +385,23 @@ export class TerminalPointer {
 
   #hovered: string | null = null;
 
-  /** Underline the URL under the pointer while the pane is focused. */
+  /** The URL or known card at a cell, in Ctrl+click's order: a key inside a path is the path's. */
+  #linkAt(frame: Frame, cell: Cell): HoveredLink | undefined {
+    const url = urlAt(frame, cell);
+    if (url) return { tip: `${url.href}\n\nCtrl+click to open it on the host`, spans: url.spans };
+    const card = cardKeyAt(frame, cell);
+    const tip = card && !pathLinkAt(frame, cell) ? this.pane.cardTip(card.key) : undefined;
+    return card && tip !== undefined ? { tip, spans: card.spans } : undefined;
+  }
+
+  /** Underline the URL or card key under the pointer while the pane is focused. */
   #trackHover(event: PointerEvent, frame: Frame | null): void {
     const box = this.pane.canvas().getBoundingClientRect();
     const inside =
       event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
-    const link = frame && inside && event.pointerType !== "touch" ? urlAt(frame, this.cellAt(event, frame)) : undefined;
-    const key = link ? link.href + JSON.stringify(link.spans) : null;
+    const link =
+      frame && inside && event.pointerType !== "touch" ? this.#linkAt(frame, this.cellAt(event, frame)) : undefined;
+    const key = link ? link.tip + JSON.stringify(link.spans) : null;
     if (key === this.#hovered) return;
     this.#hovered = key;
     this.pane.hover(link ?? null);

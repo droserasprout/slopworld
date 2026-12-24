@@ -83,7 +83,7 @@ or last (previous) item.
 | Gesture | Action |
 | --- | --- |
 | Middle-click | Paste the PRIMARY selection. |
-| Ctrl+click | Open a printed URL, or a file menu (Focus, View, Edit, Open in, File actions, Copy path); View and Edit honor `:line`. |
+| Ctrl+click | Open a printed URL, or a file menu (Focus, View, Edit, Open in, File actions, Copy path); View and Edit honor `:line`. A card key (`SW-42`) opens the card, archived ones too. |
 | Right-click | Terminal context menu. |
 | Double-click / Triple-click | Select a word / line into PRIMARY. |
 

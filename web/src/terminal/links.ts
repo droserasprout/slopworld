@@ -1,7 +1,7 @@
-//! Hit testing for OSC 8 links, URLs and file paths printed in terminal rows.
+//! Hit testing for OSC 8 links, URLs, file paths and card keys printed in terminal rows.
 //!
 //! URLs open on the host; file paths go to the terminal's path menu, which checks
-//! them against the daemon first.
+//! them against the daemon first. A card key is only a shape here: the pane knows the boards.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ClipboardHost } from "../platform/clipboard";
@@ -148,6 +148,21 @@ export function pathLinkAt(frame: Frame, cell: Cell): TerminalPathRequest | unde
   if (row.hit < 0) return;
   const hit = pathAt(row.text, row.hit);
   return hit && { session: frame.name, path: hit.path, line: hit.line > 0 ? hit.line : undefined };
+}
+
+/** A card key's shape, `PREFIX-NUMBER`, in a whole word of the characters a prefix may hold. */
+const CARD_WORD = /[A-Za-z0-9_-]+/gu;
+const CARD_KEY = /^[A-Za-z0-9_-]+-\d+$/u;
+
+/** The word under a cell when it has a card key's shape (`UTF-8` does too). */
+export function cardKeyAt(frame: Frame, cell: Cell): { key: string; spans: LinkSpan[] } | undefined {
+  const row = scanRow(frame, cell.row, cell.col);
+  if (row.hit < 0) return;
+  for (const { 0: key, index } of row.text.matchAll(CARD_WORD)) {
+    const end = index + key.length;
+    if (row.hit < index || row.hit >= end) continue;
+    return CARD_KEY.test(key) ? { key, spans: spansOf(row.cells.slice(index, end)) } : undefined;
+  }
 }
 
 /** Ctrl+click target: a URL wins over a path. */

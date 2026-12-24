@@ -48,6 +48,9 @@ function setupPane(shown: () => Frame | null, feed: () => unknown, rows: number)
     copy: vi.fn(),
     openUrl: vi.fn(),
     openPath: vi.fn(),
+    mayNameCard: vi.fn((key: string) => key.startsWith("SW-")),
+    cardTip: vi.fn((key: string) => (key === "SW-12" ? "SW-12 Title" : undefined)),
+    openCard: vi.fn(),
     hover: vi.fn(),
     menu: vi.fn((_parts: Record<string, unknown>): MenuItem[] => []),
     bubble: vi.fn(),
@@ -480,7 +483,7 @@ describe("links", () => {
     pointer.move(at(8, 0));
     pointer.move(at(9, 0));
     expect(pane.hover).toHaveBeenCalledTimes(1);
-    expect(pane.hover.mock.lastCall![0]).toMatchObject({ href: "https://example.org/a" });
+    expect(pane.hover.mock.lastCall![0]).toMatchObject({ tip: expect.stringContaining("https://example.org/a") });
     pointer.move(at(0, 0));
     expect(pane.hover).toHaveBeenLastCalledWith(null);
     pointer.leave();
@@ -488,6 +491,36 @@ describe("links", () => {
     pointer.move(at(8, 0));
     pointer.leave();
     expect(pane.hover).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("card keys", () => {
+  const lines = ["(SW-12): SW-99 UTF-8", "notes/SW-12.md", "aSW-12b SW-12's"];
+
+  it("open on Ctrl+click when their prefix is a board's, and leave other clicks to the application", () => {
+    const { pointer, pane, feed } = setup(lines, { cols: 40, appMouse: true });
+    pointer.down(at(2, 0, { ctrlKey: true }));
+    pointer.down(at(10, 0, { ctrlKey: true }));
+    pointer.down(at(9, 2, { ctrlKey: true }));
+    expect(pane.openCard.mock.calls).toEqual([["SW-12"], ["SW-99"], ["SW-12"]]);
+    // Inside a file name, the path wins.
+    pointer.down(at(8, 1, { ctrlKey: true }));
+    expect(pane.openPath).toHaveBeenCalledTimes(1);
+    expect(feed.mouse).not.toHaveBeenCalled();
+    pointer.down(at(16, 0, { ctrlKey: true }));
+    expect(pane.openCard).toHaveBeenCalledTimes(3);
+    expect(feed.mouse).toHaveBeenCalledTimes(1);
+  });
+
+  it("underline on hover only for a known card outside a path", () => {
+    const { pointer, pane } = setup(lines, { cols: 40 });
+    pointer.move(at(2, 0));
+    expect(pane.hover.mock.lastCall![0]).toEqual({ tip: "SW-12 Title", spans: [{ row: 0, start: 1, end: 6 }] });
+    pointer.move(at(10, 0));
+    expect(pane.hover).toHaveBeenLastCalledWith(null);
+    pointer.move(at(8, 1));
+    pointer.move(at(2, 2));
+    expect(pane.hover).toHaveBeenCalledTimes(2);
   });
 });
 

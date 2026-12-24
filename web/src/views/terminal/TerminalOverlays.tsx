@@ -16,7 +16,7 @@ export interface HoverBox {
 }
 
 export interface HoverLink {
-  readonly href: string;
+  readonly tip: string;
   /** The link's spans in pane coordinates. */
   readonly boxes: readonly HoverBox[];
 }
@@ -27,7 +27,7 @@ export function LinkHover(props: { link: HoverLink }) {
       {(box) => (
         <div
           class="terminal-link-hover"
-          title={`${props.link.href}\n\nCtrl+click to open it on the host`}
+          title={props.link.tip}
           style={{
             left: `${box.left}px`,
             top: `${box.top}px`,

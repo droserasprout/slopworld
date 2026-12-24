@@ -15,8 +15,10 @@ import { PendingScroll, TerminalWheel } from "../../terminal/mouse";
 import { shownRowTop, TerminalRenderer } from "../../terminal/renderer";
 import { defaultTheme } from "../../terminal/theme";
 import { useValue } from "../../ui/reactive";
+import { openCard } from "../inbox/links";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { TerminalAppearance } from "./appearance";
+import { knownCard, mayNameCard } from "./cardLinks";
 import { commandFailure, TerminalKeyboard } from "./keyboard";
 import { openPathMenu } from "./pathMenu";
 import { TerminalPointer, type TouchBubble } from "./pointer";
@@ -166,10 +168,14 @@ function TerminalView(props: ViewProps) {
     copy: copyText,
     openUrl: openLink,
     openPath: (request, x, y) => void openPathMenu(app, request, x, y),
+    mayNameCard: (key) => mayNameCard(app.services.boards.catalog.value.get(), key),
+    cardTip: (key) => {
+      const card = knownCard(app.services.boards.catalog.value.get(), key);
+      return card && `${card.key} ${card.title}\n\nCtrl+click to open the card`;
+    },
+    openCard: (key) => openCard(app, key),
     hover: (link) =>
-      setHoverLink(
-        link && document.activeElement === input ? { href: link.href, boxes: hoverBoxes(link.spans) } : null,
-      ),
+      setHoverLink(link && document.activeElement === input ? { tip: link.tip, boxes: hoverBoxes(link.spans) } : null),
     menu: (parts) =>
       terminalMenuItems({
         ...parts,

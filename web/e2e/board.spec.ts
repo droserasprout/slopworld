@@ -1,6 +1,6 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { type APIRequestContext, expect, type Locator, type Page, protobuf, test } from "./fixtures";
+import { type APIRequestContext, cleaned, expect, type Locator, type Page, protobuf, test } from "./fixtures";
 
 // The Board view: lists and cards, inline adds, drag to move cards
 // and lists, search, and the card window with its title, description, links and feed.
@@ -254,6 +254,65 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   await expect(list("TODO").getByRole("button", { name: /Finished chore$/ })).toBeVisible();
   await expect(list("TODO").getByRole("button", { name: /Shelved idea$/ })).toBeVisible();
   await expect(card("Window card")).toHaveCount(0);
+});
+
+test("Ctrl+click on a card key in a terminal opens the card, an archived one in the archive", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await page.goto(url());
+  await expect(page.locator(".status")).toHaveText("connected");
+  await enableBoard(page);
+
+  await page.keyboard.press("F10");
+  const view = page.getByRole("region", { name: "Board", exact: true });
+  const list = view.getByRole("region", { name: "TODO", exact: true });
+  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
+  await list.getByRole("button", { name: "Add a card" }).click();
+  const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
+  await entry.fill("Printed card");
+  await entry.press("Enter");
+  const card = view.getByRole("button", { name: /^E2E-\d+ Printed card$/ });
+  await expect(card).toBeVisible();
+  await entry.press("Escape");
+  const key = /E2E-\d+/.exec((await card.getAttribute("aria-label")) ?? (await card.innerText()))![0];
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
+  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  const input = page.getByRole("textbox", { name: /^Terminal input for / });
+  await expect(input).toBeFocused();
+  const session = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
+  try {
+    // Cleared first, so the key starts the top row.
+    await input.pressSequentially(`clear; echo ${key} done`);
+    await input.press("Enter");
+    const canvas = page.locator(".pane-host:not(.hidden) canvas.terminal-canvas");
+    const position = { x: 4, y: 8 };
+    const underline = page.locator(".terminal-link-hover");
+    await expect(async () => {
+      await canvas.hover({ position: { x: 4, y: 200 } });
+      await canvas.hover({ position });
+      await expect(underline).toHaveAttribute("title", new RegExp(`^${key} Printed card`), { timeout: 500 });
+    }).toPass();
+    await canvas.click({ position, modifiers: ["Control"] });
+    await expect(window).toHaveAccessibleName(`Card ${key}`);
+    await expect(window.locator(".card-archived")).toHaveCount(0);
+    await window.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(window).toBeHidden();
+
+    await page.getByRole("treeitem", { name: new RegExp(`^${session}`) }).click();
+    await expect(input).toBeFocused();
+    await canvas.click({ position, modifiers: ["Control"] });
+    await expect(window).toHaveAccessibleName(`Card ${key}`);
+    await expect(window.locator(".card-archived")).toContainText("Archived");
+    await page.keyboard.press("Escape");
+    // The archive stays open until its own toggle closes it.
+    const toggle = view.getByRole("button", { name: "Archived", exact: true });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  } finally {
+    await cleaned(await page.request.delete(`${url()}/api/sessions/${session}`));
+  }
 });
 
 test("card descriptions and comments render Markdown", async ({ page }) => {

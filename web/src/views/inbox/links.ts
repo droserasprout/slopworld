@@ -6,12 +6,13 @@
 //! check link is a label.
 
 import type { AppContext } from "../../app/context";
+import type { BoardsService } from "../../app/services/boards";
 import type { BrowseScope } from "../../app/services/projects";
-import type { Resource } from "../../hub/resource";
 import type { BoardCatalog, Decision, FlowLink } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { openTerminal } from "../agents/sessionUi";
+import { resolveCard } from "../board/boardModel";
 import { showCodeList } from "../browse/codeScreen";
 import { diffCommitted } from "../git/gitDiffs";
 import { openTask } from "../tasks/taskActions";
@@ -95,26 +96,30 @@ function openWorktree(app: AppContext, reference: string, label: string, project
   );
 }
 
-/** The board and card a card reference (ID or key) names in a catalog. */
-function findCard(catalog: BoardCatalog | null, reference: string): { board: string; card: string } | null {
-  for (const board of catalog?.boards ?? []) {
-    for (const column of board.columns) {
-      const card = column.cards.find((each) => each.id === reference || each.key === reference);
-      if (card) return { board: board.id, card: card.id };
-    }
-  }
-  return null;
+/** Where a card is; an archived one shows only in the board's archive. */
+interface CardPlace {
+  readonly board: string;
+  readonly card: string;
+  readonly archived: boolean;
+}
+
+/** The place of the card a reference (ID, key or earlier key) names in a catalog. */
+function placeIn(catalog: BoardCatalog | null, reference: string): CardPlace | null {
+  const found = resolveCard(catalog?.boards ?? [], undefined, reference);
+  return found ? { board: found.board.id, card: found.card.id, archived: found.card.archivedMs > 0n } : null;
 }
 
 /**
- * The board and card a card link names, by ID or key. A card the held catalog lacks (or a
- * catalog not read yet) is looked up again after a fresh read; a failed read throws.
+ * The card a link names, by ID or key. A card the held catalog lacks (or a catalog not read
+ * yet) is looked up again after a fresh read, which the Board needs to show it, then alone
+ * among the archived cards, which the catalog leaves out. A failed read throws.
  */
 export async function resolveCardLink(
-  catalog: Resource<BoardCatalog>,
+  boards: Pick<BoardsService, "catalog" | "readCard">,
   reference: string,
-): Promise<{ board: string; card: string } | null> {
-  const known = findCard(catalog.value.get(), reference);
+): Promise<CardPlace | null> {
+  const { catalog } = boards;
+  const known = placeIn(catalog.value.get(), reference);
   if (known) return known;
   const release = catalog.retain();
   try {
@@ -122,22 +127,24 @@ export async function resolveCardLink(
   } finally {
     release();
   }
-  const found = findCard(catalog.value.get(), reference);
+  const found = placeIn(catalog.value.get(), reference);
   if (found) return found;
   const failure = catalog.error.get();
   if (failure) throw new Error(failure);
-  return null;
+  return placeIn(await boards.readCard(reference), reference);
 }
 
-function openCard(app: AppContext, link: FlowLink): void {
+/** Open a card by ID or key, in the board's archive when it is archived. */
+export function openCard(app: AppContext, reference: string, name = reference): void {
   const endpoint = app.hub.endpointIdentity.get();
-  const name = link.label || link.id;
-  void resolveCardLink(app.services.boards.catalog, link.id).then(
+  void resolveCardLink(app.services.boards, reference).then(
     (found) => {
       // Another daemon's boards answered: the link was about this one's.
       if (endpoint !== app.hub.endpointIdentity.get()) return;
-      if (found) app.workspace.open("board", found, { reuseBy: [] });
-      else showNotice(`Card ${name} is not on this daemon's boards`, "danger");
+      if (found) {
+        const { board, card, archived } = found;
+        app.workspace.open("board", { board, card, archive: archived ? "1" : "" }, { reuseBy: [] });
+      } else showNotice(`Card ${name} is not on this daemon's boards`, "danger");
     },
     (failure: unknown) => showNotice(`Card ${name} could not be found: ${describeError(failure)}`, "danger"),
   );
@@ -169,5 +176,5 @@ export function openFlowLink(app: AppContext, link: FlowLink, projectId?: string
     openTerminal(app, link.id);
     return;
   }
-  if (link.kind === "card") openCard(app, link);
+  if (link.kind === "card") openCard(app, link.id, link.label || link.id);
 }

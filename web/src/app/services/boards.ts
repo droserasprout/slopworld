@@ -135,6 +135,11 @@ export class BoardsService {
     };
   }
 
+  /** One read of one card by ID or key, archived too; the reply has no boards when there is none. */
+  readCard(reference: string): Promise<BoardCatalog> {
+    return this.hub.call("boards", "GET", { query: { card: reference, archived: true, summary: true } });
+  }
+
   /** The cards linked to a task, in full, polled while held. */
   watchTask(task: string): { readonly value: Value<BoardCatalog | null>; release(): void } {
     return this.#hold(`task:${task}`, { task });
