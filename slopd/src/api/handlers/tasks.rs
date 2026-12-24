@@ -21,7 +21,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
         from: task.from,
         to: task.to,
         body: task.body,
-        status: task_status_view(task.status).into(),
+        status: task.status.name().into(),
         note: task.note,
         created_ms: task.created_ms,
         updated_ms: task.updated_ms,
@@ -30,7 +30,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             .into_iter()
             .map(|update| wire::TaskUpdate {
                 sender: update.sender,
-                status: task_status_view(update.status).into(),
+                status: update.status.name().into(),
                 note: update.note,
                 timestamp_ms: update.timestamp_ms,
             })
@@ -69,20 +69,6 @@ fn task_view_queued(m: &App, task: crate::tasks::Task) -> wire::Task {
     let mut view = task_view(task);
     view.worker_slot_ahead = ahead.map(|ahead| u32::try_from(ahead).unwrap_or(u32::MAX));
     view
-}
-
-fn task_status_view(status: crate::tasks::Status) -> &'static str {
-    use crate::shared::protocol::enums::task_status;
-    use crate::tasks::Status;
-    match status {
-        Status::Queued => task_status::QUEUED,
-        Status::Accepted => task_status::ACCEPTED,
-        Status::Working => task_status::WORKING,
-        Status::Checking => task_status::CHECKING,
-        Status::Done => task_status::DONE,
-        Status::Failed => task_status::FAILED,
-        Status::Canceled => task_status::CANCELED,
-    }
 }
 
 /// The request must hold the session boundary through identity resolution and store access.
