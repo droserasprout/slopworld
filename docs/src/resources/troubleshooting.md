@@ -42,7 +42,7 @@ overrides, relative to the project directory.
   (`systemctl --user show-environment`). To add a directory see
   [Start the daemon](../installation/linux.md#start-the-daemon); restart the daemon after.
 - Source installs: the install's `BIN`, then the manager's `PATH`.
-- [Sidecar](../installation/sidecar.md): install the CLI in the container.
+- Sidecar: install the CLI [in your image](../installation/sidecar.md#agent-clis).
 
 ## Agent exits at start
 

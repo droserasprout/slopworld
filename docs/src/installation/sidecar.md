@@ -39,6 +39,15 @@ Never mount `/`, your home, the sidecar's config or data directories, or a conta
 engine socket: agents would own the host. The container refuses Docker, Podman,
 containerd and CRI-O sockets by name.
 
+<a id="agent-clis"></a>
+
+The published image contains no agent CLIs, and mounting their configuration does not add
+them. To run agents, build an image `FROM ghcr.io/droserasprout/slopworld` that installs
+yours, point `image:` in `compose.yaml` at it, and set `SLOPD_PULL_POLICY=never` in
+`.env`. A CLI installed in a running container is lost when the container is recreated.
+
+Then start it:
+
 ```sh
 docker compose up -d
 ```
@@ -46,10 +55,6 @@ docker compose up -d
 The first start writes `config.toml` with a random token and pulls
 `ghcr.io/droserasprout/slopworld` at `SLOPD_VERSION` (default `latest`), or with
 `SLOPD_PULL_POLICY=build` builds your checkout.
-
-Before running agents, build an image `FROM ghcr.io/droserasprout/slopworld` with
-your agent CLIs, point `image:` in `compose.yaml` at it, and set
-`SLOPD_PULL_POLICY=never`.
 
 ## Connect from the host
 

@@ -7,8 +7,8 @@ Have an agent write a file, then a worker review it. First set up the
 ## Prepare your tools
 
 Install agent CLIs on the [daemon's `PATH`](../installation/linux.md#start-the-daemon)
-(in sidecar mode, inside the container). Built-in presets cover `codex`, `claude`, `pi`
-and `opencode`; for another CLI add a [custom preset](../workspace/command-presets.md#custom-presets).
+(in sidecar mode, [in your image](../installation/sidecar.md#agent-clis)). Built-in
+presets cover `codex`, `claude`, `pi` and `opencode`; for another CLI add a [custom preset](../workspace/command-presets.md#custom-presets).
 Shells come from executable entries in `/etc/shells`.
 
 Pick a shell in **Settings > Commands > Defaults** and fonts, colors, UI scale and cursor
