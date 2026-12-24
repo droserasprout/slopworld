@@ -27,8 +27,8 @@ deps-audit: deps-audit-rust deps-audit-client
 # Check the workspace and desktop shell Rust locks against RustSec and the license allow-list (deny.toml)
 [group('deps-update')]
 deps-audit-rust:
-    cargo deny --manifest-path Cargo.toml check --config deny.toml advisories licenses
-    cargo deny --manifest-path web/src-tauri/Cargo.toml check --config deny.toml advisories licenses
+    cargo deny --manifest-path Cargo.toml --config deny.toml check advisories licenses
+    cargo deny --manifest-path web/src-tauri/Cargo.toml --config deny.toml check advisories licenses
 
 # Check the client's shipped npm packages against the npm advisory database
 [group('deps-update')]

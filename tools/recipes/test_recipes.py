@@ -313,7 +313,7 @@ if tool == os.environ.get("RECIPE_TEST_FAIL"):
 
     def test_dependency_audit_covers_both_rust_locks_and_shipped_npm_packages(self) -> None:
         self.run_recipe('deps-audit')
-        policy = ['check', '--config', 'deny.toml', 'advisories', 'licenses']
+        policy = ['--config', 'deny.toml', 'check', 'advisories', 'licenses']
         self.assertEqual(
             [(call['cwd'], call['args']) for call in self.calls('cargo')],
             [
