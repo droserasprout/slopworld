@@ -34,7 +34,7 @@ cards and moves them to done, deletes the worktree's ignored files, then removes
 worktree and branch. It never merges, rebases, stashes or pushes.
 
 Landing needs the root token, or **Land worktrees** and **Manage worktrees** in the
-agent's **Edit agent > Permissions**. Workers an agent spawns never get it.
+agent's **Edit > Permissions**. Workers an agent spawns never get it.
 
 Land refuses while:
 
@@ -53,8 +53,12 @@ If a demo VM runs this worktree, switch it to another one first.
 **Override.** Root may override checklist, review and check blockers. Skipping the checks
 takes a reason, recorded on the cards.
 
-**If landing stops partway.** Once the fast-forward is recorded, **Land again** finishes
-the rest. Otherwise move the cards to done and remove the worktree by hand.
+**If landing stops partway.**
+
+- The fast-forward failed: nothing has landed. Fix the error and land again.
+- It succeeded but could not be recorded: move the cards to done and remove the worktree
+  by hand.
+- It was recorded: **Land again** finishes the rest.
 
 **From a shell.** Use `slopctl worktree land`. To land by hand, merge in a terminal, then
 [remove the worktree](project-worktrees.md#remove-a-worktree).

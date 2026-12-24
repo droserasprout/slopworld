@@ -20,8 +20,9 @@ systemctl --user daemon-reload
 systemctl --user try-restart slopd.service
 ```
 
-Agents and shells keep running their old processes until you restart them: **Agent:
-Restart** in the command palette, or **Stop** and **Start** in the agent list.
+Agents and shells keep running their old processes. Restart an agent with **Agent:
+Restart** in the command palette, or **Stop** and **Start** in the agent list. **Stop**
+a host shell and open a new one.
 Open tabs mark the host in the top bar (on a phone, in the agent list) and offer
 **Update available · Reload** in its menu. They reload themselves if old client code fails
 to load, unless changes are unsaved.

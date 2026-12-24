@@ -112,7 +112,7 @@ removes that protection or adds access:
 | GPG | keys stay hidden by `global` | `gpg`: agent sockets, configuration, public keyring |
 | GitHub and GitLab | `hide-forges` | `forges` |
 | Cloud | `hide-cloud` | `cloud` |
-| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | all of these are visible to the agent |
+| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | `hide-secrets` is off; other presets still hide what they list, such as `hide-cloud` |
 | Browser profiles | `hide-browsers` | profiles are visible to the agent |
 | Startup files | `protect-startup`: shell, session, window manager, Git and tmux startup files read-only | these files are writable |
 | Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | no access added | the matching preset |

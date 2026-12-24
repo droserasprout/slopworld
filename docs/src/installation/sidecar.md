@@ -52,9 +52,10 @@ Then start it:
 docker compose up -d
 ```
 
-The first start writes `config.toml` with a random token and pulls
-`ghcr.io/droserasprout/slopworld` at `SLOPD_VERSION` (default `latest`), or with
-`SLOPD_PULL_POLICY=build` builds your checkout.
+The first start writes `config.toml` with a random token. `SLOPD_PULL_POLICY` decides
+where the image comes from: by default Compose pulls `ghcr.io/droserasprout/slopworld` at
+`SLOPD_VERSION` (default `latest`), `never` uses your local image, and `build` builds your
+checkout.
 
 ## Connect from the host
 

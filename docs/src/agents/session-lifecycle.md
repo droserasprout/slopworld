@@ -17,8 +17,8 @@
 **Agent: Restart** and **Agent: Reset private state** are in the command palette; the
 agent editor also has **Reset private state**. From a shell, run
 `slopctl agent restart NAME`. Resume is also **R** and in the command palette; workers and
-host shells have no Resume. **Autostart** starts an agent
-with the daemon; one you stop stays stopped until then. See also
+host shells have no Resume. With **Start with the daemon** ticked in its editor, an agent
+starts when the daemon does; one you stop stays stopped until then. See also
 [auto-resume](configuring-agents.md#preview-and-restart) and
 [Applying changes](../customization/settings.md#applying-changes).
 
