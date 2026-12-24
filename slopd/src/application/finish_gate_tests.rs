@@ -4,7 +4,7 @@ use super::*;
 use crate::config::{CheckCfg, Config, FinishGate, ProjectCfg, SessionCfg};
 use crate::tasks::Participant;
 use crate::test_support::run_git;
-use crate::worktrees::{Store, Worktree, WorktreePhase};
+use crate::worktrees::WorktreePhase;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -57,32 +57,7 @@ impl Fixture {
             sessions: vec![worker],
             ..Default::default()
         });
-        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
-        crate::worktrees::allocate(&root, &path, "feature", &base)
-            .await
-            .unwrap();
-        manager
-            .save_worktrees(&Store {
-                worktrees: vec![Worktree {
-                    id: TREE.into(),
-                    project_id: PROJECT.into(),
-                    name: "feature".into(),
-                    path: path.to_string_lossy().into_owned(),
-                    repository: root
-                        .join(".git")
-                        .canonicalize()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                    managed: true,
-                    initial_branch: "feature".into(),
-                    base,
-                    phase: WorktreePhase::Ready,
-                    ..Default::default()
-                }],
-            })
-            .await
-            .unwrap();
+        crate::worktrees::tests::ready_feature(&manager, &root, &path, PROJECT, TREE).await;
         std::fs::write(path.join("feature.txt"), "feature").unwrap();
         run_git(&path, &["add", "feature.txt"]);
         run_git(&path, &["commit", "-qm", "Add the feature"]);

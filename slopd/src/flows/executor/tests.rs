@@ -16,7 +16,6 @@ use crate::flows::api::values;
 use crate::flows::events::Actor;
 use crate::flows::exec::{ChildRuns, Executor};
 use crate::test_support::run_git;
-use crate::worktrees::{Store, Worktree, WorktreePhase};
 
 pub(super) const PROJECT: &str = "2222222222222222";
 pub(super) const ELSEWHERE: &str = "6666666666666666";
@@ -124,32 +123,7 @@ impl Fixture {
         };
         edit(&mut config);
         let manager = crate::session::test_manager(config);
-        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
-        crate::worktrees::allocate(&root, &tree, "feature", &base)
-            .await
-            .unwrap();
-        manager
-            .save_worktrees(&Store {
-                worktrees: vec![Worktree {
-                    id: TREE.into(),
-                    project_id: PROJECT.into(),
-                    name: "feature".into(),
-                    path: tree.to_string_lossy().into_owned(),
-                    repository: root
-                        .join(".git")
-                        .canonicalize()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                    managed: true,
-                    initial_branch: "feature".into(),
-                    base,
-                    phase: WorktreePhase::Ready,
-                    ..Default::default()
-                }],
-            })
-            .await
-            .unwrap();
+        crate::worktrees::tests::ready_feature(&manager, &root, &tree, PROJECT, TREE).await;
         std::fs::write(tree.join("feature.txt"), "feature").unwrap();
         run_git(&tree, &["add", "feature.txt"]);
         run_git(&tree, &["commit", "-qm", "Add the feature"]);

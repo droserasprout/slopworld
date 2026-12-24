@@ -3,7 +3,6 @@
 use super::*;
 use crate::config::{Config, SessionCfg};
 use crate::test_support::run_git;
-use crate::worktrees::Store as WorktreeStore;
 use std::time::Instant;
 
 const PROJECT: &str = "2222222222222222";
@@ -39,32 +38,7 @@ impl Fixture {
             sessions,
             ..Default::default()
         });
-        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
-        crate::worktrees::allocate(&root, &path, "feature", &base)
-            .await
-            .unwrap();
-        manager
-            .save_worktrees(&WorktreeStore {
-                worktrees: vec![Worktree {
-                    id: TREE.into(),
-                    project_id: PROJECT.into(),
-                    name: "feature".into(),
-                    path: path.to_string_lossy().into_owned(),
-                    repository: root
-                        .join(".git")
-                        .canonicalize()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                    managed: true,
-                    initial_branch: "feature".into(),
-                    base,
-                    phase: WorktreePhase::Ready,
-                    ..Default::default()
-                }],
-            })
-            .await
-            .unwrap();
+        crate::worktrees::tests::ready_feature(&manager, &root, &path, PROJECT, TREE).await;
         std::fs::create_dir_all(path.join("web")).unwrap();
         std::fs::write(path.join("web/a.txt"), "a").unwrap();
         run_git(&path, &["add", "web/a.txt"]);

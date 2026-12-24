@@ -62,6 +62,43 @@ pub(crate) fn repo() -> PathBuf {
     path
 }
 
+/// Checks out branch `feature` of the repository `root` at `path`, and stores it as the
+/// ready managed worktree `id` of `project`.
+pub(crate) async fn ready_feature(
+    manager: &crate::session::SessionRuntime,
+    root: &Path,
+    path: &Path,
+    project: &str,
+    id: &str,
+) {
+    let base = crate::test_support::run_git(root, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    allocate(root, path, "feature", &base).await.unwrap();
+    manager
+        .save_worktrees(&Store {
+            worktrees: vec![Worktree {
+                id: id.into(),
+                project_id: project.into(),
+                name: "feature".into(),
+                path: path.to_string_lossy().into_owned(),
+                repository: root
+                    .join(".git")
+                    .canonicalize()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+                managed: true,
+                initial_branch: "feature".into(),
+                base,
+                phase: WorktreePhase::Ready,
+                ..Default::default()
+            }],
+        })
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn restricted_worktree_creation() {
     let root = repo();

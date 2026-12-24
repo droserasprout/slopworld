@@ -5,7 +5,6 @@ use crate::application::boards::{Editor, ReviewHead, WorktreeTarget};
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::shared::wire::{BoardEdit, ProjectBoard};
 use crate::test_support::run_git;
-use crate::worktrees::Store;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -47,32 +46,7 @@ impl Fixture {
             sessions,
             ..Default::default()
         });
-        let base = run_git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
-        crate::worktrees::allocate(&root, &path, "feature", &base)
-            .await
-            .unwrap();
-        manager
-            .save_worktrees(&Store {
-                worktrees: vec![Worktree {
-                    id: TREE.into(),
-                    project_id: PROJECT.into(),
-                    name: "feature".into(),
-                    path: path.to_string_lossy().into_owned(),
-                    repository: root
-                        .join(".git")
-                        .canonicalize()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                    managed: true,
-                    initial_branch: "feature".into(),
-                    base,
-                    phase: WorktreePhase::Ready,
-                    ..Default::default()
-                }],
-            })
-            .await
-            .unwrap();
+        crate::worktrees::tests::ready_feature(&manager, &root, &path, PROJECT, TREE).await;
         let app = Application::from_runtime(&manager);
         let fixture = Self {
             manager,
