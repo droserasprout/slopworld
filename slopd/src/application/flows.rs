@@ -1046,8 +1046,7 @@ impl Flows {
             return Err(no_flow(name));
         }
         let stored = project.flows.get(name).cloned().unwrap_or_default();
-        let loaded = files.loaded_flows(name);
-        let current = access::effective_settings(&project.flows, name, &loaded);
+        let current = access::effective_settings(&project.flows, name, &files.loaded_flows(name));
         caller.may_change(&project.id)?;
         let saved = self
             .saved_state_with(&config, &project, files, name, prepared.parts)
@@ -1059,10 +1058,14 @@ impl Flows {
         };
         match settled {
             Settled::Apply(next) => {
-                let approved = change.approved == Some(true);
+                // The policy refuses an approval while the loads are unknown.
+                let approved = match saved.loads {
+                    Ok(loaded) if change.approved == Some(true) => loaded,
+                    Ok(_) | Err(_) => Vec::new(),
+                };
                 // The stored settings may say Approved already while a file the flow loads
                 // holds it: the approval is then the loaded files' alone.
-                let approves_loaded = approved && access::loads_pending(&project.flows, &loaded);
+                let approves_loaded = access::loads_pending(&project.flows, &approved);
                 if next != stored || approves_loaded || !project.flows.contains_key(name) {
                     let project_id = project.id.clone();
                     let flow = name.to_owned();
@@ -1070,9 +1073,7 @@ impl Flows {
                         .update_cfg(ConfigMutation::Projects, move |cfg| {
                             let project = project_mut(cfg, &project_id)?;
                             project.flows.insert(flow, next);
-                            if approved {
-                                access::approve_loaded(&mut project.flows, &loaded);
-                            }
+                            access::approve_loaded(&mut project.flows, &approved);
                             Ok(())
                         })
                         .await?;
@@ -1471,6 +1472,9 @@ struct SavedState {
     /// False when no child could check it (a busy host): `valid` then says nothing, and what
     /// depends on it waits for a check that ran.
     settled: bool,
+    /// The files it loads, by flow name; `Err` names one that does not parse
+    /// ([`ProjectFiles::resolved_loads`]).
+    loads: std::result::Result<Vec<String>, String>,
 }
 
 impl SavedState {
@@ -1478,6 +1482,7 @@ impl SavedState {
         FlowState {
             review_hash: &self.review_hash,
             valid: self.valid,
+            unparsed: self.loads.as_ref().err().map(String::as_str),
         }
     }
 }
@@ -1529,6 +1534,7 @@ impl Flows {
             review_hash,
             valid: view.report.summary.valid,
             settled: view.settled,
+            loads: files.resolved_loads(name),
         }
     }
 }

@@ -312,7 +312,9 @@ approved. When an agent changes a flow or a file it loads, or your own save adds
 the flow turns Off until you read it and select **Approve** beside its source, or run
 `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints. Approval
 covers the version you saw and every file it loads, and approves those too: if any of them changed since you read it,
-nothing is approved. Until then only you may dry-run the flow.
+nothing is approved. Until then only you may dry-run the flow. While the flow or a file it
+loads cannot be parsed, what it loads is unknown: approval is refused and names the file to fix.
+An approval in the Inbox that is refused shows a notice with the reason.
 
 A flow that is On stops starting runs, and shows as awaiting approval, while a file it loads
 awaits yours, even if you approved the flow before. Earlier versions approved the flow alone,

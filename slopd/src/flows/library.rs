@@ -189,6 +189,33 @@ impl ProjectFiles {
             .collect()
     }
 
+    /// The other flows whose files the saved `name` really loads, transitively: what an
+    /// approval of it may approve. Unlike [`Self::loaded_flows`] it never guesses: `Err` names
+    /// the first file it reaches that does not parse, whose loads are unknown.
+    pub(crate) fn resolved_loads(&self, name: &str) -> Result<Vec<String>, String> {
+        let entry = flow_file(name);
+        let mut seen = BTreeSet::new();
+        let mut resolved = Vec::new();
+        let mut pending = vec![entry.clone()];
+        while let Some(file) = pending.pop() {
+            // A file that does not exist loads nothing, and there is nothing to approve in it.
+            let Some(text) = self.flows.get(&file) else {
+                continue;
+            };
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            let Some(loads) = self.loads_of(text) else {
+                return Err(file);
+            };
+            pending.extend(loads.iter().cloned());
+            if file != entry {
+                resolved.extend(file.strip_suffix(".star").map(str::to_owned));
+            }
+        }
+        Ok(resolved)
+    }
+
     /// The entry and every file it loads, transitively, with their texts (None: missing).
     fn covered<'t>(&'t self, name: &str, text: &'t str) -> BTreeMap<String, Option<&'t str>> {
         let entry = flow_file(name);

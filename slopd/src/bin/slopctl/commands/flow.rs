@@ -683,7 +683,7 @@ impl Flows<'_> {
 
     /// Approve exactly the version the user reviewed, named by its review hash (the source and
     /// every file it loads): the daemon refuses when either changed, so a replacement made
-    /// before or during the review is never approved in its place.
+    /// before or during the review is never approved in its place, and when one does not parse.
     fn approve(&self, flow: &FlowName, hash: Option<&str>) -> Result<(), String> {
         let hash = hash.map(str::trim).unwrap_or_default();
         if hash.is_empty() {
@@ -715,7 +715,7 @@ impl Flows<'_> {
                 Ok(())
             }
             Err(error) if error.kind == FailureKind::Refused(409) => Err(format!(
-                "Nothing approved: flow {} or a file it loads is no longer {hash} ({}). Review it again with `slopctl flow show {}`.",
+                "Nothing approved for flow {} at {hash}: {} Review it again with `slopctl flow show {}`.",
                 flow.name, error.message, flow.name
             )),
             Err(error) => Err(error.message),

@@ -433,7 +433,7 @@ fn a_version_replaced_before_approve_starts_is_not_approved() {
     // another, so the reviewed hash is refused and nothing is approved.
     let (endpoint, server) = serve(
         "409 Conflict",
-        r#"{"error":"the saved version is not the approved hash"}"#,
+        r#"{"error":"The saved version is not the approved hash."}"#,
     );
     let error = run(
         &endpoint,
@@ -446,7 +446,7 @@ fn a_version_replaced_before_approve_starts_is_not_approved() {
     .unwrap_err();
     assert!(
         error.starts_with(&format!(
-            "Nothing approved: flow deliver or a file it loads is no longer {FULL_HASH}"
+            "Nothing approved for flow deliver at {FULL_HASH}: The saved version is not the approved hash. "
         )),
         "{error}"
     );

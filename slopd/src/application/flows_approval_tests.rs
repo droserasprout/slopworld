@@ -348,6 +348,62 @@ async fn an_agents_library_edit_never_runs_unapproved() {
     );
 }
 
+/// The user answered Approve on a version that reaches a file that does not parse.
+#[tokio::test]
+async fn an_answer_approves_nothing_while_a_loaded_file_does_not_parse() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let bob = caller(&app, "bob").await;
+    let main = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"Main\", on=start(), main=main)\n";
+    for (name, text) in [
+        ("lib", "def one():\n    return 1\n"),
+        ("main", main),
+        ("other", FLOW),
+    ] {
+        save(&app, &bob, name, text, None).await.expect(name);
+    }
+    let before = app.config_authority.snapshot().await.projects[0]
+        .flows
+        .clone();
+    flows
+        .set_settings(&bob, "own", "main", turn(FlowMode::On))
+        .await
+        .expect("asks");
+    let request = settings(&app, "main")
+        .await
+        .and_then(|s| s.approval_request)
+        .expect("a request");
+    answer(&app, &request.decision, APPROVE).await;
+    // The request names the broken version, so its hash alone does not refuse it.
+    std::fs::write(flow_dir(&app).join("lib.star"), "def (:\n").expect("broken on disk");
+    let broken = review(&app, "main").await;
+    app.config_authority.write().await.projects[0]
+        .flows
+        .get_mut("main")
+        .and_then(|s| s.approval_request.as_mut())
+        .expect("a request")
+        .hash = broken;
+
+    let mut events = app.services.subscribe();
+    flows.maintain().await;
+    let now = app.config_authority.snapshot().await.projects[0]
+        .flows
+        .clone();
+    assert_eq!(now, before, "the request is cleared and nothing approved");
+    let notice = loop {
+        let message = events.try_recv().expect("the user is told");
+        if let crate::application::Event::Notification { notification } = message.event() {
+            break notification.clone();
+        }
+    };
+    assert_eq!(notice.title, "Flow main was not approved");
+    assert!(
+        notice.body.starts_with("`lib.star` cannot be parsed"),
+        "{}",
+        notice.body
+    );
+}
+
 #[tokio::test]
 async fn an_agent_asks_before_turning_on_the_users_flow() {
     let app = app();

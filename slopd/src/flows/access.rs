@@ -17,7 +17,8 @@
 //!   load: the user's save, or settings change, of such a flow marks it ([`loads_pending`]), and
 //!   starts and views read it so whether marked or not ([`effective_settings`]).
 //! - Approval names the saved version it covers: the flow and every file it loads, which it
-//!   approves too ([`approve_loaded`]).
+//!   approves too ([`approve_loaded`]). While one of them does not parse, what the flow loads
+//!   is unknown: that holds the flow, and refuses its approval.
 //! - An agent turns on (On or Dry run) without asking only a flow the user approved; otherwise
 //!   the user decides in the Inbox (`application::flows`).
 
@@ -151,7 +152,8 @@ pub(crate) fn effective_settings(
 }
 
 /// Approves the files an approved flow loads: the approval covered their code, and one left
-/// awaiting approval would hold the flow again at its next save.
+/// awaiting approval would hold the flow again at its next save. `loaded` are the files it
+/// really loads (`ProjectFiles::resolved_loads`), never a guess.
 pub(crate) fn approve_loaded(flows: &mut BTreeMap<String, FlowSettingsCfg>, loaded: &[String]) {
     for file in loaded {
         if let Some(settings) = flows.get_mut(file)
@@ -223,6 +225,8 @@ pub(crate) struct FlowState<'a> {
     pub(crate) review_hash: &'a str,
     /// The saved source passed every check and test.
     pub(crate) valid: bool,
+    /// The flow's file, or one it loads, that does not parse: what else it loads is unknown.
+    pub(crate) unparsed: Option<&'a str>,
 }
 
 /// What an accepted settings change does.
@@ -236,7 +240,7 @@ pub(crate) enum Settled {
 }
 
 /// What `change` does, or why it is refused. Approving is the user's alone and names the
-/// saved version; turning on (On or Dry run) needs a valid flow. The user turns a flow awaiting
+/// saved version, whose loads must all be known; turning on (On or Dry run) needs a valid flow. The user turns a flow awaiting
 /// approval to Dry run but approves it before On; an agent's request to turn on any flow the
 /// user has not approved asks the user.
 pub(crate) fn change_settings(
@@ -266,6 +270,11 @@ pub(crate) fn change_settings(
                     ));
                 }
                 Some(_) => {}
+            }
+            if let Some(file) = state.unparsed {
+                return Err(Refusal::Conflict(format!(
+                    "`{file}` cannot be parsed, so which files the flow loads is unknown and nothing was approved. Fix that file, then review the flow and approve it."
+                )));
             }
         }
         next.approval = match (approved, current.approval) {

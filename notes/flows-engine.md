@@ -162,7 +162,11 @@ executor issues after its first suspension are not covered: the `Executor` contr
   flows and views derive the approval from the files they read (`access::effective_settings`),
   never from the stored settings alone. A stored Approved parent of a pending file is not
   grandfathered: earlier daemons approved the parent alone and kept no hash of what was
-  reviewed. Approving it again changes only the loaded files' settings. Nothing else narrows a run to its author's permissions.
+  reviewed. Approving it again changes only the loaded files' settings. The guess that an
+  unparsable file loads everything only ever holds flows; it never grants. Approvals write to
+  `ProjectFiles::resolved_loads` alone, and `access::change_settings` refuses one while a file
+  the flow reaches does not parse, for the routes and for a settled Inbox question (which then
+  raises a notice). A library without `flow()` parses, so it stays approvable. Nothing else narrows a run to its author's permissions.
 - A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
 - The trigger event's value and the wall-time deadline are fixed at start and kept under
   the reserved `$engine` inputs key (`engine/meta.rs`); views and evaluation strip it.

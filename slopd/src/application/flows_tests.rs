@@ -691,6 +691,112 @@ async fn an_agents_save_resets_a_loader_that_does_not_parse() {
     );
 }
 
+/// A file that does not parse may load anything, which holds the flow; its approval must not
+/// approve the guess.
+#[tokio::test]
+async fn an_approval_is_refused_while_a_file_the_flow_reaches_does_not_parse() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    let approve = async |name: &str| {
+        let approve = SettingsChange {
+            approved: Some(true),
+            approved_hash: Some(review(&app, name).await),
+            ..SettingsChange::default()
+        };
+        flows.set_settings(&host, "own", name, approve).await
+    };
+    let uses = "load(\"middle.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
+    let middle = "load(\"lib.star\", _one = \"one\")\n\ndef one():\n    return _one()\n";
+    let library = "def one():\n    return 1\n";
+    for (name, text) in [
+        ("lib", library),
+        ("middle", middle),
+        ("m", FLOW),
+        ("uses", uses),
+    ] {
+        save(&app, &host, name, text, None).await.expect(name);
+    }
+    for name in ["m", "uses"] {
+        let on = SettingsChange {
+            mode: Some(FlowMode::On),
+            ..SettingsChange::default()
+        };
+        flows
+            .set_settings(&host, "own", name, on)
+            .await
+            .expect("on");
+        approve(name).await.expect("approved");
+    }
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "other", FLOW_2, None)
+        .await
+        .expect("bob's flow, which nothing loads");
+    let before = app.config_authority.snapshot().await.projects[0]
+        .flows
+        .clone();
+    assert_eq!(before["other"].approval, FlowApproval::Pending);
+
+    // `m` is broken itself, `uses` two loads down.
+    for (flow, file, text) in [("m", "m.star", FLOW), ("uses", "lib.star", library)] {
+        std::fs::write(flow_dir(&app).join(file), "def (:\n").expect("broken on disk");
+        flows.maintain().await;
+        let refusal = refused(approve(flow).await);
+        assert!(
+            matches!(&refusal, Refusal::Conflict(message) if message.starts_with(&format!("`{file}` cannot be parsed"))),
+            "{refusal:?}"
+        );
+        let now = app.config_authority.snapshot().await.projects[0]
+            .flows
+            .clone();
+        assert_eq!(now, before, "{flow}: nothing was approved");
+        std::fs::write(flow_dir(&app).join(file), text).expect("fixed on disk");
+        flows.maintain().await;
+        approve(flow).await.expect("approved once fixed");
+        let now = app.config_authority.snapshot().await.projects[0]
+            .flows
+            .clone();
+        assert_eq!(now, before, "{flow}: `other` is not part of it");
+    }
+}
+
+/// A library declares no flow, so its check calls it invalid; it parses all the same.
+#[tokio::test]
+async fn a_library_is_approved_alone_and_through_the_flows_that_load_it() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let approve = async |name: &str| {
+        let approve = SettingsChange {
+            approved: Some(true),
+            approved_hash: Some(review(&app, name).await),
+            ..SettingsChange::default()
+        };
+        flows
+            .set_settings(&Caller::Host, "own", name, approve)
+            .await
+            .expect("approved")
+    };
+    let state = async |name: &str| settings(&app, name).await.expect("settings").approval;
+    let bob = caller(&app, "bob").await;
+    let uses = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
+    let first = "def one():\n    return 1\n";
+    save(&app, &bob, "lib", first, None).await.expect("lib");
+    save(&app, &bob, "uses", uses, None).await.expect("uses");
+    let view = approve("lib").await;
+    assert!(!view.report.summary.valid, "it declares no flow");
+    assert_eq!(view.settings.approval, FlowApproval::Approved);
+    assert_eq!(state("uses").await, FlowApproval::Pending);
+
+    let second = "def one():\n    return 2\n";
+    save(&app, &bob, "lib", second, Some(&hash(first)))
+        .await
+        .expect("bob edits it");
+    assert_eq!(state("lib").await, FlowApproval::Pending);
+    let view = approve("uses").await;
+    assert_eq!(view.settings.approval, FlowApproval::Approved);
+    assert_eq!(state("lib").await, FlowApproval::Approved);
+}
+
 #[tokio::test]
 async fn an_approval_names_the_loaded_files_as_the_user_reviewed_them() {
     let app = app();

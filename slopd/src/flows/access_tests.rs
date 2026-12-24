@@ -127,6 +127,7 @@ fn state(valid: bool) -> FlowState<'static> {
     FlowState {
         review_hash: "h1",
         valid,
+        unparsed: None,
     }
 }
 

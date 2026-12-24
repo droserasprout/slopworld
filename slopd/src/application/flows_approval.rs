@@ -6,7 +6,8 @@
 //!
 //! - Approving approves that version and applies the requested mode, through the same policy
 //!   as the user's own settings change (`flows::access::change_settings`); a flow that can no
-//!   longer turn on keeps the approval and stays as it was.
+//!   longer turn on keeps the approval and stays as it was. An approval the policy refuses (a
+//!   file the flow loads does not parse) changes nothing, and a notice tells the user why.
 //! - A save of the flow, any other settings change, or a file edited or deleted on disk
 //!   settles the request: its decision is withdrawn. Rejecting, expiry or withdrawal (the agent's own, or
 //!   the Inbox's when the agent is gone) clears it.
@@ -21,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Flows, ProjectFiles, Result, SavedState, flow_file, project_mut, too_many};
 use crate::application::inbox::{Inbox, Viewer};
+use crate::application::notifications::{NotificationDraft, NotificationKind};
 use crate::config::transactions::ConfigMutation;
 use crate::config::{ApprovalRequestCfg, FlowSettingsCfg, ProjectCfg};
 use crate::flows::access::{self, AgentCaller, Caller, SettingsChange, Settled};
@@ -38,6 +40,8 @@ enum Settle {
     Wait,
     /// Clear the request; withdraw its decision first when it is still open.
     Clear { withdraw: bool },
+    /// The user approved what cannot be approved: clear the request and say why.
+    Refused(String),
     /// The user approved: commit these settings.
     Apply(FlowSettingsCfg),
 }
@@ -136,6 +140,9 @@ impl Flows {
             if matches!(settling.settle, Settle::Clear { withdraw: true }) {
                 self.withdraw(&settling.decision, Actor::Daemon).await;
             }
+            if let Settle::Refused(reason) = &settling.settle {
+                self.notify_refused(&settling.flow, reason).await;
+            }
         }
         let mut projects: Vec<String> = committed.iter().map(|s| s.project.clone()).collect();
         projects.dedup();
@@ -143,6 +150,23 @@ impl Flows {
             self.changed(&project).await;
         }
         Ok(())
+    }
+
+    /// Tells the user their approval in the Inbox did nothing: the decision is closed, so
+    /// nothing else would. An informational notice, as `notify.host` raises.
+    async fn notify_refused(&self, flow: &str, reason: &str) {
+        let config = self.config().await;
+        self.app.services.notifications.raise(
+            &config.daemon.notifications,
+            NotificationDraft {
+                kind: NotificationKind::TurnEnded,
+                session: String::new(),
+                title: format!("Flow {flow} was not approved"),
+                body: reason.to_owned(),
+                task_id: String::new(),
+                decision: None,
+            },
+        );
     }
 
     /// The settlements still valid under the exclusive boundary and the write lock, committed:
@@ -180,7 +204,9 @@ impl Flows {
                             next.clone_into(settings);
                             access::approve_loaded(flows, &settling.loaded);
                         }
-                        Settle::Wait | Settle::Clear { .. } => settings.approval_request = None,
+                        Settle::Wait | Settle::Clear { .. } | Settle::Refused(_) => {
+                            settings.approval_request = None;
+                        }
                     }
                     committed.push(settling);
                 }
@@ -226,7 +252,8 @@ impl Flows {
                     flow: name.clone(),
                     decision: request.decision.clone(),
                     read: settings.clone(),
-                    loaded: files.loaded_flows(name),
+                    // Unknown loads refuse the approval, so nothing applies them.
+                    loaded: files.resolved_loads(name).unwrap_or_default(),
                     settle,
                 });
             }
@@ -309,8 +336,8 @@ fn has_requests(config: &crate::config::Config) -> bool {
 }
 
 /// The settings an approval gives: the named version approved and the requested mode, as the
-/// user's own change would; approved alone when the flow can no longer turn on, and nothing
-/// when the version changed.
+/// user's own change would; approved alone when the flow can no longer turn on, and refused
+/// when the version changed or what it loads is unknown.
 fn approved(
     settings: &FlowSettingsCfg,
     request: &ApprovalRequestCfg,
@@ -327,7 +354,8 @@ fn approved(
         Ok(Settled::Ask(_)) | Err(_) => {
             match access::change_settings(&Caller::Host, settings, state, &approve(None)) {
                 Ok(Settled::Apply(next)) => Settle::Apply(next),
-                Ok(Settled::Ask(_)) | Err(_) => Settle::Clear { withdraw: false },
+                Ok(Settled::Ask(_)) => Settle::Clear { withdraw: false },
+                Err(refusal) => Settle::Refused(refusal.message().to_owned()),
             }
         }
     }
