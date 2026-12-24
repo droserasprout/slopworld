@@ -349,6 +349,44 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
 }
 
 #[tokio::test]
+async fn an_agents_save_below_a_deleted_library_resets_the_flows_above_it() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let deep = "def one():\n    return 1\n";
+    let middle = "load(\"deep.star\", _one = \"one\")\n\ndef two():\n    return _one() + 1\n";
+    let top = "load(\"middle.star\", \"two\")\n\ndef main():\n    return two()\n\nflow(name=\"T\", on=start(), main=main)\n";
+    for (name, text) in [("deep", deep), ("middle", middle), ("top", top)] {
+        save(&app, &Caller::Host, name, text, None)
+            .await
+            .expect(name);
+    }
+    let on = SettingsChange {
+        mode: Some(FlowMode::On),
+        ..SettingsChange::default()
+    };
+    flows
+        .set_settings(&Caller::Host, "own", "top", on)
+        .await
+        .expect("on");
+
+    let bob = caller(&app, "bob").await;
+    flows.delete(&bob, "own", "middle").await.expect("deletes");
+    let changed = "def one():\n    return 99\n";
+    save(&app, &bob, "deep", changed, Some(&hash(deep)))
+        .await
+        .expect("bob edits the library below");
+    save(&app, &Caller::Host, "middle", middle, None)
+        .await
+        .expect("the user restores the library");
+    let top = settings(&app, "top").await.expect("settings");
+    assert_eq!(
+        (top.mode, top.approval),
+        (FlowMode::Off, FlowApproval::Pending),
+        "the user's flow would run bob's code"
+    );
+}
+
+#[tokio::test]
 async fn an_agents_library_edit_marks_a_disk_written_loader_for_review() {
     let app = app();
     let flows = Flows::new(&app);

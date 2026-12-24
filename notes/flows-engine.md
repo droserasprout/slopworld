@@ -148,7 +148,8 @@ executor issues after its first suspension are not covered: the `Executor` contr
   the wall time passed, fails the run there. `host_commands` is exactly the flow's
   `limits(host_commands=)`.
 - Flows have no owner. What bounds an agent-written flow is the user's approval: an agent's
-  save of a flow, or of a file it loads, turns it Off with `FlowApproval::Pending`, and only the
+  save of a flow, or of a file it loads (a flow whose loads cannot all be read counts as
+  loading every file), turns it Off with `FlowApproval::Pending`, and only the
   user approves, by review hash. Nothing else narrows a run to its author's permissions.
 - A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
 - The trigger event's value and the wall-time deadline are fixed at start and kept under

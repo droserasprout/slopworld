@@ -185,8 +185,9 @@ impl ProjectFiles {
     }
 
     /// Flows (other than `name`) that load `name.star`, directly or through other files. A
-    /// file that does not parse counts as loading every other file: its loads are unknown, and
-    /// a fix outside the daemon would otherwise run what changed under it unreviewed.
+    /// file that does not parse, or that loads a file that is gone, counts as loading every
+    /// other file: what it reaches is unknown, and fixing it or restoring the missing file
+    /// would otherwise run what changed under it unreviewed.
     pub(crate) fn loaders_of(&self, name: &str) -> Vec<String> {
         // None: does not parse.
         let loads: BTreeMap<&str, Option<&BTreeSet<String>>> = self
@@ -200,9 +201,11 @@ impl ProjectFiles {
         loop {
             let before = found.len();
             for (file, loaded) in &loads {
-                let reaches = loaded
-                    .as_ref()
-                    .is_none_or(|loaded| loaded.iter().any(|path| found.contains(path)));
+                let reaches = loaded.as_ref().is_none_or(|loaded| {
+                    loaded
+                        .iter()
+                        .any(|path| found.contains(path) || !self.flows.contains_key(path))
+                });
                 if reaches {
                     found.insert((*file).to_owned());
                 }
