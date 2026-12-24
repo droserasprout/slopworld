@@ -14,6 +14,7 @@ mod clock;
 mod config;
 mod credentials;
 mod desktop;
+mod digest;
 mod doctor;
 mod emu;
 mod endpoint;

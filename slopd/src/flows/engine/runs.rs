@@ -15,8 +15,9 @@ use serde_json::Value as Json;
 
 use super::MAX_VALUE_BYTES;
 use super::capacity::{self, Settled};
-use super::evaluate::{Place, Sources, larger_than, sha256_hex, too_large_message};
+use super::evaluate::{Place, Sources, larger_than, too_large_message};
 use super::host::LiveWorker;
+use crate::digest::sha256_hex;
 use crate::flows::api::call::Call;
 use crate::flows::events::Outbox;
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, RunTrigger, WaitSpec};

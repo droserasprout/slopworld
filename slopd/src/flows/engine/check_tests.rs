@@ -97,7 +97,7 @@ fn the_summary_reads_the_declaration() {
         .collect();
     assert_eq!(inputs, vec!["worktree", "agent"]);
     assert_eq!(summary.key.as_deref(), Some("worktree"));
-    assert_eq!(summary.hash, sha256_hex(&deliver_with_limits()));
+    assert_eq!(summary.hash, sha256_hex(deliver_with_limits()));
 }
 
 #[test]

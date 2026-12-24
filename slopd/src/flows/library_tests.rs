@@ -197,8 +197,6 @@ fn changes_target_the_project_flow_directory_only() {
     }
 }
 
-use crate::flows::engine::evaluate::sha256_hex;
-
 #[test]
 fn the_review_hash_covers_the_flow_and_what_it_loads() {
     let flow = "load(\"mid.star\", \"f\")\n";

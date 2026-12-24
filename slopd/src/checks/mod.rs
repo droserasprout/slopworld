@@ -9,7 +9,6 @@
 //! what the check runs, which `inputs_changed` flags.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 pub(crate) mod runner;
 pub(crate) mod store;
@@ -97,10 +96,7 @@ pub(crate) struct CheckRun {
 pub(crate) const TAIL_BYTES: usize = 64 * 1024;
 
 pub(crate) fn command_sha(command: &str) -> String {
-    Sha256::digest(command.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::digest::sha256_hex(command)
 }
 
 /// Whether a change to `changed` needs a check with these path prefixes. A check with no

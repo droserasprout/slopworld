@@ -19,10 +19,11 @@ use starlark::syntax::AstModule;
 use starlark::syntax::ast::{ArgumentP, AstExpr, AstLiteral, ExprP};
 use starlark::typing::{AstModuleTypecheck, Interface};
 
-use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
+use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals};
 use super::testing::{TestFileError, TestResult, run_tests};
 use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
 use crate::config::timer_trigger::{Calendar, duration};
+use crate::digest::sha256_hex;
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
 use crate::shared::wire::FlowDiagram;

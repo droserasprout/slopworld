@@ -41,12 +41,13 @@ use crate::config::transactions::ConfigMutation;
 use crate::config::{
     Config, FlowApproval, FlowSettingsCfg, LibraryItemKind, ProjectCfg, valid_flow_name,
 };
+use crate::digest::sha256_hex;
 use crate::flows::access::{
     self, AgentCaller, Caller, FlowState, Refusal, SettingsChange, Settled,
 };
 use crate::flows::api::decl::FlowDecl;
 use crate::flows::engine::check::{CheckReport, CheckRequest, NoWorkspaceChecks};
-use crate::flows::engine::evaluate::{Sources, sha256_hex};
+use crate::flows::engine::evaluate::Sources;
 use crate::flows::engine::host::{FlowEntry, Gone, Granted, Held, RunGrant};
 use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, check_parts_isolated};
 use crate::flows::events::ColumnRef;
@@ -1735,7 +1736,7 @@ fn check_key(
         "tests": test_text.map(sha256_hex),
         "others": others,
     });
-    sha256_hex(&key.to_string())
+    sha256_hex(key.to_string())
 }
 
 /// The saved tests' revision (`FlowSummary.tests_hash`): sha256 of `NAME_test.star`, empty when

@@ -24,13 +24,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use starlark::syntax::AstModule;
 
 use super::api::dialect;
-use super::engine::evaluate::{Sources, sha256_hex};
+use super::engine::evaluate::Sources;
 #[cfg(test)]
 use super::engine::isolate::EvalUnavailable;
 use super::engine::isolate::loads_isolated;
 use super::engine::runs;
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
+use crate::digest::sha256_hex;
 use crate::storage::target::Target;
 use crate::storage::transaction::{Change, Mutation};
 

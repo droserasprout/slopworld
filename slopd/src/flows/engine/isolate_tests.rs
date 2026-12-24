@@ -77,10 +77,7 @@ async fn a_huge_repetition_in_checked_text_fails_the_check_cleanly() {
         diagnostic.message
     );
     assert!(!report.summary.valid);
-    assert_eq!(
-        report.summary.hash,
-        super::super::evaluate::sha256_hex(&text)
-    );
+    assert_eq!(report.summary.hash, crate::digest::sha256_hex(&text));
 }
 
 #[tokio::test]

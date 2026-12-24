@@ -55,7 +55,7 @@ async fn catalog_preference_coverage_and_immutable_bytes_share_a_hash() {
     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     let catalog: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let primary = &catalog["faces"][0];
-    let hash = cache::digest(FONT);
+    let hash = crate::digest::sha256_hex(FONT);
     assert_eq!(primary["hash"], hash);
     assert_eq!(primary["family"], family);
     assert_eq!(catalog["families"][0]["family"], family);

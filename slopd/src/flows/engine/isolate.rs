@@ -507,7 +507,7 @@ fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
     let mut summary = check::check_text(request.path, "", &Sources::new())
         .report
         .summary;
-    summary.hash = super::evaluate::sha256_hex(request.text);
+    summary.hash = crate::digest::sha256_hex(request.text);
     CheckParts {
         checked: CheckedText {
             report: CheckReport {

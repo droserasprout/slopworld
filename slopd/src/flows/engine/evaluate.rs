@@ -20,7 +20,6 @@ use allocative::Allocative;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sha2::{Digest, Sha256};
 use starlark::PrintHandler;
 use starlark::any::ProvidesStaticType;
 use starlark::codemap::FileSpanRef;
@@ -33,6 +32,7 @@ use starlark::values::{
 };
 
 use super::{MAX_JOURNAL, MAX_OPERATIONS, MAX_VALUE_BYTES, MAX_VALUE_DEPTH};
+use crate::digest::sha256_hex;
 use crate::flows::api::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
 use crate::flows::api::decl::{FlowDecl, MAIN};
 use crate::flows::api::values::from_json;
@@ -592,11 +592,6 @@ pub(crate) fn call_too_deep(call: &Call) -> bool {
         Json::Object(args) => args.values().any(too_deep),
         args => too_deep(args),
     }
-}
-
-pub(crate) fn sha256_hex(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 // ── Journal cap ────────────────────────────────────────────────────────

@@ -13,12 +13,12 @@ use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest, StillAd
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::{FlowAccess, ProjectCfg, valid_flow_name};
 use crate::credentials::Cap;
+use crate::digest::sha256_hex;
 use crate::flows::access::{Caller, Refusal, SettingsChange};
 use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Reply};
 use crate::flows::engine::actions::RunAction;
 use crate::flows::engine::check;
 use crate::flows::engine::dry::DryRunRequest;
-use crate::flows::engine::evaluate::sha256_hex;
 use crate::flows::engine::runs::RunFilter;
 use crate::flows::engine::starts::StartRequest;
 use crate::flows::engine::testing::TestResult;
@@ -97,7 +97,7 @@ pub(crate) async fn list_flows(
         templates: crate::flows::templates::wire_templates(),
         ..Default::default()
     };
-    reply.revision = content_hash(&reply.encode_to_vec());
+    reply.revision = sha256_hex(reply.encode_to_vec());
     if q.since.as_deref() == Some(reply.revision.as_str()) {
         return Ok(Proto(wire::FlowsReply {
             revision: reply.revision,
@@ -106,15 +106,6 @@ pub(crate) async fn list_flows(
         }));
     }
     Ok(Proto(reply))
-}
-
-/// sha256 of `bytes`, in hex.
-fn content_hash(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// The router admits a save or settings change staged (`staged_request`), holding no session
@@ -582,7 +573,7 @@ pub(crate) async fn list_runs(
         Some(None) => serde_json::json!({"all": true}),
         Some(Some(project)) => serde_json::json!({"project": project}),
     };
-    let revision = content_hash(
+    let revision = sha256_hex(
         serde_json::json!({
             "runs": engine_revision,
             "caller": caller.fingerprint(),
@@ -590,8 +581,7 @@ pub(crate) async fn list_runs(
             "flow": flow,
             "live": live,
         })
-        .to_string()
-        .as_bytes(),
+        .to_string(),
     );
     if q.since.as_deref() == Some(revision.as_str()) {
         return Ok(Proto(wire::RunsReply {

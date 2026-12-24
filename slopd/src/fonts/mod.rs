@@ -161,7 +161,10 @@ impl Store {
     fn bytes(&self, hash: &str) -> Result<Option<Vec<u8>>> {
         let read = || -> Result<Vec<u8>> {
             let data = fs::read(cache::object(&self.root, hash))?;
-            anyhow::ensure!(cache::digest(&data) == hash, "font object hash mismatch");
+            anyhow::ensure!(
+                crate::digest::sha256_hex(&data) == hash,
+                "font object hash mismatch"
+            );
             Ok(data)
         };
         if let Ok(bytes) = read() {

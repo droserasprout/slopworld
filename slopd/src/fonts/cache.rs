@@ -4,9 +4,9 @@ use super::{
     fontconfig,
     opentype::{self, Face},
 };
+use crate::digest::sha256_hex;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
@@ -61,9 +61,6 @@ pub(super) struct Catalog {
     pub chains: BTreeMap<String, Vec<String>>,
     pub generation: String,
 }
-pub(super) fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().context("Cache path has no parent")?;
     fs::create_dir_all(parent)?;
@@ -89,7 +86,7 @@ fn environment() -> Result<String> {
         "LC_ALL",
         "LC_CTYPE",
     ];
-    Ok(digest(&serde_json::to_vec(&names.map(|name| {
+    Ok(sha256_hex(&serde_json::to_vec(&names.map(|name| {
         (
             name,
             std::env::var_os(name).map(|s| s.to_string_lossy().into_owned()),
@@ -217,7 +214,7 @@ impl Catalog {
                 .context("Missing selected font source")?;
             if source.raw.is_empty() || !root.join("raw").join(&source.raw).is_file() {
                 let raw = fs::read(path)?;
-                source.raw = digest(&raw);
+                source.raw = sha256_hex(&raw);
                 write(&root.join("raw").join(&source.raw), &raw)?;
             }
             let entry = source
@@ -232,7 +229,7 @@ impl Catalog {
                 let Ok(mut face) = opentype::metadata(&bytes, 0, true) else {
                     continue;
                 };
-                face.hash = digest(&bytes);
+                face.hash = sha256_hex(&bytes);
                 write(&object(root, &face.hash), &bytes)?;
                 entry.face = face;
             }
@@ -246,7 +243,7 @@ impl Catalog {
         // Directory stamps trigger discovery. Only installed files and the
         // configuration that orders them participate in published identity.
         let file_stamps: Vec<_> = watches.iter().filter(|(path, _)| path.is_file()).collect();
-        let generation = digest(&serde_json::to_vec(&(SCHEMA, &environment, file_stamps))?);
+        let generation = sha256_hex(&serde_json::to_vec(&(SCHEMA, &environment, file_stamps))?);
         // Enumeration precedes our first stamps. A second Fontconfig inventory
         // closes that gap; the original stamps cover the rest of preparation.
         ensure!(
@@ -287,12 +284,18 @@ impl Catalog {
                 let raw_path = root.join("raw").join(&source.raw);
                 let raw = fs::read(&raw_path)
                     .ok()
-                    .filter(|b| digest(b) == source.raw)
+                    .filter(|b| sha256_hex(b) == source.raw)
                     .map(Ok)
                     .unwrap_or_else(|| fs::read(path))?;
-                ensure!(digest(&raw) == source.raw, "Original font identity changed");
+                ensure!(
+                    sha256_hex(&raw) == source.raw,
+                    "Original font identity changed"
+                );
                 let bytes = opentype::extract(&raw, entry.index)?;
-                ensure!(digest(&bytes) == hash, "Extracted font identity changed");
+                ensure!(
+                    sha256_hex(&bytes) == hash,
+                    "Extracted font identity changed"
+                );
                 write(&raw_path, &raw)?;
                 return write(&object(root, hash), &bytes);
             }

@@ -50,11 +50,10 @@ fn anthropic_cache_slot(creds: &AnthropicCreds) -> CacheSlot {
     // The file stores the access token's SHA-256, never the token. An entry written under
     // another token is a miss for body and backoff alike: an account switch at the same path
     // cannot reuse data, and a rotation conservatively refetches once.
-    let identity = <sha2::Sha256 as sha2::Digest>::digest(creds.token.as_bytes());
     CacheSlot {
         cache: base.with_extension("json"),
         lock: base.with_extension("lock"),
-        identity: identity.iter().map(|byte| format!("{byte:02x}")).collect(),
+        identity: crate::digest::sha256_hex(&creds.token),
     }
 }
 
