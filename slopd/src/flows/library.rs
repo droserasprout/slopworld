@@ -177,7 +177,12 @@ impl ProjectFiles {
     /// The other flows whose files the saved `name` loads, transitively, as approval sees
     /// them ([`Self::review_hash`]).
     pub(crate) fn loaded_flows(&self, name: &str) -> Vec<String> {
-        self.loaded(name, self.text(name).unwrap_or_default())
+        self.loaded_flows_of(name, self.text(name).unwrap_or_default())
+    }
+
+    /// [`Self::loaded_flows`] with `text` as the entry (the saved one, or a pinned version).
+    pub(crate) fn loaded_flows_of(&self, name: &str, text: &str) -> Vec<String> {
+        self.loaded(name, text)
             .keys()
             .filter_map(|file| file.strip_suffix(".star"))
             .map(str::to_owned)

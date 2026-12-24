@@ -1433,7 +1433,9 @@ impl Flows {
         test_text: String,
         live: &BTreeMap<String, LiveCount>,
     ) -> FlowView {
-        let settings = access::effective_settings(&project.flows, name, &files.loaded_flows(name));
+        // By the text shown, as its review hash: a pinned version may load other files.
+        let loaded = files.loaded_flows_of(name, &text);
+        let settings = access::effective_settings(&project.flows, name, &loaded);
         let workspace = self.live_workspace(config, project).await;
         let declaration = parts
             .checked

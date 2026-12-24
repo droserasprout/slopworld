@@ -982,6 +982,42 @@ async fn pinned_versions_read_by_hash() {
 }
 
 #[tokio::test]
+async fn a_version_read_by_hash_awaits_approval_by_the_files_it_loads_itself() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "lib", "def one():\n    return 1\n", None)
+        .await
+        .expect("bob's library");
+    let loads = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"M\", on=start(), main=main)\n";
+    save(&app, &host, "m", loads, None).await.expect("v1");
+    // The next version drops the load, and is approved without the library.
+    save(&app, &host, "m", FLOW, Some(&hash(loads)))
+        .await
+        .expect("v2");
+    let approve = SettingsChange {
+        approved: Some(true),
+        approved_hash: Some(review(&app, "m").await),
+        ..SettingsChange::default()
+    };
+    flows
+        .set_settings(&host, "own", "m", approve)
+        .await
+        .expect("approved");
+    let read = async |hash: Option<&str>| {
+        let view = flows.read(&host, "own", "m", hash).await.expect("read");
+        let loaded: Vec<String> = view.loaded.into_keys().collect();
+        (loaded, view.settings.approval)
+    };
+    assert_eq!(read(None).await, (vec![], FlowApproval::Approved));
+    assert_eq!(
+        read(Some(&hash(loads))).await,
+        (vec!["lib.star".to_owned()], FlowApproval::Pending)
+    );
+}
+
+#[tokio::test]
 async fn pinned_reads_find_identical_text_kept_under_another_flow() {
     let app = app();
     let flows = Flows::new(&app);
