@@ -12,6 +12,7 @@ import {
   newFlowSave,
 } from "../src/app/services/flows";
 import {
+  AckSchema,
   FlowCheckReplySchema,
   FlowCheckRequestSchema,
   FlowDiagnosticSchema,
@@ -276,6 +277,45 @@ describe("flows service", () => {
     await flows.settings("p1", "deliver", { mode: "on" });
     expect(held.value.get()?.summary?.mode).toBe("on");
     expect(held.value.get()?.text).toBe("t");
+  });
+
+  it("deletes a flow, then reads the list and a source still held again", async () => {
+    const daemon = await routedHub();
+    let gone = false;
+    daemon.route("GET /api/flows", () => reply(FlowsReplySchema, { flows: gone ? [] : [summary("deliver")] }));
+    daemon.route("GET /api/flows/p1/deliver", () =>
+      gone
+        ? Promise.reject(refusal(404, "No flow `deliver`."))
+        : reply(FlowSourceSchema, { summary: summary("deliver"), text: "t" }),
+    );
+    daemon.route("DELETE /api/flows/p1/deliver", () => {
+      gone = true;
+      return reply(AckSchema, { ok: true });
+    });
+    const flows = new FlowsService(daemon.hub);
+    flows.watch();
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    await flows.remove("p1", "deliver");
+    await tick();
+    expect(daemon.to("DELETE /api/flows/p1/deliver")[0]!.caller).toBe("host");
+    expect(flows.list.value.get()?.flows).toEqual([]);
+    expect(held.error.get()).toContain("No flow");
+    expect(held.value.get()?.text).toBe("t");
+  });
+
+  it("passes a refused delete on and keeps the held source", async () => {
+    const daemon = await routedHub();
+    daemon.route("GET /api/flows/p1/deliver", () =>
+      reply(FlowSourceSchema, { summary: summary("deliver"), text: "t" }),
+    );
+    daemon.route("DELETE /api/flows/p1/deliver", () => Promise.reject(refusal(409, "Flow `deliver` has live run r1")));
+    const flows = new FlowsService(daemon.hub);
+    const held = flows.watchSource("p1", "deliver");
+    await tick();
+    await expect(flows.remove("p1", "deliver")).rejects.toThrow("live run r1");
+    expect(held.value.get()?.text).toBe("t");
+    expect(held.error.get()).toBeNull();
   });
 
   it("checks unsaved text without touching held state", async () => {

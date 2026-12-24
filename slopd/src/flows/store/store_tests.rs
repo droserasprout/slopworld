@@ -93,3 +93,59 @@ fn a_journal_from_before_paths_gains_the_column_once_and_keeps_its_rows() {
         assert_eq!(row, (None, 20));
     }
 }
+
+#[test]
+fn an_unsynced_write_leaves_the_connection_syncing_however_it_ends() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut db = open(&dir.path().join(FILE_NAME)).expect("open");
+    let settings = |db: &Connection| -> (i64, i64) {
+        let read = |pragma| {
+            db.pragma_query_value(None, pragma, |row| row.get(0))
+                .expect("pragma")
+        };
+        (read("synchronous"), read("wal_autocheckpoint"))
+    };
+    let usual = settings(&db);
+    assert_eq!(usual.0, 2, "FULL");
+    assert_ne!(usual.1, 0);
+
+    let inside = without_sync(&mut db, |db| {
+        db.execute("INSERT INTO positions VALUES ('board', 7)", [])?;
+        Ok(settings(db))
+    });
+    assert_eq!(inside.expect("write"), (1, 0), "NORMAL, no checkpoint");
+    assert_eq!(settings(&db), usual);
+
+    without_sync(&mut db, |_| -> Result<()> { anyhow::bail!("refused") }).expect_err("refused");
+    assert_eq!(settings(&db), usual);
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        without_sync(&mut db, |_| -> Result<()> { panic!("a write panicked") })
+    }));
+    panicked.expect_err("panicked");
+    assert_eq!(settings(&db), usual);
+}
+
+#[test]
+fn removing_a_run_scans_neither_the_runs_nor_the_decisions() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = open(&dir.path().join(FILE_NAME)).expect("open");
+    for (statement, index) in [
+        (
+            "UPDATE runs SET parent = NULL WHERE parent = ?1",
+            "runs_by_parent",
+        ),
+        // What `ON DELETE SET NULL` runs.
+        (
+            "UPDATE decisions SET run = NULL WHERE run = ?1",
+            "decisions_by_run",
+        ),
+    ] {
+        let plan: String = db
+            .query_row(&format!("EXPLAIN QUERY PLAN {statement}"), ["r1"], |row| {
+                row.get(3)
+            })
+            .expect("plan");
+        assert!(plan.contains(index), "{plan}");
+    }
+}

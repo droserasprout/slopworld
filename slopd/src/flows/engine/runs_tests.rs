@@ -229,7 +229,7 @@ fn a_restart_sees_live_runs_waits_and_an_uncertain_call() {
             },
         )
         .unwrap();
-        save_position(&db, Outbox::Board, 42).unwrap();
+        save_position(&mut db, Outbox::Board, 42).unwrap();
         // Dropped without any shutdown step: a crash.
     }
     let db = database(dir.path());
@@ -366,10 +366,10 @@ fn log_lines_append_in_order_across_steps() {
 #[test]
 fn positions_default_to_zero_and_overwrite() {
     let dir = tempfile::tempdir().unwrap();
-    let db = database(dir.path());
+    let mut db = database(dir.path());
     assert_eq!(read_position(&db, Outbox::Workspace).unwrap(), 0);
-    save_position(&db, Outbox::Workspace, 7).unwrap();
-    save_position(&db, Outbox::Workspace, 9).unwrap();
+    save_position(&mut db, Outbox::Workspace, 7).unwrap();
+    save_position(&mut db, Outbox::Workspace, 9).unwrap();
     assert_eq!(read_position(&db, Outbox::Workspace).unwrap(), 9);
     assert_eq!(read_position(&db, Outbox::Board).unwrap(), 0);
 }
@@ -677,4 +677,283 @@ fn cancelling_marks_the_run_s_cleanup_pending_in_the_same_transaction() {
         crate::flows::store::pending_cleanups(&db).expect("list"),
         ["r2"]
     );
+}
+
+// ── Removing ended runs ──
+
+/// Ends `id` from its lane, with nothing of it open.
+fn end(db: &mut Connection, id: &str, finish: &Finish) {
+    finish_run(db, id, finish, Settle::Lane { unexecuted: None }, 300).expect("finish");
+}
+
+fn done() -> Finish {
+    Finish::Done(json!(null))
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(|id| (*id).to_owned()).collect()
+}
+
+/// Rows of `table` whose `column` names `run`.
+fn rows_of(db: &Connection, table: &str, column: &str, run: &str) -> i64 {
+    db.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?1"),
+        [run],
+        |row| row.get(0),
+    )
+    .expect("count")
+}
+
+#[test]
+fn ended_runs_of_every_status_are_removed_with_all_they_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let endings = [
+        ("done", done()),
+        ("failed", Finish::Failed("no".to_owned())),
+        (
+            "cancelled",
+            Finish::Cancelled("cancelled by host".to_owned()),
+        ),
+        ("other", done()),
+    ];
+    for (id, finish) in &endings {
+        create(&mut db, id, None).unwrap();
+        record_started(&mut db, id, 0, &call("task.get"), None, 110).unwrap();
+        append_log(&mut db, id, &["a line".to_owned()], 120).unwrap();
+        db.execute(
+            "INSERT INTO reservations (run_id, idx, attempt, project, flow, state, created_ms)
+             VALUES (?1, 0, 0, 'p', 'deliver', 'bound', 120)",
+            [id],
+        )
+        .unwrap();
+        end(&mut db, id, finish);
+        // The lane finished a cancelled run's cleanup.
+        db.execute("DELETE FROM cleanups WHERE run_id = ?1", [id])
+            .unwrap();
+    }
+
+    let asked = ids(&["done", "failed", "cancelled", "unknown", "done"]);
+    let removal = remove_runs(&mut db, &asked).unwrap();
+    assert_eq!(removal.removed, ["done", "failed", "cancelled"]);
+    assert!(removal.kept.is_empty(), "{:?}", removal.kept);
+    for id in ["done", "failed", "cancelled"] {
+        assert_eq!(load_run(&db, id).unwrap(), None);
+        for (table, column) in [
+            ("journal", "run"),
+            ("run_log", "run"),
+            ("reservations", "run_id"),
+        ] {
+            assert_eq!(rows_of(&db, table, column, id), 0, "{table} of {id}");
+        }
+    }
+    assert!(load_run(&db, "other").unwrap().is_some());
+    assert_eq!(load_journal(&db, "other").unwrap().len(), 1);
+    assert_eq!(read_log(&db, "other").unwrap().len(), 1);
+
+    let again = remove_runs(&mut db, &asked).unwrap();
+    assert_eq!(again, Removal::default(), "a repeated request does nothing");
+}
+
+#[test]
+fn runs_still_needed_are_kept_with_a_reason_while_the_rest_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    for id in ["live", "cleaning", "plain"] {
+        create(&mut db, id, None).unwrap();
+    }
+    let mut child = new_run(&db, "child", None);
+    child.parent = Some("live".to_owned());
+    create_run(&mut db, &child).unwrap();
+    park_wait(
+        &db,
+        "live",
+        &Wait {
+            idx: 0,
+            spec: WaitSpec::Run {
+                run: "child".to_owned(),
+            },
+            effect: Json::Null,
+            deadline_ms: None,
+            since_ms: 150,
+        },
+    )
+    .unwrap();
+    end(
+        &mut db,
+        "cleaning",
+        &Finish::Cancelled("cancelled by host".to_owned()),
+    );
+    end(&mut db, "child", &done());
+    end(&mut db, "plain", &done());
+
+    let removal = remove_runs(
+        &mut db,
+        &ids(&["live", "cleaning", "child", "plain", "live"]),
+    )
+    .unwrap();
+    assert_eq!(removal.removed, ["plain"]);
+    let kept: Vec<_> = removal
+        .kept
+        .iter()
+        .map(|(id, kept)| (id.as_str(), kept.to_string()))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("live", "is still running".to_owned()),
+            ("cleaning", "is still cleaning up".to_owned()),
+            (
+                "child",
+                "is still needed: run live may still read its result".to_owned()
+            ),
+        ]
+    );
+    for id in ["live", "cleaning", "child"] {
+        assert!(load_run(&db, id).unwrap().is_some(), "{id}");
+    }
+    assert!(load_wait(&db, "live").unwrap().is_some());
+    assert_eq!(
+        crate::flows::store::pending_cleanups(&db).unwrap(),
+        ["cleaning"]
+    );
+}
+
+#[test]
+fn a_parent_and_its_child_are_removed_in_either_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    for order in [["parent", "child"], ["child", "parent"]] {
+        create(&mut db, "parent", None).unwrap();
+        let mut child = new_run(&db, "child", None);
+        child.parent = Some("parent".to_owned());
+        create_run(&mut db, &child).unwrap();
+        end(&mut db, "child", &done());
+        end(&mut db, "parent", &done());
+        let removal = remove_runs(&mut db, &ids(&order)).unwrap();
+        assert_eq!(removal.removed, order);
+        assert!(removal.detached.is_empty(), "the child went too");
+    }
+}
+
+#[test]
+fn a_child_outlives_its_removed_parent_even_while_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "parent", None).unwrap();
+    let mut child = new_run(&db, "child", None);
+    child.parent = Some("parent".to_owned());
+    create_run(&mut db, &child).unwrap();
+    end(&mut db, "parent", &done());
+    let removal = remove_runs(&mut db, &ids(&["parent"])).unwrap();
+    assert_eq!(removal.removed, ["parent"]);
+    assert_eq!(removal.detached, ["child"], "its row changed");
+    let row = load_run(&db, "child").unwrap().expect("child");
+    assert_eq!((row.parent, row.status), (None, RunStatus::Running));
+}
+
+#[test]
+fn a_decision_outlives_the_run_that_asked_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    db.execute(
+        "INSERT INTO decisions (id, project, asker, run, idx, thread, title, body, state, created_ms)
+         VALUES ('d1', 'p', '{}', 'r1', 0, 't', 'Land?', '', 'answered', 120)",
+        [],
+    )
+    .unwrap();
+    end(&mut db, "r1", &done());
+    remove_runs(&mut db, &ids(&["r1"])).unwrap();
+    let kept: (String, Option<String>) = db
+        .query_row(
+            "SELECT title, run FROM decisions WHERE id = 'd1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("Land?".to_owned(), None));
+}
+
+#[test]
+fn an_unreadable_ended_run_can_be_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    create(&mut db, "r1", None).unwrap();
+    end(&mut db, "r1", &Finish::Failed("unreadable".to_owned()));
+    db.execute("UPDATE runs SET inputs = '{' WHERE id = 'r1'", [])
+        .unwrap();
+    load_run(&db, "r1").unwrap_err();
+    assert_eq!(remove_runs(&mut db, &ids(&["r1"])).unwrap().removed, ["r1"]);
+}
+
+#[test]
+fn removing_runs_frees_no_start_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let caps = Caps {
+        live_runs: 5,
+        runs_per_minute: 1,
+    };
+    let first = new_run(&db, "r1", None);
+    assert_eq!(
+        admit_run(&mut db, &first, caps).unwrap(),
+        Admitted::Created(Created::Run)
+    );
+    end(&mut db, "r1", &done());
+    remove_runs(&mut db, &ids(&["r1"])).unwrap();
+    let second = new_run(&db, "r2", None);
+    assert_eq!(
+        admit_run(&mut db, &second, caps).unwrap(),
+        Admitted::RateLimited { started: 1 }
+    );
+}
+
+#[test]
+fn a_removed_runs_trigger_is_kept_only_until_nothing_reads_it_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = database(dir.path());
+    let event = |seq| RunTrigger::Event {
+        outbox: Outbox::Board,
+        seq,
+        kind: "card.moved".to_owned(),
+    };
+    let firing = |at_ms| RunTrigger::Schedule { at_ms };
+    save_position(&mut db, Outbox::Board, 4).unwrap();
+    // The other outbox and another flow's schedule are behind, and decide nothing here.
+    save_position(&mut db, Outbox::Workspace, 0).unwrap();
+    save_schedule_mark(&mut db, "p/deliver_late#x", 0).unwrap();
+    save_schedule_mark(&mut db, "p/deliver#hourly", 4).unwrap();
+    save_schedule_mark(&mut db, "p/deliver#daily", 9).unwrap();
+    let triggers = [event(4), event(5), firing(4), firing(5)];
+    for (n, trigger) in triggers.iter().enumerate() {
+        let id = format!("r{n}");
+        let mut run = new_run(&db, &id, None);
+        run.trigger = trigger.clone();
+        create_run(&mut db, &run).unwrap();
+        end(&mut db, &id, &done());
+    }
+    remove_runs(&mut db, &ids(&["r0", "r1", "r2", "r3"])).unwrap();
+
+    let caps = Caps {
+        live_runs: 5,
+        runs_per_minute: 50,
+    };
+    let again = |db: &mut Connection, id: &str, trigger: RunTrigger| {
+        let mut run = new_run(db, id, None);
+        run.trigger = trigger;
+        admit_run(db, &run, caps).unwrap()
+    };
+    assert_eq!(again(&mut db, "e", event(5)), Admitted::DuplicateRemoved);
+    assert_eq!(again(&mut db, "s", firing(5)), Admitted::DuplicateRemoved);
+    let kept = |db: &Connection| -> i64 {
+        db.query_row("SELECT COUNT(*) FROM fired", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(kept(&db), 2, "those passed already are not kept");
+
+    save_position(&mut db, Outbox::Board, 5).unwrap();
+    assert_eq!(kept(&db), 1, "the event passed");
+    drop_schedule_mark(&mut db, "p/deliver#hourly").unwrap();
+    assert_eq!(kept(&db), 0, "no schedule of the flow is before the firing");
 }

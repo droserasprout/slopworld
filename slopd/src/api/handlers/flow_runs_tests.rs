@@ -640,3 +640,191 @@ async fn the_run_list_revision_tells_every_project_from_nothing_to_list() {
     }
     looping.abort();
 }
+
+async fn remove(m: &App, ids: Vec<String>) -> crate::api::ApiResult<wire::RunsRemoved> {
+    super::super::flows::remove_runs(
+        State(m.clone()),
+        Extension(Cap::Root),
+        None,
+        Proto(wire::RunsRemove { ids }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn ended_runs_are_removed_and_the_rest_named_with_a_reason() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    // Its loop would run the pending cleanup below; the store answers without it.
+    stop(&m, looping).await;
+    seed_done_run(&m, OWN, "ended", 1_000).await;
+    seed_done_run(&m, OTHER, "elsewhere", 1_000).await;
+    m.services
+        .flow_engine
+        .get()
+        .unwrap()
+        .db(|db| {
+            crate::flows::store::add_cleanup(db, "elsewhere", 1_000)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let asked = ["ended", "elsewhere", "unknown"].map(str::to_owned);
+    let Proto(reply) = remove(&m, asked.to_vec()).await.unwrap();
+    assert_eq!(reply.removed, ["ended"]);
+    assert_eq!(reply.kept.len(), 1);
+    assert_eq!(reply.kept[0].id, "elsewhere");
+    assert_eq!(reply.kept[0].reason, "is still cleaning up");
+    let Proto(repeated) = remove(&m, vec!["ended".into()]).await.unwrap();
+    assert_eq!(repeated, wire::RunsRemoved::default());
+}
+
+#[tokio::test]
+async fn a_removal_names_one_to_500_runs() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    let many = |count: usize| (0..count).map(|n| format!("r{n}")).collect::<Vec<_>>();
+    for refused in [many(0), many(501)] {
+        assert_eq!(
+            remove(&m, refused).await.unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    remove(&m, many(500)).await.unwrap();
+    stop(&m, looping).await;
+}
+
+#[tokio::test]
+async fn a_request_dropped_during_the_removal_still_moves_the_revision_and_pushes() {
+    use futures::FutureExt;
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    stop(&m, looping).await;
+    seed_done_run(&m, OWN, "ended", 1_000).await;
+    let engine = m.services.flow_engine.get().unwrap().clone();
+    let before = engine.revision();
+    let mut events = m.services.subscribe();
+
+    // The store is busy, so the request is dropped after it dispatched the removal.
+    let (reached_tx, reached) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let busy = tokio::spawn({
+        let engine = engine.clone();
+        async move {
+            engine
+                .db(move |_| {
+                    reached_tx.send(())?;
+                    Ok(release_rx.recv()?)
+                })
+                .await
+        }
+    });
+    tokio::task::spawn_blocking(move || reached.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(remove(&m, vec!["ended".into()]).now_or_never().is_none());
+    release.send(()).unwrap();
+    busy.await.unwrap().unwrap();
+
+    let pushed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let crate::application::Event::RunsChanged { runs } =
+                events.recv().await.unwrap().event()
+            {
+                return runs.clone();
+            }
+        }
+    })
+    .await
+    .expect("the removal is pushed");
+    assert_eq!(pushed, ["ended"]);
+    assert_ne!(engine.revision(), before);
+}
+
+#[tokio::test]
+async fn a_removal_neither_waits_for_a_session_change_nor_holds_one_up() {
+    use tower::ServiceExt;
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    stop(&m, looping).await;
+    seed_done_run(&m, OWN, "ended", 1_000).await;
+    let router = crate::api::router(m.clone()).layer(Extension(Cap::Root));
+    let body = prost::Message::encode_to_vec(&wire::RunsRemove {
+        ids: vec!["ended".into()],
+    });
+    let request = axum::http::Request::post("/api/runs/remove")
+        .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    // The exclusive session boundary is held for as long as the request runs.
+    let response = m
+        .sessions
+        .session_operation(async {
+            let removal = tokio::spawn(router.oneshot(request));
+            tokio::time::timeout(std::time::Duration::from_secs(10), removal).await
+        })
+        .await
+        .expect("the removal waited for the session boundary")
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let engine = m.services.flow_engine.get().unwrap();
+    assert!(engine.run_view("ended").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_removal_whose_credential_is_rotated_during_its_upload_removes_nothing() {
+    use tower::ServiceExt;
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    stop(&m, looping).await;
+    seed_done_run(&m, OWN, "ended", 1_000).await;
+    let rotate = async |token: &str| {
+        crate::application::Configuration::new(&m)
+            .patch_config(json!({"daemon": {"token": token}}))
+            .await
+            .unwrap();
+    };
+    rotate("root-secret").await;
+    let router = crate::api::router(m.clone())
+        .layer(axum::middleware::from_fn_with_state(m.clone(), crate::auth));
+
+    // Authenticated and admitted, then its body stalls.
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel::<()>();
+    let body = prost::Message::encode_to_vec(&wire::RunsRemove {
+        ids: vec!["ended".into()],
+    });
+    let stream = futures::stream::once(async move {
+        entered.send(()).unwrap();
+        resume.await.unwrap();
+        Ok::<_, std::io::Error>(body)
+    });
+    let request = axum::http::Request::post("/api/runs/remove")
+        .header(crate::shared::protocol::TOKEN_HEADER, "root-secret")
+        .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+        .body(axum::body::Body::from_stream(stream))
+        .unwrap();
+    let removal = tokio::spawn(router.oneshot(request));
+    let limit = std::time::Duration::from_secs(10);
+    tokio::time::timeout(limit, observed)
+        .await
+        .unwrap()
+        .unwrap();
+    // Returning to the original token does not revive the request.
+    rotate("rotated-root").await;
+    rotate("root-secret").await;
+    release.send(()).unwrap();
+
+    let response = tokio::time::timeout(limit, removal).await.unwrap();
+    assert_eq!(
+        response.unwrap().unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let engine = m.services.flow_engine.get().unwrap();
+    assert!(
+        engine.run_view("ended").await.unwrap().is_some(),
+        "it stays"
+    );
+}

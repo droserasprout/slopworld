@@ -1,6 +1,6 @@
 //! Canned flow runs for the demo: one Deliver run of each status (a live one parked on the
 //! Inbox's review decision, one uncertain), a timeline for each, the diagrams of the demo
-//! flows, and the replies of Try and Start. Run actions and starts apply in memory and
+//! flows, and the replies of Try and Start. Run actions, removals and starts apply in memory and
 //! push `runs` like the daemon; a start whose key value has a live run is refused, naming it.
 //!
 //! Run r-13 is the Deliver scene's (`scenes.ts`): `DeliverScript` moves it through rebase,
@@ -569,6 +569,9 @@ export const TEST_CALLS: CallInit[] = [
   { idx: 4, name: "worktree.land", state: "finished", line: LINE.land },
 ];
 
+/** Runs a list holds and a removal names at most, as the daemon has it. */
+const LIST_LIMIT = 500;
+
 const LIVE = new Set(["running", "waiting", "needs_you", "uncertain"]);
 /** Live runs that wait on you. */
 const PARKED = new Set(["needs_you", "uncertain"]);
@@ -605,14 +608,17 @@ export class DemoRuns {
             (!project || run.project === project || project === "slopworld") &&
             (!flow || run.flow === flow) &&
             (!live || LIVE.has(run.status ?? "")),
-        );
+        )
+        .slice(0, LIST_LIMIT);
       return { runs, revision };
     });
     daemon.on("flowRun", ({ params }) => {
       const found = this.#runs.find((each) => each.summary.id === params.id);
-      return found ? { run: found.summary, ...found.detail } : undefined;
+      if (!found) throw new DaemonHttpError(404, new Uint8Array(), `No run \`${String(params.id)}\`.`);
+      return { run: found.summary, ...found.detail };
     });
     daemon.change("flowRun", ({ params, request }) => this.act(String(params.id), request));
+    daemon.change("flowRunsRemove", ({ request }) => this.#remove((request.ids as string[] | undefined) ?? []));
     daemon.change("flowStart", ({ params, request }) =>
       this.#start(String(params.name), String(request.inputsJson ?? "{}")),
     );
@@ -728,6 +734,47 @@ export class DemoRuns {
     run.updatedMs = now;
     this.#publish([id]);
     return run;
+  }
+
+  /** Remove ended runs; a live one, and one whose live parent may read its result, is kept. */
+  #remove(ids: readonly string[]): { removed: string[]; kept: { id: string; reason: string }[] } {
+    if (!ids.length) throw new DaemonHttpError(400, new Uint8Array(), "Name the runs to remove.");
+    if (ids.length > LIST_LIMIT)
+      throw new DaemonHttpError(400, new Uint8Array(), `At most ${LIST_LIMIT} runs are removed at once.`);
+    const removed: string[] = [];
+    const detached: string[] = [];
+    const kept: { id: string; reason: string }[] = [];
+    const live = (id: string | undefined) =>
+      this.#runs.some(({ summary }) => summary.id === id && LIVE.has(summary.status ?? ""));
+    for (const id of new Set(ids)) {
+      const found = this.#runs.find(({ summary }) => summary.id === id);
+      if (!found) continue;
+      const { parent } = found.summary;
+      if (live(id)) kept.push({ id, reason: "is still running" });
+      else if (parent && live(parent))
+        kept.push({ id, reason: `is still needed: run ${parent} may still read its result` });
+      else {
+        this.#runs = this.#runs.filter((each) => each !== found);
+        for (const { summary } of this.#runs) {
+          if (summary.parent !== id) continue;
+          summary.parent = undefined;
+          detached.push(String(summary.id));
+        }
+        removed.push(id);
+      }
+    }
+    if (removed.length) this.#publish([...removed, ...detached]);
+    return { removed, kept };
+  }
+
+  /** Whether run `id` of `flow` is still here, and so the version it follows. */
+  pins(id: string, flow: string): boolean {
+    return this.#runs.some(({ summary }) => summary.id === id && summary.flow === flow);
+  }
+
+  /** A live run of `flow`, which keeps the flow from being deleted. */
+  liveRun(flow: string): string | undefined {
+    return this.#runs.find(({ summary }) => summary.flow === flow && LIVE.has(summary.status ?? ""))?.summary.id;
   }
 
   #start(flow: string, inputsJson: string): RunInit {

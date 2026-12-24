@@ -2114,6 +2114,22 @@ message RunAction {
   optional string agent = 2;
 }
 
+// Ended runs to remove for good, at most 500; unknown IDs are ignored.
+message RunsRemove {
+  repeated string ids = 1;
+}
+
+message RunsRemoved {
+  repeated string removed = 1;
+  repeated RunKept kept = 2;
+}
+
+// A run that was not removed. `reason` reads after its name (`is still running`).
+message RunKept {
+  string id = 1;
+  string reason = 2;
+}
+
 message FlowsChanged {
   repeated string projects = 1;
 }

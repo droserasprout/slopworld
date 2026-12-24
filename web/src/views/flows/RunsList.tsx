@@ -1,19 +1,23 @@
 //! Runs by what they ask of you: those parked on you, those under way, and the newest ended
 //! ones. A row names the run's subject and says where it stands; it opens the run page, and one
-//! that needs you also opens its decision. The caller holds the list (`RunsService.watchRuns`)
-//! and passes the runs to show.
+//! that needs you also opens its decision. A row's menu and Clear, which removes the done and
+//! cancelled runs of the whole list, are in `runActions.ts`. The caller holds the list
+//! (`RunsService.watchRuns`) and passes the runs to show.
 
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useApp } from "../../app/context";
-import { isLive, needsYou, runsByAttention, statusLabel } from "../../app/services/runs";
+import { clearable, isLive, needsYou, runsByAttention, statusLabel } from "../../app/services/runs";
 import { agoText } from "../../app/services/tasks";
 import type { RunSummary } from "../../protocol/gen/slopworld_pb";
 import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState } from "../../ui/kit/Fields";
+import { openMenu } from "../../ui/kit/overlay";
 import { openRun } from "../inbox/links";
+import { openFlow } from "./flowActions";
+import { confirmClear, runMenu } from "./runActions";
 import { deadlineText, waitText } from "./runText";
 
-/** Ended runs shown before "Show all". */
+/** Ended runs shown before "Show older". */
 const ENDED_SHOWN = 10;
 
 /** Where a run stands, in words. */
@@ -33,21 +37,37 @@ export function runState(run: RunSummary, nowMs = Date.now()): string {
 
 export function RunsList(props: {
   runs: readonly RunSummary[];
+  /** The list spans flows: rows name theirs, and their menus open it. */
   showFlow?: boolean;
+  /** The one flow the list is about, named when its runs are cleared. */
+  flow?: string;
   /** A project's display name, shown on each row; leave out where the project is known. */
   project?: (id: string) => string;
   empty?: string;
 }) {
+  const app = useApp();
   const [all, setAll] = createSignal(false);
   const groups = createMemo(() => runsByAttention(props.runs));
   const ended = () => (all() ? groups().ended : groups().ended.slice(0, ENDED_SHOWN));
   const hidden = () => groups().ended.length - ended().length;
+  /** Every one of the list, those behind "Show older" included. */
+  const cleared = createMemo(() => clearable(props.runs));
   const section = (name: string, title: string, runs: () => readonly RunSummary[]) => (
     <Show when={runs().length}>
       <section class={["runs-group", name]} aria-label={title}>
-        <h2>
-          {title} <span class="flows-count">{name === "ended" ? groups().ended.length : runs().length}</span>
-        </h2>
+        <div class="runs-group-head">
+          <h2>
+            {title} <span class="flows-count">{name === "ended" ? groups().ended.length : runs().length}</span>
+          </h2>
+          <Show when={name === "ended" && cleared().length}>
+            <Button
+              title="Remove done and cancelled runs; failed runs stay"
+              onClick={() => confirmClear(app, cleared(), props.flow)}
+            >
+              Clear
+            </Button>
+          </Show>
+        </div>
         <ul>
           <For each={runs()} keyed={(run) => run.id}>
             {(run) => <RunRow run={run()} showFlow={props.showFlow} project={props.project?.(run().project)} />}
@@ -84,8 +104,19 @@ function RunRow(props: { run: RunSummary; showFlow?: boolean; project?: string }
     ]
       .filter(Boolean)
       .join("\n");
+  const menu = (event: MouseEvent) => {
+    event.preventDefault();
+    const { project, flow: name } = props.run;
+    // Until the flow list is read, nothing says the flow is gone.
+    const flows = app.services.flows.list.value.get()?.flows;
+    const flow = {
+      listed: !flows || flows.some((each) => each.project === project && each.name === name),
+      open: () => openFlow(app, project, name),
+    };
+    openMenu(event.clientX, event.clientY, runMenu(app, props.run, props.showFlow ? flow : undefined));
+  };
   return (
-    <li class={["run-item", `status-${props.run.status}`]}>
+    <li class={["run-item", `status-${props.run.status}`]} onContextMenu={menu}>
       <button type="button" class="run-item-main" title={details()} onClick={() => openRun(app, props.run.id)}>
         <span class="run-dot" aria-hidden="true" />
         <span class="run-item-text">

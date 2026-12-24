@@ -12,6 +12,9 @@ approval and live runs. Select a flow to open its page:
 - **Overview**: its steps as a diagram, and its runs.
 - **Source** and **Tests**: the flow's two files in the editor.
 
+Right-click a flow, or hold it on a touch screen, to open its page or source, start or try it,
+change its mode, [clear its runs](#removing-runs) or [delete it](#deleting-a-flow).
+
 The diagram shows one function at a time, the main one first; a main function that only calls
 another opens on that one. Functions from files the flow loads are drawn too; those that only
 prepare text or values are left out. A step marked **›** opens the function it calls; any other
@@ -247,9 +250,32 @@ The run page shows:
 - the diagram with the way the run took, and the source of the version it started on;
 - its inputs and its log (`print` output).
 
-The **⋯** menu acts on a live run. **Cancel run** withdraws its decisions and cancels open
-tasks it sent. Agents, worktrees and tasks it created stay. **Send fixes to** picks the
-agent that gets its fix tasks from now on.
+The **⋯** menu acts on the run. **Cancel run** withdraws a live run's decisions and cancels
+open tasks it sent. Agents, worktrees and tasks it created stay. **Send fixes to** picks the
+agent that gets its fix tasks from now on. An ended run has [**Remove run**](#removing-runs)
+instead. Right-click a run in a list, or hold it on a touch screen, for the same actions and
+to open the run or, in Flows, its flow.
+
+### Removing runs
+
+Ended runs stay until you remove them:
+
+- **Remove run**, in the menu of an ended run, removes that one.
+- **Clear**, beside **Recent**, removes every done and cancelled run of the list, those behind
+  **Show older** included: all flows' in Flows, one flow's on its page. **Clear done and
+  cancelled runs** in a flow's menu does the same for that flow. Failed runs stay until you
+  remove each from its own menu.
+
+A list holds the newest 500 runs, live and failed ones included. If clearing reveals older
+done or cancelled runs, choose **Clear** again.
+
+A removed run's timeline, log and inputs are deleted for good. The tasks, worktrees, agents
+and runs it created stay, and so do its answered decisions. Links to it then say that there is
+no such run. Removing runs does not reset the [limits](#limits-and-safety) that count starts
+and workers.
+
+A run that is still cleaning up, or that was started by a run that is still live, is kept; a
+notice says why. Agents cannot remove runs.
 
 ### Waits
 
@@ -325,6 +351,12 @@ An agent turns on, or to Dry run, only a flow you approved. For any other the In
 naming the version's review hash. **Approve** approves that version and applies the mode the agent asked for;
 **Reject** leaves the flow as it was. A change to the flow or a file it loads withdraws the
 question.
+
+## Deleting a flow
+
+**Delete flow** in a flow's menu in Flows deletes the flow and its tests; this cannot be undone.
+Cancel its live runs first. Flows that load its file stop working. Its past runs stay in the
+list until you [remove them](#removing-runs), and a page with an unsaved draft of it stays open.
 
 ## Templates
 

@@ -345,3 +345,35 @@ fn an_unstarted_spawn_drops_its_reservation() {
     assert!(states(&db).is_empty());
     assert!(runs::load_journal(&db, "a").expect("journal").is_empty());
 }
+
+// Removing a run drops its reservations; the day's count is its own record.
+#[test]
+fn a_removed_run_s_worker_still_counts_against_the_day() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut db = database(dir.path());
+    let daily = WorkerCaps {
+        per_day: Some(1),
+        live: None,
+    };
+    create(&mut db, "a");
+    create(&mut db, "b");
+    assert_eq!(decide_now(&mut db, "a", vec![], daily), Decision::Go);
+    runs::record_outcome(&mut db, "a", 0, &worker("id-a"), true, 210).expect("spawned");
+    finish_run(
+        &mut db,
+        "a",
+        &Finish::Done(json!(null)),
+        Settle::Lane { unexecuted: None },
+        220,
+    )
+    .expect("finish");
+    let removal = runs::remove_runs(&mut db, &["a".to_owned()]).expect("remove");
+    assert_eq!(removal.removed, ["a"]);
+    assert!(states(&db).is_empty());
+
+    let decision = decide_now(&mut db, "b", vec![live("a", "id-a")], daily);
+    assert!(
+        matches!(&decision, Decision::Refused(why) if why.contains("workers_per_day=1")),
+        "{decision:?}"
+    );
+}

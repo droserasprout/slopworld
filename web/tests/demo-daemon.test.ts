@@ -1,5 +1,6 @@
 import { create, type DescMessage, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { clearable } from "../src/app/services/runs";
 import { DemoDaemon } from "../src/demo/daemon";
 import { checkoutOf } from "../src/demo/files";
 import { ROOT, World } from "../src/demo/world";
@@ -325,6 +326,78 @@ describe("demo daemon board", () => {
     const reply = await board({ action: "comment", card: "SW-42", text: "Hi" });
     const card = reply.boards[0].columns.flatMap((each: { cards: { key: string }[] }) => each.cards);
     expect(card.find((each: { key: string }) => each.key === "web_2-42").commentCount).toBe(4n);
+  });
+});
+
+describe("demo flows", () => {
+  const runIds = async (call: ReturnType<typeof demo>["call"]) =>
+    (await call("flowRuns", "GET")).runs.map((each: { id: string }) => each.id);
+
+  it("removes ended runs and keeps live ones with a reason", async () => {
+    const { call, refusal } = demo();
+    const reply = await call("flowRunsRemove", "POST", { body: { ids: ["r-9", "r-7", "r-12", "nope"] } });
+    expect(reply.removed).toEqual(["r-9", "r-7"]);
+    expect(reply.kept).toMatchObject([{ id: "r-12", reason: "is still running" }]);
+    const left = await runIds(call);
+    expect(left).toContain("r-8");
+    expect(left).not.toContain("r-9");
+    expect(await refusal(call("flowRunsRemove", "POST"))).toMatchObject({ status: 400 });
+    // A link to a removed run says so, and does not open an empty page.
+    expect((await call("flowRun", "GET", { params: { id: "r-8" } })).run.id).toBe("r-8");
+    expect(await refusal(call("flowRun", "GET", { params: { id: "r-9" } }))).toEqual({
+      status: 404,
+      message: "No run `r-9`.",
+    });
+  });
+
+  it("lists at most the 500 runs one Clear may remove, then the rest", async () => {
+    const { call, world } = demo();
+    const { runs } = world.flows;
+    const ended = async () =>
+      clearable((await call("flowRuns", "GET")).runs as { id: string; status: string }[]).map(({ id }) => id);
+    const clear = async () => call("flowRunsRemove", "POST", { body: { ids: await ended() } });
+    await clear();
+    const params = { project: "p-slopworld", name: "deliver" };
+    const started: string[] = [];
+    for (let i = 0; i < 501; i++) {
+      const inputsJson = JSON.stringify({ worktree: `w-${i}` });
+      started.push((await call("flowStart", "POST", { params, body: { inputsJson } })).id);
+      runs.act(started.at(-1)!, { action: "cancel" });
+    }
+    expect((await clear()).removed).toHaveLength(500);
+    expect(await ended()).toEqual([started[0]]);
+  });
+
+  it("keeps the version a past run follows when its flow is deleted", async () => {
+    const { call, refusal } = demo();
+    const live = (await call("flowRuns", "GET", { query: { flow: "deliver", live: "true" } })).runs;
+    for (const { id } of live) await call("flowRun", "POST", { params: { id }, body: { action: "cancel" } });
+    const params = { project: "p-slopworld", name: "deliver" };
+    const saved = await call("flow", "GET", { params });
+    await call("flow", "DELETE", { params });
+    expect(await refusal(call("flow", "GET", { params }))).toEqual({ status: 404, message: "No flow `deliver`." });
+    const { sourceHash } = await call("flowRun", "GET", { params: { id: "r-9" } });
+    const pinned = await call("flow", "GET", { params, query: { hash: sourceHash, run: "r-9" } });
+    expect(pinned.text).toBe(saved.text);
+    expect(pinned.diagram).toEqual(saved.diagram);
+    // The version goes with the last run that shows it: a removed run names nothing.
+    await call("flowRunsRemove", "POST", { body: { ids: ["r-9"] } });
+    expect(await refusal(call("flow", "GET", { params, query: { hash: sourceHash, run: "r-9" } }))).toMatchObject({
+      status: 404,
+    });
+  });
+
+  it("deletes a flow without live runs, and the Deliver scene brings its own back", async () => {
+    const { call, refusal, world } = demo();
+    const names = async () => (await call("flows", "GET")).flows.map((each: { name: string }) => each.name);
+    const remove = (name: string) => call("flow", "DELETE", { params: { project: "p-slopworld", name } });
+    const [deliver, tidy] = await names();
+    expect(await refusal(remove(deliver))).toMatchObject({ status: 409 });
+    await remove(tidy);
+    expect(await names()).toEqual([deliver]);
+    expect(await refusal(remove(tidy))).toMatchObject({ status: 404 });
+    world.flows.deliver.restart();
+    expect(await names()).toEqual([deliver, tidy]);
   });
 });
 

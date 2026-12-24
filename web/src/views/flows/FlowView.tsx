@@ -14,7 +14,6 @@ import { FAILED_PART, isFailedImport, noteFailedImport } from "../../app/bundleU
 import { useApp } from "../../app/context";
 import { approvalLabel, FLOW_MODES, type FlowMode, flowMode, MODE_LABELS, modeBlocked } from "../../app/services/flows";
 import { isLive } from "../../app/services/runs";
-import type { FlowSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { Button, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
@@ -26,7 +25,7 @@ import { CallRow } from "./CallRow";
 import { diagnosticCounts } from "./diagnostics";
 import { placeRuns } from "./diagramLayout";
 import { FlowDiagramView } from "./FlowDiagramView";
-import { openFlow, projectLabel } from "./FlowsView";
+import { openFlow, projectLabel, startBlocked, tryBlocked } from "./flowActions";
 import type { FlowEditor } from "./flowEditor";
 import {
   canApprove,
@@ -77,16 +76,6 @@ function approveBlocked(state: FlowPageState): string | null {
   return "Approval applies to the saved version as the daemon holds it.";
 }
 
-/** Why Start is off for a saved flow, or null when it can start. */
-export function startBlocked(summary: FlowSummary | undefined): string | null {
-  if (!summary) return "Loading…";
-  if (!summary.triggers.some((trigger) => trigger.type === "start"))
-    return "This flow starts only on its triggers: declare on=start() to start it by hand.";
-  if (!summary.valid) return "Fix the errors and failing tests first: an invalid flow cannot run.";
-  if (summary.mode === "off") return "Switch the flow On or to Dry run first.";
-  return null;
-}
-
 /** The pane's flow: a page per (project, name), built afresh when the pane shows another. */
 function FlowView(props: ViewProps) {
   const flow = createMemo(() => {
@@ -98,20 +87,19 @@ function FlowView(props: ViewProps) {
     <Show when={flow()} keyed>
       {(key) => {
         const [project = "", name = ""] = key.split("\n");
-        return (
-          <FlowPageView
-            project={project}
-            name={name}
-            paneId={props.pane.id}
-            tab={openingTab(untrack(() => props.pane.props.tab))}
-          />
-        );
+        return <FlowPageView project={project} name={name} paneId={props.pane.id} request={props.pane.props} />;
       }}
     </Show>
   );
 }
 
-function FlowPageView(props: { project: string; name: string; paneId: string; tab: FlowTab }) {
+function FlowPageView(props: {
+  project: string;
+  name: string;
+  paneId: string;
+  /** The last tab asked of the pane; `nav` tells a repeated request from an old one. */
+  request: { readonly tab?: string; readonly nav?: string };
+}) {
   const app = useApp();
   const { flows, projects, runs } = app.services;
   const catalog = useValue(projects.catalog.value);
@@ -125,7 +113,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
     untrack(() => props.name),
   );
   const state = useValue(page.state);
-  const [tab, setTab] = createSignal<FlowTab>(untrack(() => props.tab));
+  const [tab, setTab] = createSignal<FlowTab>(untrack(() => openingTab(props.request.tab)));
   const [widget, setWidget] = createSignal<FlowEditor>();
   const [mountError, setMountError] = createSignal<string | null>(null);
   let host!: HTMLDivElement;
@@ -218,6 +206,14 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
     if (next !== "overview") widget()?.show(next === "tests" ? "test" : "flow");
   }
 
+  // Asked for a tab again while open: "Open source" on a page showing its overview.
+  createEffect(
+    () => [props.request.tab, props.request.nav] as const,
+    ([asked]) => {
+      if (asked) untrack(() => show(openingTab(asked)));
+    },
+  );
+
   /** Show a line of either file: the editor scrolls once its tab is on screen. */
   function jump(to: "source" | "tests", line: number): void {
     if (!line) return;
@@ -293,12 +289,8 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
           </For>
         </div>
         <Button
-          disabled={!summary()?.valid}
-          title={
-            summary()?.valid
-              ? "Dry-run the saved version on a recorded event or on inputs: nothing acts"
-              : "Fix the errors and failing tests first: an invalid flow cannot dry-run."
-          }
+          disabled={!!tryBlocked(summary())}
+          title={tryBlocked(summary()) ?? "Dry-run the saved version on a recorded event or on inputs: nothing acts"}
           onClick={() => summary() && tryFlowDialog(summary()!)}
         >
           Try
@@ -528,7 +520,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
             <Show when={runsError()}>
               <div class="status-line error">{runsError()}</div>
             </Show>
-            <RunsList runs={runList()?.runs ?? []} empty="No runs of this flow yet." />
+            <RunsList runs={runList()?.runs ?? []} flow={name()} empty="No runs of this flow yet." />
           </section>
         </div>
       </Show>

@@ -16,7 +16,7 @@ import { Icon } from "../../ui/kit/Icon";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import { openTerminal } from "../agents/sessionUi";
-import { projectLabel } from "../flows/FlowsView";
+import { projectLabel } from "../flows/flowActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openTask } from "../tasks/taskActions";
 import { DecisionCard, RefusalNote } from "./DecisionCard";

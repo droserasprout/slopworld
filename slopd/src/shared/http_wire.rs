@@ -83,6 +83,7 @@ const ROUTES: &[Route] = &[
     route::<wire::FlowSave, wire::FlowSource>("POST /api/flows"),
     route::<wire::FlowCheckRequest, wire::FlowCheckReply>("POST /api/flows/check"),
     route::<wire::Empty, wire::RunsReply>("GET /api/runs"),
+    route::<wire::RunsRemove, wire::RunsRemoved>("POST /api/runs/remove"),
     route::<wire::Empty, wire::InboxReply>("GET /api/inbox"),
     route::<wire::Empty, wire::DecisionsReply>("GET /api/decisions"),
     route::<wire::DecisionAsk, wire::Decision>("POST /api/decisions"),

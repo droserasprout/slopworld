@@ -363,6 +363,9 @@ impl<X: Executor + 'static> Engine<X> {
         match admitted {
             (Admitted::Created(Created::Run), Some(row)) => Ok(Committed::Created(row)),
             (Admitted::Duplicate { .. }, Some(row)) => Ok(Committed::Duplicate(row)),
+            (Admitted::DuplicateRemoved, _) => Err(StartError::Refused(format!(
+                "flow {flow} already ran on this trigger, and that run was removed"
+            ))),
             (Admitted::Created(Created::KeyHeld { run: holder }), _) => Err(StartError::KeyHeld {
                 run: holder,
                 key: run.key.unwrap_or_default(),

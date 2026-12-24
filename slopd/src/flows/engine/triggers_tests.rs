@@ -481,6 +481,54 @@ async fn a_broken_flow_does_not_keep_another_flow_from_starting_on_the_same_even
     assert_eq!(saved, Some(1), "the event passed");
 }
 
+/// Removes every run of `flow` and returns how many went.
+async fn remove_runs_of(h: &Harness, flow: &str) -> usize {
+    let ids = runs_of(h, flow).await.into_iter().map(|run| run.id);
+    let removal = h.engine.remove_runs(ids.collect()).await.unwrap();
+    assert!(removal.kept.is_empty(), "{:?}", removal.kept);
+    removal.removed.len()
+}
+
+/// Triggers kept for removed runs.
+async fn kept_triggers(h: &Harness) -> i64 {
+    h.engine
+        .db(|db| Ok(db.query_row("SELECT COUNT(*) FROM fired", [], |row| row.get(0))?))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_run_removed_while_another_flow_holds_its_event_does_not_start_again() {
+    let mut h = Harness::new();
+    h.host.save("broken", ON_REVIEW, FlowMode::On);
+    h.host.save("on_review", ON_REVIEW, FlowMode::On);
+    h.read_events().await;
+    h.host
+        .grant_broken
+        .lock()
+        .unwrap()
+        .push("broken".to_owned());
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert_eq!(remove_runs_of(&h, "on_review").await, 1);
+
+    // Read again while the broken flow holds the event, also by a restarted engine.
+    h.host.advance(EVENT_RETRY_MS);
+    h.read_events().await;
+    assert!(runs_of(&h, "on_review").await.is_empty());
+    h.restart().await;
+    h.host.grant_broken.lock().unwrap().clear();
+    h.host.advance(EVENT_RETRY_MS);
+    h.read_events().await;
+    assert!(runs_of(&h, "on_review").await.is_empty());
+    assert_eq!(runs_of(&h, "broken").await.len(), 1);
+    assert_eq!(kept_triggers(&h).await, 0, "the event passed");
+
+    h.host.board.push(moved("review"), None);
+    h.read_events().await;
+    assert_eq!(runs_of(&h, "on_review").await.len(), 1, "the next one runs");
+}
+
 /// The mark of flow `hourly`'s `schedule(every="1h")`.
 const HOURLY: &str = r#"p1/hourly#[null,"1h",null]"#;
 
@@ -560,6 +608,21 @@ flow(name="Hourly", on=schedule(every="1h"), main=main)
     h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
     h.settle().await;
     assert_eq!(runs_of(&h, "hourly").await.len(), 1, "no second run");
+
+    // Nor does it when that run was removed before the mark moved.
+    h.engine
+        .db(move |db| super::super::runs::save_schedule_mark(db, HOURLY, anchor))
+        .await
+        .unwrap();
+    assert_eq!(remove_runs_of(&h, "hourly").await, 1);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert!(runs_of(&h, "hourly").await.is_empty(), "no second run");
+    assert_eq!(kept_triggers(&h).await, 0, "the mark passed the firing");
+    h.host.advance(3_600_000);
+    h.engine.fire_schedules(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+    assert_eq!(runs_of(&h, "hourly").await.len(), 1, "the next firing");
 }
 
 /// The real config's ID for the harness's project, whose own ID is no storage ID.

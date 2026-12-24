@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE INDEX IF NOT EXISTS runs_by_flow ON runs(project, flow, started_ms);
 CREATE INDEX IF NOT EXISTS runs_live ON runs(status) WHERE status NOT IN ('done', 'failed', 'cancelled');
+-- Removing a run looks up its children and, below, its decisions.
+CREATE INDEX IF NOT EXISTS runs_by_parent ON runs(parent) WHERE parent IS NOT NULL;
 -- At most one live run per key value.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_live_key ON runs(project, flow, key)
     WHERE key IS NOT NULL AND status NOT IN ('done', 'failed', 'cancelled');
@@ -99,11 +101,22 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 CREATE INDEX IF NOT EXISTS decisions_open ON decisions(state, created_ms);
 CREATE INDEX IF NOT EXISTS decisions_thread ON decisions(thread, created_ms);
+CREATE INDEX IF NOT EXISTS decisions_by_run ON decisions(run) WHERE run IS NOT NULL;
 
 -- The engine's read position per event outbox (events::Outbox::as_str).
 CREATE TABLE IF NOT EXISTS positions (
     outbox TEXT PRIMARY KEY,
     seq INTEGER NOT NULL
+);
+
+-- Triggers whose run was removed while `positions` still stood before them. The engine reads such
+-- a trigger again and must not start it twice; the row goes once the position or mark passes it.
+CREATE TABLE IF NOT EXISTS fired (
+    project TEXT NOT NULL,
+    flow TEXT NOT NULL,
+    source TEXT NOT NULL,             -- events::Outbox::as_str, or schedule
+    at INTEGER NOT NULL,              -- the event's sequence, or the firing's time (ms)
+    PRIMARY KEY (project, flow, source, at)
 );
 
 -- Terminal runs whose open tasks, workers and decisions still need cleaning up; written in the

@@ -14,14 +14,15 @@ import {
   MODE_LABELS,
   newFlowSave,
 } from "../../app/services/flows";
-import type { FlowSummary, Project, RunSummary } from "../../protocol/gen/slopworld_pb";
+import type { FlowSummary, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Field, Status, TextInput } from "../../ui/kit/Fields";
-import { openDialog } from "../../ui/kit/overlay";
+import { openDialog, openMenu } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
+import { flowMenu, openFlow, projectLabel } from "./flowActions";
 import { RunsList } from "./RunsList";
 import "./flows.css";
 
@@ -39,16 +40,6 @@ export function toggleFlows(app: AppContext): void {
   if (!flows) app.workspace.open("flows");
   else if (app.workspace.focused.get() === flows.id) app.workspace.close(flows.id);
   else app.workspace.focus(flows.id);
-}
-
-/** One flow's page; opening it again brings the open page forward. */
-export function openFlow(app: AppContext, project: string, name: string, tab?: "source"): void {
-  app.workspace.open("flow", tab ? { project, name, tab } : { project, name }, { reuseBy: ["project", "name"] });
-}
-
-/** A project's display name from the catalog, else its ID. */
-export function projectLabel(catalog: readonly { project: Project }[] | null, id: string): string {
-  return catalog?.find((each) => each.project.id === id)?.project.name || id;
 }
 
 function FlowsView(props: ViewProps) {
@@ -143,7 +134,15 @@ function FlowRow(props: { flow: FlowSummary }) {
   const mode = (): FlowMode => flowMode(props.flow.mode);
   return (
     <li>
-      <button type="button" class="flows-row" onClick={() => openFlow(app, props.flow.project, props.flow.name)}>
+      <button
+        type="button"
+        class="flows-row"
+        onClick={() => openFlow(app, props.flow.project, props.flow.name)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(event.clientX, event.clientY, flowMenu(app, props.flow));
+        }}
+      >
         <span class="flows-row-name">
           <strong>{props.flow.title || props.flow.name}</strong>
           <Show when={props.flow.title && props.flow.title.toLowerCase() !== props.flow.name}>

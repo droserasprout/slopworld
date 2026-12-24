@@ -16,7 +16,7 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `engine/runs.rs`, `store/` | Run tables in `flows.sqlite3`; `store` owns the schema and opening. |
 | `engine/capacity.rs` | Worker limits: the `reservations` table and every capacity decision over it, serialized per flow. |
 | `engine/service.rs` | The loop: one lane per run (steps serialized), at most 8 runs stepping, outbox reads, deadlines, 15 s re-checks, schedules, shutdown drain. |
-| `engine/step.rs`, `starts.rs`, `triggers.rs`, `actions.rs`, `dry.rs`, `views.rs` | One step; admitting a run (guards, inputs, key, caps); event and schedule dispatch; cancel/retry/skip/reassign; dry runs that store nothing; run views for the routes. |
+| `engine/step.rs`, `starts.rs`, `triggers.rs`, `actions.rs`, `dry.rs`, `views.rs` | One step; admitting a run (guards, inputs, key, caps); event and schedule dispatch; cancel/retry/skip/reassign and removing ended runs; dry runs that store nothing; run views for the routes. |
 | `engine/host.rs`, `engine/daemon.rs` | `EngineHost`, all the engine needs from the daemon (flow store, grants, outboxes, Inbox, clock); `DaemonHost` implements it, the tests fake it (`engine/harness.rs`). |
 | `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
 | `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
@@ -145,6 +145,32 @@ its final guard (grant read, run still live, clock) until the executor's future 
 polled once, so a call either never starts or started before the cancel returns. Effects an
 executor issues after its first suspension are not covered: the `Executor` contract has no
 "dispatched" point, so those are the cleanup's to undo.
+
+## Removing runs
+
+Ended runs stay until the user removes them (`POST /api/runs/remove`, `runs::remove_runs`). The
+route is root-only, unlike the other run routes: an agent with the `flows` permission must not
+erase the record of what its flows did. Three kinds of run are kept:
+
+- a live run;
+- an ended run with a `cleanups` row: deleting it would cascade that mark away and leave its
+  tasks and questions open;
+- a run whose `parent` is live: the parent's `run.wait` reads its row.
+
+Children of a removed run lose their `parent` and are named in its push, since their rows changed;
+its decisions stay without a run. `counters` stay, so removing runs resets no start or worker
+quota.
+
+A run's row is also what keeps its trigger from starting the flow twice. The trigger can be read
+again after the removal: another flow's failing start holds the outbox position back, or a
+schedule's mark was not saved. `fired` keeps it until the position or mark passes it.
+
+An event whose causing run was removed starts a new chain: the depth counts from 1 again.
+
+The user waits for a removal, so it must not wait for a busy disk or hold anyone else up. With a
+WAL, its commit is not synced (`store::without_sync`): a power loss may bring the runs back, with
+their triggers, and nothing else. Every other write to `flows.sqlite3` stays synced, since a run's
+journal must not go back in time. The route takes no session boundary (`root_io_routes`).
 
 ## Safety
 

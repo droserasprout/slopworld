@@ -1,13 +1,13 @@
 //! Typed access to the engine's tables in `flows.sqlite3`: sources, runs, journal, waits,
-//! run log, event read positions and start counters. `flows::store` owns the schema and opening;
-//! the Inbox (`flows::decisions`, M4) owns `decisions`.
+//! run log, event read positions, triggers of removed runs and start counters. `flows::store`
+//! owns the schema and opening; the Inbox (`flows::decisions`, M4) owns `decisions`.
 //!
 //! Plain functions over a [`Connection`]: no policy, no engine state. Multi-statement writes run
 //! in one immediate transaction so a crash never leaves half a step. The engine loop (wave 2)
 //! decides when to call them; these only keep the rows consistent (one call in flight per run,
 //! no writes to finished runs).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, params};
@@ -167,6 +167,8 @@ pub(crate) enum Admitted {
     Duplicate {
         run: String,
     },
+    /// The same, but that run was removed since.
+    DuplicateRemoved,
 }
 
 /// Creates a run within the flow's caps and counts its start, in one transaction: the live
@@ -199,6 +201,9 @@ pub(crate) fn admit_run(db: &mut Connection, run: &NewRun, caps: Caps) -> Result
     };
     if let Some(earlier) = earlier {
         return Ok(Admitted::Duplicate { run: earlier });
+    }
+    if has_fired(&tx, run)? {
+        return Ok(Admitted::DuplicateRemoved);
     }
     // A held key is the contracted 409 naming its holder, whatever the caps say: a start
     // that could never run while the holder lives is not a limit to wait out.
@@ -440,6 +445,95 @@ pub(crate) fn finish_run(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// Why [`remove_runs`] keeps a run, worded to follow the run's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Kept {
+    Live,
+    /// Its cleanup is pending: deleting the run would drop that mark and leave its tasks and
+    /// questions open.
+    CleaningUp,
+    /// The run that started it is live, and its `run.wait` reads this run's row.
+    ParentLive(String),
+}
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Kept::Live => f.write_str("is still running"),
+            Kept::CleaningUp => f.write_str("is still cleaning up"),
+            Kept::ParentLive(parent) => {
+                write!(f, "is still needed: run {parent} may still read its result")
+            }
+        }
+    }
+}
+
+/// What [`remove_runs`] did, each run once in the order asked; unknown ids are in neither list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Removal {
+    pub(crate) removed: Vec<String>,
+    pub(crate) kept: Vec<(String, Kept)>,
+    /// Runs that stay but lost their removed parent: their rows changed.
+    pub(crate) detached: Vec<String>,
+}
+
+/// Deletes the ended runs among `ids` in one transaction, except those that must stay
+/// ([`Kept`]). Journal, log and reservations go with the row; decisions stay without a run, and
+/// start counters stay, so removing runs frees no limit. A trigger that may be read again stays
+/// in `fired`, so removing its run does not start it a second time.
+pub(crate) fn remove_runs(db: &mut Connection, ids: &[String]) -> Result<Removal> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut removal = Removal::default();
+    let mut seen = BTreeSet::new();
+    for id in ids.iter().filter(|id| seen.insert(*id)) {
+        match removable(&tx, id)? {
+            // Unknown, or removed before.
+            None => {}
+            Some(Err(kept)) => removal.kept.push((id.clone(), kept)),
+            Some(Ok(())) => {
+                keep_fired(&tx, id)?;
+                // `runs.parent` has no delete action: the children outlive their parent.
+                let children = tx
+                    .prepare_cached("UPDATE runs SET parent = NULL WHERE parent = ?1 RETURNING id")?
+                    .query_map([id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<Vec<String>>>()?;
+                removal.detached.extend(children);
+                tx.execute("DELETE FROM runs WHERE id = ?1", [id])
+                    .with_context(|| format!("removing run {id}"))?;
+                removal.removed.push(id.clone());
+            }
+        }
+    }
+    forget_passed(&tx)?;
+    tx.commit()?;
+    // A child may have gone later in the same batch.
+    let gone: BTreeSet<&String> = removal.removed.iter().collect();
+    removal.detached.retain(|id| !gone.contains(id));
+    Ok(removal)
+}
+
+/// Whether `run` may be removed now; `None` when there is no such run. Reads columns only, so a
+/// run whose row no longer decodes can go too.
+fn removable(tx: &Connection, run: &str) -> Result<Option<Result<(), Kept>>> {
+    let state: Option<(bool, bool, Option<String>)> = tx
+        .query_row(
+            &format!(
+                "SELECT {LIVE}, EXISTS (SELECT 1 FROM cleanups WHERE run_id = ?1),
+                        (SELECT p.id FROM runs p WHERE p.id = runs.parent AND p.{LIVE})
+                 FROM runs WHERE id = ?1"
+            ),
+            [run],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    Ok(state.map(|state| match state {
+        (true, _, _) => Err(Kept::Live),
+        (_, true, _) => Err(Kept::CleaningUp),
+        (_, _, Some(parent)) => Err(Kept::ParentLive(parent)),
+        _ => Ok(()),
+    }))
 }
 
 /// Whether a question of `run` is still open: its withdrawal is owed once the run ends.
@@ -1181,13 +1275,8 @@ pub(crate) fn read_position(db: &Connection, outbox: Outbox) -> Result<i64> {
         .unwrap_or(0))
 }
 
-pub(crate) fn save_position(db: &Connection, outbox: Outbox, seq: i64) -> Result<()> {
-    db.execute(
-        "INSERT INTO positions (outbox, seq) VALUES (?1, ?2)
-         ON CONFLICT (outbox) DO UPDATE SET seq = excluded.seq",
-        params![outbox.as_str(), seq],
-    )?;
-    Ok(())
+pub(crate) fn save_position(db: &mut Connection, outbox: Outbox, seq: i64) -> Result<()> {
+    save_mark(db, outbox.as_str(), seq)
 }
 
 /// The saved position of an outbox, `None` before the engine first read it.
@@ -1201,26 +1290,37 @@ pub(crate) fn schedule_mark(db: &Connection, key: &str) -> Result<Option<u64>> {
     Ok(load_mark(db, &schedule_key(key))?.map(unms))
 }
 
-pub(crate) fn save_schedule_mark(db: &Connection, key: &str, at_ms: u64) -> Result<()> {
-    db.execute(
-        "INSERT INTO positions (outbox, seq) VALUES (?1, ?2)
-         ON CONFLICT (outbox) DO UPDATE SET seq = excluded.seq",
-        params![schedule_key(key), ms(at_ms)],
-    )?;
-    Ok(())
+pub(crate) fn save_schedule_mark(db: &mut Connection, key: &str, at_ms: u64) -> Result<()> {
+    save_mark(db, &schedule_key(key), ms(at_ms))
 }
 
 /// Forgets a schedule that is no longer active.
-pub(crate) fn drop_schedule_mark(db: &Connection, key: &str) -> Result<()> {
-    db.execute(
+pub(crate) fn drop_schedule_mark(db: &mut Connection, key: &str) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
         "DELETE FROM positions WHERE outbox = ?1",
         [schedule_key(key)],
     )?;
+    forget_passed(&tx)?;
+    tx.commit()?;
     Ok(())
 }
 
 fn schedule_key(key: &str) -> String {
     format!("schedule:{key}")
+}
+
+/// Moves an outbox's position or a schedule's mark, and forgets the triggers it passed.
+fn save_mark(db: &mut Connection, key: &str, at: i64) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "INSERT INTO positions (outbox, seq) VALUES (?1, ?2)
+         ON CONFLICT (outbox) DO UPDATE SET seq = excluded.seq",
+        params![key, at],
+    )?;
+    forget_passed(&tx)?;
+    tx.commit()?;
+    Ok(())
 }
 
 fn load_mark(db: &Connection, key: &str) -> Result<Option<i64>> {
@@ -1231,6 +1331,69 @@ fn load_mark(db: &Connection, key: &str) -> Result<Option<i64>> {
             |row| row.get(0),
         )
         .optional()?)
+}
+
+// ── Triggers of removed runs ───────────────────────────────────────────
+//
+// `admit_run` finds a trigger read twice by the run it started. Removing that run would lose the
+// record while the trigger can still come back: an outbox position held before the event by
+// another flow's failing start, or a schedule mark whose save failed. `fired` keeps it until then.
+
+/// What names a trigger in `fired`: its source and its place there. `None` for a start by hand,
+/// which is never read again.
+fn fired_place(trigger: &RunTrigger) -> Option<(&'static str, i64)> {
+    match trigger {
+        RunTrigger::Event { outbox, seq, .. } => Some((outbox.as_str(), *seq)),
+        RunTrigger::Schedule { at_ms } => Some(("schedule", ms(*at_ms))),
+        RunTrigger::Start { .. } => None,
+    }
+}
+
+/// Whether `run`'s trigger already started a run of its flow that was removed since.
+fn has_fired(tx: &Connection, run: &NewRun) -> Result<bool> {
+    let Some((source, at)) = fired_place(&run.trigger) else {
+        return Ok(false);
+    };
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM fired
+                        WHERE project = ?1 AND flow = ?2 AND source = ?3 AND at = ?4)",
+        params![run.project, run.flow, source, at],
+        |row| row.get(0),
+    )?)
+}
+
+/// Keeps the trigger of `run`, about to be removed; [`forget_passed`] then drops it if nothing
+/// can read it again. An unreadable trigger names nothing to keep.
+fn keep_fired(tx: &Connection, run: &str) -> Result<()> {
+    let (project, flow, trigger): (String, String, String) = tx.query_row(
+        "SELECT project, flow, trigger FROM runs WHERE id = ?1",
+        [run],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if let Ok(trigger) = serde_json::from_str::<RunTrigger>(&trigger)
+        && let Some((source, at)) = fired_place(&trigger)
+    {
+        tx.execute(
+            "INSERT OR IGNORE INTO fired (project, flow, source, at) VALUES (?1, ?2, ?3, ?4)",
+            params![project, flow, source, at],
+        )?;
+    }
+    Ok(())
+}
+
+/// Drops the triggers nothing reads again: the outbox's position reached the event, or no mark
+/// of the flow's schedules (`schedule:PROJECT/FLOW#...`, see `triggers`) is before the firing. A
+/// run does not say which of its flow's schedules fired, so the earliest mark decides.
+fn forget_passed(tx: &Connection) -> Result<()> {
+    tx.execute(
+        "DELETE FROM fired WHERE NOT EXISTS (
+             SELECT 1 FROM positions WHERE seq < fired.at AND (
+                 outbox = fired.source
+                 OR (fired.source = 'schedule'
+                     AND instr(outbox, 'schedule:' || project || '/' || flow || '#') = 1)))",
+        [],
+    )?;
+    Ok(())
 }
 
 // ── Start counters ─────────────────────────────────────────────────────

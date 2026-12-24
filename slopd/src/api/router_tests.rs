@@ -173,7 +173,7 @@ fn route_path(constant: &str) -> &'static str {
     lookup! {
         BOARDS, BOARD_ATTACHMENT, HOST_AVATAR, HEALTH, SESSIONS, SESSION_CREATE, SESSION,
         FLOWS, FLOW, FLOW_SETTINGS, FLOW_CHECK, FLOW_TEST, FLOW_DRY_RUN, FLOW_START, FLOW_RUNS,
-        FLOW_RUN, INBOX, DECISIONS, DECISION, DECISION_ANSWER,
+        FLOW_RUNS_REMOVE, FLOW_RUN, INBOX, DECISIONS, DECISION, DECISION_ANSWER,
         SESSION_UPDATE, SESSION_CWD, SESSION_SANDBOX, SESSION_START, SESSION_RESUME,
         SESSION_STOP, SESSION_RESTART, SESSION_LABEL, SESSION_STATE_RESET, SETTINGS_PREVIEW,
         BRIEFING, TEMPLATES, SPAWNABLE_TEMPLATES, TEMPLATE, TEMPLATE_CREATE, TASKS, AGENT_PERMISSIONS,
@@ -612,5 +612,36 @@ async fn a_save_whose_agent_changes_while_it_checks_answers_403() {
         (StatusCode::FORBIDDEN, false),
         "{}",
         renamed.1
+    );
+}
+
+#[tokio::test]
+async fn an_agent_with_the_flows_permission_may_not_remove_runs() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let (owner, app) = flow_fixture();
+    let scoped = owner.sessions.mint_grant("alice".into()).await.unwrap();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/runs/remove")
+        .header(TOKEN_HEADER, scoped)
+        .header(crate::shared::protocol::SESSION_HEADER, "alice")
+        .header("content-type", crate::shared::http_wire::CONTENT_TYPE)
+        .body(Body::from(
+            wire::RunsRemove {
+                ids: vec!["r1".into()],
+            }
+            .encode_to_vec(),
+        ))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        wire::Error::decode(bytes.as_ref()).unwrap().error,
+        super::ROOT_ONLY
     );
 }

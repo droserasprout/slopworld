@@ -1,6 +1,6 @@
 //! `flows.sqlite3`: flow source versions, runs, journals, waits, run logs, decisions, event read
-//! positions, start counters and pending run cleanups (SW-690 contract; schema in
-//! `schema.sql`).
+//! positions, triggers that fired for a removed run, start counters and pending run cleanups
+//! (SW-690 contract; schema in `schema.sql`).
 //!
 //! This module owns opening, the typed column values shared by the engine (`flows::engine`)
 //! and the Inbox (`flows::decisions`), and the `cleanups` rows. Each owner writes its own
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const FILE_NAME: &str = "flows.sqlite3";
 
 /// Opens (creating 0600 in a 0700 directory) and prepares the schema. WAL when the filesystem
-/// allows; `synchronous` stays FULL, like `boards.sqlite3`.
+/// allows. `synchronous` is FULL, like `boards.sqlite3`, except inside [`without_sync`].
 pub(crate) fn open(path: &Path) -> Result<Connection> {
     let parent = path
         .parent()
@@ -51,6 +51,56 @@ fn upgrade(db: &Connection) -> Result<()> {
         db.execute("ALTER TABLE journal ADD COLUMN path TEXT", [])?;
     }
     Ok(())
+}
+
+/// Runs `write` without waiting for the disk: its commits are atomic and seen by every
+/// connection at once, but a power loss may undo the last of them until a later commit syncs the
+/// log. Only for changes that may come back undone. The settings a run's journal relies on
+/// return however `write` ends. A database without a WAL keeps them throughout, since it needs
+/// the syncs to stay whole.
+pub(crate) fn without_sync<T>(
+    db: &mut Connection,
+    write: impl FnOnce(&mut Connection) -> Result<T>,
+) -> Result<T> {
+    struct Relaxed<'a> {
+        db: &'a mut Connection,
+        synchronous: i64,
+        checkpoint: i64,
+    }
+    impl Drop for Relaxed<'_> {
+        fn drop(&mut self) {
+            for (pragma, value) in [
+                ("synchronous", self.synchronous),
+                ("wal_autocheckpoint", self.checkpoint),
+            ] {
+                if let Err(error) = self
+                    .db
+                    .pragma_update_and_check(None, pragma, value, |_| Ok(()))
+                    && !matches!(error, rusqlite::Error::QueryReturnedNoRows)
+                {
+                    tracing::error!("restoring the flows database's {pragma}: {error}");
+                }
+            }
+        }
+    }
+
+    let read =
+        |db: &Connection, pragma: &str| db.pragma_query_value(None, pragma, |row| row.get(0));
+    let mode: String = db.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if mode != "wal" {
+        return write(db);
+    }
+    let relaxed = Relaxed {
+        synchronous: read(db, "synchronous")?,
+        checkpoint: read(db, "wal_autocheckpoint")?,
+        db,
+    };
+    relaxed.db.pragma_update(None, "synchronous", "NORMAL")?;
+    // A checkpoint syncs too: the next ordinary commit runs it.
+    relaxed
+        .db
+        .pragma_update_and_check(None, "wal_autocheckpoint", 0, |_| Ok(()))?;
+    write(relaxed.db)
 }
 
 macro_rules! text_enum {

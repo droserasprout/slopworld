@@ -687,6 +687,47 @@ pub(crate) async fn act_on_run(
     Ok(Proto(flow_runs::summary(&view)))
 }
 
+/// Removes ended runs for good, with their timelines, logs and inputs. Root only
+/// (`root_io_routes`): agents must not erase the record of what their flows did. Runs that must
+/// stay are named with the reason; unknown IDs are ignored, so a repeated request succeeds.
+pub(crate) async fn remove_runs(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    generation: Option<Extension<crate::api::RootGeneration>>,
+    Proto(q): Proto<wire::RunsRemove>,
+) -> ApiResult<wire::RunsRemoved> {
+    if q.ids.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Name the runs to remove."));
+    }
+    if q.ids.len() > LIST_LIMIT {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            format!("At most {LIST_LIMIT} runs are removed at once."),
+        ));
+    }
+    let engine = flow_runs::engine(&m)?;
+    // Admitted before the upload was read, and no session boundary checks again after it.
+    if !still_admitted(&m, &cap, generation)() {
+        return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
+    }
+    // Owned: a dropped request must not commit the removal without its revision and push.
+    let removal = tokio::spawn(async move { engine.remove_runs(q.ids).await })
+        .await
+        .map_err(|error| flow_runs::internal(error.into()))?
+        .map_err(flow_runs::internal)?;
+    Ok(Proto(wire::RunsRemoved {
+        removed: removal.removed,
+        kept: removal
+            .kept
+            .into_iter()
+            .map(|(id, kept)| wire::RunKept {
+                id,
+                reason: kept.to_string(),
+            })
+            .collect(),
+    }))
+}
+
 // ── Inbox ──
 
 /// Who calls a decision route: the user (root as `host`), or an agent session with its

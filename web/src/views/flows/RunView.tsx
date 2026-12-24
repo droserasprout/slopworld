@@ -1,22 +1,20 @@
 //! One run's page (`run` view, prop `id`): what it does now and, when it waits on you, the
 //! decision to answer right there; its calls, newest first; the way it took through the flow it
-//! is pinned to; and its inputs, log, what it created and its source. The menu holds what the
-//! daemon offers on a live run: send its fixes to another agent, or cancel it. Retry or skip of
-//! an interrupted call is a decision like any other. `RunsService` owns the detail and the
-//! actions, `InboxService` the decision.
+//! is pinned to; and its inputs, log, what it created and its source. The menu (`runActions.ts`)
+//! holds what the daemon offers: send a live run's fixes to another agent or cancel it, remove an
+//! ended one. Retry or skip of an interrupted call is a decision like any other. `RunsService`
+//! owns the detail and the actions, `InboxService` the decision.
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { isLive, statusLabel } from "../../app/services/runs";
 import { agoText } from "../../app/services/tasks";
-import type { FlowLink, FlowSource, RunDetail, RunSummary, SessionView } from "../../protocol/gen/slopworld_pb";
+import type { FlowLink, FlowSource, RunDetail, RunSummary } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
 import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
-import { showNotice } from "../../ui/kit/notice";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
-import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import { DecisionCard, RefusalNote } from "../inbox/DecisionCard";
 import { openDecision } from "../inbox/links";
@@ -25,6 +23,7 @@ import { CallRow } from "./CallRow";
 import { callText } from "./callText";
 import { FlowDiagramView } from "./FlowDiagramView";
 import { LinkChip } from "./LinkChip";
+import { noticeReassigned, runActionItems } from "./runActions";
 import { deadlineText, prettyJson, waitText } from "./runText";
 import "./flows.css";
 
@@ -35,13 +34,6 @@ export const runView: ViewDefinition = {
   tooltip: (props) => `Flow run ${props.id ?? ""}`,
   component: RunView,
 };
-
-/** Agents a run's fixes can go to: configured, non-worker agent sessions on this daemon. */
-export function reassignAgents(sessions: readonly SessionView[]): SessionView[] {
-  return sessions.filter(
-    (session) => !session.host && !session.ephemeral && !session.worker?.enabled && session.launch?.agent,
-  );
-}
 
 /** The run that started this one, as a link. */
 export const parentLink = (id: string): FlowLink => ({
@@ -97,29 +89,10 @@ function RunPage(props: { id: string }) {
     void runs
       .act(id, action, agent)
       .then(() => {
-        if (agent) showNotice(`Fixes of run ${id} now go to ${agent}`, "success");
+        if (agent) noticeReassigned(id, agent);
       })
       .catch((failure: unknown) => setActionError(describeError(failure)))
       .finally(() => setBusy(false));
-  };
-
-  // Read when the menu opens, so agents that started after the page opened are offered.
-  const actions = (): MenuItem[] => {
-    const agents = reassignAgents(app.hub.sessions.get());
-    return [
-      {
-        label: "Send fixes to",
-        disabled: !agents.length,
-        children: () => agents.map(({ name }) => ({ label: name, run: () => act("reassign", name) })),
-      },
-      { label: "", separator: true },
-      {
-        label: "Cancel run",
-        danger: true,
-        tip: "Withdraws its decisions and cancels open tasks it sent; agents and worktrees it created stay.",
-        run: () => confirmDialog("Cancel this run?", () => act("cancel"), true),
-      },
-    ];
   };
 
   return (
@@ -128,7 +101,7 @@ function RunPage(props: { id: string }) {
       <Show when={run()}>
         {(shown) => (
           <>
-            <RunHeader run={shown()} busy={busy()} actions={actions} />
+            <RunHeader run={shown()} busy={busy()} actions={() => runActionItems(app, shown(), act)} />
             <Show when={error()}>
               <div class="status-line error">Could not read the run again: {error()}</div>
             </Show>
@@ -193,19 +166,17 @@ function RunHeader(props: { run: RunSummary; busy: boolean; actions: () => MenuI
           <Show when={props.run.parent}>{(parent) => <LinkChip link={parentLink(parent())} />}</Show>
         </span>
       </div>
-      <Show when={isLive(props.run)}>
-        <button
-          type="button"
-          class="btn plain run-menu"
-          aria-label="Run actions"
-          aria-haspopup="menu"
-          title="Run actions"
-          disabled={props.busy}
-          onClick={(event) => openMenuUnder(event.currentTarget, props.actions())}
-        >
-          <Icon slot="ellipsis" />
-        </button>
-      </Show>
+      <button
+        type="button"
+        class="btn plain run-menu"
+        aria-label="Run actions"
+        aria-haspopup="menu"
+        title="Run actions"
+        disabled={props.busy}
+        onClick={(event) => openMenuUnder(event.currentTarget, props.actions())}
+      >
+        <Icon slot="ellipsis" />
+      </button>
     </header>
   );
 }

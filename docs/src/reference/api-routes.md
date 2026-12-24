@@ -108,6 +108,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `GET` | `/api/runs` | `scoped` | `Empty` | `RunsReply` |
 | `GET` | `/api/runs/:id` | `scoped` | `Empty` | `RunDetail` |
 | `POST` | `/api/runs/:id` | `scoped` | `RunAction` | `RunSummary` |
+| `POST` | `/api/runs/remove` | `root-only` | `RunsRemove` | `RunsRemoved` |
 
 ## Library and actions
 

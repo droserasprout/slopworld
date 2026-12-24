@@ -354,6 +354,12 @@ http:
       methods: [GET]
       scope: scoped
       caller: true
+    flow_runs_remove:
+      protobuf:
+        POST: [RunsRemove, RunsRemoved]
+      path: "/api/runs/remove"
+      methods: [POST]
+      scope: root
     flow_run:
       protobuf:
         GET: [Empty, RunDetail]

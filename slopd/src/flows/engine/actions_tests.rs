@@ -346,3 +346,93 @@ flow(name="Deployer", on=start(), main=main)
     assert_eq!(h.journal(&run).await[0].state, JournalState::Started);
     assert_eq!(h.exec().calls(), ["host.run"], "nothing repeated");
 }
+
+// ── Removing ended runs ──
+
+#[tokio::test]
+async fn removing_runs_moves_the_revision_and_pushes_only_those_that_went() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let ended = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    // Each queued wait parks one run.
+    waiting(&h);
+    let live = h.start("waiter", json!({"wt": "w2"})).await.unwrap().id;
+    h.engine
+        .act(&ended, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    h.settle().await;
+    h.host.changed.lock().unwrap().clear();
+    let before = h.engine.revision();
+
+    let removal = h
+        .engine
+        .remove_runs(vec![live.clone(), ended.clone()])
+        .await
+        .unwrap();
+    assert_eq!(removal.removed, std::slice::from_ref(&ended));
+    assert_eq!(removal.kept, [(live.clone(), runs::Kept::Live)]);
+    let after = h.engine.revision();
+    assert_ne!(after, before);
+    assert_eq!(
+        *h.host.changed.lock().unwrap(),
+        std::slice::from_ref(&ended)
+    );
+    assert!(h.engine.run_view(&ended).await.unwrap().is_none());
+
+    // Nothing left to remove: no revision, no push.
+    let again = h.engine.remove_runs(vec![live, ended]).await.unwrap();
+    assert!(again.removed.is_empty());
+    assert_eq!(h.engine.revision(), after);
+    assert_eq!(h.host.changed.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_cancelled_run_is_kept_until_its_call_returned_and_its_cleanup_ran() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    let (entered, release) = h.exec().hold("task.get");
+    let run = h.begin("waiter", json!({"wt": "w1"})).await;
+    entered.notified().await;
+    h.engine
+        .act(&run, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    let removal = h.engine.remove_runs(vec![run.clone()]).await.unwrap();
+    assert_eq!(removal.kept, [(run.clone(), runs::Kept::CleaningUp)]);
+
+    release.notify_one();
+    h.settle().await;
+    let removal = h.engine.remove_runs(vec![run.clone()]).await.unwrap();
+    assert_eq!(removal.removed, [run]);
+}
+
+#[tokio::test]
+async fn removing_a_parent_pushes_the_child_that_lost_it() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    waiting(&h);
+    let child = h.start("waiter", json!({"wt": "w2"})).await.unwrap().id;
+    let link = (child.clone(), parent.clone());
+    h.engine
+        .db(move |db| {
+            db.execute("UPDATE runs SET parent = ?2 WHERE id = ?1", link)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.engine
+        .act(&parent, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    h.settle().await;
+    h.host.changed.lock().unwrap().clear();
+
+    let removal = h.engine.remove_runs(vec![parent.clone()]).await.unwrap();
+    assert_eq!(removal.removed, std::slice::from_ref(&parent));
+    assert_eq!(*h.host.changed.lock().unwrap(), [parent, child.clone()]);
+    assert_eq!(h.run(&child).await.parent, None);
+}

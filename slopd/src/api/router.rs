@@ -145,7 +145,8 @@ fn board_routes(m: App) -> Router<App> {
 
 // Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save and
 // settings change are staged and its delete exclusive (`flow_request`); handlers check the
-// `flows` permission themselves. Answering is root-only (in `root_routes`).
+// `flows` permission themselves. Answering (in `root_routes`) and removing runs
+// (in `root_io_routes`) are root-only.
 fn flow_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::FLOWS, get(list_flows).post(save_flow))
@@ -309,7 +310,9 @@ fn root_io_routes(m: App) -> Router<App> {
     // App profiles are files agents mount, not session identity. Client preferences have their
     // own lock and revision check.
     // A diff pane's patch must not wait behind a long session operation.
+    // Removing ended runs touches only the flow store, and must not hold up every session.
     Router::new()
+        .route(routes::FLOW_RUNS_REMOVE, post(remove_runs))
         // Browser sessions have their own lock and root-generation check; a revocation
         // must not wait behind, or hold up, session lifecycle changes.
         .route(routes::WEB_PAIR, post(mint_browser_pairing))

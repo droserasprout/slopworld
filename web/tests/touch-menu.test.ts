@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type PressClock, TOUCH_MENU_HOLD_MS, TouchMenuPress } from "../src/platform/touchMenu";
+import { type PressClock, TOUCH_MENU_HOLD_MS, TOUCH_MENU_SCOPE, TouchMenuPress } from "../src/platform/touchMenu";
 
 /** A manual clock: timers run only when the test advances time. */
 class TestClock implements PressClock {
@@ -104,5 +104,11 @@ describe("touch long-press menu", () => {
     press.end(3);
     clock.advance(TOUCH_MENU_HOLD_MS);
     expect(opened).toEqual([["row", 0, 0]]);
+  });
+
+  it("covers the run and flow rows", () => {
+    const scopes = TOUCH_MENU_SCOPE.split(", ");
+    expect(scopes).toContain(".runs-list");
+    expect(scopes).toContain(".flows-list");
   });
 });

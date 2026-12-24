@@ -14,8 +14,8 @@ export const TOUCH_MENU_HOLD_MS = 450;
 const TOUCH_MENU_SLOP_PX = 8;
 /** How long after the held press ends its trailing click is still swallowed. */
 const TRAILING_CLICK_MS = 700;
-const TOUCH_MENU_SCOPE =
-  ".sidebar, .topbar-context, .pane-head, .reader-path, .code-column, .library-list, .tasks-list";
+export const TOUCH_MENU_SCOPE =
+  ".sidebar, .topbar-context, .pane-head, .reader-path, .code-column, .library-list, .tasks-list, .runs-list, .flows-list";
 
 export interface PressClock {
   set(run: () => void, ms: number): number;

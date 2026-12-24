@@ -2,6 +2,7 @@ import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { notifiedDecision } from "../src/app/services/inbox";
 import {
+  clearable,
   LiveKeyRefusal,
   needsYou,
   parseRunLabel,
@@ -24,6 +25,8 @@ import {
   RunActionSchema,
   RunDetailSchema,
   RunSummarySchema,
+  RunsRemovedSchema,
+  RunsRemoveSchema,
   RunsReplySchema,
   SessionViewSchema,
 } from "../src/protocol/gen/slopworld_pb";
@@ -33,11 +36,13 @@ import { layoutDiagram, NODE_HEIGHT, NODE_WIDTH, nodeForLine, placeRuns } from "
 import { DryRuns, dryRunRequest, parseEvent } from "../src/views/flows/dryRun";
 import { decisionsAbout, linkMatches, runsAbout } from "../src/views/flows/FlowActivity";
 import { runMenuItems } from "../src/views/flows/FlowDiagramView";
-import { openingTab, startBlocked } from "../src/views/flows/FlowView";
+import { openingTab } from "../src/views/flows/FlowView";
+import { startBlocked } from "../src/views/flows/flowActions";
 import { type FlowPageState, shownDiagramHash } from "../src/views/flows/flowPage";
 import { runMarks } from "../src/views/flows/flowSteps";
 import { runState } from "../src/views/flows/RunsList";
-import { askedDecisions, parentLink, reassignAgents } from "../src/views/flows/RunView";
+import { askedDecisions, parentLink } from "../src/views/flows/RunView";
+import { reassignAgents } from "../src/views/flows/runActions";
 import { callDuration, deadlineText, prettyJson, waitText } from "../src/views/flows/runText";
 import {
   attachedAgents,
@@ -137,6 +142,22 @@ describe("runs service", () => {
     expect(daemon.to("GET /api/runs/r1")).toHaveLength(3);
   });
 
+  it("reads a held child again when its parent is removed, so it stops linking to it", async () => {
+    const daemon = await routedHub();
+    let parent: string | undefined = "r1";
+    daemon.route("GET /api/runs/r2", () => reply(RunDetailSchema, { run: run("r2", { status: "done", parent }) }));
+    const service = new RunsService(daemon.hub);
+    const held = service.watchRun("r2");
+    await tick();
+    expect(held.value.get()?.run?.parent).toBe("r1");
+    // The daemon names the removed run and the children that lost it.
+    parent = undefined;
+    daemon.push({ case: "runs", value: { runs: ["r1", "r2"] } });
+    await tick();
+    expect(held.value.get()?.run?.parent).toBeFalsy();
+    held.release();
+  });
+
   it("drops a detail read from a replaced connection and keeps a failed read's error", async () => {
     const daemon = await routedHub();
     const reads: ReturnType<typeof deferred<Uint8Array>>[] = [];
@@ -204,6 +225,40 @@ describe("runs service", () => {
     await expect(acting).rejects.toThrow();
     await tick();
     expect(daemon.to("GET /api/runs/r1")).toHaveLength(reads);
+  });
+
+  it("removes the runs it is given and reads the lists again, also after a failure", async () => {
+    const daemon = await routedHub();
+    daemon.route("GET /api/runs", () => runs([run("r1")]));
+    daemon.route("POST /api/runs/remove", () =>
+      reply(RunsRemovedSchema, { removed: ["r2"], kept: [{ id: "r3", reason: "is still running" }] }),
+    );
+    const service = new RunsService(daemon.hub);
+    service.watchRuns();
+    await tick();
+    const removal = await service.remove(["r2", "r3"]);
+    expect(removal.removed).toEqual(["r2"]);
+    expect(removal.kept).toMatchObject([{ id: "r3", reason: "is still running" }]);
+    const [posted] = daemon.to("POST /api/runs/remove");
+    expect(fromBinary(RunsRemoveSchema, posted!.body!).ids).toEqual(["r2", "r3"]);
+    await tick();
+    expect(daemon.to("GET /api/runs")).toHaveLength(2);
+
+    daemon.route("POST /api/runs/remove", () => Promise.reject(refusal(503, "busy")));
+    await expect(service.remove(["r2"])).rejects.toThrow("busy");
+    await tick();
+    expect(daemon.to("GET /api/runs")).toHaveLength(3);
+  });
+
+  it("reads one flow's runs once, without holding a list", async () => {
+    const daemon = await routedHub();
+    daemon.route("GET /api/runs", () => runs([run("r1", { status: "done" })]));
+    const service = new RunsService(daemon.hub);
+    expect((await service.read({ project: "p1", flow: "deliver" })).map(({ id }) => id)).toEqual(["r1"]);
+    expect(Object.fromEntries(daemon.to("GET /api/runs")[0]!.query)).toEqual({ project: "p1", flow: "deliver" });
+    daemon.push({ case: "runs", value: { runs: [] } });
+    await tick();
+    expect(daemon.to("GET /api/runs")).toHaveLength(1);
   });
 
   it("starts with the inputs as JSON and names the live run a key refusal is about", async () => {
@@ -299,6 +354,14 @@ describe("runs service", () => {
 });
 
 describe("run helpers", () => {
+  it("clears done and cancelled runs, never failed or live ones", () => {
+    const statuses = ["done", "failed", "cancelled", "running", "waiting", "needs_you", "uncertain"];
+    expect(clearable(statuses.map((status) => run(status, { status }))).map(({ id }) => id)).toEqual([
+      "done",
+      "cancelled",
+    ]);
+  });
+
   it("groups runs by what they ask of you, newest change first", () => {
     const groups = runsByAttention([
       run("old", { status: "done", updatedMs: 5n }),

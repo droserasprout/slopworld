@@ -86,3 +86,104 @@ test("a run inside a loaded file is drawn and marked there", async ({ page }) =>
       await cleaned(await page.request.delete(`${url()}/api/flows/${project}/${name}`, { headers }));
   }
 });
+
+const ASKING = `def main(how: str):
+    if how == "fail":
+        fail("told to fail")
+    ask.host(title="E2E menus go on?", text="Pick one", choices={"yes": "Yes", "no": "No"})
+
+flow(name="E2E menus", on=start(), inputs={"how": param.string()}, main=main)
+`;
+
+test("runs are cancelled, removed and cleared, and the flow deleted, from their menus", async ({ page }) => {
+  await openClient(page);
+  const project = "E2E-Checkout";
+  const name = "e2e_menus";
+  const headers = { ...PROTOBUF, ...host };
+  const post = async (path: string, data: ReturnType<typeof protobuf>, method = "POST") => {
+    const reply = await page.request.fetch(`${url()}/api/${path}`, { ...data, method });
+    expect(reply.ok(), await reply.text()).toBe(true);
+    return reply.body();
+  };
+  const status = async (id: string) => {
+    const reply = await page.request.get(`${url()}/api/runs/${id}`, { headers });
+    return reply.ok() ? fromBinary(RunDetailSchema, await reply.body()).run?.status : `HTTP ${reply.status()}`;
+  };
+  const start = async (how: string, reaches: string) => {
+    const body = protobuf(FlowStartSchema, { inputsJson: JSON.stringify({ how }) }, host);
+    const { id } = fromBinary(RunSummarySchema, await post(`flows/${project}/${name}/start`, body));
+    await expect.poll(() => status(id), { timeout: 20_000 }).toBe(reaches);
+    return id;
+  };
+  await post("flows", protobuf(FlowSaveSchema, { project, name, text: ASKING }, host));
+  await post(`flows/${project}/${name}/settings`, protobuf(FlowSettingsSchema, { mode: "on" }, host), "PUT");
+  const failed = await start("fail", "failed");
+  const live = await start("ask", "needs_you");
+
+  const menu = page.getByRole("menu");
+  const item = (label: string | RegExp) => menu.getByRole("menuitem", { name: label, exact: true });
+  const dialog = page.getByRole("dialog");
+  const flows = page.locator(".flows-view");
+  const row = (id: string) => page.locator(".run-item:visible", { hasText: `#${id}` });
+  const flowRow = flows.locator(".flows-row", { hasText: "E2E menus" });
+  try {
+    await page.keyboard.press("F7");
+    // A flow with a live run cannot be deleted.
+    await flowRow.click({ button: "right" });
+    await expect(item("Delete flow")).toBeDisabled();
+    await page.screenshot({ path: test.info().outputPath("flow-menu.png") });
+    await page.keyboard.press("Escape");
+
+    // The keyboard's menu key opens a run's menu too.
+    await row(live).locator(".run-item-main").focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(item("Decide")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("run-menu.png") });
+    await item("Cancel run").click();
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await expect.poll(() => status(live)).toBe("cancelled");
+    await expect(row(live)).toHaveClass(/status-cancelled/);
+
+    // Clear takes the cancelled run and leaves the failed one.
+    await flowRow.click();
+    const runs = page.locator(".flow-runs");
+    await runs.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(dialog).toContainText(`Remove 1 run of ${name}?`);
+    await page.screenshot({ path: test.info().outputPath("clear.png") });
+    await dialog.getByRole("button", { name: "Clear runs" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row(live)).toHaveCount(0);
+    expect(await status(live)).toBe("HTTP 404");
+    await expect(row(failed)).toBeVisible();
+    await expect(runs.getByRole("button", { name: "Clear", exact: true })).toHaveCount(0);
+
+    // An ended run's page has the menu; removing the run closes the page.
+    await row(failed).locator(".run-item-main").click();
+    await page.locator(".run-view:visible").getByRole("button", { name: "Run actions" }).click();
+    await item("Remove run").click();
+    await dialog.getByRole("button", { name: "Remove run" }).click();
+    await expect(page.locator(".run-view:visible")).toHaveCount(0);
+    expect(await status(failed)).toBe("HTTP 404");
+
+    // The flow's page is still open on its overview: "Open source" switches it.
+    await page.keyboard.press("F7");
+    await flowRow.click({ button: "right" });
+    await item("Open source").click();
+    await expect(page.locator(".flow-tab.active:visible")).toHaveText(/^Source/);
+
+    await page.keyboard.press("F7");
+    await flowRow.click({ button: "right" });
+    await item("Delete flow").click();
+    await expect(dialog).toContainText(`Delete flow ${name} of ${project} and its tests?`);
+    await dialog.getByRole("button", { name: "Delete flow" }).click();
+    await expect(flowRow).toHaveCount(0);
+    const gone = await page.request.get(`${url()}/api/flows/${project}/${name}`, { headers });
+    expect(gone.status()).toBe(404);
+  } finally {
+    await cleaned(
+      await page.request.post(`${url()}/api/runs/${live}`, protobuf(RunActionSchema, { action: "cancel" }, host)),
+      409,
+    );
+    await cleaned(await page.request.delete(`${url()}/api/flows/${project}/${name}`, { headers }));
+  }
+});

@@ -1,10 +1,11 @@
-//! Flows: the flow list, one flow's saved source, saves, settings and checks of unsaved text.
+//! Flows: the flow list, one flow's saved source, saves, settings, deletes and checks of unsaved
+//! text.
 //!
 //! The daemon owns flows (`/api/flows`); this service holds what views show. The list is a
 //! conditional read (`since=REVISION`, `unchanged` keeps the held value) refreshed by the
 //! `flows` and `runs` pushes, which only invalidate: run counts live in each flow's summary.
 //! A flow's source is held per (project, name) while a view shows it and is read again when a
-//! `flows` push names its project. Saves, settings and reloads of a held source are ordered
+//! `flows` push names its project. Saves, settings, deletes and reloads of a held source are ordered
 //! here, the one place that publishes into it: each takes the next place in the source's
 //! operation order on its connection, and a reply publishes only while nothing newer (another
 //! operation, a push, a reconnect) started since; an overtaken reply reads the source again
@@ -264,6 +265,20 @@ export class FlowsService {
       return summary;
     } finally {
       if (this.hub.generation === generation) void this.list.refresh();
+    }
+  }
+
+  /**
+   * Delete a flow and its tests; the daemon refuses while it has live runs. A source still held
+   * (a page with a draft) is read again and reports the flow gone.
+   */
+  async remove(project: string, name: string): Promise<void> {
+    const ticket = this.#begin(project, name);
+    try {
+      await this.hub.call("flow", "DELETE", { params: { project, name }, caller: HOST });
+      this.#land(ticket, (_, entry) => void this.#refresh(entry));
+    } finally {
+      if (this.hub.generation === ticket.generation) void this.list.refresh();
     }
   }
 

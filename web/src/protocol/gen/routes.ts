@@ -83,6 +83,8 @@ import {
   RunReqSchema,
   RunSummarySchema,
   RunWhereSchema,
+  RunsRemoveSchema,
+  RunsRemovedSchema,
   RunsReplySchema,
   SandboxReportSchema,
   SaveTemplateRequestSchema,
@@ -413,6 +415,11 @@ export const routes = {
     scope: "scoped",
     caller: true,
     GET: [EmptySchema, RunsReplySchema],
+  },
+  flowRunsRemove: {
+    path: "/api/runs/remove",
+    scope: "root",
+    POST: [RunsRemoveSchema, RunsRemovedSchema],
   },
   flowRun: {
     path: "/api/runs/:id",

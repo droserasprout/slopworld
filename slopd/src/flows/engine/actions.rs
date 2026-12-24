@@ -1,6 +1,6 @@
-//! What the user (or a permitted agent) does to a run: cancel, retry or skip an uncertain call,
-//! reassign fix tasks to another agent. The routes and an uncertain call's decision both end
-//! here.
+//! Actions on a run. The user or a permitted agent can cancel it, retry or skip an uncertain
+//! call, or reassign fix tasks to another agent. Only the user can remove ended runs. The routes
+//! and an uncertain call's decision both end here.
 //!
 //! - **Cancel** ends the run outside its lane, under the run's lock (`Engine::run_locks`),
 //!   which a step holds from its final guard until the call it guards has started: a call
@@ -20,6 +20,9 @@
 //!   it too and keeps the wait. A retried spawn is held against the flow's worker limits
 //!   again, read from a replay that reached it.
 //! - **Reassign** sets the agent override the next calls read.
+//! - **Remove** deletes ended runs with everything stored under them (`runs::remove_runs` decides
+//!   which must stay). It needs no lane or run lock: an ended run whose lane still owes work has
+//!   its cleanup pending, which keeps it.
 
 use std::sync::Arc;
 
@@ -28,7 +31,7 @@ use tokio::sync::oneshot;
 
 use super::capacity::{self, WorkerCaps};
 use super::host::DecisionStatus;
-use super::runs::{self, Finish, RunRow, Settle};
+use super::runs::{self, Finish, Removal, RunRow, Settle};
 use super::service::{Engine, Wake};
 use super::step::{Resumed, context, flow_key, uncertain_wait};
 use crate::flows::events::Actor;
@@ -130,6 +133,21 @@ impl<X: Executor + 'static> Engine<X> {
             }
         }
         self.load(run).await?.ok_or(ActError::NotFound)
+    }
+
+    /// Removes the ended runs among `ids` for good, then pushes those that went and the children
+    /// they left. Dropped between the two, it would leave the change unannounced: the caller
+    /// owns it to its end.
+    pub(crate) async fn remove_runs(&self, ids: Vec<String>) -> anyhow::Result<Removal> {
+        // Not synced: the user waits for it, a loaded disk takes seconds to sync, and a removal
+        // that a power loss undoes only has to be asked for again.
+        let removal = self
+            .db(move |db| store::without_sync(db, |db| runs::remove_runs(db, &ids)))
+            .await?;
+        if !removal.removed.is_empty() {
+            self.changed([&removal.removed[..], &removal.detached].concat());
+        }
+        Ok(removal)
     }
 
     async fn load(&self, run: &str) -> anyhow::Result<Option<RunRow>> {

@@ -1,4 +1,5 @@
-//! Flow runs: run lists, one run's detail, run actions, and starting and dry-running flows.
+//! Flow runs: run lists, one run's detail, run actions, removing ended runs, and starting and
+//! dry-running flows.
 //!
 //! The daemon owns runs (`/api/runs`). Lists are conditional reads (`since=REVISION`,
 //! `unchanged` keeps the held value), one per filter (`project`, `flow`, `live`) while a view
@@ -21,6 +22,7 @@ import {
   type RunDetail,
   type RunSummary,
   RunSummarySchema,
+  type RunsRemoved,
   type RunsReply,
 } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
@@ -46,6 +48,11 @@ const STATUS_LABELS: Record<RunStatus, string> = {
 /** A run that has not ended: it may still act, wait or ask. */
 export function isLive(run: Pick<RunSummary, "status">): boolean {
   return LIVE.has(run.status);
+}
+
+/** The runs Clear removes: done and cancelled ones. A failed run stays until it is removed itself. */
+export function clearable<T extends Pick<RunSummary, "status">>(runs: readonly T[]): T[] {
+  return runs.filter(({ status }) => status === "done" || status === "cancelled");
 }
 
 /** How a status reads; an unknown wire value shows as itself. */
@@ -134,6 +141,12 @@ interface Entry<T> {
 
 const filterKey = (filter: RunFilter) => `${filter.project ?? ""}\n${filter.flow ?? ""}\n${filter.live ? "1" : ""}`;
 
+const queryOf = (filter: RunFilter) => ({
+  project: filter.project || undefined,
+  flow: filter.flow || undefined,
+  live: filter.live ? "true" : undefined,
+});
+
 /** What a start sends: input name to a raw value (worktree ID or name, agent name, card key, scalar). */
 export type StartInputs = Readonly<Record<string, string | number | boolean>>;
 
@@ -155,11 +168,7 @@ export class RunsService {
     const key = filterKey(filter);
     let entry = this.#lists.get(key);
     if (!entry) {
-      const query = {
-        project: filter.project || undefined,
-        flow: filter.flow || undefined,
-        live: filter.live ? "true" : undefined,
-      };
+      const query = queryOf(filter);
       const resource: Resource<RunsReply> = new Resource<RunsReply>(this.hub, {
         load: async (hub) => {
           const held = resource.value.get();
@@ -229,6 +238,29 @@ export class RunsService {
       return summary;
     } finally {
       this.#refreshAfter(generation, id);
+    }
+  }
+
+  /** Runs matching `filter` as the daemon holds them now, read once. */
+  async read(filter: RunFilter): Promise<RunSummary[]> {
+    const generation = requireConnection(this.hub);
+    const reply = await this.hub.call("flowRuns", "GET", { query: queryOf(filter), caller: HOST });
+    requireConnection(this.hub, generation);
+    return reply.runs;
+  }
+
+  /**
+   * Remove ended runs for good: timelines, logs and inputs. The reply names those the daemon
+   * kept and why; IDs it does not know are ignored, so a retry after a lost reply is safe.
+   */
+  async remove(ids: readonly string[]): Promise<RunsRemoved> {
+    const generation = requireConnection(this.hub);
+    try {
+      const reply = await this.hub.call("flowRunsRemove", "POST", { body: { ids: [...ids] } });
+      requireConnection(this.hub, generation);
+      return reply;
+    } finally {
+      this.#refreshAfter(generation);
     }
   }
 

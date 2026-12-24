@@ -180,6 +180,14 @@ export class Workspace {
     this.#set(next);
   }
 
+  /** Close every pane of `view` whose subject is gone, except those holding unsaved work. */
+  closeShowing(view: string, gone: (props: PaneRef["props"]) => boolean): void {
+    const root = this.layout.get();
+    if (!root) return;
+    for (const each of groups(root).flatMap(({ panes }) => panes))
+      if (each.view === view && gone(each.props) && !this.closeGuards.has(each.id)) this.close(each.id);
+  }
+
   /** The pane to show after a close: the last one used for a screen, else the group's neighbor. */
   #successor(layout: LayoutNode, closed: { group: Group; pane: PaneRef }, focused: boolean): string | undefined {
     if (focused && isScreen(closed.pane)) {

@@ -704,6 +704,23 @@
   padding: 0;
 }
 
+/* The button at the heading's right end; it adds no height, so headings stay level. */
+.runs-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.runs-group-head h2 {
+  margin: 0;
+}
+
+.runs-group-head .btn {
+  margin-block: calc(-1 * var(--space-2));
+}
+
 .runs-group > .btn {
   margin-top: var(--space-2);
 }

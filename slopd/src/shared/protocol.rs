@@ -60,6 +60,7 @@ pub(crate) mod routes {
     pub(crate) const FLOW_DRY_RUN: &str = "/api/flows/:project/:name/dry-run";
     pub(crate) const FLOW_START: &str = "/api/flows/:project/:name/start";
     pub(crate) const FLOW_RUNS: &str = "/api/runs";
+    pub(crate) const FLOW_RUNS_REMOVE: &str = "/api/runs/remove";
     pub(crate) const FLOW_RUN: &str = "/api/runs/:id";
     pub(crate) const INBOX: &str = "/api/inbox";
     pub(crate) const DECISIONS: &str = "/api/decisions";

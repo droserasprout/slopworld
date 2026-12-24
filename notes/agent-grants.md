@@ -15,7 +15,8 @@ external registration remains root-only. Spawn-created checkouts use the same po
 Root HTTP mutations drain uploads before acquiring the session boundary and recheck
 the captured root credential generation inside it. Token rotation invalidates pending
 mutations even if a later rotation restores the same token; accepted owned work retains
-the boundary through completion. Root snapshots keep their independent read path.
+the boundary through completion. Removing flow runs takes no boundary; its handler rechecks
+the credential after the upload instead. Root snapshots keep their independent read path.
 
 WebSockets retain the root credential generation for their whole lifetime. Command
 admission rechecks it under the session or terminal guard, and serialized publication

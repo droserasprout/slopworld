@@ -1,7 +1,7 @@
 //! Canned Flows and Inbox for the demo: two flows of the demo project with their diagrams (the
 //! first is the daemon's Deliver template itself), a check that flags lines marked `TODO`,
-//! decisions to answer, and runs (`runs.ts`). Answers apply in memory and the Inbox is pushed
-//! like the daemon's; flow saves and settings are refused like every other demo write.
+//! decisions to answer, and runs (`runs.ts`). Answers and flow deletions apply in memory and
+//! push Inbox and Flows updates respectively. The demo refuses flow saves and settings changes.
 //! `DeliverScript` is the Deliver scene's run: the scene moves it to your decision, and the
 //! answer, the scene's or a visitor's, moves it on.
 
@@ -201,6 +201,7 @@ export class DeliverScript {
 
   /** Back to rebasing, with no decision of its own in the Inbox. */
   restart(): void {
+    this.flows.restore();
     this.flows.withdraw(SCRIPTED);
     this.flows.runs.restartScripted();
   }
@@ -410,6 +411,8 @@ export class DeliverScript {
 }
 
 export class DemoFlows {
+  /** The flows a visitor has not deleted. */
+  #flows = flows;
   #decisions = decisions();
   #revision = 1;
   /** Moves with the runs: their counts are part of each flow's summary. */
@@ -427,11 +430,17 @@ export class DemoFlows {
     });
     daemon.on("flows", ({ query }) => {
       const revision = String(this.#flowsRevision);
-      return query.get("since") === revision ? { unchanged: true, revision } : { flows: flows.map(summary), revision };
+      return query.get("since") === revision
+        ? { unchanged: true, revision }
+        : { flows: this.#flows.map(summary), revision };
     });
-    daemon.on("flow", ({ params }) => {
-      const found = flows.find((each) => each.summary.name === params.name);
-      if (!found) return undefined;
+    daemon.on("flow", ({ params, query }) => {
+      const name = String(params.name);
+      const run = query.get("run");
+      // A run follows the version it started with, also once the flow is deleted.
+      const versions = !run ? this.#flows : this.runs.pins(run, name) ? flows : [];
+      const found = versions.find((each) => each.summary.name === name);
+      if (!found) throw new DaemonHttpError(404, new Uint8Array(), `No flow \`${name}\`.`);
       return {
         summary: summary(found),
         text: found.text,
@@ -440,6 +449,7 @@ export class DemoFlows {
         diagram: found.diagram,
       };
     });
+    daemon.change("flow", ({ params }) => this.#delete(String(params.name)));
     daemon.change("flowCheck", ({ request }) => {
       const name = String(request.name ?? "");
       const runTests = !!request.runTests;
@@ -467,6 +477,34 @@ export class DemoFlows {
       if (!answered) throw new DaemonHttpError(409, new Uint8Array(), "This decision was already answered.");
       return answered;
     });
+  }
+
+  /** Delete a flow, refused while it has live runs; its ended runs stay. */
+  #delete(name: string): { ok: boolean } {
+    const found = this.#flows.find((each) => each.summary.name === name);
+    if (!found) throw new DaemonHttpError(404, new Uint8Array(), `No flow \`${name}\`.`);
+    const run = this.runs.liveRun(name);
+    if (run)
+      throw new DaemonHttpError(
+        409,
+        new Uint8Array(),
+        `Flow \`${name}\` has live run ${run}; cancel its live runs before deleting it.`,
+      );
+    this.#flows = this.#flows.filter((each) => each !== found);
+    this.#publishFlows();
+    return { ok: true };
+  }
+
+  /** Every flow again, as the Deliver scene needs its own. */
+  restore(): void {
+    if (this.#flows === flows) return;
+    this.#flows = flows;
+    this.#publishFlows();
+  }
+
+  #publishFlows(): void {
+    this.#flowsRevision++;
+    queueMicrotask(() => this.daemon.emit({ case: "flows", value: { projects: [PROJECT] } }));
   }
 
   /** Answer an open decision as you, from the client or the scene; undefined when it is no longer open. */
