@@ -74,7 +74,8 @@ or last (previous) item.
 | Shift+Enter | Newline without submit, where supported. |
 | Ctrl+C | Copy the selection; without one, SIGINT. |
 | Ctrl+V | Paste. |
-| Ctrl+Shift+C / Ctrl+Shift+V | Left to the browser, not sent. |
+| Ctrl+Shift+C | Copy the selection; never sends SIGINT. |
+| Ctrl+Shift+V | Paste. |
 | Shift+PgUp / Shift+PgDn | Scroll the client's scrollback (primary screen only). |
 | Shift+F1..F12 | Send F1..F12 without Shift; Ctrl and Alt kept. |
 | Shift+Alt+A/S/Z/X/N, Shift+Alt+0..9 | Send the Alt combo without Shift, bypassing navigation. |
