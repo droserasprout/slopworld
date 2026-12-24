@@ -3,10 +3,11 @@ import {
   FlowSaveSchema,
   FlowSettingsSchema,
   FlowStartSchema,
+  RunActionSchema,
   RunDetailSchema,
   RunSummarySchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { expect, PROTOBUF, protobuf, test } from "./fixtures";
+import { cleaned, expect, PROTOBUF, protobuf, test } from "./fixtures";
 
 // A run's page draws the steps of a flow whose main only hands over to a file it loads, and marks
 // the way the run took there: from the run's pinned files, so a later edit does not move it.
@@ -14,12 +15,12 @@ import { expect, PROTOBUF, protobuf, test } from "./fixtures";
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 const host = { "x-slop-session": "host" };
 
-const LIB = `def title(text):
+const LIB = `def title(text: str) -> str:
     return text.strip()
 
-def survey(name):
+def survey(name: str):
     notify.host(title(name))
-    you = ask.host(title="E2E go on?", choices={"yes": "Yes", "no": "No"})
+    you = ask.host(title="E2E go on?", text="Pick one", choices={"yes": "Yes", "no": "No"})
     if you.choice == "no":
         return "stopped"
     notify.host("going on")
@@ -40,14 +41,14 @@ test("a run inside a loaded file is drawn and marked there", async ({ page }) =>
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   const project = "E2E-Checkout";
-  const post = async (path: string, data: ReturnType<typeof protobuf>) => {
-    const reply = await page.request.post(`${url()}/api/${path}`, data);
+  const post = async (path: string, data: ReturnType<typeof protobuf>, method = "POST") => {
+    const reply = await page.request.fetch(`${url()}/api/${path}`, { ...data, method });
     expect(reply.ok(), await reply.text()).toBe(true);
     return reply.body();
   };
   await post("flows", protobuf(FlowSaveSchema, { project, name: "e2e_lib", text: LIB }, host));
   await post("flows", protobuf(FlowSaveSchema, { project, name: "e2e_thin", text: THIN }, host));
-  await post(`flows/${project}/e2e_thin/settings`, protobuf(FlowSettingsSchema, { mode: "on" }, host));
+  await post(`flows/${project}/e2e_thin/settings`, protobuf(FlowSettingsSchema, { mode: "on" }, host), "PUT");
   const started = await post(`flows/${project}/e2e_thin/start`, protobuf(FlowStartSchema, { inputsJson: "{}" }, host));
   const { id } = fromBinary(RunSummarySchema, started);
   const headers = { ...PROTOBUF, ...host };
@@ -81,8 +82,8 @@ test("a run inside a loaded file is drawn and marked there", async ({ page }) =>
     await expect(diagram.locator(".flow-diagram-node.kind-return")).toContainText("return survey(…)");
     await page.screenshot({ path: test.info().outputPath("run-main.png") });
   } finally {
-    await page.request.post(`${url()}/api/runs/${id}/cancel`, { headers });
+    await post(`runs/${id}`, protobuf(RunActionSchema, { action: "cancel" }, host));
     for (const name of ["e2e_thin", "e2e_lib"])
-      await page.request.delete(`${url()}/api/flows/${project}/${name}`, { headers });
+      await cleaned(await page.request.delete(`${url()}/api/flows/${project}/${name}`, { headers }));
   }
 });

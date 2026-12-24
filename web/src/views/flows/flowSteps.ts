@@ -46,10 +46,12 @@ export function enteredFunction(diagram: FlowDiagram, node: FlowDiagramNode): st
 
 /**
  * The function to show first: the main one, or, where all it does is hand over to a helper, that
- * helper: a main of one call says nothing about the flow.
+ * helper: a main of one call says nothing about the flow. A run whose `calls` are not placed in
+ * the helper (journaled before files were recorded) has its way marked in the main one only.
  */
-export function leadingFunction(diagram: FlowDiagram): string {
-  let name = flowFunctions(diagram)[0] ?? "";
+export function leadingFunction(diagram: FlowDiagram, calls: readonly PlacedCall[] = []): string {
+  const main = flowFunctions(diagram)[0] ?? "";
+  let name = main;
   for (const seen = new Set<string>(); !seen.has(name); ) {
     seen.add(name);
     const steps = diagram.nodes.filter(
@@ -59,7 +61,8 @@ export function leadingFunction(diagram: FlowDiagram): string {
     if (!entered || seen.has(entered)) break;
     name = entered;
   }
-  return name;
+  const inside = calls.some((call) => nodeForCall(diagram.nodes, call)?.function === name);
+  return inside || !calls.length ? name : main;
 }
 
 /**

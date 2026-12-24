@@ -89,7 +89,9 @@ export function FlowDiagramView(props: {
   const names = createMemo(() => flowFunctions(props.diagram));
   const [chosen, setChosen] = createSignal("");
   // An edit may drop the function on show: the leading one takes its place.
-  const shown = createMemo(() => (names().includes(chosen()) ? chosen() : leadingFunction(props.diagram)));
+  const shown = createMemo(() =>
+    names().includes(chosen()) ? chosen() : leadingFunction(props.diagram, props.trace?.calls),
+  );
   const runs = () => props.runs ?? [];
   const counts = createMemo(() => runsPerFunction(props.diagram, runs()));
   const drawn = createMemo(() => functionDiagram(props.diagram, shown()));

@@ -176,5 +176,7 @@ describe("steps in a loaded file", () => {
     const old = [{ name: "worker.spawn", line: 4 }];
     expect(runPath(thin, "simplify", functionDiagram(thin, "simplify"), old).at).toBe("c");
     expect(runPath(thin, "survey", functionDiagram(thin, "survey"), old).nodes.size).toBe(0);
+    expect(leadingFunction(thin, old)).toBe("simplify");
+    expect(leadingFunction(thin, calls)).toBe("survey");
   });
 });
