@@ -1059,10 +1059,13 @@ impl Flows {
         };
         match settled {
             Settled::Apply(next) => {
-                if next != stored || !project.flows.contains_key(name) {
+                let approved = change.approved == Some(true);
+                // The stored settings may say Approved already while a file the flow loads
+                // holds it: the approval is then the loaded files' alone.
+                let approves_loaded = approved && access::loads_pending(&project.flows, &loaded);
+                if next != stored || approves_loaded || !project.flows.contains_key(name) {
                     let project_id = project.id.clone();
                     let flow = name.to_owned();
-                    let approved = change.approved == Some(true);
                     self.configuration()
                         .update_cfg(ConfigMutation::Projects, move |cfg| {
                             let project = project_mut(cfg, &project_id)?;

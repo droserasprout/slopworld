@@ -314,6 +314,11 @@ the flow turns Off until you read it and select **Approve** beside its source, o
 covers the version you saw and every file it loads, and approves those too: if any of them changed since you read it,
 nothing is approved. Until then only you may dry-run the flow.
 
+A flow that is On stops starting runs, and shows as awaiting approval, while a file it loads
+awaits yours, even if you approved the flow before. Earlier versions approved the flow alone,
+so after an upgrade such a flow needs one more approval; it stays On and starts runs again as
+soon as you approve it.
+
 An agent turns on, or to Dry run, only a flow you approved. For any other the Inbox asks you,
 naming the version's review hash. **Approve** approves that version and applies the mode the agent asked for;
 **Reject** leaves the flow as it was. A change to the flow or a file it loads withdraws the

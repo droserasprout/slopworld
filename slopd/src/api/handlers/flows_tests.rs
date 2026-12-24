@@ -836,6 +836,110 @@ async fn flow_routes_answer_with_statuses() {
     );
 }
 
+/// As after an upgrade: the earlier daemon stored the user's approval of the flow alone and
+/// left the agent's library it loads awaiting approval. The user reviews and approves it
+/// again as `flow show` and `flow approve` do.
+#[tokio::test]
+async fn approving_an_approved_flow_covers_the_library_that_holds_it() {
+    use crate::config::{FlowApproval, FlowSettingsCfg};
+    let m = app();
+    let (cap, headers) = host();
+    let calls = |file: &str| {
+        format!(
+            "load(\"{file}.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"F\", on=start(), main=main)\n"
+        )
+    };
+    let library = "def one():\n    return 1\n";
+    // `middle` and `plain` have no settings of their own.
+    let middle = "load(\"lib.star\", _one = \"one\")\n\ndef one():\n    return _one()\n";
+    let dir = m
+        .workspace
+        .configuration
+        .records
+        .binding
+        .config
+        .join("flows")
+        .join(OWN);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text) in [
+        ("lib", library),
+        ("middle", middle),
+        ("plain", library),
+        ("direct", &calls("lib")),
+        ("through", &calls("middle")),
+        ("free", &calls("plain")),
+    ] {
+        std::fs::write(dir.join(format!("{name}.star")), text).unwrap();
+    }
+    let store = async |name: &str, mode, approval| {
+        let settings = FlowSettingsCfg {
+            mode,
+            approval,
+            approval_request: None,
+        };
+        let mut config = m.config_authority.write().await;
+        let project = config.projects.iter_mut().find(|p| p.id == OWN).unwrap();
+        project.flows.insert(name.into(), settings);
+    };
+    for name in ["direct", "through", "free"] {
+        store(name, FlowMode::On, FlowApproval::Approved).await;
+    }
+    let active = async || -> Vec<String> {
+        let flows = Flows::new(&m).active().await.expect("active");
+        flows.into_iter().map(|flow| flow.name).collect()
+    };
+    let show = async |name: &str| {
+        let Proto(source) = one_flow(
+            State(m.clone()),
+            Extension(cap.clone()),
+            headers.clone(),
+            Path(("own".into(), name.into())),
+            Query(FlowQuery::default()),
+        )
+        .await
+        .expect("shown");
+        source.summary.expect("summary")
+    };
+    let approve = async |name: &str, hash: String| {
+        set_flow_settings(
+            State(m.clone()),
+            Extension(cap.clone()),
+            None,
+            headers.clone(),
+            Path(("own".into(), name.into())),
+            Proto(wire::FlowSettings {
+                approved: Some(true),
+                approved_hash: Some(hash),
+                ..Default::default()
+            }),
+        )
+        .await
+    };
+    for name in ["direct", "through"] {
+        store("lib", FlowMode::Off, FlowApproval::Pending).await;
+        assert_eq!(active().await, ["free"], "{name}");
+        let shown = show(name).await;
+        assert_eq!(
+            (shown.mode.as_str(), shown.approval.as_str()),
+            ("on", "pending")
+        );
+
+        // The entry's own hash does not name what the flow loads.
+        let (status, _) = approve(name, shown.hash).await.expect_err("another hash");
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(active().await, ["free"], "{name}");
+
+        let Proto(approved) = approve(name, shown.review_hash).await.expect("approved");
+        assert_eq!(
+            (approved.mode.as_str(), approved.approval.as_str()),
+            ("on", "approved"),
+            "{name}"
+        );
+        assert_eq!(show("lib").await.approval, "approved");
+        assert_eq!(active().await, ["direct", "free", "through"]);
+    }
+}
+
 #[tokio::test]
 async fn an_unavailable_evaluation_answers_503_not_500() {
     let m = app();
