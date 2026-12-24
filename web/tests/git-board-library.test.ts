@@ -319,6 +319,73 @@ describe("Git changes", () => {
     hub.stop();
   });
 
+  it("keeps the shown line counts while a changed file list is counted again", async () => {
+    let step = 0;
+    const recount = deferred<void>();
+    const file = (path: string, status: string, added: bigint, counts: boolean) =>
+      create(GitFileSchema, { path, status, ...(counts && { added, deleted: 0n }) });
+    const hub = await connect(async (_method, url) => {
+      const counts = !url.includes("counts=false");
+      if (counts && step === 1) await recount.promise;
+      const files = [
+        file("a.txt", " M", step ? 5n : 1n, counts),
+        file("b.txt", step ? "M " : " M", 2n, counts),
+        ...(step ? [file("new.txt", "??", 3n, counts)] : []),
+      ];
+      const parent = {
+        name: "main",
+        mergeBase: step ? "2" : "1",
+        ahead: 1n,
+        countsComplete: counts,
+        files: [file("c.txt", "M", 4n, counts), ...(step ? [file("d.txt", "A", 6n, counts)] : [])],
+      };
+      const changed = BigInt(files.length);
+      const reply = { repo: true, root: "/demo", stamp: `${step}`, changed, files, parent, countsComplete: counts };
+      return toBinary(GitResultSchema, create(GitResultSchema, reply));
+    });
+    const projects = {
+      current: (current: BrowseScope) => current,
+      scopes: new Value([scope]),
+      selected: new Value([scope]),
+    } as unknown as ProjectsService;
+    const service = new GitService(hub, projects);
+    const counted = () => {
+      const { sections, parent } = service.get(scope);
+      return [...sections, parent!.section!].flatMap(({ kids }) => kids.map((kid) => [kid.rel, kid.added]));
+    };
+    await service.fetch(scope);
+    await vi.waitFor(() => expect(service.get(scope).countsComplete).toBe(true));
+    expect(counted()).toEqual([
+      ["a.txt", 1],
+      ["b.txt", 2],
+      ["c.txt", 4],
+    ]);
+
+    step = 1;
+    await service.fetch(scope);
+    expect(service.get(scope).countsComplete).toBe(false);
+    // b.txt moved to Staged and new.txt is new: neither has a count to keep.
+    expect(counted()).toEqual([
+      ["b.txt", -1],
+      ["a.txt", 1],
+      ["new.txt", -1],
+      ["c.txt", 4],
+      ["d.txt", -1],
+    ]);
+    recount.resolve();
+    await vi.waitFor(() => expect(service.get(scope).countsComplete).toBe(true));
+    expect(counted().map(([, added]) => added)).toEqual([2, 5, 3, 4, 6]);
+    hub.stop();
+  });
+
+  it("tells a deleted file's row from the folder that replaced it", () => {
+    const [unstaged] = changeTree([
+      create(GitFileSchema, { path: "a", status: " D" }),
+      create(GitFileSchema, { path: "a/", status: "??" }),
+    ]);
+    expect(new Set(unstaged!.kids.map(nodeKey)).size).toBe(2);
+  });
+
   it("drops a status reply from a replaced connection, and the next poll reads again", async () => {
     const old = deferred<Uint8Array>();
     let reads = 0;

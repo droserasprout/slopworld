@@ -90,10 +90,13 @@ export interface GitNode {
   readonly kids: GitNode[];
 }
 
-/** Section and directory keys stay apart from file keys in fold state. */
+/**
+ * A node's identity across status replies, for folds and for rows. Sections, directories and
+ * files stay apart: a deleted file and the folder that replaced it share a path.
+ */
 export function nodeKey(node: GitNode): string {
   const side = node.committed ? "committed" : node.staged ? "staged" : "unstaged";
-  return node.section ? `§${side}` : `${side[0]}:${node.rel}`;
+  return node.section ? `§${side}` : `${side[0]}:${node.rel}${node.directory ? "/" : ""}`;
 }
 
 /** A linked worktree's commits against the main worktree's branch. */
@@ -232,23 +235,24 @@ export function committedTree(parent: GitParent): GitNode | undefined {
 function parentState(parent: GitParent | undefined, previous: GitParentState | undefined): GitParentState | undefined {
   if (!parent) return;
   const same = !!previous && sameParent(previous, parent);
+  const section = same ? previous.section : committedTree(parent);
+  if (!same && section && previous?.section && !parent.truncated) carryCounts([previous.section], [section]);
   return {
     name: parent.name,
     mergeBase: parent.mergeBase,
     ahead: Number(parent.ahead),
     behind: Number(parent.behind),
     truncated: parent.truncated,
+    section,
     ...(same
       ? {
           changes: previous!.changes,
-          section: previous!.section,
           added: previous!.added,
           deleted: previous!.deleted,
           countsComplete: previous!.countsComplete,
         }
       : {
           changes: new Map(parent.files.filter((file) => file.path).map((file) => [file.path, file])),
-          section: committedTree(parent),
           added: 0,
           deleted: 0,
           countsComplete: false,
@@ -428,7 +432,7 @@ export class GitService {
 
   #set(scope: BrowseScope, patch: Partial<GitRepo>): GitRepo {
     const previous = this.get(scope);
-    // Keep unchanged rows the same objects: the tree is keyed by node, and rebuilding every
+    // Keep unchanged rows the same objects: rows are kept by `nodeKey`, but redrawing every
     // row of a large checkout on each poll stalls the page (typing included).
     if (patch.sections) patch = { ...patch, sections: reuseNodes(previous.sections, patch.sections) };
     if (patch.parent?.section && previous.parent?.section) {
@@ -505,6 +509,9 @@ export class GitService {
       previous.root === result.root &&
       previous.changed === Number(result.changed) &&
       previous.truncated === result.truncated;
+    const sections = sameTree ? previous.sections : changeTree(result.files);
+    // A truncated status is never counted, so nothing would correct a carried count.
+    if (!sameTree && previous.root === result.root && !result.truncated) carryCounts(previous.sections, sections);
     const repo = this.#set(scope, {
       asked: true,
       loading: false,
@@ -521,7 +528,7 @@ export class GitService {
         ? {}
         : {
             changes: new Map(result.files.filter((file) => file.path).map((file) => [fileKey(file), file])),
-            sections: changeTree(result.files),
+            sections,
             added: 0,
             deleted: 0,
             countsComplete: false,
@@ -651,6 +658,23 @@ function withCounts(node: GitNode, lookup: (rel: string, untracked: boolean) => 
     copy.deleted = file.deleted === undefined ? -1 : Number(file.deleted);
   }
   return copy;
+}
+
+/**
+ * Give fresh, uncounted files the counts their rows show now, until the count pass replies:
+ * otherwise one new file blanks and redraws every row's figures.
+ */
+function carryCounts(previous: readonly GitNode[], next: readonly GitNode[]): void {
+  const byKey = new Map(previous.map((node) => [nodeKey(node), node]));
+  for (const node of next) {
+    const old = byKey.get(nodeKey(node));
+    if (!old) continue;
+    if (old.status.pair === node.status.pair && old.source === node.source) {
+      node.added = old.added;
+      node.deleted = old.deleted;
+    }
+    carryCounts(old.kids, node.kids);
+  }
 }
 
 /** `next`, sharing every node of `previous` that is equal to its counterpart. */

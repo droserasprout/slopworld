@@ -243,7 +243,9 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
         </div>
       </Show>
       <Show when={repo().isRepo && !repo().error}>
-        <For each={repo().sections}>{(node) => <NodeRows repo={repo()} node={node} depth={props.depth} />}</For>
+        <For each={repo().sections} keyed={nodeKey}>
+          {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
+        </For>
         <Show when={repo().parent?.section}>
           {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
         </Show>
@@ -253,7 +255,11 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
   );
 }
 
-/** `inSection`: below a Staged, Unstaged or Committed row, one tree level deeper than drawn. */
+/**
+ * A row and what is unfolded under it. The row outlives its `node`: a changed file gives its
+ * folders and section new objects, and remounting them would drop the keyboard's row.
+ * `inSection`: below a Staged, Unstaged or Committed row, one tree level deeper than drawn.
+ */
 function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSection?: boolean }) {
   const app = useApp();
   const git = app.services.git;
@@ -329,11 +335,11 @@ function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSectio
         </span>
       </div>
       <Show when={expandable() && open()}>
-        <For each={props.node.kids}>
+        <For each={props.node.kids} keyed={nodeKey}>
           {(kid) => (
             <NodeRows
               repo={props.repo}
-              node={kid}
+              node={kid()}
               depth={props.node.section ? props.depth : props.depth + 1}
               inSection={props.inSection || props.node.section}
             />
