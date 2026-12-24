@@ -39,7 +39,10 @@ resume that times out is dismissed and logged.
 
 ## Network {#network}
 
-See [Network and DNS](../sandbox/sandbox-presets.md#network).
+Set **Network** in the agent editor, then restart the agent. `private`, the default,
+reaches the internet but not services on the host's `127.0.0.1`, except the daemon.
+Choose `host` for those, or `none` to cut the agent off, from the SlopWorld API too.
+Details and DNS: [Network and DNS](../sandbox/sandbox-presets.md#network).
 
 ## Workers {#workers}
 
