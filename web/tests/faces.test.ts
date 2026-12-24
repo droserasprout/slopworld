@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FACE_GRID, type Face, type FaceTone, faceFor, faceSeed } from "../src/ui/faces/face";
+import { FACE_GRID, type Face, type FaceTone, faceFor, faceSeed, hatOf } from "../src/ui/faces/face";
 
-const TONES: readonly FaceTone[] = ["fill", "shade", "ink"];
+const TONES: readonly FaceTone[] = ["fill", "shade", "ink", "hat", "brim"];
 
 /** Rasterize a face's run paths back into a grid of tones. */
 function cells(face: Face): (FaceTone | null)[][] {
@@ -40,6 +40,25 @@ describe("agent faces", () => {
       expect(faceFor(seed).hue).toBeGreaterThanOrEqual(0);
       expect(faceFor(seed).hue).toBeLessThan(360);
     }
+  });
+
+  it("puts a hard hat over the same face, clear of its features", () => {
+    for (const seed of seeds) {
+      const [bare, hatted] = [cells(faceFor(seed)), cells(faceFor(seed, true))];
+      expect(faceFor(seed, true).hue).toBe(faceFor(seed).hue);
+      expect(hatted.slice(4)).toEqual(bare.slice(4));
+      expect(new Set(hatted.slice(0, 4).flat())).toEqual(new Set([null, "hat", "brim"]));
+      expect(bare.flat()).not.toContain("hat");
+    }
+  });
+
+  it("colors a worker's hat by its parent, grey for a flow's or a gone one", () => {
+    const lead = { name: "lead", id: "1111111111111111", worker: undefined };
+    const worker = (parent: string) => ({ name: "w", id: "2", worker: { enabled: true, parent } });
+    expect(hatOf([lead], worker("lead"))).toBe(faceFor(lead.id).hue);
+    expect(hatOf([lead], worker("flow:deliver#r-12"))).toBe("grey");
+    expect(hatOf([lead], worker("gone"))).toBe("grey");
+    expect(hatOf([lead], lead)).toBeUndefined();
   });
 
   it("tells agents apart", () => {

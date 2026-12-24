@@ -4,7 +4,7 @@ A project is the folder its agents work in, plus the extra paths they share.
 
 ## Project setup
 
-1. Choose **+ > Project** in the sidebar, or **Add… › Project** in the command palette.
+1. Choose **New > Project…** above the agent list, or **Add… › Project** in the command palette.
 2. On **General**, enter a name and pick a **Directory** on the daemon's machine
    (inside the container in sidecar mode).
 3. **Save**, then [add an agent](../agents/configuring-agents.md).

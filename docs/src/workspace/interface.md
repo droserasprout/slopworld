@@ -7,8 +7,16 @@ returns to the previous. Type in **Filter agents** to find one by name, title or
 Agents waiting for you come first, under **Needs you**; stopped ones are folded at the end
 of their project. Drag the grip to resize; **View: Toggle Sidebar** hides the list.
 
-**New agent** and **…** below the list, or **Add…** in the palette, add items. In the
-palette, Enter opens, Escape goes back a level, as does Backspace on an empty search.
+A worker is indented under its parent and wears a hard hat in the parent's color; a
+worker of a flow, or one whose parent is gone, wears a grey one.
+
+**New** (**Alt+N**) above the list starts an agent from a template, a worker, a shell or a
+project. Its first row picks the project, and starts at the focused agent's; **+** on a
+project's heading opens the menu there. Right-click a row for its menu. While a menu is
+open, the key beside an item runs it.
+
+**Add…** in the palette adds any item. Enter opens, Escape goes back a level, as does
+Backspace on an empty search.
 
 ## Screens
 

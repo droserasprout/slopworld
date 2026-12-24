@@ -13,8 +13,16 @@ export type MenuTone = "warn" | "danger" | "host-control";
 
 export interface MenuItem {
   readonly label: string;
-  /** Right-hand text: a shortcut label or a short value. */
+  /** Right-hand text: a short value. */
   readonly detail?: string;
+  /** Before the label. Rows without one leave the column empty while any row has one. */
+  readonly icon?: IconSlot;
+  /** A small heading over the rows below it. */
+  readonly heading?: boolean;
+  /** A normalized chord that acts on the row while its menu is open, shown at the row's end. */
+  readonly chord?: string;
+  /** What `chord` runs when that is not `run`: the key may ask first where a click does not. */
+  readonly onKey?: () => void;
   /** Hover text. */
   readonly tip?: string;
   readonly disabled?: boolean;
@@ -59,6 +67,12 @@ interface MenuButton {
   run(): void;
 }
 
+interface MenuOptions {
+  readonly onClose?: () => void;
+  readonly keepFocus?: boolean;
+  readonly sheet?: () => JSX.Element;
+}
+
 export type MenuItems = readonly MenuItem[] | (() => readonly MenuItem[]);
 
 export type Overlay =
@@ -74,6 +88,8 @@ export type Overlay =
       readonly source?: Element;
       /** Leave focus where it is, so a touch menu keeps the soft keyboard up. */
       readonly keepFocus?: boolean;
+      /** Under this heading, the menu is a sheet at the bottom of a narrow screen. */
+      readonly sheet?: () => JSX.Element;
     }
   | {
       readonly kind: "dialog";
@@ -113,18 +129,20 @@ function closeMenus(): void {
   for (const overlay of overlays.get()) if (overlay.kind === "menu") closeOverlay(overlay.id);
 }
 
+/** Rows as groups with a line between them; empty groups leave no line. */
+export function menuGroups(...groups: readonly (readonly MenuItem[])[]): MenuItem[] {
+  return groups
+    .filter((group) => group.length)
+    .flatMap((group, index) => (index ? [{ label: "", separator: true }, ...group] : group));
+}
+
 /** Open a menu at a point. A new menu replaces any open one. Returns its id. */
-export function openMenu(
-  x: number,
-  y: number,
-  items: MenuItems,
-  options: { onClose?: () => void; keepFocus?: boolean } = {},
-): number {
+export function openMenu(x: number, y: number, items: MenuItems, options: MenuOptions = {}): number {
   return openMenuAt({ x, y }, items, options);
 }
 
 /** Open a menu under a control, at least as wide as the control. */
-export function openMenuUnder(element: Element, items: MenuItems, options: { onClose?: () => void } = {}): number {
+export function openMenuUnder(element: Element, items: MenuItems, options: MenuOptions = {}): number {
   const box = element.getBoundingClientRect();
   return openMenuAt({ x: box.left, y: box.top, width: box.width, height: box.height }, items, {
     ...options,
@@ -135,7 +153,7 @@ export function openMenuUnder(element: Element, items: MenuItems, options: { onC
 function openMenuAt(
   at: { x: number; y: number } | Box,
   items: MenuItems,
-  options: { onClose?: () => void; source?: Element; keepFocus?: boolean },
+  options: MenuOptions & { source?: Element },
 ): number {
   // A second press on the control that opened the menu closes it.
   const shown = options.source && overlays.get().find((each) => each.kind === "menu" && each.source === options.source);
@@ -149,6 +167,7 @@ function openMenuAt(
     onClose: options.onClose,
     source: options.source,
     keepFocus: options.keepFocus,
+    sheet: options.sheet,
   };
   overlays.set([...overlays.get(), menu]);
   return menu.id;

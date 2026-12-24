@@ -8,8 +8,11 @@
 /** Grid side in cells. Faces render at whole multiples of it (24px, 36px). */
 export const FACE_GRID = 12;
 
-/** What a cell holds: the head's base color, its texture shade, or features. */
-export type FaceTone = "fill" | "shade" | "ink";
+/** What a cell holds: the head's base color, its texture shade, features, or a hard hat. */
+export type FaceTone = "fill" | "shade" | "ink" | "hat" | "brim";
+
+/** A worker's hard hat: the hue of its parent's face, or grey without one agent to name. */
+export type Hat = number | "grey";
 
 export interface Face {
   /** OKLCH hue in degrees. */
@@ -21,6 +24,17 @@ export interface Face {
 /** The session's stable ID when it is live, else the name itself. */
 export function faceSeed(sessions: readonly { readonly name: string; readonly id: string }[], name: string): string {
   return sessions.find((session) => session.name === name)?.id || name;
+}
+
+/** A worker's hat; undefined for a session that is not one. */
+export function hatOf(
+  sessions: readonly { readonly name: string; readonly id: string }[],
+  session: { readonly worker?: { readonly enabled: boolean; readonly parent: string } },
+): Hat | undefined {
+  if (!session.worker?.enabled) return undefined;
+  const { parent } = session.worker;
+  const owner = sessions.find(({ name }) => name === parent);
+  return owner ? faceFor(owner.id || owner.name).hue : "grey";
 }
 
 // Heads are half-widths per row from row 3, mirrored about the vertical axis.
@@ -126,6 +140,9 @@ const TOPS: readonly { readonly cells: Cells; readonly shade?: Cells }[] = [
   }, // fin
 ];
 
+// A hard hat in half-widths per row from the top; its last row is the brim, over the head's first.
+const HAT: readonly number[] = [2, 3, 4, 5];
+
 /** FNV-1a over UTF-16 code units. */
 function hash(text: string): number {
   let h = 2166136261;
@@ -167,9 +184,13 @@ function runsPath(grid: readonly (FaceTone | null)[][], tone: FaceTone): string 
 
 const cache = new Map<string, Face>();
 
-/** The face for a seed. Results are cached: lists redraw the same few faces often. */
-export function faceFor(seed: string): Face {
-  const cached = cache.get(seed);
+/**
+ * The face for a seed; `hatted` puts a hard hat in place of what grows on its head. Results
+ * are cached: lists redraw the same few faces often.
+ */
+export function faceFor(seed: string, hatted = false): Face {
+  const key = hatted ? `hat ${seed}` : seed;
+  const cached = cache.get(key);
   if (cached) return cached;
   // Draw order is part of the contract: reordering picks changes every face.
   const next = random(hash(seed));
@@ -192,15 +213,28 @@ export function faceFor(seed: string): Face {
     for (let col = FACE_GRID / 2 - half; col < FACE_GRID / 2; col++)
       set(row, col, texture(row, col) ? "shade" : "fill");
   });
-  for (const [row, col] of top.cells) set(row, col, "fill");
-  for (const [row, col] of top.shade ?? []) set(row, col, "shade");
+  if (hatted) {
+    HAT.forEach((half, row) => {
+      for (let col = FACE_GRID / 2 - half; col < FACE_GRID / 2; col++)
+        set(row, col, row === HAT.length - 1 ? "brim" : "hat");
+    });
+  } else {
+    for (const [row, col] of top.cells) set(row, col, "fill");
+    for (const [row, col] of top.shade ?? []) set(row, col, "shade");
+  }
   for (const [row, col] of [...eyes, ...mouth]) set(row, col, "ink");
 
   const face: Face = {
     hue,
-    paths: { fill: runsPath(grid, "fill"), shade: runsPath(grid, "shade"), ink: runsPath(grid, "ink") },
+    paths: {
+      fill: runsPath(grid, "fill"),
+      shade: runsPath(grid, "shade"),
+      ink: runsPath(grid, "ink"),
+      hat: runsPath(grid, "hat"),
+      brim: runsPath(grid, "brim"),
+    },
   };
   if (cache.size >= 512) cache.clear();
-  cache.set(seed, face);
+  cache.set(key, face);
   return face;
 }

@@ -2,7 +2,7 @@
 //!
 //! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
 //! agent list, F2–F6 screens, F7 flows, F8 queue, F9 the Open list, F10 board, F12 terminal,
-//! ? help, Ctrl+` palette, Alt+Z/X sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
+//! ? help, Ctrl+` palette, Alt+N New, Alt+Z/X sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
 //! splits and pane focus. Feature commands live with their features and register through
 //! `CommandRegistry`.
 
@@ -27,7 +27,7 @@ import { taskCommands } from "../views/tasks/taskCommands";
 import type { Command } from "../workspace/commands";
 import { inCode } from "../workspace/layout";
 import type { AppContext } from "./context";
-import { creationEntries } from "./creation";
+import { creationEntries, newCommand } from "./creation";
 import { visibleAgentState } from "./services/sessions";
 import { shellCommands } from "./shellCommands";
 import { randomTip } from "./tips";
@@ -91,6 +91,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       keys: ["Ctrl+`"],
       run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
     },
+    newCommand(app),
     {
       id: "workspace.add",
       title: "Add…",

@@ -85,10 +85,10 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await expect(head).toBeVisible();
     await head.click({ button: "right" });
     await expect(page.getByRole("menuitem")).toHaveText([
-      "Edit",
-      "Duplicate",
       "Terminal (host)",
       "Spawn worker",
+      "Edit",
+      "Duplicate",
       "Delete (1 configured session)",
     ]);
     await expect(page.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
@@ -112,17 +112,19 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     const menu = page.getByRole("menu");
     await lead.hover();
     await lead.getByRole("button", { name: `Actions for ${name}` }).click();
-    await expect(menu.getByRole("menuitem")).toHaveText([
+    await expect(menu.locator(".menu-label")).toHaveText([
       "Start",
       "Terminal",
-      "Edit label",
       "Spawn worker",
+      "Shell",
+      "Edit label",
       "Edit",
       "Duplicate",
-      "Shell",
       "Storage",
       "Remove",
     ]);
+    // The keys shown are the list's own; an unbound or unavailable one is not.
+    await expect(menu.locator(".key-chip")).toHaveText(["S", "L", "E", "D", "Del"]);
     await expect(menu.getByRole("menuitem", { name: "Terminal" })).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath("agent-menu.png") });
     await menu.getByRole("menuitem", { name: "Start", exact: true }).click();
@@ -136,7 +138,8 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await menu.getByRole("menuitem", { name: "Stop" }).click();
     await expect(lead).toHaveClass(/\bdown\b/);
     await lead.click({ button: "right" });
-    await menu.getByRole("menuitem", { name: "Edit label" }).click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("l");
     const label = page.getByRole("dialog", { name: "Change session label" });
     await label.getByRole("textbox").fill("x".repeat(61));
     await expect(label.getByRole("button", { name: "Save" })).toBeDisabled();

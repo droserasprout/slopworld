@@ -12,7 +12,7 @@ import {
   LibraryReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { openAllFiles } from "./codeScreen";
-import { cleaned, expect, type Locator, type Page, PROTOBUF, removeTemplate, test } from "./fixtures";
+import { cleaned, expect, type Locator, openNew, type Page, PROTOBUF, removeTemplate, test } from "./fixtures";
 
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
@@ -76,8 +76,7 @@ async function savedSession(page: Page, name: string) {
 
 test("the agent editor saves every tab and reopens with the saved values", async ({ page }) => {
   const name = "editor-agent";
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Agent/ }).click();
+  await openNew(page, "~");
   await page.getByRole("menuitem", { name: /^Custom/ }).click();
   const dialog = page.getByRole("dialog", { name: "New agent" });
   await expect(dialog.getByRole("tab")).toHaveText(["General", "Sandbox", "Resource limits", "Permissions", "Preview"]);
@@ -214,7 +213,7 @@ test("the agent editor saves every tab and reopens with the saved values", async
 
 test("a template saves, reloads, creates an agent and spawns a worker that leaves on exit", async ({ page }) => {
   const template = "editor-worker-template";
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await openNew(page, "~");
   await page.getByRole("menuitem", { name: /^Library/ }).click();
   await page.getByRole("menuitem", { name: "Agent template" }).click();
   const dialog = page.getByRole("dialog", { name: "New template" });
@@ -315,8 +314,8 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await git("commit", "--quiet", "-m", "fixture");
   const name = "Editor-Project";
 
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Project", exact: true }).click();
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Project…" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   await expect(dialog.getByRole("tab")).toHaveText(["General", "Access", "Checks", "Boards", "Worktrees"]);
   await input(dialog, "Name").fill(name);
@@ -425,8 +424,8 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   expect(boards.filter((board) => board.prefix === "EP").map((board) => board.id)).toEqual([(await saved())?.id]);
 
   // A temporary project shows the daemon's scratch path before saving.
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Project", exact: true }).click();
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Project…" }).click();
   const temp = page.getByRole("dialog", { name: "New project" });
   await temp.getByRole("checkbox", { name: /^Temporary/ }).check();
   await input(temp, "Name").fill("Editor-Scratch");
@@ -438,7 +437,7 @@ test("Library dialogs save a prompt, a shell script and a file action; the file 
   page,
 }) => {
   const add = async (kind: string) => {
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await openNew(page, "~");
     await page.getByRole("menuitem", { name: /^Library/ }).click();
     await page.getByRole("menuitem", { name: kind, exact: true }).click();
     return page.getByRole("dialog", { name: `New ${kind.toLowerCase()}` });
@@ -568,8 +567,7 @@ async function expectSubmitState(
 }
 
 test("agent and project editors lock while saving and keep the form after a failed save", async ({ page }) => {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Agent/ }).click();
+  await openNew(page, "~");
   await page.getByRole("menuitem", { name: /^Custom/ }).click();
   const agent = page.getByRole("dialog", { name: "New agent" });
   await input(agent, "Name").fill("editor-submit");
@@ -587,8 +585,8 @@ test("agent and project editors lock while saving and keep the form after a fail
   await expect(row(page, "editor-submit")).toBeVisible();
   expect(await savedSession(page, "editor-submit")).toMatchObject({ project, cmd: "/bin/sleep 600" });
 
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Project", exact: true }).click();
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Project…" }).click();
   const editor = page.getByRole("dialog", { name: "New project" });
   await input(editor, "Name").fill("Submit-Project");
   await editor.getByRole("checkbox", { name: /^Temporary/ }).check();

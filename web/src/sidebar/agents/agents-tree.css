@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-3) + var(--depth, 0) * 12px);
+  padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-3) + var(--depth, 0) * 22px);
   cursor: pointer;
   user-select: none;
   min-width: 0;
@@ -173,7 +173,14 @@
   color: var(--fg-faint);
   font-size: var(--text-xs);
 }
-.role-worker,
+/* Workers hang from a line down from their parent's face, or their run's icon. */
+.tree-row.role-worker.nested::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--space-3) + (var(--depth) - 1) * 22px + 11px);
+  border-left: 1px solid var(--line);
+}
 .role-shell,
 .role-errand {
   font-size: var(--text-sm);
@@ -280,9 +287,56 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* The filters under the header: which projects, which states, and folding. */
+.tree-filters {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--space-3);
+}
 .tree-title-actions {
   display: flex;
   gap: 2px;
+}
+.tree-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding-inline: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tree-new:hover {
+  filter: brightness(1.1);
+}
+/* A project's own New, on its heading. */
+.tree-head-new {
+  flex: none;
+  display: flex;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.tree-head-new:hover {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+@media (hover: hover) {
+  .tree-head:not(:hover, .cursor) .tree-head-new {
+    visibility: hidden;
+  }
+  .node-tree:not(:focus-within) .tree-head:not(:hover) .tree-head-new {
+    visibility: hidden;
+  }
 }
 .tree-title-button {
   border: 0;
@@ -301,9 +355,7 @@
   min-width: 0;
   height: 26px;
 }
-.tree-sidebar > .project-filter {
-  flex: none;
-  align-self: stretch;
+.tree-filters .project-filter {
   padding: 6px 12px 4px;
 }
 /* What needs the user comes first, and says so. */
@@ -332,7 +384,15 @@
     height: 36px;
     font-size: 16px;
   }
-  .tree-title .browse-action,
+  .tree-new {
+    height: 36px;
+    padding-inline: 10px 12px;
+  }
+  .tree-head-new {
+    min-width: 32px;
+    justify-content: center;
+  }
+  .tree-filters .browse-action,
   .tree-title-button {
     width: 32px;
     height: 36px;

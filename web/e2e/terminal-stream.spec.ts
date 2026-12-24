@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, test } from "./fixtures";
+import { cleaned, expect, openHostShell, type Page, test } from "./fixtures";
 
 // Terminal history while output streams: live rows rebuilt from row
 // deltas match the daemon's complete frames, a reader scrolled up stays in history, and
@@ -35,9 +35,7 @@ function terminalInput(page: Page) {
 }
 
 async function openOwnShell(page: Page) {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  await openHostShell(page, "E2E-Checkout");
   const input = page.getByRole("textbox", { name: /^Terminal input for / });
   await expect(input).toBeFocused();
   shell = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");

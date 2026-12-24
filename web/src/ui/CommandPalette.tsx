@@ -310,7 +310,7 @@ function PaletteBody() {
 
   const levelRows = (level: Level): Row[] => {
     if (level.files) return fileLevelRows();
-    const choices = level.entries.filter((entry) => !entry.separator);
+    const choices = level.entries.filter((entry) => !entry.separator && !entry.heading);
     const entries: SearchEntry[] = choices.map((entry) => ({
       label: entry.label,
       enabled: !entry.enabled || entry.enabled(),

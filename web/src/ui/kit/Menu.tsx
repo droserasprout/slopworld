@@ -1,11 +1,15 @@
 //! Popup menu rendering: one fixed panel per open level of a `MenuTree`.
 //!
 //! The model owns selection and the open chain; this file owns DOM measurement,
-//! placement, the submenu hover delay, pointer input and focus return.
+//! placement, the submenu hover delay, pointer input and focus return. On a narrow screen a
+//! menu with a `sheet` heading takes the bottom edge instead, each submenu over the last.
 
+import type { JSX } from "@solidjs/web";
 import { For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { Value } from "../../hub/value";
+import { narrowScreen } from "../../platform/narrow";
+import { chordOf, normalizeChord, shortcutLabel } from "../../workspace/commands";
 import { useValue } from "../reactive";
 import { Icon } from "./Icon";
 import {
@@ -35,6 +39,7 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
 
   // The overlay is fixed for this menu's lifetime; read it once, outside tracking.
   const overlay = untrack(() => props.overlay);
+  const sheet = narrowScreen.get() ? overlay.sheet : undefined;
   // Item lists are built from live state, but only when a level opens or refreshes;
   // the tree is not a tracking scope.
   const tree = untrack(
@@ -62,6 +67,10 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     tree.levels.forEach((level, depth) => {
       const panel = panels[depth];
       if (!panel) return;
+      if (sheet) {
+        Object.assign(panel.style, { opacity: "", pointerEvents: "" });
+        return;
+      }
       const size = { width: panel.offsetWidth, height: panel.offsetHeight };
       const box =
         depth === 0
@@ -161,7 +170,9 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     const depth = tree.levels.length - 1;
     const pageRow = panels[depth]?.querySelector<HTMLElement>(".menu-item");
     const pageSize = Math.floor((panels[depth]?.clientHeight ?? 0) / Math.max(1, pageRow?.offsetHeight ?? 24));
-    const outcome = tree.key(e, pageSize, !!inputFocused, rowTop);
+    const chord = chordOf(e);
+    const press = { key: e.key, chord: chord ? normalizeChord(chord) : undefined };
+    const outcome = tree.key(press, pageSize, !!inputFocused, rowTop);
     if (outcome === "handled") {
       e.preventDefault();
       e.stopPropagation();
@@ -171,11 +182,17 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
   const levels = () => (tick(), [...tree.levels]);
   return (
     <div ref={root} class="menu-root" onKeyDown={onKeyDown}>
+      <Show when={sheet}>
+        {/* A click, not the press before it: the row underneath must not get the tap. */}
+        <div class="menu-backdrop" onClick={() => tree.closeTree()} />
+      </Show>
       <For each={levels()}>
         {(level, depth) => (
           <MenuPanel
             level={level}
             depth={depth()}
+            sheet={sheet}
+            parent={depth() > 0 ? levels()[depth() - 1]?.items[levels()[depth() - 1]!.open]?.label : undefined}
             tick={tick}
             tree={tree}
             ref={(el) => (panels[untrack(depth)] = el)}
@@ -191,6 +208,10 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
 function MenuPanel(props: {
   level: MenuLevel;
   depth: number;
+  /** The heading of a menu drawn as a sheet. */
+  sheet?: () => JSX.Element;
+  /** The row this submenu hangs from. */
+  parent?: string;
   tick: () => number;
   tree: MenuTree;
   ref: (el: HTMLDivElement) => void;
@@ -199,18 +220,47 @@ function MenuPanel(props: {
 }) {
   const items = () => (props.tick(), props.level.items);
   const ticks = () => items().some((item) => item.checked !== undefined);
+  const icons = () => items().some((item) => item.icon);
   return (
     <div
       ref={props.ref}
-      class={["menu", { submenu: props.depth > 0 }]}
+      class={["menu", { submenu: props.depth > 0, sheet: !!props.sheet }]}
       role="menu"
       tabindex="-1"
       style={{ opacity: "0", "pointer-events": "none" }}
     >
+      <Show when={props.sheet}>
+        {(head) => (
+          <header class="menu-sheet-head">
+            <Show when={props.depth > 0} fallback={head()()}>
+              <button
+                type="button"
+                class="topbar-button"
+                aria-label="Back"
+                onClick={() => props.tree.closeBelow(props.depth - 1)}
+              >
+                <Icon slot="arrow_left" />
+              </button>
+              <b>{props.parent}</b>
+            </Show>
+          </header>
+        )}
+      </Show>
       <Show when={items().length > 0} fallback={<div class="menu-empty">Nothing here</div>}>
         <For each={items()}>
           {(item, index) => (
-            <Show when={!item.separator} fallback={<div class="menu-separator" role="separator" />}>
+            <Show
+              when={!item.separator && !item.heading}
+              fallback={
+                item.heading ? (
+                  <div class="menu-heading" role="presentation">
+                    {item.label}
+                  </div>
+                ) : (
+                  <div class="menu-separator" role="separator" />
+                )
+              }
+            >
               <Show when={!item.input} fallback={<MenuInput item={item} index={index()} />}>
                 <Show when={!item.buttons} fallback={<MenuButtons item={item} index={index()} tree={props.tree} />}>
                   <div
@@ -227,6 +277,7 @@ function MenuPanel(props: {
                     }
                     aria-disabled={item.disabled ? "true" : undefined}
                     aria-haspopup={item.children ? "menu" : undefined}
+                    aria-keyshortcuts={item.chord}
                     title={item.tip}
                     data-tone={item.tone}
                     class={[
@@ -254,9 +305,22 @@ function MenuPanel(props: {
                         )}
                       </span>
                     </Show>
+                    <Show when={icons()}>
+                      <span class="menu-icon" aria-hidden="true">
+                        <Show when={item.icon}>{(slot) => <Icon slot={slot()} />}</Show>
+                      </span>
+                    </Show>
                     <span class="menu-label">{item.label}</span>
                     <Show when={item.detail}>
                       <span class="menu-detail">{item.detail}</span>
+                    </Show>
+                    <Show when={item.chord}>
+                      {/* Out of the row's name: "Stop", not "Stop S". */}
+                      {(chord) => (
+                        <kbd class="key-chip" aria-hidden="true">
+                          {shortcutLabel(chord())}
+                        </kbd>
+                      )}
                     </Show>
                     <Show when={item.children}>
                       <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true">

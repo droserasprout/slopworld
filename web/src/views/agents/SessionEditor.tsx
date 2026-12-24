@@ -63,6 +63,8 @@ type FormOptions = {
   template?: AgentTemplate;
   /** A template opened as a copy. */
   copy?: boolean;
+  /** The project a new agent starts in. */
+  project?: string;
 };
 
 export function openSessionEditor(source?: SessionView, mode: EditorMode = "edit"): void {
@@ -73,8 +75,13 @@ export function openSessionEditor(source?: SessionView, mode: EditorMode = "edit
   });
 }
 
+/** A new agent in `project`, from a template or blank. */
+export function openNewAgent(project: string, template?: AgentTemplate): void {
+  openEditor("New agent", { kind: "agent", template, project });
+}
+
 export function openAgentFromTemplate(template: AgentTemplate): void {
-  openEditor("New agent", { kind: "agent", template });
+  openNewAgent("", template);
 }
 
 export function openTemplateEditor(template?: AgentTemplate, copy = false): void {
@@ -105,6 +112,7 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
       ? {
           ...templateSettings(template),
           name: kind === "template" ? initialName : "",
+          ...(props.project ? { project: props.project } : {}),
         }
       : kind === "worker"
         ? { workers: source.launch?.workers, permissions: source.launch?.permissions }

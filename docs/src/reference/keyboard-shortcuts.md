@@ -33,6 +33,7 @@ palette or take a binding there.
 | F1 | Focus the agent list |
 | F2 or F3 / F5 / F6 | Show or leave Code / Tasks / Library |
 | F4 | Search files in Code |
+| Alt+N | Open the New menu |
 | Alt+Z / Alt+X | Previous/next agent or shell session |
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
 | Alt+1..9, Alt+0 | Show the Nth agent list session (0 is tenth) in the focused terminal pane |
@@ -76,7 +77,7 @@ or last (previous) item.
 | Ctrl+Shift+C / Ctrl+Shift+V | Left to the browser, not sent. |
 | Shift+PgUp / Shift+PgDn | Scroll the client's scrollback (primary screen only). |
 | Shift+F1..F12 | Send F1..F12 without Shift; Ctrl and Alt kept. |
-| Shift+Alt+A/S/Z/X, Shift+Alt+0..9 | Send the Alt combo without Shift, bypassing navigation. |
+| Shift+Alt+A/S/Z/X/N, Shift+Alt+0..9 | Send the Alt combo without Shift, bypassing navigation. |
 
 ## Terminal mouse controls
 

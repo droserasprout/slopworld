@@ -10,7 +10,7 @@ import { visibleAgentState } from "../app/services/sessions";
 import { rowSummary } from "../sidebar/agents/agentModel";
 import { viewNodeId } from "../sidebar/tree/nodes";
 import { viewCollection } from "../sidebar/tree/policy";
-import { sessionMenuItems } from "../views/agents/sessionActions";
+import { openSessionMenu } from "../views/agents/sessionActions";
 import { viewMenuItems } from "../views/browse/OpenFiles";
 import { readerStatus, soleMainCheckout } from "../views/readers/readerStatus";
 import { viewDefinition } from "../views/registry";
@@ -83,7 +83,7 @@ export function TopBarContext() {
       const entry = session();
       if (!entry) return;
       event.preventDefault();
-      openMenu(event.clientX, event.clientY, sessionMenuItems(app, entry));
+      openSessionMenu(app, entry, event.clientX, event.clientY);
     }
   };
 

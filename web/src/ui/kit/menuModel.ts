@@ -38,7 +38,7 @@ export type KeyOutcome =
   | "ignored";
 
 export function selectable(item: MenuItem | undefined): boolean {
-  return !!item && !item.separator && !item.disabled && !item.buttons;
+  return !!item && !item.separator && !item.heading && !item.disabled && !item.buttons;
 }
 
 export function isChecked(item: MenuItem): boolean | undefined {
@@ -120,6 +120,34 @@ export class MenuTree {
     if (this.closed) return;
     this.closed = true;
     this.hooks.close();
+  }
+
+  /** Act on the active level's row with this chord: open its submenu, else run it. */
+  #press(chord: string, rowTop: (depth: number, index: number) => number): boolean {
+    const depth = this.levels.length - 1;
+    const level = this.active;
+    const index = level.items.findIndex((item) => item.chord === chord && selectable(item));
+    const item = level.items[index];
+    if (!item) return false;
+    this.keyboard = true;
+    level.selected = index;
+    if (item.children) {
+      this.#enterChild(depth, rowTop(depth, index));
+    } else {
+      this.closeTree();
+      (item.onKey ?? item.run)?.();
+    }
+    return true;
+  }
+
+  /** Open the selected row's submenu with its first row selected. */
+  #enterChild(depth: number, rowTop: number): void {
+    if (this.openChild(depth, this.levels[depth]!.selected, rowTop)) {
+      const child = this.levels[depth + 1]!;
+      child.selected = findSelectable(child.items, 0, 1);
+    }
+    this.keyboard = true;
+    this.hooks.changed();
   }
 
   /** Run a row. The tree closes first, so the action can open a replacement menu. */
@@ -207,10 +235,11 @@ export class MenuTree {
 
   /**
    * One key press for the deepest open level. `inputFocused` means an editable row
-   * owns editing keys. `rowTop` gives a row's screen y for opening its submenu.
+   * owns editing keys. `rowTop` gives a row's screen y for opening its submenu; `chord` is
+   * the press as a normalized chord, for rows with a key of their own.
    */
   key(
-    e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean },
+    e: { key: string; chord?: string },
     pageSize: number,
     inputFocused: boolean,
     rowTop: (depth: number, index: number) => number,
@@ -221,6 +250,7 @@ export class MenuTree {
     }
     if (inputFocused) return "ignored";
     if (["Shift", "Control", "Alt", "Meta", "AltGraph", "Dead"].includes(e.key)) return "ignored";
+    if (e.chord && this.#press(e.chord, rowTop)) return "handled";
     const depth = this.levels.length - 1;
     switch (e.key) {
       case " ":
@@ -255,12 +285,7 @@ export class MenuTree {
       }
       case "ArrowRight": {
         this.ensureSelection();
-        const level = this.active;
-        if (this.openChild(depth, level.selected, rowTop(depth, level.selected))) {
-          this.levels[depth + 1]!.selected = findSelectable(this.levels[depth + 1]!.items, 0, 1);
-        }
-        this.keyboard = true;
-        this.hooks.changed();
+        this.#enterChild(depth, rowTop(depth, this.active.selected));
         return "handled";
       }
       case "ArrowLeft":

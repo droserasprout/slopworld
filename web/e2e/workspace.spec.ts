@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import type { AppContext } from "../src/app/context";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, runPaletteCommand, test } from "./fixtures";
+import { cleaned, expect, openHostShell, type Page, runPaletteCommand, test } from "./fixtures";
 
 declare global {
   interface Window {
@@ -345,9 +345,7 @@ test("a terminal closed while reading history reopens at the same place", async 
 });
 
 test("Ctrl+click on a checkout path opens the file menu and views it at the line", async ({ page }) => {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  await openHostShell(page, "E2E-Checkout");
   const input = page.getByRole("textbox", { name: /^Terminal input for / });
   await expect(input).toBeFocused();
   const session = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");
@@ -379,9 +377,7 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
 
 /** Open a project shell of its own from Add › Host shell; returns its session name. */
 async function openProjectShell(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  await openHostShell(page, "E2E-Checkout");
   const input = page.getByRole("textbox", { name: /^Terminal input for / });
   await expect(input).toBeFocused();
   return (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");

@@ -1,6 +1,15 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { BoardEditSchema, ProjectsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { type APIRequestContext, cleaned, expect, type Locator, type Page, protobuf, test } from "./fixtures";
+import {
+  type APIRequestContext,
+  cleaned,
+  expect,
+  type Locator,
+  openHostShell,
+  type Page,
+  protobuf,
+  test,
+} from "./fixtures";
 
 // The Board view: lists and cards, inline adds, drag to move cards
 // and lists, search, and the card window with its title, description, links and feed.
@@ -275,9 +284,7 @@ test("Ctrl+click on a card key in a terminal opens the card, an archived one in 
   await entry.press("Escape");
   const key = /E2E-\d+/.exec((await card.getAttribute("aria-label")) ?? (await card.innerText()))![0];
 
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+  await openHostShell(page, "E2E-Checkout");
   const input = page.getByRole("textbox", { name: /^Terminal input for / });
   await expect(input).toBeFocused();
   const session = (await input.getAttribute("aria-label"))!.replace("Terminal input for ", "");

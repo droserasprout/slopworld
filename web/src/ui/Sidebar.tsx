@@ -1,12 +1,9 @@
-//! The sidebar: the agent list, and buttons that add to it. A narrow screen shows it whole,
+//! The sidebar: the agent list, whose header filters it and adds to it. A narrow screen shows it whole,
 //! opened from the bottom bar; `Toggle Sidebar` hides the column on a wide one. F1 focuses it.
 
 import { createSignal } from "solid-js";
 import { useApp } from "../app/context";
-import { creationEntries, creationMenu } from "../app/creation";
 import { AgentsTree } from "../sidebar/agents/AgentsTree";
-import { Icon } from "./kit/Icon";
-import { type MenuItem, openMenu } from "./kit/overlay";
 import { useValue } from "./reactive";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarWidth } from "./themes/themes";
 
@@ -57,15 +54,6 @@ export function Sidebar() {
     );
   };
 
-  const menuAbove = (event: MouseEvent, items: MenuItem[]) => {
-    const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    openMenu(anchor.left, anchor.top - 4, items);
-  };
-  const newAgent = (event: MouseEvent) => {
-    const entry = creationEntries(app).find(({ label }) => label === "Agent");
-    menuAbove(event, creationMenu(entry?.children?.() ?? []));
-  };
-
   return (
     <aside
       class="sidebar"
@@ -93,21 +81,6 @@ export function Sidebar() {
         onKeyDown={resizeByKey}
       />
       <AgentsTree />
-      <footer class="sidebar-foot">
-        <button type="button" class="sidebar-new" aria-haspopup="menu" onClick={newAgent}>
-          <Icon slot="add" /> New agent
-        </button>
-        <button
-          type="button"
-          class="sidebar-add"
-          aria-label="Add"
-          title="Add a project, a worker, a shell…"
-          aria-haspopup="menu"
-          onClick={(event) => menuAbove(event, creationMenu(creationEntries(app)))}
-        >
-          <Icon slot="ellipsis" />
-        </button>
-      </footer>
     </aside>
   );
 }

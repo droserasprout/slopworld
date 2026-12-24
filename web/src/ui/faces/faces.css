@@ -15,6 +15,19 @@
 .agent-face-ink {
   fill: oklch(var(--face-ink) var(--face-hue));
 }
+/* A worker's hard hat, in its parent's hue. */
+.agent-face-hat {
+  fill: oklch(var(--face-fill) var(--hat-hue));
+}
+.agent-face-brim {
+  fill: oklch(var(--hat-brim) var(--hat-hue));
+}
+.agent-face-hat.grey {
+  fill: oklch(var(--hat-grey) 100);
+}
+.agent-face-brim.grey {
+  fill: oklch(var(--hat-grey-brim) 100);
+}
 .host-face {
   object-fit: cover;
 }

@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openAllFiles, openCode, openNotes } from "./codeScreen";
-import { expect, type Page, test } from "./fixtures";
+import { expect, openHostShell, openNew, type Page, test } from "./fixtures";
 
 // Wave 3: the agent list, the Code screen and its open files, keys and the stopped grid.
 
@@ -146,10 +146,8 @@ test("? opens shortcut help outside a terminal", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toHaveCount(0);
 });
 
-test("the + menu opens a project shell, and a stopped shell shows its action grid", async ({ page }) => {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^E2E-Checkout/ }).click();
+test("the New menu opens a project shell, and a stopped shell shows its action grid", async ({ page }) => {
+  await openHostShell(page, "E2E-Checkout");
   const head = tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" });
   await expect(head).toHaveAttribute("aria-expanded", "true");
   const shell = tree(page)
@@ -199,7 +197,8 @@ test("the shared project filter hides browsing roots and project rows without hi
 });
 
 test("the sidebar and palette open the corresponding preset creation forms", async ({ page }) => {
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: /^Library/ }).click();
   await page.getByRole("menuitem", { name: "Sandbox preset" }).click();
   const sandbox = page.getByRole("dialog", { name: "New sandbox preset" });
   await sandbox.getByRole("textbox").fill("e2e-sandbox-draft");

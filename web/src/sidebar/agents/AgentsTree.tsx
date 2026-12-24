@@ -4,18 +4,19 @@
 
 import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
+import { NEW_BUTTON_ID, openNewMenu } from "../../app/creation";
 import { visibleAgentState } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { useMinuteClock } from "../../ui/clock";
 import { Status } from "../../ui/kit/Fields";
-import { type MenuItem, openMenu, openMenuUnder } from "../../ui/kit/overlay";
+import { menuGroups, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { openHostShell } from "../../views/agents/SessionDialogs";
 import {
   confirmStop,
+  openSessionMenu,
   openSession as openSessionWith,
   removeSession,
-  sessionMenuItems,
 } from "../../views/agents/sessionActions";
 import { openWorkerDialog } from "../../views/agents/TaskDialogs";
 import { openRun } from "../../views/inbox/links";
@@ -40,7 +41,7 @@ import { AttentionMark } from "./AttentionMark";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import "./agents-tree.css";
-import { AgentFace } from "../../ui/faces/AgentFace";
+import { SessionFace } from "../../ui/faces/SessionFace";
 import { Icon } from "../../ui/kit/Icon";
 
 export function openSession(name: string, newTab: boolean): void {
@@ -88,19 +89,30 @@ function projectMenu(app: AppContext, node: ProjectNode, x: number, y: number): 
     configured ? `${configured} configured session${configured === 1 ? "" : "s"}` : "",
     worktrees ? `${worktrees} worktree${worktrees === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
-  const items: MenuItem[] = [
-    { label: "Edit", run: () => editProject(entry.project) },
-    { label: "Duplicate", run: () => editProject(entry.project, undefined, "general", true) },
-    { label: "Terminal (host)", run: () => openHostShell(app, node.project) },
-    { label: "Spawn worker", run: () => openWorkerDialog(node.project) },
-    {
-      label: blockers.length ? `Delete (${blockers.join(", ")})` : "Delete",
-      disabled: blockers.length > 0,
-      danger: true,
-      run: () => deleteProjectDialog(entry.project),
-    },
-  ];
-  openMenu(x, y, items);
+  const items = menuGroups(
+    [
+      { label: "Terminal (host)", icon: "terminal", run: () => openHostShell(app, node.project) },
+      { label: "Spawn worker", icon: "person", run: () => openWorkerDialog(node.project) },
+    ],
+    [
+      { label: "Edit", icon: "edit", run: () => editProject(entry.project) },
+      {
+        label: "Duplicate",
+        icon: "open_files",
+        run: () => editProject(entry.project, undefined, "general", true),
+      },
+    ],
+    [
+      {
+        label: blockers.length ? `Delete (${blockers.join(", ")})` : "Delete",
+        icon: "trash",
+        disabled: blockers.length > 0,
+        danger: true,
+        run: () => deleteProjectDialog(entry.project),
+      },
+    ],
+  );
+  openMenu(x, y, items, { sheet: () => <b>{node.project}</b> });
 }
 
 // ---- tree --------------------------------------------------------------------
@@ -248,6 +260,10 @@ export function AgentsTree() {
           onInput={(event) => app.sidebar.filter.set(event.currentTarget.value)}
           onKeyDown={onFilterKey}
         />
+        <NewButton />
+      </header>
+      <div class="tree-filters">
+        <ProjectFilterButton />
         <span class="tree-title-actions">
           <TabAction
             icon="filter"
@@ -267,8 +283,7 @@ export function AgentsTree() {
             <Icon slot={allFolded() ? "expand_all" : "collapse_all"} />
           </button>
         </span>
-      </header>
-      <ProjectFilterButton />
+      </div>
       <Status busy={!sessionsKnown()} />
       <Show when={sessionsKnown() && rows().length === 0}>
         <p class="agent-empty">{filter().trim() ? `No agent matches "${filter().trim()}"` : "No sessions"}</p>
@@ -335,6 +350,24 @@ export function AgentsTree() {
   );
 }
 
+/** The one button that creates; Alt+N opens the same menu. */
+function NewButton() {
+  const app = useApp();
+  const chord = () => app.commands.keysFor("workspace.new")[0];
+  return (
+    <button
+      type="button"
+      id={NEW_BUTTON_ID}
+      class="tree-new"
+      aria-haspopup="menu"
+      title={`New agent, worker, shell…${chord() ? ` (${chord()})` : ""}`}
+      onClick={(event) => openNewMenu(app, event.currentTarget)}
+    >
+      <Icon slot="add" /> New
+    </button>
+  );
+}
+
 const rowDomId = (id: string) => `tree-row-${id.replace(/[^A-Za-z0-9_-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`)}`;
 
 function ProjectHead(props: { row: FlatRow; node: ProjectNode; cursor: boolean; onToggle: () => void }) {
@@ -361,6 +394,22 @@ function ProjectHead(props: { row: FlatRow; node: ProjectNode; cursor: boolean; 
         <Icon slot={props.row.folded ? "chevron_right" : "chevron_down"} />
       </span>
       <span class="tree-head-label">{label()}</span>
+      <Show when={props.node.project}>
+        <button
+          type="button"
+          class="tree-head-new"
+          tabindex="-1"
+          aria-label={`New in ${label()}`}
+          title={`New in ${label()}`}
+          aria-haspopup="menu"
+          onClick={(event) => {
+            event.stopPropagation();
+            openNewMenu(app, event.currentTarget, props.node.project);
+          }}
+        >
+          <Icon slot="add" />
+        </button>
+      </Show>
       <span class="tree-head-count" title={`${props.node.active} working of ${props.node.total} agents`}>
         {props.node.active}/{props.node.total}
       </span>
@@ -388,7 +437,7 @@ function SessionRow(props: {
   const state = () => visibleAgentState(session());
   const age = () => stateAge(session(), props.now);
   const name = () => session().name + (session().worktreeName ? ` · ${session().worktreeName}` : "");
-  const menu = (x: number, y: number) => openMenu(x, y, sessionMenuItems(app, session()));
+  const menu = (x: number, y: number) => openSessionMenu(app, session(), x, y);
   const hostTone = () => (!session().runtime?.alive ? "down" : session().runtime?.processRunning ? "busy" : "quiet");
 
   return (
@@ -402,7 +451,7 @@ function SessionRow(props: {
         "tree-row",
         `role-${props.node.role}`,
         state(),
-        { open: props.open, selected: props.selected, cursor: props.cursor },
+        { open: props.open, selected: props.selected, cursor: props.cursor, nested: props.row.depth > 0 },
       ]}
       style={{ "--depth": String(props.row.depth) }}
       onClick={() => {
@@ -432,38 +481,9 @@ function SessionRow(props: {
       }}
     >
       <Switch>
-        <Match when={props.node.role === "agent"}>
+        <Match when={props.node.role === "agent" || props.node.role === "worker"}>
           <span class={["tree-badge", state()]} title={stateNames[state()]} aria-label={stateNames[state()]}>
-            <AgentFace seed={session().id || session().name} />
-          </span>
-          <span class="tree-text">
-            <span class="tree-line">
-              <span class="tree-name">{name()}</span>
-              <AttentionMark session={session()} />
-              <Show when={age()}>
-                <span class="tree-age" title={`${stateNames[state()]} for ${age()}`}>
-                  {age()}
-                </span>
-              </Show>
-            </span>
-            <span class="tree-line tree-sub">
-              <span class="tree-summary" title={summary()}>
-                {summary()}
-              </span>
-              <Show when={props.indicators && indicators(session())}>
-                <span
-                  class="tree-indicators"
-                  title={"[a]utostart\n[r]esume on start\n[h]ost networking\n[t]mp persistent"}
-                >
-                  {indicators(session())}
-                </span>
-              </Show>
-            </span>
-          </span>
-        </Match>
-        <Match when={props.node.role === "worker"}>
-          <span class="tree-mark" title="Task worker session">
-            <Icon slot="agents" />
+            <SessionFace session={session()} />
           </span>
           <span
             class="tree-text"
@@ -482,11 +502,19 @@ function SessionRow(props: {
                 </span>
               </Show>
             </span>
-            <Show when={summary()}>
+            <Show when={props.node.role === "agent" || summary()}>
               <span class="tree-line tree-sub">
                 <span class="tree-summary" title={summary()}>
                   {summary()}
                 </span>
+                <Show when={props.indicators && props.node.role === "agent" && indicators(session())}>
+                  <span
+                    class="tree-indicators"
+                    title={"[a]utostart\n[r]esume on start\n[h]ost networking\n[t]mp persistent"}
+                  >
+                    {indicators(session())}
+                  </span>
+                </Show>
               </span>
             </Show>
           </span>

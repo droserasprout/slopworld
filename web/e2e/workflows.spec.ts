@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 import { codeColumn, openAllFiles, openCheckout } from "./codeScreen";
-import { cleaned, expect, type Page, PROTOBUF, protobuf, test } from "./fixtures";
+import { cleaned, expect, openHostShell, type Page, PROTOBUF, protobuf, test } from "./fixtures";
 
 // File and Git operations run against the daemon, through their menus and notices.
 
@@ -138,9 +138,7 @@ test("the ~ host shell is temporary: stopping it removes its row", async ({ page
   const before = await agents(page)
     .locator("[data-session]")
     .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")));
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
-  await page.getByRole("menuitem", { name: /^~/ }).click();
+  await openHostShell(page, "~");
   const shell = agents(page).locator("[data-session]").filter({ hasNotText: /^$/ });
   await expect
     .poll(async () => (await shell.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-session")))).length)

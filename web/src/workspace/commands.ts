@@ -11,6 +11,8 @@ export interface CommandChoice {
   readonly label: string;
   readonly detail?: string;
   readonly separator?: boolean;
+  /** A heading in a menu made from the same entries; the palette leaves it out. */
+  readonly heading?: boolean;
   readonly checked?: boolean;
   readonly enabled?: () => boolean;
   readonly children?: () => CommandChoice[];
@@ -99,7 +101,13 @@ export function chordOf(e: KeyboardEvent): string | null {
  *: compact names, not DOM key names.
  */
 export function shortcutLabel(chord: string): string {
-  const short: Record<string, string> = { Escape: "Esc", PageUp: "PgUp", PageDown: "PgDn", Backquote: "`" };
+  const short: Record<string, string> = {
+    Escape: "Esc",
+    PageUp: "PgUp",
+    PageDown: "PgDn",
+    Delete: "Del",
+    Backquote: "`",
+  };
   const { modifiers, key } = chordParts(normalizeChord(chord));
   return [...modifiers, short[key] ?? key].join("+");
 }

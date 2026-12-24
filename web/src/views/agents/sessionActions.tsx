@@ -3,7 +3,9 @@
 import type { AppContext } from "../../app/context";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { duplicableAgent, editableAgent, savedAgent, shellAgent } from "../../sidebar/agents/agentModel";
-import { confirmAction, type MenuItem } from "../../ui/kit/overlay";
+import { SessionFace } from "../../ui/faces/SessionFace";
+import { Icon } from "../../ui/kit/Icon";
+import { confirmAction, type MenuItem, menuGroups, openMenu } from "../../ui/kit/overlay";
 import { confirmSubmission } from "../../ui/kit/prompts";
 import { openAgentStorage } from "../settings/SettingsView";
 import { openLabelDialog } from "./SessionDialogs";
@@ -146,34 +148,94 @@ export function openSession(app: AppContext, name: string, newTab: boolean): voi
   else app.workspace.show("terminal", { session: name });
 }
 
-/** Sidebar.Menus.RowMenu has different ordering and actions from the stopped grid. */
+/** The `agent.key.*` command behind a session command, where the names differ. */
+const KEY_COMMANDS: Readonly<Record<string, string>> = { start: "toggle", stop: "toggle" };
+
+/**
+ * A session's menu: what opens it or adds to it, then its settings, then what ends it. Rows
+ * show the sidebar key that does the same, and take it while the menu is open.
+ */
 export function sessionMenuItems(app: AppContext, session: SessionView): MenuItem[] {
   const alive = !!session.runtime?.alive;
-  const action = alive ? "stop" : "start";
-  const items: MenuItem[] = [{ label: alive ? "Stop" : "Start", run: () => runSessionAction(app, session, action) }];
-  if (!alive && session.launch?.resumeSupported) {
-    items.push({
-      label: "Resume",
-      disabled: !canAct(session, "resume") || app.services.sessions.busy(session.name),
-      run: () => runSessionAction(app, session, "resume"),
-    });
+  const commands = sessionCommands(app, session);
+  const keyed = (id: string, item: MenuItem): MenuItem => {
+    const command = commands.find((each) => each.id === id && !each.disabled);
+    const [chord] = app.commands.keysFor(`agent.key.${KEY_COMMANDS[id] ?? id}`);
+    return command && chord ? { ...item, chord, onKey: () => command.run() } : item;
+  };
+  const open: MenuItem[] = [];
+  if (!alive) {
+    open.push(keyed("start", { label: "Start", icon: "play", run: () => runSessionAction(app, session, "start") }));
+    if (session.launch?.resumeSupported)
+      open.push(
+        keyed("resume", {
+          label: "Resume",
+          icon: "refresh",
+          disabled: !canAct(session, "resume") || app.services.sessions.busy(session.name),
+          run: () => runSessionAction(app, session, "resume"),
+        }),
+      );
   }
-  items.push(
-    { label: "Terminal", disabled: !alive, run: () => openTerminal(app, session.name) },
-    { label: "Edit label", run: () => openLabelDialog(session) },
+  open.push(
+    keyed("terminal", {
+      label: "Terminal",
+      icon: "terminal",
+      disabled: !alive,
+      run: () => openTerminal(app, session.name),
+    }),
   );
-  if (!session.host && session.project) {
-    items.push({ label: "Spawn worker", run: () => openWorkerDialog(session.project, session.name) });
-  }
-  if (editableAgent(session)) items.push({ label: "Edit", run: () => openSessionEditor(session) });
-  if (duplicableAgent(session)) items.push({ label: "Duplicate", run: () => openSessionEditor(session, "duplicate") });
-  if (shellAgent(session)) items.push({ label: "Shell", run: () => openAgentShell(app, session) });
-  if (savedAgent(session)) items.push({ label: "Storage", run: () => openAgentStorage(app, session.name) });
-  if (session.host || savedAgent(session)) {
+  if (!session.host && session.project)
+    open.push({
+      label: "Spawn worker",
+      icon: "person",
+      run: () => openWorkerDialog(session.project, session.name),
+    });
+  if (shellAgent(session)) open.push({ label: "Shell", icon: "command", run: () => openAgentShell(app, session) });
+
+  const settings: MenuItem[] = [
+    keyed("label", { label: "Edit label", icon: "comment", run: () => openLabelDialog(session) }),
+  ];
+  if (editableAgent(session))
+    settings.push(keyed("edit", { label: "Edit", icon: "edit", run: () => openSessionEditor(session) }));
+  if (duplicableAgent(session))
+    settings.push(
+      keyed("duplicate", {
+        label: "Duplicate",
+        icon: "open_files",
+        run: () => openSessionEditor(session, "duplicate"),
+      }),
+    );
+  if (savedAgent(session))
+    settings.push({ label: "Storage", icon: "files", run: () => openAgentStorage(app, session.name) });
+
+  const end: MenuItem[] = [];
+  if (alive)
+    end.push(
+      keyed("stop", {
+        label: "Stop",
+        icon: "stop",
+        danger: true,
+        run: () => runSessionAction(app, session, "stop"),
+      }),
+    );
+  if (session.host || savedAgent(session))
     // The daemon refuses to delete a running agent; the menu offers it and reports the refusal.
-    items.push({ label: "Remove", run: () => removeSession(app, session) });
-  }
-  return items;
+    end.push(keyed("remove", { label: "Remove", icon: "trash", danger: true, run: () => removeSession(app, session) }));
+  return menuGroups(open, settings, end);
+}
+
+/** A session's menu at a point; on a narrow screen, a sheet that names the session. */
+export function openSessionMenu(app: AppContext, session: SessionView, x: number, y: number): void {
+  const { worker } = session;
+  openMenu(x, y, sessionMenuItems(app, session), {
+    sheet: () => (
+      <>
+        {session.host ? <Icon slot="terminal" /> : <SessionFace session={session} />}
+        <b>{session.name}</b>
+        <span class="muted">{worker?.enabled && worker.parent ? `worker of ${worker.parent}` : session.project}</span>
+      </>
+    ),
+  });
 }
 
 /** Run the command bound to a sidebar key; returns whether one ran. */

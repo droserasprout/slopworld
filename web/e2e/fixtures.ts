@@ -62,6 +62,21 @@ export async function runPaletteCommand(page: Page, label: string): Promise<void
   await dialog.getByText(label, { exact: true }).click();
 }
 
+/** Open the agent list's New menu in `project`; "~" is none. */
+export async function openNew(page: Page, project: string): Promise<void> {
+  const menu = page.getByRole("menu");
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await menu.getByRole("menuitem", { name: /^New in / }).click();
+  await menu.getByRole("menuitemcheckbox", { name: new RegExp(`^${project}`) }).click();
+  await expect(menu.getByRole("menuitem", { name: `New in ${project}`, exact: true })).toBeVisible();
+}
+
+/** New › Host shell in `project`. */
+export async function openHostShell(page: Page, project: string): Promise<void> {
+  await openNew(page, project);
+  await page.getByRole("menuitem", { name: /^Host shell/ }).click();
+}
+
 export interface PageErrors {
   allow(pattern: RegExp): void;
 }

@@ -1,7 +1,8 @@
 # Host shells
 
 Host shells run on the daemon host, outside sandboxes (in sidecar mode, in the
-container). Open one with **+ > Host shell**, then pick `~` or a project directory.
+container). Open one with **New > Host shell**. The menu's first row picks the
+project directory or `~`.
 
 ## Stop, restart, or remove a shell
 

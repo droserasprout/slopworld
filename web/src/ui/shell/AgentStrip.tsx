@@ -8,7 +8,7 @@ import { rowSummary } from "../../sidebar/agents/agentModel";
 import { pickFromSidebar } from "../../sidebar/floating";
 import { flatten, sessionOrder } from "../../sidebar/tree/nodes";
 import { agentTree } from "../../sidebar/tree/policy";
-import { AgentFace } from "../faces/AgentFace";
+import { SessionFace } from "../faces/SessionFace";
 import { Icon } from "../kit/Icon";
 import { useValue } from "../reactive";
 
@@ -60,7 +60,7 @@ export function AgentStrip() {
             >
               <span class={["tree-badge", visibleAgentState(session())]}>
                 <Show when={!session().host} fallback={<Icon slot="terminal" />}>
-                  <AgentFace seed={session().id || session().name} />
+                  <SessionFace session={session()} />
                 </Show>
               </span>
               <span class="agent-chip-text">

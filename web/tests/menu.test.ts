@@ -77,6 +77,36 @@ describe("menu keyboard", () => {
     expect(order).toEqual(["close", "run"]);
   });
 
+  it("runs a row by its own key, or what the key runs instead", () => {
+    const ran: string[] = [];
+    const items: MenuItem[] = [
+      { label: "head", heading: true },
+      { label: "open", chord: "T", run: () => ran.push("open") },
+      { label: "stop", chord: "S", run: () => ran.push("stop"), onKey: () => ran.push("ask, then stop") },
+      { label: "gone", chord: "X", disabled: true, run: () => ran.push("gone") },
+      { label: "more", chord: "Tab", children: () => [{ label: "inner", chord: "T", run: () => ran.push("inner") }] },
+    ];
+    const press = (t: MenuTree, chord: string) => t.key({ key: chord.toLowerCase(), chord }, 3, false, () => 0);
+    for (const chord of ["T", "S"]) {
+      const { tree: t, hooks } = tree(items);
+      expect(press(t, chord)).toBe("handled");
+      expect(hooks.close).toHaveBeenCalledOnce();
+    }
+    expect(ran).toEqual(["open", "ask, then stop"]);
+    expect(press(tree(items).tree, "X")).toBe("dismissed");
+    // A submenu opens on its first row, and its rows' keys come first.
+    const { tree: t } = tree(items);
+    press(t, "Tab");
+    expect(t.levels).toHaveLength(2);
+    expect(t.active.selected).toBe(0);
+    press(t, "T");
+    expect(ran.at(-1)).toBe("inner");
+    // The first arrow skips the heading.
+    const { tree: arrows } = tree(items);
+    key(arrows, "ArrowDown");
+    expect(arrows.active.selected).toBe(1);
+  });
+
   it("lets other keys through after dismissing, but not lone modifiers", () => {
     const { tree: t, hooks } = tree(rows);
     expect(key(t, "Shift")).toBe("ignored");

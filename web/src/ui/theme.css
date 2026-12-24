@@ -51,6 +51,9 @@
   --face-fill: 0.76 0.12;
   --face-shade: 0.64 0.12;
   --face-ink: 0.24 0.05;
+  --hat-brim: 0.92 0.08;
+  --hat-grey: 0.7 0.015;
+  --hat-grey-brim: 0.88 0.015;
   color-scheme: dark;
 }
 
@@ -79,6 +82,9 @@
   --face-fill: 0.72 0.13;
   --face-shade: 0.6 0.13;
   --face-ink: 0.22 0.05;
+  --hat-brim: 0.45 0.1;
+  --hat-grey: 0.62 0.01;
+  --hat-grey-brim: 0.42 0.01;
   color-scheme: light;
 }
 

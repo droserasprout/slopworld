@@ -230,36 +230,6 @@ select {
 .sidebar > .tree-sidebar {
   flex: 1;
 }
-.sidebar-foot {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding: var(--space-2);
-  border-top: 1px solid var(--line);
-}
-.sidebar-foot button {
-  height: calc(30px * var(--ui-scale, 1));
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.sidebar-foot button:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-.sidebar-new {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-2);
-}
-.sidebar-add {
-  width: 34px;
-}
-
 /* The bar over screens with a list of their own (Queue, Library). */
 .screen-head {
   display: flex;
@@ -359,12 +329,12 @@ select {
   .menu .menu-item {
     min-height: 44px;
   }
+  .key-chip {
+    display: none;
+  }
   .topbar-name {
     max-width: 60%;
     font-weight: 600;
-  }
-  .sidebar-foot button {
-    height: 44px;
   }
   .bottom-bar {
     flex: none;
@@ -955,7 +925,13 @@ select {
 .menu-item.danger {
   color: var(--danger);
 }
+/* The detail gives way before the label does. */
 .menu-detail {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg-faint);
   font-size: var(--text-xs);
 }
@@ -1046,6 +1022,60 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.menu-heading {
+  padding: 5px 10px 2px;
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+}
+.menu-icon {
+  width: 14px;
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--fg-muted);
+}
+.menu-item.danger .menu-icon {
+  color: inherit;
+}
+/* A key that works here, beside what it does. */
+.key-chip {
+  flex: none;
+  min-width: 1.6em;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--fg-muted);
+  font: var(--text-xs) var(--font-ui);
+  text-align: center;
+}
+/* A menu at the bottom of a narrow screen, within the thumb's reach. */
+.menu-backdrop {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  background: var(--backdrop);
+}
+.menu.sheet {
+  inset: auto 0 calc(100% - var(--viewport-h, 100%));
+  max-width: none;
+  max-height: calc(var(--viewport-h, 100vh) * 0.75);
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  border-width: 1px 0 0;
+  border-radius: 12px 12px 0 0;
+}
+.menu-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding-inline: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-lg);
+}
+.menu-sheet-head .muted {
+  font-size: var(--text-md);
 }
 .menu-tick {
   width: 12px;

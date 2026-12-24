@@ -12,6 +12,7 @@ const ui = vi.hoisted(() => ({
   showAlert: vi.fn(),
   confirmSubmission: vi.fn(),
   openSessionEditor: vi.fn(),
+  openNewAgent: vi.fn(),
   openAgentFromTemplate: vi.fn(),
   openTemplateEditor: vi.fn(),
   openWorkerDialog: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("../src/terminal/commands", () => ({ terminalCommands: () => [] }));
 vi.mock("../src/views/jukebox/jukeboxCommands", () => ({ jukeboxCommands: () => [] }));
 
 import { workspaceCommands } from "../src/app/commands";
+import { currentProject, newEntries } from "../src/app/creation";
 import { registerScreens } from "../src/views/screens";
 
 type SessionInit = Exclude<MessageInitShape<typeof SessionViewSchema>, { $typeName: string }>;
@@ -395,5 +397,57 @@ describe("Add…", () => {
     expect(ui.openWorkerDialog).toHaveBeenCalledWith("p");
     app.services.projects.catalog.value.set([]);
     expect(level(add, "Worker")[0]!.enabled!()).toBe(false);
+  });
+});
+
+describe("New", () => {
+  const pick = (entries: ReturnType<typeof newEntries>, label: string) => entries.find((e) => e.label === label)!;
+
+  it("numbers the templates and starts an agent in its project", () => {
+    const { app } = setup();
+    const entries = newEntries(app as unknown as AppContext, "p");
+    expect(entries.flatMap(({ label, chord }) => (chord ? [`${chord} ${label}`] : []))).toEqual([
+      "1 alpha",
+      "2 Zed",
+      "A Custom…",
+      "W Worker",
+      "S Host shell",
+      "P Project…",
+    ]);
+    pick(entries, "alpha").run!();
+    expect(ui.openNewAgent).toHaveBeenLastCalledWith("p", { name: "alpha" });
+    pick(entries, "Custom…").run!();
+    expect(ui.openNewAgent).toHaveBeenLastCalledWith("p");
+  });
+
+  it("starts in the focused session's project, else the first shown", () => {
+    const { app, workspace, sessions } = setup();
+    const context = app as unknown as AppContext;
+    app.services.projects.catalog.value.set([
+      { project: { name: "a", dir: "/a" } },
+      { project: { name: "p", dir: "/p" } },
+    ]);
+    expect(currentProject(context)).toBe("a");
+    workspace.open("terminal", { session: "busy" });
+    expect(currentProject(context)).toBe("p");
+    sessions.set([agent("busy", "working", { project: "hidden" })]);
+    expect(currentProject(context)).toBe("a");
+  });
+
+  it("offers a worker to the focused agent, or to a focused worker's parent, that may have one", () => {
+    const { app, workspace, sessions } = setup();
+    const context = app as unknown as AppContext;
+    const worker = (project: string) => pick(newEntries(context, project), "Worker");
+    sessions.set([
+      agent("lead", "idle", { launch: { agent: "claude", workers: { enabled: true } } }),
+      agent("hand", "idle", { worker: { enabled: true, parent: "lead" } }),
+      agent("alone", "idle"),
+    ]);
+    workspace.open("terminal", { session: "hand" });
+    expect(worker("p").detail).toBe("for lead");
+    expect(worker("other").detail).toBe("in other");
+    workspace.open("terminal", { session: "alone" });
+    expect(worker("p").detail).toBe("in p");
+    expect(worker("").enabled!()).toBe(false);
   });
 });
