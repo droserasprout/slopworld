@@ -76,10 +76,9 @@ services:
       # whole home, the two directories above, or a Docker socket.
       # - /home/me/src/project:/home/me/src/project
 
-      # Agent CLI logins, below /home/slop. Share the whole config directory:
-      # - ${HOME}/.codex:/home/slop/.codex
-      # - ${HOME}/.claude:/home/slop/.claude
-      # - ${HOME}/.claude.json:/home/slop/.claude.json
-      # or only the credentials, read-only:
-      # - ${HOME}/.codex/auth.json:/home/slop/.codex/auth.json:ro
-      # - ${HOME}/.claude/.credentials.json:/home/slop/.claude/.credentials.json:ro
+      # Agent CLI settings, for "Import from this computer" when you create a profile.
+      # Agents never read these mounts, and logins are never imported: log in once in
+      # an agent's terminal.
+      # - ${HOME}/.codex:/home/slop/.codex:ro
+      # - ${HOME}/.claude:/home/slop/.claude:ro
+      # - ${HOME}/.claude.json:/home/slop/.claude.json:ro

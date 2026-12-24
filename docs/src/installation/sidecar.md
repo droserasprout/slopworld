@@ -29,9 +29,11 @@ cp .env.example .env
 Set `PUID` and `PGID` in `.env` to `id -u` and `id -g`. In `compose.yaml`:
 
 - Mount each project agents may use at its host path.
-- To share CLI configuration, mount `$HOME/.codex`, `$HOME/.claude` and
-  `$HOME/.claude.json` at the same names under `/home/slop/`. For logins only, mount
-  `$HOME/.codex/auth.json` and `$HOME/.claude/.credentials.json` read-only instead.
+- To import your Codex or Claude Code settings, skills and MCP servers, mount
+  `$HOME/.codex`, `$HOME/.claude` and `$HOME/.claude.json` read-only at the same names
+  under `/home/slop/`, then choose **Import from this computer** when you create an
+  agent's [profile](../sandbox/sandbox-presets.md#agent-configuration). Logins are never
+  imported: log in once in an agent's terminal.
 
 Never mount `/`, your home, the sidecar's config or data directories, or a container
 engine socket: agents would own the host. The container refuses Docker, Podman,
