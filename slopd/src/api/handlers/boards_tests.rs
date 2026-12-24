@@ -115,54 +115,100 @@ async fn save_worktree(app: &App, id: &str, name: &str) {
         .unwrap();
 }
 
+/// A board whose first card, `Another-1`, links the real worktree `feature`.
+struct LinkedCard {
+    app: App,
+    agent: Cap,
+    board: Value,
+    root: std::path::PathBuf,
+    head: String,
+    _dir: tempfile::TempDir,
+}
+
+impl LinkedCard {
+    async fn new() -> Self {
+        let app = board_app().await;
+        let root = crate::worktrees::tests::repo();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("feature");
+        let head = crate::test_support::run_git(&root, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned();
+        crate::worktrees::allocate(&root, &path, "feature", &head)
+            .await
+            .unwrap();
+        app.workspace
+            .configuration
+            .save_worktrees(&crate::worktrees::Store {
+                worktrees: vec![crate::worktrees::Worktree {
+                    id: "00000000000000aa".into(),
+                    project_id: "0000000000000001".into(),
+                    name: "feature".into(),
+                    path: path.to_string_lossy().into_owned(),
+                    repository: root.join(".git").to_string_lossy().into_owned(),
+                    phase: crate::worktrees::WorktreePhase::Ready,
+                    ..Default::default()
+                }],
+            })
+            .await
+            .unwrap();
+        let agent = scoped("reviewer");
+        let board = call(&app, &agent, None).await["boards"][0].clone();
+        let card = Self {
+            app,
+            agent,
+            board,
+            root,
+            head,
+            _dir: dir,
+        };
+        let column = card.board["columns"][0]["id"].clone();
+        card.edit(json!({"action":"add-card", "column":column, "text":"Feature"}))
+            .await;
+        let linked = card
+            .edit(json!({"action":"link", "card":"Another-1", "kind":"worktree", "text":"feature"}))
+            .await;
+        assert_eq!(reviewed_head(&linked, 0), "");
+        card
+    }
+
+    async fn edit(&self, mut edit: Value) -> Value {
+        edit["board"] = self.board["id"].clone();
+        call(&self.app, &self.agent, Some(edit)).await
+    }
+}
+
+impl Drop for LinkedCard {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.root));
+    }
+}
+
+/// The pin on the first link of a column's first card.
+fn reviewed_head(catalog: &Value, column: usize) -> &Value {
+    &catalog["boards"][0]["columns"][column]["cards"][0]["links"][0]["reviewed_head"]
+}
+
 #[tokio::test]
 async fn moving_a_linked_card_into_review_reads_and_pins_its_real_head() {
-    let app = board_app().await;
-    let root = crate::worktrees::tests::repo();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("feature");
-    let head = crate::test_support::run_git(&root, &["rev-parse", "HEAD"])
-        .trim()
-        .to_owned();
-    crate::worktrees::allocate(&root, &path, "feature", &head)
-        .await
-        .unwrap();
-    app.workspace
-        .configuration
-        .save_worktrees(&crate::worktrees::Store {
-            worktrees: vec![crate::worktrees::Worktree {
-                id: "00000000000000aa".into(),
-                project_id: "0000000000000001".into(),
-                name: "feature".into(),
-                path: path.to_string_lossy().into_owned(),
-                repository: root.join(".git").to_string_lossy().into_owned(),
-                phase: crate::worktrees::WorktreePhase::Ready,
-                ..Default::default()
-            }],
-        })
-        .await
-        .unwrap();
-    let agent = scoped("reviewer");
-    let board = call(&app, &agent, None).await["boards"][0].clone();
-    let board_id = &board["id"];
-    call(&app, &agent, Some(json!({
-        "board":board_id, "action":"add-card", "column":board["columns"][0]["id"], "text":"Feature"
-    }))).await;
-    let linked = call(&app, &agent, Some(json!({
-        "board":board_id, "action":"link", "card":"Another-1", "kind":"worktree", "text":"feature"
-    }))).await;
-    assert_eq!(
-        linked["boards"][0]["columns"][0]["cards"][0]["links"][0]["reviewed_head"],
-        ""
-    );
-    let moved = call(&app, &agent, Some(json!({
-        "board":board_id, "action":"move-card", "card":"Another-1", "column":board["columns"][3]["id"]
-    }))).await;
-    assert_eq!(
-        moved["boards"][0]["columns"][3]["cards"][0]["links"][0]["reviewed_head"],
-        head
-    );
-    std::fs::remove_dir_all(root).unwrap();
+    let card = LinkedCard::new().await;
+    let review = card.board["columns"][3]["id"].clone();
+    let moved = card
+        .edit(json!({"action":"move-card", "card":"Another-1", "column":review}))
+        .await;
+    assert_eq!(reviewed_head(&moved, 3), &json!(card.head));
+}
+
+#[tokio::test]
+async fn restoring_a_linked_card_into_review_reads_and_pins_its_real_head() {
+    let card = LinkedCard::new().await;
+    let review = card.board["columns"][3]["id"].clone();
+    card.edit(json!({"action":"archive-card", "card":"Another-1"}))
+        .await;
+    let restored = card
+        .edit(json!({"action":"restore-card", "card":"Another-1", "column":review}))
+        .await;
+    assert_eq!(reviewed_head(&restored, 3), &json!(card.head));
 }
 
 #[tokio::test]

@@ -17,7 +17,8 @@ pub(crate) async fn apply(
     token: Option<String>,
 ) -> Result<wire::BoardCatalog> {
     let boards = &app.services.boards;
-    let review = edit.action == "move-card" || (edit.action == "link" && edit.kind == "worktree");
+    let review = matches!(edit.action.as_str(), "move-card" | "restore-card")
+        || (edit.action == "link" && edit.kind == "worktree");
     let config = app.config_authority.read_config().await;
     editor.worktrees = link_worktrees(app, &config, &edit.board, review);
     drop(config);

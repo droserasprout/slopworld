@@ -4,7 +4,7 @@ The board store owns the SQLite transaction for each operation. The database kee
 
 A column may hold a role (`column_roles`, one row per typed column, unique per board): backlog, ready, in_progress, review, blocked or done. Land, prime and `move-card --role` read roles; nothing guesses one from a column's name, so a board created before roles stays untyped until an Admin sets them. Setting a role another column holds is refused, never moved. New boards create Backlog, Ready, In progress, Review, Blocked and Done with their roles.
 
-The board handler authorizes edits before any Git reads. When a move into review or
+The board handler authorizes edits before any Git reads. When a move or restore into review or
 a worktree link in review needs a head, the writer rolls back and requests the
 specific ready worktrees it needs. The handler reads them outside the SQLite writer
 lock and retries, so a concurrent board edit cannot cause it to miss a new pin.

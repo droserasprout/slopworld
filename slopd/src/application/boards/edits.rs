@@ -231,7 +231,12 @@ fn place_card(
             }
         }
         Action::RestoreCard => {
-            restore(tx, e, author)?;
+            let from: String =
+                tx.query_row("SELECT col FROM cards WHERE id=?", [&e.card], |r| r.get(0))?;
+            // As for a move: restored into the column it left, a card resumes its review.
+            if restore(tx, e, author)? != from {
+                pin_reviewed(tx, &e.card, &editor.worktrees, None)?;
+            }
             changes.push(&e.card, Change::Archived { restored: true });
         }
         _ => bail!("unknown board action"),
@@ -373,7 +378,8 @@ fn archive(
 }
 
 /// Put an archived card back at the end of its column, or of the column the edit names.
-fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
+/// Answers the column it is in now.
+fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<String> {
     let column = if e.column.is_empty() {
         tx.query_row("SELECT col FROM cards WHERE id=?", [&e.card], |r| {
             r.get::<_, String>(0)
@@ -396,7 +402,8 @@ fn restore(tx: &Transaction<'_>, e: &BoardEdit, author: &str) -> Result<()> {
         "UPDATE cards SET archived_ms=0,col=?,position=? WHERE id=?",
         params![column, position, e.card],
     )?;
-    column_activity(tx, &e.card, author, "Restored to", &column)
+    column_activity(tx, &e.card, author, "Restored to", &column)?;
+    Ok(column)
 }
 
 fn ensure_column(tx: &Transaction<'_>, e: &BoardEdit) -> Result<()> {
