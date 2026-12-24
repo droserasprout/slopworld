@@ -106,6 +106,11 @@
   .settings-nav button {
     min-height: 40px;
   }
+  /* No page shows beside the list, so none is current. */
+  .settings-nav button[aria-current]:not(:hover) {
+    background: transparent;
+    color: var(--fg-muted);
+  }
 }
 .settings-nav button.settings-subpage {
   padding-inline-start: calc(var(--space-4) * 2.5);
