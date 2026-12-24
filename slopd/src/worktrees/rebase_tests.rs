@@ -160,13 +160,13 @@ async fn a_dirty_worktree_detached_head_or_unknown_target_is_refused() {
 
 /// Holds up a Git that needs `blob`: its loose object is a FIFO with no writer, so reading
 /// the content blocks; `restore` puts the object back.
-struct StalledObject {
+pub(in crate::worktrees) struct StalledObject {
     path: PathBuf,
     kept: PathBuf,
 }
 
 impl StalledObject {
-    fn new(common_dir: &Path, blob: &str) -> Self {
+    pub(in crate::worktrees) fn new(common_dir: &Path, blob: &str) -> Self {
         let (fan, rest) = blob.split_at_checked(2).unwrap();
         let path = common_dir.join("objects").join(fan).join(rest);
         let kept = path.with_extension("kept");
@@ -175,7 +175,7 @@ impl StalledObject {
         Self { path, kept }
     }
 
-    fn restore(&self) {
+    pub(in crate::worktrees) fn restore(&self) {
         std::fs::rename(&self.kept, &self.path).unwrap();
     }
 }

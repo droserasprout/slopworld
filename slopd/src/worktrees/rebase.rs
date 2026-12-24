@@ -276,4 +276,4 @@ async fn abort(log: &mut GitLog, worktree: &Path) {
 
 #[cfg(test)]
 #[path = "rebase_tests.rs"]
-mod tests;
+pub(super) mod tests;

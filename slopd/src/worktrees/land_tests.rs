@@ -143,6 +143,51 @@ async fn dirty_paths_are_reported_for_both_checkouts_but_ignored_files_are_not()
 }
 
 #[tokio::test]
+async fn an_unstaged_rename_is_one_dirty_path() {
+    let fixture = Fixture::new().await;
+    let text = "content\n".repeat(20);
+    std::fs::write(fixture.worktree.join("original_name.txt"), text).unwrap();
+    run_git(&fixture.worktree, &["add", "original_name.txt"]);
+    run_git(&fixture.worktree, &["commit", "-qm", "Add a file"]);
+    std::fs::rename(
+        fixture.worktree.join("original_name.txt"),
+        fixture.worktree.join("renamed.txt"),
+    )
+    .unwrap();
+    run_git(&fixture.worktree, &["add", "-N", "renamed.txt"]);
+    assert_eq!(fixture.observe().await.dirty.0, ["renamed.txt"]);
+}
+
+#[tokio::test]
+async fn a_merge_that_times_out_leaves_no_lock_and_says_so() {
+    let fixture = Fixture::new().await;
+    let seen = fixture.observe().await;
+    let blob = run_git(&fixture.worktree, &["rev-parse", "HEAD:feature.txt"]);
+    // Checking out the new file blocks on its content while Git holds the index lock.
+    let stalled = crate::worktrees::rebase::tests::StalledObject::new(
+        &fixture.checkout.join(".git"),
+        blob.trim(),
+    );
+    let before = fixture.head(&fixture.checkout);
+    let error = fast_forward_within(
+        &mut GitLog::default(),
+        &fixture.checkout,
+        &fixture.worktree,
+        seen.target.as_ref().unwrap(),
+        &seen.tip,
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    stalled.restore();
+    assert!(error.contains("timed out"), "{error}");
+    assert!(error.contains("may be partly updated"), "{error}");
+    assert!(!fixture.checkout.join(".git/index.lock").exists());
+    assert_eq!(fixture.head(&fixture.checkout), before);
+}
+
+#[tokio::test]
 async fn the_merge_never_overwrites_a_dirty_checkout() {
     let fixture = Fixture::new().await;
     std::fs::write(fixture.checkout.join("feature.txt"), "local edit").unwrap();

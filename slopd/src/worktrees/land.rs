@@ -11,6 +11,8 @@ use std::time::Duration;
 /// Reads are short; the fast-forward checks out the changed files of a large tree.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 const MERGE_TIMEOUT: Duration = Duration::from_secs(120);
+/// After a merge timeout, how long Git gets to remove its lock files before the forced kill.
+const MERGE_GRACE: Duration = Duration::from_secs(5);
 /// The commits a reply lists; the count is reported separately.
 pub(crate) const COMMIT_LIMIT: usize = 100;
 /// Dirty paths a blocker names.
@@ -182,8 +184,10 @@ impl GitLog {
         let mut paths = Vec::new();
         let mut entries = ran.stdout.split('\0').filter(|entry| !entry.is_empty());
         while let Some(entry) = entries.next() {
-            // A rename or copy is followed by its source path, which is not a new entry.
-            if matches!(entry.as_bytes().first(), Some(b'R' | b'C')) {
+            // A rename or copy, staged or not, is followed by its source path, which is not
+            // a new entry.
+            let mut status = entry.bytes().take(2);
+            if status.any(|state| matches!(state, b'R' | b'C')) {
                 entries.next();
             }
             paths.push(entry.get(3..).unwrap_or(entry).to_owned());
@@ -431,6 +435,18 @@ pub(crate) async fn fast_forward(
     target: &Target,
     tip: &str,
 ) -> Result<()> {
+    fast_forward_within(log, checkout, worktree, target, tip, MERGE_TIMEOUT).await
+}
+
+/// [`fast_forward`] with the merge bounded by `timeout`.
+async fn fast_forward_within(
+    log: &mut GitLog,
+    checkout: &Path,
+    worktree: &Path,
+    target: &Target,
+    tip: &str,
+    timeout: Duration,
+) -> Result<()> {
     let head = symbolic_head(log, checkout).await?;
     ensure!(
         head.as_deref() == Some(target.reference.as_str()),
@@ -455,7 +471,7 @@ pub(crate) async fn fast_forward(
     #[cfg(test)]
     tests::pause_before_merge(checkout).await;
     let ran = log
-        .run(
+        .run_with_grace(
             checkout,
             &[
                 "-c",
@@ -470,10 +486,23 @@ pub(crate) async fn fast_forward(
                 "--no-edit",
                 tip,
             ],
-            MERGE_TIMEOUT,
+            timeout,
+            Some(MERGE_GRACE),
             64 * 1024,
         )
-        .await?;
+        .await;
+    let ran = match ran {
+        Ok(ran) => ran,
+        // Git removed its locks but restores no files, and the checkout may hold the user's
+        // ignored ones: say what happened and leave the tree to them.
+        Err(error) if error.is::<crate::process::TimedOut>() => bail!(
+            "git merge --ff-only timed out after {}s. {} may be partly updated: look at \
+             `git status` there and restore it before you land again.",
+            timeout.as_secs(),
+            checkout.display()
+        ),
+        Err(error) => return Err(error),
+    };
     if ran.exit != 0 {
         let stderr = log
             .calls
