@@ -128,12 +128,19 @@ impl Tmux {
         self.paste_buffer(name, bytes, true).await
     }
 
+    /// A `bracketed` paste loses any paste markers of its own: one that closes the paste
+    /// would leave the rest of the text as typed keys, and a shell runs those.
     pub(super) async fn paste_buffer(
         &self,
         name: &str,
         bytes: &[u8],
         bracketed: bool,
     ) -> Result<()> {
+        let unmarked = bracketed.then(|| without_paste_markers(bytes));
+        let bytes = unmarked.as_deref().unwrap_or(bytes);
+        if unmarked.is_some() && bytes.is_empty() {
+            return Ok(());
+        }
         let paste = self.paste_args(name, bracketed).await?;
         // Small pastes fit one control line; larger ones stream through stdin below.
         if !bytes.is_empty() && bytes.len() <= CONTROL_PASTE_LIMIT {
@@ -205,6 +212,19 @@ impl Tmux {
         }
         Ok(())
     }
+}
+
+/// `bytes` without `ESC[200~` and `ESC[201~`. Each byte is checked against what is kept so
+/// far, so removing one marker never joins the bytes around it into another.
+pub(super) fn without_paste_markers(bytes: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(bytes.len());
+    for &byte in bytes {
+        kept.push(byte);
+        if byte == b'~' && (kept.ends_with(b"\x1b[200~") || kept.ends_with(b"\x1b[201~")) {
+            kept.truncate(kept.len() - b"\x1b[200~".len());
+        }
+    }
+    kept
 }
 
 fn paste_buffer_name(name: &str) -> String {

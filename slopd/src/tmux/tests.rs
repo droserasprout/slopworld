@@ -206,6 +206,58 @@ for index, mode in enumerate((b'\x1b[?2004h', b'\x1b[?2004l')):
     }
 }
 
+#[test]
+fn pastes_lose_their_own_paste_markers_only() {
+    let strip = super::input::without_paste_markers;
+    assert_eq!(strip(b"a\x1b[201~b\x1b[200~c"), b"abc");
+    // Removing the inner marker must not leave a new one.
+    assert_eq!(strip(b"\x1b[20\x1b[201~1~x"), b"x");
+    assert_eq!(strip(b"\x1b[2\x1b[20\x1b[200~0~01~x"), b"x");
+    let other = b"\x1b[31mred\x1b[0m ~ \x1b[20~ 201~";
+    assert_eq!(strip(other), other);
+}
+
+/// Copied text that closes the paste itself must not run in the user's shell.
+#[tokio::test]
+async fn pasted_text_cannot_leave_paste_mode_in_a_shell() {
+    let socket = crate::test_support::TmuxSocket::new();
+    let tmux = super::Tmux::new(&socket.path);
+    let dir = std::path::Path::new(&socket.path).parent().unwrap();
+    let shell = ["env", "PS1=ready> ", "bash", "--norc", "--noprofile", "-i"].map(String::from);
+    tmux.spawn("shell", "/tmp", 80, 24, &shell, false)
+        .await
+        .unwrap();
+    let screen_shows = async |text: &str| {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let args = ["capture-pane", "-p", "-t", "shell:.0"];
+                if tmux.run(&args).await.unwrap().contains(text) {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the shell never showed {text:?}"));
+    };
+    screen_shows("ready>").await;
+    // The small paste goes through the control client, the large one through stdin.
+    for (index, padding) in [0, 5000].into_iter().enumerate() {
+        let ran = dir.join(format!("ran-{index}"));
+        let text = format!(
+            "echo {}\x1b[201~\ntouch {}\necho pasted-{index}",
+            "x".repeat(padding),
+            ran.display()
+        );
+        tmux.paste_bytes("shell", text.as_bytes()).await.unwrap();
+        screen_shows(&format!("echo pasted-{index}")).await;
+        assert!(!ran.exists(), "paste {index} ran a command");
+        tmux.send_keys("shell", &["C-c".into()], false)
+            .await
+            .unwrap();
+    }
+}
+
 async fn wait_for_pane_title(tmux: &super::Tmux, expected: &str) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {

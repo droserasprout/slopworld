@@ -75,7 +75,9 @@ bracketed paste rather than guessing from command names.
 
 Literal keys and clipboard paste preserve control bytes. tmux 3.8 requires
 `paste-buffer -S` for this; detect support from the connected server's command
-list so tmux 3.7 retains its raw-paste behavior.
+list so tmux 3.7 retains its raw-paste behavior. The exception is the paste markers
+(`ESC[200~`, `ESC[201~`) in a bracketed paste's own text: the daemon removes them, or
+copied text could end the paste and run in a shell.
 
 Named Shift+Enter uses tmux's negotiated key mode when present. In legacy mode,
 foreground shells receive Enter while other applications retain CSI-u for multiline
