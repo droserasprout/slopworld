@@ -68,12 +68,17 @@ async function openBoard(page: Page, size = WIDE) {
   };
 }
 
+/** Open a list's "Add a card" field; it stays open for the next card. */
+async function addEntry(list: Locator): Promise<Locator> {
+  await list.getByRole("button", { name: "Add a card" }).click();
+  return list.getByRole("textbox", { name: "Enter a title for this card…" });
+}
+
 test("a right-click on a card offers the card window's actions", async ({ page }) => {
   const { list, card, window, item } = await openBoard(page);
   const choice = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
 
-  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list("Backlog"));
   await entry.fill("Menu card");
   await entry.press("Enter");
   await entry.press("Escape");
@@ -122,8 +127,7 @@ test("a right-click on a card offers the card window's actions", async ({ page }
 test("Ctrl-click selects cards for one change to all of them", async ({ page }) => {
   const { list, card, window, item } = await openBoard(page);
 
-  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list("Backlog"));
   for (const title of ["First pick", "Second pick", "Left alone"]) {
     await entry.fill(title);
     await entry.press("Enter");
@@ -192,8 +196,7 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   const banner = window.locator(".card-archived");
   const row = (title: string) => archive.getByRole("button", { name: new RegExp(`${title}`) });
 
-  await list("TODO").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("TODO").getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list("TODO"));
   for (const title of ["Shelved idea", "Finished chore", "Window card"]) {
     await entry.fill(title);
     await entry.press("Enter");
@@ -253,8 +256,7 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
 test("Ctrl+click on a card key in a terminal opens the card, an archived one in the archive", async ({ page }) => {
   const { view, window } = await openBoard(page);
   const list = view.getByRole("region", { name: "TODO", exact: true });
-  await list.getByRole("button", { name: "Add a card" }).click();
-  const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list);
   await entry.fill("Printed card");
   await entry.press("Enter");
   const card = view.getByRole("button", { name: /^E2E-\d+ Printed card$/ });
@@ -306,8 +308,7 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
   await expect(list("Done")).toBeVisible();
 
   // Add a card keeps the field open for the next one; Escape closes it.
-  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list("Backlog"));
   await entry.fill("Markdown card");
   await entry.press("Enter");
   await expect(card("Markdown card")).toBeVisible();
@@ -344,8 +345,7 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await expect(list("Done")).toBeVisible();
 
   // Add a card keeps the field open for the next one; Escape closes it.
-  await list("Backlog").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list("Backlog"));
   await entry.fill("First card");
   await entry.press("Enter");
   await expect(card("First card")).toBeVisible();
@@ -443,8 +443,7 @@ async function pastePicture(target: Locator, name: string, text?: string): Promi
 test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
   const { view, window, card: tile } = await openBoard(page);
   const list = view.getByRole("region", { name: "Backlog", exact: true });
-  await list.getByRole("button", { name: "Add a card" }).click();
-  const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
+  const entry = await addEntry(list);
   for (const title of ["Labelled card", "Metadata card"]) {
     await entry.fill(title);
     await entry.press("Enter");
@@ -546,8 +545,7 @@ test.describe("on a touchscreen", () => {
     const { view } = await openBoard(page, { width: 900, height: 800 });
     const first = view.locator("[data-column]").first();
     const title = `Touch ${Date.now().toString(36)}`;
-    await first.getByRole("button", { name: "Add a card" }).click();
-    const entry = first.getByRole("textbox", { name: "Enter a title for this card…" });
+    const entry = await addEntry(first);
     await entry.fill(title);
     await entry.press("Enter");
     await entry.press("Escape");
