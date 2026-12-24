@@ -245,14 +245,14 @@ pub(crate) async fn event_value(
     ctx: &RunContext,
     event: &WorkspaceEvent,
 ) -> Result<values::Event> {
-    let card = card_of(&event.kind);
+    let card = event.kind.card();
     let sees_card = card.is_none_or(|card| {
         ctx.permissions.board_access >= BoardAccess::Read
             && ctx.permissions.sees_board(&card.board, Some(&ctx.project))
     });
     // A task event's subject, read now when the run may read it; otherwise its details
     // (status, parties) are withheld like the task itself.
-    let task = match task_of(&event.kind) {
+    let task = match event.kind.task() {
         Some(id) => {
             let found = app.sessions.task_store().task_any_async(id).await?;
             Some((id, found.filter(|found| tasks::readable(ctx, found))))
@@ -345,32 +345,6 @@ pub(crate) async fn event_value(
         _ => {}
     }
     Ok(value)
-}
-
-fn card_of(kind: &EventKind) -> Option<&crate::flows::events::CardRef> {
-    match kind {
-        EventKind::CardCreated { card, .. }
-        | EventKind::CardMoved { card, .. }
-        | EventKind::CardAssigned { card, .. }
-        | EventKind::CardLabeled { card, .. }
-        | EventKind::CardCommented { card, .. }
-        | EventKind::CardChecked { card, .. }
-        | EventKind::CardLinked { card, .. }
-        | EventKind::CardUpdated { card, .. }
-        | EventKind::CardArchived { card, .. }
-        | EventKind::CardRemoved { card } => Some(card),
-        _ => None,
-    }
-}
-
-fn task_of(kind: &EventKind) -> Option<&String> {
-    match kind {
-        EventKind::TaskSent { task, .. }
-        | EventKind::TaskStatus { task, .. }
-        | EventKind::TaskFinished { task, .. }
-        | EventKind::TaskRemoved { task } => Some(task),
-        _ => None,
-    }
 }
 
 #[derive(Deserialize)]

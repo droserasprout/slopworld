@@ -251,6 +251,34 @@ impl EventKind {
         }
     }
 
+    /// The card a card event is about.
+    pub(crate) fn card(&self) -> Option<&CardRef> {
+        match self {
+            EventKind::CardCreated { card, .. }
+            | EventKind::CardMoved { card, .. }
+            | EventKind::CardAssigned { card, .. }
+            | EventKind::CardLabeled { card, .. }
+            | EventKind::CardCommented { card, .. }
+            | EventKind::CardChecked { card, .. }
+            | EventKind::CardLinked { card, .. }
+            | EventKind::CardUpdated { card, .. }
+            | EventKind::CardArchived { card, .. }
+            | EventKind::CardRemoved { card } => Some(card),
+            _ => None,
+        }
+    }
+
+    /// The task a task event is about.
+    pub(crate) fn task(&self) -> Option<&String> {
+        match self {
+            EventKind::TaskSent { task, .. }
+            | EventKind::TaskStatus { task, .. }
+            | EventKind::TaskFinished { task, .. }
+            | EventKind::TaskRemoved { task } => Some(task),
+            _ => None,
+        }
+    }
+
     /// The outbox this kind is written to.
     pub(crate) fn outbox(&self) -> Outbox {
         if self.name().starts_with("card.") {

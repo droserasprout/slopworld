@@ -440,9 +440,9 @@ pub(crate) fn next_firing(
 /// filter; the executor's check reads the actual state.
 pub(crate) fn relevant(spec: &WaitSpec, event: &WorkspaceEvent) -> bool {
     match spec {
-        WaitSpec::Task { task, .. } => task_of(&event.kind) == Some(task),
+        WaitSpec::Task { task, .. } => event.kind.task() == Some(task),
         WaitSpec::Group { tasks, runs, .. } => {
-            task_of(&event.kind).is_some_and(|task| tasks.contains(task))
+            event.kind.task().is_some_and(|task| tasks.contains(task))
                 || run_of(&event.kind).is_some_and(|run| runs.contains(run))
         }
         WaitSpec::Check { runs } => matches!(
@@ -454,7 +454,7 @@ pub(crate) fn relevant(spec: &WaitSpec, event: &WorkspaceEvent) -> bool {
             | EventKind::DecisionWithdrawn { decision: id } => id == decision,
             _ => false,
         },
-        WaitSpec::CardColumn { cards, .. } => card_of(&event.kind).is_some_and(|card| {
+        WaitSpec::CardColumn { cards, .. } => event.kind.card().is_some_and(|card| {
             cards
                 .iter()
                 .any(|wanted| *wanted == card.id || *wanted == card.key)
@@ -465,35 +465,9 @@ pub(crate) fn relevant(spec: &WaitSpec, event: &WorkspaceEvent) -> bool {
     }
 }
 
-fn task_of(kind: &EventKind) -> Option<&String> {
-    match kind {
-        EventKind::TaskSent { task, .. }
-        | EventKind::TaskStatus { task, .. }
-        | EventKind::TaskFinished { task, .. }
-        | EventKind::TaskRemoved { task } => Some(task),
-        _ => None,
-    }
-}
-
 fn run_of(kind: &EventKind) -> Option<&String> {
     match kind {
         EventKind::RunFinished { run, .. } => Some(run),
-        _ => None,
-    }
-}
-
-fn card_of(kind: &EventKind) -> Option<&crate::flows::events::CardRef> {
-    match kind {
-        EventKind::CardCreated { card, .. }
-        | EventKind::CardMoved { card, .. }
-        | EventKind::CardAssigned { card, .. }
-        | EventKind::CardLabeled { card, .. }
-        | EventKind::CardCommented { card, .. }
-        | EventKind::CardChecked { card, .. }
-        | EventKind::CardLinked { card, .. }
-        | EventKind::CardUpdated { card, .. }
-        | EventKind::CardArchived { card, .. }
-        | EventKind::CardRemoved { card } => Some(card),
         _ => None,
     }
 }
