@@ -1,6 +1,6 @@
 //! Configuration edits, catalog reload and publication coordination.
 //! Transactions own persistence; sessions retain live validation, invalidation and leases.
-use super::{Application, LibraryMutation, LibraryRuntime};
+use super::Application;
 use crate::config::transactions::{ConfigMutation, PreparedConfigChange, SettingsEdit};
 use crate::config::{Config, patch::json_to_toml};
 use anyhow::Result;
@@ -191,22 +191,6 @@ impl Configuration {
             .services
             .announce_library(&*self.config().await)
             .await;
-    }
-}
-
-impl LibraryRuntime for Configuration {
-    async fn reload(&self) {
-        self.reload_if_changed().await;
-    }
-    async fn config(&self) -> std::sync::Arc<Config> {
-        Configuration::config(self).await
-    }
-    async fn commit(&self, mutation: LibraryMutation) -> Result<()> {
-        self.update_cfg(ConfigMutation::Library, |cfg| mutation.apply(cfg))
-            .await
-    }
-    async fn announce_projects(&self) {
-        super::projects::publish(&self.app).await;
     }
 }
 

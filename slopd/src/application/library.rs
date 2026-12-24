@@ -1,49 +1,61 @@
 //! Library catalog mutation policy and publication.
 //! Session adapters retain configuration transaction and authorization guards.
 use super::{Event, Services};
+use crate::config::transactions::ConfigMutation;
 use crate::config::{Config, LibraryItemCfg, check_library_item};
 use anyhow::{Result, anyhow, bail};
-use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct Library {
-    configuration: super::Configuration,
-    services: Arc<super::Services>,
+    app: super::Application,
 }
 
 impl Library {
     pub(crate) fn new(application: &super::Application) -> Self {
         Self {
-            configuration: super::Configuration::new(application),
-            services: application.services.clone(),
+            app: application.clone(),
         }
     }
 
+    fn configuration(&self) -> super::Configuration {
+        super::Configuration::new(&self.app)
+    }
+
+    async fn mutate_library(&self, mutation: LibraryMutation) -> Result<()> {
+        let configuration = self.configuration();
+        configuration.reload_if_changed().await;
+        let replaced = matches!(mutation, LibraryMutation::Replace { .. });
+        configuration
+            .update_cfg(ConfigMutation::Library, |cfg| mutation.apply(cfg))
+            .await?;
+        if replaced {
+            super::projects::publish(&self.app).await;
+        }
+        self.app
+            .services
+            .announce_library(&*configuration.config().await)
+            .await;
+        Ok(())
+    }
+
     pub(crate) async fn library(&self) -> Vec<LibraryItemCfg> {
-        self.configuration.config().await.library.clone()
+        self.configuration().config().await.library.clone()
     }
 
     pub(crate) async fn add_library_item(&self, item: LibraryItemCfg) -> Result<()> {
-        self.services
-            .mutate_library(&self.configuration, LibraryMutation::Add(item))
-            .await
+        self.mutate_library(LibraryMutation::Add(item)).await
     }
 
     pub(crate) async fn update_library_item(&self, name: &str, item: LibraryItemCfg) -> Result<()> {
-        self.services
-            .mutate_library(
-                &self.configuration,
-                LibraryMutation::Replace {
-                    name: name.into(),
-                    item,
-                },
-            )
-            .await
+        self.mutate_library(LibraryMutation::Replace {
+            name: name.into(),
+            item,
+        })
+        .await
     }
 
     pub(crate) async fn remove_library_item(&self, name: &str) -> Result<()> {
-        self.services
-            .mutate_library(&self.configuration, LibraryMutation::Remove(name.into()))
+        self.mutate_library(LibraryMutation::Remove(name.into()))
             .await
     }
 }
@@ -91,34 +103,11 @@ impl LibraryMutation {
         }
     }
 }
-pub(crate) trait LibraryRuntime: Sync {
-    fn reload(&self) -> impl std::future::Future<Output = ()> + Send;
-    fn config(&self) -> impl std::future::Future<Output = std::sync::Arc<Config>> + Send;
-    fn commit(
-        &self,
-        mutation: LibraryMutation,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
-    fn announce_projects(&self) -> impl std::future::Future<Output = ()> + Send;
-}
 impl Services {
     pub(crate) async fn announce_library(&self, cfg: &Config) {
         self.emit(Event::Library {
             library: cfg.library.clone(),
         });
-    }
-    pub(crate) async fn mutate_library(
-        &self,
-        runtime: &impl LibraryRuntime,
-        mutation: LibraryMutation,
-    ) -> Result<()> {
-        runtime.reload().await;
-        let announce_projects = matches!(mutation, LibraryMutation::Replace { .. });
-        runtime.commit(mutation).await?;
-        if announce_projects {
-            runtime.announce_projects().await;
-        }
-        self.announce_library(&*runtime.config().await).await;
-        Ok(())
     }
 }
 
