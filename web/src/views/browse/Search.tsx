@@ -1,7 +1,7 @@
 //! Search in the Code screen: a query, its options while in use, and
 //! results in place of the checkouts, grouped project › checkout › file › match. The daemon runs ripgrep.
 
-import { For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { type AppContext, currentApp, useApp } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
 import type { SearchDraft, SearchGroup } from "../../app/services/search";
@@ -167,6 +167,31 @@ function byFile(matches: readonly SearchMatch[]): [string, SearchMatch[]][] {
   return [...files];
 }
 
+/**
+ * Matches a checkout lists before its "Show N more matches" row. Every match is a mounted row, and a common word
+ * across a dozen worktrees finds thousands.
+ */
+const FIRST_MATCHES = 100;
+
+interface FileResult {
+  readonly path: string;
+  /** All matches in the file; `matches` holds the listed ones. */
+  readonly total: number;
+  readonly matches: SearchMatch[];
+}
+
+/** The files of the first `limit` matches. */
+function listedFiles(matches: readonly SearchMatch[], limit: number): FileResult[] {
+  const files: FileResult[] = [];
+  let left = limit;
+  for (const [path, all] of byFile(matches)) {
+    if (left <= 0) break;
+    files.push({ path, total: all.length, matches: all.slice(0, left) });
+    left -= all.length;
+  }
+  return files;
+}
+
 /** The result hierarchy. */
 export function SearchResults() {
   const {
@@ -248,6 +273,9 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
   const main = () => props.group.scope.worktree === "main";
   const label = () => (main() ? "main" : props.group.scope.name);
   const base = () => (props.merged ? 1 : 2);
+  const [all, setAll] = createSignal(false);
+  const files = createMemo(() => listedFiles(props.group.matches, all() ? Infinity : FIRST_MATCHES));
+  const unlisted = () => (all() ? 0 : Math.max(0, props.group.matches.length - FIRST_MATCHES));
   return (
     <>
       <Show when={!props.merged}>
@@ -265,14 +293,17 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
         <Show
           when={props.group.error}
           fallback={
-            <For each={byFile(props.group.matches)}>
-              {([path, matches]) => <FileMatches group={props.group} path={path} matches={matches} depth={base()} />}
+            <For each={files()} keyed={(file) => file.path}>
+              {(file) => <FileMatches group={props.group} file={file()} depth={base()} />}
             </For>
           }
         >
           <NoteRow depth={base()} tone="danger">
             {props.group.error}
           </NoteRow>
+        </Show>
+        <Show when={unlisted()}>
+          <MoreRow count={unlisted()} depth={base()} onShow={() => setAll(true)} />
         </Show>
         <Show when={props.group.truncated}>
           <NoteRow depth={base()}>More matches are not listed.</NoteRow>
@@ -282,12 +313,29 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
   );
 }
 
-function FileMatches(props: { group: SearchGroup; path: string; matches: SearchMatch[]; depth: number }) {
+/** Lists the rest of a checkout's matches. The keyboard's place passes to the first of them. */
+function MoreRow(props: { count: number; depth: number; onShow: () => void }) {
+  return (
+    <div
+      class="browse-row search-more"
+      role="treeitem"
+      tabindex="-1"
+      aria-level={props.depth + 1}
+      style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
+      onClick={() => props.onShow()}
+    >
+      <span class="browse-chevron" aria-hidden="true" />
+      <span class="browse-label">{`Show ${props.count} more ${props.count === 1 ? "match" : "matches"}`}</span>
+    </div>
+  );
+}
+
+function FileMatches(props: { group: SearchGroup; file: FileResult; depth: number }) {
   const app = useApp();
   const search = app.services.search;
   const folds = useValue(search.folds.collapsed);
-  const key = () => fileKey(props.group, props.path);
-  const target = (): FileTarget => ({ scope: props.group.scope, path: props.path });
+  const key = () => fileKey(props.group, props.file.path);
+  const target = (): FileTarget => ({ scope: props.group.scope, path: props.file.path });
   return (
     <>
       <div
@@ -297,23 +345,23 @@ function FileMatches(props: { group: SearchGroup; path: string; matches: SearchM
         aria-level={props.depth + 1}
         aria-expanded={folds().has(key()) ? "false" : "true"}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
-        title={`${props.path}\n${props.matches.length} matching lines\n\nClick to ${folds().has(key()) ? "unfold" : "fold"}.`}
+        title={`${props.file.path}\n${props.file.total} matching lines\n\nClick to ${folds().has(key()) ? "unfold" : "fold"}.`}
         onClick={() => search.folds.toggle(key())}
         onContextMenu={(event) => {
           event.preventDefault();
-          openMenu(event.clientX, event.clientY, matchMenu(app, target(), props.matches[0]!));
+          openMenu(event.clientX, event.clientY, matchMenu(app, target(), props.file.matches[0]!));
         }}
       >
         <span class="browse-chevron" aria-hidden="true">
           <Icon slot={folds().has(key()) ? "chevron_right" : "chevron_down"} />
         </span>
-        <span class="browse-label">{props.path}</span>
+        <span class="browse-label">{props.file.path}</span>
         <span class="browse-tail">
-          <span class="browse-figure dim">{props.matches.length}</span>
+          <span class="browse-figure dim">{props.file.total}</span>
         </span>
       </div>
       <Show when={!folds().has(key())}>
-        <For each={props.matches}>
+        <For each={props.file.matches}>
           {(match) => <MatchRow target={target()} match={match} depth={props.depth + 1} />}
         </For>
       </Show>

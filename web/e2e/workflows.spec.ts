@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
@@ -127,6 +127,67 @@ test("Search opens a match in its own code pane at the line and jumps within it"
   await search.locator(".search-match").filter({ hasText: "done task" }).click();
   await expect.poll(reader).toEqual([{ id: first!.id, line: "3" }]);
   await expect(current).toContainText("done task");
+});
+
+test("a changed file keeps the other rows and the keyboard's place in the change tree", async ({ page }) => {
+  const folder = join(checkout(), "row-probe");
+  await mkdir(folder);
+  try {
+    await writeFile(join(folder, "one.txt"), "one\n");
+    // Staged, so Git lists the files and not the folder alone.
+    const panel = await openCheckout(page);
+    const head = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+    await menu(page, head, "Refresh");
+    await menu(page, head, "Stage all");
+    const row = (name: string) => panel.locator(".browse-row").filter({ hasText: name });
+    const one = row("one.txt").first();
+    await expect(one).toContainText("+1");
+    await one.focus();
+    const before = await one.elementHandle();
+
+    await writeFile(join(folder, "two.txt"), "two\n");
+    await menu(page, head, "Stage all");
+    await expect(row("two.txt").first()).toContainText("+1");
+    expect(await before!.evaluate((element) => element.isConnected)).toBe(true);
+
+    // An agent's edit reaches the tree on its own, with the focus still on the row.
+    await one.focus();
+    await writeFile(join(folder, "three.txt"), "three\n");
+    await expect(row("three.txt").first()).toBeVisible({ timeout: 15_000 });
+    await expect(one).toBeFocused();
+    expect(await before!.evaluate((element) => element === document.activeElement)).toBe(true);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+    const panel = await openCheckout(page);
+    const head = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+    await menu(page, head, "Refresh");
+    await menu(page, head, "Unstage all");
+  }
+});
+
+test("Search lists a checkout's first 100 matches and the rest on request", async ({ page }) => {
+  const names = ["many-a.txt", "many-b.txt"].map((name) => join(checkout(), name));
+  try {
+    for (const name of names) await writeFile(name, "manyprobe line\n".repeat(80));
+    await page.keyboard.press("F4");
+    const code = codeColumn(page);
+    const query = code.getByRole("searchbox", { name: "Search files" });
+    await query.fill("manyprobe");
+    await query.press("Enter");
+    const matches = code.locator(".search-match");
+    await expect(matches).toHaveCount(100);
+    // A file's heading counts all its matches, listed or not.
+    await expect(code.locator(".browse-row.directory").filter({ hasText: "many-b.txt" })).toContainText("80");
+    const more = code.getByRole("treeitem", { name: "Show 60 more matches" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(matches).toHaveCount(160);
+    await expect(more).toHaveCount(0);
+    // The keyboard goes on from the first match the row stood for.
+    await expect(matches.nth(100)).toBeFocused();
+  } finally {
+    for (const name of names) await rm(name, { force: true });
+  }
 });
 
 const agents = (page: Page) => page.getByRole("tree", { name: "Agents" });

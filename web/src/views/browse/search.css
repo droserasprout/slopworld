@@ -40,6 +40,12 @@
 .search-match {
   font-size: var(--text-xs);
 }
+.search-more {
+  font-size: var(--text-xs);
+}
+.browse-row.search-more .browse-label {
+  color: var(--accent);
+}
 .search-at {
   flex: none;
   color: var(--fg);

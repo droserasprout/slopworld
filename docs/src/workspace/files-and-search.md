@@ -55,6 +55,8 @@ by default:
   Toggling a filter reruns a non-empty query; one turned off keeps its text.
   Includes respect **gitignd** and the hidden-file setting.
 
+Each checkout lists its first 100 matches; **Show N more matches** at its end lists the rest.
+
 ## Incomplete results
 
 Listings and searches are bounded. When truncated, narrow the query or
