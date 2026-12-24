@@ -1,11 +1,10 @@
-import { expect, test } from "./fixtures";
+import { expect, openClient, test } from "./fixtures";
 
 // Settings: Audio: sources, the shared-player
 // options, and the daemon's radio output or why it has none.
 
 test("the Audio page gates sources and radio output on what the daemon can play", async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   // Capabilities may arrive after the status turns connected; read them once they have.
   await page.waitForFunction(
     () =>

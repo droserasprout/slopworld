@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, openHostShell, type Page, test } from "./fixtures";
+import { cleaned, expect, openClient, openHostShell, type Page, test } from "./fixtures";
 
 // Terminal history while output streams: live rows rebuilt from row
 // deltas match the daemon's complete frames, a reader scrolled up stays in history, and
@@ -48,8 +48,7 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
   const script = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "stream.py");
   await writeFile(script, SCRIPT);
   try {
-    await page.goto(process.env.SLOPWORLD_E2E_URL!);
-    await expect(page.locator(".status")).toHaveText("connected");
+    await openClient(page);
     await openOwnShell(page);
 
     // Record every live frame the page builds, by sequence.

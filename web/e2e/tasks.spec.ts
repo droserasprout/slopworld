@@ -6,7 +6,7 @@ import {
   TaskResultSchema,
   UpdateTaskReqSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, protobuf, test } from "./fixtures";
+import { cleaned, expect, openClient, type Page, protobuf, test } from "./fixtures";
 
 // The Queue's Tasks page, its filters, the task reader and batch actions.
 
@@ -22,8 +22,7 @@ async function delegate(page: Page, to: string, body: string): Promise<string> {
 }
 
 test("the Tasks page lists, filters, opens, cancels and removes delegated tasks", async ({ page }) => {
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   // The second fixture shell receives host tasks; the first belongs to the terminal specs.
   const other = process.env.SLOPWORLD_E2E_OTHER_SESSION!;
   const sessions = fromBinary(
@@ -88,8 +87,7 @@ test("the task reader shows the agent's progress", async ({ page }) => {
   );
   expect(created.ok(), await created.text()).toBe(true);
   try {
-    await page.goto(url());
-    await expect(page.locator(".status")).toHaveText("connected");
+    await openClient(page);
 
     const id = await delegate(page, agent, "E2E delegated task");
 

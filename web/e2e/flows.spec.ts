@@ -7,7 +7,7 @@ import {
   RunDetailSchema,
   RunSummarySchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, PROTOBUF, protobuf, test } from "./fixtures";
+import { cleaned, expect, openClient, PROTOBUF, protobuf, test } from "./fixtures";
 
 // A run's page draws the steps of a flow whose main only hands over to a file it loads, and marks
 // the way the run took there: from the run's pinned files, so a later edit does not move it.
@@ -38,8 +38,7 @@ flow(name="E2E thin", description="Hands over", on=start(), main=thin)
 `;
 
 test("a run inside a loaded file is drawn and marked there", async ({ page }) => {
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const project = "E2E-Checkout";
   const post = async (path: string, data: ReturnType<typeof protobuf>, method = "POST") => {
     const reply = await page.request.fetch(`${url()}/api/${path}`, { ...data, method });

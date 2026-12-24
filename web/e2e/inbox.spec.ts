@@ -1,6 +1,6 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { DecisionAskSchema, DecisionSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, PROTOBUF, protobuf, test } from "./fixtures";
+import { cleaned, expect, openClient, PROTOBUF, protobuf, test } from "./fixtures";
 
 // The Inbox answers a question with items (rows ticked and written on) at phone width.
 
@@ -8,8 +8,7 @@ const url = () => process.env.SLOPWORLD_E2E_URL!;
 
 test("a question's items are ticked, written on and sent with the choice", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 
   const asked = await page.request.post(
     `${url()}/api/decisions`,

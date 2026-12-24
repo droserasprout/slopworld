@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import type { AppContext } from "../src/app/context";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, openHostShell, type Page, runPaletteCommand, test } from "./fixtures";
+import { cleaned, expect, openClient, openHostShell, type Page, runPaletteCommand, test } from "./fixtures";
 
 declare global {
   interface Window {
@@ -65,8 +65,7 @@ test.beforeEach(async ({ page }) => {
       if (this.canvas.matches(".terminal-canvas") && painted.has(source)) shown.set(this.canvas, source);
     } as typeof drawImage;
   });
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 async function expectTerminalLine(page: Page, text: string) {

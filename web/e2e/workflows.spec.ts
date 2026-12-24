@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 import { codeColumn, openAllFiles, openCheckout } from "./codeScreen";
-import { cleaned, expect, openHostShell, type Page, PROTOBUF, protobuf, test } from "./fixtures";
+import { cleaned, expect, openClient, openHostShell, type Page, PROTOBUF, protobuf, test } from "./fixtures";
 
 // File and Git operations run against the daemon, through their menus and notices.
 
@@ -11,8 +11,7 @@ const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
 const notice = (page: Page, text: string) => page.locator(".notices .notice-text").filter({ hasText: text });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 async function menu(page: Page, target: ReturnType<Page["locator"]>, item: string) {

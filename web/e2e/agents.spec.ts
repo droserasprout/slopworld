@@ -9,7 +9,17 @@ import {
   SpawnWorkerReqSchema,
   StoredStatesSchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, type Page, PROTOBUF, protobuf, removeSession, removeTemplate, test } from "./fixtures";
+import {
+  cleaned,
+  expect,
+  openClient,
+  type Page,
+  PROTOBUF,
+  protobuf,
+  removeSession,
+  removeTemplate,
+  test,
+} from "./fixtures";
 
 const base = () => process.env.SLOPWORLD_E2E_URL!;
 const project = "E2E-Checkout";
@@ -75,8 +85,7 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
       ),
       name,
     );
-    await page.goto(base());
-    await expect(page.locator(".status")).toHaveText("connected");
+    await openClient(page);
     await page.keyboard.press("F1");
     const tree = page.getByRole("tree", { name: "Agents" });
     const lead = row(page, name);
@@ -233,8 +242,7 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
 
 test("Resume lists supported agents and reports missing conversation history", async ({ page }) => {
   const providers = ["codex", "claude", "pi"];
-  await page.goto(base());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const empty = await palette(page, "Agent: Resume");
   await expect(empty.locator(".palette-item.disabled")).toHaveText("(no agents available to resume)");
   // Escape leaves the level for the command list, then closes the palette.
@@ -291,8 +299,7 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
   );
   try {
     await post(page, `sessions/${agent}/start`, new Uint8Array());
-    await page.goto(base());
-    await expect(page.locator(".status")).toHaveText("connected");
+    await openClient(page);
     await row(page, agent).click();
     await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
 

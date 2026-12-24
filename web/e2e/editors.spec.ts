@@ -12,7 +12,17 @@ import {
   LibraryReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { openAllFiles } from "./codeScreen";
-import { cleaned, expect, type Locator, openNew, type Page, PROTOBUF, removeTemplate, test } from "./fixtures";
+import {
+  cleaned,
+  expect,
+  type Locator,
+  openClient,
+  openNew,
+  type Page,
+  PROTOBUF,
+  removeTemplate,
+  test,
+} from "./fixtures";
 
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
@@ -20,8 +30,7 @@ const project = "E2E-Checkout";
 const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(base());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 // Remove what the tests created; every cleanup must succeed or find the item gone.

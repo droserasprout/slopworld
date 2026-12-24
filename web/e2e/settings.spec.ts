@@ -1,17 +1,14 @@
 import { fromBinary } from "@bufbuild/protobuf";
 import { ConfigResultSchema, PresetsReplySchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, keepSharedPreferences, PROTOBUF, test } from "./fixtures";
+import { cleaned, expect, keepSharedPreferences, openClient, PROTOBUF, test } from "./fixtures";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
-  const url = process.env.SLOPWORLD_E2E_URL!;
   const second = await browser.newContext({ colorScheme: "dark" });
-  await page.goto(url);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const restore = await keepSharedPreferences(page);
   try {
     const other = await second.newPage();
-    await other.goto(url);
-    await expect(other.locator(".status")).toHaveText("connected");
+    await openClient(other);
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
 
@@ -55,8 +52,7 @@ test("Settings changes reach a second device while the layout and sidebar stay l
 });
 
 test("Display's Fullscreen drives browser fullscreen and Escape stays with the page", async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   await page.keyboard.press("Control+`");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("textbox").fill("Settings: Display");
@@ -73,8 +69,7 @@ test("Display's Fullscreen drives browser fullscreen and Escape stays with the p
 });
 
 test("a second press on the top bar's Jukebox or Settings button closes what the first opened", async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const jukebox = page.locator(".topbar").getByRole("button", { name: "Jukebox", exact: true });
   await jukebox.click();
   await expect(page.getByRole("menu")).toBeVisible();
@@ -94,8 +89,7 @@ test("Instructions stores an edited rule, switches one off and resets to the bui
   const stored = async () =>
     fromBinary(ConfigResultSchema, await (await page.request.get(`${url}/api/config`)).body()).values?.daemon
       ?.instructions;
-  await page.goto(url);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   await page.keyboard.press("Control+`");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("textbox").fill("Settings: Instructions");
@@ -132,8 +126,7 @@ test("disabling an app feature removes its tuning from the launch command line",
     const reply = await request.get(`${url}/api/presets`);
     return fromBinary(PresetsReplySchema, await reply.body()).commands.find(({ name }) => name === "codex")?.launchCmd;
   };
-  await page.goto(url);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   try {
     expect(await launch()).toContain("--yolo");
     await page.keyboard.press("Control+Backquote");

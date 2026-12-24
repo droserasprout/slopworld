@@ -1,12 +1,11 @@
 import { openNotes } from "./codeScreen";
-import { expect, type Page, test } from "./fixtures";
+import { expect, openClient, type Page, test } from "./fixtures";
 
 // The workspace shell: view history, Ctrl+screen key, the rebindable sidebar session
 // keys, the top bar's item menu and the per-page Settings commands.
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 const tree = (page: Page) => page.getByRole("tree", { name: "Agents" });

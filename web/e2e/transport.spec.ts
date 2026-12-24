@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openClient, test } from "./fixtures";
 
 declare global {
   interface Window {
@@ -29,8 +29,7 @@ test("the browser negotiates the daemon's deflate protocol and stays connected o
       }
     };
   });
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const sockets = () =>
     page.evaluate(() => window.appSockets.filter(({ url }) => new URL(url).pathname.endsWith("/ws")));
   const [socket] = await sockets();

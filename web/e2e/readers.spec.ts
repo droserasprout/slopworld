@@ -1,13 +1,12 @@
 import { readFile, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { allFiles, codeColumn, openAllFiles, openCheckout } from "./codeScreen";
-import { expect, type Page, runPaletteCommand, test } from "./fixtures";
+import { expect, openClient, type Page, runPaletteCommand, test } from "./fixtures";
 
 // The native Markdown and image readers, and CodeMirror code panes.
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 async function openDoc(page: Page, name: string) {

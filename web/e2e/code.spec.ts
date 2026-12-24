@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
 import { codeColumn, openAllFiles, openCode } from "./codeScreen";
-import { cleaned, expect, type Page, PROTOBUF, test } from "./fixtures";
+import { cleaned, expect, openClient, type Page, PROTOBUF, test } from "./fixtures";
 
 // Code panes with the shared code appearance and a storage folder rooted in Files.
 
@@ -19,8 +19,7 @@ const git = (...args: string[]) =>
   );
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(base());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 async function codeSettings(page: Page) {

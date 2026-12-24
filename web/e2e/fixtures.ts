@@ -54,6 +54,12 @@ export async function removeSession(request: APIRequestContext, name: string): P
   await cleaned(await request.delete(`${base}/api/sessions/${name}`, { headers: PROTOBUF }));
 }
 
+/** Load the client and wait until it has connected to the daemon. */
+export async function openClient(page: Page): Promise<void> {
+  await page.goto(process.env.SLOPWORLD_E2E_URL!);
+  await expect(page.locator(".status")).toHaveText("connected");
+}
+
 /** Run a command by its palette label, such as "Pane: Close pane". */
 export async function runPaletteCommand(page: Page, label: string): Promise<void> {
   await page.keyboard.press("Control+Backquote");

@@ -2,13 +2,12 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openAllFiles, openCode, openNotes } from "./codeScreen";
-import { expect, openHostShell, openNew, type Page, test } from "./fixtures";
+import { expect, openClient, openHostShell, openNew, type Page, test } from "./fixtures";
 
 // Wave 3: the agent list, the Code screen and its open files, keys and the stopped grid.
 
 test.beforeEach(async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 const tree = (page: Page) => page.getByRole("tree", { name: "Agents" });

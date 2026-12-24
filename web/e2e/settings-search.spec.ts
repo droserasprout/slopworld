@@ -1,4 +1,4 @@
-import { expect, runPaletteCommand, test } from "./fixtures";
+import { expect, openClient, runPaletteCommand, test } from "./fixtures";
 
 interface IndexedPage {
   id: string;
@@ -10,8 +10,7 @@ interface IndexedPage {
 
 test("Every settings page's search list names exactly the titles and labels it shows", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   // The dev server hands out the same module the app runs.
   const pages: IndexedPage[] = await page.evaluate(async () => {
     const module = "/src/views/settings/pages.tsx";
@@ -50,8 +49,7 @@ test("Every settings page's search list names exactly the titles and labels it s
 });
 
 test("Settings search lists matches, lands on the row and clears with Escape", async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const search = page.getByRole("searchbox", { name: "Search settings" });
   const results = page.getByRole("listbox", { name: "Matching settings" });
@@ -86,8 +84,7 @@ test("Settings search lists matches, lands on the row and clears with Escape", a
 });
 
 test("Find Setting in the palette opens Settings on the row", async ({ page }) => {
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   await runPaletteCommand(page, "Settings: Find Setting…");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await dialog.getByRole("textbox").fill("Ligatures");
@@ -98,8 +95,7 @@ test("Find Setting in the palette opens Settings on the row", async ({ page }) =
 
 test("on a narrow screen a strip under the page switches pages and search covers the page", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const openFromPalette = async (item: string) => {
     await page.locator(".bottom-bar").getByRole("button", { name: "Command palette" }).click();
     const dialog = page.getByRole("dialog", { name: "Command palette" });

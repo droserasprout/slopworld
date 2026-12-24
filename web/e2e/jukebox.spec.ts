@@ -1,12 +1,11 @@
 import { JukeboxLikeSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, protobuf, test } from "./fixtures";
+import { cleaned, expect, openClient, protobuf, test } from "./fixtures";
 
 test("station presets update the jukebox catalog in another client", async ({ page, context }) => {
   const url = process.env.SLOPWORLD_E2E_URL!;
   const second = await context.newPage();
   for (const client of [page, second]) {
-    await client.goto(url);
-    await expect(client.locator(".status")).toHaveText("connected");
+    await openClient(client);
     // The top-bar ♫ button is the playback menu; the station view opens from the palette.
     await client.keyboard.press("Control+Backquote");
     const palette = client.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
@@ -58,8 +57,7 @@ test("History lists the daemon's likes, copies a field and edits the document", 
     }),
   );
   expect(liked.ok(), await liked.text()).toBe(true);
-  await page.goto(url);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   await page.keyboard.press("Control+Backquote");
   const palette = page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox");
   await palette.fill("Jukebox: History");

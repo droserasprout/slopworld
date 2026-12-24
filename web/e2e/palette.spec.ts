@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { allFiles } from "./codeScreen";
-import { expect, type Page, runPaletteCommand, test } from "./fixtures";
+import { expect, openClient, type Page, runPaletteCommand, test } from "./fixtures";
 
 const checkout = () => dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
 
@@ -21,8 +21,7 @@ test.beforeEach(async ({ page }) => {
   await write("palette-probe/needleData.zip", "");
   await write("palette-probe/built/needleIgnored.txt", "");
   await write("palette-probe/.gitignore", "built/\n");
-  await page.goto(process.env.SLOPWORLD_E2E_URL!);
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
 });
 
 test.afterEach(async () => {

@@ -5,6 +5,7 @@ import {
   cleaned,
   expect,
   type Locator,
+  openClient,
   openHostShell,
   type Page,
   protobuf,
@@ -34,8 +35,6 @@ async function setBoard(request: APIRequestContext, action: "enable-board" | "di
   expect(edited.ok(), await edited.text()).toBe(true);
 }
 
-const enableBoard = (page: Page) => setBoard(page.request, "enable-board");
-
 // A new board has six lists; a drag needs both of its ends on screen.
 const WIDE = { width: 2200, height: 900 };
 
@@ -53,18 +52,24 @@ async function drag(page: Page, from: Locator, to: Locator, where: "top" | "cent
   await page.mouse.up();
 }
 
-test("a right-click on a card offers the card window's actions", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
+/** Open the client on a new board; the locators find its lists and cards by name. */
+async function openBoard(page: Page, size = WIDE) {
+  await page.setViewportSize(size);
+  await openClient(page);
+  await setBoard(page.request, "enable-board");
   await page.keyboard.press("F10");
   const view = page.getByRole("region", { name: "Board", exact: true });
-  const list = (name: string) => view.getByRole("region", { name, exact: true });
-  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
-  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  return {
+    view,
+    list: (name: string) => view.getByRole("region", { name, exact: true }),
+    card: (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) }),
+    window: page.getByRole("dialog", { name: /^Card E2E-\d+$/ }),
+    item: (name: string) => page.getByRole("menuitem", { name, exact: true }),
+  };
+}
+
+test("a right-click on a card offers the card window's actions", async ({ page }) => {
+  const { list, card, window, item } = await openBoard(page);
   const choice = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
 
   await list("Backlog").getByRole("button", { name: "Add a card" }).click();
@@ -115,17 +120,7 @@ test("a right-click on a card offers the card window's actions", async ({ page }
 });
 
 test("Ctrl-click selects cards for one change to all of them", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
-  const list = (name: string) => view.getByRole("region", { name, exact: true });
-  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
-  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const { list, card, window, item } = await openBoard(page);
 
   await list("Backlog").getByRole("button", { name: "Add a card" }).click();
   const entry = list("Backlog").getByRole("textbox", { name: "Enter a title for this card…" });
@@ -191,17 +186,7 @@ test("Ctrl-click selects cards for one change to all of them", async ({ page }) 
 });
 
 test("archived cards leave the lists, stay searchable and come back on Restore", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
-  const list = (name: string) => view.getByRole("region", { name, exact: true });
-  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
-  const item = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const { view, list, card, window, item } = await openBoard(page);
   const archive = view.getByRole("region", { name: "Archived cards" });
   const archivedToggle = view.getByRole("button", { name: "Archived", exact: true });
   const banner = window.locator(".card-archived");
@@ -266,15 +251,8 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
 });
 
 test("Ctrl+click on a card key in a terminal opens the card, an archived one in the archive", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
+  const { view, window } = await openBoard(page);
   const list = view.getByRole("region", { name: "TODO", exact: true });
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
   await list.getByRole("button", { name: "Add a card" }).click();
   const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
   await entry.fill("Printed card");
@@ -323,15 +301,7 @@ test("Ctrl+click on a card key in a terminal opens the card, an archived one in 
 });
 
 test("card descriptions and comments render Markdown", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
-  const list = (name: string) => view.getByRole("region", { name, exact: true });
-  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  const { list, card, window } = await openBoard(page);
   await expect(list("Backlog")).toBeVisible();
   await expect(list("Done")).toBeVisible();
 
@@ -343,7 +313,6 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
   await expect(card("Markdown card")).toBeVisible();
   await entry.press("Escape");
   await card("Markdown card").click();
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
   await window.getByRole("button", { name: "Add a more detailed description…" }).click();
   const description = "## Steps to reproduce\n\n- [x] Open the board";
   const draft = window.getByRole("textbox", { name: "Description" });
@@ -370,15 +339,7 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
 });
 
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
-  const list = (name: string) => view.getByRole("region", { name, exact: true });
-  const card = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
+  const { view, list, card, window } = await openBoard(page);
   await expect(list("Backlog")).toBeVisible();
   await expect(list("Done")).toBeVisible();
 
@@ -420,7 +381,6 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
 
   // The card window edits the title, description and links, and posts to the feed.
   await card("First card").click();
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
   await expect(window).toBeVisible();
   const title = window.getByRole("textbox", { name: "Card title" });
   await title.fill("Renamed card");
@@ -481,15 +441,8 @@ async function pastePicture(target: Locator, name: string, text?: string): Promi
 }
 
 test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
-  await page.setViewportSize(WIDE);
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
-  await enableBoard(page);
-
-  await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
+  const { view, window, card: tile } = await openBoard(page);
   const list = view.getByRole("region", { name: "Backlog", exact: true });
-  const tile = (title: string) => view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
   await list.getByRole("button", { name: "Add a card" }).click();
   const entry = list.getByRole("textbox", { name: "Enter a title for this card…" });
   for (const title of ["Labelled card", "Metadata card"]) {
@@ -501,7 +454,6 @@ test("the card window edits priority, labels, checklist and pictures", async ({ 
 
   // A label on one card is offered on the next, once per case-insensitive name.
   await tile("Labelled card").click();
-  const window = page.getByRole("dialog", { name: /^Card E2E-\d+$/ });
   const labels = window.getByRole("region", { name: "Labels" });
   await labels.getByRole("button", { name: "Add label" }).click();
   await labels.getByRole("textbox", { name: "Label" }).fill("Frontend");
@@ -591,12 +543,7 @@ test.describe("on a touchscreen", () => {
   test.use({ hasTouch: true });
 
   test("a held card follows the finger while the board stays put", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 800 });
-    await page.goto(url());
-    await expect(page.locator(".status")).toHaveText("connected");
-    await enableBoard(page);
-    await page.keyboard.press("F10");
-    const view = page.getByRole("region", { name: "Board", exact: true });
+    const { view } = await openBoard(page, { width: 900, height: 800 });
     const first = view.locator("[data-column]").first();
     const title = `Touch ${Date.now().toString(36)}`;
     await first.getByRole("button", { name: "Add a card" }).click();

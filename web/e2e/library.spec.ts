@@ -1,5 +1,5 @@
 import { LibraryItemSchema } from "../src/protocol/gen/slopworld_pb";
-import { expect, protobuf, test } from "./fixtures";
+import { expect, openClient, protobuf, test } from "./fixtures";
 
 // The Library screen: sections, search, type and project filters,
 // the details pane and the row menu.
@@ -7,8 +7,7 @@ import { expect, protobuf, test } from "./fixtures";
 const url = () => process.env.SLOPWORLD_E2E_URL!;
 
 test("the Library screen groups, searches, filters, details and deletes entries", async ({ page }) => {
-  await page.goto(url());
-  await expect(page.locator(".status")).toHaveText("connected");
+  await openClient(page);
   const created = await page.request.post(
     `${url()}/api/library`,
     protobuf(LibraryItemSchema, {
