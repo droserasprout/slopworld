@@ -4,8 +4,6 @@ Catalogs choose sequences, geometry, and output style. All emoji consumers use
 this renderer, including tintable action icons and application artwork.
 """
 
-from collections.abc import Iterable
-from collections.abc import Iterator
 from functools import lru_cache
 from types import ModuleType
 from typing import Any
@@ -40,27 +38,6 @@ def _layout(context: Any, size: int) -> Any:
     layout = PangoCairo.create_layout(context)
     layout.set_font_description(Pango.FontDescription.from_string(f'{emoji_font.FAMILY} {size // 2}'))
     return layout
-
-
-def supported_sequences(keys: Iterable[str]) -> Iterator[str]:
-    """Yield sequences that shape to one bundled-font glyph, preserving input order."""
-    cairo, _, _ = cairo_backend()
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, PROBE, PROBE)
-    layout = _layout(cairo.Context(surface), PROBE)
-    for key in keys:
-        if _sequence_is_supported(layout, key):
-            yield key
-
-
-def _sequence_is_supported(layout: Any, key: str) -> bool:
-    """A Noto ligature must shape to one glyph; fallback/component runs are not artwork."""
-    layout.set_text(key, -1)
-    runs = [run for line in layout.get_lines() for run in line.runs]
-    return (
-        len(runs) == 1
-        and len(runs[0].glyphs.glyphs) == 1
-        and bool(runs[0].item.analysis.font.describe().get_family() == emoji_font.FAMILY)
-    )
 
 
 def render(emoji: str, size: int = PROBE) -> Image.Image:
