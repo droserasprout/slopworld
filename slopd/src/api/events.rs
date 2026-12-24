@@ -181,7 +181,16 @@ pub(super) fn projects_reply(
 
 /// An inspected checkout; recovery fields stay in durable records.
 pub(super) fn worktree_view(view: crate::application::worktrees::WorktreeView) -> wire::Worktree {
-    let worktree = view.worktree;
+    wire::Worktree {
+        branch: view.branch,
+        head: view.head,
+        attachments: view.attachments,
+        ..worktree_reply(view.worktree)
+    }
+}
+
+/// Public state retains phase/error wording; structured relocation intent is storage-only.
+pub(super) fn worktree_reply(worktree: crate::worktrees::Worktree) -> wire::Worktree {
     wire::Worktree {
         id: worktree.id,
         project_id: worktree.project_id,
@@ -193,9 +202,7 @@ pub(super) fn worktree_view(view: crate::application::worktrees::WorktreeView) -
         base: worktree.base,
         phase: worktree.phase.to_string(),
         error: worktree.error,
-        branch: view.branch,
-        head: view.head,
-        attachments: view.attachments,
+        ..Default::default()
     }
 }
 

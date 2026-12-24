@@ -90,7 +90,7 @@ pub(crate) async fn create_worktree(
     let worktree = Box::pin(Worktrees::new(&m).create_admitted_worktree(q, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    Ok(Proto(worktree_reply(worktree)))
+    Ok(Proto(crate::api::events::worktree_reply(worktree)))
 }
 
 /// Like creation: admission takes the shared boundary briefly, the removal claims its
@@ -231,7 +231,7 @@ pub(crate) async fn rename_worktree(
         .rename_worktree(project, id, req.name)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    Ok(Proto(worktree_reply(worktree)))
+    Ok(Proto(crate::api::events::worktree_reply(worktree)))
 }
 
 pub(crate) async fn preview_worktree(
@@ -262,23 +262,6 @@ fn worktree_principal(
     match cap {
         Cap::Root | Cap::Browser(_) => Ok(crate::tasks::HOST.into()),
         Cap::Scoped(_) => super::task_principal(cap, headers),
-    }
-}
-
-/// Public state retains phase/error wording; structured relocation intent is storage-only.
-fn worktree_reply(worktree: crate::worktrees::Worktree) -> wire::Worktree {
-    wire::Worktree {
-        id: worktree.id,
-        project_id: worktree.project_id,
-        name: worktree.name,
-        path: worktree.path,
-        repository: worktree.repository,
-        managed: worktree.managed,
-        initial_branch: worktree.initial_branch,
-        base: worktree.base,
-        phase: worktree.phase.to_string(),
-        error: worktree.error,
-        ..Default::default()
     }
 }
 
