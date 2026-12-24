@@ -1,6 +1,7 @@
 // The Playwright `test` every spec imports: page errors, console errors and
 // STRICT_READ_UNTRACKED warnings fail the test (`strictReads: "report"` to annotate).
 
+import { writeFile } from "node:fs/promises";
 import { create, type DescMessage, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import {
   type APIRequestContext,
@@ -15,7 +16,7 @@ import {
   ClientPreferencesUpdateSchema,
   TemplatesReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
-import { startSpecDaemon } from "./daemon";
+import { daemonLog, startSpecDaemon } from "./daemon";
 
 export type { APIRequestContext, Locator, Page } from "@playwright/test";
 export { expect };
@@ -157,6 +158,10 @@ export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" 
         await use({ allow: (pattern) => allowed.push(pattern) });
       } finally {
         browser.newContext = newContext;
+        // CI uploads the output folder: what the daemon saw is often the only evidence left.
+        if (testInfo.status !== testInfo.expectedStatus) {
+          await writeFile(testInfo.outputPath("daemon.log"), daemonLog());
+        }
       }
       const unexpected = found
         .filter(({ text }) => !allowed.some((pattern) => pattern.test(text)))

@@ -30,7 +30,9 @@ export function start(binary: string, args: string[], env: NodeJS.ProcessEnv, cw
   let log = "";
   for (const pipe of [child.stdout, child.stderr]) {
     pipe.on("data", (chunk) => {
-      log = (log + chunk).slice(-12_000);
+      // Without a sound card, as in CI, ALSA prints pages that would push out the daemon's lines.
+      const kept = String(chunk).replace(/^ALSA lib .*\n/gm, "");
+      log = (log + kept).slice(-40_000);
     });
   }
   child.on("error", (error) => {
@@ -212,6 +214,11 @@ async function protobufPost(url: string, token: string, body: Uint8Array): Promi
   return [response, new Uint8Array(await response.arrayBuffer())];
 }
 
+let currentLog: () => string = () => "";
+
+/** The end of this spec file's daemon log, for the report of a failed test. */
+export const daemonLog = () => currentLog();
+
 /**
  * Start a daemon for one spec file and a front that reaches it through the run's Vite
  * server, and publish its fixture names in process.env. The returned function undoes all of it.
@@ -251,6 +258,7 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
     // daemons, which share the token. A SIGKILLed daemon leaves the file behind.
     await rm(env.SLOPD_ENDPOINT, { force: true });
     daemon = start(binary, [], env, root);
+    currentLog = daemon.log;
     const published = () =>
       access(env.SLOPD_ENDPOINT).then(
         () => true,
