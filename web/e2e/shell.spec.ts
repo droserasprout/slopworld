@@ -22,13 +22,13 @@ async function palette(page: Page, title: string) {
 
 test("View: Back and Forward and Ctrl+screen key return to earlier views", async ({ page }) => {
   await openNotes(page);
-  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
 
   await screen(page, /^Library/).click();
   await expect(screen(page, /^Library/)).toHaveAttribute("aria-current", "page");
   await palette(page, "View: Back");
   await expect(screen(page, /^Code/)).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
   await palette(page, "View: Forward");
   await expect(screen(page, /^Library/)).toHaveAttribute("aria-current", "page");
 
@@ -38,15 +38,15 @@ test("View: Back and Forward and Ctrl+screen key return to earlier views", async
   await expect(page.locator(".topbar-context")).toContainText("Keyboard shortcuts");
   await page.keyboard.press("Control+F2");
   await expect(screen(page, /^Code/)).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
 });
 
-test("tree session keys run only with the tree focused, and the top bar opens the item menu", async ({ page }) => {
+test("tree session keys run only with the tree focused, and a pane header opens the item menu", async ({ page }) => {
   const shell = tree(page)
     .locator("[data-session]")
     .filter({ has: page.getByText("E2E-Shell", { exact: true }) });
   await shell.click();
-  await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
+  await expect(page.locator(".pane-head")).toContainText("E2E-Shell");
 
   // L typed into a field is not a shortcut; L in the tree labels the row. (Typing
   // into the shared shell's terminal would leave input behind for later tests.)
@@ -62,7 +62,7 @@ test("tree session keys run only with the tree focused, and the top bar opens th
   await expect(label).toBeVisible();
   await label.getByRole("button", { name: "Cancel" }).click();
 
-  await page.locator(".topbar-context").click({ button: "right" });
+  await page.locator(".pane-head").click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Edit label" })).toBeVisible();
   await page.keyboard.press("Escape");
 });
@@ -116,8 +116,8 @@ test("the SlopWorld mark's menu and Help: Hint show the persona core's bubble", 
   await palette(page, "Help: Hint");
   await expect(bubble).toBeVisible();
   const box = (await bubble.boundingBox())!;
-  const mark = (await page.locator(".statusbar-mark").boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(mark.y);
+  const mark = (await page.locator(".host-mark").boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(mark.y + mark.height);
 });
 
 test("Space ticks a palette checklist row in place", async ({ page }) => {

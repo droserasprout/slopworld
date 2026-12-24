@@ -13,6 +13,7 @@ import { PaneActions } from "../browse/PaneActions";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { type ImageSize, ReaderImage } from "./ReaderImage";
+import { ReaderTitle } from "./ReaderTitle";
 import { readerRevisions } from "./readerRefresh";
 import { TruncatedNotice } from "./TruncatedNotice";
 import { parseLineTarget } from "./targets";
@@ -172,9 +173,7 @@ function ReaderView(props: ViewProps) {
   return (
     <section class="file-reader">
       <header class="browse-toolbar reader-toolbar">
-        <span class="reader-path" title={path()}>
-          {path()}
-        </span>
+        <ReaderTitle pane={props.pane} />
         <Show when={isMarkdown(path())}>
           <Button
             onClick={() => {

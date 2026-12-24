@@ -138,7 +138,9 @@ select {
 }
 /* A touch long-press here opens SlopWorld's menu (platform/touchMenu.ts), not iOS's callout. */
 .sidebar,
-.topbar-context {
+.topbar-context,
+.pane-head,
+.reader-path {
   -webkit-touch-callout: none;
 }
 [data-sidebar-side="right"] .sidebar {
@@ -222,7 +224,8 @@ select {
   flex: none;
   padding: 4px 6px;
 }
-.topbar-context .agent-face {
+.topbar-context .agent-face,
+.pane-head .agent-face {
   width: 24px;
   height: 24px;
 }
@@ -282,11 +285,6 @@ select {
     display: none;
   }
 }
-@media (min-width: 761px) {
-  .topbar-context.nav-named {
-    visibility: hidden;
-  }
-}
 
 /* Narrow screens (phones, a portrait tablet, a landscape phone; keep in step with
    platform/narrow.ts): one thing at a time, with the navigation in a bottom bar. */
@@ -309,7 +307,6 @@ select {
   .screen-nav,
   .topbar-tools,
   .topbar-sidebar,
-  .statusbar:not(:has(.statusbar-update)),
   .wide-only {
     display: none;
   }
@@ -323,7 +320,7 @@ select {
     min-height: 40px;
   }
   /* The bottom bar and the screen's own heading name it. */
-  .topbar:has(.nav-named) {
+  .topbar:has(.nav-named):not(:has(> .update-offer, > .host-chip:not(.connected))) {
     display: none;
   }
   .menu .menu-item {
@@ -596,10 +593,21 @@ select {
   font-size: var(--text-sm);
   white-space: nowrap;
 }
-.pane-head .agent-face {
-  width: 24px;
-  height: 24px;
+.pane-workers {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.pane-workers:hover {
+  background: var(--surface-3);
+  color: var(--fg);
 }
 .pane-head-name {
   flex: none;
@@ -1473,9 +1481,6 @@ select {
 }
 .topbar-context {
   justify-content: flex-start;
-}
-.topbar-context.centered {
-  justify-content: center;
 }
 
 .icon-picker-grid {

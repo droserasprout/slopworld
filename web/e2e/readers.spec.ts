@@ -171,13 +171,11 @@ test("a code pane views, diffs and saves edits only against the file the user re
   const visible = page.locator(".pane-host:not(.hidden)");
   const editor = visible.locator(".cm-content");
   await expect(editor).toHaveAttribute("contenteditable", "false");
-  // A reader names its file in the top bar and its Open row.
-  await expect(page.locator(".topbar-context .topbar-name")).toHaveText("editable.txt");
-  await expect(page.locator(".topbar-context .topbar-mark")).toHaveClass(/reader-view/);
-  await expect(page.locator(".topbar-context")).toHaveAttribute(
-    "title",
-    /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree$/,
-  );
+  // A reader names its file in its own header and its Open row.
+  const title = visible.locator(".reader-path");
+  await expect(title.locator(".topbar-name")).toHaveText("editable.txt");
+  await expect(title.locator(".topbar-mark")).toHaveClass(/reader-view/);
+  await expect(title).toHaveAttribute("title", /^editable\.txt\n.*\/editable\.txt\nE2E-Checkout · Main worktree$/);
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await expect(editor).toHaveAttribute("contenteditable", "true");

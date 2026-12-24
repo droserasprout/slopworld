@@ -1,6 +1,6 @@
 # Jukebox
 
-The jukebox sits in the status bar. Its built-in OST streams from
+The **♫** button in the top bar opens the jukebox. Its built-in OST streams from
 <https://slopworld.space/ost/ost.m3u>; hide it in **Settings > Audio > Sources**.
 
 ## Output

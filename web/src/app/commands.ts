@@ -57,11 +57,11 @@ function toggleTerminal(app: AppContext): void {
   if (name) workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
 }
 
-/** The status bar's SlopWorld mark, or the bottom-left corner while it is hidden. */
+/** The SlopWorld mark, or the bottom-left corner while no chip shows it. */
 function coreAnchor(): { x: number; y: number } {
-  const mark = document.querySelector(".statusbar-mark")?.getBoundingClientRect();
+  const mark = document.querySelector(".host-mark")?.getBoundingClientRect();
   return mark && mark.width > 0
-    ? { x: mark.left + mark.width / 2, y: mark.top }
+    ? { x: mark.left + mark.width / 2, y: mark.bottom }
     : { x: 24, y: window.innerHeight - 24 };
 }
 

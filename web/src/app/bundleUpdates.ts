@@ -1,16 +1,16 @@
 //! Notice a newer client build served by the daemon (a daemon upgrade, a redeploy, or a
-//! worktree rebuilt by `vite build --watch` behind `SLOPD_WEB_DIR`); the status bar offers
+//! worktree rebuilt by `vite build --watch` behind `SLOPD_WEB_DIR`); the top bar offers
 //! a reload. The entry script's content hash names the build; index.html is never cached.
 //!
 //! A page still running the old build also asks for lazily loaded chunks (the code
 //! editor, grammars, fence colouring) that the new bundle no longer holds, so the first
 //! `import()` of each fails. When the served build explains such a failure, the page
 //! reloads once by itself, unless that would drop something unsaved; then only the
-//! status bar offer stays.
+//! top bar's offer stays.
 
 import { Value } from "../hub/value";
 
-/** Set once a newer build is served; the status bar shows its reload button. */
+/** Set once a newer build is served; the top bar shows its reload button. */
 export const clientUpdate = new Value(false);
 
 /** Shown in place of a lazily loaded part of the client that failed to load. */

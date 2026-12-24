@@ -1,0 +1,96 @@
+/* The top bar's own items: the daemon, the reload offer and the jukebox. */
+
+.host-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 24rem;
+  font-size: var(--text-sm);
+}
+.host-chip-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.host-chip-button:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.host-mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.host-name {
+  white-space: nowrap;
+}
+.host-chip .status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A live connection is a dot; its word stays for screen readers. */
+.host-chip .status.connected {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  text-indent: 100%;
+  white-space: nowrap;
+}
+.host-reconnect,
+.update-offer {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.host-reconnect:hover,
+.update-offer:hover {
+  background: var(--surface-2);
+}
+
+.topbar-button.playing {
+  color: var(--accent);
+}
+.jukebox-notice:not(:empty) {
+  position: fixed;
+  z-index: 60;
+  inset-inline-end: var(--space-4);
+  inset-block-end: var(--space-4);
+  max-width: min(32ch, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+/* Keep in step with platform/narrow.ts. The agent list shows the daemon there; the top bar
+   only when it is lost. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .topbar > .host-chip.connected {
+    display: none;
+  }
+  .host-chip-button,
+  .host-reconnect,
+  .update-offer {
+    min-height: 36px;
+  }
+}

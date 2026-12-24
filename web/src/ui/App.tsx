@@ -1,5 +1,5 @@
 //! Application shell: the agent list beside the workspace column (top bar with the screens,
-//! panes), the status bar beneath both, and global key routing.
+//! panes), and global key routing.
 //! Narrow screens show one thing at a time: a pane or screen, or the agent list over it, with
 //! the navigation in a bottom bar (`shell/BottomBar`).
 
@@ -7,7 +7,6 @@ import { onSettled, Show } from "solid-js";
 import { useApp } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { describeError } from "../protocol/wire";
-import { openJukeboxMenu } from "../views/jukebox/jukeboxMenu";
 import { toggleSettings } from "../views/settings/SettingsView";
 import { inCode } from "../workspace/layout";
 import { CommandPalette } from "./CommandPalette";
@@ -23,8 +22,10 @@ import { AgentStrip } from "./shell/AgentStrip";
 import { BottomBar } from "./shell/BottomBar";
 import { ScreenTabs } from "./shell/ScreenTabs";
 import { useScreenNav } from "./shell/screenNav";
-import { StatusBar } from "./statusbar/StatusBar";
 import { TopBarContext } from "./TopBarContext";
+import { HostChip } from "./topbar/HostChip";
+import { JukeboxButton } from "./topbar/JukeboxButton";
+import { UpdateOffer } from "./topbar/UpdateOffer";
 import { UsageWidget } from "./topbar/UsageWidget";
 import { WorkspaceView } from "./WorkspaceView";
 
@@ -39,6 +40,7 @@ export function App() {
   const narrow = useValue(narrowScreen);
   const agentsOpen = useValue(app.workspace.agentsOpen);
   const nav = useScreenNav();
+  const layers = useValue(app.services.preferences.layers);
 
   // A terminal program's clipboard write that no recent input explains, or that the
   // browser refused without a gesture, waits for a click.
@@ -113,8 +115,15 @@ export function App() {
             <ScreenTabs nav={nav} />
             <BackButton />
             <TopBarContext />
+            <UpdateOffer />
             <div class="topbar-tools">
               <UsageWidget />
+            </div>
+            {/* One chip at a time: the open agent list of a narrow screen has its own. */}
+            <Show when={!(narrow() && agentsOpen())}>
+              <HostChip />
+            </Show>
+            <div class="topbar-tools">
               <button
                 type="button"
                 class="topbar-button"
@@ -124,16 +133,9 @@ export function App() {
               >
                 <Icon slot="command" />
               </button>
-              <button
-                type="button"
-                class="topbar-button"
-                aria-label="Jukebox"
-                title="Jukebox"
-                aria-haspopup="menu"
-                onClick={(event) => openJukeboxMenu(app, event.currentTarget)}
-              >
-                <Icon slot="music" />
-              </button>
+              <Show when={layers().device.statusbarJukebox !== false}>
+                <JukeboxButton />
+              </Show>
               <button
                 type="button"
                 class="topbar-button"
@@ -158,7 +160,6 @@ export function App() {
         </Show>
         <BottomBar nav={nav} />
       </Show>
-      <StatusBar />
       <CommandPalette />
       <Notices />
       <Bubble />

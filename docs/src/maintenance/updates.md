@@ -21,7 +21,7 @@ systemctl --user try-restart slopd.service
 ```
 
 Agents and shells keep running their old processes until restarted from the sidebar.
-Open tabs show **Update available · Reload** in the status bar and reload themselves if
+Open tabs show **Update available · Reload** in the top bar and reload themselves if
 old client code fails to load, unless changes are unsaved.
 
 ## Removing

@@ -1,26 +1,24 @@
-//! Always-available playback controls and track notices in the status bar. The ♫ button
-//! opens the jukebox menu.
+//! The jukebox in the top bar: one button that opens its menu, lit while it plays and named
+//! by the song in its tip. Track notices show here, and as system notifications while the
+//! page is hidden.
 
 import { createEffect } from "solid-js";
 import { useApp } from "../../app/context";
 import { openJukeboxMenu } from "../../views/jukebox/jukeboxMenu";
-import { useValue } from "../reactive";
-import "./jukebox.css";
 import { Icon } from "../kit/Icon";
+import { useValue } from "../reactive";
+import "./topbar.css";
 
-export function JukeboxStatus() {
+export function JukeboxButton() {
   const app = useApp();
   const { jukebox, preferences } = app.services;
   const playback = useValue(jukebox.playback);
   const notice = useValue(jukebox.notice);
   const layers = useValue(preferences.layers);
-  const canPlay = useValue(jukebox.canPlay);
-  const active = () => playback().phase === "playing" || playback().phase === "starting";
-  const action = () => (active() ? "Pause" : playback().phase === "gesture" ? "Click to start" : "Play");
-  const label = () => playback().title || playback().label || "Jukebox";
-  // The icon's tip: the song alone for the OST, else the source above it.
+  // The song alone for the OST, else the source above it.
   const tip = () => {
     const { phase, title, label } = playback();
+    if (phase === "gesture") return "Jukebox: click, then Play, to start";
     if (phase !== "playing" || !title) return "Jukebox";
     return label === "OST" ? `♪ ${title}` : `◉ ${label}\n♪ ${title}`;
   };
@@ -42,31 +40,20 @@ export function JukeboxStatus() {
   });
 
   return (
-    <div class="jukebox-status">
+    <>
       <button
         type="button"
-        class="jukebox-open"
+        class={["topbar-button", { playing: playback().phase === "playing" }]}
+        aria-label="Jukebox"
         title={tip()}
-        aria-label={`Jukebox menu · ${label()}`}
         aria-haspopup="menu"
         onClick={(event) => openJukeboxMenu(app, event.currentTarget)}
       >
         <Icon slot="music" />
-        <span class="jukebox-status-title">{label()}</span>
-      </button>
-      <button
-        type="button"
-        class="jukebox-toggle"
-        title={action()}
-        aria-label={action()}
-        disabled={!canPlay()}
-        onClick={() => jukebox.toggle()}
-      >
-        {playback().phase === "gesture" ? "Click to start" : active() ? <Icon slot="pause" /> : <Icon slot="play" />}
       </button>
       <div class="jukebox-notice" role="status" aria-live="polite">
         {layers().device.showAlerts !== false ? notice() : ""}
       </div>
-    </div>
+    </>
   );
 }

@@ -13,6 +13,7 @@ import { useValue } from "../../ui/reactive";
 import { PaneActions } from "../browse/PaneActions";
 import type { ViewDefinition, ViewProps } from "../registry";
 import type { mountCode } from "./codeMirror";
+import { ReaderTitle } from "./ReaderTitle";
 import { readerRevisions } from "./readerRefresh";
 import { TruncatedNotice } from "./TruncatedNotice";
 import "./reader.css";
@@ -268,7 +269,7 @@ function CodeView(props: ViewProps) {
   return (
     <section class="file-reader">
       <header class="browse-toolbar reader-toolbar">
-        <span class="reader-path">{props.pane.props.label || props.pane.props.path}</span>
+        <ReaderTitle pane={props.pane} />
         <Show when={dirty()}>Unsaved changes</Show>
         <Show when={edit()}>
           <Button kind="primary" onClick={() => void save()} disabled={!dirty() || saving()}>

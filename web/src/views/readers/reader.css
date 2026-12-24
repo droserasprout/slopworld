@@ -10,9 +10,11 @@
 }
 .reader-path {
   flex: 1 1 10em;
-  overflow-wrap: anywhere;
-  color: var(--fg-muted);
-  font: var(--text-sm) var(--font-mono);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: nowrap;
 }
 .reader-theme {
   display: flex;

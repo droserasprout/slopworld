@@ -136,7 +136,7 @@ const workspaceSearch: readonly SearchEntry[] = [
     keywords: ["limits", "quota", "topbar"],
   },
   {
-    label: "Show jukebox",
+    label: "Show jukebox in the top bar",
     group: "Workspace chrome",
     keywords: ["music", "radio"],
   },
@@ -155,7 +155,6 @@ const workspaceSearch: readonly SearchEntry[] = [
     group: "Workspace chrome",
     keywords: ["compact", "spacing"],
   },
-  { label: "Session title position", group: "Workspace chrome" },
 ];
 
 const terminalSearch: readonly SearchEntry[] = [

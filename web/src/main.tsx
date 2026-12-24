@@ -51,7 +51,7 @@ bindNotifications(app);
 watchReaderFiles(app);
 watchBundleUpdates(() => clientUpdate.set(true));
 // Before reloading for a newer build: an editor or card draft (close guards), an open
-// dialog, or an unsaved settings form would be lost; the status bar offer waits instead.
+// dialog, or an unsaved settings form would be lost; the top bar's offer waits instead.
 watchStaleBundle(
   () =>
     workspace.closeGuards.size > 0 ||

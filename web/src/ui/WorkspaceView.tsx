@@ -1,6 +1,7 @@
 //! Renders the layout tree: splits with drag handles, pane groups, and pane views.
-//! Groups have no tab strip: the agent list and Code's Open list name every pane, and the
-//! top bar the focused one. Terminals sharing a split have a header with the agent's name.
+//! Groups have no tab strip: the agent list and Code's Open list name every pane, and each
+//! pane names itself in its header (`PaneHead`, and the readers' own toolbar). A narrow screen
+//! gives a lone terminal the room: its top bar names it.
 //! Drop a row on a group to stack it there, or near an edge to split beside it.
 //!
 //! Screens (`isScreen`) are panes of a group too, but draw in a layer over all groups, with
@@ -23,7 +24,7 @@ import {
   useContext,
 } from "solid-js";
 import { useApp } from "../app/context";
-import { rowSummary } from "../sidebar/agents/agentModel";
+import { narrowScreen } from "../platform/narrow";
 import { CodeColumn } from "../views/browse/CodeColumn";
 import { viewDefinition } from "../views/registry";
 import { isPaneDrag, PANE_MIME, SESSION_MIME } from "../workspace/drag";
@@ -37,8 +38,7 @@ import {
   type Side,
   type Split,
 } from "../workspace/layout";
-import { AgentFace } from "./faces/AgentFace";
-import { Icon } from "./kit/Icon";
+import { PaneHead } from "./PaneHead";
 import { useValue } from "./reactive";
 
 /** Each open pane's host element by pane ID; groups place them, never create them. */
@@ -219,6 +219,7 @@ function GroupView(props: { group: Accessor<Group>; split: boolean }) {
   const focused = useValue(app.workspace.focused);
   const stacked = () => props.group().panes.filter((pane) => !isScreen(pane));
   const terminal = () => stacked().find(({ id, view }) => id === props.group().active && view === "terminal");
+  const narrow = useValue(narrowScreen);
   const groupFocused = () => props.group().panes.some((p) => p.id === focused());
 
   const dropSide = (e: DragEvent, el: HTMLElement): Side | undefined => {
@@ -235,7 +236,7 @@ function GroupView(props: { group: Accessor<Group>; split: boolean }) {
 
   return (
     <section class={["group", { focused: groupFocused() }]}>
-      <Show when={props.split && terminal()}>{(pane) => <TerminalHead pane={pane()} />}</Show>
+      <Show when={(props.split || !narrow()) && terminal()}>{(pane) => <PaneHead pane={pane()} />}</Show>
       <div
         class="group-body"
         onDragOver={(e) => {
@@ -281,43 +282,5 @@ function PaneHost(props: { pane: Accessor<PaneRef>; visible: Accessor<boolean>; 
         />
       </Show>
     </div>
-  );
-}
-
-/** A split terminal's agent, by name and title: the top bar names only the focused pane. */
-function TerminalHead(props: { pane: PaneRef }) {
-  const app = useApp();
-  const sessions = useValue(app.hub.sessions);
-  const live = useValue(app.hub.terminalTitles);
-  const listed = useValue(app.hub.listedTitles);
-  const health = useValue(app.hub.health);
-  const name = () => props.pane.props.session ?? "";
-  const session = () => sessions().find((each) => each.name === name());
-  const title = () => {
-    const current = session();
-    return current ? rowSummary(current, health()?.hostname ?? "", live().get(name()) || listed().get(name())) : "";
-  };
-  return (
-    <header
-      class="pane-head"
-      draggable="true"
-      onDragStart={(event) => event.dataTransfer?.setData(PANE_MIME, props.pane.id)}
-      onMouseDown={() => app.workspace.focus(props.pane.id)}
-    >
-      <Show when={session() && !session()!.host} fallback={<Icon slot="terminal" />}>
-        <AgentFace seed={session()!.id || name()} />
-      </Show>
-      <span class="pane-head-name">{name()}</span>
-      <span class="pane-head-title">{title()}</span>
-      <button
-        type="button"
-        class="browse-action"
-        aria-label={`Close the ${name()} pane`}
-        title="Close this pane; the agent keeps running"
-        onClick={() => app.workspace.close(props.pane.id)}
-      >
-        <Icon slot="cross" class="browse-icon" />
-      </button>
-    </header>
   );
 }

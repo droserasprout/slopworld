@@ -148,7 +148,7 @@ async function controlDaemon(action: "start" | "stop") {
 
 test("the shell lists sessions and types into a live terminal", async ({ page }) => {
   await expect(
-    page.getByRole("contentinfo", { name: "Workspace status" }).getByRole("img", { name: "SlopWorld" }),
+    page.getByRole("button", { name: "Daemon status" }).getByRole("img", { name: "SlopWorld" }),
   ).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Screens" })).toBeVisible();
   await expect(sessionButton(page, otherShellName)).toBeVisible();
@@ -368,7 +368,7 @@ test("Ctrl+click on a checkout path opens the file menu and views it at the line
     await expect(menu.getByRole("menuitem", { name: "Edit", exact: true })).toBeVisible();
     await expect(menu.getByRole("menuitem").last()).toHaveText("Copy path");
     await menu.getByRole("menuitem", { name: "View", exact: true }).click();
-    await expect(page.locator(".topbar-context")).toContainText("editable.txt");
+    await expect(page.locator(".reader-path:visible")).toContainText("editable.txt");
   } finally {
     // Leave no project shell behind: a saved one would autostart again on a daemon restart.
     await removeSession(page, session);

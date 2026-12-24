@@ -72,7 +72,7 @@ test("sidebar keys act on the cursor row and Alt+1 selects by position", async (
   await page.keyboard.press("Alt+1");
   const first = await tree(page).locator("[data-session]").first().getAttribute("data-session");
   await expect(page.getByRole("textbox", { name: `Terminal input for ${first}` })).toBeFocused();
-  await expect(page.locator(".topbar-context")).toContainText(first!);
+  await expect(page.locator(".pane-head")).toContainText(first!);
 
   // F12 leaves the focused terminal and brings the last one back.
   await page.keyboard.press("F12");
@@ -97,7 +97,9 @@ test("Code covers the terminals and lists open files; the agent list stays", asy
   const entry = code.locator("[data-pane]").filter({ hasText: "notes.md" });
   await expect(entry).toHaveClass(/\bpreview\b/);
   await expect(page.locator(".group-header, .tabs, [role=tab]")).toHaveCount(0);
-  await expect(page.locator(".topbar-context")).toContainText("notes.md");
+  await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
+  // The pane names its file; the top bar does not repeat it.
+  await expect(page.locator(".topbar-context")).toBeEmpty();
 
   await entry.dblclick();
   await expect(entry).not.toHaveClass(/\bpreview\b/);
@@ -120,7 +122,7 @@ test("Code covers the terminals and lists open files; the agent list stays", asy
   await expect(code).toBeVisible();
 
   await entry.click({ button: "middle" });
-  await expect(page.locator(".topbar-context")).not.toContainText("notes.md");
+  await expect(page.locator(".reader-path:visible")).toHaveCount(0);
   await expect(open).toHaveCount(0);
 
   // F1 focuses the tree.

@@ -41,8 +41,11 @@ import { AttentionMark } from "./AttentionMark";
 import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import "./agents-tree.css";
+import { narrowScreen } from "../../platform/narrow";
 import { SessionFace } from "../../ui/faces/SessionFace";
 import { Icon } from "../../ui/kit/Icon";
+import { HostChip } from "../../ui/topbar/HostChip";
+import { UpdateOffer } from "../../ui/topbar/UpdateOffer";
 
 export function openSession(name: string, newTab: boolean): void {
   openSessionWith(currentApp(), name, newTab);
@@ -133,6 +136,7 @@ export function AgentsTree() {
   const focusedPane = useValue(app.workspace.focused);
   const layers = useValue(app.services.preferences.layers);
   const clock = useMinuteClock();
+  const narrow = useValue(narrowScreen);
   const [cursor, setCursor] = createSignal<string>();
 
   const tree = useValue(app.sidebar.agentTree);
@@ -264,6 +268,9 @@ export function AgentsTree() {
       </header>
       <div class="tree-filters">
         <ProjectFilterButton />
+        <Show when={narrow()}>
+          <HostChip />
+        </Show>
         <span class="tree-title-actions">
           <TabAction
             icon="filter"
@@ -284,6 +291,9 @@ export function AgentsTree() {
           </button>
         </span>
       </div>
+      <Show when={narrow()}>
+        <UpdateOffer />
+      </Show>
       <Status busy={!sessionsKnown()} />
       <Show when={sessionsKnown() && rows().length === 0}>
         <p class="agent-empty">{filter().trim() ? `No agent matches "${filter().trim()}"` : "No sessions"}</p>
@@ -437,7 +447,7 @@ function SessionRow(props: {
   const state = () => visibleAgentState(session());
   const age = () => stateAge(session(), props.now);
   const name = () => session().name + (session().worktreeName ? ` · ${session().worktreeName}` : "");
-  const menu = (x: number, y: number) => openSessionMenu(app, session(), x, y);
+  const menu = (x: number, y: number) => openSessionMenu(app, session(), { x, y });
   const hostTone = () => (!session().runtime?.alive ? "down" : session().runtime?.processRunning ? "busy" : "quiet");
 
   return (

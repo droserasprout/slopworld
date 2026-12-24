@@ -5,7 +5,7 @@ import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { duplicableAgent, editableAgent, savedAgent, shellAgent } from "../../sidebar/agents/agentModel";
 import { SessionFace } from "../../ui/faces/SessionFace";
 import { Icon } from "../../ui/kit/Icon";
-import { confirmAction, type MenuItem, menuGroups, openMenu } from "../../ui/kit/overlay";
+import { confirmAction, type MenuItem, menuGroups, openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { confirmSubmission } from "../../ui/kit/prompts";
 import { openAgentStorage } from "../settings/SettingsView";
 import { openLabelDialog } from "./SessionDialogs";
@@ -224,18 +224,19 @@ export function sessionMenuItems(app: AppContext, session: SessionView): MenuIte
   return menuGroups(open, settings, end);
 }
 
-/** A session's menu at a point; on a narrow screen, a sheet that names the session. */
-export function openSessionMenu(app: AppContext, session: SessionView, x: number, y: number): void {
+/** A session's menu at a point or under a button; on a narrow screen, a sheet that names the session. */
+export function openSessionMenu(app: AppContext, session: SessionView, at: Element | { x: number; y: number }): void {
   const { worker } = session;
-  openMenu(x, y, sessionMenuItems(app, session), {
-    sheet: () => (
-      <>
-        {session.host ? <Icon slot="terminal" /> : <SessionFace session={session} />}
-        <b>{session.name}</b>
-        <span class="muted">{worker?.enabled && worker.parent ? `worker of ${worker.parent}` : session.project}</span>
-      </>
-    ),
-  });
+  const sheet = () => (
+    <>
+      {session.host ? <Icon slot="terminal" /> : <SessionFace session={session} />}
+      <b>{session.name}</b>
+      <span class="muted">{worker?.enabled && worker.parent ? `worker of ${worker.parent}` : session.project}</span>
+    </>
+  );
+  const items = sessionMenuItems(app, session);
+  if (at instanceof Element) openMenuUnder(at, items, { sheet });
+  else openMenu(at.x, at.y, items, { sheet });
 }
 
 /** Run the command bound to a sidebar key; returns whether one ran. */
