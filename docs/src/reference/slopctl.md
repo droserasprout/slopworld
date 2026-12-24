@@ -67,8 +67,12 @@ Send work and keep the task ID; permissions are in
 
 ```sh
 slopctl task delegate AGENT "task description"
+slopctl task followup --id ID "Please start this task"   # wakes an idle agent
 slopctl task wait ID
 ```
+
+Delegating does not wake the agent: without a follow-up, the task stays `queued` until the
+agent next checks its tasks.
 
 The recipient runs `slopctl task accept --id ID`, which prints the task and the commands
 to report on it: `task progress --id ID "note"`, then `task finish --id ID "result"` or
