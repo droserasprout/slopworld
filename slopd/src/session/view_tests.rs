@@ -4,10 +4,6 @@ use super::*;
 fn frame_metadata_is_preserved_on_the_wire_view() {
     let frame = Frame {
         lines: vec!["one".into(), "two".into()],
-        content_hash: 0,
-        activity_hash: 0,
-        history: 0,
-        scrolled: 0,
         cx: 7,
         cy: 3,
         cursor_shape: 2,
@@ -17,6 +13,7 @@ fn frame_metadata_is_preserved_on_the_wire_view() {
         alt_screen: true,
         title: "editor".into(),
         bell: true,
+        ..Default::default()
     };
 
     let view = ScreenView::from_frame(
@@ -79,19 +76,7 @@ fn history_view_uses_hidden_cursor_and_default_live_modes() {
 fn shared_rows_keep_the_existing_json_shape() {
     let frame = Frame {
         lines: vec!["one".into(), "two".into()],
-        content_hash: 0,
-        activity_hash: 0,
-        history: 0,
-        scrolled: 0,
-        cx: 0,
-        cy: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        bell: false,
+        ..Default::default()
     };
     let view = ScreenView::from_frame(
         FrameViewArgs {

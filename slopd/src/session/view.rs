@@ -106,6 +106,7 @@ pub struct SessionWorkerView {
 
 /// Terminal snapshot for a live update or a scrollback reply.
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(Default))]
 pub struct ScreenView {
     pub input_timings: Vec<crate::shared::wire::InputTiming>,
     pub name: String,

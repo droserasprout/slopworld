@@ -480,24 +480,11 @@ async fn a_scoped_grant_with_no_matches_gets_an_empty_list() {
 async fn screens_require_a_live_grant_for_the_named_session() {
     let cap = scoped("a");
     let screen = ScreenView {
-        input_timings: Vec::new(),
         name: "a".to_string(),
         seq: 1,
         cols: 80,
         rows: 24,
-        cx: 0,
-        cy: 0,
-        off: 0,
-        history: 0,
-        scrolled: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        request_id: 0,
-        lines: Default::default(),
+        ..Default::default()
     };
     let event = message(Event::Screen { screen });
     assert!(scope_event(&cap, event.clone()).await.is_some());
@@ -656,24 +643,12 @@ async fn receive(client: &mut ClientSocket) -> crate::shared::wire::event::Paylo
 
 fn screen(name: &str, seq: u64) -> ScreenView {
     ScreenView {
-        input_timings: Vec::new(),
         name: name.into(),
         seq,
         cols: 80,
         rows: 24,
-        cx: 0,
-        cy: 0,
-        off: 0,
-        history: 0,
-        scrolled: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        request_id: 0,
         lines: [format!("frame {seq}").into()].into(),
+        ..Default::default()
     }
 }
 

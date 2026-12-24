@@ -18,33 +18,10 @@ fn event_message_reuses_its_encoded_protobuf() {
     ));
 }
 
-fn empty_screen() -> ScreenView {
-    ScreenView {
-        input_timings: Vec::new(),
-        name: String::new(),
-        seq: 0,
-        cols: 0,
-        rows: 0,
-        cx: 0,
-        cy: 0,
-        off: 0,
-        history: 0,
-        scrolled: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        request_id: 0,
-        lines: Default::default(),
-    }
-}
-
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "one case per event")]
 async fn every_event_encodes_its_protobuf_payload() {
-    let screen = empty_screen();
+    let screen = ScreenView::default();
     // Exercise the production encoder, including its Serde-to-Protobuf projections.
     let events = [
         (

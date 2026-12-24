@@ -6,24 +6,12 @@ fn rows(lines: &[&str]) -> Arc<[Arc<str>]> {
 
 fn frame(name: &str, seq: u64, lines: &[&str]) -> ScreenView {
     ScreenView {
-        input_timings: Vec::new(),
         name: name.into(),
         seq,
         cols: 80,
         rows: u16::try_from(lines.len()).unwrap(),
-        cx: 0,
-        cy: 0,
-        off: 0,
-        history: 0,
-        scrolled: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        request_id: 0,
         lines: rows(lines),
+        ..Default::default()
     }
 }
 

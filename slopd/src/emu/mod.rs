@@ -46,6 +46,7 @@ impl Dimensions for Dims {
 /// `cy == rows` hides the cursor. Rows carry `\x1b[<n>G` (CHA) immediately after wide
 /// glyphs, including at the trimmed tail, to preserve their occupied end for the client.
 #[derive(Clone)]
+#[cfg_attr(test, derive(Default))]
 pub struct Frame {
     pub lines: Vec<Arc<str>>,
     /// Equality accelerator for the complete visible content. It is derived from cached row

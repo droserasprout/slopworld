@@ -7,17 +7,7 @@ fn test_frame(text: &str, hash: u64) -> Frame {
         lines: vec![text.into()],
         content_hash: hash,
         activity_hash: hash,
-        history: 0,
-        scrolled: 0,
-        cx: 0,
-        cy: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        bell: false,
+        ..Default::default()
     }
 }
 
@@ -101,19 +91,12 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
     let _watch = manager.watching("agent");
     let frame = Frame {
         lines: vec!["hello".into()],
-        content_hash: 0,
-        activity_hash: 0,
-        history: 0,
-        scrolled: 0,
         cx: 2,
-        cy: 0,
         cursor_shape: 1,
         cursor_blink: true,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
         title: "shell".into(),
         bell: true,
+        ..Default::default()
     };
 
     manager.apply_frame("agent", frame).await;
@@ -157,19 +140,11 @@ async fn applying_a_frame_updates_state_screen_and_bell_events() {
             "agent",
             Frame {
                 lines: vec!["hello".into()],
-                content_hash: 0,
-                activity_hash: 0,
-                history: 0,
-                scrolled: 0,
                 cx: 2,
-                cy: 0,
                 cursor_shape: 1,
                 cursor_blink: true,
-                app_mouse: false,
-                app_drag: false,
-                alt_screen: false,
                 title: "shell".into(),
-                bell: false,
+                ..Default::default()
             },
         )
         .await;
@@ -184,17 +159,11 @@ fn agent_frame(line: &str, title: &str, bell: bool) -> Frame {
         lines: vec![line.into()],
         content_hash: printed,
         activity_hash: printed,
-        history: 0,
-        scrolled: 0,
-        cx: 0,
-        cy: 0,
         cursor_shape: 1,
         cursor_blink: true,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
         title: title.into(),
         bell,
+        ..Default::default()
     }
 }
 
@@ -364,17 +333,11 @@ async fn metadata_only_frame_updates_the_screen_and_emits_no_content_change() {
         lines: vec!["same".into()],
         content_hash: 7,
         activity_hash: 7,
-        history: 0,
-        scrolled: 0,
         cx,
-        cy: 0,
         cursor_shape: 2,
-        cursor_blink: false,
         app_mouse,
-        app_drag: false,
-        alt_screen: false,
         title: title.into(),
-        bell: false,
+        ..Default::default()
     };
 
     manager.apply_frame("agent", frame(1, "old", false)).await;
@@ -649,17 +612,7 @@ async fn applying_a_frame_uses_the_emulator_content_hash() {
         lines: vec!["same".into()],
         content_hash,
         activity_hash: content_hash,
-        history: 0,
-        scrolled: 0,
-        cx: 0,
-        cy: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        bell: false,
+        ..Default::default()
     };
 
     manager.apply_frame("agent", frame(11)).await;

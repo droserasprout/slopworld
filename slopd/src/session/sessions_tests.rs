@@ -401,24 +401,11 @@ async fn retick_moves_a_quiet_working_session_to_idle() {
     live.last_change = 0;
     live.seq = 1;
     live.screen = Some(ScreenView {
-        input_timings: Vec::new(),
         name: "agent".into(),
         seq: 1,
         cols: 80,
         rows: 24,
-        cx: 0,
-        cy: 0,
-        off: 0,
-        history: 0,
-        scrolled: 0,
-        cursor_shape: 0,
-        cursor_blink: false,
-        app_mouse: false,
-        app_drag: false,
-        alt_screen: false,
-        title: String::new(),
-        request_id: 0,
-        lines: Default::default(),
+        ..Default::default()
     });
     manager.live.write().await.insert("agent".into(), live);
 
@@ -1030,17 +1017,9 @@ async fn a_renamed_agents_exit_alert_clears_when_it_restarts() {
                 lines: vec!["$".into()],
                 content_hash: 1,
                 activity_hash: 1,
-                history: 0,
-                scrolled: 0,
-                cx: 0,
-                cy: 0,
                 cursor_shape: 1,
                 cursor_blink: true,
-                app_mouse: false,
-                app_drag: false,
-                alt_screen: false,
-                title: String::new(),
-                bell: false,
+                ..Default::default()
             },
         )
         .await;
