@@ -4,25 +4,9 @@ import { Hub, type HubClock } from "../src/hub/hub";
 import { Resource } from "../src/hub/resource";
 import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
+import { deferred, ManualClock, tick } from "./support";
 
 const clock: HubClock = { setTimeout: () => 0, clearTimeout: () => {} };
-
-class ManualClock implements HubClock {
-  #id = 0;
-  readonly timers = new Map<number, { callback: () => void; ms: number }>();
-  setTimeout(callback: () => void, ms: number): unknown {
-    this.timers.set(++this.#id, { callback, ms });
-    return this.#id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.timers.delete(handle as number);
-  }
-  fire(): void {
-    const timers = [...this.timers.values()];
-    this.timers.clear();
-    for (const timer of timers) timer.callback();
-  }
-}
 
 class Socketed implements Transport {
   readonly kind = "browser";
@@ -35,18 +19,6 @@ class Socketed implements Transport {
     this.handlers = handlers;
     return { endpointIdentity: this.endpointIdentity, send() {}, close() {} };
   }
-}
-
-const tick = () => new Promise((r) => setTimeout(r, 0));
-
-function deferred<T>() {
-  let resolve!: (v: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
 }
 
 const libraryPush = (name: string) =>

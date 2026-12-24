@@ -13,6 +13,7 @@ vi.mock("../src/views/readers/targets", () => ({ openFileView: ui.openFileView }
 
 import { commitStaged, stageAll, unstageAll } from "../src/views/git/gitActions";
 import { diffAll, diffCommitted, openFileDiff, openNodeDiff } from "../src/views/git/gitDiffs";
+import { tick } from "./support";
 
 const scope = { key: "k", root: "/repo/sub", label: "repo" } as BrowseScope;
 const file = (path: string, status: string, source?: string) => ({ path, status, source }) as GitFile;
@@ -39,7 +40,6 @@ const mutate = vi.fn(async () => {});
 const changedFile = vi.fn();
 const app = { services: { git: { known: () => repo, mutate, changedFile } } } as unknown as AppContext;
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** The comparison the last opened diff asks for. */
 const patch = () => JSON.parse(ui.openFileView.mock.lastCall![2].patch);
 const props = () => ui.openFileView.mock.lastCall![2];
@@ -76,14 +76,14 @@ describe("Git actions", () => {
     repo = repository([file("a", "M ")]);
     stageAll(app, scope);
     expect(ui.showNotice).not.toHaveBeenCalled();
-    await settle();
+    await tick();
     expect(mutate).toHaveBeenCalledWith(scope, { case: "stageAll", value: {} });
     expect(ui.showNotice).toHaveBeenCalledExactlyOnceWith("staged all changes", "success");
 
     const error = new Error("locked");
     mutate.mockRejectedValueOnce(error);
     unstageAll(app, scope);
-    await settle();
+    await tick();
     expect(ui.fail).toHaveBeenCalledExactlyOnceWith("Git", error);
     expect(ui.showNotice).toHaveBeenCalledOnce();
   });

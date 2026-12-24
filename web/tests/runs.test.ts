@@ -50,7 +50,8 @@ import {
   prefillAttached,
   startInputs,
 } from "../src/views/flows/startInputs";
-import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
+import { refusal, reply, routedHub } from "./routed-hub";
+import { deferred, tick } from "./support";
 
 type RunInit = MessageInitShape<typeof RunSummarySchema>;
 

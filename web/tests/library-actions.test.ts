@@ -33,6 +33,7 @@ vi.mock("../src/views/settings/SettingsView", () => ui);
 vi.mock("../src/views/library/LibraryEditor", () => ui);
 
 import { openRowMenu, primaryAction, runItem, secondaryAction } from "../src/views/library/libraryActions";
+import { tick } from "./support";
 
 function setup() {
   const library = {
@@ -55,7 +56,6 @@ function setup() {
   return { app, hub, library, launchCatalog, sessions, projects };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const item = (props: Record<string, unknown>) => ({ name: "it", ...props }) as unknown as LibraryItem;
 const target = (value: Record<string, unknown>) => value as unknown as LibraryTarget;
 /** The last menu opened. */
@@ -69,7 +69,7 @@ describe("running a Library entry", () => {
   it("opens the terminal of the session it started", async () => {
     const { app, library } = setup();
     runItem(app, item({ kind: "shell", project: "p" }));
-    await settle();
+    await tick();
     expect(library.run).toHaveBeenCalledWith("it", { project: "p", temp: false });
     expect(ui.openTerminal).toHaveBeenCalledWith(app, "started");
   });
@@ -101,11 +101,11 @@ describe("running a Library entry", () => {
     const { app, hub, library } = setup();
     library.run.mockRejectedValueOnce(new Error("no"));
     runItem(app, item({ kind: "shell" }));
-    await settle();
+    await tick();
     expect(ui.fail).toHaveBeenLastCalledWith("Run 'it'", expect.any(Error));
     runItem(app, item({ kind: "shell" }));
     hub.generation++;
-    await settle();
+    await tick();
     expect(ui.fail).toHaveBeenCalledTimes(2);
     expect(ui.openTerminal).not.toHaveBeenCalled();
   });
@@ -187,7 +187,7 @@ describe("Library detail buttons", () => {
     ui.writeClipboard.mockRejectedValue(new Error("denied"));
     secondaryAction(app, target({ kind: "item", item: item({ text: "hi" }) }));
     expect(ui.writeClipboard).toHaveBeenCalledWith("browser", "clipboard", "hi");
-    await settle();
+    await tick();
     expect(ui.fail).toHaveBeenCalledWith("Copy text", expect.any(Error));
     const script = item({ kind: "shell" });
     secondaryAction(app, target({ kind: "item", item: script }));
@@ -198,7 +198,7 @@ describe("Library detail buttons", () => {
     const { app, sessions } = setup();
     const row = target({ kind: "worktree", project: "p", tree: { id: "w", name: "w", attachments: [] } });
     primaryAction(app, row);
-    await settle();
+    await tick();
     expect(sessions.shell).toHaveBeenCalledWith("p", "w");
     expect(ui.openTerminal).toHaveBeenCalledWith(app, "shell");
     secondaryAction(app, row);
@@ -221,7 +221,7 @@ describe("Library detail buttons", () => {
       secondaryAction(app, target({ kind, preset: { name: "x", source } }));
       expect(ui.confirmDialog.mock.lastCall![0]).toMatch(new RegExp(`^${action}`));
       confirm();
-      await settle();
+      await tick();
       expect(launchCatalog.removePreset).toHaveBeenLastCalledWith(collection, "x");
       expect(ui.fail).toHaveBeenLastCalledWith(action, expect.any(Error));
     }

@@ -35,7 +35,8 @@ import {
   resolveCardLink,
   worktreeScope,
 } from "../src/views/inbox/links";
-import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
+import { refusal, reply, routedHub } from "./routed-hub";
+import { deferred, tick } from "./support";
 
 const decision = (id: string, fields: Record<string, unknown> = {}): Decision =>
   create(DecisionSchema, {

@@ -18,17 +18,8 @@ import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/t
 // Imported statically: a cold dynamic import of a whole view can exceed the test timeout.
 import { historyStatus, likeKey, likeMatches } from "../src/views/jukebox/JukeboxHistory";
 import { deviceLabel } from "../src/views/settings/pages/audio";
-import { fromBinaryClient } from "./support";
+import { deferred, fromBinaryClient, tick } from "./support";
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-const settle = () => new Promise<void>((done) => setTimeout(done, 0));
 const catalog = (id: string) =>
   toBinary(
     JukeboxCatalogSchema,
@@ -115,7 +106,7 @@ async function fixture(radio?: LocalPlayback, preferences = devicePreferences())
   const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
   const jukebox = new JukeboxService(hub, preferences, radio);
   hub.start();
-  await settle();
+  await tick();
   daemon.push({ case: "capabilities", value: { audioPlayback: true, radioRelay: true, ncspot: true } });
   return { daemon, hub, jukebox, preferences };
 }
@@ -180,7 +171,7 @@ it("on desktop, plays the server player again when the first state after a resta
     const hub = new Hub(daemon, { setTimeout: () => 0, clearTimeout() {} });
     const jukebox = new JukeboxService(hub, devicePreferences(), undefined, storage);
     hub.start();
-    await settle();
+    await tick();
     daemon.push({ case: "capabilities", value: { audioPlayback: true } });
     return { daemon, hub, jukebox };
   };
@@ -213,7 +204,7 @@ it("applies a jukebox push to the catalog, refreshes presets, and drops supersed
   daemon.answers.set("/api/jukebox/presets", Promise.resolve(catalog("editable")));
   // The push carries the whole catalog.
   daemon.push({ case: "jukebox", value: { stations: [{ id: "pushed" }] } });
-  await settle();
+  await tick();
   stale.resolve(catalog("stale"));
   await oldRead;
   expect(jukebox.catalog.value.get()?.map(({ id }) => id)).toEqual(["pushed"]);
@@ -245,7 +236,7 @@ it("uses live audio updates and discards a snapshot from the disconnected genera
     ),
   );
   hub.start();
-  await settle();
+  await tick();
   stale.resolve(toBinary(AudioStateSchema, create(AudioStateSchema, { title: "Old title" })));
   await pending;
   expect(jukebox.playback.get().title).toBe("Reconnected");
@@ -287,7 +278,7 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   jukebox.setOutput("local");
   jukebox.setVolume(0.28);
   jukebox.playStation("station", "main");
-  await settle();
+  await tick();
   expect(decoders[0]!.src).toContain("media/radio?station=station&stream=main&listener=");
   expect(decoders[0]!.volume).toBe(0.28);
   expect(requests[0]!.url).toContain("media/radio/title?listener=");
@@ -297,7 +288,7 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   expect(decoders[0]!.released).toBe(true);
   expect(requests[0]!.signal?.aborted).toBe(true);
   oldTitle.resolve(Response.json({ title: "Retired title" }));
-  await settle();
+  await tick();
   expect(jukebox.playback.get().title).toBe("");
   jukebox.pickOst();
   expect(daemon.sent.at(-1)?.payload).toMatchObject({
@@ -306,13 +297,13 @@ it("releases local streams on output switch and disconnect, ignoring a canceled 
   });
   jukebox.setOutput("local");
   jukebox.play();
-  await settle();
+  await tick();
   daemon.sockets.at(-1)!.closed("network offline");
   expect(decoders[1]!.released).toBe(true);
   expect(jukebox.playback.get().phase).toBe("idle");
   hub.stop();
   hub.start();
-  await settle();
+  await tick();
   expect(jukebox.output.get()).toBe("local");
   expect(decoders).toHaveLength(2);
   hub.stop();
@@ -338,10 +329,10 @@ it("exposes a gesture state and starts a fresh media attempt on click", async ()
   jukebox.setOutput("local");
   jukebox.playStation("station", "main");
   blocked.resolve();
-  await settle();
+  await tick();
   expect(jukebox.playback.get().phase).toBe("gesture");
   jukebox.toggle();
-  await settle();
+  await tick();
   expect(count).toBe(2);
   expect(jukebox.playback.get()).toMatchObject({ phase: "playing", title: "A track" });
   jukebox.closeLocal();
@@ -361,7 +352,7 @@ it("polls the title with the browser's fetch called unbound", async () => {
     const { hub, jukebox } = await fixture(radio);
     jukebox.setOutput("local");
     jukebox.playStation("station", "main");
-    await settle();
+    await tick();
     expect(fetch).toHaveBeenCalled();
     expect(jukebox.playback.get()).toMatchObject({ phase: "playing", title: "Artist - Song" });
     jukebox.closeLocal();
@@ -411,7 +402,7 @@ it("plays the OST station locally by default, one playlist entry at a time", asy
     stations({ id: "ost", rates: [192], playlist: true }, { id: "radio", rates: [128] }),
   );
   jukebox.play();
-  await settle();
+  await tick();
   const first = new URL(made[0]!.src, "http://client");
   expect(first.pathname).toBe("/media/radio");
   expect(Object.fromEntries(first.searchParams)).toMatchObject({ station: "ost", stream: "main", entry: "0" });
@@ -422,14 +413,14 @@ it("plays the OST station locally by default, one playlist entry at a time", asy
   preferences.set("device", "radioMute", true);
   expect(jukebox.muted.get()).toBe(true);
   made[0]!.dispatchEvent(new Event("ended"));
-  await settle();
+  await tick();
   expect(made[0]!.released).toBe(true);
   expect(new URL(made[1]!.src, "http://client").searchParams.get("entry")).toBe("1");
   expect([jukebox.muted.get(), preferences.layers.get().device.radioMute]).toEqual([false, false]);
   // Choosing the station again starts over at its first entry only after a switch.
   jukebox.playStation("radio", "128");
   jukebox.pickOst();
-  await settle();
+  await tick();
   expect(new URL(made.at(-1)!.src, "http://client").searchParams.get("entry")).toBe("0");
   hub.stop();
 });

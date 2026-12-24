@@ -5,6 +5,7 @@ import { ErrorSchema } from "../src/protocol/gen/slopworld_pb";
 import { BrowserTransport } from "../src/transport/browser";
 import { PairingRequired } from "../src/transport/pairing";
 import { DEFLATE_PROTOCOL, PROTOCOL } from "../src/transport/socketDeflate";
+import { deferred } from "./support";
 
 class FakeSocket {
   static readonly OPEN = 1;
@@ -73,14 +74,6 @@ function stubBrowser(status = 200) {
   return { replace };
 }
 
-function pending<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
-
 async function connecting() {
   const handlers = { message: vi.fn(), closed: vi.fn() };
   const connected = new BrowserTransport().connect(handlers);
@@ -124,7 +117,7 @@ describe("browser transport", () => {
 
   it("opens the socket without waiting for the health check, which still names the outcome", async () => {
     FakeSocket.sockets = [];
-    const health = pending<Response>();
+    const health = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => health.promise),
@@ -153,7 +146,7 @@ describe("browser transport", () => {
 
   it("an open socket lost while the health check is outstanding rejects the connect", async () => {
     FakeSocket.sockets = [];
-    const health = pending<Response>();
+    const health = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => health.promise),
@@ -172,7 +165,7 @@ describe("browser transport", () => {
 
   it("a refused socket waits for the health check to name the error", async () => {
     FakeSocket.sockets = [];
-    const health = pending<Response>();
+    const health = deferred<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(() => health.promise),

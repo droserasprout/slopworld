@@ -13,8 +13,8 @@ import {
   readClipboardImage,
   writeClipboard,
 } from "../src/platform/clipboard";
+import { deferred, tick } from "./support";
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const clipboard = { writeText: vi.fn(), readText: vi.fn(), read: vi.fn() };
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ describe("clipboard selections", () => {
     let current = true;
     const first = writeClipboard("tauri", "clipboard", "first");
     const second = writeClipboard("tauri", "clipboard", "second", () => current);
-    await settle();
+    await tick();
     current = false;
     release();
     await Promise.all([first, second]);
@@ -122,12 +122,6 @@ describe("pasted images", () => {
 });
 
 describe("paste queue", () => {
-  function deferred<T>() {
-    let resolve!: (value: T) => void;
-    const promise = new Promise<T>((done) => (resolve = done));
-    return { promise, resolve };
-  }
-
   it("delivers pastes in the order asked, with later keys behind them", async () => {
     const queue = new PasteQueue();
     const log: string[] = [];
@@ -137,10 +131,10 @@ describe("paste queue", () => {
     queue.submit(slow.promise, () => true, deliver, vi.fn());
     queue.submit(Promise.resolve("fast"), () => true, deliver, vi.fn());
     queue.perform(() => log.push("key"));
-    await settle();
+    await tick();
     expect(log).toEqual(["before"]);
     slow.resolve("slow");
-    await settle();
+    await tick();
     expect(log).toEqual(["before", "slow", "fast", "key"]);
     queue.perform(() => log.push("idle"));
     expect(log.at(-1)).toBe("idle");
@@ -159,7 +153,7 @@ describe("paste queue", () => {
     queue.perform(next);
     expect(next).toHaveBeenCalledOnce();
     slow.resolve("late");
-    await settle();
+    await tick();
     expect(deliver).not.toHaveBeenCalled();
     expect(key).not.toHaveBeenCalled();
     expect(discarded).toHaveBeenCalledOnce();
@@ -178,7 +172,7 @@ describe("paste queue", () => {
       failed,
     );
     queue.perform(key);
-    await settle();
+    await tick();
     expect(failed.mock.calls.map(([error]) => error.message)).toEqual(["denied"]);
     expect(key).toHaveBeenCalledOnce();
   });

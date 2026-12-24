@@ -5,7 +5,7 @@ import { vi } from "vitest";
 import type { AppContext } from "../src/app/context";
 import type { BrowseScope } from "../src/app/services/projects";
 import { FileWatches } from "../src/hub/fileWatches";
-import { Hub, type HubClock } from "../src/hub/hub";
+import { Hub } from "../src/hub/hub";
 import { ManualLiveness } from "../src/hub/liveness";
 import { Value } from "../src/hub/value";
 import type { PageVisibility } from "../src/platform/pageVisibility";
@@ -17,24 +17,7 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { Workspace } from "../src/workspace/workspace";
-import { fromBinaryClient } from "./support";
-
-class ManualClock implements HubClock {
-  #id = 0;
-  readonly timers = new Map<number, () => void>();
-  setTimeout(callback: () => void): unknown {
-    this.timers.set(++this.#id, callback);
-    return this.#id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.timers.delete(handle as number);
-  }
-  fire(): void {
-    const timers = [...this.timers.values()];
-    this.timers.clear();
-    for (const timer of timers) timer();
-  }
-}
+import { fromBinaryClient, ManualClock, tick } from "./support";
 
 class FakeDaemon implements Transport {
   readonly kind = "browser";
@@ -80,7 +63,6 @@ export function fakeApp(page?: PageVisibility) {
     },
   } as unknown as AppContext;
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   return {
     app,
     hub,
@@ -120,6 +102,6 @@ export function fakeApp(page?: PageVisibility) {
         : undefined;
     },
     stops: () => transport.calls.filter((call) => call.endsWith("/stop")),
-    settle,
+    settle: tick,
   };
 }

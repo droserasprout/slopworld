@@ -28,16 +28,9 @@ import {
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
+import { deferred, tick } from "./support";
 
 type Respond = (method: HttpMethod, url: string, body?: Uint8Array) => Promise<Uint8Array> | Uint8Array;
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 async function connect(respond: Respond) {
   const transport: Transport = {
@@ -79,8 +72,6 @@ const scope: BrowseScope = {
   name: "tree",
   branch: "",
 };
-
-const settle = () => new Promise<void>((done) => setTimeout(done, 0));
 
 describe("Git changes", () => {
   it("keeps partial staging and an untracked replacement visible on their respective sides", () => {
@@ -227,8 +218,8 @@ describe("Git changes", () => {
     const poll = async () => {
       urls.length = 0;
       await service.fetch(scope);
-      await settle();
-      await settle();
+      await tick();
+      await tick();
       return [urls.length, urls.filter(isCount).length];
     };
 
@@ -283,7 +274,7 @@ describe("Git changes", () => {
     await expect(service.mutate(scope, { case: "discard", value: { path: "same", status: "??" } })).rejects.toThrow(
       "working changes moved",
     );
-    await settle();
+    await tick();
     expect(service.branch(scope)).toBe("2");
     expect(service.busy.get()).toBe(false);
     hub.stop();
@@ -345,7 +336,7 @@ describe("Git changes", () => {
     const read = service.fetch(scope);
     hub.stop();
     hub.start();
-    await settle();
+    await tick();
     old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
     await read;
     expect(service.branch(scope)).not.toBe("stale");
@@ -391,7 +382,7 @@ describe("following checkouts", () => {
     const tickAfter = async (ms: number) => {
       vi.setSystemTime(Date.now() + ms);
       service.follow([scope]);
-      await settle();
+      await tick();
     };
     await tickAfter(0);
     expect(reads).toBe(1);
@@ -402,19 +393,19 @@ describe("following checkouts", () => {
     await tickAfter(50_000);
     expect(reads).toBe(2);
     report();
-    await settle();
+    await tick();
     expect(reads).toBe(3);
 
     // A report during a read may be about something that read missed.
     hold = true;
     report();
-    await settle();
+    await tick();
     report();
-    await settle();
+    await tick();
     expect(reads).toBe(4);
     hold = false;
     replies[0]!();
-    await settle();
+    await tick();
     await tickAfter(1_000);
     expect(reads).toBe(5);
 
@@ -452,8 +443,8 @@ describe("following checkouts", () => {
       polls = 0;
       vi.setSystemTime(Date.now() + ms);
       service.follow([scope]);
-      await settle();
-      await settle();
+      await tick();
+      await tick();
       return polls;
     };
     expect(await pollsAfter(0)).toBe(1);
@@ -493,8 +484,8 @@ describe("following checkouts", () => {
       counts = 0;
       vi.setSystemTime(Date.now() + ms);
       service.follow([scope]);
-      await settle();
-      await settle();
+      await tick();
+      await tick();
       return { polls, counts };
     };
     expect(await advance(0)).toEqual({ polls: 1, counts: 1 });

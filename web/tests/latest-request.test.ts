@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Hub } from "../src/hub/hub";
 import { LatestRequest } from "../src/hub/latestRequest";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
-const settle = () => new Promise<void>((done) => setTimeout(done, 0));
+import { deferred, tick } from "./support";
 
 /** Timers run only when the test says so. */
 function manualTimers() {
@@ -74,10 +63,10 @@ describe("latest request", () => {
     request.ask("b");
     expect(state()).toEqual([undefined, true, null]);
     replies[1]!.resolve("B");
-    await settle();
+    await tick();
     expect(state()).toEqual(["B", false, null]);
     replies[0]!.resolve("A");
-    await settle();
+    await tick();
     expect(state()).toEqual(["B", false, null]);
   });
 
@@ -90,7 +79,7 @@ describe("latest request", () => {
     timers.fire();
     expect(asked).toEqual(["ab"]);
     replies[0]!.resolve("done");
-    await settle();
+    await tick();
     expect(state()).toEqual(["done", false, null]);
   });
 
@@ -108,13 +97,13 @@ describe("latest request", () => {
     const { request, asked, replies, timers, state } = setup({ retries: 1 });
     request.ask("a");
     replies[0]!.reject(new Error("busy"));
-    await settle();
+    await tick();
     expect(state()).toEqual([undefined, false, "busy"]);
     expect([...timers.pending.values()].map(({ ms }) => ms)).toEqual([1000]);
     timers.fire();
     expect(state()).toEqual([undefined, true, null]);
     replies[1]!.reject(new Error("still busy"));
-    await settle();
+    await tick();
     expect(state()).toEqual([undefined, false, "still busy"]);
     expect(timers.pending.size).toBe(0);
     expect(asked).toEqual(["a", "a"]);
@@ -125,7 +114,7 @@ describe("latest request", () => {
     request.ask("a");
     hub.generation = 2;
     replies[0]!.resolve("A");
-    await settle();
+    await tick();
     expect(state()[0]).toBeUndefined();
     expect(state()[2]).toMatch(/Connection changed/);
     expect(timers.pending.size).toBe(0);
@@ -139,7 +128,7 @@ describe("latest request", () => {
     request.ask("b");
     timers.fire();
     replies[0]!.reject(new Error("busy"));
-    await settle();
+    await tick();
     expect(timers.pending.size).toBe(1);
     request.stop();
     expect(timers.pending.size).toBe(0);
@@ -152,7 +141,7 @@ describe("latest request", () => {
     hub.reconnect();
     replies[0]!.resolve("stale");
     replies[1]!.resolve("A");
-    await settle();
+    await tick();
     expect(asked).toEqual(["a", "a"]);
     expect(state()).toEqual(["A", false, null]);
   });
@@ -161,12 +150,12 @@ describe("latest request", () => {
     const { hub, request, replies, asked, state } = setup();
     hub.connected = false;
     request.ask("a");
-    await settle();
+    await tick();
     expect(state()).toEqual([undefined, false, "Not connected to the daemon."]);
     expect(asked).toEqual([]);
     hub.reconnect();
     replies[0]!.resolve("A");
-    await settle();
+    await tick();
     expect(state()).toEqual(["A", false, null]);
   });
 
@@ -174,7 +163,7 @@ describe("latest request", () => {
     const { hub, request, replies, asked, state } = setup();
     request.ask("a");
     replies[0]!.resolve("A");
-    await settle();
+    await tick();
     hub.reconnect();
     expect(asked).toEqual(["a"]);
     expect(state()).toEqual(["A", false, null]);
@@ -195,7 +184,7 @@ describe("latest request", () => {
     const { hub, request, replies, asked } = setup();
     request.ask("a");
     replies[0]!.resolve(undefined as unknown as string);
-    await settle();
+    await tick();
     hub.reconnect();
     expect(asked).toEqual(["a"]);
   });

@@ -2,38 +2,10 @@
 //! sent through the socket, and a reconnect driven by a manual clock.
 
 import { create, type DescMessage, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
-import { Hub, type HubClock } from "../src/hub/hub";
+import { Hub } from "../src/hub/hub";
 import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type DaemonSocket, type SocketHandlers, type Transport } from "../src/transport/types";
-
-export const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-export function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
-class ManualClock implements HubClock {
-  #id = 0;
-  readonly timers = new Map<number, () => void>();
-  setTimeout(callback: () => void): unknown {
-    this.timers.set(++this.#id, callback);
-    return this.#id;
-  }
-  clearTimeout(handle: unknown): void {
-    this.timers.delete(handle as number);
-  }
-  fire(): void {
-    const timers = [...this.timers.values()];
-    this.timers.clear();
-    for (const timer of timers) timer();
-  }
-}
+import { ManualClock, tick } from "./support";
 
 interface Request {
   readonly method: string;

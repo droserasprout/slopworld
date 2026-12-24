@@ -23,15 +23,7 @@ import { registeredScreens } from "../src/views/screens";
 import "../src/views/index";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
 import { viewDefinition } from "../src/views/registry";
-import { fromBinaryClient } from "./support";
-
-function deferred<T>() {
-  let resolve!: (result: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { deferred, fromBinaryClient, tick } from "./support";
 
 function matches(path: string, text: string): Uint8Array {
   return toBinary(
@@ -148,8 +140,6 @@ class BrowseTransport implements Transport {
     return { send: (bytes) => void this.#sent.push(fromBinaryClient(bytes).payload), close() {} };
   }
 }
-
-const tick = () => new Promise<void>((done) => setTimeout(done, 0));
 
 async function setup(transport = new BrowseTransport()) {
   const hub = new Hub(transport);

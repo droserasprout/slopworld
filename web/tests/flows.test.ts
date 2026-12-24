@@ -21,7 +21,8 @@ import {
   FlowsReplySchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { diagnosticCounts, lintDiagnostics, toLintDiagnostic } from "../src/views/flows/diagnostics";
-import { deferred, refusal, reply, routedHub, tick } from "./routed-hub";
+import { refusal, reply, routedHub } from "./routed-hub";
+import { deferred, tick } from "./support";
 
 const summary = (name: string, fields: Record<string, unknown> = {}) =>
   create(FlowSummarySchema, {

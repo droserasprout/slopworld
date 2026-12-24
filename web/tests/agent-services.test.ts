@@ -4,7 +4,7 @@ import { Sessions } from "../src/app/services/sessions";
 import { Tasks } from "../src/app/services/tasks";
 import { createUsage } from "../src/app/services/usage";
 import { resetDeadline } from "../src/app/services/usageFormat";
-import { Hub, type HubClock } from "../src/hub/hub";
+import { Hub } from "../src/hub/hub";
 import { Value } from "../src/hub/value";
 import {
   AckSchema,
@@ -21,40 +21,10 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { wantedKey } from "../src/views/tasks/fullTasks";
-
-function pending<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-
-class TestClock implements HubClock {
-  #id = 0;
-  readonly timers = new Map<number, () => void>();
-
-  setTimeout(callback: () => void) {
-    this.timers.set(++this.#id, callback);
-    return this.#id;
-  }
-
-  clearTimeout(handle: unknown) {
-    this.timers.delete(handle as number);
-  }
-
-  advance() {
-    const timers = [...this.timers.values()];
-    this.timers.clear();
-    for (const fire of timers) fire();
-  }
-}
+import { deferred, ManualClock, tick } from "./support";
 
 type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 
-const nextTurn = () => new Promise((done) => setTimeout(done, 0));
 const ack = toBinary(AckSchema, create(AckSchema, { ok: true }));
 const catalogBytes = (sessions: SessionInit[]) =>
   toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions }));
@@ -153,11 +123,11 @@ class TestDaemon implements Transport {
 async function setup(initial: SessionInit[] = []) {
   const daemon = new TestDaemon();
   daemon.sessions = initial;
-  const clock = new TestClock();
+  const clock = new ManualClock();
   const hub = new Hub(daemon, clock);
   const sessions = new Sessions(hub);
   hub.start();
-  await nextTurn();
+  await tick();
   return { daemon, hub, clock, sessions };
 }
 
@@ -166,21 +136,21 @@ describe("session handoffs", () => {
     const { daemon, hub, sessions, clock } = await setup();
     // The hub's own timers (the connection's backoff reset) are not the handoff's.
     const timers = clock.timers.size;
-    const older = pending<Uint8Array>();
+    const older = deferred<Uint8Array>();
     daemon.nextCatalog = older.promise;
     const handoff = vi.fn();
     const launch = sessions.create({ name: "fresh" }).then(handoff);
-    await nextTurn();
+    await tick();
     // A catalog announced before the launch landed does not list it yet.
     daemon.pushSessions();
-    await nextTurn();
+    await tick();
     expect(handoff).not.toHaveBeenCalled();
 
     daemon.sessions = [agent("fresh", "new")];
     daemon.pushSessions();
     await launch;
     older.resolve(catalogBytes([]));
-    await nextTurn();
+    await tick();
 
     expect(handoff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "fresh" }));
     expect(hub.sessions.get().map(({ name }) => name)).toEqual(["fresh"]);
@@ -190,7 +160,7 @@ describe("session handoffs", () => {
   it("hands off the session the daemon created from a template", async () => {
     const { daemon, sessions } = await setup();
     const launch = sessions.create({ name: "asked" }, "tmpl");
-    await nextTurn();
+    await tick();
     daemon.sessions = [agent("derived", "new")];
     daemon.pushSessions();
     await expect(launch).resolves.toEqual(expect.objectContaining({ name: "derived" }));
@@ -203,9 +173,9 @@ describe("session handoffs", () => {
       () => "opened",
       (error: Error) => error.message,
     );
-    await nextTurn();
+    await tick();
     expect(clock.timers.size).toBe(timers + 1);
-    clock.advance();
+    clock.fire();
     expect(await outcome).toMatch(/ghost has not appeared in the catalog/);
     expect(clock.timers.size).toBe(0);
     const reads = vi.spyOn(hub.sessions, "get");
@@ -222,7 +192,7 @@ describe("session handoffs", () => {
       { name: "idle", launch: { stateId: "original" }, runtime: { alive: true, runId: 1n, state: "working" } },
     ];
     daemon.pushSessions();
-    await nextTurn();
+    await tick();
     expect(hub.sessions.get()[0]?.runtime?.state).toBe("working");
     expect(daemon.calls).toEqual([]);
   });
@@ -234,7 +204,7 @@ describe("session handoffs", () => {
     expect(draft).toMatchObject({ sandbox: ["pinned"], autostart: false, stateId: "original" });
     expect(draft.network).toBeUndefined();
 
-    const update = pending<Uint8Array>();
+    const update = deferred<Uint8Array>();
     daemon.nextUpdate = update.promise;
     const handoff = vi.fn();
     const rename = sessions.update(source, { ...draft, name: "new" }, handoff);
@@ -242,11 +212,11 @@ describe("session handoffs", () => {
     // Another session took the new name: not this record.
     daemon.sessions = [agent("new", "other")];
     daemon.pushSessions();
-    await nextTurn();
+    await tick();
     expect(handoff).not.toHaveBeenCalled();
 
     update.resolve(ack);
-    await nextTurn();
+    await tick();
     expect(handoff).not.toHaveBeenCalled();
 
     daemon.sessions = [agent("new", "original")];
@@ -258,7 +228,7 @@ describe("session handoffs", () => {
   it("leaves the terminal binding in place on rename failure and allows retry", async () => {
     const { daemon, hub, sessions } = await setup([agent("old", "original")]);
     const source = hub.sessions.get()[0]!;
-    const update = pending<Uint8Array>();
+    const update = deferred<Uint8Array>();
     daemon.nextUpdate = update.promise;
     const handoff = vi.fn();
     const rename = sessions.update(source, { name: "new" }, handoff);
@@ -275,19 +245,19 @@ describe("session handoffs", () => {
 
   it("abandons an old launch handoff on reconnect and accepts the new generation's catalog", async () => {
     const { daemon, hub, sessions, clock } = await setup();
-    const older = pending<Uint8Array>();
+    const older = deferred<Uint8Array>();
     daemon.nextCatalog = older.promise;
     const launch = sessions.create({ name: "lost" });
     const rejection = expect(launch).rejects.toThrow("Connection changed");
-    await nextTurn();
+    await tick();
     daemon.sockets[0]!.closed("network changed");
     await rejection;
 
     daemon.sessions = [agent("current", "new")];
-    clock.advance();
-    await nextTurn();
+    clock.fire();
+    await tick();
     older.resolve(catalogBytes([agent("lost", "old")]));
-    await nextTurn();
+    await tick();
     expect(hub.sessions.get().map(({ name }) => name)).toEqual(["current"]);
   });
 
@@ -321,7 +291,7 @@ describe("task and usage refresh", () => {
     };
     const hub = new Hub(transport);
     hub.start();
-    await nextTurn();
+    await tick();
     const tasks = new Tasks(hub);
     const release = tasks.retain();
     await tasks.feed.refresh();
@@ -354,7 +324,7 @@ describe("task and usage refresh", () => {
     const whole = { a: { id: "a", body: "full a", updatedMs: 1n }, b: { id: "b", body: "full b", updatedMs: 1n } };
     const reads: string[] = [];
     let failing = false;
-    const gate = pending<void>();
+    const gate = deferred<void>();
     const transport: Transport = {
       kind: "browser",
       async http(_method, url) {
@@ -372,7 +342,7 @@ describe("task and usage refresh", () => {
     };
     const hub = new Hub(transport);
     hub.start();
-    await nextTurn();
+    await tick();
     const tasks = new Tasks(hub);
     const row = (id: "a" | "b", updatedMs: bigint) => create(TaskSchema, { id, updatedMs });
 
@@ -422,9 +392,9 @@ describe("task and usage refresh", () => {
 
   it("starts the whole-task cache over on another daemon and drops reads to the previous one", async () => {
     const endpointIdentity = new Value<number | undefined>(1);
-    const answers: ReturnType<typeof pending<{ task: Task }>>[] = [];
+    const answers: ReturnType<typeof deferred<{ task: Task }>>[] = [];
     const call = vi.fn(() => {
-      const answer = pending<{ task: Task }>();
+      const answer = deferred<{ task: Task }>();
       answers.push(answer);
       return answer.promise;
     });
@@ -472,7 +442,7 @@ describe("task and usage refresh", () => {
     };
     daemon.usage = create(UsageSnapshotSchema, { fetchedMs: 10_000n, sourceFetchedMs: { codex: 1000n }, rows: [row] });
     daemon.pushUsage();
-    await nextTurn();
+    await tick();
     const snapshot = usage.value.get()!;
     expect(snapshot.fetchedMs).toBe(10_000n);
     expect(resetDeadline(snapshot, snapshot.rows[0]!)).toBe(31_000);

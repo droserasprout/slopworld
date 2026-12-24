@@ -11,6 +11,7 @@ import {
 import { DaemonHttpError, type HttpMethod, type SocketHandlers, type Transport } from "../src/transport/types";
 import { activeSlot, parseTheme, terminalPalette, uiPalette } from "../src/ui/themes/themes";
 import { Draft } from "../src/views/settings/draft";
+import { deferred } from "./support";
 
 const preference = (revision: bigint, shared: object = {}, device: object = {}) =>
   toBinary(
@@ -53,16 +54,6 @@ class Daemon implements Transport {
       ),
     );
   }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
 }
 
 const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);

@@ -2,12 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readerRevisions, watchReaderFiles } from "../src/views/readers/readerRefresh";
 import { findPane } from "../src/workspace/layout";
 import { fakeApp } from "./fake-app";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => (resolve = yes));
-  return { promise, resolve };
-}
+import { deferred } from "./support";
 
 const sweep = () => vi.advanceTimersByTimeAsync(5000);
 

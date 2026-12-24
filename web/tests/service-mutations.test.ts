@@ -7,8 +7,8 @@ import { Sessions } from "../src/app/services/sessions";
 import { Value } from "../src/hub/value";
 import type { Project, SessionView } from "../src/protocol/gen/slopworld_pb";
 import { fakeHub } from "./fake-hub";
+import { tick } from "./support";
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const deny = () => Promise.reject(new Error("denied"));
 
 const repo = { id: "p", name: "repo", dir: "/repo" } as Project;
@@ -47,7 +47,7 @@ async function projectsSetup(replies: Parameters<typeof fakeHub>[0] = {}) {
       layers.set({ ...now, [layer]: { ...now[layer], [key]: value } });
     },
   });
-  await settle();
+  await tick();
   return { ...fake, projects };
 }
 
@@ -291,7 +291,7 @@ describe("launch catalog", () => {
     expect(last("PUT preset")).toMatchObject({ params: { kind: "app_presets", name: "a" } });
 
     list = deny;
-    await settle();
+    await tick();
     await expect(catalog.savePreset("app_presets", "a", definition)).rejects.toThrow("denied");
     expect(routes().filter((route) => route === "PUT preset")).toHaveLength(1);
   });
@@ -457,9 +457,9 @@ describe("session changes", () => {
     const { sessions, state } = setup();
     const done = vi.fn();
     const resumed = sessions.action(session(), "resume").then(done);
-    await settle();
+    await tick();
     state.sessions.set([session()]);
-    await settle();
+    await tick();
     expect(done).not.toHaveBeenCalled();
     state.sessions.set([session({ runtime: { alive: true, runId: 2n } })]);
     await resumed;
@@ -471,16 +471,16 @@ describe("session changes", () => {
     const open = vi.fn();
     const shell = (host: boolean) => [session(), session({ name: "sh", host })];
     const hosted = sessions.shell("repo", "main").then(open);
-    await settle();
+    await tick();
     state.sessions.set(shell(false));
-    await settle();
+    await tick();
     expect(open).not.toHaveBeenCalled();
     state.sessions.set(shell(true));
     await hosted;
     expect(last("POST run")).toEqual({ body: { kind: "shell", host: true, project: "repo", worktree: "main" } });
 
     const beside = sessions.agentShell(session()).then(open);
-    await settle();
+    await tick();
     expect(open).toHaveBeenCalledOnce();
     state.sessions.set(shell(false));
     await beside;
