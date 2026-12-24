@@ -876,23 +876,8 @@ impl Harness {
         flow: &str,
         inputs: Json,
     ) -> Result<super::runs::RunRow, super::starts::StartError> {
-        let started = self
-            .engine
-            .start(super::starts::StartRequest {
-                project: PROJECT.to_owned(),
-                flow: flow.to_owned(),
-                inputs,
-                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-                dry_run: false,
-                parent: None,
-                event: None,
-                schedule: None,
-                caller_agent: None,
-                starter: crate::flows::engine::starts::Starter::Host,
-            })
-            .await;
-        self.settle().await;
-        started
+        self.start_as(flow, inputs, super::starts::Starter::Host, false)
+            .await
     }
 
     /// Starts `flow` as `starter`, dry when `dry_run`, and waits for the engine to settle.

@@ -117,23 +117,7 @@ flow(name="Deployer", on=start(), main=main)
         FlowMode::On,
     );
     let (entered, _release) = h.exec().hold("host.run");
-    let run = h
-        .engine
-        .start(super::super::starts::StartRequest {
-            project: super::super::harness::PROJECT.to_owned(),
-            flow: "deployer".to_owned(),
-            inputs: json!({}),
-            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-            dry_run: false,
-            parent: None,
-            event: None,
-            schedule: None,
-            caller_agent: None,
-            starter: crate::flows::engine::starts::Starter::Host,
-        })
-        .await
-        .unwrap()
-        .id;
+    let run = h.begin("deployer", json!({})).await;
     entered.notified().await;
     h.crash().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Uncertain);

@@ -184,26 +184,7 @@ flow(name="Deployer", on=start(), inputs={"wt": param.worktree()}, main=main)
         FlowMode::On,
     );
     let (entered, _release) = h.exec().hold(name);
-    let engine = h.engine.clone();
-    let start = tokio::spawn(async move {
-        engine
-            .start(super::super::starts::StartRequest {
-                project: super::super::harness::PROJECT.to_owned(),
-                flow: "deployer".to_owned(),
-                inputs: json!({"wt": "w1"}),
-                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-                dry_run: false,
-                parent: None,
-                event: None,
-                schedule: None,
-                caller_agent: None,
-                starter: crate::flows::engine::starts::Starter::Host,
-            })
-            .await
-            .unwrap()
-            .id
-    });
-    let run = start.await.unwrap();
+    let run = h.begin("deployer", json!({"wt": "w1"})).await;
     entered.notified().await;
     run
 }
@@ -280,27 +261,7 @@ async fn a_repeatable_call_cut_off_by_a_crash_runs_again_without_asking() {
     h.exec().wait("task.wait", task_wait(), None);
     // Hold the second read (task.get): the first one resolves the input.
     let (entered, _release) = h.exec().hold("task.get");
-    let engine = h.engine.clone();
-    let run = tokio::spawn(async move {
-        engine
-            .start(super::super::starts::StartRequest {
-                project: super::super::harness::PROJECT.to_owned(),
-                flow: "waiter".to_owned(),
-                inputs: json!({"wt": "w1"}),
-                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-                dry_run: false,
-                parent: None,
-                event: None,
-                schedule: None,
-                caller_agent: None,
-                starter: crate::flows::engine::starts::Starter::Host,
-            })
-            .await
-            .unwrap()
-            .id
-    })
-    .await
-    .unwrap();
+    let run = h.begin("waiter", json!({"wt": "w1"})).await;
     entered.notified().await;
     h.crash().await;
 
@@ -461,23 +422,7 @@ async fn a_cancel_while_a_call_executes_stops_the_run_and_cleans_up_again() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
     let (entered, release) = h.exec().hold("task.get");
-    let engine = h.engine.clone();
-    let run = engine
-        .start(super::super::starts::StartRequest {
-            project: super::super::harness::PROJECT.to_owned(),
-            flow: "waiter".to_owned(),
-            inputs: json!({"wt": "w1"}),
-            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-            dry_run: false,
-            parent: None,
-            event: None,
-            schedule: None,
-            caller_agent: None,
-            starter: crate::flows::engine::starts::Starter::Host,
-        })
-        .await
-        .unwrap()
-        .id;
+    let run = h.begin("waiter", json!({"wt": "w1"})).await;
     entered.notified().await;
     h.engine
         .act(&run, super::super::actions::RunAction::Cancel, &Actor::Host)
@@ -627,26 +572,7 @@ async fn a_run_failed_while_a_call_opened_a_decision_withdraws_it_after_the_call
     let h = Harness::new();
     h.host.save("asker", ASKER, FlowMode::On);
     let (entered, release) = h.exec().hold("ask.host");
-    let engine = h.engine.clone();
-    let started = tokio::spawn(async move {
-        engine
-            .start(super::super::starts::StartRequest {
-                project: super::super::harness::PROJECT.to_owned(),
-                flow: "asker".to_owned(),
-                inputs: json!({}),
-                trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-                dry_run: false,
-                parent: None,
-                event: None,
-                schedule: None,
-                caller_agent: None,
-                starter: crate::flows::engine::starts::Starter::Host,
-            })
-            .await
-            .unwrap()
-            .id
-    });
-    let run = started.await.unwrap();
+    let run = h.begin("asker", json!({})).await;
     entered.notified().await;
     // Failed outside the lane while ask.host runs (it opens its decision meanwhile).
     let id = run.clone();
@@ -1475,22 +1401,7 @@ flow(name="Two", on=start(), main=main)
     );
     let (entered, release) = h.exec().hold("notify.host");
     let engine = std::sync::Arc::clone(&h.engine);
-    let run = engine
-        .start(super::super::starts::StartRequest {
-            project: super::super::harness::PROJECT.to_owned(),
-            flow: "two".to_owned(),
-            inputs: json!({}),
-            trigger: crate::flows::store::RunTrigger::Start { by: Actor::Host },
-            dry_run: false,
-            parent: None,
-            event: None,
-            schedule: None,
-            caller_agent: None,
-            starter: super::super::starts::Starter::Host,
-        })
-        .await
-        .unwrap()
-        .id;
+    let run = h.begin("two", json!({})).await;
     entered.notified().await;
     let stopping = tokio::spawn(async move { engine.shutdown().await });
     while !h.engine.stopping() {
