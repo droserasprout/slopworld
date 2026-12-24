@@ -9,14 +9,14 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 
 use super::meta::RunMeta;
-use super::runs::{JournalEntry, RunRow};
+use super::runs::JournalEntry;
 use super::service::Engine;
-use super::starts::{Admissible, StartError, Starter};
+use super::starts::{Admissible, StartError, Starter, unstored_row};
 use super::step::context;
 use super::{MAX_JOURNAL, evaluate::Step};
-use crate::flows::events::{Actor, Outbox};
+use crate::flows::events::Outbox;
 use crate::flows::exec::{Executed, Executor};
-use crate::flows::store::{FlowMode, JournalState, RunStatus, RunTrigger};
+use crate::flows::store::{FlowMode, JournalState};
 
 /// A dry run to make.
 #[derive(Clone, Debug)]
@@ -57,7 +57,8 @@ impl<X: Executor + 'static> Engine<X> {
             .await?;
         request.starter.authorize_dry_run(&flow)?;
         let now = self.host.now_ms();
-        let row = dry_row(&flow, now);
+        let id = format!("dry-{}", super::runs::new_run_id());
+        let row = unstored_row(&flow, id, FlowMode::DryRun, now);
         let mut ctx = context(&row, grant, now);
         let inputs = Json::Object(
             self.resolve_inputs(
@@ -167,32 +168,6 @@ impl<X: Executor + 'static> Engine<X> {
                 ))
             })?;
         Ok(self.host.event_value(ctx, &event).await?)
-    }
-}
-
-/// The run a dry run pretends to be: never stored.
-fn dry_row(flow: &super::host::FlowEntry, now: u64) -> RunRow {
-    RunRow {
-        id: format!("dry-{}", super::runs::new_run_id()),
-        project: flow.project.clone(),
-        flow: flow.name.clone(),
-        entry: String::new(),
-        loads: std::collections::BTreeMap::new(),
-        inputs: Json::Null,
-        trigger: RunTrigger::Start { by: Actor::Host },
-        key: None,
-        subject: None,
-        mode: FlowMode::DryRun,
-        status: RunStatus::Running,
-        agent_override: None,
-        parent: None,
-        depth: 1,
-        result: None,
-        error: None,
-        evaluations: 0,
-        started_ms: now,
-        updated_ms: now,
-        finished_ms: None,
     }
 }
 

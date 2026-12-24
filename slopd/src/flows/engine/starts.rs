@@ -267,7 +267,11 @@ impl<X: Executor + 'static> Engine<X> {
     ) -> Result<(NewRun, Caps), StartError> {
         let now = self.host.now_ms();
         let id = runs::new_run_id();
-        let ctx = start_context(flow, grant, &id, mode, now);
+        let ctx = context(
+            &unstored_row(flow, id.clone(), mode, now),
+            grant.clone(),
+            now,
+        );
         let inputs = self
             .resolve_inputs(
                 &ctx,
@@ -716,22 +720,16 @@ impl<X: Executor + 'static> Engine<X> {
     }
 }
 
-/// The context inputs resolve in: the new run's identity with the flow's grant.
-fn start_context(
-    flow: &FlowEntry,
-    grant: &super::host::Grant,
-    id: &str,
-    mode: FlowMode,
-    now: u64,
-) -> RunContext {
-    let row = RunRow {
-        id: id.to_owned(),
+/// A run that is never stored: a dry run's, or the identity a new run's inputs resolve in.
+pub(super) fn unstored_row(flow: &FlowEntry, id: String, mode: FlowMode, now: u64) -> RunRow {
+    RunRow {
+        id,
         project: flow.project.clone(),
         flow: flow.name.clone(),
         entry: String::new(),
         loads: std::collections::BTreeMap::new(),
         inputs: Json::Null,
-        trigger: RunTrigger::Schedule { at_ms: now },
+        trigger: RunTrigger::Start { by: Actor::Host },
         key: None,
         subject: None,
         mode,
@@ -745,8 +743,7 @@ fn start_context(
         started_ms: now,
         updated_ms: now,
         finished_ms: None,
-    };
-    context(&row, grant.clone(), now)
+    }
 }
 
 /// What [`Engine::commit`] admitted: a new row, or the row an earlier start of the same
