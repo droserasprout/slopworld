@@ -34,9 +34,10 @@ pub(crate) struct GitLog {
     calls: Vec<GitCall>,
 }
 
-pub(super) struct Ran {
+/// `stdout` is text with undecodable bytes replaced, unless the caller asked for `Vec<u8>`.
+pub(super) struct Ran<T = String> {
     pub(super) exit: i32,
-    pub(super) stdout: String,
+    pub(super) stdout: T,
     pub(super) truncated: bool,
 }
 
@@ -75,6 +76,24 @@ impl GitLog {
         grace: Option<Duration>,
         stdout_limit: usize,
     ) -> Result<Ran> {
+        let ran = self
+            .run_raw(cwd, args, timeout, grace, stdout_limit)
+            .await?;
+        Ok(Ran {
+            exit: ran.exit,
+            stdout: String::from_utf8_lossy(&ran.stdout).into_owned(),
+            truncated: ran.truncated,
+        })
+    }
+
+    async fn run_raw(
+        &mut self,
+        cwd: &Path,
+        args: &[&str],
+        timeout: Duration,
+        grace: Option<Duration>,
+        stdout_limit: usize,
+    ) -> Result<Ran<Vec<u8>>> {
         let mut call = GitCall {
             cwd: cwd.to_string_lossy().into_owned(),
             argv: std::iter::once("git")
@@ -115,14 +134,24 @@ impl GitLog {
         self.calls.push(call);
         Ok(Ran {
             exit: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stdout: output.stdout,
             truncated: output.stdout_truncated,
         })
     }
 
     /// A read that must succeed; its output without the trailing newline.
     pub(crate) async fn read(&mut self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let ran = self.run(cwd, args, READ_TIMEOUT, 1024 * 1024).await?;
+        let output = self.read_raw(cwd, args).await?;
+        let text = String::from_utf8_lossy(&output);
+        Ok(text.trim_end_matches('\n').to_owned())
+    }
+
+    /// [`read`](Self::read) byte for byte, for paths that are opened: a file name may not be
+    /// UTF-8, and its decoded form names another file or none.
+    pub(crate) async fn read_raw(&mut self, cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
+        let ran = self
+            .run_raw(cwd, args, READ_TIMEOUT, None, 1024 * 1024)
+            .await?;
         let stderr = self
             .calls
             .last()
@@ -134,7 +163,7 @@ impl GitLog {
             args.first().copied().unwrap_or("")
         );
         ensure!(!ran.truncated, "Git output exceeded limit");
-        Ok(ran.stdout.trim_end_matches('\n').to_owned())
+        Ok(ran.stdout)
     }
 
     /// A yes/no question Git answers with exit 0 or 1, such as `merge-base --is-ancestor`.
@@ -423,29 +452,15 @@ async fn checked_out_elsewhere(
     Ok(None)
 }
 
-/// Fast-forward the original checkout's branch to `tip`. Rechecks that the target
-/// still points at `old`, the checkout still has it checked out, and the worktree's HEAD
-/// is still `tip`, then runs `merge --ff-only`, which refuses to overwrite local changes.
-/// Hooks, fsmonitor, auto-stash and auto-gc are off and helpers cannot be forked, so a
-/// filter or LFS driver fails the merge instead of running.
-pub(crate) async fn fast_forward(
+/// The last reads before [`fast_forward`]: the target still points at `old`, the checkout
+/// still has it checked out, and the worktree's HEAD is still `tip`. Apart from the merge,
+/// so the caller can admit the land once they are done.
+pub(crate) async fn recheck(
     log: &mut GitLog,
     checkout: &Path,
     worktree: &Path,
     target: &Target,
     tip: &str,
-) -> Result<()> {
-    fast_forward_within(log, checkout, worktree, target, tip, MERGE_TIMEOUT).await
-}
-
-/// [`fast_forward`] with the merge bounded by `timeout`.
-async fn fast_forward_within(
-    log: &mut GitLog,
-    checkout: &Path,
-    worktree: &Path,
-    target: &Target,
-    tip: &str,
-    timeout: Duration,
 ) -> Result<()> {
     let head = symbolic_head(log, checkout).await?;
     ensure!(
@@ -468,8 +483,24 @@ async fn fast_forward_within(
         current == tip,
         "the worktree's HEAD moved while land was checking it; run land again"
     );
-    #[cfg(test)]
-    tests::pause_before_merge(checkout).await;
+    Ok(())
+}
+
+/// Fast-forward the original checkout's branch to `tip`, right after [`recheck`]. Its first
+/// command is `merge --ff-only`, which refuses to overwrite local changes or a commit the
+/// target gained since. Hooks, fsmonitor, auto-stash and auto-gc are off and helpers cannot
+/// be forked, so a filter or LFS driver fails the merge instead of running.
+pub(crate) async fn fast_forward(log: &mut GitLog, checkout: &Path, tip: &str) -> Result<()> {
+    fast_forward_within(log, checkout, tip, MERGE_TIMEOUT).await
+}
+
+/// [`fast_forward`] with the merge bounded by `timeout`.
+async fn fast_forward_within(
+    log: &mut GitLog,
+    checkout: &Path,
+    tip: &str,
+    timeout: Duration,
+) -> Result<()> {
     let ran = log
         .run_with_grace(
             checkout,

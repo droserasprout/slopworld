@@ -470,8 +470,8 @@ impl Landing {
     }
 
     /// Owned: a dropped request cannot stop the merge or the removal half-way.
-    /// `admit` rechecks the requester: once this land has its turn, right before the merge,
-    /// and before the removal claims its record. A land may wait long for its turn.
+    /// `admit` rechecks the requester: once this land has its turn, as the last thing before
+    /// the merge, and before the removal claims its record. A land may wait long for its turn.
     pub(crate) async fn land<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
     where
         A: Fn() -> F + Send + Sync + 'static,
@@ -519,15 +519,11 @@ impl Landing {
             return Ok(report);
         }
 
-        #[cfg(test)]
-        super::worktrees::test_pause(&self.app.sessions.landing_merge_pause).await;
-        self.app
-            .sessions
-            .session_read_operation(async { admit().await })
-            .await?;
-
         // Commit: the fast-forward, unless an earlier land got that far.
-        let Some(merged) = Self::merge(&mut report, &mut log, &readiness, &selected).await else {
+        let merged = self
+            .merge(&mut report, &mut log, &readiness, &selected, &admit)
+            .await?;
+        let Some(merged) = merged else {
             return Ok(report);
         };
         report.landed = true;
@@ -704,34 +700,54 @@ impl Landing {
     }
 
     /// The fast-forward step: `Some(true)` when it moved the target, `Some(false)` when an
-    /// earlier land already had, `None` when it failed.
-    async fn merge(
+    /// earlier land already had, `None` when it failed. An `Err` is `admit`'s refusal: asked
+    /// after the last Git reads, so nothing but the merge itself follows its answer.
+    async fn merge<A, F>(
+        &self,
         report: &mut LandReport,
         log: &mut GitLog,
         readiness: &Readiness,
         selected: &Selected,
-    ) -> Option<bool> {
+        admit: &A,
+    ) -> Result<Option<bool>>
+    where
+        A: Fn() -> F + Send + Sync,
+        F: std::future::Future<Output = Result<()>> + Send,
+    {
         let git = &readiness.git;
         let Some(target) = &git.target else {
             report.step("fast_forward", StepState::Failed, "no target branch");
-            return None;
+            return Ok(None);
         };
+        if !readiness.already_landed()
+            && let Err(error) = land::recheck(
+                log,
+                &selected.checkout,
+                Path::new(&selected.worktree.path),
+                target,
+                &git.tip,
+            )
+            .await
+        {
+            let detail = format!("{error:#}");
+            report.traced("fast_forward", StepState::Failed, detail, log.take());
+            return Ok(None);
+        }
+        #[cfg(test)]
+        super::worktrees::test_pause(&self.app.sessions.landing_merge_pause).await;
+        self.app
+            .sessions
+            .session_read_operation(async { admit().await })
+            .await?;
         if readiness.already_landed() {
             report.step(
                 "fast_forward",
                 StepState::Skipped,
                 format!("{} is already on {}", short(&git.tip), target.name),
             );
-            return Some(false);
+            return Ok(Some(false));
         }
-        let result = land::fast_forward(
-            log,
-            &selected.checkout,
-            Path::new(&selected.worktree.path),
-            target,
-            &git.tip,
-        )
-        .await;
+        let result = land::fast_forward(log, &selected.checkout, &git.tip).await;
         let calls = log.take();
         match result {
             Ok(()) => {
@@ -744,7 +760,7 @@ impl Landing {
                     plural(git.ahead)
                 );
                 report.traced("fast_forward", StepState::Ok, detail, calls);
-                Some(true)
+                Ok(Some(true))
             }
             Err(error) => {
                 report.traced(
@@ -753,7 +769,7 @@ impl Landing {
                     format!("{error:#}"),
                     calls,
                 );
-                None
+                Ok(None)
             }
         }
     }

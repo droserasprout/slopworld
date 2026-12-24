@@ -284,6 +284,100 @@ async fn a_land_as_the_run_lands_or_reports_why_not() {
     assert_eq!(unknown["ok"], false);
 }
 
+/// A flow's own land, in the daemon's engine, waits for its turn while the run is cancelled.
+#[tokio::test]
+async fn a_land_whose_run_is_cancelled_while_it_waits_changes_nothing() {
+    use crate::application::flows::{Flows, SaveRequest, StoreCatalog};
+    use crate::flows::access::{Caller, SettingsChange};
+    use crate::flows::engine::actions::RunAction;
+    use crate::flows::engine::runs;
+    use crate::flows::engine::starts::{StartRequest, Starter};
+    use crate::flows::store::{FlowMode, RunStatus, RunTrigger};
+    let fixture = Fixture::new(&[]).await;
+    let app = &fixture.app;
+    let flows = Flows::new(app);
+    let text = "def main(wt: Worktree):\n    return wt.land().ok\n\nflow(name=\"Lander\", on=start(), main=main, inputs={\"wt\": param.worktree()}, key=\"wt\")\n";
+    let saved = flows
+        .save(
+            &Caller::Host,
+            SaveRequest {
+                project: "repo".into(),
+                name: "lander".into(),
+                text: text.into(),
+                test_text: None,
+                base_hash: None,
+                base_tests_hash: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(saved.report.summary.valid, "{:?}", saved.report.diagnostics);
+    let on = SettingsChange {
+        mode: Some(FlowMode::On),
+        ..SettingsChange::default()
+    };
+    flows
+        .set_settings(&Caller::Host, "repo", "lander", on)
+        .await
+        .unwrap();
+    let looping =
+        crate::flows::engine::daemon::spawn(app, std::sync::Arc::new(StoreCatalog::new(app)));
+    let engine = std::sync::Arc::clone(app.services.flow_engine.get().unwrap());
+
+    let before = run_git(&fixture.root, &["rev-parse", "HEAD"]);
+    let turn = app.workspace.worktrees.landing.lock().await;
+    let run = engine
+        .start(StartRequest {
+            project: super::super::tests::PROJECT.into(),
+            flow: "lander".into(),
+            inputs: json!({"wt": TREE}),
+            trigger: RunTrigger::Start { by: Actor::Host },
+            dry_run: false,
+            parent: None,
+            event: None,
+            schedule: None,
+            caller_agent: None,
+            starter: Starter::Host,
+        })
+        .await
+        .unwrap()
+        .id;
+    let calls = async || {
+        let id = run.clone();
+        engine
+            .db(move |db| runs::load_journal(db, &id))
+            .await
+            .unwrap()
+    };
+    // Its step's guard has passed: only the land's own admission can still stop it.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while calls().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the land was called");
+    assert_eq!(calls().await[0].call.name, "worktree.land");
+    engine
+        .act(&run, RunAction::Cancel, &Actor::Host)
+        .await
+        .unwrap();
+    drop(turn);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while engine.busy() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the cancelled land ended");
+    assert_eq!(run_git(&fixture.root, &["rev-parse", "HEAD"]), before);
+    assert!(fixture.tree.join("feature.txt").exists());
+    let row = engine.run_view(&run).await.unwrap().unwrap().row;
+    assert_eq!(row.status, RunStatus::Cancelled);
+    engine.shutdown().await;
+    looping.abort();
+}
+
 /// The check run records as a daemon stopped mid-run leaves them.
 async fn interrupt(fixture: &Fixture, id: &str, check: &str) -> WaitSpec {
     crate::application::checks::Checks::new(&fixture.app)

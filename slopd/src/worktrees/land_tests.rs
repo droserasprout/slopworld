@@ -3,26 +3,6 @@
 use super::*;
 use crate::test_support::run_git;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use tokio::sync::Notify;
-
-type Pause = (PathBuf, Arc<Notify>, Arc<Notify>);
-static PAUSES: Mutex<Vec<Pause>> = Mutex::new(Vec::new());
-
-/// Stops `fast_forward` for `checkout` after its rechecks, before the merge.
-pub(crate) async fn pause_before_merge(checkout: &Path) {
-    let pause = {
-        let mut pauses = PAUSES.lock().unwrap();
-        pauses
-            .iter()
-            .position(|(path, _, _)| path == checkout)
-            .map(|at| pauses.remove(at))
-    };
-    if let Some((_, reached, release)) = pause {
-        reached.notify_one();
-        release.notified().await;
-    }
-}
 
 /// The original checkout, a linked worktree on branch `feature` with one commit, and the
 /// repository's common directory.
@@ -74,8 +54,8 @@ impl Fixture {
         .unwrap()
     }
 
-    async fn land(&self, observation: &Observation) -> Result<()> {
-        fast_forward(
+    async fn recheck(&self, observation: &Observation) -> Result<()> {
+        recheck(
             &mut GitLog::default(),
             &self.checkout,
             &self.worktree,
@@ -83,6 +63,15 @@ impl Fixture {
             &observation.tip,
         )
         .await
+    }
+
+    async fn merge(&self, observation: &Observation) -> Result<()> {
+        fast_forward(&mut GitLog::default(), &self.checkout, &observation.tip).await
+    }
+
+    async fn land(&self, observation: &Observation) -> Result<()> {
+        self.recheck(observation).await?;
+        self.merge(observation).await
     }
 }
 
@@ -172,8 +161,6 @@ async fn a_merge_that_times_out_leaves_no_lock_and_says_so() {
     let error = fast_forward_within(
         &mut GitLog::default(),
         &fixture.checkout,
-        &fixture.worktree,
-        seen.target.as_ref().unwrap(),
         &seen.tip,
         Duration::from_secs(1),
     )
@@ -219,32 +206,12 @@ async fn a_target_that_moves_after_the_check_is_never_overwritten() {
 async fn a_commit_landing_between_the_recheck_and_the_merge_refuses_the_merge() {
     let fixture = Fixture::new().await;
     let seen = fixture.observe().await;
-    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    PAUSES
-        .lock()
-        .unwrap()
-        .push((fixture.checkout.clone(), reached.clone(), release.clone()));
-    let landing = {
-        let (checkout, worktree) = (fixture.checkout.clone(), fixture.worktree.clone());
-        let seen = seen.clone();
-        tokio::spawn(async move {
-            fast_forward(
-                &mut GitLog::default(),
-                &checkout,
-                &worktree,
-                seen.target.as_ref().unwrap(),
-                &seen.tip,
-            )
-            .await
-        })
-    };
-    reached.notified().await;
+    fixture.recheck(&seen).await.unwrap();
     std::fs::write(fixture.checkout.join("other.txt"), "meanwhile").unwrap();
     run_git(&fixture.checkout, &["add", "other.txt"]);
     run_git(&fixture.checkout, &["commit", "-qm", "Meanwhile"]);
     let moved = fixture.head(&fixture.checkout);
-    release.notify_one();
-    landing.await.unwrap().unwrap_err();
+    fixture.merge(&seen).await.unwrap_err();
     // `--ff-only` refuses: the new commit is not in the worktree's history.
     assert_eq!(fixture.head(&fixture.checkout), moved);
 }

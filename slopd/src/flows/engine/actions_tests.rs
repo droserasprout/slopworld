@@ -64,6 +64,31 @@ async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_canc
 }
 
 #[tokio::test]
+async fn a_run_cancelled_while_its_grant_is_read_is_no_longer_granted() {
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    waiting(&h);
+    let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
+    h.settle().await;
+    let reads = h
+        .host
+        .grant_reads
+        .load(std::sync::atomic::Ordering::Acquire);
+    let (reading, release) = h.host.hold_grant_read(reads + 1);
+    let cancel = async {
+        reading.notified().await;
+        h.engine
+            .act(&run, RunAction::Cancel, &Actor::Host)
+            .await
+            .unwrap();
+        release.notify_one();
+    };
+    let (granted, ()) = tokio::join!(h.engine.still_granted(&run), cancel);
+    let ended = granted.unwrap_err().to_string();
+    assert!(ended.contains("has ended"), "{ended}");
+}
+
+#[tokio::test]
 async fn retry_and_skip_apply_only_to_an_uncertain_call() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);

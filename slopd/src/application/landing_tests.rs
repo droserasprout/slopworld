@@ -7,7 +7,7 @@ use crate::shared::wire::{BoardEdit, ProjectBoard};
 use crate::test_support::run_git;
 use crate::worktrees::Store;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const PROJECT: &str = "2222222222222222";
 const TREE: &str = "1111111111111111";
@@ -499,7 +499,7 @@ async fn a_land_whose_admission_ends_before_its_merge_changes_nothing() {
     assert!(refused.unwrap_err().to_string().contains("denied"));
     assert_eq!(fixture.main_head(), before);
 
-    // Revoked between the check and the merge.
+    // Revoked after the last Git reads before the merge.
     let revoked = Arc::new(AtomicBool::new(false));
     let (reached, release) = pause(&fixture.manager.landing_merge_pause);
     let checked = landing.land(request(host(), LandOptions::default()), admission(&revoked));
@@ -512,6 +512,34 @@ async fn a_land_whose_admission_ends_before_its_merge_changes_nothing() {
     assert!(refused.unwrap_err().to_string().contains("denied"));
     assert_eq!(fixture.main_head(), before);
     assert!(fixture.path.exists());
+}
+
+/// The admission is the last thing before the merge: no Git read follows it, so the
+/// worktree's HEAD moving right after it is not looked at, and the checked tip lands.
+#[tokio::test]
+async fn nothing_reads_git_between_the_last_admission_and_the_merge() {
+    let fixture = Fixture::new(Vec::new()).await;
+    let checked = run_git(&fixture.path, &["rev-parse", "HEAD"]);
+    let (asked, path) = (Arc::new(AtomicUsize::new(0)), fixture.path.clone());
+    let admit = move || {
+        let last = asked.fetch_add(1, Ordering::SeqCst) == 1;
+        let path = path.clone();
+        async move {
+            if last {
+                run_git(&path, &["commit", "--allow-empty", "-qm", "Afterwards"]);
+            }
+            Ok(())
+        }
+    };
+    let kept = LandOptions {
+        keep_worktree: true,
+        ..Default::default()
+    };
+    let landing = Landing::new(&fixture.app);
+    let report = landing.land(request(host(), kept), admit).await.unwrap();
+    assert!(report.landed, "{report:?}");
+    assert_eq!(fixture.main_head(), checked.trim());
+    assert_ne!(run_git(&fixture.path, &["rev-parse", "HEAD"]), checked);
 }
 
 #[tokio::test]
@@ -901,10 +929,12 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
     let selected = landing.select("repo", "feature").await.unwrap();
     let mut log = GitLog::default();
     let readiness = landing.observe(&selected, &host(), &mut log).await.unwrap();
-    assert_eq!(
-        Landing::merge(&mut LandReport::default(), &mut log, &readiness, &selected).await,
-        Some(true)
-    );
+    let mut report = LandReport::default();
+    let admit = || async { Ok(()) };
+    let merged = landing
+        .merge(&mut report, &mut log, &readiness, &selected, &admit)
+        .await;
+    assert_eq!(merged.unwrap(), Some(true));
     // Even a real fast-forward alone doesn't prove that land completed its commit.
     assert_eq!(
         codes(&fixture.land(host(), dry()).await),
