@@ -5,11 +5,13 @@ import type { AppContext } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { softKeyboardOpen } from "../platform/viewport";
 
+/** Fingers rather than a mouse: a focused text field raises the soft keyboard. */
+export const touchScreen = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 /** Leave the soft keyboard down when it is down: the next focus request only shows its pane. */
 export function keepKeyboardDown(app: AppContext): void {
   // A narrow window under a mouse has a hardware keyboard and wants the terminal focused.
-  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  app.workspace.quietFocus.set(touch && !softKeyboardOpen());
+  app.workspace.quietFocus.set(touchScreen() && !softKeyboardOpen());
 }
 
 /**

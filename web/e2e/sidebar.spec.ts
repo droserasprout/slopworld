@@ -391,6 +391,31 @@ test("on a narrow screen the bottom bar opens the agent list and the screens", a
   await expect(page.locator(".topbar").getByRole("button", { name: "Settings" })).toBeVisible();
 });
 
+test("on a narrow screen the open agent list takes the keyboard from the terminal under it", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 760 });
+  const agents = page.locator(".bottom-bar").getByRole("button", { name: "Agents" });
+  const filter = page.getByRole("searchbox", { name: "Filter agents" });
+  const input = page.getByRole("textbox", { name: "Terminal input for E2E-Shell" });
+  await agents.click();
+  await row(page, "E2E-Shell").click();
+  await expect(input).toBeFocused();
+
+  await agents.click();
+  await expect(filter).toBeFocused();
+  await expect(page.locator(".workspace-column")).toHaveAttribute("inert");
+  await page.keyboard.type("ls");
+  await expect(filter).toHaveValue("ls");
+  await filter.fill("");
+
+  // Closing the list, or picking from it, gives the terminal its input back.
+  await agents.click();
+  await expect(input).toBeFocused();
+  await agents.click();
+  await expect(filter).toBeFocused();
+  await row(page, "E2E-Shell").click();
+  await expect(input).toBeFocused();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 

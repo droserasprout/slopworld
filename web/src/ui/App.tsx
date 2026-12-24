@@ -3,10 +3,11 @@
 //! Narrow screens show one thing at a time: a pane or screen, or the agent list over it, with
 //! the navigation in a bottom bar (`shell/BottomBar`).
 
-import { onSettled, Show } from "solid-js";
+import { createEffect, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { describeError } from "../protocol/wire";
+import { keepKeyboardDown } from "../sidebar/floating";
 import { toggleSettings } from "../views/settings/SettingsView";
 import { inCode } from "../workspace/layout";
 import { CommandPalette } from "./CommandPalette";
@@ -39,6 +40,8 @@ export function App() {
   const sidebarVisible = useValue(app.workspace.sidebarVisible);
   const narrow = useValue(narrowScreen);
   const agentsOpen = useValue(app.workspace.agentsOpen);
+  /** The agent list covers the workspace, which then takes no input. */
+  const covered = () => narrow() && agentsOpen();
   const nav = useScreenNav();
   const layers = useValue(app.services.preferences.layers);
 
@@ -93,6 +96,18 @@ export function App() {
     };
   });
 
+  // The list's filter takes the keyboard as it opens over the workspace (`AgentsTree`). Once it is
+  // gone the pane gets it back, unless something else took it meanwhile.
+  let wasCovered = false;
+  createEffect(covered, (now) => {
+    const uncovered = wasCovered && !now;
+    wasCovered = now;
+    const held = document.activeElement;
+    if (!uncovered || app.workspace.paletteOpen.get() || (held && held !== document.body)) return;
+    keepKeyboardDown(app);
+    untrack(() => app.workspace.requestFocus());
+  });
+
   return (
     <div class="app">
       <div class="body">
@@ -100,7 +115,7 @@ export function App() {
           <Sidebar />
         </Show>
         {/* The sidebar runs full height; the top bar heads the workspace column only. */}
-        <div class="workspace-column">
+        <div class="workspace-column" inert={covered()}>
           <header class="topbar">
             <button
               type="button"
@@ -122,7 +137,7 @@ export function App() {
               <UsageWidget />
             </div>
             {/* One chip at a time: the open agent list of a narrow screen has its own. */}
-            <Show when={!(narrow() && agentsOpen())}>
+            <Show when={!covered()}>
               <HostChip />
             </Show>
             <div class="topbar-tools">

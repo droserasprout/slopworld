@@ -23,7 +23,7 @@ import { openRun } from "../../views/inbox/links";
 import { deleteProjectDialog, editProject } from "../../views/projects/ProjectsView";
 import { PANE_MIME, SESSION_MIME } from "../../workspace/drag";
 import { groups } from "../../workspace/layout";
-import { pickFromSidebar } from "../floating";
+import { pickFromSidebar, touchScreen } from "../floating";
 import { ProjectFilterButton } from "../ProjectFilterButton";
 import { TabAction } from "../TabAction";
 import { setFolded } from "../tree/folds";
@@ -241,10 +241,14 @@ export function AgentsTree() {
   );
 
   let list!: HTMLUListElement;
+  let filterField!: HTMLInputElement;
   onSettled(() => {
     // Keep the keyboard cursor in step with pane focus.
     const offFocus = app.workspace.focused.subscribe(() => setCursor(undefined));
     const offTree = app.workspace.treeFocusRequest.subscribe(() => list.focus());
+    // On a narrow screen the list opens over the workspace, which then takes no input. Text
+    // meant for the pane lands in the filter: on the list its letters would run agent commands.
+    if (narrowScreen.get() && !touchScreen()) filterField.focus();
     return () => {
       offFocus();
       offTree();
@@ -255,6 +259,7 @@ export function AgentsTree() {
     <div class="agent-sidebar tree-sidebar">
       <header class="tree-title">
         <input
+          ref={filterField}
           class="input"
           type="search"
           aria-label="Filter agents"
