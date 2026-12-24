@@ -1,6 +1,7 @@
 use super::*;
 use crate::application::launch::Launches;
 use crate::session::SessionRole;
+use std::path::PathBuf;
 
 #[tokio::test]
 async fn maintenance_recovers_reader_after_unavailable_status_without_config_change() {
@@ -338,12 +339,9 @@ async fn disconnected_reader_reattaches_without_failing_live_worker_task() {
     );
 }
 
-#[tokio::test]
-async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status() {
-    use std::os::unix::fs::PermissionsExt;
-    let Some(root) = crate::test_support::isolated() else {
-        return;
-    };
+/// A live task worker whose pane printed evidence and exited with status 7; its reader has
+/// not ended yet. Returns the manager, the task, the evidence path and the reader token.
+async fn exited_worker(root: &Path) -> (Arc<SessionRuntime>, crate::tasks::Task, PathBuf, Arc<()>) {
     let socket = root.join("socket");
     let manager = crate::session::test_manager_with_socket(
         Config::default(),
@@ -388,6 +386,16 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
     })
     .await
     .unwrap();
+    (manager, task, exit_path, token)
+}
+
+#[tokio::test]
+async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let (manager, task, exit_path, token) = exited_worker(&root).await;
     manager.reader_ended("worker".into(), token.clone()).await;
     let record = std::fs::read(&exit_path).unwrap();
     let parsed: serde_json::Value = serde_json::from_slice(&record).unwrap();
@@ -419,7 +427,7 @@ async fn confirmed_worker_exit_preserves_private_evidence_and_task_exit_status()
     assert_eq!(std::fs::read(&exit_path).unwrap(), record);
     drop(
         tokio::process::Command::new("tmux")
-            .args(["-S", socket.to_str().unwrap(), "kill-server"])
+            .args(["-S", root.join("socket").to_str().unwrap(), "kill-server"])
             .status()
             .await,
     );
@@ -733,50 +741,7 @@ async fn failed_exit_evidence_write_retains_pane_and_still_fails_task() {
     let Some(root) = crate::test_support::isolated() else {
         return;
     };
-    let socket = root.join("socket");
-    let manager = crate::session::test_manager_with_socket(
-        Config::default(),
-        socket.to_string_lossy().into_owned(),
-    );
-    manager
-        .tmux
-        .spawn_sleeping("worker", "2147483647")
-        .await
-        .unwrap();
-    manager.tmux.retain_exit("worker").await.unwrap();
-    let (session, task) = task_owned_session(&manager).await;
-    let exit_path = crate::sandbox::state_dir(&session)
-        .unwrap()
-        .join("exit.json");
-    let token = Arc::new(());
-    let mut live = Live::new(session);
-    live.set_state(State::Working);
-    live.process_running = true;
-    live.capture.reader_token = Some(token.clone());
-    manager.live.write().await.insert("worker".into(), live);
-    manager
-        .tmux
-        .start_command(
-            "worker",
-            "/tmp",
-            &[
-                "bash".into(),
-                "-c".into(),
-                "printf 'fatal worker evidence'; exit 7".into(),
-            ],
-        )
-        .await
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if manager.tmux.pane_exit("worker").await.unwrap().is_some() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let (manager, task, exit_path, token) = exited_worker(&root).await;
     let fault = crate::paths::fail_writes(&exit_path);
     manager.reader_ended("worker".into(), token.clone()).await;
     assert!(!exit_path.exists());
@@ -809,7 +774,7 @@ async fn failed_exit_evidence_write_retains_pane_and_still_fails_task() {
     assert_eq!(manager.live.read().await["worker"].run_id, run_id);
     drop(
         tokio::process::Command::new("tmux")
-            .args(["-S", socket.to_str().unwrap(), "kill-server"])
+            .args(["-S", root.join("socket").to_str().unwrap(), "kill-server"])
             .status()
             .await,
     );
