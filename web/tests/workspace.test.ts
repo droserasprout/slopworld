@@ -190,6 +190,21 @@ describe("workspace store persistence", () => {
     expect([editor, reader, terminal].every((id) => findPane(workspace.layout.get()!, id))).toBe(true);
   });
 
+  it("keeps the file open in Code when a file of another group closes", () => {
+    const workspace = new Workspace(() => true);
+    const terminal = workspace.open("terminal", { session: "a" });
+    const kept = workspace.open("code", { path: "kept" }, { side: "right" });
+    const closing = workspace.open("code", { path: "closing" });
+    workspace.focus(terminal);
+    const file = workspace.open("code", { path: "shown", place: "code" });
+    workspace.close(closing);
+    expect(workspace.focused.get()).toBe(file);
+    expect(activeOf(workspace.layout.get())).toEqual([file, kept]);
+    // Leaving Code still puts its group back.
+    workspace.focus(kept);
+    expect(activeOf(workspace.layout.get())).toEqual([terminal, kept]);
+  });
+
   it("shows a session where it is already open, else over the last terminal", () => {
     const { workspace, terminal } = cachedLayout();
     workspace.open("board");

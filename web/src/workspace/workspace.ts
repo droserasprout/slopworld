@@ -174,7 +174,10 @@ export class Workspace {
     const focused = this.focused.get() === paneId;
     const successor = closed && this.#successor(closed, found, focused);
     const shown = closed && successor ? findPane(closed, successor)?.pane : undefined;
-    const next = closed && shown ? activate(isScreen(shown) ? closed : this.#withoutScreens(closed), shown.id) : closed;
+    // Only a close that takes focus out of a screen puts the groups back: closed from its Open
+    // list, a file in another group must not take the screen away.
+    const leaving = focused && shown && !isScreen(shown);
+    const next = closed && shown ? activate(leaving ? this.#withoutScreens(closed) : closed, shown.id) : closed;
     // Focus moves first: `#set` sends a focus left on the closed pane to the first group.
     if (focused) this.focused.set(successor ?? (next ? groups(next)[0]!.active : null));
     this.#set(next);
