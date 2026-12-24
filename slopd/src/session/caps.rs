@@ -87,23 +87,22 @@ impl SessionRuntime {
     }
 
     pub(crate) async fn manage_worktrees_ok(&self, cap: &crate::credentials::Cap) -> bool {
-        if cap.may_create() {
-            return true;
-        }
-        if !cap.is_valid() {
-            return false;
-        }
-        let Some(principal) = cap.principal() else {
-            return false;
-        };
-        self.session_cfg(principal)
+        self.permitted(cap, |permissions| permissions.worktrees)
             .await
-            .is_some_and(|s| s.permissions.worktrees)
     }
 
     /// Landing moves the base branch: root, or an agent whose permissions grant `land`.
     /// Worktree management is checked separately.
     pub(crate) async fn land_worktrees_ok(&self, cap: &crate::credentials::Cap) -> bool {
+        self.permitted(cap, |permissions| permissions.land).await
+    }
+
+    /// Root, or a live grant whose own session `allows` it.
+    async fn permitted(
+        &self,
+        cap: &crate::credentials::Cap,
+        allows: impl FnOnce(&crate::config::AgentPermissions) -> bool,
+    ) -> bool {
         if cap.may_create() {
             return true;
         }
@@ -115,7 +114,7 @@ impl SessionRuntime {
         };
         self.session_cfg(principal)
             .await
-            .is_some_and(|s| s.permissions.land)
+            .is_some_and(|s| allows(&s.permissions))
     }
 
     pub(crate) async fn worker_diagnostics_ok(
