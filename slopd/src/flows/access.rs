@@ -14,7 +14,8 @@
 //!   awaiting approval ([`FlowApproval::Pending`]). The user's save keeps the approval as it
 //!   was: it shows them only the flow's own file, not an agent's code it loads.
 //! - A flow that loads a file awaiting approval awaits approval itself, whoever wrote the
-//!   load: the user's save, or settings change, of such a flow marks it ([`loads_pending`]).
+//!   load: the user's save, or settings change, of such a flow marks it ([`loads_pending`]), and
+//!   starts and views read it so whether marked or not ([`effective_settings`]).
 //! - Approval names the saved version it covers: the flow and every file it loads, which it
 //!   approves too ([`approve_loaded`]).
 //! - An agent turns on (On or Dry run) without asking only a flow the user approved; otherwise
@@ -132,6 +133,21 @@ pub(crate) fn loads_pending(flows: &BTreeMap<String, FlowSettingsCfg>, loaded: &
             .get(file)
             .is_some_and(|settings| settings.approval == FlowApproval::Pending)
     })
+}
+
+/// The settings `name` has with the saved files it loads (`loaded`, by flow name): the stored
+/// ones, awaiting approval also while a file it loads does. What a start, the active flows and
+/// a view go by: no save marks a load written on disk, or one from before saves marked them.
+pub(crate) fn effective_settings(
+    flows: &BTreeMap<String, FlowSettingsCfg>,
+    name: &str,
+    loaded: &[String],
+) -> FlowSettingsCfg {
+    let mut settings = flows.get(name).cloned().unwrap_or_default();
+    if loads_pending(flows, loaded) {
+        settings.approval = FlowApproval::Pending;
+    }
+    settings
 }
 
 /// Approves the files an approved flow loads: the approval covered their code, and one left

@@ -157,7 +157,10 @@ executor issues after its first suspension are not covered: the `Executor` contr
   save of a flow, or of a file it loads (a flow whose loads cannot all be read counts as
   loading every file), turns it Off with `FlowApproval::Pending`, and only the
   user approves, by review hash. The user's save or settings change of a flow that loads a
-  pending file marks it the same way, and approving a flow approves the files it loads. Nothing else narrows a run to its author's permissions.
+  pending file marks it the same way, and approving a flow approves the files it loads. A load no save has marked
+  (written on disk, or older than the marking) holds the flow all the same: starts, the active
+  flows and views derive the approval from the files they read (`access::effective_settings`),
+  never from the stored settings alone. Nothing else narrows a run to its author's permissions.
 - A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
 - The trigger event's value and the wall-time deadline are fixed at start and kept under
   the reserved `$engine` inputs key (`engine/meta.rs`); views and evaluation strip it.

@@ -1046,13 +1046,8 @@ impl Flows {
             return Err(no_flow(name));
         }
         let stored = project.flows.get(name).cloned().unwrap_or_default();
-        // A load of a file awaiting approval that no save has marked (one written on disk)
-        // holds the flow all the same.
         let loaded = files.loaded_flows(name);
-        let mut current = stored.clone();
-        if access::loads_pending(&project.flows, &loaded) {
-            current.approval = FlowApproval::Pending;
-        }
+        let current = access::effective_settings(&project.flows, name, &loaded);
         caller.may_change(&project.id)?;
         let saved = self
             .saved_state_with(&config, &project, files, name, prepared.parts)
@@ -1375,6 +1370,7 @@ impl Flows {
                 .finish_view(
                     config,
                     project,
+                    files,
                     name,
                     parts,
                     text,
@@ -1405,7 +1401,16 @@ impl Flows {
             review_hash,
             loaded,
             ..self
-                .finish_view(config, project, name, parts, text, String::new(), live)
+                .finish_view(
+                    config,
+                    project,
+                    files,
+                    name,
+                    parts,
+                    text,
+                    String::new(),
+                    live,
+                )
                 .await
         }
     }
@@ -1418,13 +1423,14 @@ impl Flows {
         &self,
         config: &Config,
         project: &ProjectCfg,
+        files: &ProjectFiles,
         name: &str,
         parts: CheckParts,
         text: String,
         test_text: String,
         live: &BTreeMap<String, LiveCount>,
     ) -> FlowView {
-        let settings = project.flows.get(name).cloned().unwrap_or_default();
+        let settings = access::effective_settings(&project.flows, name, &files.loaded_flows(name));
         let workspace = self.live_workspace(config, project).await;
         let declaration = parts
             .checked
@@ -1503,7 +1509,16 @@ impl Flows {
         let review_hash = files.review_hash(name, &text);
         let live = BTreeMap::new();
         let view = self
-            .finish_view(config, project, name, parts, text, String::new(), &live)
+            .finish_view(
+                config,
+                project,
+                files,
+                name,
+                parts,
+                text,
+                String::new(),
+                &live,
+            )
             .await;
         SavedState {
             review_hash,
@@ -1599,10 +1614,12 @@ impl Flows {
                 }
                 Err(error) => return Err(error.into()),
             };
-            for (name, settings) in candidates {
+            for (name, _) in candidates {
                 if files.text(name).is_none() {
                     continue;
                 }
+                let settings =
+                    access::effective_settings(&project.flows, name, &files.loaded_flows(name));
                 if settings.mode == FlowMode::DryRun || settings.approval != FlowApproval::Pending {
                     active.push(self.saved_flow(&config, project, &files, name).await?);
                 }
@@ -1684,7 +1701,7 @@ impl Flows {
         let text = files.text(flow).unwrap_or_default().to_owned();
         let test_text = files.test_text(flow).unwrap_or_default().to_owned();
         let view = self
-            .finish_view(config, project, flow, parts, text, test_text, &live)
+            .finish_view(config, project, files, flow, parts, text, test_text, &live)
             .await;
         if !view.settled {
             return Err(unavailable(flow).into());

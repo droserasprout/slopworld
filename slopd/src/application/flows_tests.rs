@@ -577,6 +577,64 @@ async fn a_disk_written_load_of_an_unapproved_library_does_not_turn_on() {
     assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
 }
 
+/// The flow was already On when its file was edited on disk to load the library, and no save
+/// or settings change has read it since.
+#[tokio::test]
+async fn a_running_flow_edited_on_disk_to_load_an_unapproved_library_stops_starting() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    save(&app, &host, "m", FLOW, None).await.expect("saved");
+    let on = SettingsChange {
+        mode: Some(FlowMode::On),
+        ..SettingsChange::default()
+    };
+    flows.set_settings(&host, "own", "m", on).await.expect("on");
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "lib", "def one():\n    return 1\n", None)
+        .await
+        .expect("bob's library");
+    let names = async || -> Vec<String> {
+        let active = flows.active().await.expect("active");
+        active.into_iter().map(|flow| flow.name).collect()
+    };
+    assert_eq!(names().await, ["m"]);
+
+    // Through `middle`, so only the transitive load reaches bob's code.
+    let middle = "load(\"lib.star\", _one = \"one\")\n\ndef two():\n    return _one() + 1\n";
+    let uses = "load(\"middle.star\", \"two\")\n\ndef main():\n    return two()\n\nflow(name=\"M\", on=start(), main=main)\n";
+    for (file, text) in [("middle.star", middle), ("m.star", uses)] {
+        std::fs::write(flow_dir(&app).join(file), text).expect("written on disk");
+    }
+    flows.maintain().await;
+    let stored = settings(&app, "m").await.expect("settings");
+    assert_eq!(
+        (stored.mode, stored.approval),
+        (FlowMode::On, FlowApproval::NotRequired),
+        "nothing marked it"
+    );
+    let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
+    assert!(entry.valid);
+    assert!(entry.approval_pending, "every start waits for approval");
+    assert!(names().await.is_empty());
+    let view = flows.read(&host, "own", "m", None).await.expect("view");
+    assert_eq!(view.settings.approval, FlowApproval::Pending);
+
+    // Approving the version that loads it lets it start again.
+    let approve = SettingsChange {
+        approved: Some(true),
+        approved_hash: Some(view.review_hash),
+        ..SettingsChange::default()
+    };
+    flows
+        .set_settings(&host, "own", "m", approve)
+        .await
+        .expect("approved");
+    let entry = flows.saved(OWN, "m").await.expect("read").expect("exists");
+    assert!(!entry.approval_pending);
+    assert_eq!(names().await, ["m"]);
+}
+
 #[tokio::test]
 async fn an_agents_save_resets_a_loader_that_does_not_parse() {
     let app = app();
