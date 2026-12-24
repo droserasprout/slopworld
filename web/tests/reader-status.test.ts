@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowseScope } from "../src/app/services/projects";
-import { readerAction, readerStatus, soleMainCheckout } from "../src/views/readers/readerStatus";
+import { diffSide, readerAction, readerStatus, soleMainCheckout } from "../src/views/readers/readerStatus";
 
 const scope = (worktree: string, name: string, projectId = "p1"): BrowseScope => ({
   key: `${projectId}:${worktree}`,
@@ -56,6 +56,13 @@ describe("readerStatus", () => {
         { scope: feature },
       ),
     ).toMatchObject({ title: "x.rs", context: "feature" });
+  });
+
+  it("says which side a diff shows without repeating the file's name", () => {
+    expect(diffSide({ path: "lib/x.rs", label: "unstaged-x.rs" })).toBe("unstaged");
+    expect(diffSide({ path: "lib/x.rs", label: "diff-x.rs" })).toBe("");
+    expect(diffSide({ path: "", label: "diff" })).toBe("");
+    expect(diffSide({ path: "", label: "committed-main" })).toBe("committed-main");
   });
 
   it("falls back to the reader kind without a path, and keeps native readers' own icons", () => {

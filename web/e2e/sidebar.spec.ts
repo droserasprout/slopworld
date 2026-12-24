@@ -396,9 +396,17 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 
   test("the palette is a sheet with its field at the bottom, and raises no keyboard by itself", async ({ page }) => {
-    await page.locator(".bottom-bar").getByRole("button", { name: "Command palette" }).tap();
+    const box = page.locator(".bottom-bar").getByRole("button", { name: "Command palette" });
+    await box.tap();
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     const field = dialog.getByRole("textbox");
+    await expect(dialog).toBeFocused();
+    // An attached keyboard works without a tap on the field.
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.locator(".palette-item").nth(1)).toContainClass("selected");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await box.tap();
     await expect(dialog).toBeFocused();
     const [sheet, input] = [(await dialog.boundingBox())!, (await field.boundingBox())!];
     expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)]).toEqual([0, 390, 760]);

@@ -596,7 +596,16 @@ function PaletteBody() {
   const prompt = () => levels().at(-1)?.prompt;
   return (
     <div class="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div class="palette" role="dialog" aria-label="Command palette" tabindex="-1" ref={dialog} style={over}>
+      <div
+        class="palette"
+        role="dialog"
+        aria-label="Command palette"
+        tabindex="-1"
+        ref={dialog}
+        style={over}
+        // Until the field is tapped on a touchscreen, a keyboard's keys land here.
+        onKeyDown={(e) => e.target === e.currentTarget && onKeyDown(e)}
+      >
         <div class="palette-field">
           <Show when={prompt()}>
             <span class="palette-prompt" title={`${prompt()}:`}>

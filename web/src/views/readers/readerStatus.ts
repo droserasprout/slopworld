@@ -80,6 +80,12 @@ export function readerStatus(
   return { action, icon, title, context, mainRoot, tooltip };
 }
 
+/** Which side a diff shows, from its label (`staged-NAME`, `diff-NAME`): the title has the name. */
+export function diffSide({ label = "", path }: Readonly<Record<string, string>>): string {
+  const side = path ? (/^(diff|staged|unstaged|committed)-/.exec(label)?.[1] ?? label) : label;
+  return side === "diff" ? "" : side;
+}
+
 /** Whether the project's shown checkouts are only its main one. */
 export function soleMainCheckout(scope: BrowseScope | undefined, selected: readonly BrowseScope[]): boolean {
   if (!scope) return false;

@@ -1038,7 +1038,13 @@ const scenes: Record<string, Scene> = {
       const { deliver } = world.flows;
       const reviewer = (running: boolean) => {
         world.sessions = world.sessions.filter((each) => each.name !== "review-3");
-        if (running) world.sessions = [...world.sessions, agent("review-3", "claude", "working", { ephemeral: true })];
+        if (running)
+          world.sessions = [
+            ...world.sessions,
+            agent("review-3", "claude", "working", {
+              worker: { enabled: true, parent: "flow:deliver#r-13", taskId: "t-210", durable: false },
+            }),
+          ];
         world.publishSessions();
       };
       await replaying();

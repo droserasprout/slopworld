@@ -10,7 +10,7 @@ import { openMenu } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import type { PaneRef } from "../../workspace/layout";
 import { viewMenuItems } from "../browse/OpenFiles";
-import { type ReaderStatus, readerStatus, soleMainCheckout } from "./readerStatus";
+import { diffSide, type ReaderStatus, readerStatus, soleMainCheckout } from "./readerStatus";
 
 /** What the pane shows, or null while it is not a reader. */
 export function useReaderStatus(pane: () => PaneRef | null | undefined) {
@@ -85,9 +85,8 @@ export function ReaderTitle(props: { pane: PaneRef }) {
       }}
     >
       <Show when={status()}>
-        {/* A diff's label says which: staged, unstaged or committed. */}
         {(shown) => (
-          <ReaderName status={shown()} note={shown().action === "diff" ? props.pane.props.label : undefined} />
+          <ReaderName status={shown()} note={shown().action === "diff" ? diffSide(props.pane.props) : undefined} />
         )}
       </Show>
     </span>
