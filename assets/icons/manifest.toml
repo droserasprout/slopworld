@@ -142,11 +142,6 @@ glyph = "cod-text_size"
 code = "eb69"
 note = "the appearance row's Aa"
 
-[heart]
-glyph = "cod-heart"
-code = "eb05"
-note = "outline heart for the About row"
-
 [add]
 glyph = "cod-add"
 code = "ea60"
@@ -220,10 +215,6 @@ code = "ebcb"
 [arrow_left]
 glyph = "cod-arrow_left"
 code = "ea9b"
-
-[arrow_right]
-glyph = "cod-arrow_right"
-code = "ea9c"
 
 [home]
 glyph = "cod-home"
