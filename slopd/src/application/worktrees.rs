@@ -77,30 +77,26 @@ struct PreparedWorktree {
     actor: Actor,
 }
 
-/// Callers retain session and catalog guards through commit, recovery, or rollback.
-struct Coordinator<'a> {
-    runtime: &'a Worktrees,
-}
 /// Concurrent worktree inspections per listing; each runs two short Git children.
 const INSPECTION_CONCURRENCY: usize = 8;
 
-impl<'a> Coordinator<'a> {
-    fn new(runtime: &'a Worktrees) -> Self {
-        Self { runtime }
-    }
-    async fn list(&self, project: &str) -> Result<Vec<WorktreeView>> {
-        let cfg = self.runtime.config().await;
+/// The guarded steps of the operations below. Callers retain session and catalog guards
+/// through commit, recovery, or rollback; the listings and `inspect_worktree` need none.
+impl Worktrees {
+    pub(crate) async fn worktree_list(&self, project: &str) -> Result<Vec<WorktreeView>> {
+        let cfg = self.config().await;
         let p = cfg
             .project(project)
             .ok_or_else(|| anyhow!("no project {project}"))?;
-        let mut listed = self.inspect_projects(std::slice::from_ref(p)).await;
+        let mut listed = self.project_checkouts(std::slice::from_ref(p)).await;
         Ok(listed.pop().map(|p| p.worktrees).unwrap_or_default())
     }
 
-    /// Every project's checkouts, main first, from one record and session snapshot.
+    /// The checkouts of exactly these projects in their order, main first, from one record
+    /// and session snapshot.
     /// Inspection overlaps across projects, so the catalog costs one pass of Git children.
-    async fn inspect_projects(&self, projects: &[ProjectCfg]) -> Vec<ProjectCheckouts> {
-        let records = self.runtime.worktree_records().worktrees;
+    pub(crate) async fn project_checkouts(&self, projects: &[ProjectCfg]) -> Vec<ProjectCheckouts> {
+        let records = self.worktree_records().worktrees;
         // Rows stay grouped by project, each group led by its main checkout.
         let mut rows = Vec::new();
         for (index, p) in projects.iter().enumerate() {
@@ -137,7 +133,7 @@ impl<'a> Coordinator<'a> {
         let sessions = if projects.is_empty() {
             Vec::new()
         } else {
-            self.runtime.app.sessions.views().await
+            self.app.sessions.views().await
         };
         let mut result: Vec<ProjectCheckouts> = Vec::with_capacity(projects.len());
         for (index, project, w, branch, head) in inspected {
@@ -155,7 +151,7 @@ impl<'a> Coordinator<'a> {
                     .map(|s| s.name.clone())
                     .collect()
             } else {
-                self.runtime.app.sessions.worktree_attachments(&w).await
+                self.app.sessions.worktree_attachments(&w).await
             };
             if let Some(entry) = result.last_mut() {
                 entry.worktrees.push(WorktreeView {
@@ -184,26 +180,32 @@ impl<'a> Coordinator<'a> {
             .prepare_worktree_removal(project, selector, options, actor)
             .await?;
         if removal.worktree.phase == WorktreePhase::Relocating {
-            removal.forget(self.runtime).await?;
-            self.runtime.publish_projects().await;
+            removal.forget(self).await?;
+            self.publish_projects().await;
             return Ok(None);
         }
-        removal.record_intent(self.runtime).await?;
+        removal.record_intent(self).await?;
         Ok(Some(removal))
     }
 
     /// Under the catalog guard: retire or restore the `Removing` record, then publish.
     async fn publish_removal(&self, removal: WorktreeRemoval, result: Result<()>) -> Result<()> {
-        let finished = removal.finish(self.runtime, result).await;
-        self.runtime.publish_projects().await;
+        let finished = removal.finish(self, result).await;
+        self.publish_projects().await;
         finished
     }
-    async fn rename(&self, project: &str, id: &str, name: String) -> Result<Worktree> {
-        let cfg = self.runtime.config().await;
+    /// Under the exclusive boundary and catalog guard.
+    async fn rename_worktree_inner(
+        &self,
+        project: &str,
+        id: &str,
+        name: String,
+    ) -> Result<Worktree> {
+        let cfg = self.config().await;
         let p = cfg
             .project(project)
             .ok_or_else(|| anyhow!("no project {project}"))?;
-        let store = self.runtime.worktree_records();
+        let store = self.worktree_records();
         let index = store
             .worktrees
             .iter()
@@ -217,14 +219,14 @@ impl<'a> Coordinator<'a> {
         if !old.managed || old.phase != WorktreePhase::Ready {
             bail!("only ready managed worktrees can be renamed");
         }
-        let users = self.runtime.app.sessions.worktree_attachments(&old).await;
+        let users = self.app.sessions.worktree_attachments(&old).await;
         if !users.is_empty() {
             bail!(
                 "Worktree remains attached to {}. Remove or move these sessions first.",
                 users.join(", ")
             );
         }
-        self.runtime.ensure_idle(&old).await?;
+        self.ensure_idle(&old).await?;
         let old_path = Path::new(&old.path);
         if old_path.file_name().and_then(|s| s.to_str()) != Some(&old.name) {
             bail!("worktree path does not match its recorded name");
@@ -247,10 +249,8 @@ impl<'a> Coordinator<'a> {
                 store,
                 vec![(index, updated.clone())],
             )?;
-            let moved = relocations
-                .execute(&self.runtime.app.workspace.configuration)
-                .await;
-            self.runtime.publish_projects().await;
+            let moved = relocations.execute(&self.app.workspace.configuration).await;
+            self.publish_projects().await;
             moved?;
         }
         Ok(updated)
@@ -258,7 +258,6 @@ impl<'a> Coordinator<'a> {
     /// Git reads with no guard held; recording rechecks everything that can change meanwhile.
     async fn inspect_worktree(&self, q: &WorktreeRequest) -> Result<PreparedWorktree> {
         let project = self
-            .runtime
             .config()
             .await
             .project(&q.project)
@@ -270,12 +269,7 @@ impl<'a> Coordinator<'a> {
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .await?;
-        let id = self
-            .runtime
-            .app
-            .sessions
-            .allocate_worktree_identity()
-            .await?;
+        let id = self.app.sessions.allocate_worktree_identity().await?;
         let name = if q.name.is_empty() {
             id.get(..8).unwrap_or(&id).to_string()
         } else {
@@ -337,12 +331,12 @@ impl<'a> Coordinator<'a> {
     /// keeps other worktree operations off the checkout while Git runs unguarded.
     async fn record_allocation(&self, prepared: &mut PreparedWorktree) -> Result<()> {
         let worktree = &mut prepared.worktree;
-        let cfg = self.runtime.config().await;
+        let cfg = self.config().await;
         if cfg.projects.iter().all(|p| p.id != worktree.project_id) {
             bail!("project {} changed", prepared.project.name);
         }
         let mut directories = CreatedDirectories::default();
-        let mut store = self.runtime.worktree_records();
+        let mut store = self.worktree_records();
         let registered = |store: &Store, w: &Worktree| {
             store
                 .worktrees
@@ -365,8 +359,7 @@ impl<'a> Coordinator<'a> {
             }
         }
         store.worktrees.push(worktree.clone());
-        self.runtime
-            .app
+        self.app
             .workspace
             .configuration
             .save_worktrees(&store)
@@ -392,26 +385,25 @@ impl<'a> Coordinator<'a> {
             .err()
             .map(|error| format!("{error:#}"))
             .unwrap_or_default();
-        let mut store = self.runtime.worktree_records();
+        let mut store = self.worktree_records();
         let record = store
             .worktrees
             .iter_mut()
             .find(|w| w.id == worktree.id && w.phase == WorktreePhase::Allocating)
             .ok_or_else(|| anyhow!("created worktree disappeared before publication"))?;
         *record = worktree.clone();
-        self.runtime
-            .app
+        self.app
             .workspace
             .configuration
             .save_worktrees(&store)
             .await?;
-        self.runtime.publish_projects().await;
+        self.publish_projects().await;
         if worktree.phase == WorktreePhase::Ready {
             let created = EventKind::WorktreeCreated {
                 worktree: worktree.id.clone(),
                 name: worktree.name.clone(),
             };
-            self.runtime.record_event(&worktree, actor, created).await;
+            self.record_event(&worktree, actor, created).await;
         }
         if !worktree.error.is_empty() {
             bail!(
@@ -430,12 +422,12 @@ impl<'a> Coordinator<'a> {
         options: RemovalOptions,
         actor: Actor,
     ) -> Result<WorktreeRemoval> {
-        let cfg = self.runtime.config().await;
+        let cfg = self.config().await;
         let project = cfg
             .project(project)
             .ok_or_else(|| anyhow!("no project {project}"))?
             .clone();
-        let store = self.runtime.worktree_records();
+        let store = self.worktree_records();
         let id = crate::worktrees::resolution::selected_id(&store, &project, selector)?;
         let id = id.as_str();
         let index = store
@@ -464,12 +456,7 @@ impl<'a> Coordinator<'a> {
                 worktree.error
             );
         }
-        let users = self
-            .runtime
-            .app
-            .sessions
-            .worktree_attachments(&worktree)
-            .await;
+        let users = self.app.sessions.worktree_attachments(&worktree).await;
         if !users.is_empty() {
             bail!(
                 "Worktree remains attached to {}. Remove or move these sessions first.",
@@ -485,8 +472,9 @@ impl<'a> Coordinator<'a> {
         })
     }
 
-    async fn recover_worktrees(&self) -> Result<()> {
-        let mut store = self.runtime.worktree_records();
+    /// Under the catalog guard.
+    async fn recover_worktrees_inner(&self) -> Result<()> {
+        let mut store = self.worktree_records();
         let mut changed = false;
         for w in &mut store.worktrees {
             if w.phase == WorktreePhase::Relocating {
@@ -503,7 +491,7 @@ impl<'a> Coordinator<'a> {
             }
             changed = true;
             let complete = if w.phase == WorktreePhase::Allocating && Path::new(&w.path).is_dir() {
-                crate::worktrees::resolution::completed_allocation(&*self.runtime.config().await, w)
+                crate::worktrees::resolution::completed_allocation(&*self.config().await, w)
                     .await
                     .unwrap_or(false)
             } else {
@@ -521,8 +509,7 @@ impl<'a> Coordinator<'a> {
             }
         }
         if changed {
-            self.runtime
-                .app
+            self.app
                 .workspace
                 .configuration
                 .save_worktrees(&store)
@@ -689,7 +676,7 @@ impl Worktrees {
             .sessions
             .owned_session_operation(Box::pin(async move {
                 let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                Coordinator::new(&manager).rename(&project, &id, name).await
+                manager.rename_worktree_inner(&project, &id, name).await
             }))
             .await
     }
@@ -752,18 +739,6 @@ impl Worktrees {
         Ok(PathBuf::from(expand(&project.dir)))
     }
 
-    pub(crate) async fn worktree_list(
-        &self,
-        project: &str,
-    ) -> Result<Vec<crate::application::worktrees::WorktreeView>> {
-        Coordinator::new(self).list(project).await
-    }
-
-    /// The checkouts of exactly these projects, in their order.
-    pub(crate) async fn project_checkouts(&self, projects: &[ProjectCfg]) -> Vec<ProjectCheckouts> {
-        Coordinator::new(self).inspect_projects(projects).await
-    }
-
     pub(crate) async fn create_worktree(&self, q: WorktreeRequest) -> Result<Worktree> {
         self.create_admitted_worktree(q, || async { Ok(()) }).await
     }
@@ -783,17 +758,16 @@ impl Worktrees {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
-            let coordinator = Coordinator::new(&manager);
             #[cfg(test)]
             test_pause(&manager.app.sessions.worktree_inspection_pause).await;
-            let mut prepared = coordinator.inspect_worktree(&q).await?;
+            let mut prepared = manager.inspect_worktree(&q).await?;
             manager
                 .app
                 .sessions
                 .session_read_operation(async {
                     admit().await?;
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator.record_allocation(&mut prepared).await
+                    manager.record_allocation(&mut prepared).await
                 })
                 .await?;
             #[cfg(test)]
@@ -818,9 +792,7 @@ impl Worktrees {
                 .sessions
                 .session_read_operation(async {
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator
-                        .publish_allocation(worktree, result, actor)
-                        .await
+                    manager.publish_allocation(worktree, result, actor).await
                 })
                 .await
         }))
@@ -902,7 +874,6 @@ impl Worktrees {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
-            let coordinator = Coordinator::new(&manager);
             // Exclusive: attachment checks must not race a session start in the checkout.
             let removal = manager
                 .app
@@ -910,7 +881,7 @@ impl Worktrees {
                 .session_operation(async {
                     admit().await?;
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator
+                    manager
                         .claim_removal(&project, &selector, options, actor)
                         .await
                 })
@@ -950,7 +921,7 @@ impl Worktrees {
                 .sessions
                 .session_read_operation(async {
                     let _lock = manager.app.workspace.worktrees.mutation.lock().await;
-                    coordinator.publish_removal(removal, result).await
+                    manager.publish_removal(removal, result).await
                 })
                 .await;
             (swept, removed)
@@ -1028,7 +999,7 @@ impl Worktrees {
 
     pub(crate) async fn recover_worktrees(&self) -> Result<()> {
         let _mutation = self.app.workspace.worktrees.mutation.lock().await;
-        Coordinator::new(self).recover_worktrees().await
+        self.recover_worktrees_inner().await
     }
 }
 

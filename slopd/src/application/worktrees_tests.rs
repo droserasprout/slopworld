@@ -36,7 +36,7 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
         actor: Actor::Host,
     };
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
-    Coordinator::new(&worktrees)
+    worktrees
         .record_allocation(&mut prepared)
         .await
         .unwrap_err();
