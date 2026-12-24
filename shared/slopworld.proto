@@ -694,13 +694,6 @@ message LabelReq {
   optional string label = 1;
 }
 
-message SaveAgentTemplateReq {
-  optional string name = 1;
-  optional string description = 2;
-  optional string source = 3;
-  optional string duplicate = 4;
-}
-
 message CreateAgentTemplateReq {
   optional string name = 1;
   optional string project = 2;
@@ -995,10 +988,6 @@ message TasksReply {
   repeated Task tasks = 1;
   string revision = 2;
   bool unchanged = 3;
-}
-
-message Removed {
-  uint64 removed = 1;
 }
 
 message WorkerResult {
