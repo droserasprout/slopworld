@@ -5,6 +5,7 @@
 use crate::worktrees::land::GitLog;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
+use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ pub(crate) struct Snapshot {
     pub head: String,
     /// `git status --porcelain=v2 --untracked-files=no`: with `contents`, what a check
     /// must not change. This format names the staged blobs and the file modes.
-    pub tracked: String,
+    pub tracked: Vec<u8>,
     /// A hash of the changed tracked files: rewriting one leaves its status as it was.
     pub contents: String,
     /// `HEAD^{tree}` when the worktree had no changes, untracked files included.
@@ -27,7 +28,7 @@ pub(crate) async fn snapshot(worktree: &Path) -> Result<Snapshot> {
         .read(worktree, &["rev-parse", "--verify", "HEAD^{commit}"])
         .await?;
     let tracked = log
-        .read(
+        .read_raw(
             worktree,
             &[
                 "status",
@@ -71,13 +72,15 @@ pub(crate) async fn snapshot(worktree: &Path) -> Result<Snapshot> {
     })
 }
 
-/// The paths of a `status --porcelain=v2 -z` listing.
-fn changed_files(status: &str) -> Vec<&str> {
+/// The paths of a `status --porcelain=v2 -z` listing, as the bytes Git printed.
+fn changed_files(status: &[u8]) -> Vec<&OsStr> {
     let mut paths = Vec::new();
-    let mut entries = status.split('\0').filter(|entry| !entry.is_empty());
+    let mut entries = status
+        .split(|&byte| byte == 0)
+        .filter(|entry| !entry.is_empty());
     while let Some(entry) = entries.next() {
         // The path is the last field, after a count that depends on the entry's type.
-        let fields = match entry.as_bytes().first() {
+        let fields = match entry.first() {
             Some(b'1') => 9,
             Some(b'2') => {
                 // A rename or copy is followed by its source path.
@@ -87,7 +90,8 @@ fn changed_files(status: &str) -> Vec<&str> {
             Some(b'u') => 11,
             _ => continue,
         };
-        paths.extend(entry.splitn(fields, ' ').nth(fields - 1));
+        let path = entry.splitn(fields, |&byte| byte == b' ').nth(fields - 1);
+        paths.extend(path.map(OsStr::from_bytes));
     }
     paths
 }

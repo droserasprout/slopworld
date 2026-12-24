@@ -221,6 +221,23 @@ async fn the_tracked_state_covers_staged_renamed_linked_and_deleted_files() {
 }
 
 #[tokio::test]
+async fn the_tracked_state_covers_a_file_whose_name_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let repo = crate::worktrees::tests::repo();
+    let file = repo.join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
+    std::fs::write(&file, "committed").unwrap();
+    run_git(&repo, &["add", "-A"]);
+    run_git(&repo, &["commit", "-qm", "A Latin-1 name"]);
+    std::fs::write(&file, "first edit").unwrap();
+    let edited = tree::snapshot(&repo).await.unwrap();
+    std::fs::write(&file, "other edit").unwrap();
+    let again = tree::snapshot(&repo).await.unwrap();
+    assert_eq!(edited.tracked, again.tracked);
+    assert_ne!(edited.contents, again.contents);
+    std::fs::remove_dir_all(repo).unwrap();
+}
+
+#[tokio::test]
 async fn one_slot_runs_checks_one_after_another_and_a_queued_run_can_be_canceled() {
     let fixture = Fixture::new(
         vec![
@@ -290,6 +307,32 @@ async fn a_worktree_moves_only_when_no_check_waits_or_runs_on_it() {
     Checks::new(&fixture.app).cancel(&again.runs[0].id).await;
     let ended = fixture.settled(&again.runs[0].id).await;
     assert_eq!(ended.status, RunStatus::Canceled, "{ended:?}");
+}
+
+#[tokio::test]
+async fn a_request_dropped_while_its_run_is_queued_leaves_a_run_that_ends() {
+    let fixture = Fixture::new(vec![check("quick", "true", &[])], Vec::new()).await;
+    let checks = Checks::new(&fixture.app);
+    {
+        // Queueing cannot get past registering the run's cancel sender, and holds the store
+        // from before the record is written: once the store is held, the run is between them.
+        let _registering = checks.state().cancels.lock().await;
+        let start = fixture.start("");
+        tokio::pin!(start);
+        while checks.state().store.try_lock().is_ok() {
+            assert!(futures::poll!(start.as_mut()).is_pending());
+            tokio::task::yield_now().await;
+        }
+    }
+    let runs = checks.worktree_runs(PROJECT, TREE).await;
+    assert_eq!(runs.len(), 1);
+    let ended = fixture.settled(&runs[0].id).await;
+    assert_eq!(ended.status, RunStatus::Passed, "{ended:?}");
+    let worktrees = crate::application::worktrees::Worktrees::new(&fixture.app);
+    worktrees
+        .rename_worktree("repo".into(), TREE.into(), "renamed".into())
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

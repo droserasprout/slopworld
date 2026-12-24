@@ -116,8 +116,20 @@ impl Checks {
         &self.app.services.checks
     }
 
-    /// Queues the needed checks (or the named one) and returns at once.
+    /// Queues the needed checks (or the named one) and returns at once. Owned: a request
+    /// dropped while its run is saved would leave the run queued with no task to run or
+    /// cancel it, and its worktree could not move until the next start of the daemon.
     pub(crate) async fn start(&self, request: StartRequest) -> Result<Started> {
+        let checks = Self::new(&self.app);
+        Box::pin(
+            self.app
+                .sessions
+                .owned_staged_operation(async move { checks.start_owned(request).await }),
+        )
+        .await
+    }
+
+    async fn start_owned(&self, request: StartRequest) -> Result<Started> {
         let target = self.select(&request.project, &request.worktree).await?;
         if let Some(own) = &request.only_worktree
             && *own != target.worktree.id

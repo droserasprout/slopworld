@@ -90,11 +90,13 @@ the original checkout's current branch to a worktree's HEAD, records it on linke
 then removes the worktree and its branch through the ordinary removal, which sweeps
 ignored files once `Removing` is recorded, so no session starts among them. A land may wait
 long for its turn: its admission (credential, worktree management and Land, or the run still
-live) is rechecked when its turn comes, right before the merge and before the removal. It holds the gate-free `landing` mutex, not the session boundary or gate, so one
-lander runs at a time and Git runs unguarded. It reports every blocker at once; only
+live) is rechecked when its turn comes, right before the merge and before the removal. The
+one before the merge comes after land's last Git reads: a credential or run that ends during
+them stops the land. It holds the gate-free `landing` mutex, not the session boundary or
+gate, so one lander runs at a time and Git runs unguarded. It reports every blocker at once; only
 `checklist_open` and `review_moved` are overridable, and only by root. It never stashes:
 any dirty or untracked file in the main checkout is `target_dirty`. The merge rechecks the
-target ref, the symbolic HEAD and the worktree tip immediately before `merge --ff-only`
+target ref, the symbolic HEAD and the worktree tip just before `merge --ff-only`
 (hooks off, autostash off), so a concurrent commit refuses instead of being overwritten.
 Land records a successful fast-forward on the worktree before recording cards or cleaning
 up. A rerun with that recorded tip on the same target skips the merge and resumes the
@@ -126,4 +128,6 @@ branch appends `worktree.rebased`. Rewritten commits are unsigned.
 
 A worktree moves (its own rename, or its project's) only while nothing uses its path without a
 guard. A land or rebase claims its worktree with `WorktreeState::occupy`, and check runs are
-queued under the gate; `Worktrees::ensure_idle` refuses the move for either.
+queued under the gate; `Worktrees::ensure_idle` refuses the move for either. Queueing is an
+owned operation: a dropped request would otherwise leave a queued run that nothing runs or
+cancels, and a worktree that cannot move.
