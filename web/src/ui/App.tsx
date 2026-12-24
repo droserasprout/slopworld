@@ -25,6 +25,7 @@ import { useScreenNav } from "./shell/screenNav";
 import { TopBarContext } from "./TopBarContext";
 import { HostChip } from "./topbar/HostChip";
 import { JukeboxButton } from "./topbar/JukeboxButton";
+import { PaletteBox } from "./topbar/PaletteBox";
 import { UpdateOffer } from "./topbar/UpdateOffer";
 import { UsageWidget } from "./topbar/UsageWidget";
 import { WorkspaceView } from "./WorkspaceView";
@@ -115,6 +116,9 @@ export function App() {
             <ScreenTabs nav={nav} />
             <BackButton />
             <TopBarContext />
+            <Show when={!narrow()}>
+              <PaletteBox />
+            </Show>
             <UpdateOffer />
             <div class="topbar-tools">
               <UsageWidget />
@@ -124,15 +128,6 @@ export function App() {
               <HostChip />
             </Show>
             <div class="topbar-tools">
-              <button
-                type="button"
-                class="topbar-button"
-                onClick={() => app.workspace.paletteOpen.set(true)}
-                title="Command palette (Ctrl+`)"
-                aria-label="Command palette"
-              >
-                <Icon slot="command" />
-              </button>
               <Show when={layers().device.statusbarJukebox !== false}>
                 <JukeboxButton />
               </Show>

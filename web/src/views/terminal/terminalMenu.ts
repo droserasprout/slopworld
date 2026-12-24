@@ -6,7 +6,6 @@
 //! is separate (`pathMenu.ts`).
 
 import type { AppContext } from "../../app/context";
-import { sessionOrder } from "../../sidebar/tree/nodes";
 import { openViewNodes } from "../../sidebar/tree/policy";
 import type { MenuItem } from "../../ui/kit/overlay";
 import { findPane, findView, type Side } from "../../workspace/layout";
@@ -165,7 +164,5 @@ export function openBesideViews(
 /** Running sessions in sidebar order. */
 export function openBesideOrder(app: AppContext): string[] {
   const sessions = app.hub.sessions.get();
-  return sessionOrder(app.sidebar.agentRows()).filter(
-    (name) => sessions.find((item) => item.name === name)?.runtime?.alive,
-  );
+  return app.sidebar.sessionOrder().filter((name) => sessions.find((item) => item.name === name)?.runtime?.alive);
 }

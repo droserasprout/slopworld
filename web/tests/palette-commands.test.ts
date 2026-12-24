@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../src/app/context";
 import { Value } from "../src/hub/value";
 import { SessionViewSchema, type Task, TaskSchema } from "../src/protocol/gen/slopworld_pb";
+import { type FlatRow, sessionOrder } from "../src/sidebar/tree/nodes";
 import type { Command, CommandChoice } from "../src/workspace/commands";
 import { Workspace } from "../src/workspace/workspace";
 
@@ -77,6 +78,7 @@ function setup() {
       history: { canBack: false, canForward: true },
       navigation: { last: () => undefined as string | undefined },
       agentRows: () => rows.get(),
+      sessionOrder: () => sessionOrder(rows.get() as unknown as FlatRow[]),
       focusedSession: () => workspace.focusedPane()?.props.session,
       treeSession: new Value<string | undefined>(undefined),
       stepSession: vi.fn(),

@@ -114,12 +114,16 @@ function libraryAndPresets(app: AppContext): CreationEntry[] {
 /** The agent list's New button, where Alt+N opens the menu. */
 export const NEW_BUTTON_ID = "sidebar-new";
 
-/** The New menu under `anchor`; its first row moves it to another project, or to none. */
-export function openNewMenu(app: AppContext, anchor: Element, project = currentProject(app)): void {
-  const places = () => [
+/** Where New can make things: the shown projects, then none. */
+export function projectChoices(app: AppContext): { label: string; detail?: string; project: string }[] {
+  return [
     ...shownProjects(app).map(({ name, dir }) => ({ label: name, detail: dir, project: name })),
     { label: "~", detail: "no project", project: "" },
   ];
+}
+
+/** The New menu under `anchor`; its first row moves it to another project, or to none. */
+export function openNewMenu(app: AppContext, anchor: Element, project = currentProject(app)): void {
   openMenuUnder(
     anchor,
     () => [
@@ -128,7 +132,7 @@ export function openNewMenu(app: AppContext, anchor: Element, project = currentP
         icon: "projects",
         chord: "Tab",
         children: () =>
-          places().map((place) => ({
+          projectChoices(app).map((place) => ({
             label: place.label,
             detail: place.detail,
             checked: place.project === project,

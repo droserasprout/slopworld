@@ -1,5 +1,5 @@
 //! The jukebox menu: the same rows from the top bar and
-//! a phone's More. Playback policy stays in `JukeboxService`; this file only maps its
+//! the palette. Playback policy stays in `JukeboxService`; this file only maps its
 //! state to rows. Rows reflect state when a level opens.
 
 import type { AppContext } from "../../app/context";

@@ -52,11 +52,10 @@ select {
   border-bottom: 1px solid var(--line);
 }
 .topbar-context {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--space-3);
   white-space: nowrap;
   overflow: hidden;
@@ -281,6 +280,7 @@ select {
   }
 }
 @media (max-width: 900px) {
+  .topbar-context,
   .topbar .usage-widget {
     display: none;
   }
@@ -314,6 +314,10 @@ select {
     gap: var(--space-2);
     height: 48px;
     padding-inline: var(--space-3);
+  }
+  .topbar-context {
+    display: flex;
+    flex: 1;
   }
   .topbar-back {
     min-width: 40px;
@@ -358,6 +362,13 @@ select {
   }
   .bottom-link.active .icon {
     color: var(--accent);
+  }
+  /* The box in the thumb's reach. */
+  .bottom-box .bottom-icon {
+    padding: 10px 12px;
+    border-radius: var(--radius-lg);
+    background: var(--accent);
+    color: var(--accent-fg);
   }
   .bottom-icon {
     position: relative;
@@ -646,14 +657,18 @@ select {
   position: fixed;
   inset: 0;
   background: var(--backdrop-faint);
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: 10vh;
   z-index: 50;
 }
+/* Over the top bar's box, inside the window. */
 .palette {
-  width: min(640px, calc(100vw - 32px));
+  --w: min(600px, 100vw - 32px);
+  position: absolute;
+  top: var(--box-y, 10vh);
+  left: clamp(16px, var(--box-x, 50vw) - var(--w) / 2, 100vw - var(--w) - 16px);
+  width: var(--w);
+  display: flex;
+  flex-direction: column;
+  outline: none;
   background: var(--surface-1);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -686,11 +701,42 @@ select {
   outline: none;
   font-size: var(--text-lg);
 }
+.palette-scopes {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.palette-scope {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  padding: 3px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.palette-scope b {
+  color: var(--accent);
+}
+.palette-scope:hover {
+  color: var(--fg);
+}
+.palette-scope.active {
+  background: var(--surface-3);
+  color: var(--fg);
+}
 .palette-list {
   list-style: none;
   margin: 0;
   padding: 4px;
-  max-height: 50vh;
+  max-height: 60vh;
   overflow-y: auto;
 }
 .palette-item {
@@ -712,9 +758,22 @@ select {
 .palette-group {
   padding: 6px 8px 2px;
   color: var(--fg-faint);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--text-sm);
+}
+/* An icon, or a face with its state; both on one column. */
+.palette-list.marked .palette-item {
+  align-items: center;
+}
+.palette-mark {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: 22px;
+  color: var(--fg-muted);
+}
+.palette-mark .agent-face {
+  width: 22px;
+  height: 22px;
 }
 .palette-title mark {
   background: none;
@@ -759,6 +818,47 @@ select {
 .palette-empty {
   padding: 8px;
   color: var(--fg-muted);
+}
+/* Narrow: a sheet with the field at the bottom, under the thumb and above the keyboard. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  .palette-backdrop {
+    height: var(--viewport-h, 100%);
+  }
+  .palette {
+    top: auto;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 80%;
+    border-width: 1px 0 0;
+    border-radius: 14px 14px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .palette-scopes {
+    padding: 8px;
+  }
+  .palette-scope {
+    min-height: 36px;
+    align-items: center;
+  }
+  .palette-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  .palette-item {
+    align-items: center;
+    min-height: 42px;
+  }
+  .palette-field {
+    order: 1;
+    margin: 8px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-md);
+  }
+  .palette-input {
+    font-size: 16px;
+  }
 }
 
 /* Kit: buttons, fields, menus, dialogs */
@@ -1478,9 +1578,6 @@ select {
 
 .topbar {
   position: relative;
-}
-.topbar-context {
-  justify-content: flex-start;
 }
 
 .icon-picker-grid {

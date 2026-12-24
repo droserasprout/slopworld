@@ -38,7 +38,7 @@ const OWNERS: Readonly<Record<string, ScreenId>> = {
 };
 
 /** The screen a pane belongs to; none for a terminal or a file beside one. */
-function screenOf(pane: PaneRef | null): ScreenId | undefined {
+export function screenOf(pane: PaneRef | null): ScreenId | undefined {
   if (!pane) return undefined;
   return inCode(pane) ? "code" : OWNERS[pane.view];
 }

@@ -1,5 +1,37 @@
 /* The top bar's own items: the daemon, the reload offer and the jukebox. */
 
+/* Takes the room the navigation and the tools leave, up to the palette's own width. */
+.palette-box {
+  flex: 1 1 0;
+  min-width: 34px;
+  max-width: 420px;
+  height: 26px;
+  margin-inline: auto;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-inline: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--fg-muted);
+  overflow: hidden;
+  cursor: pointer;
+}
+.palette-box:hover {
+  border-color: var(--fg-faint);
+  color: var(--fg);
+}
+.palette-box-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .host-chip {
   flex: none;
   display: flex;
@@ -82,6 +114,22 @@
   overflow-wrap: anywhere;
 }
 
+@container (max-width: 180px) {
+  .palette-box > .key-chip {
+    display: none;
+  }
+}
+@container (max-width: 90px) {
+  .palette-box-hint {
+    display: none;
+  }
+}
+/* The mark and the dot say enough where the box needs the room. */
+@media (max-width: 1080px) {
+  .host-chip.connected .host-name {
+    display: none;
+  }
+}
 /* Keep in step with platform/narrow.ts. The agent list shows the daemon there; the top bar
    only when it is lost. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {

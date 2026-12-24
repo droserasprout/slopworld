@@ -7,7 +7,7 @@
 //! `CommandRegistry`.
 
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
-import { OPEN_SECTION, sessionOrder } from "../sidebar/tree/nodes";
+import { OPEN_SECTION } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
 import { openPaletteAt } from "../ui/CommandPalette";
 import { showHint } from "../ui/kit/bubble";
@@ -51,7 +51,7 @@ function toggleTerminal(app: AppContext): void {
   }
   const sessions = app.hub.sessions.get();
   const live = new Set(sessions.filter((s) => s.runtime?.alive).map((s) => s.name));
-  const name = [sidebar.navigation.last(false), ...sessionOrder(sidebar.agentRows()), ...live].find(
+  const name = [sidebar.navigation.last(false), ...sidebar.sessionOrder(), ...live].find(
     (candidate) => candidate !== undefined && live.has(candidate),
   );
   if (name) workspace.open("terminal", { session: name }, { reuseBy: ["session"] });

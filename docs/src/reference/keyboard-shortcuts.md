@@ -34,9 +34,9 @@ palette or take a binding there.
 | F2 or F3 / F5 / F6 | Show or leave Code / Tasks / Library |
 | F4 | Search files in Code |
 | Alt+N | Open the New menu |
-| Alt+Z / Alt+X | Previous/next agent or shell session |
+| Alt+Z / Alt+X | Previous/next agent or shell session, workers included |
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
-| Alt+1..9, Alt+0 | Show the Nth agent list session (0 is tenth) in the focused terminal pane |
+| Alt+1..9, Alt+0 | Show the Nth agent list session (0 is tenth) in the focused terminal pane; workers under another row have no number |
 
 A shown screen takes focus (its list, or the search query). The Alt switches go to the
 group's last active item, then cycle; if it is gone, they start at the first (next)
@@ -48,7 +48,7 @@ or last (previous) item.
 | --- | --- |
 | Ctrl+screen key | Focus that screen's last target, using its current binding. |
 | Up / Down, Home / End | Move in the agent list or the focused Code, Tasks or Library list. |
-| Left / Right | Fold or unfold a project, folder or heading; in lists, Left on a row goes to its parent. |
+| Left / Right | Fold or unfold a project, an agent's workers, a folder or heading; in lists, Left on a row goes to its parent. |
 | Enter / Shift+Enter | Open a session; on list rows, click / double-click (keep a preview open). |
 | Menu key, Shift+F10 | The row's right-click menu. |
 | Tab | The focused row's buttons (view, edit, diff, stage, discard). |

@@ -8,15 +8,27 @@ Agents waiting for you come first, under **Needs you**; stopped ones are folded 
 of their project. Drag the grip to resize; **View: Toggle Sidebar** hides the list.
 
 A worker is indented under its parent and wears a hard hat in the parent's color; a
-worker of a flow, or one whose parent is gone, wears a grey one.
+worker of a flow, or one whose parent is gone, wears a grey one. Workers show while their
+parent or one of them is focused; otherwise the parent's row counts them. Click that line,
+or press Left and Right, to fold them.
 
 **New** (**Alt+N**) above the list starts an agent from a template, a worker, a shell or a
 project. Its first row picks the project, and starts at the focused agent's; **+** on a
 project's heading opens the menu there. Right-click a row for its menu. While a menu is
 open, the key beside an item runs it.
 
-**Add…** in the palette adds any item. Enter opens, Escape goes back a level, as does
-Backspace on an empty search.
+## Command palette
+
+The box in the top bar (**Ctrl+backquote**) finds, creates and runs. Empty, it lists the
+focused agent's actions, who needs you, what to create and where to go. Type to search
+everything, or start with a character to narrow it, as its tabs do:
+
+- **@** agents and shells;
+- **+** new agents, workers, shells and projects;
+- **>** commands, recent ones first;
+- **/** [files](files-and-search.md).
+
+Enter opens, Escape goes back a level, as does Backspace on an empty search.
 
 ## Screens
 
@@ -47,9 +59,9 @@ names the file and its checkout. See
 
 ## Top bar
 
-The screens, provider usage, the daemon's host, the command palette, the Jukebox and
-[Settings](../customization/settings.md). **Settings > Appearance > Workspace** hides Board,
-usage or the Jukebox.
+The screens, the [command palette](#command-palette), provider usage, the daemon's host,
+the Jukebox and [Settings](../customization/settings.md). **Settings > Appearance >
+Workspace** hides Board, usage or the Jukebox.
 
 The dot beside the host is the connection. A lost one is spelled out, with **Reconnect**.
 Click the host for its version, a hint or the shortcuts.
@@ -57,6 +69,7 @@ Click the host for its version, a hint or the shortcuts.
 ## Phone
 
 A narrow screen shows one thing at a time. The bottom bar opens the Queue, the agent list,
-Board and Flows; **More** holds the rest. Running agents are one tap away in the strip under
-a terminal. The bars leave while the on-screen keyboard is up. The agent list shows the
-daemon's host and connection; the top bar only a lost one.
+Board and Flows; its middle button opens the command palette, which leads to the rest.
+Running agents are one tap away in the strip under a terminal. The bars leave while the
+on-screen keyboard is up. The agent list shows the daemon's host and connection; the top
+bar only a lost one.

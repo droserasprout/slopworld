@@ -14,7 +14,18 @@ import type { Workspace } from "../../workspace/workspace";
 import { matchesStatus, parseAgentStatus, rowSummary } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
 import { ViewHistory, type ViewLocation } from "./history";
-import { type FlatRow, flatten, OPEN_SECTION, sessionOrder, type TreeNode, type ViewNode } from "./nodes";
+import {
+  type FlatRow,
+  flatten,
+  numberedSessions,
+  OPEN_SECTION,
+  type RunNode,
+  rollUps,
+  type SessionNode,
+  sessionOrder,
+  type TreeNode,
+  type ViewNode,
+} from "./nodes";
 import { type AgentTreeInput, agentTree, openViewNodes } from "./policy";
 
 const IDENTITY: Readonly<Record<string, readonly string[]>> = {
@@ -41,6 +52,10 @@ function openSessions(layout: LayoutNode | null): Set<string> {
   const panes = layout ? groups(layout).flatMap((group) => group.panes) : [];
   return new Set(panes.filter(({ view }) => view === "terminal").map(({ props }) => props.session ?? ""));
 }
+
+/** Whether `node` or a worker below it is the session `name`. */
+const holds = (node: SessionNode | RunNode, name: string): boolean =>
+  (node.kind === "session" && node.name === name) || node.children.some((child) => holds(child, name));
 
 /** Pinning a pane does not change what it shows. */
 const visitKey = ({ id, view, props }: PaneRef) => JSON.stringify([id, view, { ...props, pinned: undefined }]);
@@ -91,6 +106,14 @@ export class SidebarModel {
   readonly filter = new Value("");
   /** The agents that need the user, then sessions and projects through the filters. */
   readonly agentTree: Value<readonly TreeNode[]>;
+  /**
+   * Fold IDs for `flatten`: the saved ones, and the roll-ups open because the last focused
+   * session is in them. Empty while a text filter shows its matches wherever they are.
+   */
+  readonly folds: Value<ReadonlySet<string>>;
+  /** Roll-ups folded by hand over the session in them, until another session has focus. */
+  #closed = new Set<string>();
+  #followed: string | undefined;
   #files: ReadonlySet<string>;
   /** Sessions with a terminal pane: their rows stay in sight. */
   #openSessions: ReadonlySet<string>;
@@ -105,6 +128,7 @@ export class SidebarModel {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
     this.#openSessions = openSessions(workspace.layout.get());
     this.agentTree = new Value<readonly TreeNode[]>(this.#agentTree());
+    this.folds = new Value<ReadonlySet<string>>(this.#folds());
     const sources: readonly { subscribe(listener: () => void): unknown }[] = [
       services.sessions.hub.sessions,
       services.projects.catalog.value,
@@ -115,7 +139,7 @@ export class SidebarModel {
       services.inbox.inbox.value,
       this.filter,
     ];
-    for (const source of sources) source.subscribe(() => this.agentTree.set(this.#agentTree()));
+    for (const source of sources) source.subscribe(() => this.#refreshTree());
     workspace.focused.subscribe(() => {
       this.#rememberFocus();
       this.#visitFocused();
@@ -131,7 +155,7 @@ export class SidebarModel {
       const open = openSessions(workspace.layout.get());
       if (open.size === this.#openSessions.size && [...open].every((name) => this.#openSessions.has(name))) return;
       this.#openSessions = open;
-      this.agentTree.set(this.#agentTree());
+      this.#refreshTree();
     });
   }
 
@@ -207,6 +231,36 @@ export class SidebarModel {
     this.historyRevision.set(this.historyRevision.get() + 1);
   }
 
+  #refreshTree(): void {
+    this.agentTree.set(this.#agentTree());
+    this.#refreshFolds();
+  }
+
+  #refreshFolds(): void {
+    const next = this.#folds();
+    const shown = this.folds.get();
+    if (next.size !== shown.size || [...next].some((id) => !shown.has(id))) this.folds.set(next);
+  }
+
+  #folds(): Set<string> {
+    if (this.filter.get().trim()) return new Set();
+    const folds = new Set(foldedIds(this.services.preferences.layers.get().device));
+    const session = this.navigation.last(false);
+    if (session !== undefined)
+      for (const node of rollUps(this.agentTree.get()))
+        if (holds(node, session) && !this.#closed.has(node.id)) folds.add(node.id);
+    return folds;
+  }
+
+  /** Fold or unfold a row by hand; a roll-up's saved fold means open. */
+  toggleFold(node: TreeNode): void {
+    const flipped = this.folds.get().has(node.id);
+    if (flipped) this.#closed.add(node.id);
+    else this.#closed.delete(node.id);
+    setFolded(this.services.preferences, [node.id], !flipped);
+    this.#refreshFolds();
+  }
+
   /** Reads only the values the constructor subscribes `agentTree` to. */
   #agentTree(): TreeNode[] {
     return agentTree(this.#agentInput());
@@ -217,6 +271,7 @@ export class SidebarModel {
     return {
       needsYou: filtering ? undefined : this.#needsYou(),
       foldStopped: filtering ? undefined : { except: this.#openSessions },
+      rollUp: !filtering,
       hideEmpty: filtering,
       sessions: this.services.sessions.list(),
       projects: (this.services.projects.catalog.value.get() ?? []).map(({ project }) => project.name ?? ""),
@@ -255,8 +310,13 @@ export class SidebarModel {
 
   /** Visible rows of the agent list. A text filter shows its matches in folded projects too. */
   agentRows(): FlatRow[] {
-    const folded = this.filter.get().trim() ? [] : foldedIds(this.services.preferences.layers.get().device);
-    return flatten(this.agentTree.get(), new Set(folded));
+    return flatten(this.agentTree.get(), this.folds.get());
+  }
+
+  /** Listed sessions in tree order, with the workers of rolled-up rows. */
+  sessionOrder(): string[] {
+    const tree = this.agentTree.get();
+    return sessionOrder(flatten(tree, new Set([...this.folds.get(), ...rollUps(tree).map(({ id }) => id)])));
   }
 
   /** Every open file, in workspace order. */
@@ -280,16 +340,16 @@ export class SidebarModel {
     return previous !== undefined && previous !== name && this.services.sessions.find(previous) ? previous : name;
   }
 
-  /** Alt+Z / Alt+X over visible session rows in tree order. */
+  /** Alt+Z / Alt+X over the listed sessions in tree order; a rolled-up worker's row opens. */
   stepSession(direction: 1 | -1): string | undefined {
-    const next = this.navigation.select(sessionOrder(this.agentRows()), this.focusedSession(), direction, false);
+    const next = this.navigation.select(this.sessionOrder(), this.focusedSession(), direction, false);
     if (next) this.workspace.show("terminal", { session: next });
     return next;
   }
 
-  /** Alt+1..9, Alt+0: the nth visible session row. */
+  /** Alt+1..9, Alt+0: the nth visible session row, not counting workers under another row. */
   selectPosition(position: number): string | undefined {
-    const name = sessionOrder(this.agentRows())[position - 1];
+    const name = numberedSessions(this.agentRows())[position - 1];
     if (name) this.workspace.show("terminal", { session: name });
     return name;
   }
@@ -308,6 +368,12 @@ export class SidebarModel {
     if (!pane) return;
     if (pane.view === "terminal" && pane.props.session) this.navigation.remember(pane.props.session, false);
     else if (this.openFiles().some(({ paneId }) => paneId === pane.id)) this.navigation.remember(pane.id, true);
+    // Another session's workers show with it; this one's may be folded again.
+    const session = this.navigation.last(false);
+    if (session === this.#followed) return;
+    this.#followed = session;
+    this.#closed.clear();
+    this.#refreshFolds();
   }
 
   // Opening a file unfolds the Open list so the new row is visible.

@@ -100,15 +100,19 @@ test("on a narrow screen a strip under the page switches pages and search covers
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto(process.env.SLOPWORLD_E2E_URL!);
   await expect(page.locator(".status")).toHaveText("connected");
-  const openFromMore = async (item: string) => {
-    await page.locator(".bottom-bar").getByRole("button", { name: "More" }).click();
-    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  const openFromPalette = async (item: string) => {
+    await page.locator(".bottom-bar").getByRole("button", { name: "Command palette" }).click();
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    await dialog
+      .locator(".palette-item")
+      .filter({ hasText: new RegExp(`^${item}`) })
+      .click();
   };
   const nav = page.getByRole("navigation", { name: "Settings pages" });
   const chip = (name: string) => nav.getByRole("button", { name, exact: true });
   const body = page.locator(".settings-page");
 
-  await openFromMore("Settings");
+  await openFromPalette("Settings");
   await expect(body.locator("h2")).toHaveText("Appearance › Interface");
   // How many chips fit depends on the machine's fonts; the third may be cut off.
   for (const name of ["Interface", "Workspace"]) await expect(chip(name)).toBeInViewport({ ratio: 1 });
@@ -133,7 +137,7 @@ test("on a narrow screen a strip under the page switches pages and search covers
   await expect(chip("General")).toBeInViewport({ ratio: 1 });
 
   // A link to a page far along the strip brings its chip into view.
-  await openFromMore("Usage");
+  await openFromPalette("Usage");
   await expect(body.locator("h2")).toHaveText("Integrations › Usage");
   await expect(chip("Usage")).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

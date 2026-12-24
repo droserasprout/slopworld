@@ -1,7 +1,7 @@
 # Settings
 
 Open Settings with the top-bar gear or the palette; the gear returns to your pane.
-On a phone (**More > Settings**) the strip under the page switches pages.
+On a phone (**Settings** in the palette) the strip under the page switches pages.
 
 ## Applying changes
 

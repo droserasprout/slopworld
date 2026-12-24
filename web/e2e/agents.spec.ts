@@ -94,6 +94,9 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await expect(page.getByRole("menuitem", { name: /Delete/ })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(lead).toHaveClass(/down/);
+    // The worker is one line of its agent's row until that is opened.
+    await expect(child).toHaveCount(0);
+    await lead.getByRole("button", { name: /^1 worker · / }).click();
     await expect(child).toHaveAttribute("aria-level", "3");
     await expect(lead.locator("+ li")).toHaveAttribute("data-session", worker);
     await head.click();
@@ -146,6 +149,13 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     await label.getByRole("textbox").fill("  Release review  ");
     await label.getByRole("button", { name: "Save" }).click();
     await expect(lead.locator(".tree-summary")).toHaveText("Release review");
+    // The palette finds the agent by its label too. The list may show it before the dialog closes.
+    await expect(label).toBeHidden();
+    await page.keyboard.press("Control+Backquote");
+    const box = page.getByRole("dialog", { name: "Command palette" });
+    await box.getByRole("textbox").fill("@release rev");
+    await expect(box.locator(".palette-title")).toHaveText([name]);
+    await page.keyboard.press("Escape");
     await lead.click({ button: "right" });
     await menu.getByRole("menuitem", { name: "Duplicate" }).click();
     const copy = page.getByRole("dialog", { name: `Copy of '${name}'` });

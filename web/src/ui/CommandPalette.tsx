@@ -1,5 +1,7 @@
-//! Command palette: fuzzy search over registered commands with
-//! recent ones first, and nested, filterable levels for commands that pick a target.
+//! The command palette, one box to find, create and run: it opens over the top bar's box, or
+//! as a sheet on a narrow screen. The query's first character picks a scope (`paletteEntries`);
+//! registered commands are searched by likeness with recent ones first, and those that pick
+//! a target open nested, filterable levels.
 //! Each level keeps its filter and selection while a deeper one is open; Escape or
 //! Backspace on an empty filter goes back. Ranking lives in `workspace/paletteSearch`.
 //! Files found by name follow the commands, where late answers move nothing above them,
@@ -10,14 +12,28 @@ import { type AppContext, useApp } from "../app/context";
 import { FileFinder, MIN_FILE_QUERY, matchesFile } from "../app/services/fileFinder";
 import { baseName, type FileTarget } from "../app/services/files";
 import { readLocal, writeLocal } from "../app/services/preferences";
+import { visibleAgentState } from "../app/services/sessions";
 import { Value } from "../hub/value";
-import { openSession } from "../sidebar/agents/AgentsTree";
+import { narrowScreen } from "../platform/narrow";
+import type { SessionView } from "../protocol/gen/slopworld_pb";
 import { FileRowActions } from "../sidebar/browse/FileRowActions";
+import { keepKeyboardDown } from "../sidebar/floating";
 import { openFoundFile } from "../views/files/FileMenu";
 import { type Command, type CommandChoice, shortcutLabel } from "../workspace/commands";
 import { highlightRuns } from "../workspace/fuzzy";
 import { loadHistory, type SearchEntry, searchCommands, searchOptions, trackHistory } from "../workspace/paletteSearch";
-import { Icon } from "./kit/Icon";
+import { SessionFace } from "./faces/SessionFace";
+import { Icon, type IconSlot } from "./kit/Icon";
+import {
+  creationEntriesHere,
+  focusedSessionEntries,
+  homeEntries,
+  inScope,
+  type PaletteEntry,
+  parseQuery,
+  SCOPES,
+  sessionEntries,
+} from "./paletteEntries";
 import { useValue } from "./reactive";
 
 /** A level to start in, set before opening the palette (Add…, a command's picker). */
@@ -29,6 +45,10 @@ export interface PaletteLevel {
   /** Lists files by name in place of `entries`. */
   readonly files?: boolean;
 }
+/** The top bar's box, which the palette opens over. */
+export const PALETTE_BOX_ID = "palette-box";
+export const PALETTE_HINT = "Find, create or run…";
+
 const paletteStart = new Value<PaletteLevel | null>(null);
 
 /** Open the palette at `level`, or move an open palette there. */
@@ -78,6 +98,10 @@ export function pickerCommand<T>(
 const HISTORY_KEY = "slopworld.palette.history";
 /** Rows a PgUp / PgDn moves. */
 const PAGE = 10;
+/** Recent commands on the home. */
+const RECENT_AT_HOME = 4;
+/** A shorter query does not put sessions ahead of commands. */
+const SESSION_QUERY = 2;
 /** Files listed below the commands, and in their own level. */
 const FILES_BELOW = 20;
 const FILES_LISTED = 100;
@@ -136,6 +160,8 @@ interface Row {
   readonly label: string;
   readonly hits: readonly number[];
   readonly detail: string;
+  readonly icon?: IconSlot;
+  readonly session?: SessionView;
   readonly tip?: string;
   readonly keys: string;
   readonly heading?: string;
@@ -163,6 +189,8 @@ function PaletteBody() {
   const app = useApp();
   const sessions = useValue(app.hub.sessions);
   const listedTitles = useValue(app.hub.listedTitles);
+  const tree = useValue(app.sidebar.agentTree);
+  const narrow = useValue(narrowScreen);
   const [query, setQuery] = createSignal("");
   const [index, setIndex] = createSignal(0);
   const [revision, setRevision] = createSignal(0);
@@ -174,6 +202,19 @@ function PaletteBody() {
   const finding = useValue(finder.busy);
   let input!: HTMLInputElement;
   let list!: HTMLUListElement;
+  let dialog!: HTMLDivElement;
+  // On a touchscreen the field waits for a tap: the keyboard would cover the list.
+  const touch = narrowScreen.get() && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const focusField = () => {
+    if (!touch) input.focus();
+    else if (!dialog.contains(document.activeElement)) dialog.focus();
+  };
+  const box = document.getElementById(PALETTE_BOX_ID)?.getBoundingClientRect();
+  /** Centred on the box; without one on show, under the top of the window. */
+  const over = box?.width ? { "--box-x": `${box.left + box.width / 2}px`, "--box-y": `${box.top}px` } : {};
+
+  /** The scope and filter of the root level; a nested level filters by its whole query. */
+  const asked = createMemo(() => parseQuery(query()));
 
   const history = () => loadHistory(readLocal(HISTORY_KEY), new Set(app.commands.list().map((c) => c.id)));
   const track = (id: string | undefined) => {
@@ -195,13 +236,13 @@ function PaletteBody() {
     };
     setLevels((stack) => (direct ? [next] : [...stack, next]));
     setFilter("");
-    input.focus();
+    focusField();
   };
   const back = () => {
     const restored = levels().at(-1)?.below ?? { filter: "", index: 0 };
     setLevels((stack) => stack.slice(0, -1));
     setFilter(restored.filter, restored.index);
-    input.focus();
+    focusField();
   };
   const startAt = (level: PaletteLevel) =>
     enter({ prompt: level.title, command: level.command, files: level.files, source: level.entries }, true);
@@ -210,7 +251,7 @@ function PaletteBody() {
     const start = paletteStart.get();
     paletteStart.set(null);
     if (start) startAt(start);
-    input.focus();
+    focusField();
     // Pickers list the task board as it stands; read it again on open.
     void app.services.tasks.feed.refresh().catch(() => {});
     void app.services.library.items.refresh().catch(() => {});
@@ -242,11 +283,12 @@ function PaletteBody() {
 
   const close = () => {
     app.workspace.paletteOpen.set(false);
+    if (narrowScreen.get()) keepKeyboardDown(app);
     app.workspace.requestFocus();
   };
 
   const fileRows = (limit: number): Row[] => {
-    const filter = query().trim();
+    const filter = levels().length ? query().trim() : asked().filter;
     if (filter.length < MIN_FILE_QUERY) return [];
     const list: Row[] = [];
     for (const target of found()) {
@@ -293,17 +335,22 @@ function PaletteBody() {
   const emptyText = () => {
     const level = levels().at(-1);
     if (level && !level.files) return "No matches";
+    if (!level && !["all", "files"].includes(asked().scope.id)) return "No matches";
     if (finding()) return "Searching files…";
-    if (!level) return "No matches";
+    if (!level && asked().scope.id === "all") return "No matches";
     if (!app.hub.connected) return "Waiting for the daemon connection.";
     if (!finder.supported()) return "This daemon cannot find files by name. Update it first.";
     if (!projects.selected.get().length) return projects.emptyReason();
-    return query().trim().length < MIN_FILE_QUERY ? "Type part of a file name." : "No matches";
+    return (level ? query().trim() : asked().filter).length < MIN_FILE_QUERY
+      ? "Type part of a file name."
+      : "No matches";
   };
   createEffect(
     () => {
       const level = levels().at(-1);
-      return level && !level.files ? "" : query().trim();
+      if (level) return level.files ? query().trim() : "";
+      const { scope, filter } = asked();
+      return scope.id === "all" || scope.id === "files" ? filter : "";
     },
     (text) => finder.ask(text),
   );
@@ -353,7 +400,7 @@ function PaletteBody() {
     setIndex((kept) => Math.min(kept, Math.max(0, levelRows(next).length - 1)));
   };
 
-  const commandRows = (): Row[] => {
+  const commandRows = (filter: string): { rows: Row[]; recent: number } => {
     const commands = app.commands.list().filter((command) => !command.hidden);
     const groupRank = (command: Command) => {
       const at = GROUP_ORDER.indexOf(commandGroup(command));
@@ -369,7 +416,6 @@ function PaletteBody() {
       group: commandGroup(command),
       enabled: !command.enabled || command.enabled(),
     }));
-    const filter = query().trim();
     const result = searchCommands(entries, filter, history());
     const rows: Row[] = result.hits.map(({ index: at, hits }, position) => {
       const command = ordered[at]!;
@@ -391,36 +437,96 @@ function PaletteBody() {
         },
       };
     });
-    // Sessions are found by name; listing them all unfiltered would bury the commands.
-    if (!filter) return rows;
-    const sessionRows = sessions().flatMap((session): (Row & { score: number })[] => {
-      const label = `Go to ${session.label || session.name}`;
-      const match = searchOptions([{ label, enabled: true }], filter)[0];
-      return match
-        ? [
-            {
-              key: `session:${session.name}`,
-              label,
-              hits: match.hits,
-              detail: listedTitles().get(session.name) ?? "",
-              keys: "",
-              score: 0,
-              choose: () => {
-                close();
-                openSession(session.name, false);
-              },
-            },
-          ]
-        : [];
+    return { rows, recent: result.recentCount };
+  };
+
+  /**
+   * Entries as rows: all under their headings, or without them those like the filter, best
+   * first. Sessions are found by a part of their label or title too, after the names.
+   */
+  const entryRows = (entries: readonly PaletteEntry[], filter: string): Row[] => {
+    const named = searchOptions(
+      entries.map(({ label, enabled }) => ({ label, enabled: !enabled || enabled() })),
+      filter,
+    );
+    const listed = new Set(named.map(({ index: at }) => at));
+    const lower = filter.toLowerCase();
+    const titled = entries.flatMap(({ key, detail }, at) =>
+      key.startsWith("session:") && !listed.has(at) && detail?.toLowerCase().includes(lower)
+        ? [{ index: at, hits: [] }]
+        : [],
+    );
+    return [...named, ...titled].map(({ index: at, hits }) => {
+      const entry = entries[at]!;
+      return {
+        key: entry.key,
+        label: entry.label,
+        hits,
+        detail: entry.detail ?? "",
+        icon: entry.icon,
+        session: entry.session,
+        keys: entry.command ? app.commands.keysFor(entry.command).map(shortcutLabel).join(", ") : "",
+        heading: filter ? undefined : entry.group,
+        disabled: !!entry.enabled && !entry.enabled(),
+        nested: !!entry.children,
+        choose: () => {
+          if (entry.children) enter({ prompt: entry.label, source: entry.children });
+          else {
+            close();
+            entry.run?.();
+          }
+        },
+      };
     });
-    return [...rows, ...sessionRows, ...fileRows(FILES_BELOW).map((row) => ({ ...row, heading: "Files" }))];
+  };
+
+  const allRows = (filter: string): Row[] => {
+    const commands = commandRows(filter);
+    if (!filter) {
+      const { first, last } = homeEntries(app, narrow());
+      const recent = commands.rows.slice(0, Math.min(commands.recent, RECENT_AT_HOME));
+      return [...entryRows(first, ""), ...recent, ...entryRows(last, "")];
+    }
+    // A session whose name the query starts goes first; other likenesses stay under the commands.
+    const lower = filter.toLowerCase();
+    const found = entryRows(sessionEntries(app), filter);
+    const named = (row: Row) => filter.length >= SESSION_QUERY && row.label.toLowerCase().startsWith(lower);
+    return [
+      ...found.filter(named),
+      ...commands.rows,
+      ...entryRows([...focusedSessionEntries(app), ...creationEntriesHere(app)], filter),
+      ...found.filter((row) => !named(row)),
+      ...fileRows(FILES_BELOW).map((row) => ({ ...row, heading: "Files" })),
+    ];
+  };
+
+  const rootRows = (): Row[] => {
+    // What the entries read outside signals.
+    sessions();
+    listedTitles();
+    tree();
+    const { scope, filter } = asked();
+    switch (scope.id) {
+      case "agents":
+        return entryRows(sessionEntries(app), filter);
+      case "new":
+        return entryRows(creationEntriesHere(app), filter);
+      case "commands":
+        return commandRows(filter).rows;
+      case "files":
+        return fileLevelRows();
+      default:
+        return allRows(filter);
+    }
   };
 
   const rows = createMemo<Row[]>(() => {
     revision();
     const level = levels().at(-1);
-    return level ? levelRows(level) : commandRows();
+    return level ? levelRows(level) : rootRows();
   });
+  /** Rows are aligned past a mark where any of them has one. */
+  const marked = () => rows().some(({ icon, session }) => icon || session);
   const checklist = () =>
     levels()
       .at(-1)
@@ -429,6 +535,13 @@ function PaletteBody() {
   const select = (at: number) => {
     setIndex(at);
     queueMicrotask(() => list?.querySelector(".palette-item.selected")?.scrollIntoView({ block: "nearest" }));
+  };
+  // Rows drawn under a mouse at rest get its events too; only a moved one selects.
+  let pointer: { x: number; y: number } | undefined;
+  const pointerMoved = ({ clientX: x, clientY: y }: MouseEvent) => {
+    const moved = !!pointer && (pointer.x !== x || pointer.y !== y);
+    pointer = { x, y };
+    return moved;
   };
   const choose = (row: Row | undefined) => {
     if (!row || row.disabled) return;
@@ -483,7 +596,7 @@ function PaletteBody() {
   const prompt = () => levels().at(-1)?.prompt;
   return (
     <div class="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div class="palette" role="dialog" aria-label="Command palette">
+      <div class="palette" role="dialog" aria-label="Command palette" tabindex="-1" ref={dialog} style={over}>
         <div class="palette-field">
           <Show when={prompt()}>
             <span class="palette-prompt" title={`${prompt()}:`}>
@@ -494,7 +607,7 @@ function PaletteBody() {
             ref={input}
             class="palette-input"
             aria-label={prompt() ? `${prompt()} filter` : "Search commands"}
-            placeholder={prompt() ? "" : "Type a command, session or file…"}
+            placeholder={prompt() ? "" : PALETTE_HINT}
             spellcheck={false}
             onInput={(e) => {
               setQuery(e.currentTarget.value);
@@ -504,7 +617,31 @@ function PaletteBody() {
             onKeyDown={onKeyDown}
           />
         </div>
-        <ul class="palette-list" ref={list}>
+        <Show when={!prompt()}>
+          <div class="palette-scopes" role="group" aria-label="Search in">
+            <For each={SCOPES}>
+              {(scope) => (
+                <button
+                  type="button"
+                  class={["palette-scope", { active: asked().scope === scope }]}
+                  aria-pressed={asked().scope === scope ? "true" : "false"}
+                  title={scope.prefix ? `Or type ${scope.prefix} first` : undefined}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setFilter(inScope(query(), scope));
+                    focusField();
+                  }}
+                >
+                  <Show when={scope.prefix}>
+                    <b aria-hidden="true">{scope.prefix}</b>
+                  </Show>
+                  {scope.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <ul class={["palette-list", { marked: marked() }]} ref={list}>
           <For each={rows()} keyed={(row) => row.key} fallback={<li class="palette-empty">{emptyText()}</li>}>
             {(row, i) => (
               <>
@@ -517,7 +654,7 @@ function PaletteBody() {
                   class={["palette-item", { selected: i() === index(), disabled: row().disabled }]}
                   aria-disabled={row().disabled ? "true" : undefined}
                   title={row().tip}
-                  onMouseEnter={() => setIndex(i())}
+                  onMouseMove={(e) => pointerMoved(e) && setIndex(i())}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     setIndex(i());
@@ -528,6 +665,20 @@ function PaletteBody() {
                     <span class="palette-tick" aria-label={row().checked ? "Selected" : "Unselected"}>
                       <Show when={row().checked}>
                         <Icon slot="check" />
+                      </Show>
+                    </span>
+                  </Show>
+                  <Show when={marked()}>
+                    <span class="palette-mark" aria-hidden="true">
+                      <Show
+                        when={row().session}
+                        fallback={<Show when={row().icon}>{(icon) => <Icon slot={icon()} />}</Show>}
+                      >
+                        {(session) => (
+                          <span class={["tree-badge", visibleAgentState(session())]}>
+                            <SessionFace session={session()} />
+                          </span>
+                        )}
                       </Show>
                     </span>
                   </Show>

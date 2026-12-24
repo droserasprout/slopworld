@@ -26,7 +26,7 @@ import { groups } from "../../workspace/layout";
 import { pickFromSidebar } from "../floating";
 import { ProjectFilterButton } from "../ProjectFilterButton";
 import { TabAction } from "../TabAction";
-import { foldedIds, setFolded } from "../tree/folds";
+import { setFolded } from "../tree/folds";
 import {
   ATTENTION_SECTION,
   type FlatRow,
@@ -36,9 +36,10 @@ import {
   type SectionNode,
   type SessionNode,
   sessionOrder,
+  type TreeNode,
 } from "../tree/nodes";
 import { AttentionMark } from "./AttentionMark";
-import { allStatuses, parseAgentStatus, processName, rowSummary } from "./agentModel";
+import { allStatuses, parseAgentStatus, processName, rowSummary, workersLine } from "./agentModel";
 import { statusChoices } from "./statusChoices";
 import "./agents-tree.css";
 import { narrowScreen } from "../../platform/narrow";
@@ -151,8 +152,8 @@ export function AgentsTree() {
         }
     return names;
   });
-  const folded = createMemo(() => foldedIds(layers().device));
-  const rows = createMemo(() => flatten(tree(), filter().trim() ? new Set() : folded()));
+  const folded = useValue(app.sidebar.folds);
+  const rows = createMemo(() => flatten(tree(), folded()));
   const projectIds = createMemo(() => tree().flatMap((node) => (node.kind === "project" ? [node.id] : [])));
   const allFolded = () => projectIds().length > 0 && projectIds().every((id) => folded().has(id));
 
@@ -168,8 +169,7 @@ export function AgentsTree() {
     return find(cursor()) ?? find(focused) ?? rows()[0];
   });
 
-  const toggleFold = (node: ProjectNode | SessionNode | SectionNode) =>
-    setFolded(app.services.preferences, [node.id], !folded().has(node.id));
+  const toggleFold = (node: TreeNode) => app.sidebar.toggleFold(node);
   const sessionOf = (row: FlatRow | undefined) => (row?.node.kind === "session" ? row.node.session : undefined);
 
   const move = (step: number) => {
@@ -199,9 +199,11 @@ export function AgentsTree() {
         break;
       case "ArrowLeft":
       case "ArrowRight":
+        // An agent or a run folds its workers; an empty project still folds.
         if (
-          (row?.node.kind === "project" || row?.node.kind === "section") &&
-          folded().has(row.node.id) !== (event.key === "ArrowLeft")
+          row &&
+          (row.node.kind === "project" || row.node.children.length) &&
+          row.folded !== (event.key === "ArrowLeft")
         )
           toggleFold(row.node);
         break;
@@ -455,6 +457,7 @@ function SessionRow(props: {
       id={rowDomId(props.node.id)}
       role="treeitem"
       aria-selected={props.selected ? "true" : "false"}
+      aria-expanded={props.node.children.length ? (props.row.folded ? "false" : "true") : undefined}
       data-session={session().name}
       aria-level={props.row.depth + (session().project ? 2 : 1)}
       class={[
@@ -527,6 +530,7 @@ function SessionRow(props: {
                 </Show>
               </span>
             </Show>
+            <WorkersLine row={props.row} node={props.node} />
           </span>
         </Match>
         <Match when={true}>
@@ -592,6 +596,36 @@ function SectionHead(props: { row: FlatRow; node: SectionNode; cursor: boolean; 
   );
 }
 
+/** A row's workers in one line, by state; a click shows or folds their rows. */
+function WorkersLine(props: { row: FlatRow; node: SessionNode | RunNode }) {
+  const app = useApp();
+  const workers = () => props.node.children.map(({ session }) => session);
+  return (
+    <Show when={workers().length}>
+      <button
+        type="button"
+        class="tree-workers"
+        tabindex="-1"
+        title={workers()
+          .map((worker) => `${worker.name}: ${stateNames[visibleAgentState(worker)]}`)
+          .join("\n")}
+        onClick={(event) => {
+          event.stopPropagation();
+          app.sidebar.toggleFold(props.node);
+        }}
+      >
+        <Icon slot={props.row.folded ? "chevron_right" : "chevron_down"} />
+        <span class="tree-worker-marks" aria-hidden="true">
+          <For each={workers().slice(0, 6)} keyed={(worker) => worker.name}>
+            {(worker) => <i class={visibleAgentState(worker())} />}
+          </For>
+        </span>
+        {workersLine(workers())}
+      </button>
+    </Show>
+  );
+}
+
 /** A flow run that spawned workers, above them; opens the run page. */
 function RunHead(props: { row: FlatRow; node: RunNode; cursor: boolean; onPick: () => void }) {
   const app = useApp();
@@ -602,15 +636,19 @@ function RunHead(props: { row: FlatRow; node: RunNode; cursor: boolean; onPick: 
       aria-level={props.row.depth + 2}
       class={["tree-row", "tree-run", { cursor: props.cursor }]}
       style={{ "--depth": String(props.row.depth) }}
-      title={`Flow run ${props.node.label}: the workers below are its. Click to open the run.`}
+      aria-expanded={props.row.folded ? "false" : "true"}
+      title={`Flow run ${props.node.label}. Click to open the run.`}
       onClick={() => {
         props.onPick();
         openRun(app, props.node.run);
       }}
     >
       <Icon slot="flows" />
-      <span class="tree-run-label">
-        {props.node.flow} <span class="tree-run-id">#{props.node.run}</span>
+      <span class="tree-text">
+        <span class="tree-run-label">
+          {props.node.flow} <span class="tree-run-id">#{props.node.run}</span>
+        </span>
+        <WorkersLine row={props.row} node={props.node} />
       </span>
     </li>
   );

@@ -6,16 +6,19 @@ import { SidebarModel } from "../src/sidebar/tree/model";
 import { groups } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
+/** Sessions by name; "worker<parent" is a worker of `parent`. */
 function setup(names: readonly string[] = ["a", "b", "c"]) {
-  const sessions = names.map(
-    (name) =>
-      ({
-        name,
-        project: "",
-        launch: { agent: "claude" },
-        runtime: { alive: true, state: "idle" },
-      }) as unknown as SessionView,
-  );
+  const sessions = names.map((each) => {
+    const [name, parent] = each.split("<");
+    return {
+      name,
+      label: "",
+      project: "",
+      launch: { agent: parent ? "" : "claude" },
+      runtime: { alive: true, state: "idle" },
+      worker: parent ? { enabled: true, parent } : undefined,
+    } as unknown as SessionView;
+  });
   const layers = new Value<{ device: Record<string, unknown> }>({ device: {} });
   const services = {
     sessions: {
@@ -96,6 +99,57 @@ describe("sidebar navigation", () => {
     model.selectPosition(1);
     expect(model.stepFile(1)).toBe(second);
     expect(model.stepFile(1)).toBe(first);
+  });
+});
+
+describe("rolled-up workers", () => {
+  const names = (model: SidebarModel) =>
+    model.agentRows().flatMap(({ node }) => (node.kind === "session" ? [node.name] : []));
+  const row = (model: SidebarModel, name: string) =>
+    model.agentRows().find(({ node }) => node.kind === "session" && node.name === name)!.node;
+  const crew = ["a", "a1<a", "a2<a", "b", "b1<b", "c"];
+
+  it("show while their agent or one of them has focus", () => {
+    const { model, workspace } = setup(crew);
+    expect(names(model)).toEqual(["a", "b", "c"]);
+    workspace.show("terminal", { session: "a" });
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "c"]);
+    workspace.show("terminal", { session: "a2" });
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "c"]);
+    // A screen over the terminal changes nothing; another agent does.
+    workspace.open("board", {});
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "c"]);
+    workspace.show("terminal", { session: "b" });
+    expect(names(model)).toEqual(["a", "b", "b1", "c"]);
+  });
+
+  it("stay as unfolded or folded by hand, the latter until focus moves on", () => {
+    const { model, workspace } = setup(crew);
+    model.toggleFold(row(model, "a"));
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "c"]);
+    workspace.show("terminal", { session: "b" });
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "b1", "c"]);
+    model.toggleFold(row(model, "b"));
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "c"]);
+    workspace.show("terminal", { session: "c" });
+    workspace.show("terminal", { session: "b" });
+    expect(names(model)).toEqual(["a", "a1", "a2", "b", "b1", "c"]);
+  });
+
+  it("are stepped through all the same, and take no number", () => {
+    const { model, workspace } = setup(crew);
+    const seen = crew.map(() => model.stepSession(1));
+    expect(seen).toEqual(["a", "a1", "a2", "b", "b1", "c"]);
+    expect(names(model)).toEqual(["a", "b", "c"]);
+    model.selectPosition(1);
+    expect(model.selectPosition(2)).toBe("b");
+    expect(session(workspace)).toBe("b");
+  });
+
+  it("are listed while a filter looks for them", () => {
+    const { model } = setup(crew);
+    model.filter.set("b1");
+    expect(names(model)).toEqual(["b1"]);
   });
 });
 

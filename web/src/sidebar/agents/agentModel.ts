@@ -48,6 +48,15 @@ export const resumableAgent = (s: SessionView) =>
   !s.runtime?.autoResumePending &&
   s.launch?.resumeSupported === true;
 
+/** A roll-up's line: how many workers, then what most needs a look. */
+export function workersLine(workers: readonly SessionView[]): string {
+  const states = workers.map(visibleAgentState);
+  const count = (state: string) => states.filter((each) => each === state).length;
+  const total = `${workers.length} worker${workers.length === 1 ? "" : "s"}`;
+  if (count("down")) return `${total} · ${count("down")} stopped`;
+  return `${total} · ${count("working") ? `${count("working")} working` : "idle"}`;
+}
+
 /** The daemon's `check_name` rule (`session/validation.rs`): names are tmux targets. */
 export function sessionNameError(name: string): string | null {
   if (!name) return null;

@@ -11,7 +11,8 @@
 //! project sessions other than hosts, errands and workers.
 //!
 //! The agent list also has a section of the agents that need the user, above everything, and
-//! folds each project's stopped agents under one row at its end.
+//! folds each project's stopped agents under one row at its end, and rolls workers up into
+//! their agent's or run's row.
 //!
 //! Open files: file readers and diffs in workspace order, listed by the Code screen. They
 //! keep separate preview collections: Files and Git share one, Search has its own.
@@ -97,6 +98,8 @@ export interface AgentTreeInput {
   readonly needsYou?: ReadonlySet<string>;
   /** Fold each project's stopped agents under one row, except those open in a pane. */
   readonly foldStopped?: { readonly except: ReadonlySet<string> };
+  /** Workers start folded into their parent's row. */
+  readonly rollUp?: boolean;
   /** Leave out projects without a shown session, as a text filter does. */
   readonly hideEmpty?: boolean;
 }
@@ -108,6 +111,7 @@ export function agentTree({
   projectVisible = () => true,
   needsYou = new Set(),
   foldStopped,
+  rollUp = false,
   hideEmpty = false,
 }: AgentTreeInput): TreeNode[] {
   const rows = sessions.filter((session) => projectVisible(session.project, session.ephemeral));
@@ -145,20 +149,21 @@ export function agentTree({
     else top.push(session);
   }
 
-  const node = (session: SessionView, depth: number): SessionNode => ({
-    kind: "session",
-    id: sessionNodeId(session.name),
-    name: session.name,
-    role: sessionRole(session),
-    session,
-    children:
-      depth > 32
-        ? []
-        : (workersByParent.get(session.name) ?? [])
-            .slice()
-            .sort(byRow)
-            .map((worker) => node(worker, depth + 1)),
-  });
+  const node = (session: SessionView, depth: number): SessionNode => {
+    const workers = depth > 32 ? [] : (workersByParent.get(session.name) ?? []);
+    return {
+      kind: "session",
+      id: sessionNodeId(session.name),
+      name: session.name,
+      role: sessionRole(session),
+      session,
+      startsFolded: rollUp && workers.length > 0,
+      children: workers
+        .slice()
+        .sort(byRow)
+        .map((worker) => node(worker, depth + 1)),
+    };
+  };
 
   // Count over the whole catalog, filtered or not.
   const active = new Map<string, number>();
@@ -194,6 +199,7 @@ export function agentTree({
             label,
             flow: parsed.flow,
             run: parsed.run,
+            startsFolded: rollUp,
             children: workers
               .slice()
               .sort(byRow)

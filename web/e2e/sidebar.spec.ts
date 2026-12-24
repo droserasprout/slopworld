@@ -373,8 +373,12 @@ test("on a narrow screen the bottom bar opens the agent list and the screens", a
   }
 
   // Code shows its list, then the file with a way back.
-  await bar.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Code", exact: true }).click();
+  await bar.getByRole("button", { name: "Command palette" }).click();
+  await page
+    .getByRole("dialog", { name: "Command palette" })
+    .locator(".palette-item")
+    .filter({ hasText: /^Code/ })
+    .click();
   await openNotes(page);
   const code = page.getByRole("complementary", { name: "Code" });
   await expect(code).toBeHidden();
@@ -386,6 +390,26 @@ test("on a narrow screen the bottom bar opens the agent list and the screens", a
   await page.setViewportSize({ width: 1280, height: 760 });
   await expect(bar).toHaveCount(0);
   await expect(page.locator(".topbar").getByRole("button", { name: "Settings" })).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+
+  test("the palette is a sheet with its field at the bottom, and raises no keyboard by itself", async ({ page }) => {
+    await page.locator(".bottom-bar").getByRole("button", { name: "Command palette" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    const field = dialog.getByRole("textbox");
+    await expect(dialog).toBeFocused();
+    const [sheet, input] = [(await dialog.boundingBox())!, (await field.boundingBox())!];
+    expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)]).toEqual([0, 390, 760]);
+    expect(input.y).toBeGreaterThan((await dialog.locator(".palette-list").boundingBox())!.y);
+    await dialog.getByRole("button", { name: "Agents" }).tap();
+    await dialog.locator(".palette-item").filter({ hasText: "E2E-Shell" }).first().tap();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");
+    // Nothing that takes text has focus, so the soft keyboard stays down.
+    expect(await page.evaluate(() => document.activeElement?.matches("input, textarea") ?? false)).toBe(false);
+  });
 });
 
 test("a row's action button leaves with the pointer once the tree loses focus", async ({ page }) => {

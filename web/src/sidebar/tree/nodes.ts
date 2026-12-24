@@ -15,6 +15,8 @@ export interface SessionNode {
   readonly name: string;
   readonly role: SessionRole;
   readonly session: SessionView;
+  /** Its workers are rolled up until opened, as a section's rows are. */
+  readonly startsFolded?: boolean;
   readonly children: readonly SessionNode[];
 }
 
@@ -62,6 +64,7 @@ export interface RunNode {
   readonly label: string;
   readonly flow: string;
   readonly run: string;
+  readonly startsFolded?: boolean;
   readonly children: readonly SessionNode[];
 }
 
@@ -91,7 +94,7 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
   const rows: FlatRow[] = [];
   const walk = (nodes: readonly TreeNode[], depth: number) => {
     for (const node of nodes) {
-      const isFolded = folded.has(node.id) !== (node.kind === "section" && node.startsFolded === true);
+      const isFolded = folded.has(node.id) !== ("startsFolded" in node && node.startsFolded === true);
       rows.push({ node, depth, folded: isFolded });
       if (!isFolded) walk(node.children, node.kind === "project" || node.kind === "section" ? depth : depth + 1);
     }
@@ -100,9 +103,22 @@ export function flatten(roots: readonly TreeNode[], folded: ReadonlySet<string>)
   return rows;
 }
 
+/** Every agent and run whose workers are rolled up. */
+export function rollUps(roots: readonly TreeNode[]): (SessionNode | RunNode)[] {
+  return roots.flatMap((node) => [
+    ...((node.kind === "session" || node.kind === "run") && node.startsFolded ? [node] : []),
+    ...rollUps(node.children),
+  ]);
+}
+
 /** Session names in display order, for position and cycling shortcuts; second rows do not count. */
 export function sessionOrder(rows: readonly FlatRow[]): string[] {
   return rows.flatMap(({ node }) =>
     node.kind === "session" && !node.id.startsWith(attentionNodeId("")) ? [node.name] : [],
   );
+}
+
+/** The sessions Alt+1..0 count: rows at the left edge, so workers do not move an agent's number. */
+export function numberedSessions(rows: readonly FlatRow[]): string[] {
+  return sessionOrder(rows.filter(({ depth }) => depth === 0));
 }

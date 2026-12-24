@@ -83,11 +83,49 @@ test("the palette has a command per Settings page and the View names", async ({ 
   }
 });
 
+test("the box opens the palette over it, and a first character picks what it lists", async ({ page }) => {
+  await tree(page).locator("[data-session]").filter({ hasText: "E2E-Shell" }).click();
+  const box = page.locator(".topbar").getByRole("button", { name: "Command palette" });
+  const place = (await box.boundingBox())!;
+  await box.click();
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  const query = dialog.getByRole("textbox");
+  await expect(query).toBeFocused();
+  const over = (await dialog.boundingBox())!;
+  expect(over.y).toBeCloseTo(place.y, 0);
+  expect(over.x).toBeLessThanOrEqual(place.x);
+  expect(over.x + over.width).toBeGreaterThanOrEqual(place.x + place.width);
+
+  // At rest: the focused session's actions, then what to create and where to go.
+  const groups = dialog.locator(".palette-group");
+  await expect(groups.first()).toHaveText("E2E-Shell");
+  await expect(groups.filter({ hasText: /^New in / })).toHaveCount(1);
+  await expect(groups.last()).toHaveText("Go to");
+
+  const scope = (name: string) => dialog.getByRole("group", { name: "Search in" }).getByRole("button", { name });
+  await query.fill("@shell");
+  await expect(scope("Agents")).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.locator(".palette-title").first()).toContainText("Shell");
+  // A tab keeps what was typed.
+  await scope("Commands").click();
+  await expect(query).toHaveValue(">shell");
+  await expect(query).toBeFocused();
+  await query.fill("+");
+  await expect(dialog.locator(".palette-item").filter({ hasText: "Host shell" })).toBeVisible();
+  await query.fill("e2e-shell");
+  await expect(dialog.locator(".palette-item").first()).toContainText("E2E-Shell");
+  await query.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".pane-head")).toContainText("E2E-Shell");
+});
+
 test("the palette lists recent commands first and keeps a level's filter when going back", async ({ page }) => {
   await palette(page, "View: Zoom In");
   await palette(page, "View: Zoom Out");
   await page.keyboard.press("Control+`");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog.locator(".palette-group").filter({ hasText: "Recently" })).toBeVisible();
+  await dialog.getByRole("textbox").fill(">");
   await expect(dialog.locator(".palette-group").first()).toHaveText("Recently");
   await expect(dialog.locator(".palette-item").first()).toContainText("View: Zoom Out");
   await expect(dialog.locator(".palette-item").nth(1)).toContainText("View: Zoom In");

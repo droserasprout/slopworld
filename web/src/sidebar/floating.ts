@@ -5,6 +5,13 @@ import type { AppContext } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { softKeyboardOpen } from "../platform/viewport";
 
+/** Leave the soft keyboard down when it is down: the next focus request only shows its pane. */
+export function keepKeyboardDown(app: AppContext): void {
+  // A narrow window under a mouse has a hardware keyboard and wants the terminal focused.
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  app.workspace.quietFocus.set(touch && !softKeyboardOpen());
+}
+
 /**
  * Run a pick from the agent list. On a narrow screen, close the list once the pick is shown,
  * and leave the soft keyboard down when it was down: the pick only shows the pane.
@@ -14,9 +21,7 @@ export function pickFromSidebar(app: AppContext, show: () => void): void {
     show();
     return;
   }
-  // A narrow window under a mouse has a hardware keyboard and wants the terminal focused.
-  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  app.workspace.quietFocus.set(touch && !softKeyboardOpen());
+  keepKeyboardDown(app);
   show();
   app.workspace.agentsOpen.set(false);
 }

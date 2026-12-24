@@ -22,9 +22,9 @@ Remote connections compress contents, diffs, listings and search results.
 
 ## Open a file by name
 
-In the command palette, type two or more letters of a file name, optionally
-followed by a space and a folder name (`palette web`). **Files: Open File…** lists
-files only. Results come from the filtered checkouts, skip Git-ignored files, and
+In the command palette, type two or more letters of a file name, optionally followed by a
+space and a folder name (`palette web`). Start with **/**, or run **Files: Open File…**, to
+list files only. Results come from the filtered checkouts, skip Git-ignored files, and
 include hidden files when Code shows them. A file no reader can show is
 selected in Code instead.
 

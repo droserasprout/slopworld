@@ -410,6 +410,44 @@
 }
 
 /* A flow run that spawned workers, above them. */
+/* A parent's workers in one line under it. */
+.tree-workers {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tree-workers:hover {
+  color: var(--fg);
+}
+.tree-workers .icon {
+  font-size: 0.8em;
+  color: var(--fg-faint);
+}
+.tree-worker-marks {
+  display: flex;
+  gap: 3px;
+}
+.tree-worker-marks i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--down);
+}
+.tree-worker-marks .working {
+  background: var(--working);
+}
+.tree-worker-marks .idle {
+  background: var(--idle);
+}
 .tree-run {
   color: var(--fg-muted);
   font-size: var(--text-sm);

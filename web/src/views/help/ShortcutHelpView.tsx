@@ -97,7 +97,7 @@ function ShortcutHelpView() {
     if (positions.length) {
       grouped.set("Navigation", [
         ...(grouped.get("Navigation") ?? []),
-        ["Alt+1..9, Alt+0", "Select a session by its position in the workspace tree"],
+        ["Alt+1..9, Alt+0", "Select a session by its position in the agent list, workers not counted"],
       ]);
     }
     return [...grouped]
