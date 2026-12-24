@@ -218,6 +218,21 @@ test("splitting and closing panes keep the surviving terminal mounted where it w
   await expect(input).toBeFocused();
 });
 
+test.describe("with reduced motion", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("a sidebar pick moves the keyboard between terminals stacked in one group", async ({ page }) => {
+    await openShell(page);
+    // Dropped in the middle of a group, a session stacks there.
+    await sessionButton(page, otherShellName).dragTo(page.locator(".group-body"));
+    await expect(page.locator(".terminal-view")).toHaveCount(2);
+    for (const name of [shellName, otherShellName, shellName]) {
+      await sessionButton(page, name).click();
+      await expect(page.getByRole("textbox", { name: `Terminal input for ${name}` })).toBeFocused();
+    }
+  });
+});
+
 test("the gear brings a Settings tab hidden behind a terminal forward instead of closing it", async ({ page }) => {
   const gear = page.getByRole("button", { name: "Settings", exact: true });
   const topName = page.locator(".topbar-context .topbar-name");
