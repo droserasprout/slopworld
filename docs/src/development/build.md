@@ -22,14 +22,18 @@ For packages see [Linux installation](../installation/linux.md); for a container
 ## Build and install
 
 Install the [runtime dependencies](../installation/linux.md#requirements) first.
-`just install` builds and installs the daemon, CLI and systemd user service:
+Then build and install the daemon, with the browser client inside, the CLI and the
+systemd user service:
 
 ```sh
 git clone https://github.com/droserasprout/slopworld.git
 cd slopworld
 just tools-check-requirements
-just install
+just client-install
+just BUILD=release install
 ```
+
+The service is now running: [open the client](../installation/linux.md#open-the-client).
 
 | Command | Builds |
 | --- | --- |
@@ -40,11 +44,14 @@ just install
 | `just client-package` | Desktop app packages in `dist/client` (run on Debian 13) |
 | `just docker-image` | Sidecar image `slopworld:local` (`CONTAINER`, default `podman`) |
 
-Builds are Debug; `just BUILD=release build` builds Release. Debug `slopd` serves
-`web/dist` from disk. Release `slopd` embeds `SLOPWORLD_DIST` (failing without its
+The block above installs a Release build. Without `BUILD=release`, recipes build Debug,
+and a Debug `slopd` serves `web/dist` from disk: run `just client-build` first, or the
+page is a 404. Release `slopd` embeds `SLOPWORLD_DIST` (failing without its
 `index.html`), else `web/dist` with a staleness warning. `just BUILD=release install`
-embeds a fresh bundle from `target/release/web` unless `SLOPWORLD_DIST` is set; run
-`just client-install` once first. `just clean` removes build and coverage output.
+embeds a fresh bundle from `target/release/web` unless `SLOPWORLD_DIST` is set. Run
+`just client-install` once before any client build.
+
+`just clean` removes build and coverage output.
 
 ## Checks
 
