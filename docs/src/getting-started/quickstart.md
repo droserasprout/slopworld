@@ -33,6 +33,12 @@ the daemon host, and save. Agents can write there; for more paths or read-only a
 
 1. Open **[+] > Agent > Custom**, name it and select the project.
 2. Leave **Worktree** at **Main checkout** and select your CLI's preset under **Command**.
+
+   For `claude` and `codex`, the first agent also needs a profile: SlopWorld's own copy of
+   the CLI's configuration, shared by the agents that use it. You cannot save without one.
+   Choose **Import from this computer** to copy your settings, or **Start empty**. Logins
+   are never copied, so log in once in the agent's terminal. See
+   [Agent configuration](../sandbox/sandbox-presets.md#agent-configuration).
 3. Enable the **Sandbox** presets the project needs.
 4. Check **Preview**, then save.
 5. Select the agent in the Agents tree. Press **S** to start it if stopped and **T** to open
