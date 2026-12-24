@@ -138,6 +138,44 @@ impl Fixture {
             .unwrap()
     }
 
+    /// The data directory of the task records.
+    fn data(&self) -> PathBuf {
+        self._manager.cfg_path().parent().unwrap().join("data")
+    }
+
+    fn record(&self, id: &str) -> PathBuf {
+        self.data().join("tasks").join(format!("{id}.toml"))
+    }
+
+    /// `task` failed because its round could not be recorded: the reason is on disk, and
+    /// the round's one run ended without a verdict.
+    async fn assert_unrecorded(&self, task: &Task) {
+        let saved = crate::tasks::Tasks::load_records(&self.data())
+            .unwrap()
+            .get_any(&task.id)
+            .unwrap();
+        assert_eq!(saved.status, Status::Failed);
+        let note = saved.note.unwrap();
+        assert!(
+            note.starts_with("Built it.\n\nChecks did not run: injected persistence failure"),
+            "{note}"
+        );
+        let gate = saved.gate.unwrap();
+        assert!(gate.runs.is_empty(), "{gate:?}");
+        assert!(gate.reason.contains("injected persistence failure"));
+        let checks = Checks::new(&self.app);
+        for _ in 0..200 {
+            let runs = checks.worktree_runs(PROJECT, TREE).await;
+            assert_eq!(runs.len(), 1);
+            if runs[0].status.is_terminal() {
+                assert_eq!(runs[0].status, RunStatus::Canceled);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the round's run was not canceled");
+    }
+
     /// The task once it leaves `checking`.
     async fn settled(&self, id: &str) -> Task {
         for _ in 0..600 {
@@ -380,6 +418,87 @@ async fn a_restart_delivers_the_failure_an_earlier_daemon_had_not() {
     let gate = failed.gate.unwrap();
     assert!(gate.reason.contains("could not reach the worker"));
     assert_eq!((gate.attempts, gate.hand_back.as_str()), (1, ""));
+}
+
+/// The delivery of an older finish's failure gives up late: the task it would fail is on a
+/// newer finish, whose own first failure is pending.
+#[tokio::test]
+async fn a_late_undeliverable_failure_leaves_the_next_finish_alone() {
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let failed = |round: &str| Gate {
+        round: round.into(),
+        attempts: 1,
+        hand_back: format!("{round} failed."),
+        ..Gate::default()
+    };
+    let mut older = task.clone();
+    older.status = Status::Working;
+    older.gate = Some(failed("round-1"));
+    let (id, newer) = (task.id.clone(), failed("round-2"));
+    let gate = Some(newer.clone());
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            tasks.update_gated(STATE, "worker", &id, Status::Working, None, gate, None)
+        })
+        .await
+        .unwrap();
+    // The worker is not running.
+    deliver_failure(&fixture.app, &older).await.unwrap();
+    let kept = fixture.get(&task.id).await;
+    assert_eq!(kept.status, Status::Working, "{:?}", kept.note);
+    assert_eq!(kept.gate, Some(newer));
+}
+
+#[tokio::test]
+async fn runs_that_cannot_be_recorded_are_canceled_and_fail_the_finish() {
+    let fixture = Fixture::new("sleep 30", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    *fixture._manager.finish_round_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    // The task is `checking` on disk; the next write names its runs.
+    let fault = async {
+        reached.notified().await;
+        crate::paths::fail_next_write(&fixture.record(&task.id));
+        release.notify_one();
+    };
+    let (finished, ()) = tokio::join!(fixture.finish(&task.id, None), fault);
+    let finished = finished.unwrap();
+    assert_eq!(finished.status, Status::Failed);
+    fixture.assert_unrecorded(&finished).await;
+}
+
+/// The same after a restart, where the task still names the runs of the stopped daemon.
+#[tokio::test]
+async fn a_restarted_round_that_cannot_be_recorded_fails_the_finish() {
+    let fixture = Fixture::new("sleep 30", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let id = task.id.clone();
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            let gate = Gate {
+                project_id: PROJECT.into(),
+                worktree_id: TREE.into(),
+                finish_note: "Built it.".into(),
+                ..Gate::default()
+            };
+            let gate = Some(gate);
+            tasks.update_gated(STATE, "worker", &id, Status::Checking, None, gate, None)?;
+            tasks.set_gate_runs(&id, vec!["stopped".into()])
+        })
+        .await
+        .unwrap();
+    crate::paths::fail_next_write(&fixture.record(&task.id));
+    FinishGates::new(&fixture.app).rearm().await;
+    fixture
+        .assert_unrecorded(&fixture.get(&task.id).await)
+        .await;
 }
 
 #[tokio::test]

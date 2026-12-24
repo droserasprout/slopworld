@@ -305,6 +305,8 @@ mod tests;
 
 #[cfg(test)]
 static WRITE_FAULTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+#[cfg(test)]
+static NEXT_WRITE_FAULTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// Scoped failure for a file or directory subtree at the persistence boundary,
 /// independent of temp naming and process privileges.
@@ -317,6 +319,13 @@ pub(crate) fn fail_writes(path: &Path) -> WriteFault {
     WriteFault(path.to_owned())
 }
 
+/// Fails only the next write to a file, or below a directory: what the caller writes after
+/// the failure succeeds.
+#[cfg(test)]
+pub(crate) fn fail_next_write(path: &Path) {
+    NEXT_WRITE_FAULTS.lock().unwrap().push(path.to_owned());
+}
+
 #[cfg(test)]
 impl Drop for WriteFault {
     fn drop(&mut self) {
@@ -326,6 +335,14 @@ impl Drop for WriteFault {
 
 #[cfg(test)]
 pub(crate) fn check_write_fault(path: &Path) -> Result<()> {
+    let mut next = NEXT_WRITE_FAULTS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(at) = next.iter().position(|fault| path.starts_with(fault)) {
+        next.remove(at);
+        anyhow::bail!("injected persistence failure");
+    }
+    drop(next);
     anyhow::ensure!(
         !WRITE_FAULTS
             .lock()

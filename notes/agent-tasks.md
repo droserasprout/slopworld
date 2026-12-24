@@ -49,7 +49,11 @@ The recipient may only fail a `checking` task. A worker exit marks `worker_exite
 instead of failing the task; the round then settles it. A failed round returns the task
 to `working` before the failure is delivered, so the worker's next finish is not refused
 as `checking`; the record keeps the failure's text (`hand_back`) until it is delivered, so a
-restart sends it again; if delivery fails, the task fails.
+restart sends it again; if delivery fails, the task fails. The wait for the worker is long,
+so under the submission's admission the delivery checks that the task still owes that
+failure, and drops it otherwise. `round` names the finish it belongs to: `attempts` starts
+again after a follow-up, so it cannot tell a late delivery from the next finish's first
+failure.
 
 Structured results (`tasks/result.rs`): a sender may declare result fields when it creates
 or spawns (`--result name=text|int|bool|a|b`). The recipient's `finish` must then supply

@@ -557,16 +557,16 @@ impl Tasks {
         self.persist(task, order, &Writer::Daemon).map(Some)
     }
 
-    /// The worker received the failure of its round `attempts`: a restart must not send it
+    /// The worker received the failure of its finish `round`: a restart must not send it
     /// again. A later finish has its own record, which this leaves alone.
-    pub(crate) fn handed_back(&mut self, id: &str, attempts: u32) -> Result<()> {
+    pub(crate) fn handed_back(&mut self, id: &str, round: &str) -> Result<()> {
         let Some(entry) = self.entry(id) else {
             return Ok(());
         };
         let mut task = entry.task.clone();
         let order = entry.order;
         match &mut task.gate {
-            Some(gate) if gate.attempts == attempts && !gate.hand_back.is_empty() => {
+            Some(gate) if gate.round == round && !gate.hand_back.is_empty() => {
                 gate.hand_back.clear();
             }
             _ => return Ok(()),

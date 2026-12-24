@@ -1209,6 +1209,67 @@ async fn a_failed_round_an_earlier_daemon_left_reaches_the_worker_once() {
     assert_eq!(task.gate.unwrap().hand_back, "");
 }
 
+/// A failure waits until its worker is ready; what the task became meanwhile decides.
+#[tokio::test]
+async fn a_failed_round_whose_task_moved_on_while_it_waited_is_not_sent() {
+    use crate::tasks::{Gate, Status};
+    for next in [Status::Canceled, Status::Checking] {
+        let (manager, mut rx, task) = task_worker_delivery_fixture().await;
+        spawn_followup_receiver(&manager).await;
+        let app = crate::application::Application::from_runtime(&manager);
+        let update = async |status: Status, gate: Gate| {
+            let (who, id) = (task.to_id.clone(), task.id.clone());
+            let gate = Some(gate);
+            let updated = manager.task_store().run(move |tasks| {
+                tasks.update_gated(&who, "worker", &id, status, None, gate, None)
+            });
+            updated.await.unwrap()
+        };
+        let failed = Gate {
+            round: "round-1".into(),
+            attempts: 1,
+            hand_back: "Checks failed: fix them.".into(),
+            ..Default::default()
+        };
+        let owed = update(Status::Working, failed).await;
+        let screen = {
+            let mut live = manager.live.write().await;
+            live.get_mut("worker").unwrap().screen.take()
+        };
+        let delivery = crate::application::finish_gate::deliver_failure(&app, &owed);
+        tokio::pin!(delivery);
+        let waited = tokio::time::timeout(Duration::from_millis(300), delivery.as_mut()).await;
+        assert!(waited.is_err(), "the worker is not ready");
+        if next == Status::Canceled {
+            let ids = std::slice::from_ref(&task.id);
+            let canceled = manager
+                .task_store()
+                .cancel_tasks_async("host", "host", ids, true);
+            assert_eq!(canceled.await.unwrap().committed, ids);
+        } else {
+            let again = Gate {
+                round: "round-2".into(),
+                attempts: 1,
+                ..Default::default()
+            };
+            update(next, again).await;
+        }
+        let moved_on = manager.task_store().task_any_async(&task.id).await.unwrap();
+        manager.live.write().await.get_mut("worker").unwrap().screen = screen;
+        tokio::time::timeout(Duration::from_secs(30), delivery)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(rx.try_recv().is_err(), "{next:?}: the old failure was sent");
+        let after = manager.task_store().task_any_async(&task.id).await.unwrap();
+        let state = |task: Option<crate::tasks::Task>| {
+            let task = task.unwrap();
+            (task.status, task.note, task.gate.unwrap().round)
+        };
+        assert_eq!(state(after), state(moved_on));
+    }
+}
+
 #[tokio::test]
 async fn followup_wait_allows_lifecycle_and_rejects_a_replaced_run() {
     let (manager, mut rx) = delivery_fixture().await;

@@ -104,6 +104,7 @@ impl FinishGates {
             return Ok(Some(task));
         }
         let gate = Gate {
+            round: crate::storage_id::allocate(|_| Ok(false))?,
             attempts,
             finish_note: note.unwrap_or_default(),
             project_id: gated.project_id.clone(),
@@ -147,8 +148,8 @@ impl FinishGates {
             let undelivered = task
                 .gate
                 .as_ref()
-                .is_some_and(|gate| !gate.hand_back.is_empty());
-            if task.status == Status::Working && undelivered {
+                .is_some_and(|gate| task.owes_hand_back(&gate.round));
+            if undelivered {
                 // Not awaited: the worker may need this daemon's API to become ready.
                 let app = self.app.clone();
                 tokio::spawn(async move {
@@ -411,22 +412,25 @@ impl Watcher {
 /// Sends a failed round's text to the worker, then forgets it; a worker that cannot get it
 /// fails the task. A daemon that stops first sends it again (`rearm`), also when it stops
 /// between the two: a worker told twice still finishes, one never told waits forever.
-async fn deliver_failure(app: &Application, task: &Task) -> Result<()> {
+/// `task` is a snapshot and the wait for the worker is long: a failure the task no longer
+/// owes by then is dropped, and never touches the record of a later finish.
+pub(crate) async fn deliver_failure(app: &Application, task: &Task) -> Result<()> {
     let Some(gate) = &task.gate else {
         return Ok(());
     };
-    if let Err(error) = hand_back(app, task, &gate.hand_back).await {
-        return unreachable(app, task, gate.attempts, &format!("{error:#}")).await;
+    if let Err(error) = hand_back(app, task, gate).await {
+        return unreachable(app, task, &gate.round, &format!("{error:#}")).await;
     }
-    let (id, attempt) = (task.id.clone(), gate.attempts);
+    let (id, round) = (task.id.clone(), gate.round.clone());
     app.sessions
         .task_store()
-        .run(move |tasks| tasks.handed_back(&id, attempt))
+        .run(move |tasks| tasks.handed_back(&id, &round))
         .await
 }
 
-/// Sends a failed round to the worker as its next input, as a follow-up would be.
-async fn hand_back(app: &Application, task: &Task, text: &str) -> Result<()> {
+/// Sends a failed round to the worker as its next input, as a follow-up would be, unless
+/// the task no longer owes it.
+async fn hand_back(app: &Application, task: &Task, gate: &Gate) -> Result<()> {
     let name = app
         .sessions
         .session_cfg_by_identity(&task.to_id)
@@ -434,46 +438,54 @@ async fn hand_back(app: &Application, task: &Task, text: &str) -> Result<()> {
         .map(|session| session.name)
         .context("the worker is gone")?;
     let target = Configuration::new(app)
-        .session_request(async { app.sessions.prepare_followup(&name, text).await })
+        .session_request(async {
+            app.sessions
+                .prepare_followup_for(&name, &task.to_id, &gate.hand_back)
+                .await
+        })
         .await?;
     app.sessions.wait_followup(&target).await?;
-    let (sessions, text) = (app.sessions.clone(), text.to_owned());
+    let sessions = app.sessions.clone();
+    let (id, round, text) = (task.id.clone(), gate.round.clone(), gate.hand_back.clone());
     Configuration::new(app)
         .session_request(async {
             let delivering = sessions.clone();
             sessions
-                .owned_session_operation(
-                    async move { delivering.submit_followup(&target, &text).await },
-                )
+                .owned_session_operation(async move {
+                    // Task changes need the shared boundary, so none lands between this
+                    // read and the submission.
+                    let current = delivering.task_store().task_any_async(&id).await?;
+                    if !current.is_some_and(|task| task.owes_hand_back(&round)) {
+                        return Ok(());
+                    }
+                    delivering.submit_followup(&target, &text).await
+                })
                 .await
         })
         .await
 }
 
 /// The worker could not get its failure: fail the task, unless it moved on already.
-async fn unreachable(app: &Application, task: &Task, attempt: u32, error: &str) -> Result<()> {
+async fn unreachable(app: &Application, task: &Task, round: &str, error: &str) -> Result<()> {
     let (id, identity) = (task.id.clone(), task.to_id.clone());
+    let round = round.to_owned();
     let note = format!("Checks failed and could not reach the worker: {error}");
     let failed = app
         .sessions
         .task_store()
         .run(move |tasks| {
-            let waiting = tasks.get_any(&id).is_some_and(|task| {
-                task.status == Status::Working
-                    && task.gate.is_some_and(|gate| gate.attempts == attempt)
-            });
-            if !waiting {
-                return Ok(None);
-            }
-            // The gate fails this finish: its record keeps why, as a settled round's does.
-            let gate = tasks
+            let Some(task) = tasks
                 .get_any(&id)
-                .and_then(|task| task.gate)
-                .map(|gate| Gate {
-                    reason: Gate::headline(&note),
-                    hand_back: String::new(),
-                    ..gate
-                });
+                .filter(|task| task.owes_hand_back(&round))
+            else {
+                return Ok(None);
+            };
+            // The gate fails this finish: its record keeps why, as a settled round's does.
+            let gate = task.gate.map(|gate| Gate {
+                reason: Gate::headline(&note),
+                hand_back: String::new(),
+                ..gate
+            });
             tasks
                 .update_gated(
                     &identity,

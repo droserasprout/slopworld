@@ -948,7 +948,13 @@ fn checking(f: &mut Fixture, note: &str, runs: &[&str]) -> Task {
             true,
         )
         .unwrap();
+    finish_round(f, &task.id, "round-1", note, runs)
+}
+
+/// The recipient's gated finish of `id`, its checks started.
+fn finish_round(f: &mut Fixture, id: &str, round: &str, note: &str, runs: &[&str]) -> Task {
     let gate = super::super::Gate {
+        round: round.into(),
         finish_note: note.into(),
         ..Default::default()
     };
@@ -956,7 +962,7 @@ fn checking(f: &mut Fixture, note: &str, runs: &[&str]) -> Task {
         .update_gated(
             "worker",
             "worker",
-            &task.id,
+            id,
             Status::Checking,
             Some("Checks running.".into()),
             Some(gate),
@@ -964,7 +970,7 @@ fn checking(f: &mut Fixture, note: &str, runs: &[&str]) -> Task {
         )
         .unwrap();
     let runs = runs.iter().map(|run| (*run).to_owned()).collect();
-    f.tasks.set_gate_runs(&task.id, runs).unwrap().unwrap()
+    f.tasks.set_gate_runs(id, runs).unwrap().unwrap()
 }
 
 #[test]
@@ -1047,9 +1053,9 @@ fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload(
         reloaded.get_any(&task.id).unwrap().gate.unwrap().hand_back
     };
     assert_eq!(pending(&f), "Checks failed. Fix it.");
-    f.tasks.handed_back(&task.id, 2).unwrap();
+    f.tasks.handed_back(&task.id, "round-2").unwrap();
     assert_eq!(pending(&f), "Checks failed. Fix it.", "another round's");
-    f.tasks.handed_back(&task.id, 1).unwrap();
+    f.tasks.handed_back(&task.id, "round-1").unwrap();
     assert_eq!(pending(&f), "");
     // The worker can report again, and the attempts outlive a daemon restart.
     f.tasks
@@ -1065,6 +1071,44 @@ fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload(
     let gate = reloaded.get_any(&task.id).unwrap().gate.unwrap();
     assert_eq!(gate.attempts, 1);
     assert_eq!(gate.finish_note, "result");
+}
+
+/// A follow-up starts the attempts again, so two finishes can both fail as attempt 1.
+#[test]
+fn a_late_delivery_leaves_the_next_finishs_first_failure_pending() {
+    let mut f = Fixture::new();
+    let retry = |text: &str| GateSettle::Retry {
+        note: "Checks failed (attempt 1 of 2).".into(),
+        hand_back: text.into(),
+    };
+    let task = checking(&mut f, "first", &["run-1"]);
+    let id = task.id.as_str();
+    let failed = f
+        .tasks
+        .settle_gate(id, &["run-1".into()], retry("The first failure."))
+        .unwrap()
+        .unwrap();
+    assert!(failed.owes_hand_back("round-1"));
+    // The worker finishes by itself before the failure reaches it, then gets a follow-up.
+    f.tasks
+        .update("worker", "worker", id, Status::Done, Some("done".into()))
+        .unwrap();
+    f.tasks
+        .reopen_for_followup(id, "worker", "host")
+        .unwrap()
+        .unwrap();
+    assert!(!f.tasks.get_any(id).unwrap().owes_hand_back("round-1"));
+    finish_round(&mut f, id, "round-2", "second", &["run-2"]);
+    f.tasks
+        .settle_gate(id, &["run-2".into()], retry("The second failure."))
+        .unwrap()
+        .unwrap();
+    f.tasks.handed_back(id, "round-1").unwrap();
+    let reloaded = Tasks::load_records(&f.root).unwrap().get_any(id).unwrap();
+    assert!(reloaded.owes_hand_back("round-2"));
+    let gate = reloaded.gate.unwrap();
+    assert_eq!(gate.attempts, 1);
+    assert_eq!(gate.hand_back, "The second failure.");
 }
 
 #[test]

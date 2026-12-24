@@ -263,6 +263,11 @@ pub struct Gate {
     pub project_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktree_id: String,
+    /// Names this finish among the task's others. `attempts` cannot: it starts again after a
+    /// follow-up, so a slow delivery of an older failure would match a newer one. Empty in
+    /// records from before the field.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub round: String,
     /// Failed rounds sent back to the worker so far; a follow-up's reopen starts again.
     #[serde(default)]
     pub attempts: u32,
@@ -305,6 +310,16 @@ impl Gate {
 }
 
 impl Task {
+    /// The worker still has to receive the failure of the finish `round`. False once it was
+    /// delivered, or the task ended, was finished again or was reopened meanwhile.
+    pub(crate) fn owes_hand_back(&self, round: &str) -> bool {
+        !self.status.is_terminal()
+            && self
+                .gate
+                .as_ref()
+                .is_some_and(|gate| gate.round == round && !gate.hand_back.is_empty())
+    }
+
     fn record_update(&mut self, sender: String, status: Status, note: Option<String>) {
         self.set_aside = None;
         self.status = status;
