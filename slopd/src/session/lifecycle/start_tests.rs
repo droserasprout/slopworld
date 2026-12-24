@@ -29,11 +29,7 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
         let unrelated = root.join("data/sessions/unrelated");
         std::fs::create_dir_all(&unrelated).unwrap();
         let token = manager
-            .mint_grant(
-                "worker".into(),
-                vec!["worker".into()],
-                crate::credentials::Level::Rw,
-            )
+            .mint_grant("worker".into(), vec!["worker".into()])
             .await
             .unwrap();
         let cap = manager
@@ -468,11 +464,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     row.role = SessionRole::Agent(AgentLifetime::Temporary);
     manager.live.write().await.insert("agent".into(), row);
     let token = manager
-        .mint_grant(
-            "agent".into(),
-            vec!["agent".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("agent".into(), vec!["agent".into()])
         .await
         .unwrap();
     let cap = manager
@@ -637,11 +629,7 @@ async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rota
     let manager = manager_for_start();
     let session = manager.config().await.sessions[0].clone();
     let manual = manager
-        .mint_grant(
-            "agent".into(),
-            vec!["agent".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("agent".into(), vec!["agent".into()])
         .await
         .unwrap();
     let old = manager
@@ -713,8 +701,8 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
         .resolve_cap(Some(token))
         .await
         .unwrap();
-    assert!(cap.allows("agent", false, crate::credentials::Level::Rw));
-    assert!(!cap.allows("other", false, crate::credentials::Level::Ro));
+    assert!(cap.allows("agent", false));
+    assert!(!cap.allows("other", false));
     assert!(plan.argv.iter().all(|arg| !arg.contains(token)));
     let secrets = plan.launch.as_ref().unwrap().secrets.as_ref().unwrap();
     assert!(
@@ -737,11 +725,7 @@ async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_gr
     cfg.sessions.push(session.clone());
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
     let manual = manager
-        .mint_grant(
-            "agent".into(),
-            vec!["agent".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("agent".into(), vec!["agent".into()])
         .await
         .unwrap();
     for fail in [true, false] {

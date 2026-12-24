@@ -201,7 +201,6 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
         Cap::Scoped(crate::credentials::AgentCredential {
             grantor: "caller".into(),
             sessions: Default::default(),
-            level: crate::credentials::Level::Rw,
             revoked: Default::default(),
         })
     };
@@ -259,7 +258,6 @@ async fn only_root_may_delete_external_files_or_force_a_removal() {
         Cap::Scoped(crate::credentials::AgentCredential {
             grantor: "caller".into(),
             sessions: Default::default(),
-            level: crate::credentials::Level::Rw,
             revoked: Default::default(),
         })
     };
@@ -324,7 +322,6 @@ async fn land_needs_the_land_permission_and_overrides_need_root() {
             Extension(Cap::Scoped(crate::credentials::AgentCredential {
                 grantor: grantor.into(),
                 sessions: Default::default(),
-                level: crate::credentials::Level::Rw,
                 revoked: Default::default(),
             })),
             None,

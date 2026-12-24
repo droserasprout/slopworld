@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    credentials::{AgentCredential, Cap, Level},
+    credentials::{AgentCredential, Cap},
     shared::protocol::routes,
 };
 use axum::{
@@ -198,11 +198,10 @@ async fn assert_initial_catalog_empty(app: &Router) {
     );
 }
 
-fn scoped_app(manager: &crate::application::Application, level: Level) -> Router {
+fn scoped_app(manager: &crate::application::Application) -> Router {
     crate::api::router(manager.clone()).layer(Extension(Cap::Scoped(AgentCredential {
         grantor: "agent".into(),
         sessions: ["agent".into()].into(),
-        level,
         revoked: Default::default(),
     })))
 }
@@ -212,11 +211,9 @@ async fn assert_scoped_routes_forbidden(
     station: &wire::Station,
     routes: &[(&str, &str)],
 ) {
-    for level in [Level::Ro, Level::Rw] {
-        let scoped = scoped_app(manager, level);
-        for (method, uri) in routes {
-            assert_error(&scoped, method, uri, Some(station), StatusCode::FORBIDDEN).await;
-        }
+    let scoped = scoped_app(manager);
+    for (method, uri) in routes {
+        assert_error(&scoped, method, uri, Some(station), StatusCode::FORBIDDEN).await;
     }
 }
 

@@ -177,11 +177,7 @@ async fn stopping_a_temporary_worker_revokes_authority_and_cleans_owned_state() 
     );
 
     let token = manager
-        .mint_grant(
-            "child".into(),
-            vec!["child".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("child".into(), vec!["child".into()])
         .await
         .unwrap();
     let cap = manager

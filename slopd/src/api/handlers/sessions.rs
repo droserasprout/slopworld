@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde_json::json;
 
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 
 use super::{ApiResult, App, err};
 
@@ -55,7 +55,7 @@ pub(crate) async fn cwd(
     Extension(cap): Extension<Cap>,
     Path(name): Path<String>,
 ) -> ApiResult<wire::PathResult> {
-    super::guard(&m, &cap, &name, Level::Ro).await?;
+    super::guard(&m, &cap, &name).await?;
     let path = m
         .sessions
         .tmux
@@ -139,7 +139,7 @@ pub(crate) async fn reset_state(
     Extension(cap): Extension<Cap>,
     Path(name): Path<String>,
 ) -> ApiResult {
-    if !cap.allows(&name, m.sessions.is_host(&name).await, Level::Rw) {
+    if !cap.allows(&name, m.sessions.is_host(&name).await) {
         return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
     }
     super::ack_result(SessionEdits::new(&m).reset_state(&name).await)
@@ -230,7 +230,7 @@ pub(crate) async fn set_label(
     Proto(q): Proto<wire::LabelReq>,
 ) -> ApiResult<wire::Ack> {
     let q: super::super::types::LabelReq = domain(q)?;
-    if !cap.allows(&name, m.sessions.is_host(&name).await, Level::Rw) {
+    if !cap.allows(&name, m.sessions.is_host(&name).await) {
         return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
     }
     super::ack_result(SessionEdits::new(&m).set_label(&name, q.label).await)

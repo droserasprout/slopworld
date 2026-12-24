@@ -1,5 +1,5 @@
 use crate::config::{Config, Daemon, SessionCfg};
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 use crate::session::test_manager;
 use crate::session::{AgentLifetime, SessionRole};
 
@@ -35,7 +35,7 @@ async fn capabilities_resolve_and_grants_stay_scoped() {
     );
 
     let token = manager
-        .mint_grant("grantor".into(), vec!["target".into()], Level::Ro)
+        .mint_grant("grantor".into(), vec!["target".into()])
         .await
         .unwrap();
     assert_eq!(manager.config_authority.grant_count().await, 1);
@@ -44,15 +44,13 @@ async fn capabilities_resolve_and_grants_stay_scoped() {
         .resolve_cap(Some(&token))
         .await
         .unwrap();
-    assert!(!cap.allows("target", false, Level::Ro));
-    assert!(!cap.allows("target", false, Level::Rw));
-    assert!(cap.allows("grantor", false, Level::Ro));
-    assert!(!manager.cap_ok(&cap, "target", Level::Ro).await);
-    assert!(!manager.cap_ok(&cap, "target", Level::Rw).await);
+    assert!(!cap.allows("target", false));
+    assert!(cap.allows("grantor", false));
+    assert!(!manager.cap_ok(&cap, "target").await);
 
     manager.revoke_grants("grantor").await.unwrap();
     assert_eq!(manager.config_authority.grant_count().await, 0);
-    assert!(!manager.cap_ok(&cap, "target", Level::Ro).await);
+    assert!(!manager.cap_ok(&cap, "target").await);
     assert!(
         manager
             .config_authority
@@ -66,14 +64,14 @@ async fn capabilities_resolve_and_grants_stay_scoped() {
 async fn minting_requires_existing_grantor_and_targets() {
     let manager = test_manager(config());
     let missing_grantor = manager
-        .mint_grant("missing".into(), vec![], Level::Ro)
+        .mint_grant("missing".into(), vec![])
         .await
         .unwrap_err()
         .to_string();
     assert!(missing_grantor.contains("no such session to grant to"));
 
     let missing_target = manager
-        .mint_grant("grantor".into(), vec!["missing".into()], Level::Ro)
+        .mint_grant("grantor".into(), vec!["missing".into()])
         .await
         .unwrap_err()
         .to_string();
@@ -82,55 +80,51 @@ async fn minting_requires_existing_grantor_and_targets() {
 
 #[tokio::test]
 async fn config_replacement_invalidates_grants_without_a_live_row() {
-    for level in [Level::Ro, Level::Rw] {
-        for name in ["grantor", "target"] {
-            let manager = test_manager(config());
-            let token = manager
-                .mint_grant("grantor".into(), vec!["target".into()], level)
-                .await
-                .unwrap();
-            let cap = manager
-                .config_authority
-                .resolve_cap(Some(&token))
-                .await
-                .unwrap();
-            let mut cfg = crate::config::Config::clone(&*manager.config().await);
-            cfg.sessions
-                .iter_mut()
-                .find(|s| s.name == name)
-                .unwrap()
-                .state_id = crate::storage_id::draft_identity();
-            cfg.sessions.sort_by_key(|session| session.name == name);
-            manager.replace_workspace_fixture(&cfg).await.unwrap();
-            assert!(!manager.cap_ok(&cap, "target", level).await);
-        }
+    for name in ["grantor", "target"] {
+        let manager = test_manager(config());
+        let token = manager
+            .mint_grant("grantor".into(), vec!["target".into()])
+            .await
+            .unwrap();
+        let cap = manager
+            .config_authority
+            .resolve_cap(Some(&token))
+            .await
+            .unwrap();
+        let mut cfg = crate::config::Config::clone(&*manager.config().await);
+        cfg.sessions
+            .iter_mut()
+            .find(|s| s.name == name)
+            .unwrap()
+            .state_id = crate::storage_id::draft_identity();
+        cfg.sessions.sort_by_key(|session| session.name == name);
+        manager.replace_workspace_fixture(&cfg).await.unwrap();
+        assert!(!manager.cap_ok(&cap, "target").await);
     }
 }
 #[tokio::test]
 async fn durable_stop_preserves_grants_but_ephemeral_removal_invalidates_them() {
-    for level in [Level::Ro, Level::Rw] {
-        for subject in ["grantor", "target"] {
-            let manager = test_manager(config());
-            manager.sync_from_config().await;
-            let token = manager
-                .mint_grant(subject.into(), vec![subject.into()], level)
-                .await
-                .unwrap();
-            let cap = manager
-                .config_authority
-                .resolve_cap(Some(&token))
-                .await
-                .unwrap();
-            manager.stop(subject).await.unwrap();
-            assert!(manager.cap_ok(&cap, subject, level).await);
-            assert!(manager.start(subject).await.is_err()); // No command in this fixture.
-            assert!(manager.cap_ok(&cap, subject, level).await);
-            manager.live.write().await.get_mut(subject).unwrap().role =
-                SessionRole::Agent(AgentLifetime::Temporary);
-            manager.stop(subject).await.unwrap();
-            manager.sync_from_config().await;
-            assert!(!manager.cap_ok(&cap, subject, level).await);
-        }
+    for subject in ["grantor", "target"] {
+        let manager = test_manager(config());
+        manager.sync_from_config().await;
+        let token = manager
+            .mint_grant(subject.into(), vec![subject.into()])
+            .await
+            .unwrap();
+        let cap = manager
+            .config_authority
+            .resolve_cap(Some(&token))
+            .await
+            .unwrap();
+        manager.stop(subject).await.unwrap();
+        assert!(manager.cap_ok(&cap, subject).await);
+        assert!(manager.start(subject).await.is_err()); // No command in this fixture.
+        assert!(manager.cap_ok(&cap, subject).await);
+        manager.live.write().await.get_mut(subject).unwrap().role =
+            SessionRole::Agent(AgentLifetime::Temporary);
+        manager.stop(subject).await.unwrap();
+        manager.sync_from_config().await;
+        assert!(!manager.cap_ok(&cap, subject).await);
     }
 }
 
@@ -139,7 +133,7 @@ async fn only_root_rotation_advances_the_root_credential_generation() {
     let manager = test_manager(config());
     let generation = manager.config_authority.root_generation();
     manager
-        .mint_grant("grantor".into(), vec!["target".into()], Level::Ro)
+        .mint_grant("grantor".into(), vec!["target".into()])
         .await
         .unwrap();
     manager.revoke_grants("grantor").await.unwrap();
@@ -181,7 +175,6 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     let cap = Cap::Scoped(crate::credentials::AgentCredential {
         grantor: "grantor".into(),
         sessions: ["grantor".into()].into(),
-        level: Level::Rw,
         revoked: Default::default(),
     });
     for bits in 0..16 {
@@ -194,19 +187,16 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
         manager.config_authority.write().await.sessions[0].permissions = role.into();
         assert_eq!(manager.worker_access(&cap, "target").await, Some(role));
         assert!(manager.worker_diagnostics_ok(&cap, "target").await);
-        assert_eq!(
-            manager.terminal_cap_ok(&cap, "target", Level::Rw).await,
-            role.terminal
-        );
+        assert_eq!(manager.terminal_cap_ok(&cap, "target").await, role.terminal);
         assert_eq!(
             manager.worker_lifecycle_ok(&cap, "target").await,
             role.lifecycle
         );
         assert!(
-            !manager.cap_ok(&cap, "target", Level::Rw).await,
-            "relationship is not a generic write grant"
+            !manager.cap_ok(&cap, "target").await,
+            "relationship is not a generic grant"
         );
-        assert!(!manager.terminal_cap_ok(&cap, "unrelated", Level::Ro).await);
+        assert!(!manager.terminal_cap_ok(&cap, "unrelated").await);
     }
     // Renaming preserves the relationship; replacing a parent at the same name does not.
     manager.config_authority.write().await.sessions[0].name = "renamed".into();
@@ -220,13 +210,11 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     );
     manager.config_authority.write().await.sessions[0].state_id = "2222222222222222".into();
     assert_eq!(manager.worker_access(&renamed, "target").await, None);
-    // A manual read grant remains a read grant, even without relationship authority.
+    // A manual grant gives no access to another session without relationship authority.
     if let Cap::Scoped(grant) = &mut renamed {
         grant.sessions.insert("target".into());
-        grant.level = Level::Ro;
     }
-    assert!(!manager.terminal_cap_ok(&renamed, "target", Level::Ro).await);
-    assert!(!manager.terminal_cap_ok(&renamed, "target", Level::Rw).await);
+    assert!(!manager.terminal_cap_ok(&renamed, "target").await);
     manager.config_authority.write().await.sessions[1]
         .parent_id
         .clear();

@@ -1093,7 +1093,6 @@ async fn assert_followup_delivery(worker: bool) {
         crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
             grantor: sender.into(),
             sessions: Default::default(),
-            level: crate::credentials::Level::Rw,
             revoked: Default::default(),
         })
     };

@@ -2,11 +2,10 @@ use super::*;
 use crate::config::{Config, ProjectCfg};
 use crate::credentials::AgentCredential;
 
-fn scoped(names: &[&str], level: Level) -> Cap {
+fn scoped(names: &[&str]) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: names.first().copied().unwrap_or("caller").into(),
         sessions: names.iter().map(|name| (*name).to_owned()).collect(),
-        level,
         revoked: Default::default(),
     })
 }
@@ -41,56 +40,54 @@ async fn session_reads_filter_scope_and_stop_exposing_revoked_targets() {
             .collect::<Vec<_>>(),
         ["agent", "private"]
     );
-    for level in [Level::Ro, Level::Rw] {
-        let cap = scoped(&["agent"], level);
-        let visible = list(State(manager.clone()), Extension(cap.clone()))
-            .await
-            .unwrap()
-            .0;
-        assert_eq!(visible.sessions.len(), 1);
-        assert_eq!(visible.sessions[0].name, "agent");
-        let selected = one(
-            State(manager.clone()),
-            Extension(cap.clone()),
-            Path("agent".into()),
-        )
+    let cap = scoped(&["agent"]);
+    let visible = list(State(manager.clone()), Extension(cap.clone()))
         .await
         .unwrap()
         .0;
-        assert_eq!(selected, visible.sessions[0]);
-        for name in ["private", "missing"] {
-            let (status, Proto(error)) = one(
-                State(manager.clone()),
-                Extension(cap.clone()),
-                Path(name.into()),
-            )
-            .await
-            .unwrap_err();
-            assert_eq!(status, StatusCode::FORBIDDEN);
-            assert_eq!(error.error, format!("not allowed: {name}"));
-        }
-        let Cap::Scoped(grant) = &cap else {
-            panic!("test capability must be scoped")
-        };
-        grant
-            .revoked
-            .store(true, std::sync::atomic::Ordering::Release);
-        assert!(
-            list(State(manager.clone()), Extension(cap.clone()))
-                .await
-                .unwrap()
-                .0
-                .sessions
-                .is_empty()
-        );
-        assert_eq!(
-            one(State(manager.clone()), Extension(cap), Path("agent".into()))
-                .await
-                .unwrap_err()
-                .0,
-            StatusCode::FORBIDDEN
-        );
+    assert_eq!(visible.sessions.len(), 1);
+    assert_eq!(visible.sessions[0].name, "agent");
+    let selected = one(
+        State(manager.clone()),
+        Extension(cap.clone()),
+        Path("agent".into()),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(selected, visible.sessions[0]);
+    for name in ["private", "missing"] {
+        let (status, Proto(error)) = one(
+            State(manager.clone()),
+            Extension(cap.clone()),
+            Path(name.into()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(error.error, format!("not allowed: {name}"));
     }
+    let Cap::Scoped(grant) = &cap else {
+        panic!("test capability must be scoped")
+    };
+    grant
+        .revoked
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert!(
+        list(State(manager.clone()), Extension(cap.clone()))
+            .await
+            .unwrap()
+            .0
+            .sessions
+            .is_empty()
+    );
+    assert_eq!(
+        one(State(manager.clone()), Extension(cap), Path("agent".into()))
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::FORBIDDEN
+    );
 }
 
 #[tokio::test]
@@ -101,7 +98,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
             for name in ["private", "missing"] {
                 let (status, Proto(error)) = $handler(
                     State(manager.clone()),
-                    Extension(scoped(&["agent"], Level::Ro)),
+                    Extension(scoped(&["agent"])),
                     Path(name.into()),
                 )
                 .await
@@ -109,7 +106,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(error.error, format!("not allowed: {name}"));
             }
-            for cap in [Cap::Root, scoped(&["missing"], Level::Ro)] {
+            for cap in [Cap::Root, scoped(&["missing"])] {
                 let (status, Proto(error)) = $handler(
                     State(manager.clone()),
                     Extension(cap),
@@ -130,10 +127,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
 #[tokio::test]
 async fn label_updates_require_write_access_and_preserve_state_on_invalid_input() {
     let manager = configured_manager().await;
-    for cap in [
-        scoped(&["unrelated"], Level::Ro),
-        scoped(&["private"], Level::Rw),
-    ] {
+    for cap in [scoped(&["unrelated"]), scoped(&["private"])] {
         assert_eq!(
             set_label(
                 State(manager.clone()),
@@ -150,7 +144,7 @@ async fn label_updates_require_write_access_and_preserve_state_on_invalid_input(
         );
     }
     assert!(manager.sessions.config().await.sessions[0].label.is_none());
-    for cap in [Cap::Root, scoped(&["agent"], Level::Rw)] {
+    for cap in [Cap::Root, scoped(&["agent"])] {
         assert!(
             set_label(
                 State(manager.clone()),
@@ -230,21 +224,15 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
             .unwrap(),
         )
     };
-    for level in [Level::Ro, Level::Rw] {
-        let (status, Proto(error)) = create(
-            State(manager.clone()),
-            Extension(scoped(&[], level)),
-            request(),
-        )
+    let (status, Proto(error)) = create(State(manager.clone()), Extension(scoped(&[])), request())
         .await
         .unwrap_err();
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            error.error,
-            "Only the root token can create sessions through this request."
-        );
-        assert!(manager.sessions.config().await.sessions.is_empty());
-    }
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        error.error,
+        "Only the root token can create sessions through this request."
+    );
+    assert!(manager.sessions.config().await.sessions.is_empty());
     assert!(
         create(State(manager.clone()), Extension(Cap::Root), request())
             .await
@@ -270,16 +258,15 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
 }
 
 #[tokio::test]
-async fn session_actions_require_write_access_and_keep_response_shapes() {
+async fn session_actions_require_own_access_and_keep_response_shapes() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let name = format!("missing-{}", uuid::Uuid::new_v4());
     macro_rules! check {
             ($action:ident, $status:expr) => {
-                for level in [Level::Ro, Level::Rw] {
+                for sessions in [[name.clone()].into(), Default::default()] {
                     let cap = Cap::Scoped(AgentCredential {
                         grantor: "caller".into(),
-                        sessions: if level == Level::Ro { [name.clone()].into() } else { Default::default() },
-                        level,
+                        sessions,
                         revoked: Default::default(),
                     });
                     let (status, Proto(body)) = $action(State(manager.clone()), Extension(cap), Path(name.clone())).await.unwrap_err();
@@ -288,7 +275,7 @@ async fn session_actions_require_write_access_and_keep_response_shapes() {
                     assert_eq!(body, json!({ "error": format!("not allowed: {name}") }));
                 }
                 for cap in [Cap::Root, Cap::Scoped(AgentCredential {
-                    grantor: name.clone(), sessions: [name.clone()].into(), level: Level::Rw, revoked: Default::default(),
+                    grantor: name.clone(), sessions: [name.clone()].into(), revoked: Default::default(),
                 })] {
                     let response = $action(State(manager.clone()), Extension(cap), Path(name.clone())).await;
                     if $status == StatusCode::OK {
@@ -327,7 +314,7 @@ async fn lifecycle_permission_covers_starting_an_own_worker_like_resume() {
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
-    let cap = scoped(&["parent"], Level::Rw);
+    let cap = scoped(&["parent"]);
     for (scope, allowed) in [("deny", false), ("own_workers", true)] {
         manager.config_authority.write().await.sessions[0].permissions =
             serde_json::from_value(json!({ "lifecycle": scope })).unwrap();
@@ -354,20 +341,19 @@ async fn lifecycle_permission_covers_starting_an_own_worker_like_resume() {
 }
 
 #[tokio::test]
-async fn configured_session_stop_obeys_read_and_write_grants() {
+async fn configured_session_stop_requires_the_agents_own_grant() {
     let manager = crate::application::test_application(Config {
         sessions: vec![crate::config::SessionCfg::named("agent")],
         ..Default::default()
     });
-    for level in [Level::Ro, Level::Rw] {
+    for grantor in ["other", "agent"] {
         let cap = Cap::Scoped(AgentCredential {
-            grantor: if level == Level::Ro { "other" } else { "agent" }.into(),
+            grantor: grantor.into(),
             sessions: ["agent".into()].into(),
-            level,
             revoked: Default::default(),
         });
         let result = stop(State(manager.clone()), Extension(cap), Path("agent".into())).await;
-        if level == Level::Ro {
+        if grantor == "other" {
             assert_eq!(result.unwrap_err().0, StatusCode::FORBIDDEN);
         } else {
             assert!(result.unwrap().0.ok);
@@ -396,34 +382,29 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     };
     let original = manager.sessions.config().await;
 
-    for level in [Level::Ro, Level::Rw] {
-        let cap = Cap::Scoped(AgentCredential {
-            grantor: "caller".into(),
-            sessions: ["agent".into()].into(),
-            level,
-            revoked: Default::default(),
-        });
-        let (status, Proto(body)) = update(
-            State(manager.clone()),
-            Extension(cap),
-            Path("agent".into()),
-            Proto(
-                serde_json::from_value(serde_json::to_value(replacement.clone()).unwrap()).unwrap(),
-            ),
-        )
-        .await
-        .expect_err("scoped configuration update must be rejected");
-        let body = serde_json::to_value(body).unwrap();
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            body,
-            json!({ "error": "Only the root token can replace session configuration." })
-        );
-        assert_eq!(
-            serde_json::to_value(manager.sessions.config().await.sessions.clone()).unwrap(),
-            serde_json::to_value(&original.sessions).unwrap()
-        );
-    }
+    let cap = Cap::Scoped(AgentCredential {
+        grantor: "caller".into(),
+        sessions: ["agent".into()].into(),
+        revoked: Default::default(),
+    });
+    let (status, Proto(body)) = update(
+        State(manager.clone()),
+        Extension(cap),
+        Path("agent".into()),
+        Proto(serde_json::from_value(serde_json::to_value(replacement.clone()).unwrap()).unwrap()),
+    )
+    .await
+    .expect_err("scoped configuration update must be rejected");
+    let body = serde_json::to_value(body).unwrap();
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body,
+        json!({ "error": "Only the root token can replace session configuration." })
+    );
+    assert_eq!(
+        serde_json::to_value(manager.sessions.config().await.sessions.clone()).unwrap(),
+        serde_json::to_value(&original.sessions).unwrap()
+    );
 
     update(
         State(manager.clone()),

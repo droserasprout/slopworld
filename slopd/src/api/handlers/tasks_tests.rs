@@ -51,7 +51,6 @@ fn scoped(name: &str) -> Cap {
     Cap::Scoped(crate::credentials::AgentCredential {
         grantor: name.into(),
         sessions: Default::default(),
-        level: Level::Ro,
         revoked: Default::default(),
     })
 }

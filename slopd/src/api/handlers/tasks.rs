@@ -8,7 +8,7 @@ use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 use crate::shared::protocol::SESSION_HEADER;
 
 use super::super::types::*;
@@ -146,7 +146,7 @@ pub(crate) async fn create_task(
         ));
     }
     if q.to != crate::tasks::HOST
-        && !m.sessions.cap_ok(&cap, &q.to, Level::Ro).await
+        && !m.sessions.cap_ok(&cap, &q.to).await
         && !m
             .sessions
             .worker_access(&cap, &q.to)

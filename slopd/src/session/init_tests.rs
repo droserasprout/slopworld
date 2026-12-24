@@ -27,19 +27,11 @@ async fn initialization_retains_loaded_records_and_prunes_credentials_after_reco
         crate::credentials::CredentialStore::load(seed.cfg_path()).unwrap();
     seed.sync_from_config().await;
     let kept = seed
-        .mint_grant(
-            "kept".into(),
-            vec!["kept".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("kept".into(), vec!["kept".into()])
         .await
         .unwrap();
     let stale = seed
-        .mint_grant(
-            "replaced".into(),
-            vec!["replaced".into()],
-            crate::credentials::Level::Rw,
-        )
+        .mint_grant("replaced".into(), vec!["replaced".into()])
         .await
         .unwrap();
     let path = seed.cfg_path().to_owned();

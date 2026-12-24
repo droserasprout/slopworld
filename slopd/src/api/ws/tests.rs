@@ -14,13 +14,12 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 #[tokio::test]
-async fn socket_prompts_require_target_write_access_and_global_commands_require_root() {
+async fn socket_prompts_require_target_access_and_global_commands_require_root() {
     use crate::config::{Config, LibraryItemCfg, LibraryItemKind, ProjectCfg, SessionCfg};
     use crate::shared::wire::{self, client_message::Payload as C};
     for (cap, prompt_allowed, root) in [
-        (scoped(&["denied"], Level::Ro), false, false),
-        (scoped(&["other"], Level::Rw), false, false),
-        (scoped(&["target"], Level::Rw), true, false),
+        (scoped(&["other"]), false, false),
+        (scoped(&["target"]), true, false),
         (Cap::Root, true, true),
     ] {
         let manager = crate::application::test_application(Config {
@@ -364,14 +363,13 @@ fn session_groups_match_wire_schema() {
     }
 }
 
-fn scoped(sessions: &[&str], level: Level) -> Cap {
+fn scoped(sessions: &[&str]) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: sessions.first().copied().unwrap_or("caller").into(),
         sessions: sessions
             .iter()
             .map(|s| s.to_string())
             .collect::<HashSet<_>>(),
-        level,
         revoked: Default::default(),
     })
 }
@@ -424,7 +422,7 @@ async fn root_sees_every_event_unfiltered() {
 /// reach the socket, so the holder does not even learn they exist.
 #[tokio::test]
 async fn a_scoped_grant_sees_only_the_sessions_it_names() {
-    let cap = scoped(&["a", "c", "host"], Level::Ro);
+    let cap = scoped(&["a", "c", "host"]);
     let mut host = view("host");
     host.host = true;
     let ev = message(Event::Sessions {
@@ -450,7 +448,7 @@ async fn a_scoped_grant_sees_only_the_titles_of_sessions_it_names() {
         title: "⠙".into(),
         host,
     };
-    let cap = scoped(&["a", "host"], Level::Ro);
+    let cap = scoped(&["a", "host"]);
     let ev = message(Event::SessionTitles {
         titles: vec![title("a", false), title("b", false), title("host", true)],
     });
@@ -474,7 +472,7 @@ async fn a_scoped_grant_sees_only_the_titles_of_sessions_it_names() {
 /// socket still hears that a sessions update happened.
 #[tokio::test]
 async fn a_scoped_grant_with_no_matches_gets_an_empty_list() {
-    let cap = scoped(&["x"], Level::Rw);
+    let cap = scoped(&["x"]);
     let ev = message(Event::Sessions {
         sessions: vec![view("a"), view("b")],
     });
@@ -485,7 +483,7 @@ async fn a_scoped_grant_with_no_matches_gets_an_empty_list() {
 /// one non-session category a scoped socket is allowed to see.
 #[tokio::test]
 async fn screens_require_a_live_grant_for_the_named_session() {
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     let screen = ScreenView {
         input_timings: Vec::new(),
         name: "a".to_string(),
@@ -509,7 +507,7 @@ async fn screens_require_a_live_grant_for_the_named_session() {
     let event = message(Event::Screen { screen });
     assert!(scope_event(&cap, event.clone()).await.is_some());
     assert!(
-        scope_event(&scoped(&["other"], Level::Ro), event.clone())
+        scope_event(&scoped(&["other"]), event.clone())
             .await
             .is_none()
     );
@@ -526,7 +524,7 @@ async fn screens_require_a_live_grant_for_the_named_session() {
 /// the jukebox catalog - is host-wide state a scoped grant has no business seeing.
 #[tokio::test]
 async fn a_scoped_grant_is_denied_host_wide_categories() {
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     let denied = [
         message(Event::Clipboard {
             name: "a".into(),
@@ -722,7 +720,7 @@ async fn initial_snapshots_send_binary_host_state_only_to_root() {
     assert!(matches!(receive(&mut socket.client).await, P::Jukebox(_)));
     assert!(matches!(receive(&mut socket.client).await, P::Audio(_)));
     assert!(matches!(receive(&mut socket.client).await, P::Attention(a) if a.pending.is_empty()));
-    assert!(send_initial_snapshot(&socket.tx, &manager, &scoped(&["a"], Level::Ro)).await);
+    assert!(send_initial_snapshot(&socket.tx, &manager, &scoped(&["a"])).await);
     // A subsequent marker proves no host-wide events were queued after the scoped list.
     send(
         &socket.tx,
@@ -752,7 +750,7 @@ async fn subscriptions_filter_frames_and_flush_latest_frames_before_control_even
     let manager = crate::application::test_application(crate::config::Config::default());
     let mut socket = socket_pair().await;
     let subs: WsSubs = Default::default();
-    let cap = scoped(&["a", "b"], Level::Ro);
+    let cap = scoped(&["a", "b"]);
     for name in ["a", "b", "secret", "a"] {
         assert!(
             Box::pin(handle_client_msg(
@@ -853,7 +851,7 @@ async fn a_paced_socket_holds_frames_until_acknowledged_and_sends_only_the_lates
     let manager = crate::application::test_application(crate::config::Config::default());
     let mut socket = socket_pair().await;
     let subs: WsSubs = Default::default();
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     for cm in [
         ClientMsg::Sub {
             name: "a".into(),
@@ -942,7 +940,7 @@ async fn scroll_replies_keep_request_order_and_skip_missing_or_cancelled_capture
     for expected in [1, 2] {
         assert!(matches!(receive(&mut socket.client).await, P::Screen(s) if s.seq == expected));
     }
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     let Cap::Scoped(grant) = &cap else {
         panic!("test capability must be scoped")
     };
@@ -1062,7 +1060,7 @@ async fn auth_changes_ignore_unrelated_credentials_but_close_on_revocation_or_lo
     events.send(AuthChange::CredentialsRevoked).unwrap();
     events.send(AuthChange::RootTokenChanged).unwrap();
     assert!(auth_invalidated(&mut rx, &Cap::Root).await);
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     events.send(AuthChange::RootTokenChanged).unwrap();
     events.send(AuthChange::CredentialsRevoked).unwrap();
     tokio::time::timeout(Duration::from_millis(20), auth_invalidated(&mut rx, &cap))
@@ -1117,7 +1115,7 @@ async fn latency_stamp_is_per_send_without_mutating_shared_frame() {
 #[tokio::test]
 async fn frame_pump_stops_when_authority_is_revoked_while_waiting_to_send() {
     let socket = socket_pair().await;
-    let cap = scoped(&["a"], Level::Ro);
+    let cap = scoped(&["a"]);
     let (events, rx) = broadcast::channel(2);
     // Hold the writer until the pump has accepted the event, then revoke authority.
     let writer = socket.tx.lock().await;
@@ -1493,17 +1491,13 @@ async fn terminal_commands_require_write_scope_and_current_run() {
         });
         ClientMsg::Paste(serde_json::from_value(request).unwrap())
     };
-    let revoked = scoped(&["target"], Level::Rw);
+    let revoked = scoped(&["target"]);
     if let Cap::Scoped(grant) = &revoked {
         grant
             .revoked
             .store(true, std::sync::atomic::Ordering::Release);
     }
-    for cap in [
-        scoped(&["unrelated"], Level::Ro),
-        scoped(&["other"], Level::Rw),
-        revoked,
-    ] {
+    for cap in [scoped(&["other"]), revoked] {
         for command in [keys(Some(7)), paste(Some(7))] {
             assert_eq!(
                 handle_client_msg(command, &manager, &cap, &socket.tx, &subs).await,
@@ -1512,7 +1506,7 @@ async fn terminal_commands_require_write_scope_and_current_run() {
             assert!(input.try_recv().is_err());
         }
     }
-    for cap in [Cap::Root, scoped(&["target"], Level::Rw)] {
+    for cap in [Cap::Root, scoped(&["target"])] {
         for command in [keys(Some(6)), paste(Some(6))] {
             assert!(handle_client_msg(command, &manager, &cap, &socket.tx, &subs).await);
             assert!(input.try_recv().is_err(), "stale command was queued");
@@ -1529,7 +1523,7 @@ async fn terminal_commands_require_write_scope_and_current_run() {
         }
     }
     // File URIs are ordinary text for every authorized client, never host imports.
-    for cap in [Cap::Root, scoped(&["target"], Level::Rw)] {
+    for cap in [Cap::Root, scoped(&["target"])] {
         let uri = "file:///tmp/desktop-image.png";
         let paste = ClientMsg::Paste(
             serde_json::from_value(serde_json::json!({
@@ -1544,7 +1538,7 @@ async fn terminal_commands_require_write_scope_and_current_run() {
     }
     // Image uploads never fall through to literal text, including unauthorized
     // callers, stale runs, and a root caller targeting a non-Codex terminal.
-    for cap in [Cap::Root, scoped(&["target"], Level::Rw)] {
+    for cap in [Cap::Root, scoped(&["target"])] {
         for run in [None, Some(6), Some(7)] {
             let upload = ClientMsg::Paste(
                 serde_json::from_value(serde_json::json!({
@@ -1585,20 +1579,20 @@ async fn mouse_and_resize_commands_enforce_scope_before_changing_terminal() {
             .unwrap(),
         )
     };
-    let ro = scoped(&["unrelated"], Level::Ro);
-    assert!(handle_client_msg(mouse("press"), &manager, &ro, &socket.tx, &subs).await);
-    assert!(handle_client_msg(resize(), &manager, &ro, &socket.tx, &subs).await);
+    let unrelated = scoped(&["unrelated"]);
+    assert!(handle_client_msg(mouse("press"), &manager, &unrelated, &socket.tx, &subs).await);
+    assert!(handle_client_msg(resize(), &manager, &unrelated, &socket.tx, &subs).await);
     assert!(input.try_recv().is_err());
     let view = manager.sessions.views().await.pop().unwrap();
     assert_ne!((view.runtime.cols, view.runtime.rows), (90, 30));
-    let rw = scoped(&["target"], Level::Rw);
-    assert!(handle_client_msg(mouse("invalid"), &manager, &rw, &socket.tx, &subs).await);
+    let own = scoped(&["target"]);
+    assert!(handle_client_msg(mouse("invalid"), &manager, &own, &socket.tx, &subs).await);
     assert!(input.try_recv().is_err());
-    assert!(handle_client_msg(mouse("press"), &manager, &rw, &socket.tx, &subs).await);
+    assert!(handle_client_msg(mouse("press"), &manager, &own, &socket.tx, &subs).await);
     assert!(
         matches!(input.try_recv().unwrap().command, Input::Bytes(bytes) if bytes == b"\x1b[<0;4;3M".repeat(2))
     );
-    assert!(handle_client_msg(resize(), &manager, &rw, &socket.tx, &subs).await);
+    assert!(handle_client_msg(resize(), &manager, &own, &socket.tx, &subs).await);
     let view = manager.sessions.views().await.pop().unwrap();
     assert_eq!((view.runtime.cols, view.runtime.rows), (90, 30));
 }
@@ -2119,14 +2113,7 @@ async fn only_root_sockets_keep_root_polls_and_release_it_on_close() {
     let scoped_run = tokio::spawn(async move {
         let generation = running.config_authority.auth_generation();
         let root = running.config_authority.root_generation();
-        ws_run(
-            socket,
-            running,
-            scoped(&["pager"], Level::Ro),
-            generation,
-            root,
-        )
-        .await;
+        ws_run(socket, running, scoped(&["pager"]), generation, root).await;
     });
     assert!(matches!(
         receive(&mut client).await,
@@ -2242,7 +2229,6 @@ async fn open_socket_filters_terminal_events_after_relationship_downgrade_and_re
     let cap = Cap::Scoped(AgentCredential {
         grantor: "parent".into(),
         sessions: Default::default(),
-        level: Level::Rw,
         revoked: Default::default(),
     });
     let mut socket = socket_pair_for(&manager).await;
@@ -2292,7 +2278,7 @@ async fn scoped_writer_contention_does_not_hold_session_admission() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let socket = socket_pair_for(&manager).await;
     let writer = socket.tx.lock().await;
-    let cap = scoped(&["worker"], Level::Ro);
+    let cap = scoped(&["worker"]);
     let event = message(Event::Screen {
         screen: screen("worker", 1),
     });
@@ -2313,7 +2299,7 @@ async fn scoped_writer_contention_does_not_hold_session_admission() {
 async fn stalled_scoped_socket_releases_session_admission_after_send_deadline() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let socket = socket_pair_for(&manager).await;
-    let cap = scoped(&["worker"], Level::Ro);
+    let cap = scoped(&["worker"]);
     let mut frame = screen("worker", 1);
     // Exceed the loopback socket buffers while the peer deliberately never reads.
     frame.lines = ["x".repeat(16 * 1024 * 1024).into()].into();
@@ -2488,7 +2474,7 @@ async fn measure_screen_send_allocations() {
     for (label, cap, timed) in [
         ("ordinary", Cap::Root, false),
         ("timed", Cap::Root, true),
-        ("restricted", scoped(&["worker"], Level::Ro), false),
+        ("restricted", scoped(&["worker"]), false),
     ] {
         let mut view = screen("worker", 1);
         view.lines = (0..34).map(|_| Arc::from("x".repeat(120))).collect();
@@ -2533,7 +2519,7 @@ async fn unauthorized_row_delta_subscriptions_keep_no_delta_state() {
     let manager = crate::application::test_application(crate::config::Config::default());
     let (socket, mut client, server) = raw_socket_pair().await;
     let (sink, _) = socket.split();
-    let cap = scoped(&["mine"], Level::Ro);
+    let cap = scoped(&["mine"]);
     let tx = WsTx::new(
         sink,
         &manager,
@@ -2734,7 +2720,7 @@ async fn only_the_focused_root_connection_raises_system_notifications() {
     assert!(matches!(receive(&mut other.client).await, P::Notification(n) if !n.os && n.in_app));
 
     // A scoped grant never sees notifications and cannot claim system delivery.
-    let agent = scoped(&["a"], Level::Rw);
+    let agent = scoped(&["a"]);
     assert!(scope_event(&agent, event.clone()).await.is_none());
     assert!(
         scope_event(
@@ -2805,7 +2791,7 @@ async fn dismissing_clears_pending_notifications() {
             .collect::<Vec<_>>()
     };
 
-    let agent = scoped(&["a"], Level::Rw);
+    let agent = scoped(&["a"]);
     let subs = WsSubs::default();
     handle_client_msg(
         ClientMsg::Sub {
@@ -2924,7 +2910,7 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
     use futures::SinkExt;
     use prost::Message as _;
 
-    for (cap, browses) in [(Cap::Root, true), (scoped(&["a"], Level::Rw), false)] {
+    for (cap, browses) in [(Cap::Root, true), (scoped(&["a"]), false)] {
         let manager = crate::application::test_application(crate::config::Config::default());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap().to_owned();
@@ -3027,12 +3013,7 @@ async fn an_idle_socket_gets_a_heartbeat_even_on_a_scoped_grant() {
     let mut socket = socket_pair().await;
     let (_events, rx) = broadcast::channel(4);
     let started = tokio::time::Instant::now();
-    let _pump = spawn_frame_pump(
-        rx,
-        socket.tx.clone(),
-        WsSubs::default(),
-        scoped(&["a"], Level::Ro),
-    );
+    let _pump = spawn_frame_pump(rx, socket.tx.clone(), WsSubs::default(), scoped(&["a"]));
     // Paused time jumps straight to the heartbeat; the timeout only bounds a failure.
     let frame = tokio::time::timeout(HEARTBEAT_IDLE * 2, socket.client.next())
         .await
@@ -3094,7 +3075,7 @@ async fn a_command_that_waits_past_the_receive_deadline_does_not_close_a_live_so
             .session_operation(std::future::pending::<()>()),
     );
     assert!(futures::poll!(hold.as_mut()).is_pending());
-    let cap = scoped(&["a"], Level::Rw);
+    let cap = scoped(&["a"]);
     let (socket, mut client, _server) = raw_socket_pair().await;
     let (tx, rx) = socket.split();
     let mut intake = CommandIntake {

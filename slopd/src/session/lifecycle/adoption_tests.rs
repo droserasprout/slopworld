@@ -248,7 +248,6 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
         .mint(crate::credentials::AgentCredential {
             grantor: "worker".into(),
             sessions: ["worker".into()].into(),
-            level: crate::credentials::Level::Rw,
             revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
     assert!(
@@ -545,7 +544,6 @@ async fn existing_down_agent_restores_age_and_restarts_only_working_decay() {
 #[tokio::test]
 async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grants() {
     use super::*;
-    use crate::credentials::Level;
     for host in [true, false] {
         let socket = crate::test_support::TmuxSocket::new();
         let cfg = Config {
@@ -559,7 +557,7 @@ async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grant
         };
         let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
         let token = manager
-            .mint_grant("reused".into(), vec!["reused".into()], Level::Rw)
+            .mint_grant("reused".into(), vec!["reused".into()])
             .await
             .unwrap();
         let cap = manager
@@ -593,7 +591,7 @@ async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grant
         manager.sync_from_config().await;
         assert!(manager.tmux.exists("reused").await);
         assert!(!cap.is_valid());
-        assert!(!manager.cap_ok(&cap, "reused", Level::Ro).await);
+        assert!(!manager.cap_ok(&cap, "reused").await);
         assert!(
             manager
                 .config_authority

@@ -15,7 +15,7 @@ use outbound::{run_frame_pump, send, send_initial_snapshot};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
@@ -198,12 +198,7 @@ impl ScrollReplies {
         let tx = tx.clone();
         let capture = tokio::spawn(async move {
             let operation = async {
-                if !tx.is_valid(&cap)
-                    || !manager
-                        .sessions
-                        .terminal_cap_ok(&cap, &req.name, Level::Ro)
-                        .await
-                {
+                if !tx.is_valid(&cap) || !manager.sessions.terminal_cap_ok(&cap, &req.name).await {
                     return None;
                 }
                 manager

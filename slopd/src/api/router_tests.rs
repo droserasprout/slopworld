@@ -2,7 +2,6 @@
 //! router group a route sits in, so this test reads the route list from router.rs itself:
 //! a new route, or one moved between groups, must match a row here or the test fails.
 use crate::config::{Config, SessionCfg};
-use crate::credentials::Level;
 use crate::shared::{protocol::TOKEN_HEADER, wire};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -239,15 +238,11 @@ async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_
         .layer(middleware::from_fn(
             super::super::protobuf::normalize_errors,
         ));
-    let mut scoped = Vec::new();
-    for level in [Level::Ro, Level::Rw] {
-        let token = owner
-            .sessions
-            .mint_grant("grantor".into(), vec!["target".into()], level)
-            .await
-            .unwrap();
-        scoped.push((level, token));
-    }
+    let scoped = owner
+        .sessions
+        .mint_grant("grantor".into(), vec!["target".into()])
+        .await
+        .unwrap();
 
     let request = |method: &str, path: &str, token: Option<&str>| {
         let mut request = Request::builder().method(method).uri(path);
@@ -291,23 +286,17 @@ async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_
                 "{method} {path} {token:?}"
             );
         }
-        for (level, token) in &scoped {
-            let (status, error) = request(method, &path, Some(token)).await;
-            if agent {
-                assert_ne!(
-                    status,
-                    StatusCode::UNAUTHORIZED,
-                    "{method} {path} {level:?}"
-                );
-                assert_ne!(error, super::ROOT_ONLY, "{method} {path} {level:?}");
-            } else {
-                // Refused by the group's root admission, so no handler ran.
-                assert_eq!(
-                    (status, error.as_str()),
-                    (StatusCode::FORBIDDEN, super::ROOT_ONLY),
-                    "{method} {path} {level:?} reached a root-only handler"
-                );
-            }
+        let (status, error) = request(method, &path, Some(&scoped)).await;
+        if agent {
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            assert_ne!(error, super::ROOT_ONLY, "{method} {path}");
+        } else {
+            // Refused by the group's root admission, so no handler ran.
+            assert_eq!(
+                (status, error.as_str()),
+                (StatusCode::FORBIDDEN, super::ROOT_ONLY),
+                "{method} {path} reached a root-only handler"
+            );
         }
     }
 
@@ -576,7 +565,7 @@ async fn a_save_whose_credential_is_revoked_while_it_checks_answers_401() {
     let (owner, app) = flow_fixture();
     let token = owner
         .sessions
-        .mint_grant("alice".into(), vec!["alice".into()], Level::Rw)
+        .mint_grant("alice".into(), vec!["alice".into()])
         .await
         .unwrap();
     let revoked = save_while(&owner, &app, &token, "alice", async {

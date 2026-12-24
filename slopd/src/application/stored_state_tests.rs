@@ -396,7 +396,6 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
                 cap: Cap::Scoped(crate::credentials::AgentCredential {
                     grantor: "agent".into(),
                     sessions: Default::default(),
-                    level: crate::credentials::Level::Rw,
                     revoked: revoked.clone(),
                 }),
                 root_generation: None,

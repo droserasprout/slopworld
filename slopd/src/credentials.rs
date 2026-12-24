@@ -19,16 +19,6 @@ impl std::fmt::Display for CredentialPersistence {
     }
 }
 
-/// Operation categories used by self-access and transport checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    /// List, read, watch: state, screen, `capture-pane`.
-    Ro,
-    /// Ro plus input and lifecycle: keys, resize, start, stop, restart.
-    Rw,
-}
-
 /// An agent identity with shared revocation state.
 #[derive(Debug, Clone)]
 pub struct AgentCredential {
@@ -37,8 +27,6 @@ pub struct AgentCredential {
     // Test fixtures deliberately carry ignored scopes to detect bypasses.
     #[cfg(test)]
     pub sessions: HashSet<String>,
-    #[cfg(test)]
-    pub level: Level,
     /// All resolved copies share revocation state.
     pub(crate) revoked: Arc<AtomicBool>,
 }
@@ -68,10 +56,10 @@ impl Cap {
             Cap::Scoped(g) => Some(&g.grantor),
         }
     }
-    /// Check whether this capability permits access to `session` at level `need`.
+    /// Check whether this capability permits access to `session`.
     /// The caller supplies the session flag `is_host`. Root permits all access.
     /// The credential supplies self-access only. Other targets require current policy.
-    pub fn allows(&self, session: &str, is_host: bool, _need: Level) -> bool {
+    pub fn allows(&self, session: &str, is_host: bool) -> bool {
         match self {
             Cap::Root | Cap::Browser(_) => self.is_valid(),
             Cap::Scoped(g) => self.is_valid() && !is_host && g.grantor == session,
@@ -195,8 +183,6 @@ impl CredentialStore {
                     grantor: stored.grantor,
                     #[cfg(test)]
                     sessions: HashSet::new(),
-                    #[cfg(test)]
-                    level: Level::Rw,
                     revoked: Default::default(),
                 },
                 grantor_state_id: stored.grantor_state_id,
@@ -257,8 +243,6 @@ impl CredentialStore {
                 grantor: name.into(),
                 #[cfg(test)]
                 sessions: [name.into()].into(),
-                #[cfg(test)]
-                level: Level::Rw,
                 revoked: Default::default(),
             },
             state_id.into(),

@@ -3,24 +3,18 @@
 use super::*;
 
 impl SessionRuntime {
-    pub async fn cap_ok(
-        &self,
-        cap: &crate::credentials::Cap,
-        session: &str,
-        need: crate::credentials::Level,
-    ) -> bool {
+    pub async fn cap_ok(&self, cap: &crate::credentials::Cap, session: &str) -> bool {
         // Callers serialize this check and its session operation with lifecycle changes.
         let is_host = self.is_host(session).await;
-        cap.allows(session, is_host, need)
+        cap.allows(session, is_host)
     }
 
     pub(crate) async fn terminal_cap_ok(
         &self,
         cap: &crate::credentials::Cap,
         session: &str,
-        need: crate::credentials::Level,
     ) -> bool {
-        self.cap_ok(cap, session, need).await
+        self.cap_ok(cap, session).await
             || self
                 .worker_access(cap, session)
                 .await
@@ -32,8 +26,7 @@ impl SessionRuntime {
         cap: &crate::credentials::Cap,
         session: &str,
     ) -> bool {
-        self.cap_ok(cap, session, crate::credentials::Level::Rw)
-            .await
+        self.cap_ok(cap, session).await
             || self
                 .worker_access(cap, session)
                 .await
@@ -130,8 +123,7 @@ impl SessionRuntime {
         cap: &crate::credentials::Cap,
         name: &str,
     ) -> bool {
-        self.cap_ok(cap, name, crate::credentials::Level::Ro).await
-            || self.worker_access(cap, name).await.is_some()
+        self.cap_ok(cap, name).await || self.worker_access(cap, name).await.is_some()
     }
 
     pub async fn session_known(&self, name: &str) -> bool {
@@ -139,23 +131,13 @@ impl SessionRuntime {
     }
 
     #[cfg(test)]
-    pub async fn mint_grant(
-        &self,
-        grantor: String,
-        sessions: Vec<String>,
-        level: crate::credentials::Level,
-    ) -> Result<String> {
-        self.session_operation(self.mint_grant_inner(grantor, sessions, level))
+    pub async fn mint_grant(&self, grantor: String, sessions: Vec<String>) -> Result<String> {
+        self.session_operation(self.mint_grant_inner(grantor, sessions))
             .await
     }
 
     #[cfg(test)]
-    async fn mint_grant_inner(
-        &self,
-        grantor: String,
-        sessions: Vec<String>,
-        level: crate::credentials::Level,
-    ) -> Result<String> {
+    async fn mint_grant_inner(&self, grantor: String, sessions: Vec<String>) -> Result<String> {
         if !self.session_known(&grantor).await {
             bail!("no such session to grant to: {grantor}");
         }
@@ -202,7 +184,6 @@ impl SessionRuntime {
                 crate::credentials::AgentCredential {
                     grantor,
                     sessions: scope,
-                    level,
                     revoked: Default::default(),
                 },
                 grantor_state_id,

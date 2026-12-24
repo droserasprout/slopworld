@@ -69,7 +69,6 @@ async fn admitted_callers_keep_their_authenticated_identity() {
         Cap::Scoped(AgentCredential {
             grantor: name.into(),
             sessions: Default::default(),
-            level: crate::credentials::Level::Rw,
             revoked: Default::default(),
         })
     };

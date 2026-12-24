@@ -62,7 +62,7 @@ pub(super) async fn scope_live_event(
             }
         }
         Event::Screen { screen } => sessions
-            .terminal_cap_ok(cap, &screen.name, crate::credentials::Level::Ro)
+            .terminal_cap_ok(cap, &screen.name)
             .await
             .then_some(ev),
         _ => None,

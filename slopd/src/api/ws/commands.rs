@@ -2,7 +2,7 @@
 //! The connection owns scroll admission; manager services own session and playback policy.
 
 use crate::application::{Event, EventMessage};
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::App;
@@ -240,7 +240,7 @@ async fn handle_sub(
     admitted: &AtomicBool,
 ) -> bool {
     let snapshot = async {
-        if !tx.is_valid(cap) || !m.sessions.terminal_cap_ok(cap, &name, Level::Ro).await {
+        if !tx.is_valid(cap) || !m.sessions.terminal_cap_ok(cap, &name).await {
             return None;
         }
         admitted.store(true, Ordering::Relaxed);
@@ -279,7 +279,7 @@ async fn handle_unsub(name: String, m: &App, tx: &WsTx, subs: &WsSubs) {
 }
 
 async fn handle_keys(req: KeysReq, m: &App, cap: &Cap, tx: &WsTx) {
-    if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+    if !m.sessions.terminal_cap_ok(cap, &req.name).await {
         return;
     }
     if let Some(run_id) = req.run_id
@@ -292,7 +292,7 @@ async fn handle_keys(req: KeysReq, m: &App, cap: &Cap, tx: &WsTx) {
 }
 
 async fn handle_resize(req: ResizeReq, m: &App, cap: &Cap, tx: &WsTx) {
-    if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+    if !m.sessions.terminal_cap_ok(cap, &req.name).await {
         return;
     }
     // Viewing alone never resizes a terminal another connection is typing in.
@@ -305,7 +305,7 @@ async fn handle_resize(req: ResizeReq, m: &App, cap: &Cap, tx: &WsTx) {
 }
 
 async fn handle_mouse(req: MouseReq, m: &App, cap: &Cap) {
-    if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+    if !m.sessions.terminal_cap_ok(cap, &req.name).await {
         return;
     }
     let Some(action) = crate::emu::MouseAction::parse(&req.action) else {
@@ -324,7 +324,7 @@ async fn handle_mouse(req: MouseReq, m: &App, cap: &Cap) {
 /// A paste or prompt insert has no reply of its own, so a failure is returned as the event the
 /// requesting socket receives; the pane shows its message.
 async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Event> {
-    if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+    if !m.sessions.terminal_cap_ok(cap, &req.name).await {
         return None;
     }
     // A paste from a previous run belongs to a screen the user no longer sees.
@@ -350,7 +350,7 @@ async fn handle_paste(req: PasteReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Ev
 }
 
 async fn handle_prompt(req: PastePromptReq, m: &App, cap: &Cap, tx: &WsTx) -> Option<Event> {
-    if !m.sessions.terminal_cap_ok(cap, &req.name, Level::Rw).await {
+    if !m.sessions.terminal_cap_ok(cap, &req.name).await {
         return None;
     }
     m.sessions.claim_terminal_size(&req.name, tx.connection);

@@ -2,7 +2,7 @@ use crate::api::protobuf::Proto;
 use crate::shared::wire;
 use axum::http::StatusCode;
 
-use crate::credentials::{Cap, Level};
+use crate::credentials::Cap;
 
 use super::{ApiResult, App, err};
 
@@ -63,9 +63,8 @@ pub(super) async fn guard(
     m: &App,
     cap: &Cap,
     name: &str,
-    need: Level,
 ) -> Result<(), crate::api::protobuf::ApiError> {
-    if m.sessions.cap_ok(cap, name, need).await {
+    if m.sessions.cap_ok(cap, name).await {
         Ok(())
     } else {
         Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")))

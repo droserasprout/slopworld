@@ -102,11 +102,7 @@ async fn removing_and_replacing_sessions_revokes_only_changed_identities() {
     let mut caps = Vec::new();
     for name in ["kept", "removed", "replaced"] {
         let token = manager
-            .mint_grant(
-                name.into(),
-                vec![name.into()],
-                crate::credentials::Level::Rw,
-            )
+            .mint_grant(name.into(), vec![name.into()])
             .await
             .unwrap();
         caps.push(

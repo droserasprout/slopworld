@@ -1,6 +1,6 @@
 //! Policy edits authorize existing identities immediately; old token scopes cannot bypass them.
 use crate::config::{AgentPermissions, Config, SessionCfg};
-use crate::credentials::{AgentCredential, Cap, Level};
+use crate::credentials::{AgentCredential, Cap};
 use crate::session::test_manager;
 
 #[tokio::test]
@@ -32,7 +32,6 @@ async fn current_policy_selects_direct_workers_or_project_agents_and_denies_host
     let cap = Cap::Scoped(AgentCredential {
         grantor: "parent".into(),
         sessions: ["outside".into()].into(),
-        level: Level::Rw,
         revoked: Default::default(),
     });
     for (scope, allowed) in [
@@ -52,7 +51,7 @@ async fn current_policy_selects_direct_workers_or_project_agents_and_denies_host
             assert_eq!(actions.is_some_and(|access| access.followup), expected);
             assert_eq!(actions.is_some_and(|access| access.cancel), expected);
             assert_eq!(
-                manager.terminal_cap_ok(&cap, name, Level::Rw).await,
+                manager.terminal_cap_ok(&cap, name).await,
                 expected,
                 "terminal {scope} {name}"
             );
@@ -89,7 +88,6 @@ async fn replacement_parent_identity_does_not_inherit_own_worker_permissions() {
     let cap = Cap::Scoped(AgentCredential {
         grantor: "parent".into(),
         sessions: Default::default(),
-        level: Level::Rw,
         revoked: Default::default(),
     });
     assert!(manager.worker_access(&cap, "child").await.unwrap().followup);

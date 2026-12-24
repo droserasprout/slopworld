@@ -1,6 +1,5 @@
 //! Stored-state routes exercise authentication, extraction and protobuf encoding together.
 use crate::config::{Config, SessionCfg};
-use crate::credentials::Level;
 use crate::shared::{http_wire, protocol::TOKEN_HEADER, wire};
 use axum::{
     body::Body,
@@ -105,15 +104,13 @@ async fn storage_routes_reject_missing_invalid_and_scoped_credentials_without_ef
         (None, StatusCode::UNAUTHORIZED),
         (Some("wrong".to_owned()), StatusCode::UNAUTHORIZED),
     ];
-    for level in [Level::Ro, Level::Rw] {
-        let token = fixture
-            .owner
-            .sessions
-            .mint_grant("agent".into(), vec!["agent".into()], level)
-            .await
-            .unwrap();
-        tokens.push((Some(token), StatusCode::FORBIDDEN));
-    }
+    let token = fixture
+        .owner
+        .sessions
+        .mint_grant("agent".into(), vec!["agent".into()])
+        .await
+        .unwrap();
+    tokens.push((Some(token), StatusCode::FORBIDDEN));
     for (token, expected) in tokens {
         for (method, path) in [
             ("GET", "/api/state".to_owned()),

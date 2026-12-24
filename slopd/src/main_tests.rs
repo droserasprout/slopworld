@@ -1,6 +1,5 @@
 use super::*;
 use crate::config::{Daemon, ProjectCfg, SessionCfg};
-use crate::credentials::Level;
 use crate::session::SessionRuntime;
 use crate::shared::{http_wire, wire};
 use axum::body::Body;
@@ -210,70 +209,68 @@ async fn add_unrelated_sessions(manager: &Arc<SessionRuntime>) -> crate::config:
 
 #[tokio::test]
 async fn stalled_scoped_uploads_allow_revocation_and_recheck_authority_on_completion() {
-    for level in [Level::Ro, Level::Rw] {
-        let manager = manager();
-        let token = manager
-            .mint_grant("grantor".into(), vec!["target".into()], level)
-            .await
-            .unwrap();
-        let app = app(&manager);
-        let (entered, observed) = tokio::sync::oneshot::channel();
-        let (release, resume) = tokio::sync::oneshot::channel();
-        let stream = futures::stream::once(async move {
-            entered.send(()).unwrap();
-            resume.await.unwrap();
-            Ok::<_, std::io::Error>(
-                http_wire::encode_request(
-                    "POST",
-                    "/api/tasks",
-                    serde_json::json!({"to":"target","body":"queued upload"}),
-                )
-                .unwrap(),
-            )
-        });
-        let request = Request::builder()
-            .method("POST")
-            .uri(shared::protocol::routes::TASKS)
-            .header(shared::protocol::TOKEN_HEADER, &token)
-            .header("content-type", http_wire::CONTENT_TYPE)
-            .body(Body::from_stream(stream))
-            .unwrap();
-        let upload = tokio::spawn(app.clone().oneshot(request));
-        tokio::time::timeout(std::time::Duration::from_secs(1), observed)
-            .await
-            .expect("request body was not polled")
-            .unwrap();
-
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            manager.invalidate_session("grantor"),
-        )
+    let manager = manager();
+    let token = manager
+        .mint_grant("grantor".into(), vec!["target".into()])
         .await
-        .expect("stalled upload blocked credential revocation");
+        .unwrap();
+    let app = app(&manager);
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let stream = futures::stream::once(async move {
+        entered.send(()).unwrap();
+        resume.await.unwrap();
+        Ok::<_, std::io::Error>(
+            http_wire::encode_request(
+                "POST",
+                "/api/tasks",
+                serde_json::json!({"to":"target","body":"queued upload"}),
+            )
+            .unwrap(),
+        )
+    });
+    let request = Request::builder()
+        .method("POST")
+        .uri(shared::protocol::routes::TASKS)
+        .header(shared::protocol::TOKEN_HEADER, &token)
+        .header("content-type", http_wire::CONTENT_TYPE)
+        .body(Body::from_stream(stream))
+        .unwrap();
+    let upload = tokio::spawn(app.clone().oneshot(request));
+    tokio::time::timeout(std::time::Duration::from_secs(1), observed)
+        .await
+        .expect("request body was not polled")
+        .unwrap();
 
-        release.send(()).unwrap();
-        let response = tokio::time::timeout(std::time::Duration::from_secs(1), upload)
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        manager.invalidate_session("grantor"),
+    )
+    .await
+    .expect("stalled upload blocked credential revocation");
+
+    release.send(()).unwrap();
+    let response = tokio::time::timeout(std::time::Duration::from_secs(1), upload)
+        .await
+        .expect("completed upload did not finish")
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        manager
+            .task_store()
+            .all_tasks_async()
             .await
-            .expect("completed upload did not finish")
             .unwrap()
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        assert!(
-            manager
-                .task_store()
-                .all_tasks_async()
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
+            .is_empty()
+    );
 }
 
 #[tokio::test]
 async fn scoped_uploads_preserve_body_limits_and_accept_valid_json() {
     let manager = manager();
     let token = manager
-        .mint_grant("grantor".into(), vec!["target".into()], Level::Ro)
+        .mint_grant("grantor".into(), vec!["target".into()])
         .await
         .unwrap();
     let app = app(&manager);
@@ -332,7 +329,7 @@ async fn api_auth_requires_the_configured_root_token() {
 async fn scoped_tokens_reach_shared_routes_but_not_root_routes() {
     let manager = manager();
     let scoped = manager
-        .mint_grant("grantor".into(), vec!["target".into()], Level::Ro)
+        .mint_grant("grantor".into(), vec!["target".into()])
         .await
         .unwrap();
     let app = app(&manager);
@@ -420,7 +417,7 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
         .await
         .unwrap();
     let token = manager
-        .mint_grant("caller".into(), vec!["caller".into()], Level::Ro)
+        .mint_grant("caller".into(), vec!["caller".into()])
         .await
         .unwrap();
     let app = app(&manager);
@@ -452,7 +449,7 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
     let manager = manager();
     manager.sync_from_config().await;
     let scoped = manager
-        .mint_grant("target".into(), vec!["target".into()], Level::Rw)
+        .mint_grant("target".into(), vec!["target".into()])
         .await
         .unwrap();
     let app = app(&manager);
@@ -546,90 +543,83 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
 }
 #[tokio::test]
 async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() {
-    for level in [Level::Ro, Level::Rw] {
-        for subject in ["target"] {
-            for rename in [false, true] {
-                let manager = manager();
-                let mut cfg = add_unrelated_sessions(&manager).await;
-                let token = manager
-                    .mint_grant(
-                        "target".into(),
-                        vec!["target".into(), "other".into()],
-                        level,
-                    )
-                    .await
-                    .unwrap();
-                let unrelated = manager
-                    .mint_grant("other".into(), vec!["other".into()], level)
-                    .await
-                    .unwrap();
-                let app = app(&manager);
-                let rest = app.clone();
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let address = listener.local_addr().unwrap();
-                let server = tokio::spawn(async move {
-                    axum::serve(listener, app).await.unwrap();
-                });
-                let mut socket = connect_socket(address, &token).await;
-                let initial =
-                    tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
-                        .await
-                        .expect("initial snapshot timed out")
-                        .unwrap()
-                        .unwrap();
-                assert!(message_has_target(&initial));
-                socket
-                    .send(tokio_tungstenite::tungstenite::Message::Binary(
-                        wire::ClientMessage {
-                            payload: Some(wire::client_message::Payload::Sub(wire::NameReq {
-                                row_delta: None,
-                                name: Some("target".into()),
-                            })),
-                        }
-                        .encode_to_vec(),
-                    ))
-                    .await
-                    .unwrap();
-
-                websocket_boundary(&mut socket).await;
-
-                let old = cfg
-                    .sessions
-                    .iter()
-                    .find(|s| s.name == subject)
-                    .unwrap()
-                    .clone();
-                if rename {
-                    let mut renamed = old.clone();
-                    renamed.name = "renamed".into();
-                    manager.edits().update(subject, renamed).await.unwrap();
-                    cfg = crate::config::Config::clone(&*manager.config().await);
-                } else {
-                    cfg.sessions.retain(|s| s.name != subject);
-                    manager.replace_workspace_fixture(&cfg).await.unwrap();
-                }
-                cfg.sessions.push(SessionCfg::named(subject));
-                manager.replace_workspace_fixture(&cfg).await.unwrap();
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    await_socket_close(&mut socket),
-                )
+    for subject in ["target"] {
+        for rename in [false, true] {
+            let manager = manager();
+            let mut cfg = add_unrelated_sessions(&manager).await;
+            let token = manager
+                .mint_grant("target".into(), vec!["target".into(), "other".into()])
                 .await
-                .expect("invalidated socket stayed connected");
-                assert_eq!(
-                    get(&rest, "/api/sessions/target", Some(&token)).await,
-                    StatusCode::UNAUTHORIZED
-                );
-                assert_eq!(
-                    get(&rest, "/api/sessions/other", Some(&unrelated)).await,
-                    StatusCode::OK
-                );
-                assert_eq!(
-                    get(&rest, "/api/sessions/other", Some(&token)).await,
-                    StatusCode::UNAUTHORIZED
-                );
-                server.abort();
+                .unwrap();
+            let unrelated = manager
+                .mint_grant("other".into(), vec!["other".into()])
+                .await
+                .unwrap();
+            let app = app(&manager);
+            let rest = app.clone();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+            let mut socket = connect_socket(address, &token).await;
+            let initial = tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
+                .await
+                .expect("initial snapshot timed out")
+                .unwrap()
+                .unwrap();
+            assert!(message_has_target(&initial));
+            socket
+                .send(tokio_tungstenite::tungstenite::Message::Binary(
+                    wire::ClientMessage {
+                        payload: Some(wire::client_message::Payload::Sub(wire::NameReq {
+                            row_delta: None,
+                            name: Some("target".into()),
+                        })),
+                    }
+                    .encode_to_vec(),
+                ))
+                .await
+                .unwrap();
+
+            websocket_boundary(&mut socket).await;
+
+            let old = cfg
+                .sessions
+                .iter()
+                .find(|s| s.name == subject)
+                .unwrap()
+                .clone();
+            if rename {
+                let mut renamed = old.clone();
+                renamed.name = "renamed".into();
+                manager.edits().update(subject, renamed).await.unwrap();
+                cfg = crate::config::Config::clone(&*manager.config().await);
+            } else {
+                cfg.sessions.retain(|s| s.name != subject);
+                manager.replace_workspace_fixture(&cfg).await.unwrap();
             }
+            cfg.sessions.push(SessionCfg::named(subject));
+            manager.replace_workspace_fixture(&cfg).await.unwrap();
+            tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                await_socket_close(&mut socket),
+            )
+            .await
+            .expect("invalidated socket stayed connected");
+            assert_eq!(
+                get(&rest, "/api/sessions/target", Some(&token)).await,
+                StatusCode::UNAUTHORIZED
+            );
+            assert_eq!(
+                get(&rest, "/api/sessions/other", Some(&unrelated)).await,
+                StatusCode::OK
+            );
+            assert_eq!(
+                get(&rest, "/api/sessions/other", Some(&token)).await,
+                StatusCode::UNAUTHORIZED
+            );
+            server.abort();
         }
     }
 }

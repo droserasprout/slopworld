@@ -1,24 +1,21 @@
 use super::*;
 
-fn grant(sessions: &[&str], level: Level) -> AgentCredential {
+fn grant(sessions: &[&str]) -> AgentCredential {
     AgentCredential {
         grantor: "g".into(),
         sessions: sessions.iter().map(|s| s.to_string()).collect(),
-        level,
         revoked: Default::default(),
     }
 }
 
 #[test]
 fn identity_credentials_supply_self_access_and_ignore_legacy_scopes() {
-    for level in [Level::Ro, Level::Rw] {
-        let cap = Cap::Scoped(grant(&["other", "host"], level));
-        assert!(cap.allows("g", false, Level::Rw));
-        assert!(!cap.allows("other", false, Level::Ro));
-        assert!(!cap.allows("g", true, Level::Ro));
-        assert!(!cap.may_create());
-    }
-    assert!(Cap::Root.allows("host", true, Level::Rw));
+    let cap = Cap::Scoped(grant(&["other", "host"]));
+    assert!(cap.allows("g", false));
+    assert!(!cap.allows("other", false));
+    assert!(!cap.allows("g", true));
+    assert!(!cap.may_create());
+    assert!(Cap::Root.allows("host", true));
 }
 
 #[test]
@@ -47,7 +44,6 @@ fn persisted_credentials_bind_identity_and_revocation_reaches_resolved_copies() 
     let token = store.mint_launch("g", "identity").unwrap();
     let text = fs::read_to_string(root.join("credentials.toml")).unwrap();
     assert!(!text.contains("sessions"));
-    assert!(!text.contains("level"));
     let mut store = CredentialStore::load_data(&root).unwrap();
     store
         .prune_stale(&[("g".into(), "identity".into())].into(), &HashSet::new())
@@ -93,7 +89,7 @@ fn revocation_save_failure_invalidates_live_caps_and_reports_disk_cleanup() {
         let mut grants = CredentialStore::load_data(&root).unwrap();
         let token = grants
             .mint_persisted(
-                grant(&["a"], Level::Rw),
+                grant(&["a"]),
                 "1111111111111111".into(),
                 BTreeMap::from([("a".into(), "2222222222222222".into())]),
             )
@@ -110,7 +106,7 @@ fn revocation_save_failure_invalidates_live_caps_and_reports_disk_cleanup() {
         let message = format!("{error:#}");
         assert!(message.contains("injected persistence failure"));
         assert!(!cap.is_valid());
-        assert!(!cap.allows("a", false, Level::Ro));
+        assert!(!cap.allows("a", false));
         assert!(grants.resolve(Some(&token), "root").is_none());
         assert!(!grants.try_revoke_grantor("g").unwrap());
         drop(fault);

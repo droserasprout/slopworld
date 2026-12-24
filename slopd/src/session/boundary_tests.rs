@@ -1,5 +1,4 @@
 use crate::config::{Config, Daemon, SessionCfg};
-use crate::credentials::Level;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,7 +41,7 @@ async fn shared_request_keeps_scoped_capability_valid_until_it_finishes() {
         ..Default::default()
     });
     let token = manager
-        .mint_grant("agent".into(), vec!["agent".into()], Level::Rw)
+        .mint_grant("agent".into(), vec!["agent".into()])
         .await
         .unwrap();
     let cap = manager
@@ -56,10 +55,10 @@ async fn shared_request_keeps_scoped_capability_valid_until_it_finishes() {
     let (started, started_wait) = tokio::sync::oneshot::channel();
     let configuration = manager.configuration();
     let request = configuration.session_read_request(async {
-        assert!(manager.cap_ok(&cap, "agent", Level::Rw).await);
+        assert!(manager.cap_ok(&cap, "agent").await);
         started.send(()).unwrap();
         wait.await.unwrap();
-        assert!(manager.cap_ok(&cap, "agent", Level::Rw).await);
+        assert!(manager.cap_ok(&cap, "agent").await);
     });
     tokio::pin!(request);
     tokio::select! {
@@ -72,64 +71,62 @@ async fn shared_request_keeps_scoped_capability_valid_until_it_finishes() {
     release.send(()).unwrap();
     request.await;
     replace.await.unwrap();
-    assert!(!manager.cap_ok(&cap, "agent", Level::Rw).await);
+    assert!(!manager.cap_ok(&cap, "agent").await);
 }
 
 #[tokio::test]
 async fn replacement_waits_for_authorized_use_and_then_rejects_the_old_capability() {
-    for level in [Level::Ro, Level::Rw] {
-        let manager = crate::session::test_manager(Config {
-            settings: crate::config::Settings {
-                daemon: Daemon {
-                    token: "root".into(),
-                    ..Default::default()
-                },
+    let manager = crate::session::test_manager(Config {
+        settings: crate::config::Settings {
+            daemon: Daemon {
+                token: "root".into(),
                 ..Default::default()
             },
-            sessions: ["grantor", "target"]
-                .into_iter()
-                .map(SessionCfg::named)
-                .collect(),
             ..Default::default()
-        });
-        let token = manager
-            .mint_grant("target".into(), vec!["target".into()], level)
-            .await
-            .unwrap();
-        let cap = manager
-            .config_authority
-            .resolve_cap(Some(&token))
-            .await
-            .unwrap();
-        let original = manager.config().await;
-        let mut replacement = crate::config::Config::clone(&original);
-        replacement.sessions[1].state_id = crate::storage_id::draft_identity();
-        let (release, wait) = tokio::sync::oneshot::channel();
-        let (checked, check_done) = tokio::sync::oneshot::channel();
-        let configuration = manager.configuration();
-        let request = configuration.session_request(async {
-            assert!(manager.cap_ok(&cap, "target", level).await);
-            checked.send(()).unwrap();
-            wait.await.unwrap();
-            assert_eq!(
-                manager.config().await.sessions[1].state_id,
-                original.sessions[1].state_id
-            );
-        });
-        tokio::pin!(request);
-        tokio::select! {
-            () = request.as_mut() => panic!("request finished before release"),
-            _ = check_done => {},
-        }
-        let replace = manager.replace_workspace_fixture(&replacement);
-        tokio::pin!(replace);
-        assert!(futures::poll!(replace.as_mut()).is_pending());
-        assert!(manager.cap_ok(&cap, "target", level).await);
-        release.send(()).unwrap();
-        request.await;
-        replace.await.unwrap();
-        assert!(!manager.cap_ok(&cap, "target", level).await);
+        },
+        sessions: ["grantor", "target"]
+            .into_iter()
+            .map(SessionCfg::named)
+            .collect(),
+        ..Default::default()
+    });
+    let token = manager
+        .mint_grant("target".into(), vec!["target".into()])
+        .await
+        .unwrap();
+    let cap = manager
+        .config_authority
+        .resolve_cap(Some(&token))
+        .await
+        .unwrap();
+    let original = manager.config().await;
+    let mut replacement = crate::config::Config::clone(&original);
+    replacement.sessions[1].state_id = crate::storage_id::draft_identity();
+    let (release, wait) = tokio::sync::oneshot::channel();
+    let (checked, check_done) = tokio::sync::oneshot::channel();
+    let configuration = manager.configuration();
+    let request = configuration.session_request(async {
+        assert!(manager.cap_ok(&cap, "target").await);
+        checked.send(()).unwrap();
+        wait.await.unwrap();
+        assert_eq!(
+            manager.config().await.sessions[1].state_id,
+            original.sessions[1].state_id
+        );
+    });
+    tokio::pin!(request);
+    tokio::select! {
+        () = request.as_mut() => panic!("request finished before release"),
+        _ = check_done => {},
     }
+    let replace = manager.replace_workspace_fixture(&replacement);
+    tokio::pin!(replace);
+    assert!(futures::poll!(replace.as_mut()).is_pending());
+    assert!(manager.cap_ok(&cap, "target").await);
+    release.send(()).unwrap();
+    request.await;
+    replace.await.unwrap();
+    assert!(!manager.cap_ok(&cap, "target").await);
 }
 
 #[tokio::test]

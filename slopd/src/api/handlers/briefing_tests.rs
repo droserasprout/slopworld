@@ -1,7 +1,7 @@
 //! Whose briefing the route answers with; `application/briefing_tests.rs` covers the choice.
 use super::*;
 use crate::config::{Config, ProjectCfg, SessionCfg};
-use crate::credentials::{AgentCredential, Level};
+use crate::credentials::AgentCredential;
 use crate::shared::protocol::SESSION_HEADER;
 
 fn app() -> App {
@@ -31,7 +31,6 @@ fn scoped(name: &str) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: name.into(),
         sessions: Default::default(),
-        level: Level::Ro,
         revoked: Default::default(),
     })
 }

@@ -1,7 +1,7 @@
 //! Exercise the public protobuf routes with the same codec as slopctl.
 use super::*;
 use crate::{
-    credentials::{AgentCredential, Level},
+    credentials::AgentCredential,
     shared::{http_wire, protocol::routes},
 };
 use axum::{body::Body, http::Request};
@@ -91,7 +91,6 @@ async fn board_app() -> App {
 fn scoped(name: &str) -> Cap {
     Cap::Scoped(AgentCredential {
         grantor: name.into(),
-        level: Level::Rw,
         sessions: Default::default(),
         revoked: Default::default(),
     })
