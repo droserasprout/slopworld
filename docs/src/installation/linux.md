@@ -210,8 +210,9 @@ encrypted transport:
   ssh -N -L 7719:127.0.0.1:7717 tank
   ```
 
-- Overlay network such as Tailscale or WireGuard: bind to the overlay address, then
-  use `http://100.101.102.103:7717`.
+- Overlay network such as Tailscale or WireGuard, for `slopctl` and the desktop app:
+  bind to the overlay address, then use `http://100.101.102.103:7717`. Browsers cannot
+  pair at that address; see [Browser access](#browser-access).
 
   ```sh
   slopctl config set daemon.bind 100.101.102.103:7717   # on the server
