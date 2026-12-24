@@ -32,6 +32,19 @@ enum Admission {
     Timeout,
 }
 
+/// A live worker that cannot take a follow-up now: it is printing, or a dialog holds its
+/// input. Unlike other follow-up errors, a later attempt on the same run can succeed.
+#[derive(Debug)]
+pub(crate) struct FollowupNotReady(String);
+
+impl std::fmt::Display for FollowupNotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for FollowupNotReady {}
+
 /// Submission policy belongs to the request, never to its reusable destination.
 /// Startup prompts participate in title capture; later prompts use guarded agent
 /// input.
@@ -139,14 +152,15 @@ impl SessionRuntime {
     /// Why a follow-up was not admitted. A dialog is named: the parent must ask the user
     /// to answer it, since sending again cannot help until then.
     async fn followup_not_ready(&self, target: &DeliveryTarget) -> anyhow::Error {
-        match self.input_hold(&target.name).await {
-            Some(dialog) => anyhow::anyhow!(
+        let reason = match self.input_hold(&target.name).await {
+            Some(dialog) => format!(
                 "Worker is waiting on {}; follow-up was not delivered. Someone must answer it \
                  in the worker's terminal before a follow-up can reach the agent.",
                 dialog.describe()
             ),
-            None => anyhow::anyhow!("Worker was not ready; follow-up was not delivered."),
-        }
+            None => "Worker was not ready; follow-up was not delivered.".to_owned(),
+        };
+        anyhow::Error::new(FollowupNotReady(reason))
     }
 
     /// Capture the destination before spawning, while the caller owns the session boundary.
@@ -220,7 +234,8 @@ impl SessionRuntime {
         Ok(target)
     }
 
-    /// Wait without session admission: the worker may need the API to become ready.
+    /// Wait without session admission: the worker may need the API to become ready. A live
+    /// worker still busy at the deadline is a [`FollowupNotReady`].
     pub(crate) async fn wait_followup(&self, target: &DeliveryTarget) -> Result<()> {
         match self
             .wait_ready_until(target, tokio::time::Instant::now() + READY_TIMEOUT)

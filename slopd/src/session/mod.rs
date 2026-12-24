@@ -28,6 +28,7 @@ mod caps;
 mod capture;
 mod config;
 mod delivery;
+pub(crate) use delivery::{DeliveryTarget, FollowupNotReady};
 mod dialogs;
 mod errands;
 pub(crate) use errands::PreparedErrand;

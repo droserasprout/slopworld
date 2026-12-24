@@ -12,6 +12,7 @@ use super::checks::{Checks, StartRequest};
 use super::{Application, Configuration};
 use crate::checks::{CheckRun, RunStatus, Trigger};
 use crate::flows::events::Actor;
+use crate::session::{DeliveryTarget, FollowupNotReady};
 use crate::tasks::{Gate, GateSettle, Status, Task, Writer};
 use anyhow::{Context, Result};
 use std::time::Duration;
@@ -449,7 +450,8 @@ pub(crate) async fn deliver_failure(app: &Application, task: &Task) -> Result<()
 }
 
 /// Sends a failed round to the worker as its next input, as a follow-up would be, unless
-/// the task no longer owes it.
+/// the task no longer owes it. A busy worker (at work on another task, or held by a dialog)
+/// is not a gone one: the wait goes on while its run lives and the task owes the failure.
 async fn hand_back(app: &Application, task: &Task, gate: &Gate) -> Result<()> {
     let name = app
         .sessions
@@ -464,7 +466,29 @@ async fn hand_back(app: &Application, task: &Task, gate: &Gate) -> Result<()> {
                 .await
         })
         .await?;
-    app.sessions.wait_followup(&target).await?;
+    loop {
+        let sent = match app.sessions.wait_followup(&target).await {
+            Ok(()) => submit_hand_back(app, task, gate, target.clone()).await,
+            Err(error) => Err(error),
+        };
+        match sent {
+            Err(error) if error.is::<FollowupNotReady>() => {}
+            sent => return sent,
+        }
+        let current = app.sessions.task_store().task_any_async(&task.id).await?;
+        if !current.is_some_and(|task| task.owes_hand_back(&gate.round)) {
+            return Ok(());
+        }
+    }
+}
+
+/// Types the failure into the ready worker, unless the task stopped owing it meanwhile.
+async fn submit_hand_back(
+    app: &Application,
+    task: &Task,
+    gate: &Gate,
+    target: DeliveryTarget,
+) -> Result<()> {
     let sessions = app.sessions.clone();
     let (id, round, text) = (task.id.clone(), gate.round.clone(), gate.hand_back.clone());
     Configuration::new(app)

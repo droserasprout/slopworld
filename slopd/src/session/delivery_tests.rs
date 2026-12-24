@@ -1312,6 +1312,63 @@ async fn a_failed_round_whose_task_moved_on_while_it_waited_is_not_sent() {
     }
 }
 
+/// The worker is at work on another task (or a dialog is open) for longer than one
+/// readiness wait: it is alive, so its failure waits for it.
+#[tokio::test]
+async fn a_failed_round_waits_for_a_busy_worker() {
+    use crate::tasks::{Gate, Status};
+    let (manager, mut rx, task) = task_worker_delivery_fixture().await;
+    spawn_followup_receiver(&manager).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    let (who, id) = (task.to_id.clone(), task.id.clone());
+    let owed = manager
+        .task_store()
+        .run(move |tasks| {
+            let gate = Some(Gate {
+                round: "round-1".into(),
+                attempts: 1,
+                hand_back: "Checks failed: fix them.".into(),
+                ..Default::default()
+            });
+            tasks.update_gated(&who, "worker", &id, Status::Working, None, gate, None)
+        })
+        .await
+        .unwrap();
+    let screen = {
+        let mut live = manager.live.write().await;
+        live.get_mut("worker").unwrap().screen.take()
+    };
+    let delivery = crate::application::finish_gate::deliver_failure(&app, &owed);
+    tokio::pin!(delivery);
+    let waited = tokio::time::timeout(Duration::from_millis(300), delivery.as_mut()).await;
+    assert!(waited.is_err(), "the worker is not ready");
+    // One readiness wait passes. Only the jump is on the paused clock: the store and tmux
+    // answer in real time.
+    tokio::time::pause();
+    tokio::time::advance(READY_TIMEOUT + Duration::from_secs(1)).await;
+    tokio::time::resume();
+    let waited = tokio::time::timeout(Duration::from_secs(1), delivery.as_mut()).await;
+    assert!(waited.is_err(), "the failure waits on");
+    let current = manager.task_store().task_any_async(&task.id).await.unwrap();
+    let current = current.unwrap();
+    assert_eq!(current.status, Status::Working, "{:?}", current.note);
+    assert!(current.owes_hand_back("round-1"));
+
+    manager.live.write().await.get_mut("worker").unwrap().screen = screen;
+    tokio::time::timeout(Duration::from_secs(30), delivery)
+        .await
+        .unwrap()
+        .unwrap();
+    let paste = rx.recv().await.unwrap();
+    assert!(
+        matches!(&paste.command, Input::AgentPaste { bytes } if bytes == b"Checks failed: fix them.")
+    );
+    let told = manager.task_store().task_any_async(&task.id).await.unwrap();
+    let told = told.unwrap();
+    assert_eq!(told.status, Status::Working);
+    assert_eq!(told.gate.unwrap().hand_back, "");
+}
+
 #[tokio::test]
 async fn followup_wait_allows_lifecycle_and_rejects_a_replaced_run() {
     let (manager, mut rx) = delivery_fixture().await;
