@@ -20,8 +20,7 @@ export interface KeyRow {
  * `activate` and `toggle` are its click, `pin` its double-click, `menu` its context menu.
  */
 type RowStep =
-  | { readonly kind: "focus"; readonly index: number }
-  | { readonly kind: "activate" | "toggle" | "pin" | "menu" };
+  { readonly kind: "focus"; readonly index: number } | { readonly kind: "activate" | "toggle" | "pin" | "menu" };
 
 /**
  * The step for a key with the row at `at` focused (-1: none). Arrow keys are always

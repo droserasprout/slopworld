@@ -23,8 +23,7 @@ export interface LinkSpan {
 }
 
 export type TerminalLink =
-  | { readonly href: string; readonly spans?: readonly LinkSpan[] }
-  | { readonly file: TerminalPathRequest };
+  { readonly href: string; readonly spans?: readonly LinkSpan[] } | { readonly file: TerminalPathRequest };
 
 const URL = /(?<![a-z])https?:\/\/[^\s<>"'`]+/giu;
 

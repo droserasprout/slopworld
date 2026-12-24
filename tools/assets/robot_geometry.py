@@ -88,4 +88,4 @@ def skull(inset: float = 0.0) -> FloatArray:
 def steel(x0: float, y0: float, x1: float, y1: float) -> FloatArray:
     t = np.clip((Y - y0) / (y1 - y0), 0, 1)[..., None]
     lit = np.clip(1.0 - (((X - (x0 + (x1 - x0) * 0.3)) ** 2 + (Y - (y0 + (y1 - y0) * 0.25)) ** 2) / 900.0), 0, 1)
-    return np.clip(C_PLATE_TOP * (1 - t) + C_PLATE_BOT * t + lit[..., None] * 0.09, 0, 1)
+    return cast('FloatArray', np.clip(C_PLATE_TOP * (1 - t) + C_PLATE_BOT * t + lit[..., None] * 0.09, 0, 1))
