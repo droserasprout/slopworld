@@ -3261,7 +3261,6 @@ dependencies = [
  "clap_complete",
  "cpal",
  "dirs",
- "either",
  "flate2",
  "futures",
  "globset",
