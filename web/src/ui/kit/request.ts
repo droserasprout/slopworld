@@ -22,7 +22,7 @@ export function useDaemonRequest<I, T>(
   hub: Hub,
   input: () => I | undefined,
   load: (input: I) => Promise<T>,
-  options: Omit<LatestRequestOptions, "timers"> = {},
+  options: LatestRequestOptions = {},
 ): DaemonRequest<T> {
   const request = new LatestRequest(hub, load, options);
   const [attempt, setAttempt] = createSignal(0);

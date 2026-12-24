@@ -39,6 +39,7 @@ import { type ClientPayload, decodeEvent, describeError, encodeClient } from "..
 import { DeltaError, type Frame, LiveDeltas, toFrame } from "../terminal/frames";
 import { type PairingEnd, PairingRequired } from "../transport/pairing";
 import type { DaemonSocket, Transport } from "../transport/types";
+import { browserClock, type HubClock } from "./clock";
 import { browserLiveness, type Liveness } from "./liveness";
 import { type HistoryAnchor, type ScrollBudget, TerminalFeed } from "./terminal";
 import { notify, Value } from "./value";
@@ -52,16 +53,6 @@ export type ConnectionStatus =
 
 export type EventCase = Exclude<Event["payload"]["case"], undefined>;
 export type EventValue<C extends EventCase> = Extract<Event["payload"], { case: C }>["value"];
-
-export interface HubClock {
-  setTimeout(callback: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-
-const browserClock: HubClock = {
-  setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
-  clearTimeout: (handle) => globalThis.clearTimeout(handle as number),
-};
 
 const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;

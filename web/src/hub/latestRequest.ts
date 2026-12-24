@@ -12,10 +12,6 @@ export interface LatestRequestOptions {
   readonly delay?: number;
   /** Ask again after a failure this many times, waiting a second longer each time. */
   readonly retries?: number;
-  readonly timers?: {
-    setTimeout(run: () => void, ms: number): unknown;
-    clearTimeout(timer: unknown): void;
-  };
 }
 
 export const NOT_CONNECTED = "Not connected to the daemon.";
@@ -27,7 +23,6 @@ export class LatestRequest<I, T> {
   readonly busy = new Value(false);
   readonly error = new Value<string | null>(null);
 
-  readonly #timers: NonNullable<LatestRequestOptions["timers"]>;
   /** Bumped by every new input and by `stop`; an older request never publishes. */
   #request = 0;
   #timer: unknown;
@@ -41,12 +36,7 @@ export class LatestRequest<I, T> {
     private readonly hub: Hub,
     private readonly load: (input: I) => Promise<T>,
     private readonly options: LatestRequestOptions = {},
-  ) {
-    this.#timers = options.timers ?? {
-      setTimeout: (run, ms) => setTimeout(run, ms),
-      clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    };
-  }
+  ) {}
 
   /** Ask for `input`, dropping the request in flight. Undefined asks nothing and shows `failure`, if any. */
   ask(input: I | undefined, failure: string | null = null): void {
@@ -64,7 +54,7 @@ export class LatestRequest<I, T> {
       this.#timer = undefined;
       void this.#attempt(request, input, tries);
     };
-    if (this.options.delay) this.#timer = this.#timers.setTimeout(() => attempt(1), this.options.delay);
+    if (this.options.delay) this.#timer = this.hub.clock.setTimeout(() => attempt(1), this.options.delay);
     else attempt(1);
   }
 
@@ -108,7 +98,7 @@ export class LatestRequest<I, T> {
       this.busy.set(false);
       // A reply lost to a reconnect is asked again on the new connection instead.
       if (tries <= (this.options.retries ?? 0) && generation === this.hub.generation) {
-        this.#timer = this.#timers.setTimeout(() => {
+        this.#timer = this.hub.clock.setTimeout(() => {
           this.#timer = undefined;
           void this.#attempt(request, input, tries + 1);
         }, 1000 * tries);
@@ -122,7 +112,7 @@ export class LatestRequest<I, T> {
   }
 
   #supersede(): number {
-    if (this.#timer !== undefined) this.#timers.clearTimeout(this.#timer);
+    if (this.#timer !== undefined) this.hub.clock.clearTimeout(this.#timer);
     this.#timer = undefined;
     return ++this.#request;
   }

@@ -3,6 +3,7 @@
 //! followed by more from `next`. Notices are a separate, top-right stack.
 
 import { Show } from "solid-js";
+import { browserClock, type HubClock } from "../../hub/clock";
 import { Value } from "../../hub/value";
 import { useValue } from "../reactive";
 
@@ -16,11 +17,6 @@ interface Shown {
   readonly anchor: Point;
 }
 
-export interface BubbleClock {
-  setTimeout(callback: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-
 const TIMEOUT_MS = 3000;
 const WIDTH = 320;
 const MARGIN = 8;
@@ -31,12 +27,7 @@ export class BubbleSequence {
   readonly shown = new Value<Shown | undefined>(undefined);
   #timer: unknown;
 
-  constructor(
-    private readonly clock: BubbleClock = {
-      setTimeout: (callback, ms) => setTimeout(callback, ms),
-      clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    },
-  ) {}
+  constructor(private readonly clock: HubClock = browserClock) {}
 
   /** Shows `text`, then `following` more from `next`, each for its own full three seconds. */
   show(text: string, anchor: Point, following = 0, next?: () => string): void {

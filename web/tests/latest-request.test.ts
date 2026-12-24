@@ -1,30 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Hub } from "../src/hub/hub";
 import { LatestRequest } from "../src/hub/latestRequest";
-import { deferred, tick } from "./support";
-
-/** Timers run only when the test says so. */
-function manualTimers() {
-  const pending = new Map<number, { run: () => void; ms: number }>();
-  let next = 0;
-  return {
-    pending,
-    setTimeout: (run: () => void, ms: number) => {
-      pending.set(++next, { run, ms });
-      return next;
-    },
-    clearTimeout: (timer: unknown) => void pending.delete(timer as number),
-    fire() {
-      const due = [...pending.entries()];
-      pending.clear();
-      for (const [, { run }] of due) run();
-    },
-  };
-}
+import { deferred, ManualClock, tick } from "./support";
 
 function setup(options: { delay?: number; retries?: number } = {}) {
   const listeners = new Set<(generation: number) => void>();
+  const clock = new ManualClock();
   const hub = {
+    clock,
     connected: true,
     generation: 1,
     listeners,
@@ -41,7 +24,6 @@ function setup(options: { delay?: number; retries?: number } = {}) {
   };
   const replies: ReturnType<typeof deferred<string>>[] = [];
   const asked: string[] = [];
-  const timers = manualTimers();
   const request = new LatestRequest<string, string>(
     hub as unknown as Hub,
     (input) => {
@@ -50,10 +32,10 @@ function setup(options: { delay?: number; retries?: number } = {}) {
       replies.push(reply);
       return reply.promise;
     },
-    { ...options, timers },
+    options,
   );
   const state = () => [request.value.get(), request.busy.get(), request.error.get()];
-  return { hub, request, replies, asked, timers, state };
+  return { hub, request, replies, asked, clock, state };
 }
 
 describe("latest request", () => {
@@ -71,12 +53,12 @@ describe("latest request", () => {
   });
 
   it("is busy through the delay and asks once for the last input", async () => {
-    const { request, asked, replies, timers, state } = setup({ delay: 200 });
+    const { request, asked, replies, clock, state } = setup({ delay: 200 });
     request.ask("a");
     request.ask("ab");
     expect(state()).toEqual([undefined, true, null]);
     expect(asked).toEqual([]);
-    timers.fire();
+    clock.fire();
     expect(asked).toEqual(["ab"]);
     replies[0]!.resolve("done");
     await tick();
@@ -94,44 +76,44 @@ describe("latest request", () => {
   });
 
   it("retries a failure with a growing wait, then keeps the last error", async () => {
-    const { request, asked, replies, timers, state } = setup({ retries: 1 });
+    const { request, asked, replies, clock, state } = setup({ retries: 1 });
     request.ask("a");
     replies[0]!.reject(new Error("busy"));
     await tick();
     expect(state()).toEqual([undefined, false, "busy"]);
-    expect([...timers.pending.values()].map(({ ms }) => ms)).toEqual([1000]);
-    timers.fire();
+    expect(clock.delays).toEqual([1000]);
+    clock.fire();
     expect(state()).toEqual([undefined, true, null]);
     replies[1]!.reject(new Error("still busy"));
     await tick();
     expect(state()).toEqual([undefined, false, "still busy"]);
-    expect(timers.pending.size).toBe(0);
+    expect(clock.timers.size).toBe(0);
     expect(asked).toEqual(["a", "a"]);
   });
 
   it("fails a reply that arrives on a later connection and does not retry it", async () => {
-    const { hub, request, replies, timers, state } = setup({ retries: 2 });
+    const { hub, request, replies, clock, state } = setup({ retries: 2 });
     request.ask("a");
     hub.generation = 2;
     replies[0]!.resolve("A");
     await tick();
     expect(state()[0]).toBeUndefined();
     expect(state()[2]).toMatch(/Connection changed/);
-    expect(timers.pending.size).toBe(0);
+    expect(clock.timers.size).toBe(0);
   });
 
   it("drops the request in flight and its pending retry on stop", async () => {
-    const { request, replies, timers, state } = setup({ delay: 200, retries: 1 });
+    const { request, replies, clock, state } = setup({ delay: 200, retries: 1 });
     request.ask("a");
     request.stop();
-    expect(timers.pending.size).toBe(0);
+    expect(clock.timers.size).toBe(0);
     request.ask("b");
-    timers.fire();
+    clock.fire();
     replies[0]!.reject(new Error("busy"));
     await tick();
-    expect(timers.pending.size).toBe(1);
+    expect(clock.timers.size).toBe(1);
     request.stop();
-    expect(timers.pending.size).toBe(0);
+    expect(clock.timers.size).toBe(0);
     expect(state()).toEqual([undefined, false, "busy"]);
   });
 

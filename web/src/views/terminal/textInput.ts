@@ -1,15 +1,7 @@
 //! The terminal's hidden text field: typed text goes to the terminal as soon as it
 //! lands, and an input method's composition only once it is committed.
 
-export interface TextInputTimers {
-  setTimeout(run: () => void, ms: number): unknown;
-  clearTimeout(timer: unknown): void;
-}
-
-const browserTimers: TextInputTimers = {
-  setTimeout: (run, ms) => setTimeout(run, ms),
-  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-};
+import { browserClock, type HubClock } from "../../hub/clock";
 
 export class TerminalTextInput {
   #composing = false;
@@ -20,7 +12,7 @@ export class TerminalTextInput {
   constructor(
     private readonly field: () => { value: string },
     private readonly send: (text: string) => void,
-    private readonly timers: TextInputTimers = browserTimers,
+    private readonly clock: HubClock = browserClock,
   ) {}
 
   /** An input method composition is open: its text is not final yet. */
@@ -67,7 +59,7 @@ export class TerminalTextInput {
     // Some engines dispatch a final input after compositionend. That input or this
     // fallback drains the commit, whichever comes first.
     this.#stopTimer();
-    this.#timer = this.timers.setTimeout(() => this.sendCommit(), 0);
+    this.#timer = this.clock.setTimeout(() => this.sendCommit(), 0);
   }
 
   /** Focus left: typed text goes out; an open composition is dropped. */
@@ -95,7 +87,7 @@ export class TerminalTextInput {
   }
 
   #stopTimer(): void {
-    if (this.#timer !== undefined) this.timers.clearTimeout(this.#timer);
+    if (this.#timer !== undefined) this.clock.clearTimeout(this.#timer);
     this.#timer = undefined;
   }
 }

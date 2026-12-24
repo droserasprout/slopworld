@@ -1,5 +1,5 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import type { HubClock } from "../src/hub/hub";
+import type { HubClock } from "../src/hub/clock";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
 
 export { EventSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";

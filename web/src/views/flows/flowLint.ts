@@ -10,22 +10,13 @@
 
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
+import { browserClock, type HubClock } from "../../hub/clock";
 
 /** The editor as the adapter uses it; an `EditorView` is one. */
 export interface LintTarget {
   readonly state: EditorState;
   dispatch(spec: TransactionSpec): void;
 }
-
-export interface LintTimers {
-  setTimeout(run: () => void, ms: number): unknown;
-  clearTimeout(timer: unknown): void;
-}
-
-const browserTimers: LintTimers = {
-  setTimeout: (run, ms) => setTimeout(run, ms),
-  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-};
 
 /** Diagnostics for a state; null leaves none. A failure is logged by the caller's source. */
 export type LintSource = (state: EditorState) => Promise<readonly Diagnostic[] | null>;
@@ -40,14 +31,14 @@ export class FlowLint {
     private readonly target: LintTarget,
     private readonly source: LintSource,
     private readonly delay: number,
-    private readonly timers: LintTimers = browserTimers,
+    private readonly clock: HubClock = browserClock,
   ) {}
 
   /** The document changed: check once typing stops for `delay`. */
   changed(): void {
     if (!this.#alive) return;
     this.#cancel();
-    this.#timer = this.timers.setTimeout(() => {
+    this.#timer = this.clock.setTimeout(() => {
       this.#timer = undefined;
       void this.#check();
     }, this.delay);
@@ -67,7 +58,7 @@ export class FlowLint {
   }
 
   #cancel(): void {
-    if (this.#timer !== undefined) this.timers.clearTimeout(this.#timer);
+    if (this.#timer !== undefined) this.clock.clearTimeout(this.#timer);
     this.#timer = undefined;
   }
 

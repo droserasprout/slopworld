@@ -10,7 +10,7 @@ import type { Frame } from "../terminal/frames";
 import { HistoryRows, liveShift } from "../terminal/historyRows";
 import { terminalLatency } from "../terminal/latency";
 import { scalarCount } from "../terminal/sgr";
-import type { HubClock } from "./hub";
+import type { HubClock } from "./clock";
 import { Value } from "./value";
 
 export interface TerminalSize {

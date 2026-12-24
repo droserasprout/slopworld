@@ -13,7 +13,7 @@ import {
   type FlowTestResult,
 } from "../src/protocol/gen/slopworld_pb";
 import { diagnosticCounts, lintDiagnostics } from "../src/views/flows/diagnostics";
-import { FlowLint, type LintTimers } from "../src/views/flows/flowLint";
+import { FlowLint } from "../src/views/flows/flowLint";
 import {
   canApprove,
   type DraftEditor,
@@ -27,7 +27,7 @@ import {
   showsSaved,
 } from "../src/views/flows/flowPage";
 import { refusal, reply, routedHub } from "./routed-hub";
-import { deferred, tick } from "./support";
+import { deferred, ManualClock, tick } from "./support";
 
 const summary = (hash: string, fields: Record<string, unknown> = {}) =>
   create(FlowSummarySchema, {
@@ -368,24 +368,6 @@ describe("flow page replies", () => {
   });
 });
 
-/** Timers the test fires by hand. */
-class Timers implements LintTimers {
-  #id = 0;
-  readonly pending = new Map<number, () => void>();
-  setTimeout(run: () => void): unknown {
-    this.pending.set(++this.#id, run);
-    return this.#id;
-  }
-  clearTimeout(timer: unknown): void {
-    this.pending.delete(timer as number);
-  }
-  fire(): void {
-    const runs = [...this.pending.values()];
-    this.pending.clear();
-    for (const run of runs) run();
-  }
-}
-
 /** An editor's state and dispatch, as the lint adapter sees an `EditorView`. */
 function lintTarget(doc: string) {
   return {
@@ -407,7 +389,7 @@ function lintTarget(doc: string) {
 describe("flow editor linting", () => {
   it("waits for typing to stop, and shows only the newest check for the document it checked", async () => {
     const target = lintTarget("a");
-    const timers = new Timers();
+    const clock = new ManualClock();
     const answers: ((message: string) => void)[] = [];
     const lint = new FlowLint(
       target,
@@ -416,12 +398,12 @@ describe("flow editor linting", () => {
           answers.push((message) => resolve([{ from: 0, to: 1, severity: "warning", message }])),
         ),
       600,
-      timers,
+      clock,
     );
     lint.changed();
     lint.changed();
-    expect(timers.pending.size).toBe(1);
-    timers.fire();
+    expect(clock.timers.size).toBe(1);
+    clock.fire();
     expect(answers).toHaveLength(1);
     // The document changed while it was checked: the answer is for another text.
     target.type("b");
@@ -434,7 +416,7 @@ describe("flow editor linting", () => {
     expect(target.messages()).toEqual(["for b"]);
     lint.destroy();
     lint.changed();
-    expect(timers.pending.size).toBe(0);
+    expect(clock.timers.size).toBe(0);
   });
 
   it("checks the draft again after a reconnect drops a check already under way", async () => {
@@ -446,7 +428,7 @@ describe("flow editor linting", () => {
       return answer.promise;
     });
     const target = lintTarget(editor.current.text);
-    const timers = new Timers();
+    const clock = new ManualClock();
     const lint = new FlowLint(
       target,
       async (state) => {
@@ -454,11 +436,11 @@ describe("flow editor linting", () => {
         return found && lintDiagnostics(state.doc, found, "deliver", "flow");
       },
       600,
-      timers,
+      clock,
     );
     editor.onRecheck = () => lint.now();
     lint.changed();
-    timers.fire();
+    clock.fire();
     await tick();
     expect(answers).toHaveLength(1);
 
@@ -580,7 +562,7 @@ describe("test diagnostics", () => {
 
     // Switching to the test file checks without tests; the failure stays beside the tests.
     const target = lintTarget(editor.current.testText);
-    const timers = new Timers();
+    const clock = new ManualClock();
     const linting = new FlowLint(
       target,
       async (doc) => {
@@ -588,7 +570,7 @@ describe("test diagnostics", () => {
         return found && lintDiagnostics(doc.doc, found, "deliver", "test");
       },
       600,
-      timers,
+      clock,
     );
     linting.now();
     await tick();

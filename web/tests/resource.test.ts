@@ -1,6 +1,7 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { Hub, type HubClock } from "../src/hub/hub";
+import type { HubClock } from "../src/hub/clock";
+import { Hub } from "../src/hub/hub";
 import { Resource } from "../src/hub/resource";
 import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
