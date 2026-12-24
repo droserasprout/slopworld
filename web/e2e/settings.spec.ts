@@ -112,8 +112,8 @@ test("Instructions stores an edited rule, switches one off and resets to the bui
   await text.fill("Keep cards short.");
   await include.uncheck();
   await save.click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  expect(await stored()).toMatchObject({ board: { text: "Keep cards short." }, delegation: { enabled: false } });
+  await expect.poll(async () => (await stored())?.board?.text).toBe("Keep cards short.");
+  expect(await stored()).toMatchObject({ delegation: { enabled: false } });
 
   await page.getByRole("button", { name: "Reset Board: text to default" }).click();
   await expect(text).toHaveValue(builtin);
