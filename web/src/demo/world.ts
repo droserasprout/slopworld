@@ -111,6 +111,24 @@ const project: ProjectInit = {
   ],
 };
 
+const rule = (text: string) => ({ enabled: true, text });
+
+/** The briefing rules' built-in texts, as in `slopd/src/shared/briefing.rs`. */
+const builtinInstructions = {
+  worktrees: rule(
+    "Change files only in a worktree, never in the project's main checkout. If your task names a worktree, use it; otherwise create one with `slopctl worktree create --name NAME --base BRANCH`. Do not use `git worktree` or your app's own worktree tools. One worktree may serve several related cards. Remove it with `slopctl worktree remove ID` (IDs: `slopctl worktree list`); if it refuses because of ignored build output, run `git clean -fdX` in that worktree first.",
+  ),
+  delegation: rule(
+    "Hand work to another agent with `slopctl worker spawn`, not your app's built-in subagents. Keep the task ID and run `slopctl task wait ID` until the task ends, without a short timeout. Do not poll `task show`, `task list` or `status`.",
+  ),
+  board: rule(
+    "Read a card with `slopctl board card KEY`. Take one with `slopctl board assign KEY` (one assignee per card) and move it to {{ in_progress }}. Plan as checklist items (`slopctl board check-add`) and tick them as they land (`slopctl board check`). Link the worktree, related cards and tasks as soon as they exist. Comment only what a later reader needs: decisions, findings that change the plan, what was left out. File a finding outside the card's scope as a new card: `slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL --link card:KEY`. Its key is on the first line printed; never guess it. While a card waits for a decision, keep it in {{ blocked }}.",
+  ),
+  asking: rule(
+    "When you are blocked or need a decision, do not guess. Ask with `slopctl decision ask TEXT --choice A --choice B` and wait with `slopctl decision wait ID`.",
+  ),
+};
+
 /** The picture on SW-42: the failed launch as its reporter saw it. Drawn here, so the demo ships no image file. */
 const LAUNCH_ERROR = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="250" font-family="monospace" font-size="15">
 <rect width="720" height="250" fill="#1c1c1c"/>
@@ -907,7 +925,14 @@ export class World {
     });
     daemon.on("config", () => ({
       path: "~/.config/slopworld/config.toml",
-      values: { project: [project], session: this.configs },
+      values: {
+        project: [project],
+        session: this.configs,
+        daemon: {
+          instructions: { worktrees: rule(""), delegation: rule(""), board: rule(""), asking: rule("") },
+        },
+      },
+      metadata: { builtinInstructions },
     }));
     daemon.dismissed = (ids, session) => this.settle(session ?? "", ids);
     this.#changes(daemon);

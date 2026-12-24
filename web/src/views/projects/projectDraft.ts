@@ -2,6 +2,7 @@
 
 import type { Mount, Project, ProjectCheck, ProjectFinishGate, ProjectLand } from "../../protocol/gen/slopworld_pb";
 import type { RequestOf } from "../../protocol/rpc";
+import { briefingTextError, PROJECT_TEXT_LIMIT } from "../briefingText";
 
 export type DraftMount = Pick<Mount, "from" | "to" | "mode">;
 
@@ -107,7 +108,7 @@ export function isPrimaryMount(project: Pick<Project, "dir" | "expandedDir">, mo
  * and finish gate, the editor's or the saved ones, so no save drops them.
  */
 export function projectRequest(
-  fields: { name: string; dir: string; temp: boolean; worktreeRoot: string },
+  fields: { name: string; dir: string; temp: boolean; worktreeRoot: string; instructions: string },
   primary: DraftMount | undefined,
   mounts: readonly DraftMount[],
   saved: {
@@ -121,6 +122,8 @@ export function projectRequest(
   if (!fields.dir.trim()) {
     throw new Error(fields.temp ? "Wait for the daemon to resolve the temporary directory." : "Enter a directory.");
   }
+  const problem = briefingTextError(fields.instructions, PROJECT_TEXT_LIMIT);
+  if (problem) throw new Error(`Instructions: ${problem}`);
   const all = primary && primary.mode !== "rw" ? [primary, ...mounts] : mounts;
   if (all.some((mount) => !mount.to.trim())) throw new Error("Enter a destination for every mount.");
   return {

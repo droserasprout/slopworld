@@ -1,5 +1,5 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import { PresetsReplySchema } from "../src/protocol/gen/slopworld_pb";
+import { ConfigResultSchema, PresetsReplySchema } from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, keepSharedPreferences, PROTOBUF, test } from "./fixtures";
 
 test("Settings changes reach a second device while the layout and sidebar stay local", async ({ browser, page }) => {
@@ -87,6 +87,41 @@ test("a second press on the top bar's Jukebox or Settings button closes what the
   await expect(colorMode).toBeVisible();
   await settings.click();
   await expect(colorMode).toBeHidden();
+});
+
+test("Instructions stores an edited rule, switches one off and resets to the built-in text", async ({ page }) => {
+  const url = process.env.SLOPWORLD_E2E_URL!;
+  const stored = async () =>
+    fromBinary(ConfigResultSchema, await (await page.request.get(`${url}/api/config`)).body()).values?.daemon
+      ?.instructions;
+  await page.goto(url);
+  await expect(page.locator(".status")).toHaveText("connected");
+  await page.keyboard.press("Control+`");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("textbox").fill("Settings: Instructions");
+  await palette.getByText(/^Settings: .*Instructions$/).click();
+  const text = page.getByRole("textbox", { name: "Board: text" });
+  const include = page.getByRole("checkbox", { name: "Delegation: include in the briefing" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(text).toHaveValue(/^Read a card with `slopctl board card KEY`/);
+  const builtin = await text.inputValue();
+
+  await text.fill("x".repeat(1201));
+  await expect(page.getByText("1201 characters; at most 1200 are allowed.")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await text.fill("Keep cards short.");
+  await include.uncheck();
+  await save.click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(await stored()).toMatchObject({ board: { text: "Keep cards short." }, delegation: { enabled: false } });
+
+  await page.getByRole("button", { name: "Reset Board: text to default" }).click();
+  await expect(text).toHaveValue(builtin);
+  await include.check();
+  await save.click();
+  await expect.poll(async () => (await stored())?.board?.text).toBe("");
+  await expect(text).toHaveValue(builtin);
+  expect(await stored()).toMatchObject({ delegation: { enabled: true, text: "" } });
 });
 
 test("disabling an app feature removes its tuning from the launch command line", async ({ page, request }) => {

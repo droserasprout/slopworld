@@ -6,13 +6,14 @@ import { requireConnection } from "../../app/services/connection";
 import type { Project, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { copyName } from "../../ui/kit/copyName";
 import { EditorForm } from "../../ui/kit/EditorForm";
-import { Button, Checkbox, Field, Status, TextInput } from "../../ui/kit/Fields";
+import { Button, Checkbox, Field, Status, TextArea, TextInput } from "../../ui/kit/Fields";
 import { openDialog } from "../../ui/kit/overlay";
 import { browseDirectory } from "../../ui/kit/prompts";
 import { type DaemonRequest, useDaemonRequest } from "../../ui/kit/request";
 import { Selector } from "../../ui/kit/Selector";
 import { useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
+import { briefingTextError, PROJECT_TEXT_LIMIT, textLength } from "../briefingText";
 import { type CheckRow, ChecksTab } from "./ProjectChecks";
 import { ProjectWorktrees } from "./ProjectWorktrees";
 import {
@@ -32,6 +33,7 @@ const tabs = [
   { key: "checks", label: "Checks" },
   { key: "boards", label: "Boards" },
   { key: "worktrees", label: "Worktrees" },
+  { key: "instructions", label: "Instructions" },
 ] as const;
 type Tab = (typeof tabs)[number]["key"];
 type MountRow = DraftMount & { readonly id: number };
@@ -86,6 +88,7 @@ function ProjectEditor(props: {
   const [temp, setTemp] = createSignal(initial?.temp ?? false);
   const [dir, setDir] = createSignal(initial?.dir ?? "");
   const [worktreeRoot, setWorktreeRoot] = createSignal(initial?.worktreeRoot ?? "");
+  const [instructions, setInstructions] = createSignal(initial?.instructions ?? "");
   // A temporary project's directory is the daemon's to choose; it previews the path for the name.
   const preview = useDaemonRequest(
     hub,
@@ -177,6 +180,7 @@ function ProjectEditor(props: {
             dir: activeDir(),
             temp: temp(),
             worktreeRoot: worktreeRoot(),
+            instructions: instructions(),
           },
           directoryMount(),
           mounts(),
@@ -264,6 +268,16 @@ function ProjectEditor(props: {
           <Show when={existing} fallback={<Status>Save the project before managing worktrees.</Status>}>
             {(project) => <ProjectWorktrees project={project()} />}
           </Show>
+        </Match>
+        <Match when={tab() === "instructions"}>
+          <Status>Added to the briefing of every agent in this project, after the global rules.</Status>
+          <Field
+            label="Instructions"
+            hint={`${textLength(instructions())} of ${PROJECT_TEXT_LIMIT} characters`}
+            error={briefingTextError(instructions(), PROJECT_TEXT_LIMIT)}
+          >
+            <TextArea value={instructions()} rows={12} onInput={setInstructions} />
+          </Field>
         </Match>
       </Switch>
     </EditorForm>

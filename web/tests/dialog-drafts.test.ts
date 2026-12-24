@@ -190,7 +190,13 @@ describe("project drafts", () => {
   it("keeps the primary mount attached to the directory, including existing aliases", () => {
     const alias = { from: "/home/agent/work//", to: "./", mode: "ro" };
     expect(isPrimaryMount({ dir: "~/work", expandedDir: "/home/agent/work" }, alias)).toBe(true);
-    const fields = { name: " work ", dir: "/home/agent/new", temp: false, worktreeRoot: "/checkouts" };
+    const fields = {
+      name: " work ",
+      dir: "/home/agent/new",
+      temp: false,
+      worktreeRoot: "/checkouts",
+      instructions: "Speak plainly.",
+    };
     const primary = { from: fields.dir, to: fields.dir, mode: "ro" };
     const cache = { from: "", to: ".cache", mode: "cache" };
     expect(projectRequest(fields, primary, [cache])).toEqual({
@@ -253,10 +259,28 @@ describe("project drafts", () => {
     expect(() => gatesRequest([rows[0]!, rows[0]!], gates)).toThrow("Two checks are named client.");
   });
 
+  it("sends the instructions with every save and checks them as the daemon will", () => {
+    const fields = { name: "work", dir: "/work", temp: false, worktreeRoot: "", instructions: "" };
+    const save = (instructions: string) => projectRequest({ ...fields, instructions }, undefined, []).instructions;
+    // An omitted text would clear the saved one just like an empty one, so none is ever omitted.
+    expect(save("")).toBe("");
+    expect(save("One.\n\tTwo.")).toBe("One.\n\tTwo.");
+    // The daemon counts characters, not UTF-16 units.
+    expect(save("🦀".repeat(2000))).toHaveLength(4000);
+    expect(() => save("é".repeat(2001))).toThrow("Instructions: 2001 characters; at most 2000 are allowed.");
+    expect(() => save("a\u001b[2K")).toThrow("control characters");
+  });
+
   it("rejects stale temporary paths and validates mounts even when General is selected", () => {
     const preview = { name: "old", dir: "/tmp/old" };
     expect(temporaryPath(" old ", preview)).toBe("/tmp/old");
-    const fields = { name: "new", dir: temporaryPath("new", preview), temp: true, worktreeRoot: "" };
+    const fields = {
+      name: "new",
+      dir: temporaryPath("new", preview),
+      temp: true,
+      worktreeRoot: "",
+      instructions: "",
+    };
     expect(() => projectRequest(fields, undefined, [])).toThrow("temporary directory");
     expect(() =>
       projectRequest({ ...fields, dir: "/tmp/new" }, undefined, [{ from: "/repo", to: "", mode: "ro" }]),

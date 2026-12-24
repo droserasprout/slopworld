@@ -318,7 +318,14 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await openNew(page, "~");
   await page.getByRole("menuitem", { name: "Project…" }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await expect(dialog.getByRole("tab")).toHaveText(["General", "Access", "Checks", "Boards", "Worktrees"]);
+  await expect(dialog.getByRole("tab")).toHaveText([
+    "General",
+    "Access",
+    "Checks",
+    "Boards",
+    "Worktrees",
+    "Instructions",
+  ]);
   await input(dialog, "Name").fill(name);
 
   // The daemon-side Browse dialog walks to the fixture and fills Directory.
@@ -347,6 +354,8 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   const cache = dialog.locator(".mount-row").nth(2);
   await input(cache, "To").fill(".cache/tool");
   await pick(page, cache, "Access", "Cache");
+  await dialog.getByRole("tab", { name: "Instructions" }).click();
+  await dialog.getByRole("textbox", { name: "Instructions" }).fill("Speak plainly.");
   await dialog.getByRole("tab", { name: "Boards" }).click();
   await expect(dialog.getByText("Save the project before managing its board.")).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -358,6 +367,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
     );
   const stored = await saved();
   expect(stored?.dir).toBe(repo);
+  expect(stored?.instructions).toBe("Speak plainly.");
   expect(stored?.mounts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ from: "/usr/share", to: "/opt/share", mode: "ro" }),
@@ -423,6 +433,8 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await expect(edit).toHaveCount(0);
   const boards = fromBinary(BoardCatalogSchema, await (await page.request.get(base() + "/api/boards")).body()).boards;
   expect(boards.filter((board) => board.prefix === "EP").map((board) => board.id)).toEqual([(await saved())?.id]);
+  // That save never opened the Instructions tab and still sent the text.
+  expect((await saved())?.instructions).toBe("Speak plainly.");
 
   // A temporary project shows the daemon's scratch path before saving.
   await openNew(page, "~");

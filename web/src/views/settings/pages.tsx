@@ -12,6 +12,7 @@ import { Reader } from "./pages/code";
 import { CommandDefaultsSettings } from "./pages/defaults";
 import { DisplaySettings } from "./pages/display";
 import { GeneralSettings } from "./pages/general";
+import { InstructionsSettings } from "./pages/instructions";
 import { Appearance } from "./pages/interface";
 import { Keybindings } from "./pages/keyboard";
 import { NotificationsSettings } from "./pages/notifications";
@@ -36,6 +37,7 @@ export type PageId =
   | "integrations"
   | "usage"
   | "agents"
+  | "instructions"
   | "workers"
   | "notifications"
   | "access"
@@ -198,11 +200,18 @@ const usageSearch: readonly SearchEntry[] = [
   },
 ];
 
+const instructionsSearch: readonly SearchEntry[] = [
+  { label: "Worktrees: include in the briefing", keywords: ["rules", "prompt", "prime"] },
+  { label: "Worktrees: text", keywords: ["rules", "prompt", "checkout"] },
+  { label: "Delegation: include in the briefing", keywords: ["rules", "prompt", "prime"] },
+  { label: "Delegation: text", keywords: ["rules", "prompt", "workers", "subagents"] },
+  { label: "Board: include in the briefing", keywords: ["rules", "prompt", "prime"] },
+  { label: "Board: text", keywords: ["rules", "prompt", "cards"] },
+  { label: "Asking the user: include in the briefing", keywords: ["rules", "prompt", "prime"] },
+  { label: "Asking the user: text", keywords: ["rules", "prompt", "decision", "question"] },
+];
+
 const workersSearch: readonly SearchEntry[] = [
-  {
-    label: "Initial worker instructions",
-    keywords: ["prompt", "system prompt", "spawn"],
-  },
   {
     label: "Most running workers (0: no limit)",
     keywords: ["limit", "cap", "queue", "concurrency", "max"],
@@ -448,6 +457,13 @@ export const settingsPages: readonly SettingsPage[] = [
     component: UsageSettings,
   },
   { id: "agents", label: "Agents" },
+  {
+    id: "instructions",
+    search: instructionsSearch,
+    label: "Instructions",
+    parent: "agents",
+    component: InstructionsSettings,
+  },
   {
     id: "workers",
     search: workersSearch,
