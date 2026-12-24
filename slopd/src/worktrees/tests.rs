@@ -24,6 +24,20 @@ pub(crate) async fn pause_after_tombstone(checkout: &Path) {
     }
 }
 
+static STUCK_TOMBSTONES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Whether the recursive delete of `tombstone` stops here, once, with its `file` gone.
+/// Permissions cannot stage this: root, which CI runs as, ignores them.
+pub(crate) fn stops_mid_delete(tombstone: &Path) -> bool {
+    let mut stuck = STUCK_TOMBSTONES.lock().unwrap();
+    let Some(at) = stuck.iter().position(|path| path == tombstone) else {
+        return false;
+    };
+    stuck.remove(at);
+    std::fs::remove_file(tombstone.join("file")).unwrap();
+    true
+}
+
 pub(crate) fn repo() -> PathBuf {
     let path = std::env::temp_dir().join(format!("slop-worktree-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&path).unwrap();
@@ -1660,14 +1674,12 @@ async fn recovery_requires_a_managed_allocation_to_be_on_its_branch() {
 
 #[tokio::test]
 async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_can_be_retried() {
-    use std::os::unix::fs::PermissionsExt;
     let (root, manager, w) = Box::pin(local_worktree_fixture("stuck")).await;
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     // An entry the daemon cannot unlink stops the recursive delete part-way.
-    let sealed = Path::new(&w.path).join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::write(sealed.join("kept"), "x").unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o555)).unwrap();
+    std::fs::write(Path::new(&w.path).join("kept"), "x").unwrap();
+    let tombstone = root.join(format!(".worktrees/.slopd-removing-{}", w.id));
+    STUCK_TOMBSTONES.lock().unwrap().push(tombstone.clone());
     let force = crate::worktrees::checkout::RemovalOptions {
         force: true,
         ..Default::default()
@@ -1691,15 +1703,10 @@ async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_ca
         .await
         .unwrap();
     assert!(!listing.contains(&w.path), "{listing}");
-    let tombstone = root.join(format!(".worktrees/.slopd-removing-{}", w.id));
-    assert!(tombstone.join("sealed/kept").exists());
+    assert!(tombstone.join("kept").exists());
+    assert!(!tombstone.join("file").exists());
 
     // Once the entry can go, a plain retry deletes the parked tree and the record.
-    std::fs::set_permissions(
-        tombstone.join("sealed"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
     worktrees
         .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
         .await

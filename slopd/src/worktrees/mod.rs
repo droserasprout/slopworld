@@ -459,8 +459,15 @@ fn tombstone(w: &Worktree) -> Result<PathBuf> {
 pub(crate) async fn delete_tombstone(w: &Worktree) -> Result<()> {
     let tombstone = tombstone(w)?;
     tokio::task::spawn_blocking(move || -> Result<()> {
+        let delete = || {
+            #[cfg(test)]
+            if tests::stops_mid_delete(&tombstone) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            std::fs::remove_dir_all(&tombstone)
+        };
         match std::fs::symlink_metadata(&tombstone) {
-            Ok(metadata) if metadata.file_type().is_dir() => std::fs::remove_dir_all(&tombstone)
+            Ok(metadata) if metadata.file_type().is_dir() => delete()
                 .with_context(|| format!("removing worktree files in {}", tombstone.display())),
             Ok(_) => bail!("{} is not a directory", tombstone.display()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

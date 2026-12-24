@@ -77,6 +77,16 @@ async fn a_dry_run_without_the_demo_vm_never_offers_deploy_or_runs_vm_live() {
     assert_eq!(choices, ["land", "changes"]);
 }
 
+/// The Deliver template with `true` for `vm-live`, which only a host with a demo VM has on
+/// its PATH. A dry run resolves the program but never runs it.
+fn deliver_text() -> String {
+    let template = crate::flows::templates::all()
+        .iter()
+        .find(|template| template.name == "deliver")
+        .unwrap();
+    template.text.replace("\"vm-live\"", "\"true\"")
+}
+
 /// Dry-runs Deliver with `inputs` and checks the path to `ask.host`, then `between` before the
 /// land, and that nothing changed. Returns the ask's arguments.
 async fn dry_deliver(inputs: Json, between: &[&str]) -> Json {
@@ -88,15 +98,11 @@ async fn dry_deliver(inputs: Json, between: &[&str]) -> Json {
         }];
     })
     .await;
-    let template = crate::flows::templates::all()
-        .iter()
-        .find(|template| template.name == "deliver")
-        .unwrap();
     let host = Arc::new(FakeHost::default());
-    host.save_in(PROJECT, "deliver", template.text, FlowMode::On);
+    host.save_in(PROJECT, "deliver", &deliver_text(), FlowMode::On);
     *host.grant.lock().unwrap() = Grant {
         permissions: fixture.ctx().permissions,
-        host_commands: vec!["vm-live".into()],
+        host_commands: vec!["true".into()],
         ..Grant::default()
     };
     let path = fixture.app.services.decisions.path().to_owned();
