@@ -15,25 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[test]
-fn active_source_only_matches_the_current_playing_source() {
-    let state = Arc::new(Mutex::new(AudioState {
-        playing: true,
-        source: Some("same".to_string()),
-        ..Default::default()
-    }));
-
-    assert!(super::active_source(&state, "same", Some(1), 1));
-    assert!(!super::active_source(&state, "other", Some(1), 1));
-
-    // Stop and replay can supersede the ring before the worker updates published state.
-    assert!(!super::active_source(&state, "same", Some(1), 3));
-    assert!(!super::active_source(&state, "same", None, 1));
-
-    state.lock().unwrap().playing = false;
-    assert!(!super::active_source(&state, "same", Some(1), 1));
-}
-
-#[test]
 fn a_fake_output_factory_can_commit_a_probed_source() {
     let state = Arc::new(FakeOutputState {
         opens: AtomicUsize::new(0),

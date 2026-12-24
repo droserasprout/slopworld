@@ -281,19 +281,6 @@ fn fail_state(state: &mut AudioState, why: String) {
     state.error = Some(why);
 }
 
-#[cfg(test)]
-fn active_source(
-    state: &Arc<Mutex<AudioState>>,
-    source: &str,
-    active_generation: Option<u64>,
-    requested_generation: u64,
-) -> bool {
-    let current = state.lock().unwrap_or_else(|p| p.into_inner());
-    active_generation == Some(requested_generation)
-        && current.playing
-        && current.source.as_deref() == Some(source)
-}
-
 fn wait_for_retry(
     pause: Duration,
     generation: u64,
