@@ -43,6 +43,7 @@ fn persisted_credentials_bind_identity_and_revocation_reaches_resolved_copies() 
     let token = store.mint_launch("g", "identity").unwrap();
     let text = fs::read_to_string(root.join("credentials.toml")).unwrap();
     assert!(!text.contains("sessions"));
+    assert!(!text.contains("level"));
     let mut store = CredentialStore::load_data(&root).unwrap();
     store
         .prune_stale(&[("g".into(), "identity".into())].into(), &HashSet::new())
