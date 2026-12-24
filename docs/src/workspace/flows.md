@@ -106,6 +106,10 @@ Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, n
 | `flows` | `start(name, **inputs)`, a child run with `.wait()` and `.result()` |
 | core | `prompt(name, **vars)` renders a Library prompt; `wait_any`, `wait_all`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `item`, `limits` |
 
+`wt.land(expected_head=rebase.head)` refuses to land if the worktree's tip moved since that
+commit, for example during a review. Without `expected_head` it lands the current tip,
+subject to the usual checks.
+
 `wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
 passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
 to the agent within the gate's retries first. A task that ends any other way (failed,
@@ -326,7 +330,15 @@ slopctl flow new deliver --template deliver --project slopworld
 
 ### Deliver
 
-Deliver takes a worktree from finished work to landed:
+Deliver takes a worktree from finished work to landed. Before turning it on:
+
+- create an agent template named `claude-reviewer`;
+- create a Library prompt named `review-worktree` (`{{cards}}` lists the card keys);
+- if you have no demo VM, set the **demo_vm** default to `False` in your copy, or start it
+  with `--demo_vm false`. It is on by default and needs a `vm-live` command on the host.
+  When off, Deliver offers no Deploy and never runs `vm-live`.
+
+Then each run goes through these steps:
 
 1. Rebase onto `main`. A conflict goes to the agent as a fix task.
 2. If the branch moved, run the project's checks. Failures go to the agent.
@@ -342,19 +354,8 @@ Deliver takes a worktree from finished work to landed:
    reason and raising an Inbox alert, when a fix ends without passing (`t.error`), a
    `vm-live` call fails or times out, the land is refused, or after 6 rounds.
 
-Deliver passes the commit returned by the current round’s rebase to
-`wt.land(expected_head=rebase.head)`. If the tip changed during review, landing is
-refused even when no cards link to the worktree. In your own flows, omit
-`expected_head` to land the current tip subject to the usual checks.
-
 Land removes a worktree SlopWorld created, so it is refused while an agent still uses it:
 detach or remove the agent before you choose **Land**, or Deliver stops with the refusal.
-
-Before turning it on, create a `claude-reviewer` agent template and a `review-worktree`
-Library prompt (`{{cards}}` lists the card keys). For Deploy, add a `vm-live` command on the
-host; Deliver's `limits(host_commands=)` already names it. Without a demo VM, start Deliver with **demo_vm** off
-(`--demo_vm false`) or set its default to `False` in your copy: it then offers no Deploy and
-never runs `vm-live`. Its tests cover each path above, with and without the demo VM.
 
 ## slopctl flow
 
