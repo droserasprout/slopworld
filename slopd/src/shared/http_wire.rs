@@ -3,782 +3,204 @@
     dead_code,
     reason = "not every generated route adapter has a daemon reader"
 )]
-#![allow(
-    clippy::too_many_lines,
-    reason = "the adapters are one match arm per message kind"
-)]
 use super::wire;
 use prost::Message;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-fn encode_wire<T>(value: Value) -> anyhow::Result<Vec<u8>>
+pub(crate) const CONTENT_TYPE: &str = "application/x-protobuf";
+type Encode = fn(Value) -> anyhow::Result<Vec<u8>>;
+type Decode = fn(&[u8]) -> anyhow::Result<Value>;
+struct Route {
+    key: &'static str,
+    encode_request: Encode,
+    decode_response: Decode,
+    #[cfg(test)]
+    decode_request: Decode,
+    #[cfg(test)]
+    encode_response: Encode,
+}
+const fn route<Q, R>(key: &'static str) -> Route
 where
-    T: serde::de::DeserializeOwned + Message,
+    Q: Message + Default + Serialize + DeserializeOwned,
+    R: Message + Default + Serialize + DeserializeOwned,
 {
+    Route {
+        key,
+        encode_request: encode::<Q>,
+        decode_response: decode::<R>,
+        #[cfg(test)]
+        decode_request: decode::<Q>,
+        #[cfg(test)]
+        encode_response: encode::<R>,
+    }
+}
+fn encode<T: Message + DeserializeOwned>(value: Value) -> anyhow::Result<Vec<u8>> {
     Ok(serde_json::from_value::<T>(value)?.encode_to_vec())
 }
-pub(crate) const CONTENT_TYPE: &str = "application/x-protobuf";
+fn decode<T: Message + Default + Serialize>(value: &[u8]) -> anyhow::Result<Value> {
+    Ok(serde_json::to_value(T::decode(value)?)?)
+}
 fn matches(pattern: &str, path: &str) -> bool {
     let path = path.split('?').next().unwrap_or(path);
     let a: Vec<_> = pattern.split('/').collect();
     let b: Vec<_> = path.split('/').collect();
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.starts_with(':') || *a == b)
 }
-#[derive(Clone, Copy)]
-enum RequestKind {
-    AgentPermissionsReq,
-    AgentTemplate,
-    BoardEdit,
-    ClientPreferencesUpdate,
-    ConfigPatch,
-    CopyPresetReq,
-    CreateAgentTemplateReq,
-    CreateProfileReq,
-    CreateTaskReq,
-    CreateWorktreeReq,
-    DecisionAsk,
-    DecisionReply,
-    Empty,
-    FileActionReq,
-    FileReq,
-    FlowCheckRequest,
-    FlowDryRun,
-    FlowSave,
-    FlowSettings,
-    FlowStart,
-    GitMutationReq,
-    GitPatchReq,
-    HostAvatarUpload,
-    JukeboxLike,
-    JukeboxLikesEdit,
-    LabelReq,
-    LandReq,
-    LibraryItem,
-    PresetRequest,
-    Project,
-    ProjectPreviewReq,
-    RecognizeReq,
-    RedrawReq,
-    RemoveTasksReq,
-    ReplaceConfigRequest,
-    RunAction,
-    RunReq,
-    RunWhere,
-    SaveTemplateRequest,
-    SaveTextReq,
-    SessionConfig,
-    SettingsPreviewRequest,
-    SpawnWorkerReq,
-    StartChecksReq,
-    Station,
-    UpdateTaskReq,
-    WorkerFollowupReq,
-}
-#[derive(Clone, Copy)]
-enum ResponseKind {
-    Ack,
-    AppsReply,
-    AudioOutputs,
-    AudioState,
-    BoardAttachmentData,
-    BoardCatalog,
-    BriefingReply,
-    BrowseResult,
-    BrowserPairing,
-    BrowserSessions,
-    Capabilities,
-    CheckLog,
-    CheckRuns,
-    ClientPreferences,
-    ConfigResult,
-    Decision,
-    DecisionsReply,
-    DoctorReport,
-    FileStatResult,
-    FindFilesResult,
-    FlowCheckReply,
-    FlowDryRunReply,
-    FlowSource,
-    FlowSummary,
-    FlowsReply,
-    GitResult,
-    Health,
-    HostAvatar,
-    ImageResult,
-    InboxReply,
-    JukeboxCatalog,
-    JukeboxLikes,
-    LandReply,
-    LibraryReply,
-    LibrespotResult,
-    OutputResult,
-    PathResult,
-    PresetsReply,
-    ProfilesReply,
-    Project,
-    ProjectPreviewResult,
-    ProjectsReply,
-    RecognizeResult,
-    RunDetail,
-    RunSummary,
-    RunsReply,
-    SandboxReport,
-    SearchResult,
-    SessionResult,
-    SessionView,
-    SessionsReply,
-    SettingsPreview,
-    StartChecksReply,
-    StoredStates,
-    TaskBatchResult,
-    TaskResult,
-    TasksReply,
-    TemplateResult,
-    TemplatesReply,
-    TextResult,
-    UsageSnapshot,
-    WhereIsReply,
-    WorkerQueueReply,
-    WorkerResult,
-    Worktree,
-    WorktreeBase,
-    WorktreesReply,
-}
-use RequestKind as Req;
-use ResponseKind as Resp;
-type Route = (&'static str, RequestKind, ResponseKind);
 const ROUTES: &[Route] = &[
-    ("GET /api/boards", Req::Empty, Resp::BoardCatalog),
-    ("POST /api/boards", Req::BoardEdit, Resp::BoardCatalog),
-    ("GET /api/host/avatar", Req::Empty, Resp::HostAvatar),
-    (
-        "PUT /api/host/avatar",
-        Req::HostAvatarUpload,
-        Resp::HostAvatar,
-    ),
-    ("DELETE /api/host/avatar", Req::Empty, Resp::HostAvatar),
-    ("GET /api/health", Req::Empty, Resp::Health),
-    ("GET /api/sessions", Req::Empty, Resp::SessionsReply),
-    ("POST /api/sessions", Req::SessionConfig, Resp::Ack),
-    (
-        "POST /api/settings/preview",
-        Req::SettingsPreviewRequest,
-        Resp::SettingsPreview,
-    ),
-    ("GET /api/templates", Req::Empty, Resp::TemplatesReply),
-    (
-        "POST /api/templates",
-        Req::SaveTemplateRequest,
-        Resp::TemplateResult,
-    ),
-    (
-        "GET /api/templates/spawnable",
-        Req::Empty,
-        Resp::TemplatesReply,
-    ),
-    ("GET /api/briefing", Req::Empty, Resp::BriefingReply),
-    ("GET /api/tasks", Req::Empty, Resp::TasksReply),
-    ("POST /api/tasks", Req::CreateTaskReq, Resp::TaskResult),
-    ("DELETE /api/tasks", Req::Empty, Resp::TaskBatchResult),
-    (
-        "POST /api/tasks/cancel",
-        Req::RemoveTasksReq,
-        Resp::TaskBatchResult,
-    ),
-    (
-        "POST /api/tasks/remove",
-        Req::RemoveTasksReq,
-        Resp::TaskBatchResult,
-    ),
-    ("GET /api/capabilities", Req::Empty, Resp::Capabilities),
-    ("GET /api/whereis", Req::Empty, Resp::WhereIsReply),
-    ("GET /api/doctor", Req::Empty, Resp::DoctorReport),
-    ("GET /api/projects", Req::Empty, Resp::ProjectsReply),
-    ("POST /api/projects", Req::Project, Resp::Ack),
-    (
-        "POST /api/projects/preview",
-        Req::ProjectPreviewReq,
-        Resp::ProjectPreviewResult,
-    ),
-    ("GET /api/library", Req::Empty, Resp::LibraryReply),
-    ("POST /api/library", Req::LibraryItem, Resp::Ack),
-    ("POST /api/run", Req::RunReq, Resp::SessionResult),
-    ("GET /api/worktrees", Req::Empty, Resp::WorktreesReply),
-    (
-        "POST /api/worktrees",
-        Req::CreateWorktreeReq,
-        Resp::Worktree,
-    ),
-    (
-        "POST /api/worktrees/preview",
-        Req::CreateWorktreeReq,
-        Resp::WorktreeBase,
-    ),
-    ("GET /api/checks", Req::Empty, Resp::CheckRuns),
-    (
-        "POST /api/checks",
-        Req::StartChecksReq,
-        Resp::StartChecksReply,
-    ),
-    ("GET /api/flows", Req::Empty, Resp::FlowsReply),
-    ("POST /api/flows", Req::FlowSave, Resp::FlowSource),
-    (
-        "POST /api/flows/check",
-        Req::FlowCheckRequest,
-        Resp::FlowCheckReply,
-    ),
-    ("GET /api/runs", Req::Empty, Resp::RunsReply),
-    ("GET /api/inbox", Req::Empty, Resp::InboxReply),
-    ("GET /api/decisions", Req::Empty, Resp::DecisionsReply),
-    ("POST /api/decisions", Req::DecisionAsk, Resp::Decision),
-    ("POST /api/workers", Req::SpawnWorkerReq, Resp::WorkerResult),
-    ("GET /api/workers/queue", Req::Empty, Resp::WorkerQueueReply),
-    (
-        "POST /api/file-action",
-        Req::FileActionReq,
-        Resp::OutputResult,
-    ),
-    ("GET /api/open-apps", Req::Empty, Resp::AppsReply),
-    ("GET /api/state", Req::Empty, Resp::StoredStates),
-    ("DELETE /api/state/trash", Req::Empty, Resp::Ack),
-    ("GET /api/presets", Req::Empty, Resp::PresetsReply),
-    ("GET /api/profiles", Req::Empty, Resp::ProfilesReply),
-    ("POST /api/profiles", Req::CreateProfileReq, Resp::Ack),
-    ("GET /api/config", Req::Empty, Resp::ConfigResult),
-    ("PUT /api/config", Req::ReplaceConfigRequest, Resp::Ack),
-    ("PUT /api/config/patch", Req::ConfigPatch, Resp::Ack),
-    ("GET /api/usage", Req::Empty, Resp::UsageSnapshot),
-    ("GET /api/audio", Req::Empty, Resp::AudioState),
-    ("POST /api/ncspot", Req::RedrawReq, Resp::SessionResult),
-    ("POST /api/librespot", Req::RedrawReq, Resp::LibrespotResult),
-    ("GET /api/jukebox", Req::Empty, Resp::JukeboxCatalog),
-    ("GET /api/audio/outputs", Req::Empty, Resp::AudioOutputs),
-    ("GET /api/jukebox/presets", Req::Empty, Resp::JukeboxCatalog),
-    ("POST /api/jukebox/presets", Req::Station, Resp::Ack),
-    ("GET /api/jukebox/likes", Req::Empty, Resp::JukeboxLikes),
-    ("POST /api/jukebox/likes", Req::JukeboxLike, Resp::Ack),
-    ("PUT /api/jukebox/likes", Req::JukeboxLikesEdit, Resp::Ack),
-    (
-        "POST /api/jukebox/recognize",
-        Req::RecognizeReq,
-        Resp::RecognizeResult,
-    ),
-    ("GET /api/browse", Req::Empty, Resp::BrowseResult),
-    ("GET /api/files/stat", Req::Empty, Resp::FileStatResult),
-    ("GET /api/read", Req::Empty, Resp::TextResult),
-    ("PUT /api/files/text", Req::SaveTextReq, Resp::Ack),
-    ("POST /api/git/patch", Req::GitPatchReq, Resp::TextResult),
-    ("GET /api/image", Req::Empty, Resp::ImageResult),
-    ("POST /api/files", Req::FileReq, Resp::Ack),
-    ("PUT /api/files", Req::FileReq, Resp::Ack),
-    ("DELETE /api/files", Req::FileReq, Resp::Ack),
-    ("GET /api/files/find", Req::Empty, Resp::FindFilesResult),
-    ("GET /api/search", Req::Empty, Resp::SearchResult),
-    ("GET /api/git", Req::Empty, Resp::GitResult),
-    ("POST /api/git", Req::GitMutationReq, Resp::Ack),
-    ("POST /api/web/pair", Req::Empty, Resp::BrowserPairing),
-    ("GET /api/web/sessions", Req::Empty, Resp::BrowserSessions),
-    (
-        "GET /api/boards/attachments/:id",
-        Req::Empty,
-        Resp::BoardAttachmentData,
-    ),
-    ("GET /api/sessions/:name", Req::Empty, Resp::SessionView),
-    ("DELETE /api/sessions/:name", Req::Empty, Resp::Ack),
-    ("PUT /api/sessions/:name", Req::SessionConfig, Resp::Ack),
-    ("GET /api/sessions/:name/cwd", Req::Empty, Resp::PathResult),
-    (
-        "GET /api/sessions/:name/sandbox",
-        Req::Empty,
-        Resp::SandboxReport,
-    ),
-    ("POST /api/sessions/:name/start", Req::Empty, Resp::Ack),
-    ("POST /api/sessions/:name/resume", Req::Empty, Resp::Ack),
-    ("POST /api/sessions/:name/stop", Req::Empty, Resp::Ack),
-    ("POST /api/sessions/:name/restart", Req::Empty, Resp::Ack),
-    ("PUT /api/sessions/:name/label", Req::LabelReq, Resp::Ack),
-    (
-        "POST /api/sessions/:name/state/reset",
-        Req::Empty,
-        Resp::Ack,
-    ),
-    (
-        "PUT /api/templates/:name",
-        Req::AgentTemplate,
-        Resp::TemplateResult,
-    ),
-    ("DELETE /api/templates/:name", Req::Empty, Resp::Ack),
-    (
-        "POST /api/templates/:name/create",
-        Req::CreateAgentTemplateReq,
-        Resp::SessionResult,
-    ),
-    (
-        "PUT /api/sessions/:name/permissions",
-        Req::AgentPermissionsReq,
-        Resp::Ack,
-    ),
-    (
-        "POST /api/tasks/:id/followup",
-        Req::WorkerFollowupReq,
-        Resp::Ack,
-    ),
-    ("GET /api/tasks/:id", Req::Empty, Resp::TaskResult),
-    ("POST /api/tasks/:id", Req::UpdateTaskReq, Resp::TaskResult),
-    ("DELETE /api/tasks/:id", Req::Empty, Resp::TaskResult),
-    ("GET /api/projects/:name", Req::Empty, Resp::Project),
-    ("PUT /api/projects/:name", Req::Project, Resp::Ack),
-    ("DELETE /api/projects/:name", Req::Empty, Resp::Ack),
-    ("PUT /api/library/:name", Req::LibraryItem, Resp::Ack),
-    ("DELETE /api/library/:name", Req::Empty, Resp::Ack),
-    (
-        "POST /api/library/:name/run",
-        Req::RunWhere,
-        Resp::SessionResult,
-    ),
-    ("DELETE /api/worktrees/:id", Req::Empty, Resp::Ack),
-    (
-        "PUT /api/worktrees/:id",
-        Req::CreateWorktreeReq,
-        Resp::Worktree,
-    ),
-    (
-        "POST /api/worktrees/:id/land",
-        Req::LandReq,
-        Resp::LandReply,
-    ),
-    ("GET /api/checks/:id/log", Req::Empty, Resp::CheckLog),
-    ("GET /api/runs/:id", Req::Empty, Resp::RunDetail),
-    ("POST /api/runs/:id", Req::RunAction, Resp::RunSummary),
-    ("GET /api/decisions/:id", Req::Empty, Resp::Decision),
-    ("DELETE /api/decisions/:id", Req::Empty, Resp::Ack),
-    (
-        "POST /api/decisions/:id/answer",
-        Req::DecisionReply,
-        Resp::Decision,
-    ),
-    (
-        "POST /api/state/trash/:key/restore",
-        Req::Empty,
-        Resp::SessionResult,
-    ),
-    ("PUT /api/jukebox/presets/:id", Req::Station, Resp::Ack),
-    ("DELETE /api/jukebox/presets/:id", Req::Empty, Resp::Ack),
-    (
-        "GET /api/client/preferences/:device",
-        Req::Empty,
-        Resp::ClientPreferences,
-    ),
-    (
+    route::<wire::Empty, wire::BoardCatalog>("GET /api/boards"),
+    route::<wire::BoardEdit, wire::BoardCatalog>("POST /api/boards"),
+    route::<wire::Empty, wire::HostAvatar>("GET /api/host/avatar"),
+    route::<wire::HostAvatarUpload, wire::HostAvatar>("PUT /api/host/avatar"),
+    route::<wire::Empty, wire::HostAvatar>("DELETE /api/host/avatar"),
+    route::<wire::Empty, wire::Health>("GET /api/health"),
+    route::<wire::Empty, wire::SessionsReply>("GET /api/sessions"),
+    route::<wire::SessionConfig, wire::Ack>("POST /api/sessions"),
+    route::<wire::SettingsPreviewRequest, wire::SettingsPreview>("POST /api/settings/preview"),
+    route::<wire::Empty, wire::TemplatesReply>("GET /api/templates"),
+    route::<wire::SaveTemplateRequest, wire::TemplateResult>("POST /api/templates"),
+    route::<wire::Empty, wire::TemplatesReply>("GET /api/templates/spawnable"),
+    route::<wire::Empty, wire::BriefingReply>("GET /api/briefing"),
+    route::<wire::Empty, wire::TasksReply>("GET /api/tasks"),
+    route::<wire::CreateTaskReq, wire::TaskResult>("POST /api/tasks"),
+    route::<wire::Empty, wire::TaskBatchResult>("DELETE /api/tasks"),
+    route::<wire::RemoveTasksReq, wire::TaskBatchResult>("POST /api/tasks/cancel"),
+    route::<wire::RemoveTasksReq, wire::TaskBatchResult>("POST /api/tasks/remove"),
+    route::<wire::Empty, wire::Capabilities>("GET /api/capabilities"),
+    route::<wire::Empty, wire::WhereIsReply>("GET /api/whereis"),
+    route::<wire::Empty, wire::DoctorReport>("GET /api/doctor"),
+    route::<wire::Empty, wire::ProjectsReply>("GET /api/projects"),
+    route::<wire::Project, wire::Ack>("POST /api/projects"),
+    route::<wire::ProjectPreviewReq, wire::ProjectPreviewResult>("POST /api/projects/preview"),
+    route::<wire::Empty, wire::LibraryReply>("GET /api/library"),
+    route::<wire::LibraryItem, wire::Ack>("POST /api/library"),
+    route::<wire::RunReq, wire::SessionResult>("POST /api/run"),
+    route::<wire::Empty, wire::WorktreesReply>("GET /api/worktrees"),
+    route::<wire::CreateWorktreeReq, wire::Worktree>("POST /api/worktrees"),
+    route::<wire::CreateWorktreeReq, wire::WorktreeBase>("POST /api/worktrees/preview"),
+    route::<wire::Empty, wire::CheckRuns>("GET /api/checks"),
+    route::<wire::StartChecksReq, wire::StartChecksReply>("POST /api/checks"),
+    route::<wire::Empty, wire::FlowsReply>("GET /api/flows"),
+    route::<wire::FlowSave, wire::FlowSource>("POST /api/flows"),
+    route::<wire::FlowCheckRequest, wire::FlowCheckReply>("POST /api/flows/check"),
+    route::<wire::Empty, wire::RunsReply>("GET /api/runs"),
+    route::<wire::Empty, wire::InboxReply>("GET /api/inbox"),
+    route::<wire::Empty, wire::DecisionsReply>("GET /api/decisions"),
+    route::<wire::DecisionAsk, wire::Decision>("POST /api/decisions"),
+    route::<wire::SpawnWorkerReq, wire::WorkerResult>("POST /api/workers"),
+    route::<wire::Empty, wire::WorkerQueueReply>("GET /api/workers/queue"),
+    route::<wire::FileActionReq, wire::OutputResult>("POST /api/file-action"),
+    route::<wire::Empty, wire::AppsReply>("GET /api/open-apps"),
+    route::<wire::Empty, wire::StoredStates>("GET /api/state"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/state/trash"),
+    route::<wire::Empty, wire::PresetsReply>("GET /api/presets"),
+    route::<wire::Empty, wire::ProfilesReply>("GET /api/profiles"),
+    route::<wire::CreateProfileReq, wire::Ack>("POST /api/profiles"),
+    route::<wire::Empty, wire::ConfigResult>("GET /api/config"),
+    route::<wire::ReplaceConfigRequest, wire::Ack>("PUT /api/config"),
+    route::<wire::ConfigPatch, wire::Ack>("PUT /api/config/patch"),
+    route::<wire::Empty, wire::UsageSnapshot>("GET /api/usage"),
+    route::<wire::Empty, wire::AudioState>("GET /api/audio"),
+    route::<wire::RedrawReq, wire::SessionResult>("POST /api/ncspot"),
+    route::<wire::RedrawReq, wire::LibrespotResult>("POST /api/librespot"),
+    route::<wire::Empty, wire::JukeboxCatalog>("GET /api/jukebox"),
+    route::<wire::Empty, wire::AudioOutputs>("GET /api/audio/outputs"),
+    route::<wire::Empty, wire::JukeboxCatalog>("GET /api/jukebox/presets"),
+    route::<wire::Station, wire::Ack>("POST /api/jukebox/presets"),
+    route::<wire::Empty, wire::JukeboxLikes>("GET /api/jukebox/likes"),
+    route::<wire::JukeboxLike, wire::Ack>("POST /api/jukebox/likes"),
+    route::<wire::JukeboxLikesEdit, wire::Ack>("PUT /api/jukebox/likes"),
+    route::<wire::RecognizeReq, wire::RecognizeResult>("POST /api/jukebox/recognize"),
+    route::<wire::Empty, wire::BrowseResult>("GET /api/browse"),
+    route::<wire::Empty, wire::FileStatResult>("GET /api/files/stat"),
+    route::<wire::Empty, wire::TextResult>("GET /api/read"),
+    route::<wire::SaveTextReq, wire::Ack>("PUT /api/files/text"),
+    route::<wire::GitPatchReq, wire::TextResult>("POST /api/git/patch"),
+    route::<wire::Empty, wire::ImageResult>("GET /api/image"),
+    route::<wire::FileReq, wire::Ack>("POST /api/files"),
+    route::<wire::FileReq, wire::Ack>("PUT /api/files"),
+    route::<wire::FileReq, wire::Ack>("DELETE /api/files"),
+    route::<wire::Empty, wire::FindFilesResult>("GET /api/files/find"),
+    route::<wire::Empty, wire::SearchResult>("GET /api/search"),
+    route::<wire::Empty, wire::GitResult>("GET /api/git"),
+    route::<wire::GitMutationReq, wire::Ack>("POST /api/git"),
+    route::<wire::Empty, wire::BrowserPairing>("POST /api/web/pair"),
+    route::<wire::Empty, wire::BrowserSessions>("GET /api/web/sessions"),
+    route::<wire::Empty, wire::BoardAttachmentData>("GET /api/boards/attachments/:id"),
+    route::<wire::Empty, wire::SessionView>("GET /api/sessions/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/sessions/:name"),
+    route::<wire::SessionConfig, wire::Ack>("PUT /api/sessions/:name"),
+    route::<wire::Empty, wire::PathResult>("GET /api/sessions/:name/cwd"),
+    route::<wire::Empty, wire::SandboxReport>("GET /api/sessions/:name/sandbox"),
+    route::<wire::Empty, wire::Ack>("POST /api/sessions/:name/start"),
+    route::<wire::Empty, wire::Ack>("POST /api/sessions/:name/resume"),
+    route::<wire::Empty, wire::Ack>("POST /api/sessions/:name/stop"),
+    route::<wire::Empty, wire::Ack>("POST /api/sessions/:name/restart"),
+    route::<wire::LabelReq, wire::Ack>("PUT /api/sessions/:name/label"),
+    route::<wire::Empty, wire::Ack>("POST /api/sessions/:name/state/reset"),
+    route::<wire::AgentTemplate, wire::TemplateResult>("PUT /api/templates/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/templates/:name"),
+    route::<wire::CreateAgentTemplateReq, wire::SessionResult>("POST /api/templates/:name/create"),
+    route::<wire::AgentPermissionsReq, wire::Ack>("PUT /api/sessions/:name/permissions"),
+    route::<wire::WorkerFollowupReq, wire::Ack>("POST /api/tasks/:id/followup"),
+    route::<wire::Empty, wire::TaskResult>("GET /api/tasks/:id"),
+    route::<wire::UpdateTaskReq, wire::TaskResult>("POST /api/tasks/:id"),
+    route::<wire::Empty, wire::TaskResult>("DELETE /api/tasks/:id"),
+    route::<wire::Empty, wire::Project>("GET /api/projects/:name"),
+    route::<wire::Project, wire::Ack>("PUT /api/projects/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/projects/:name"),
+    route::<wire::LibraryItem, wire::Ack>("PUT /api/library/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/library/:name"),
+    route::<wire::RunWhere, wire::SessionResult>("POST /api/library/:name/run"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/worktrees/:id"),
+    route::<wire::CreateWorktreeReq, wire::Worktree>("PUT /api/worktrees/:id"),
+    route::<wire::LandReq, wire::LandReply>("POST /api/worktrees/:id/land"),
+    route::<wire::Empty, wire::CheckLog>("GET /api/checks/:id/log"),
+    route::<wire::Empty, wire::RunDetail>("GET /api/runs/:id"),
+    route::<wire::RunAction, wire::RunSummary>("POST /api/runs/:id"),
+    route::<wire::Empty, wire::Decision>("GET /api/decisions/:id"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/decisions/:id"),
+    route::<wire::DecisionReply, wire::Decision>("POST /api/decisions/:id/answer"),
+    route::<wire::Empty, wire::SessionResult>("POST /api/state/trash/:key/restore"),
+    route::<wire::Station, wire::Ack>("PUT /api/jukebox/presets/:id"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/jukebox/presets/:id"),
+    route::<wire::Empty, wire::ClientPreferences>("GET /api/client/preferences/:device"),
+    route::<wire::ClientPreferencesUpdate, wire::ClientPreferences>(
         "PUT /api/client/preferences/:device",
-        Req::ClientPreferencesUpdate,
-        Resp::ClientPreferences,
     ),
-    ("DELETE /api/web/sessions/:id", Req::Empty, Resp::Ack),
-    (
-        "GET /api/flows/:project/:name",
-        Req::Empty,
-        Resp::FlowSource,
-    ),
-    ("DELETE /api/flows/:project/:name", Req::Empty, Resp::Ack),
-    (
-        "PUT /api/flows/:project/:name/settings",
-        Req::FlowSettings,
-        Resp::FlowSummary,
-    ),
-    (
-        "POST /api/flows/:project/:name/test",
-        Req::Empty,
-        Resp::FlowCheckReply,
-    ),
-    (
-        "POST /api/flows/:project/:name/dry-run",
-        Req::FlowDryRun,
-        Resp::FlowDryRunReply,
-    ),
-    (
-        "POST /api/flows/:project/:name/start",
-        Req::FlowStart,
-        Resp::RunSummary,
-    ),
-    ("DELETE /api/state/:kind/:key", Req::Empty, Resp::Ack),
-    (
-        "PUT /api/presets/:kind/:name",
-        Req::PresetRequest,
-        Resp::Ack,
-    ),
-    ("DELETE /api/presets/:kind/:name", Req::Empty, Resp::Ack),
-    (
-        "POST /api/presets/:kind/:name/copy",
-        Req::CopyPresetReq,
-        Resp::Ack,
-    ),
-    ("DELETE /api/profiles/:app/:name", Req::Empty, Resp::Ack),
-    (
-        "POST /api/profiles/:app/:name/import",
-        Req::Empty,
-        Resp::Ack,
-    ),
+    route::<wire::Empty, wire::Ack>("DELETE /api/web/sessions/:id"),
+    route::<wire::Empty, wire::FlowSource>("GET /api/flows/:project/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/flows/:project/:name"),
+    route::<wire::FlowSettings, wire::FlowSummary>("PUT /api/flows/:project/:name/settings"),
+    route::<wire::Empty, wire::FlowCheckReply>("POST /api/flows/:project/:name/test"),
+    route::<wire::FlowDryRun, wire::FlowDryRunReply>("POST /api/flows/:project/:name/dry-run"),
+    route::<wire::FlowStart, wire::RunSummary>("POST /api/flows/:project/:name/start"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/state/:kind/:key"),
+    route::<wire::PresetRequest, wire::Ack>("PUT /api/presets/:kind/:name"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/presets/:kind/:name"),
+    route::<wire::CopyPresetReq, wire::Ack>("POST /api/presets/:kind/:name/copy"),
+    route::<wire::Empty, wire::Ack>("DELETE /api/profiles/:app/:name"),
+    route::<wire::Empty, wire::Ack>("POST /api/profiles/:app/:name/import"),
 ];
-fn route(method: &str, path: &str) -> anyhow::Result<&'static Route> {
+fn find(method: &str, path: &str) -> anyhow::Result<&'static Route> {
     ROUTES
         .iter()
-        .find(|route| match route.0.split_once(' ') {
+        .find(|route| match route.key.split_once(' ') {
             Some((route_method, route_path)) => route_method == method && matches(route_path, path),
             None => false,
         })
         .ok_or_else(|| anyhow::anyhow!("unknown Protobuf route: {method} {path}"))
 }
 pub(crate) fn encode_request(method: &str, path: &str, value: Value) -> anyhow::Result<Vec<u8>> {
-    let route = route(method, path)?;
-    match route.1 {
-        RequestKind::AgentPermissionsReq => encode_wire::<wire::AgentPermissionsReq>(value),
-        RequestKind::AgentTemplate => encode_wire::<wire::AgentTemplate>(value),
-        RequestKind::BoardEdit => encode_wire::<wire::BoardEdit>(value),
-        RequestKind::ClientPreferencesUpdate => encode_wire::<wire::ClientPreferencesUpdate>(value),
-        RequestKind::ConfigPatch => encode_wire::<wire::ConfigPatch>(value),
-        RequestKind::CopyPresetReq => encode_wire::<wire::CopyPresetReq>(value),
-        RequestKind::CreateAgentTemplateReq => encode_wire::<wire::CreateAgentTemplateReq>(value),
-        RequestKind::CreateProfileReq => encode_wire::<wire::CreateProfileReq>(value),
-        RequestKind::CreateTaskReq => encode_wire::<wire::CreateTaskReq>(value),
-        RequestKind::CreateWorktreeReq => encode_wire::<wire::CreateWorktreeReq>(value),
-        RequestKind::DecisionAsk => encode_wire::<wire::DecisionAsk>(value),
-        RequestKind::DecisionReply => encode_wire::<wire::DecisionReply>(value),
-        RequestKind::Empty => encode_wire::<wire::Empty>(value),
-        RequestKind::FileActionReq => encode_wire::<wire::FileActionReq>(value),
-        RequestKind::FileReq => encode_wire::<wire::FileReq>(value),
-        RequestKind::FlowCheckRequest => encode_wire::<wire::FlowCheckRequest>(value),
-        RequestKind::FlowDryRun => encode_wire::<wire::FlowDryRun>(value),
-        RequestKind::FlowSave => encode_wire::<wire::FlowSave>(value),
-        RequestKind::FlowSettings => encode_wire::<wire::FlowSettings>(value),
-        RequestKind::FlowStart => encode_wire::<wire::FlowStart>(value),
-        RequestKind::GitMutationReq => encode_wire::<wire::GitMutationReq>(value),
-        RequestKind::GitPatchReq => encode_wire::<wire::GitPatchReq>(value),
-        RequestKind::HostAvatarUpload => encode_wire::<wire::HostAvatarUpload>(value),
-        RequestKind::JukeboxLike => encode_wire::<wire::JukeboxLike>(value),
-        RequestKind::JukeboxLikesEdit => encode_wire::<wire::JukeboxLikesEdit>(value),
-        RequestKind::LabelReq => encode_wire::<wire::LabelReq>(value),
-        RequestKind::LandReq => encode_wire::<wire::LandReq>(value),
-        RequestKind::LibraryItem => encode_wire::<wire::LibraryItem>(value),
-        RequestKind::PresetRequest => encode_wire::<wire::PresetRequest>(value),
-        RequestKind::Project => encode_wire::<wire::Project>(value),
-        RequestKind::ProjectPreviewReq => encode_wire::<wire::ProjectPreviewReq>(value),
-        RequestKind::RecognizeReq => encode_wire::<wire::RecognizeReq>(value),
-        RequestKind::RedrawReq => encode_wire::<wire::RedrawReq>(value),
-        RequestKind::RemoveTasksReq => encode_wire::<wire::RemoveTasksReq>(value),
-        RequestKind::ReplaceConfigRequest => encode_wire::<wire::ReplaceConfigRequest>(value),
-        RequestKind::RunAction => encode_wire::<wire::RunAction>(value),
-        RequestKind::RunReq => encode_wire::<wire::RunReq>(value),
-        RequestKind::RunWhere => encode_wire::<wire::RunWhere>(value),
-        RequestKind::SaveTemplateRequest => encode_wire::<wire::SaveTemplateRequest>(value),
-        RequestKind::SaveTextReq => encode_wire::<wire::SaveTextReq>(value),
-        RequestKind::SessionConfig => encode_wire::<wire::SessionConfig>(value),
-        RequestKind::SettingsPreviewRequest => encode_wire::<wire::SettingsPreviewRequest>(value),
-        RequestKind::SpawnWorkerReq => encode_wire::<wire::SpawnWorkerReq>(value),
-        RequestKind::StartChecksReq => encode_wire::<wire::StartChecksReq>(value),
-        RequestKind::Station => encode_wire::<wire::Station>(value),
-        RequestKind::UpdateTaskReq => encode_wire::<wire::UpdateTaskReq>(value),
-        RequestKind::WorkerFollowupReq => encode_wire::<wire::WorkerFollowupReq>(value),
-    }
+    (find(method, path)?.encode_request)(value)
 }
 pub(crate) fn decode_response(method: &str, path: &str, value: &[u8]) -> anyhow::Result<Value> {
-    let route = route(method, path)?;
-    match route.2 {
-        ResponseKind::Ack => Ok(serde_json::to_value(wire::Ack::decode(value)?)?),
-        ResponseKind::AppsReply => Ok(serde_json::to_value(wire::AppsReply::decode(value)?)?),
-        ResponseKind::AudioOutputs => Ok(serde_json::to_value(wire::AudioOutputs::decode(value)?)?),
-        ResponseKind::AudioState => Ok(serde_json::to_value(wire::AudioState::decode(value)?)?),
-        ResponseKind::BoardAttachmentData => Ok(serde_json::to_value(
-            wire::BoardAttachmentData::decode(value)?,
-        )?),
-        ResponseKind::BoardCatalog => Ok(serde_json::to_value(wire::BoardCatalog::decode(value)?)?),
-        ResponseKind::BriefingReply => {
-            Ok(serde_json::to_value(wire::BriefingReply::decode(value)?)?)
-        }
-        ResponseKind::BrowseResult => Ok(serde_json::to_value(wire::BrowseResult::decode(value)?)?),
-        ResponseKind::BrowserPairing => {
-            Ok(serde_json::to_value(wire::BrowserPairing::decode(value)?)?)
-        }
-        ResponseKind::BrowserSessions => {
-            Ok(serde_json::to_value(wire::BrowserSessions::decode(value)?)?)
-        }
-        ResponseKind::Capabilities => Ok(serde_json::to_value(wire::Capabilities::decode(value)?)?),
-        ResponseKind::CheckLog => Ok(serde_json::to_value(wire::CheckLog::decode(value)?)?),
-        ResponseKind::CheckRuns => Ok(serde_json::to_value(wire::CheckRuns::decode(value)?)?),
-        ResponseKind::ClientPreferences => Ok(serde_json::to_value(
-            wire::ClientPreferences::decode(value)?,
-        )?),
-        ResponseKind::ConfigResult => Ok(serde_json::to_value(wire::ConfigResult::decode(value)?)?),
-        ResponseKind::Decision => Ok(serde_json::to_value(wire::Decision::decode(value)?)?),
-        ResponseKind::DecisionsReply => {
-            Ok(serde_json::to_value(wire::DecisionsReply::decode(value)?)?)
-        }
-        ResponseKind::DoctorReport => Ok(serde_json::to_value(wire::DoctorReport::decode(value)?)?),
-        ResponseKind::FileStatResult => {
-            Ok(serde_json::to_value(wire::FileStatResult::decode(value)?)?)
-        }
-        ResponseKind::FindFilesResult => {
-            Ok(serde_json::to_value(wire::FindFilesResult::decode(value)?)?)
-        }
-        ResponseKind::FlowCheckReply => {
-            Ok(serde_json::to_value(wire::FlowCheckReply::decode(value)?)?)
-        }
-        ResponseKind::FlowDryRunReply => {
-            Ok(serde_json::to_value(wire::FlowDryRunReply::decode(value)?)?)
-        }
-        ResponseKind::FlowSource => Ok(serde_json::to_value(wire::FlowSource::decode(value)?)?),
-        ResponseKind::FlowSummary => Ok(serde_json::to_value(wire::FlowSummary::decode(value)?)?),
-        ResponseKind::FlowsReply => Ok(serde_json::to_value(wire::FlowsReply::decode(value)?)?),
-        ResponseKind::GitResult => Ok(serde_json::to_value(wire::GitResult::decode(value)?)?),
-        ResponseKind::Health => Ok(serde_json::to_value(wire::Health::decode(value)?)?),
-        ResponseKind::HostAvatar => Ok(serde_json::to_value(wire::HostAvatar::decode(value)?)?),
-        ResponseKind::ImageResult => Ok(serde_json::to_value(wire::ImageResult::decode(value)?)?),
-        ResponseKind::InboxReply => Ok(serde_json::to_value(wire::InboxReply::decode(value)?)?),
-        ResponseKind::JukeboxCatalog => {
-            Ok(serde_json::to_value(wire::JukeboxCatalog::decode(value)?)?)
-        }
-        ResponseKind::JukeboxLikes => Ok(serde_json::to_value(wire::JukeboxLikes::decode(value)?)?),
-        ResponseKind::LandReply => Ok(serde_json::to_value(wire::LandReply::decode(value)?)?),
-        ResponseKind::LibraryReply => Ok(serde_json::to_value(wire::LibraryReply::decode(value)?)?),
-        ResponseKind::LibrespotResult => {
-            Ok(serde_json::to_value(wire::LibrespotResult::decode(value)?)?)
-        }
-        ResponseKind::OutputResult => Ok(serde_json::to_value(wire::OutputResult::decode(value)?)?),
-        ResponseKind::PathResult => Ok(serde_json::to_value(wire::PathResult::decode(value)?)?),
-        ResponseKind::PresetsReply => Ok(serde_json::to_value(wire::PresetsReply::decode(value)?)?),
-        ResponseKind::ProfilesReply => {
-            Ok(serde_json::to_value(wire::ProfilesReply::decode(value)?)?)
-        }
-        ResponseKind::Project => Ok(serde_json::to_value(wire::Project::decode(value)?)?),
-        ResponseKind::ProjectPreviewResult => Ok(serde_json::to_value(
-            wire::ProjectPreviewResult::decode(value)?,
-        )?),
-        ResponseKind::ProjectsReply => {
-            Ok(serde_json::to_value(wire::ProjectsReply::decode(value)?)?)
-        }
-        ResponseKind::RecognizeResult => {
-            Ok(serde_json::to_value(wire::RecognizeResult::decode(value)?)?)
-        }
-        ResponseKind::RunDetail => Ok(serde_json::to_value(wire::RunDetail::decode(value)?)?),
-        ResponseKind::RunSummary => Ok(serde_json::to_value(wire::RunSummary::decode(value)?)?),
-        ResponseKind::RunsReply => Ok(serde_json::to_value(wire::RunsReply::decode(value)?)?),
-        ResponseKind::SandboxReport => {
-            Ok(serde_json::to_value(wire::SandboxReport::decode(value)?)?)
-        }
-        ResponseKind::SearchResult => Ok(serde_json::to_value(wire::SearchResult::decode(value)?)?),
-        ResponseKind::SessionResult => {
-            Ok(serde_json::to_value(wire::SessionResult::decode(value)?)?)
-        }
-        ResponseKind::SessionView => Ok(serde_json::to_value(wire::SessionView::decode(value)?)?),
-        ResponseKind::SessionsReply => {
-            Ok(serde_json::to_value(wire::SessionsReply::decode(value)?)?)
-        }
-        ResponseKind::SettingsPreview => {
-            Ok(serde_json::to_value(wire::SettingsPreview::decode(value)?)?)
-        }
-        ResponseKind::StartChecksReply => Ok(serde_json::to_value(
-            wire::StartChecksReply::decode(value)?,
-        )?),
-        ResponseKind::StoredStates => Ok(serde_json::to_value(wire::StoredStates::decode(value)?)?),
-        ResponseKind::TaskBatchResult => {
-            Ok(serde_json::to_value(wire::TaskBatchResult::decode(value)?)?)
-        }
-        ResponseKind::TaskResult => Ok(serde_json::to_value(wire::TaskResult::decode(value)?)?),
-        ResponseKind::TasksReply => Ok(serde_json::to_value(wire::TasksReply::decode(value)?)?),
-        ResponseKind::TemplateResult => {
-            Ok(serde_json::to_value(wire::TemplateResult::decode(value)?)?)
-        }
-        ResponseKind::TemplatesReply => {
-            Ok(serde_json::to_value(wire::TemplatesReply::decode(value)?)?)
-        }
-        ResponseKind::TextResult => Ok(serde_json::to_value(wire::TextResult::decode(value)?)?),
-        ResponseKind::UsageSnapshot => {
-            Ok(serde_json::to_value(wire::UsageSnapshot::decode(value)?)?)
-        }
-        ResponseKind::WhereIsReply => Ok(serde_json::to_value(wire::WhereIsReply::decode(value)?)?),
-        ResponseKind::WorkerQueueReply => Ok(serde_json::to_value(
-            wire::WorkerQueueReply::decode(value)?,
-        )?),
-        ResponseKind::WorkerResult => Ok(serde_json::to_value(wire::WorkerResult::decode(value)?)?),
-        ResponseKind::Worktree => Ok(serde_json::to_value(wire::Worktree::decode(value)?)?),
-        ResponseKind::WorktreeBase => Ok(serde_json::to_value(wire::WorktreeBase::decode(value)?)?),
-        ResponseKind::WorktreesReply => {
-            Ok(serde_json::to_value(wire::WorktreesReply::decode(value)?)?)
-        }
-    }
+    (find(method, path)?.decode_response)(value)
 }
 #[cfg(test)]
 pub(crate) fn decode_request(method: &str, path: &str, value: &[u8]) -> anyhow::Result<Value> {
-    let route = route(method, path)?;
-    match route.1 {
-        RequestKind::AgentPermissionsReq => Ok(serde_json::to_value(
-            wire::AgentPermissionsReq::decode(value)?,
-        )?),
-        RequestKind::AgentTemplate => {
-            Ok(serde_json::to_value(wire::AgentTemplate::decode(value)?)?)
-        }
-        RequestKind::BoardEdit => Ok(serde_json::to_value(wire::BoardEdit::decode(value)?)?),
-        RequestKind::ClientPreferencesUpdate => Ok(serde_json::to_value(
-            wire::ClientPreferencesUpdate::decode(value)?,
-        )?),
-        RequestKind::ConfigPatch => Ok(serde_json::to_value(wire::ConfigPatch::decode(value)?)?),
-        RequestKind::CopyPresetReq => {
-            Ok(serde_json::to_value(wire::CopyPresetReq::decode(value)?)?)
-        }
-        RequestKind::CreateAgentTemplateReq => Ok(serde_json::to_value(
-            wire::CreateAgentTemplateReq::decode(value)?,
-        )?),
-        RequestKind::CreateProfileReq => Ok(serde_json::to_value(wire::CreateProfileReq::decode(
-            value,
-        )?)?),
-        RequestKind::CreateTaskReq => {
-            Ok(serde_json::to_value(wire::CreateTaskReq::decode(value)?)?)
-        }
-        RequestKind::CreateWorktreeReq => Ok(serde_json::to_value(
-            wire::CreateWorktreeReq::decode(value)?,
-        )?),
-        RequestKind::DecisionAsk => Ok(serde_json::to_value(wire::DecisionAsk::decode(value)?)?),
-        RequestKind::DecisionReply => {
-            Ok(serde_json::to_value(wire::DecisionReply::decode(value)?)?)
-        }
-        RequestKind::Empty => Ok(serde_json::to_value(wire::Empty::decode(value)?)?),
-        RequestKind::FileActionReq => {
-            Ok(serde_json::to_value(wire::FileActionReq::decode(value)?)?)
-        }
-        RequestKind::FileReq => Ok(serde_json::to_value(wire::FileReq::decode(value)?)?),
-        RequestKind::FlowCheckRequest => Ok(serde_json::to_value(wire::FlowCheckRequest::decode(
-            value,
-        )?)?),
-        RequestKind::FlowDryRun => Ok(serde_json::to_value(wire::FlowDryRun::decode(value)?)?),
-        RequestKind::FlowSave => Ok(serde_json::to_value(wire::FlowSave::decode(value)?)?),
-        RequestKind::FlowSettings => Ok(serde_json::to_value(wire::FlowSettings::decode(value)?)?),
-        RequestKind::FlowStart => Ok(serde_json::to_value(wire::FlowStart::decode(value)?)?),
-        RequestKind::GitMutationReq => {
-            Ok(serde_json::to_value(wire::GitMutationReq::decode(value)?)?)
-        }
-        RequestKind::GitPatchReq => Ok(serde_json::to_value(wire::GitPatchReq::decode(value)?)?),
-        RequestKind::HostAvatarUpload => Ok(serde_json::to_value(wire::HostAvatarUpload::decode(
-            value,
-        )?)?),
-        RequestKind::JukeboxLike => Ok(serde_json::to_value(wire::JukeboxLike::decode(value)?)?),
-        RequestKind::JukeboxLikesEdit => Ok(serde_json::to_value(wire::JukeboxLikesEdit::decode(
-            value,
-        )?)?),
-        RequestKind::LabelReq => Ok(serde_json::to_value(wire::LabelReq::decode(value)?)?),
-        RequestKind::LandReq => Ok(serde_json::to_value(wire::LandReq::decode(value)?)?),
-        RequestKind::LibraryItem => Ok(serde_json::to_value(wire::LibraryItem::decode(value)?)?),
-        RequestKind::PresetRequest => {
-            Ok(serde_json::to_value(wire::PresetRequest::decode(value)?)?)
-        }
-        RequestKind::Project => Ok(serde_json::to_value(wire::Project::decode(value)?)?),
-        RequestKind::ProjectPreviewReq => Ok(serde_json::to_value(
-            wire::ProjectPreviewReq::decode(value)?,
-        )?),
-        RequestKind::RecognizeReq => Ok(serde_json::to_value(wire::RecognizeReq::decode(value)?)?),
-        RequestKind::RedrawReq => Ok(serde_json::to_value(wire::RedrawReq::decode(value)?)?),
-        RequestKind::RemoveTasksReq => {
-            Ok(serde_json::to_value(wire::RemoveTasksReq::decode(value)?)?)
-        }
-        RequestKind::ReplaceConfigRequest => Ok(serde_json::to_value(
-            wire::ReplaceConfigRequest::decode(value)?,
-        )?),
-        RequestKind::RunAction => Ok(serde_json::to_value(wire::RunAction::decode(value)?)?),
-        RequestKind::RunReq => Ok(serde_json::to_value(wire::RunReq::decode(value)?)?),
-        RequestKind::RunWhere => Ok(serde_json::to_value(wire::RunWhere::decode(value)?)?),
-        RequestKind::SaveTemplateRequest => Ok(serde_json::to_value(
-            wire::SaveTemplateRequest::decode(value)?,
-        )?),
-        RequestKind::SaveTextReq => Ok(serde_json::to_value(wire::SaveTextReq::decode(value)?)?),
-        RequestKind::SessionConfig => {
-            Ok(serde_json::to_value(wire::SessionConfig::decode(value)?)?)
-        }
-        RequestKind::SettingsPreviewRequest => Ok(serde_json::to_value(
-            wire::SettingsPreviewRequest::decode(value)?,
-        )?),
-        RequestKind::SpawnWorkerReq => {
-            Ok(serde_json::to_value(wire::SpawnWorkerReq::decode(value)?)?)
-        }
-        RequestKind::StartChecksReq => {
-            Ok(serde_json::to_value(wire::StartChecksReq::decode(value)?)?)
-        }
-        RequestKind::Station => Ok(serde_json::to_value(wire::Station::decode(value)?)?),
-        RequestKind::UpdateTaskReq => {
-            Ok(serde_json::to_value(wire::UpdateTaskReq::decode(value)?)?)
-        }
-        RequestKind::WorkerFollowupReq => Ok(serde_json::to_value(
-            wire::WorkerFollowupReq::decode(value)?,
-        )?),
-    }
+    (find(method, path)?.decode_request)(value)
 }
 #[cfg(test)]
 pub(crate) fn encode_response(method: &str, path: &str, value: Value) -> anyhow::Result<Vec<u8>> {
-    let route = route(method, path)?;
-    match route.2 {
-        ResponseKind::Ack => encode_wire::<wire::Ack>(value),
-        ResponseKind::AppsReply => encode_wire::<wire::AppsReply>(value),
-        ResponseKind::AudioOutputs => encode_wire::<wire::AudioOutputs>(value),
-        ResponseKind::AudioState => encode_wire::<wire::AudioState>(value),
-        ResponseKind::BoardAttachmentData => encode_wire::<wire::BoardAttachmentData>(value),
-        ResponseKind::BoardCatalog => encode_wire::<wire::BoardCatalog>(value),
-        ResponseKind::BriefingReply => encode_wire::<wire::BriefingReply>(value),
-        ResponseKind::BrowseResult => encode_wire::<wire::BrowseResult>(value),
-        ResponseKind::BrowserPairing => encode_wire::<wire::BrowserPairing>(value),
-        ResponseKind::BrowserSessions => encode_wire::<wire::BrowserSessions>(value),
-        ResponseKind::Capabilities => encode_wire::<wire::Capabilities>(value),
-        ResponseKind::CheckLog => encode_wire::<wire::CheckLog>(value),
-        ResponseKind::CheckRuns => encode_wire::<wire::CheckRuns>(value),
-        ResponseKind::ClientPreferences => encode_wire::<wire::ClientPreferences>(value),
-        ResponseKind::ConfigResult => encode_wire::<wire::ConfigResult>(value),
-        ResponseKind::Decision => encode_wire::<wire::Decision>(value),
-        ResponseKind::DecisionsReply => encode_wire::<wire::DecisionsReply>(value),
-        ResponseKind::DoctorReport => encode_wire::<wire::DoctorReport>(value),
-        ResponseKind::FileStatResult => encode_wire::<wire::FileStatResult>(value),
-        ResponseKind::FindFilesResult => encode_wire::<wire::FindFilesResult>(value),
-        ResponseKind::FlowCheckReply => encode_wire::<wire::FlowCheckReply>(value),
-        ResponseKind::FlowDryRunReply => encode_wire::<wire::FlowDryRunReply>(value),
-        ResponseKind::FlowSource => encode_wire::<wire::FlowSource>(value),
-        ResponseKind::FlowSummary => encode_wire::<wire::FlowSummary>(value),
-        ResponseKind::FlowsReply => encode_wire::<wire::FlowsReply>(value),
-        ResponseKind::GitResult => encode_wire::<wire::GitResult>(value),
-        ResponseKind::Health => encode_wire::<wire::Health>(value),
-        ResponseKind::HostAvatar => encode_wire::<wire::HostAvatar>(value),
-        ResponseKind::ImageResult => encode_wire::<wire::ImageResult>(value),
-        ResponseKind::InboxReply => encode_wire::<wire::InboxReply>(value),
-        ResponseKind::JukeboxCatalog => encode_wire::<wire::JukeboxCatalog>(value),
-        ResponseKind::JukeboxLikes => encode_wire::<wire::JukeboxLikes>(value),
-        ResponseKind::LandReply => encode_wire::<wire::LandReply>(value),
-        ResponseKind::LibraryReply => encode_wire::<wire::LibraryReply>(value),
-        ResponseKind::LibrespotResult => encode_wire::<wire::LibrespotResult>(value),
-        ResponseKind::OutputResult => encode_wire::<wire::OutputResult>(value),
-        ResponseKind::PathResult => encode_wire::<wire::PathResult>(value),
-        ResponseKind::PresetsReply => encode_wire::<wire::PresetsReply>(value),
-        ResponseKind::ProfilesReply => encode_wire::<wire::ProfilesReply>(value),
-        ResponseKind::Project => encode_wire::<wire::Project>(value),
-        ResponseKind::ProjectPreviewResult => encode_wire::<wire::ProjectPreviewResult>(value),
-        ResponseKind::ProjectsReply => encode_wire::<wire::ProjectsReply>(value),
-        ResponseKind::RecognizeResult => encode_wire::<wire::RecognizeResult>(value),
-        ResponseKind::RunDetail => encode_wire::<wire::RunDetail>(value),
-        ResponseKind::RunSummary => encode_wire::<wire::RunSummary>(value),
-        ResponseKind::RunsReply => encode_wire::<wire::RunsReply>(value),
-        ResponseKind::SandboxReport => encode_wire::<wire::SandboxReport>(value),
-        ResponseKind::SearchResult => encode_wire::<wire::SearchResult>(value),
-        ResponseKind::SessionResult => encode_wire::<wire::SessionResult>(value),
-        ResponseKind::SessionView => encode_wire::<wire::SessionView>(value),
-        ResponseKind::SessionsReply => encode_wire::<wire::SessionsReply>(value),
-        ResponseKind::SettingsPreview => encode_wire::<wire::SettingsPreview>(value),
-        ResponseKind::StartChecksReply => encode_wire::<wire::StartChecksReply>(value),
-        ResponseKind::StoredStates => encode_wire::<wire::StoredStates>(value),
-        ResponseKind::TaskBatchResult => encode_wire::<wire::TaskBatchResult>(value),
-        ResponseKind::TaskResult => encode_wire::<wire::TaskResult>(value),
-        ResponseKind::TasksReply => encode_wire::<wire::TasksReply>(value),
-        ResponseKind::TemplateResult => encode_wire::<wire::TemplateResult>(value),
-        ResponseKind::TemplatesReply => encode_wire::<wire::TemplatesReply>(value),
-        ResponseKind::TextResult => encode_wire::<wire::TextResult>(value),
-        ResponseKind::UsageSnapshot => encode_wire::<wire::UsageSnapshot>(value),
-        ResponseKind::WhereIsReply => encode_wire::<wire::WhereIsReply>(value),
-        ResponseKind::WorkerQueueReply => encode_wire::<wire::WorkerQueueReply>(value),
-        ResponseKind::WorkerResult => encode_wire::<wire::WorkerResult>(value),
-        ResponseKind::Worktree => encode_wire::<wire::Worktree>(value),
-        ResponseKind::WorktreeBase => encode_wire::<wire::WorktreeBase>(value),
-        ResponseKind::WorktreesReply => encode_wire::<wire::WorktreesReply>(value),
-    }
+    (find(method, path)?.encode_response)(value)
 }
