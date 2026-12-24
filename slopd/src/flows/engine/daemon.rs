@@ -1,9 +1,6 @@
 //! The engine as the daemon runs it: [`DaemonHost`] implements the engine's host over the
-//! application services, [`DaemonChildren`] gives the executor the engine's child runs, and
+//! application services and the flow store, [`DaemonChildren`] gives the executor the engine's child runs, and
 //! [`spawn`] builds the engine, registers it in `Services::flow_engine` and starts its loop.
-//!
-//! The flow store's read side comes through [`FlowCatalog`], which the flow store implements
-//! (`application::flows::StoreCatalog`); `spawn` takes it.
 
 use std::sync::{Arc, Weak};
 
@@ -16,6 +13,7 @@ use super::host::{
     DecisionStatus, EngineHost, FlowEntry, Granted, Held, LiveWorker, RunGrant, UncertainAsk,
 };
 use super::service::{Engine, Evaluator};
+use crate::application::flows::{Flows, catalog_error};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::application::{Application, Event};
 use crate::flows::decisions::{DecisionError, RefKind, Reference};
@@ -27,39 +25,16 @@ use crate::flows::store::{CommentRule, DecisionChoice, DecisionState, Outcome};
 /// The daemon's engine.
 pub(crate) type DaemonEngine = Engine<DaemonExecutor<DaemonChildren>>;
 
-/// The flow store's read side, as the engine needs it.
-pub(crate) trait FlowCatalog: Send + Sync {
-    /// A saved flow by project ID and name: one snapshot, with its approval and grant.
-    fn flow<'a>(
-        &'a self,
-        project: &'a str,
-        name: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>>;
-    /// Every saved flow whose runs may start now.
-    fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>>;
-    /// The store held against deletes while a start commits; None when the flow is gone.
-    fn hold<'a>(
-        &'a self,
-        project: &'a str,
-        flow: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<Option<Held>>>;
-    /// What a run may do within its pinned limits, or why it can no longer act.
-    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted>;
-}
-
 /// The Inbox thread of call `idx`'s uncertainty: one per call, so asking again folds.
 fn uncertain_thread(run: &str, idx: usize) -> String {
     format!("run:{run}:{idx}:uncertain")
 }
 
-/// Builds the engine over `catalog`, registers it and starts its loop.
-pub(crate) fn spawn(
-    app: &Application,
-    catalog: Arc<dyn FlowCatalog>,
-) -> tokio::task::JoinHandle<()> {
+/// Builds the engine, registers it and starts its loop.
+pub(crate) fn spawn(app: &Application) -> tokio::task::JoinHandle<()> {
     let host: Arc<dyn EngineHost> = Arc::new(DaemonHost {
         app: app.clone(),
-        catalog,
+        flows: Flows::new(app),
     });
     let path = app.services.decisions.path().to_owned();
     let engine = Arc::new_cyclic(|engine: &Weak<DaemonEngine>| {
@@ -118,7 +93,7 @@ impl ChildRuns for DaemonChildren {
 /// The engine's host over the application.
 pub(crate) struct DaemonHost {
     app: Application,
-    catalog: Arc<dyn FlowCatalog>,
+    flows: Flows,
 }
 
 impl EngineHost for DaemonHost {
@@ -131,11 +106,21 @@ impl EngineHost for DaemonHost {
         project: &'a str,
         name: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>> {
-        self.catalog.flow(project, name)
+        Box::pin(async move {
+            self.flows
+                .saved(project, name)
+                .await
+                .map_err(|error| catalog_error(error, format!("reading flow {name}")))
+        })
     }
 
     fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
-        self.catalog.active_flows()
+        Box::pin(async move {
+            self.flows
+                .active()
+                .await
+                .map_err(|error| catalog_error(error, "reading the active flows".to_owned()))
+        })
     }
 
     fn hold<'a>(
@@ -143,11 +128,16 @@ impl EngineHost for DaemonHost {
         project: &'a str,
         flow: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<Held>>> {
-        self.catalog.hold(project, flow)
+        Box::pin(async move {
+            self.flows
+                .hold(project, flow)
+                .await
+                .map_err(|error| catalog_error(error, format!("holding flow {flow}")))
+        })
     }
 
     fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
-        self.catalog.grant(run)
+        Box::pin(self.flows.run_grant(run))
     }
 
     /// Workers whose parent is one of this flow's runs (`flow:NAME#RUN`) in its project.

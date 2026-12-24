@@ -287,7 +287,7 @@ async fn a_land_as_the_run_lands_or_reports_why_not() {
 /// A flow's own land, in the daemon's engine, waits for its turn while the run is cancelled.
 #[tokio::test]
 async fn a_land_whose_run_is_cancelled_while_it_waits_changes_nothing() {
-    use crate::application::flows::{Flows, SaveRequest, StoreCatalog};
+    use crate::application::flows::{Flows, SaveRequest};
     use crate::flows::access::{Caller, SettingsChange};
     use crate::flows::engine::actions::RunAction;
     use crate::flows::engine::runs;
@@ -320,8 +320,7 @@ async fn a_land_whose_run_is_cancelled_while_it_waits_changes_nothing() {
         .set_settings(&Caller::Host, "repo", "lander", on)
         .await
         .unwrap();
-    let looping =
-        crate::flows::engine::daemon::spawn(app, std::sync::Arc::new(StoreCatalog::new(app)));
+    let looping = crate::flows::engine::daemon::spawn(app);
     let engine = std::sync::Arc::clone(app.services.flow_engine.get().unwrap());
 
     let before = run_git(&fixture.root, &["rev-parse", "HEAD"]);

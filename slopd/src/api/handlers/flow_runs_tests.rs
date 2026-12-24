@@ -245,10 +245,7 @@ async fn run_routes_answer_503_until_the_engine_runs() {
 #[tokio::test]
 async fn run_routes_read_the_running_engine() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     let Proto(first) = list(&m, Default::default()).await.unwrap();
     assert!(first.runs.is_empty());
     assert!(!first.unchanged);
@@ -287,10 +284,7 @@ async fn run_routes_read_the_running_engine() {
 #[tokio::test]
 async fn an_agents_run_list_holds_its_projects_runs_only() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     seed_run(&m, OWN, "older", 1_000).await;
     seed_run(&m, OTHER, "newer", 2_000).await;
     let alice = |query: serde_json::Value| {
@@ -348,10 +342,7 @@ async fn alice_runs(m: &App, query: serde_json::Value) -> wire::RunsReply {
 #[tokio::test]
 async fn a_run_list_revision_names_the_callers_scope_and_filters() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     seed_done_run(&m, OWN, "mine", 1_000).await;
     seed_done_run(&m, OTHER, "theirs", 2_000).await;
 
@@ -437,10 +428,7 @@ async fn starts_are_judged_on_the_flow_the_engine_starts() {
     use crate::flows::access::{Caller, SettingsChange};
     use crate::flows::store::FlowMode;
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     let flows = crate::application::flows::Flows::new(&m);
     let turn = |approved: Option<String>| SettingsChange {
         mode: Some(FlowMode::On),
@@ -509,10 +497,7 @@ async fn starts_are_judged_on_the_flow_the_engine_starts() {
 /// child and nothing kept, as after a restart.
 async fn busy_host() -> (App, tokio::task::JoinHandle<()>) {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     let flows = crate::application::flows::Flows::new(&m);
     flows
         .save(
@@ -631,10 +616,7 @@ async fn a_busy_check_answers_503_on_check_and_test() {
 #[tokio::test]
 async fn the_run_list_revision_tells_every_project_from_nothing_to_list() {
     let m = app();
-    let looping = crate::flows::engine::daemon::spawn(
-        &m,
-        std::sync::Arc::new(crate::application::flows::StoreCatalog::new(&m)),
-    );
+    let looping = crate::flows::engine::daemon::spawn(&m);
     seed_done_run(&m, OWN, "mine", 1_000).await;
     // An unknown project lists nothing; the host's unfiltered list then reads every project.
     let Proto(nothing) = list(

@@ -1253,8 +1253,7 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
         .await
         .expect("turned on");
 
-    let looping =
-        crate::flows::engine::daemon::spawn(&app, std::sync::Arc::new(StoreCatalog::new(&app)));
+    let looping = crate::flows::engine::daemon::spawn(&app);
     let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
     // A fresh engine starts at the outbox's end: append only once it has read there.
     eventually("the engine's first read", || async {
@@ -1408,8 +1407,7 @@ async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
         )
         .await
         .expect("turned on");
-    let looping =
-        crate::flows::engine::daemon::spawn(&app, std::sync::Arc::new(StoreCatalog::new(&app)));
+    let looping = crate::flows::engine::daemon::spawn(&app);
     let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
     let position = || async {
         engine

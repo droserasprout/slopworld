@@ -47,8 +47,8 @@ holding no boundary while they prepare (the commit rechecks the credential, 401,
 caller, 403, under the boundary), and delete
 exclusively (`flow_request`). It commits a save's files and its settings in one config
 recovery journal (the reply is the prepared files' view), runs the
-maintenance tick (disk edits reloaded as the user's, approval requests settled) and is the engine's `FlowCatalog` (`StoreCatalog`, which `main`
-passes to `engine::daemon::spawn`). The engine admits a start (explicit, trigger, schedule,
+maintenance tick (disk edits reloaded as the user's, approval requests settled) and
+serves the engine's flow reads (`engine::daemon::DaemonHost`). The engine admits a start (explicit, trigger, schedule,
 `flows.start`) or a dry run on one snapshot of the flow, read under the write lock: files,
 settings, approval and the grant that version's limits leave. The starter is
 authorized against that snapshot, a flow awaiting approval never starts On, and the run pins

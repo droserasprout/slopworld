@@ -26,9 +26,9 @@
 //!   or prompt that changes shows at once.
 //! - The maintenance tick reloads files edited on disk (they count as the user's: approval
 //!   stays) and settles requests to approve.
-//! - The engine reads through [`StoreCatalog`] (its `FlowCatalog`): [`Flows::saved`] (one
-//!   snapshot of a flow under the write lock: files, settings, approval and grant together),
-//!   [`Flows::active`], [`Flows::hold`] (a start's commit against deletes) and
+//! - The engine's `DaemonHost` reads through [`Flows::saved`] (one snapshot of a flow under
+//!   the write lock: files, settings, approval and grant together), [`Flows::active`],
+//!   [`Flows::hold`] (a start's commit against deletes) and
 //!   [`Flows::run_grant`] (a run within its pinned limits); runs are its own.
 
 use std::collections::{BTreeMap, HashMap};
@@ -46,7 +46,6 @@ use crate::flows::access::{
 };
 use crate::flows::api::decl::FlowDecl;
 use crate::flows::engine::check::{CheckReport, CheckRequest, NoWorkspaceChecks};
-use crate::flows::engine::daemon::FlowCatalog;
 use crate::flows::engine::evaluate::{Sources, sha256_hex};
 use crate::flows::engine::host::{FlowEntry, Gone, Granted, Held, RunGrant};
 use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, check_parts_isolated};
@@ -57,7 +56,6 @@ use crate::flows::library::{
 };
 use crate::flows::store::FlowMode;
 use crate::flows::workspace::LiveWorkspace;
-use futures::future::BoxFuture;
 
 #[path = "flows_approval.rs"]
 mod approval;
@@ -1485,7 +1483,7 @@ impl Flows {
     }
 }
 
-// The engine's side: what [`FlowCatalog`] serves.
+// The engine's side: what the engine's `DaemonHost` serves.
 impl Flows {
     /// A saved flow as the engine starts runs of it, as one snapshot: its files and settings
     /// read under the write lock, so a save between them cannot pair one version's mode or
@@ -1696,7 +1694,7 @@ fn unavailable(flow: &str) -> anyhow::Error {
 
 /// A store error as the engine reads it, with `what` the read: an unavailable check stays
 /// typed (`EvalUnavailable`), so a start answers "try again" (503), never a failure.
-fn catalog_error(error: FlowError, what: String) -> anyhow::Error {
+pub(crate) fn catalog_error(error: FlowError, what: String) -> anyhow::Error {
     match error {
         FlowError::Unavailable(message) => {
             anyhow::Error::new(EvalUnavailable(message)).context(what)
@@ -1713,56 +1711,6 @@ fn settled(flow: &str, parts: CheckParts) -> Result<CheckParts> {
         Ok(parts)
     } else {
         Err(unavailable(flow).into())
-    }
-}
-
-/// The flow store as the engine's [`FlowCatalog`].
-pub(crate) struct StoreCatalog(Flows);
-
-impl StoreCatalog {
-    pub(crate) fn new(app: &Application) -> Self {
-        Self(Flows::new(app))
-    }
-}
-
-impl FlowCatalog for StoreCatalog {
-    fn flow<'a>(
-        &'a self,
-        project: &'a str,
-        name: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<Option<FlowEntry>>> {
-        Box::pin(async move {
-            self.0
-                .saved(project, name)
-                .await
-                .map_err(|error| catalog_error(error, format!("reading flow {name}")))
-        })
-    }
-
-    fn active_flows(&self) -> BoxFuture<'_, anyhow::Result<Vec<FlowEntry>>> {
-        Box::pin(async move {
-            self.0
-                .active()
-                .await
-                .map_err(|error| catalog_error(error, "reading the active flows".to_owned()))
-        })
-    }
-
-    fn hold<'a>(
-        &'a self,
-        project: &'a str,
-        flow: &'a str,
-    ) -> BoxFuture<'a, anyhow::Result<Option<Held>>> {
-        Box::pin(async move {
-            self.0
-                .hold(project, flow)
-                .await
-                .map_err(|error| catalog_error(error, format!("holding flow {flow}")))
-        })
-    }
-
-    fn grant<'a>(&'a self, run: RunGrant<'a>) -> BoxFuture<'a, Granted> {
-        Box::pin(self.0.run_grant(run))
     }
 }
 
