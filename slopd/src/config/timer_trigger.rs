@@ -1,79 +1,19 @@
 //! Schedule validation, calendar calculation and durations. Flows' `schedule()` triggers use
-//! the schedule syntax (`at` a calendar, `every` an interval); flow timeouts, `sleep` and
+//! [`Calendar`] for `at` and [`duration`] for `every`; flow timeouts, `sleep` and
 //! decision deadlines use [`duration`]. The flow engine owns firing and anchors.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the flow engine fires calendar schedules; the startup, active and interval kinds and previews have no callers yet"
-    )
-)]
 use anyhow::{Result, bail, ensure};
 use jiff::{Timestamp, ToSpan, civil::Time, tz::TimeZone};
 
-pub(crate) enum Trigger {
-    Calendar(Calendar),
-    Startup(u64),
-    Active(u64),
-    Interval(u64),
-}
-
+/// Local times on selected weekdays in a named zone.
 pub(crate) struct Calendar {
     days: Vec<i8>,
     time: Time,
     zone: TimeZone,
 }
 
-impl Trigger {
-    /// `kind` is `calendar` (`schedule` like `Mon..Fri 09:00` in the named `timezone`),
-    /// `interval`, `startup` or `active` (`schedule` a duration).
-    pub(crate) fn parse(kind: &str, schedule: &str, timezone: &str) -> Result<Self> {
-        Ok(match kind {
-            "calendar" => Self::Calendar(Calendar::parse(schedule, timezone)?),
-            "startup" => Self::Startup(duration(schedule)?),
-            "active" => Self::Active(duration(schedule)?),
-            "interval" => Self::Interval(duration(schedule)?),
-            _ => bail!("Unknown schedule trigger: {kind}"),
-        })
-    }
-
-    pub(crate) fn next_calendar(&self, after: u64) -> Option<u64> {
-        match self {
-            Self::Calendar(calendar) => calendar.next_after(after),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn relative_deadline(&self, activated: u64) -> Option<u64> {
-        match self {
-            Self::Startup(delay) => Some(*delay),
-            Self::Active(delay) | Self::Interval(delay) => activated.checked_add(*delay),
-            Self::Calendar(_) => None,
-        }
-    }
-
-    pub(crate) fn preview(&self, now: u64, uptime: u64) -> Vec<u64> {
-        let mut result = Vec::new();
-        let mut after = now;
-        for _ in 0..3 {
-            let next = match self {
-                Self::Startup(delay) => now.checked_add(delay.saturating_sub(uptime)),
-                Self::Active(delay) | Self::Interval(delay) => after.checked_add(*delay),
-                Self::Calendar(calendar) => calendar.next_after(after),
-            };
-            let Some(next) = next else { break };
-            result.push(next);
-            after = next;
-            if matches!(self, Self::Startup(_) | Self::Active(_)) {
-                break;
-            }
-        }
-        result
-    }
-}
-
 impl Calendar {
-    fn parse(text: &str, zone: &str) -> Result<Self> {
+    /// `text` is like `Mon..Fri 09:00`, or `09:00` for every day; `zone` is an IANA name.
+    pub(crate) fn parse(text: &str, zone: &str) -> Result<Self> {
         let parts: Vec<_> = text.split_whitespace().collect();
         let (days, clock) = match parts.as_slice() {
             [clock] => ("*", *clock),
@@ -110,7 +50,8 @@ impl Calendar {
         })
     }
 
-    fn next_after(&self, after: u64) -> Option<u64> {
+    /// The first occurrence after `after`, both in Unix seconds.
+    pub(crate) fn next_after(&self, after: u64) -> Option<u64> {
         let timestamp = Timestamp::from_second(i64::try_from(after).ok()?).ok()?;
         let mut date = timestamp.to_zoned(self.zone.clone()).date();
         for _ in 0..15 {

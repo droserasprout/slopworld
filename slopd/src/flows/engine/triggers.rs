@@ -26,7 +26,7 @@ use super::host::FlowEntry;
 use super::runs;
 use super::service::{Engine, Wake};
 use super::starts::{StartError, StartRequest, Starter};
-use crate::config::timer_trigger::{Trigger, duration};
+use crate::config::timer_trigger::{Calendar, duration};
 use crate::flows::api::decl::TriggerSpec;
 use crate::flows::events::{EventKind, EventSource, Outbox, WorkspaceEvent};
 use crate::flows::exec::Executor;
@@ -421,9 +421,9 @@ pub(crate) fn next_firing(
             .map(str::to_owned)
             .or_else(|| jiff::tz::TimeZone::system().iana_name().map(str::to_owned))
             .unwrap_or_else(|| "UTC".to_owned());
-        let trigger = Trigger::parse("calendar", at, &zone).ok()?;
-        trigger
-            .next_calendar(anchor / 1000)
+        Calendar::parse(at, &zone)
+            .ok()?
+            .next_after(anchor / 1000)
             .map(|seconds| seconds.saturating_mul(1000))
     });
     let interval = every

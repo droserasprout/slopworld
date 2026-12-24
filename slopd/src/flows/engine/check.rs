@@ -22,7 +22,7 @@ use starlark::typing::{AstModuleTypecheck, Interface};
 use super::evaluate::{Limits, Sources, check_load_path, declare, flow_globals, sha256_hex};
 use super::testing::{TestFileError, TestResult, run_tests};
 use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
-use crate::config::timer_trigger::{Trigger, duration};
+use crate::config::timer_trigger::{Calendar, duration};
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
 use crate::shared::wire::FlowDiagram;
@@ -718,7 +718,7 @@ fn schedule_rules(
             let zone = zone
                 .filter(|zone| jiff::tz::TimeZone::get(zone).is_ok())
                 .unwrap_or("UTC");
-            if let Err(failure) = Trigger::parse("calendar", at, zone) {
+            if let Err(failure) = Calendar::parse(at, zone) {
                 error(format!(
                     "schedule(at={at:?}) is not a calendar: {failure:#}"
                 ));
