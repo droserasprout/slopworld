@@ -48,14 +48,15 @@ round's runs; a watcher left over from a cancel, a fail or a restart changes not
 The recipient may only fail a `checking` task. A worker exit marks `worker_exited`
 instead of failing the task; the round then settles it. A failed round returns the task
 to `working` before the failure is delivered, so the worker's next finish is not refused
-as `checking`; if delivery fails, the task fails.
+as `checking`; the record keeps the failure's text (`hand_back`) until it is delivered, so a
+restart sends it again; if delivery fails, the task fails.
 
 Structured results (`tasks/result.rs`): a sender may declare result fields when it creates
 or spawns (`--result name=text|int|bool|a|b`). The recipient's `finish` must then supply
 every field (`--field name=value`); the store checks them before the gate runs and keeps
-them in `fields`. A follow-up reopen clears `fields` and the gate's verdict (`passed`, `reason`), so a stale
-answer never reads as the new one; it keeps them in `set_aside` and restores them when the
-recipient exits without taking the follow-up (any other status change drops them). `hold_gate` (set by the sender only, e.g. a flow's
+them in `fields`. A follow-up reopen clears `fields` and the gate's verdict (`passed`,
+`reason`) and `attempts`, so a stale answer never reads as the new one and the next finish
+has all the retries; it keeps them in `set_aside` and restores them when the recipient exits without taking the follow-up (any other status change drops them). `hold_gate` (set by the sender only, e.g. a flow's
 `wait=True`, before a follow-up delivers; a finished task can be held for its next finish) gates the task when the project has checks; the gate record's `passed` says
 whether the round passed, which is what a gated waiter reads as `ok`, and its `reason` keeps
 the headline of a failing verdict, which a flow's `Task.error` reads (the note also carries the

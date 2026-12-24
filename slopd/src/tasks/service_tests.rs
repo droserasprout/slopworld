@@ -1030,7 +1030,10 @@ fn passed_gate_settles_done_with_the_kept_result_and_the_verdict() {
 fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload() {
     let mut f = Fixture::new();
     let task = checking(&mut f, "result", &["run-1"]);
-    let retry = GateSettle::Retry("Checks failed (attempt 1 of 2): client exit 1.".into());
+    let retry = GateSettle::Retry {
+        note: "Checks failed (attempt 1 of 2): client exit 1.".into(),
+        hand_back: "Checks failed. Fix it.".into(),
+    };
     let working = f
         .tasks
         .settle_gate(&task.id, &["run-1".into()], retry)
@@ -1038,6 +1041,16 @@ fn failed_round_returns_to_working_with_one_more_attempt_that_survives_a_reload(
         .unwrap();
     assert_eq!(working.status, Status::Working);
     assert_eq!(working.gate.as_ref().unwrap().attempts, 1);
+    // Until the worker has the failure, a daemon restart must find it.
+    let pending = |f: &Fixture| {
+        let reloaded = Tasks::load_records(&f.root).unwrap();
+        reloaded.get_any(&task.id).unwrap().gate.unwrap().hand_back
+    };
+    assert_eq!(pending(&f), "Checks failed. Fix it.");
+    f.tasks.handed_back(&task.id, 2).unwrap();
+    assert_eq!(pending(&f), "Checks failed. Fix it.", "another round's");
+    f.tasks.handed_back(&task.id, 1).unwrap();
+    assert_eq!(pending(&f), "");
     // The worker can report again, and the attempts outlive a daemon restart.
     f.tasks
         .update(
@@ -1119,14 +1132,16 @@ fn a_reopened_task_drops_the_previous_finishs_fields_and_verdict() {
     assert_eq!(reopened.fields, None);
     let gate = reopened.gate.unwrap();
     assert!(!gate.passed);
-    // The rest of the gate record (attempts so far) stays.
-    assert_eq!(gate.attempts, 1);
+    // The next finish has all the gate's retries.
+    assert_eq!(gate.attempts, 0);
     // A failed delivery restores the finish as it was.
     assert!(f.tasks.restore_reopened(handle).unwrap());
     let restored = f.tasks.get("host", &worker.id).unwrap();
     assert_eq!(restored.status, Status::Done);
     assert!(restored.fields.is_some());
-    assert!(restored.gate.unwrap().passed);
+    let gate = restored.gate.unwrap();
+    assert!(gate.passed);
+    assert_eq!(gate.attempts, 1);
 }
 
 #[test]
@@ -1168,7 +1183,9 @@ fn an_untaken_reopen_restores_the_previous_fields_and_verdict_after_a_reload() {
     let mut reloaded = Tasks::load_records(&f.root).unwrap();
     let reopened = reloaded.get("host", &worker.id).unwrap();
     assert_eq!(reopened.fields, None);
-    assert!(!reopened.gate.unwrap().passed);
+    let gate = reopened.gate.unwrap();
+    assert!(!gate.passed);
+    assert_eq!(gate.attempts, 0);
     reloaded
         .fail_worker(&worker.id, "worker", "worker session stopped".into())
         .unwrap();
@@ -1178,7 +1195,9 @@ fn an_untaken_reopen_restores_the_previous_fields_and_verdict_after_a_reload() {
         .unwrap();
     assert_eq!(kept.status, Status::Done);
     assert_eq!(kept.fields, Some(fields));
-    assert!(kept.gate.unwrap().passed);
+    let gate = kept.gate.unwrap();
+    assert!(gate.passed);
+    assert_eq!(gate.attempts, 1);
     assert_eq!(kept.set_aside, None);
 
     // A follow-up the worker took leaves nothing set aside to restore.

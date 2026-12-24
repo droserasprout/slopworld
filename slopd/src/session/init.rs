@@ -48,6 +48,8 @@ impl SessionRuntime {
             #[cfg(test)]
             landing_record_pause: Mutex::new(None),
             #[cfg(test)]
+            finish_round_pause: Mutex::new(None),
+            #[cfg(test)]
             worktree_inspection_pause: Mutex::new(None),
             #[cfg(test)]
             input_sink: Mutex::new(None),

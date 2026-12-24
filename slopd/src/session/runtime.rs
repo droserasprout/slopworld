@@ -83,6 +83,10 @@ pub struct SessionRuntime {
     #[cfg(test)]
     pub(crate) landing_record_pause:
         Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    /// Holds a gated finish between its `checking` commit and its round.
+    #[cfg(test)]
+    pub(crate) finish_round_pause:
+        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     #[cfg(test)]
     pub(super) input_sink: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Input>>>,
     #[cfg(test)]

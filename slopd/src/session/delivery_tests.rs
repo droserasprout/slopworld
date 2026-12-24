@@ -1147,6 +1147,69 @@ async fn assert_followup_delivery(worker: bool) {
 }
 
 #[tokio::test]
+async fn a_failed_round_an_earlier_daemon_left_reaches_the_worker_once() {
+    let (manager, mut rx, task) = task_worker_delivery_fixture().await;
+    spawn_followup_receiver(&manager).await;
+    let id = task.id.clone();
+    manager
+        .task_store()
+        .run(move |tasks| {
+            let gate = crate::tasks::Gate {
+                attempts: 1,
+                hand_back: "Checks failed: fix them.".into(),
+                ..Default::default()
+            };
+            tasks.update_gated(
+                &task.to_id,
+                "worker",
+                &task.id,
+                crate::tasks::Status::Working,
+                None,
+                Some(gate),
+                None,
+            )
+        })
+        .await
+        .unwrap();
+    let app = crate::application::Application::from_runtime(&manager);
+    crate::application::finish_gate::FinishGates::new(&app)
+        .rearm()
+        .await;
+    for index in 0..3 {
+        let input = tokio::time::timeout(Duration::from_secs(30), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if index == 0 {
+            assert!(
+                matches!(&input.command, Input::AgentPaste { bytes } if String::from_utf8_lossy(bytes).contains("Checks failed: fix them."))
+            );
+        }
+        SessionRuntime::send_input(&manager.tmux, "worker", input).await;
+    }
+    let mut task = manager
+        .task_store()
+        .task_any_async(&id)
+        .await
+        .unwrap()
+        .unwrap();
+    for _ in 0..600 {
+        if task.gate.as_ref().unwrap().hand_back.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        task = manager
+            .task_store()
+            .task_any_async(&id)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(task.status, crate::tasks::Status::Working);
+    assert_eq!(task.gate.unwrap().hand_back, "");
+}
+
+#[tokio::test]
 async fn followup_wait_allows_lifecycle_and_rejects_a_replaced_run() {
     let (manager, mut rx) = delivery_fixture().await;
     let target = manager.delivery_target("worker").await.unwrap();

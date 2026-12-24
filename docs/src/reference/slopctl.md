@@ -100,8 +100,8 @@ worktrees keeps the result, sets `checking`, queues the needed checks and return
 - One fails: back to `working`; the worker's next input is
   `Checks failed (attempt 1 of 2): client exit 101.`, the output's tail and how to
   finish again.
-- Past the project's retries (2 by default): `done`, with `Checks failed after 3
-  rounds:` and the output, for the sender to judge.
+- Past the project's retries (2 by default, counted anew after a follow-up): `done`,
+  with `Checks failed after 3 rounds:` and the output, for the sender to judge.
 
 The verdict is commented on linked cards, which never move. While `checking`, the
 recipient may only fail. The main checkout, or no needed checks, finishes at once with

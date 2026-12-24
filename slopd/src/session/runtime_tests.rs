@@ -65,6 +65,7 @@ pub(crate) fn test_manager_with_socket(
         worktree_allocation_pause: Mutex::new(None),
         worktree_removal_pause: Mutex::new(None),
         landing_record_pause: Mutex::new(None),
+        finish_round_pause: Mutex::new(None),
         worktree_inspection_pause: Mutex::new(None),
         input_sink: Mutex::new(None),
         _test_directory: Some(TestDirectory(directory)),

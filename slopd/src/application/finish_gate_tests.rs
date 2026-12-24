@@ -7,6 +7,7 @@ use crate::test_support::run_git;
 use crate::worktrees::{Store, Worktree, WorktreePhase};
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::sync::Notify;
 
 const PROJECT: &str = "2222222222222222";
 const TREE: &str = "1111111111111111";
@@ -315,6 +316,70 @@ async fn a_failure_the_worker_cannot_receive_fails_the_task() {
             .unwrap()
             .starts_with("Checks failed and could not reach the worker:")
     );
+}
+
+/// The caller's connection closes right after the task became `checking`.
+#[tokio::test]
+async fn a_dropped_finish_still_runs_and_settles_its_round() {
+    let fixture = Fixture::new("true", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    *fixture._manager.finish_round_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let gates = FinishGates::new(&fixture.app);
+    let request = worker();
+    let finish = gates.finish(&request, &task.id, None, None, None);
+    tokio::select! {
+        answered = finish => panic!("the finish ended before its round: {answered:?}"),
+        () = reached.notified() => {}
+    }
+    assert_eq!(fixture.get(&task.id).await.status, Status::Checking);
+    release.notify_one();
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done, "{:?}", done.note);
+    assert!(done.gate.unwrap().passed);
+}
+
+#[tokio::test]
+async fn a_restart_delivers_the_failure_an_earlier_daemon_had_not() {
+    // The worker is not running, so the delivery ends in the task's failure.
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let id = task.id.clone();
+    fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            let gate = Gate {
+                attempts: 1,
+                hand_back: "Checks failed.".into(),
+                ..Gate::default()
+            };
+            tasks.update_gated(
+                STATE,
+                "worker",
+                &id,
+                Status::Working,
+                None,
+                Some(gate),
+                None,
+            )
+        })
+        .await
+        .unwrap();
+    FinishGates::new(&fixture.app).rearm().await;
+    let mut failed = fixture.get(&task.id).await;
+    for _ in 0..600 {
+        if failed.status == Status::Failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        failed = fixture.get(&task.id).await;
+    }
+    assert_eq!(failed.status, Status::Failed, "{:?}", failed.note);
+    let gate = failed.gate.unwrap();
+    assert!(gate.reason.contains("could not reach the worker"));
+    assert_eq!((gate.attempts, gate.hand_back.as_str()), (1, ""));
 }
 
 #[tokio::test]

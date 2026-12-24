@@ -138,6 +138,7 @@ impl From<String> for Writer {
 }
 
 /// Resolved by the manager while the session boundary holds identity stable.
+#[derive(Clone)]
 pub(crate) struct Participant {
     pub(crate) name: String,
     pub(crate) identity: String,
@@ -214,6 +215,16 @@ pub(crate) struct SetAside {
     pub(crate) passed: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) reason: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) attempts: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls skip_serializing_if with a reference"
+)]
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 /// What a sender sets on a new task besides its participants and body.
@@ -252,7 +263,7 @@ pub struct Gate {
     pub project_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktree_id: String,
-    /// Failed rounds sent back to the worker so far.
+    /// Failed rounds sent back to the worker so far; a follow-up's reopen starts again.
     #[serde(default)]
     pub attempts: u32,
     /// The check runs of the current round.
@@ -275,6 +286,10 @@ pub struct Gate {
     /// gate settled the task without passing (failed, or done with the checks exhausted).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// A failed round's text the worker has not received yet. Persisted with the round, so
+    /// a restart before its delivery sends it again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hand_back: String,
 }
 
 impl Gate {

@@ -14,8 +14,9 @@ use std::{
 /// How a finish gate round ends.
 #[derive(Debug)]
 pub(crate) enum GateSettle {
-    /// Back to `working` with one more attempt; the note says what failed.
-    Retry(String),
+    /// Back to `working` with one more attempt; the note says what failed, `hand_back` is
+    /// the worker's next input, kept until [`Tasks::handed_back`].
+    Retry { note: String, hand_back: String },
     /// Done on passing (or no needed) checks; the gate record says it passed.
     Passed(String),
     /// A final status; the verdict follows the worker's kept result.
@@ -537,8 +538,9 @@ impl Tasks {
         gate.passed = matches!(settle, GateSettle::Passed(_));
         gate.reason.clear();
         let (status, note) = match settle {
-            GateSettle::Retry(note) => {
+            GateSettle::Retry { note, hand_back } => {
                 gate.attempts = gate.attempts.saturating_add(1);
+                gate.hand_back = hand_back;
                 (Status::Working, note)
             }
             GateSettle::Passed(verdict) => (Status::Done, kept_result(&gate, verdict)),
@@ -553,6 +555,23 @@ impl Tasks {
         task.gate = Some(gate);
         task.record_update(Writer::DAEMON.into(), status, Some(note));
         self.persist(task, order, &Writer::Daemon).map(Some)
+    }
+
+    /// The worker received the failure of its round `attempts`: a restart must not send it
+    /// again. A later finish has its own record, which this leaves alone.
+    pub(crate) fn handed_back(&mut self, id: &str, attempts: u32) -> Result<()> {
+        let Some(entry) = self.entry(id) else {
+            return Ok(());
+        };
+        let mut task = entry.task.clone();
+        let order = entry.order;
+        match &mut task.gate {
+            Some(gate) if gate.attempts == attempts && !gate.hand_back.is_empty() => {
+                gate.hand_back.clear();
+            }
+            _ => return Ok(()),
+        }
+        self.persist(task, order, &Writer::Daemon).map(drop)
     }
 
     /// A finished task returns to `queued` so the recipient finishes it again and `task wait`
@@ -578,19 +597,20 @@ impl Tasks {
         let mut task = previous.clone();
         task.record_update(by.label().into(), Status::Queued, Some(REOPEN_NOTE.into()));
         // The previous finish's values and verdict belong to that finish: a wait on the
-        // reopened task must not read them as the next result. They are set aside, and
-        // come back if the recipient exits without taking the follow-up.
-        let (passed, reason) = task.gate.as_mut().map_or_else(Default::default, |gate| {
-            (
-                std::mem::take(&mut gate.passed),
-                std::mem::take(&mut gate.reason),
-            )
-        });
-        task.set_aside = Some(super::SetAside {
+        // reopened task must not read them as the next result, and the next finish has the
+        // gate's retries to itself. They are set aside, and come back if the recipient
+        // exits without taking the follow-up.
+        let mut set_aside = super::SetAside {
             fields: task.fields.take(),
-            passed,
-            reason,
-        });
+            ..Default::default()
+        };
+        if let Some(gate) = &mut task.gate {
+            set_aside.passed = std::mem::take(&mut gate.passed);
+            set_aside.reason = std::mem::take(&mut gate.reason);
+            set_aside.attempts = std::mem::take(&mut gate.attempts);
+            gate.hand_back.clear();
+        }
+        task.set_aside = Some(set_aside);
         let history = task.history.len();
         self.persist(task, order, &by)?;
         Ok(Some(Reopened {
@@ -696,6 +716,7 @@ impl Tasks {
             if let Some(gate) = &mut task.gate {
                 gate.passed = set_aside.passed;
                 gate.reason = set_aside.reason;
+                gate.attempts = set_aside.attempts;
             }
             return self.persist(task, order, &Writer::Daemon).map(Some);
         }
