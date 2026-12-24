@@ -155,7 +155,11 @@ fn the_journal_keeps_one_call_in_flight_in_order() {
         record_started(&mut db, "r1", 1, &call("a"), None, 1).is_err(),
         "gap"
     );
-    record_started(&mut db, "r1", 0, &call("a"), Some(3), 1).unwrap();
+    let place = Place {
+        path: "lib.star".to_owned(),
+        line: 3,
+    };
+    record_started(&mut db, "r1", 0, &call("a"), Some(&place), 1).unwrap();
     assert!(
         record_started(&mut db, "r1", 1, &call("b"), None, 1).is_err(),
         "in flight"
@@ -178,7 +182,8 @@ fn the_journal_keeps_one_call_in_flight_in_order() {
         journal[0].outcome,
         Some(Outcome::Value(json!({"ok": true})))
     );
-    assert_eq!(journal[0].line, Some(3));
+    assert_eq!(journal[0].place, Some(place));
+    assert_eq!(journal[1].place, None);
     assert_eq!(
         (journal[0].started_ms, journal[0].finished_ms),
         (1, Some(2))

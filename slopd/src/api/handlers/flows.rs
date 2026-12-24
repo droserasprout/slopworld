@@ -18,6 +18,7 @@ use crate::flows::decisions::{AskRequest, Decision, DecisionError, Reference, Re
 use crate::flows::engine::actions::RunAction;
 use crate::flows::engine::check;
 use crate::flows::engine::dry::DryRunRequest;
+use crate::flows::engine::evaluate::sha256_hex;
 use crate::flows::engine::runs::RunFilter;
 use crate::flows::engine::starts::StartRequest;
 use crate::flows::engine::testing::TestResult;
@@ -160,6 +161,9 @@ pub(crate) struct FlowQuery {
     /// A version a run pinned (`RunDetail.source_hash`), read-only.
     #[serde(default)]
     hash: Option<String>,
+    /// A run: the entry and the loaded files it pinned, read-only. Wins over `hash`.
+    #[serde(default)]
+    run: Option<String>,
 }
 
 pub(crate) async fn one_flow(
@@ -170,10 +174,16 @@ pub(crate) async fn one_flow(
     Query(q): Query<FlowQuery>,
 ) -> ApiResult<wire::FlowSource> {
     let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
-    let view = Flows::new(&m)
-        .read(&caller, &project, &name, q.hash.as_deref())
-        .await
-        .map_err(flow_error)?;
+    let flows = Flows::new(&m);
+    let view = match q.run.as_deref().filter(|run| !run.is_empty()) {
+        Some(run) => flows.read_run(&caller, &project, &name, run).await,
+        None => {
+            flows
+                .read(&caller, &project, &name, q.hash.as_deref())
+                .await
+        }
+    }
+    .map_err(flow_error)?;
     Ok(Proto(flow_source(view)))
 }
 
@@ -384,6 +394,15 @@ fn flow_source(view: FlowView) -> wire::FlowSource {
         summary: Some(flow_summary(&view)),
         diagnostics: view.report.diagnostics.iter().map(diagnostic).collect(),
         diagram: Some(view.report.diagram.clone()),
+        loaded: view
+            .loaded
+            .into_iter()
+            .map(|(path, text)| wire::FlowFile {
+                hash: sha256_hex(&text),
+                path,
+                text,
+            })
+            .collect(),
         text: view.text,
         test_text: view.test_text,
     }

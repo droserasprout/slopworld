@@ -115,14 +115,17 @@ fn a_call_view_carries_its_outcome_and_the_values_it_references() {
         outcome: Some(Outcome::Value(json!({
             "$type": "Task", "id": "t1", "status": "working",
         }))),
-        line: Some(7),
+        place: Some(crate::flows::engine::evaluate::Place {
+            path: "lib.star".to_owned(),
+            line: 7,
+        }),
         started_ms: 1,
         finished_ms: Some(2),
     };
     let view = call_view(&entry, false);
     assert_eq!(view.state, "finished");
     assert_eq!(view.name, "task.send");
-    assert_eq!(view.line, 7);
+    assert_eq!((view.path.as_str(), view.line), ("lib.star", 7));
     assert!(!view.error);
     assert_eq!(view.links.len(), 1, "{:?}", view.links);
     assert_eq!(view.links[0].kind, "task");

@@ -35,7 +35,9 @@ export function CallRow(props: { call: FlowCallView; project?: string }) {
             <code>{props.call.name}</code>
             <span class="flows-dim">
               call {props.call.idx}
-              <Show when={props.call.line}>, line {props.call.line}</Show>
+              <Show when={props.call.line}>
+                , {props.call.path} line {props.call.line}
+              </Show>
             </span>
             <For each={props.call.links}>{(link) => <LinkChip link={link} project={props.project} />}</For>
           </div>

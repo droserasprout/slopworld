@@ -308,7 +308,10 @@ fn calls(out: &mut Lines, calls: &[FlowCallView]) {
         let line = if call.line == 0 {
             String::new()
         } else {
-            format!("  line {}", call.line)
+            format!(
+                "  {}",
+                format!("{} line {}", call.path, call.line).trim_start()
+            )
         };
         out.line(format!("#{} {}  {}{line}", call.idx, call.name, call.state));
         if !call.args_json.is_empty() && call.args_json != "{}" {

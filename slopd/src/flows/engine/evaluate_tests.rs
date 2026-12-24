@@ -638,3 +638,30 @@ fn call_arguments_and_results_are_at_most_max_value_bytes() {
     assert!(larger_than(&json!("x".repeat(10)), 11));
     assert!(!larger_than(&json!("x".repeat(10)), 12));
 }
+
+#[test]
+fn a_suspended_call_is_placed_in_the_file_it_is_in() {
+    let sources = Sources::from([
+        (
+            "f.star".to_owned(),
+            format!(
+                "load(\"lib.star\", \"tell\")\ndef main():\n    notify.host(\"here\")\n    tell()\n{DECLARE}"
+            ),
+        ),
+        (
+            "lib.star".to_owned(),
+            "def tell():\n    x = 1\n    notify.host(\"there\")\n".to_owned(),
+        ),
+    ]);
+    let own = eval(&sources, &json!({}), &Answers::new(Vec::new()));
+    let place = own.place.expect("placed");
+    assert_eq!((place.path.as_str(), place.line), ("", 3));
+    assert_eq!(place.to_string(), "line 3");
+    let answered = Answers::new(vec![Answer::Value(Json::Null)]);
+    let loaded = eval(&sources, &json!({}), &answered);
+    let place = loaded.place.expect("placed");
+    assert_eq!((place.path.as_str(), place.line), ("lib.star", 3));
+    assert_eq!(place.to_string(), "lib.star line 3");
+    // Messages and `run_flow` keep the entry's line.
+    assert_eq!(loaded.line, Some(4));
+}

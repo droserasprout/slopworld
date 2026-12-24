@@ -26,7 +26,7 @@ import { CallRow } from "./CallRow";
 import { diagnosticCounts } from "./diagnostics";
 import { placeRuns } from "./diagramLayout";
 import { FlowDiagramView } from "./FlowDiagramView";
-import { projectLabel } from "./FlowsView";
+import { openFlow, projectLabel } from "./FlowsView";
 import type { FlowEditor } from "./flowEditor";
 import {
   canApprove,
@@ -227,7 +227,7 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
 
   const liveRuns = createMemo(() => (runList()?.runs ?? []).filter(isLive));
   // Live runs are marked only on a diagram of the version they are pinned to.
-  const placement = createMemo(() => placeRuns(liveRuns(), shownDiagramHash(state())));
+  const placement = createMemo(() => placeRuns(liveRuns(), shownDiagramHash(state()), state().saved?.loaded));
 
   const summary = () => state().saved?.summary;
   const name = () => page.name;
@@ -515,7 +515,9 @@ function FlowPageView(props: { project: string; name: string; paneId: string; ta
                   <FlowDiagramView
                     diagram={diagram()}
                     runs={placement().placed}
-                    onJump={(line) => jump("source", line)}
+                    onJump={(line, path) =>
+                      path ? openFlow(app, project(), path.replace(/\.star$/, ""), "source") : jump("source", line)
+                    }
                     onRun={(run) => openRun(app, run.id)}
                   />
                 </>

@@ -3,7 +3,8 @@
 //! or live run took through the main function.
 //!
 //! The daemon draws every function as its own graph; a call to a flow's own function is a
-//! `call` node labelled with that function's name. A run's journal knows only source lines, so
+//! `call` node labelled with that function's name; one from a loaded file is drawn the same way,
+//! its nodes naming the file. A run's journal knows only files and source lines, so
 //! a call made inside a helper is placed on the helper's call in the main function: the one
 //! reachable from where the run was without passing another journaled call.
 
@@ -17,6 +18,9 @@ import {
   type RunSummary,
 } from "../../protocol/gen/slopworld_pb";
 import { nodeForLine } from "./diagramLayout";
+
+/** What places a journaled call: its file (absent: the flow's own), line and name. */
+type PlacedCall = Pick<FlowCallView, "line" | "name"> & { readonly path?: string };
 
 /** Nodes that a run passes without a journaled call. */
 const SILENT: ReadonlySet<string> = new Set(["start", "function", "branch", "loop"]);
@@ -38,6 +42,24 @@ export function enteredFunction(diagram: FlowDiagram, node: FlowDiagramNode): st
   return diagram.nodes.some((each) => each.kind === "function" && each.function === node.label)
     ? node.label
     : undefined;
+}
+
+/**
+ * The function to show first: the main one, or, where all it does is hand over to a helper, that
+ * helper: a main of one call says nothing about the flow.
+ */
+export function leadingFunction(diagram: FlowDiagram): string {
+  let name = flowFunctions(diagram)[0] ?? "";
+  for (const seen = new Set<string>(); !seen.has(name); ) {
+    seen.add(name);
+    const steps = diagram.nodes.filter(
+      (node) => node.function === name && !["start", "function", "return"].includes(node.kind),
+    );
+    const entered = steps.length === 1 ? enteredFunction(diagram, steps[0]!) : undefined;
+    if (!entered || seen.has(entered)) break;
+    name = entered;
+  }
+  return name;
 }
 
 /**
@@ -115,7 +137,7 @@ function reached(diagram: FlowDiagram, name: string): Set<string> {
 export function runMarks(diagram: FlowDiagram, name: string, runs: readonly RunSummary[]): Map<string, RunSummary[]> {
   const marks = new Map<string, RunSummary[]>();
   for (const run of runs) {
-    const node = nodeForLine(diagram.nodes, run.line);
+    const node = nodeForLine(diagram.nodes, run.line, run.path);
     if (!node) continue;
     let at: string | undefined = node.function === name ? node.id : undefined;
     if (!at) {
@@ -137,7 +159,7 @@ export function runMarks(diagram: FlowDiagram, name: string, runs: readonly RunS
 export function runsPerFunction(diagram: FlowDiagram, runs: readonly RunSummary[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const run of runs) {
-    const node = nodeForLine(diagram.nodes, run.line);
+    const node = nodeForLine(diagram.nodes, run.line, run.path);
     if (node) counts.set(node.function, (counts.get(node.function) ?? 0) + 1);
   }
   return counts;
@@ -152,11 +174,14 @@ export interface RunPath {
 }
 
 /** The node a journaled call is: on its line, the one whose label ends like the call's name. */
-function nodeForCall(nodes: readonly FlowDiagramNode[], call: Pick<FlowCallView, "line" | "name">) {
+function nodeForCall(nodes: readonly FlowDiagramNode[], call: PlacedCall) {
+  const path = call.path ?? "";
   const verb = call.name.slice(call.name.lastIndexOf(".") + 1);
   return (
-    nodes.find((node) => node.line === call.line && node.label.slice(node.label.lastIndexOf(".") + 1) === verb) ??
-    nodeForLine(nodes, call.line)
+    nodes.find(
+      (node) =>
+        node.line === call.line && node.path === path && node.label.slice(node.label.lastIndexOf(".") + 1) === verb,
+    ) ?? nodeForLine(nodes, call.line, path)
   );
 }
 
@@ -170,7 +195,7 @@ export function runPath(
   diagram: FlowDiagram,
   name: string,
   drawn: FlowDiagram,
-  calls: readonly Pick<FlowCallView, "line" | "name">[],
+  calls: readonly PlacedCall[],
   status = "",
 ): RunPath {
   const nodes = new Set<string>();
@@ -219,11 +244,12 @@ export function runPath(
     return true;
   };
 
-  /** Lines called since the run entered the helper it is in. */
-  let inside = new Set<number>();
+  /** Places called since the run entered the helper it is in. */
+  let inside = new Set<string>();
   for (const call of calls) {
     const node = nodeForCall(diagram.nodes, call);
     if (!node) continue;
+    const place = `${node.path}:${call.line}`;
     const enters = (each: FlowDiagramNode) => {
       const entered = enteredFunction(diagram, each);
       return entered !== undefined && reached(diagram, entered).has(node.function);
@@ -233,12 +259,12 @@ export function runPath(
       const here = at ? byId.get(at) : undefined;
       // Still in the same helper, unless a line of a helper without a loop comes round again.
       const loops = diagram.nodes.some((each) => each.kind === "loop" && each.function === node.function);
-      if (here && enters(here) && (loops || !inside.has(call.line))) {
-        inside.add(call.line);
+      if (here && enters(here) && (loops || !inside.has(place))) {
+        inside.add(place);
         continue;
       }
     }
-    inside = new Set([call.line]);
+    inside = new Set([place]);
     if (go(wanted)) continue;
     const alone = drawn.nodes.filter(wanted);
     if (alone.length === 1) {

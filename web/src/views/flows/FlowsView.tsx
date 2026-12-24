@@ -42,7 +42,7 @@ export function toggleFlows(app: AppContext): void {
 }
 
 /** One flow's page; opening it again brings the open page forward. */
-function openFlow(app: AppContext, project: string, name: string, tab?: "source"): void {
+export function openFlow(app: AppContext, project: string, name: string, tab?: "source"): void {
   app.workspace.open("flow", tab ? { project, name, tab } : { project, name }, { reuseBy: ["project", "name"] });
 }
 

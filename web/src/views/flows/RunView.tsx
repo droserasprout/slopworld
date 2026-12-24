@@ -308,18 +308,20 @@ function RunFlow(props: { run: RunSummary; detail: RunDetail }) {
   const [source, setSource] = createSignal<FlowSource | null | "gone">(null);
   const [error, setError] = createSignal<string | null>(null);
   const [attempt, setAttempt] = createSignal(0);
-  const [jumped, setJumped] = createSignal<number | null>(null);
+  const [jumped, setJumped] = createSignal<{ line: number; path: string } | null>(null);
   const [sourceOpen, setSourceOpen] = createSignal(false);
   // A run is pinned to one version, so this reads once, or again when asked to after a failure.
-  const pinned = createMemo(() => `${props.run.project}\n${props.run.flow}\n${props.detail.sourceHash}`);
+  const pinned = createMemo(
+    () => `${props.run.project}\n${props.run.flow}\n${props.detail.sourceHash}\n${props.run.id}`,
+  );
   createEffect(
     () => [pinned(), attempt()] as const,
     ([key]) => {
-      const [project = "", flow = "", hash = ""] = key.split("\n");
+      const [project = "", flow = "", hash = "", run = ""] = key.split("\n");
       if (!hash) return;
       let current = true;
       setError(null);
-      void runs.source(project, flow, hash).then(
+      void runs.source(project, flow, hash, run).then(
         (value) => current && setSource(value ?? "gone"),
         (failure: unknown) => current && setError(describeError(failure)),
       );
@@ -332,7 +334,13 @@ function RunFlow(props: { run: RunSummary; detail: RunDetail }) {
     const value = source();
     return value && value !== "gone" ? value : undefined;
   };
-  const line = () => jumped() ?? (isLive(props.run) ? props.run.line : 0);
+  /** The line to mark: the step clicked, else where a live run stands. */
+  const at = () => jumped() ?? (isLive(props.run) ? props.run : { line: 0, path: "" });
+  const files = () => [
+    { path: "", name: `${props.run.flow}.star`, text: loaded()?.text ?? "" },
+    ...(loaded()?.loaded ?? []).map(({ path, text }) => ({ path, name: path, text })),
+  ];
+  const file = () => files().find(({ path }) => path === at().path) ?? files()[0]!;
   return (
     <div class="run-side">
       <section class="run-section" aria-label="Diagram">
@@ -352,9 +360,9 @@ function RunFlow(props: { run: RunSummary; detail: RunDetail }) {
             <FlowDiagramView
               diagram={diagram()}
               trace={{ calls: props.detail.calls, status: props.run.status }}
-              onJump={(at) => {
-                if (!at) return;
-                setJumped(at);
+              onJump={(line, path) => {
+                if (!line) return;
+                setJumped({ line, path });
                 setSourceOpen(true);
               }}
             />
@@ -389,16 +397,30 @@ function RunFlow(props: { run: RunSummary; detail: RunDetail }) {
           </details>
         </Show>
         <Show when={loaded()}>
-          {(shown) => (
-            <details open={sourceOpen()} onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
-              <summary title={props.detail.sourceHash}>
-                Source <span class="flows-dim">at {props.detail.sourceHash.slice(0, 12)}</span>
-              </summary>
-              <Show when={sourceOpen()}>
-                <PinnedSource text={shown().text} line={line()} />
+          <details open={sourceOpen()} onToggle={(event) => setSourceOpen(event.currentTarget.open)}>
+            <summary title={props.detail.sourceHash}>
+              Source <span class="flows-dim">at {props.detail.sourceHash.slice(0, 12)}</span>
+            </summary>
+            <Show when={sourceOpen()}>
+              <Show when={files().length > 1}>
+                <nav class="flow-functions" aria-label="Files">
+                  <For each={files()}>
+                    {(each) => (
+                      <button
+                        type="button"
+                        class={["flow-function", { active: each.path === file().path }]}
+                        aria-pressed={each.path === file().path ? "true" : "false"}
+                        onClick={() => setJumped({ line: 0, path: each.path })}
+                      >
+                        {each.name}
+                      </button>
+                    )}
+                  </For>
+                </nav>
               </Show>
-            </details>
-          )}
+              <PinnedSource text={file().text} line={file().path === at().path ? at().line : 0} />
+            </Show>
+          </details>
         </Show>
       </section>
     </div>

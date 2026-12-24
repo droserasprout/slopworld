@@ -21,7 +21,7 @@ Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
 | `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
 | `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
 | `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding. `application::inbox` owns notices, card activity and pushes. |
-| `diagram.rs` | The diagram, pure over the AST; drawn in the check's child. |
+| `diagram.rs` | The diagram, pure over the AST of the flow and the files it loads; drawn in the check's child. |
 | `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
 | `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
 | `library.rs` | The flow files (`<CONFIG>/flows/<project-id>/`): reads, change builders for the config journal, and the source copies kept by hash in `flows.sqlite3`. |
@@ -82,6 +82,12 @@ Determinism rests on Starlark (no clock, randomness, I/O; ordered dicts) and on 
 a run keeps the hashes of its entry file and every `load()`ed file, and replays against
 those texts. Editing a flow never moves live runs. Each new call replays every earlier
 one, so a run costs O(n²) lookups; keep recorded results small.
+
+The journal places a call by file and line (`evaluate::Place`), in a loaded file too, and the
+diagram's nodes carry the same pair. They match only when both come from the same versions:
+a run's page reads the flow with `?run=ID`, which takes the entry and the loads from the run's
+pins, not from what is saved now. `Evaluation::line` stays the entry's line, for messages and
+`run_flow`.
 
 `print` output is kept only from evaluations that produced a new call, so replays do not
 repeat log lines.

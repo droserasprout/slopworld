@@ -15,6 +15,7 @@ import {
   enteredFunction,
   flowFunctions,
   functionDiagram,
+  leadingFunction,
   type RunPath,
   runMarks,
   runPath,
@@ -40,7 +41,10 @@ const KIND_NAMES: Record<string, string> = {
 };
 
 function tooltip(node: FlowDiagramNode, runs: readonly RunSummary[], entered: string | undefined): string {
-  const lines = [`${KIND_NAMES[node.kind] ?? node.kind}: ${node.label}`, node.line ? `line ${node.line}` : ""];
+  const lines = [
+    `${KIND_NAMES[node.kind] ?? node.kind}: ${node.label}`,
+    node.line ? `${node.path} line ${node.line}`.trimStart() : "",
+  ];
   if (entered) lines.push(`Shows ${entered}`);
   for (const run of runs)
     lines.push(`run ${run.id}: ${statusLabel(run.status)}${run.waitingOn ? `, ${run.waitingOn}` : ""}`);
@@ -59,7 +63,7 @@ export function runMenuItems(runs: readonly RunSummary[], onRun: (run: RunSummar
 
 /** The run whose way is marked: its journal, and how it stands. */
 export interface TracedRun {
-  readonly calls: readonly Pick<FlowCallView, "line" | "name">[];
+  readonly calls: readonly Pick<FlowCallView, "line" | "name" | "path">[];
   readonly status: string;
 }
 
@@ -77,14 +81,15 @@ export function FlowDiagramView(props: {
   diagram: FlowDiagram;
   runs?: readonly RunSummary[];
   trace?: TracedRun;
-  onJump: (line: number) => void;
+  /** A step's source line; `path` names the loaded file it is in, empty for the flow's own. */
+  onJump: (line: number, path: string) => void;
   onRun?: (run: RunSummary) => void;
 }) {
   const narrow = useValue(narrowScreen);
   const names = createMemo(() => flowFunctions(props.diagram));
   const [chosen, setChosen] = createSignal("");
-  // An edit may drop the function on show: the main one takes its place.
-  const shown = () => (names().includes(chosen()) ? chosen() : (names()[0] ?? ""));
+  // An edit may drop the function on show: the leading one takes its place.
+  const shown = createMemo(() => (names().includes(chosen()) ? chosen() : leadingFunction(props.diagram)));
   const runs = () => props.runs ?? [];
   const counts = createMemo(() => runsPerFunction(props.diagram, runs()));
   const drawn = createMemo(() => functionDiagram(props.diagram, shown()));
@@ -96,7 +101,7 @@ export function FlowDiagramView(props: {
   const open = (node: FlowDiagramNode) => {
     const helper = entered(node);
     if (helper) setChosen(helper);
-    else props.onJump(node.line);
+    else props.onJump(node.line, node.path);
   };
   // One run opens at once; several are listed under the marker, each reachable.
   const openRuns = (marker: Element, at: readonly RunSummary[]) => {

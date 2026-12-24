@@ -1901,8 +1901,11 @@ message FlowDiagramNode {
   string kind = 2;
   string label = 3;
   uint32 line = 4;
-  // Enclosing function name.
+  // Enclosing function name, unique in the diagram: a function of a loaded file whose name is
+  // taken reads `FILE.NAME`. A call of a flow's own function carries it as its label.
   string function = 5;
+  // The loaded file `line` is in (`survey.star`); empty for the flow's own.
+  string path = 6;
 }
 
 message FlowDiagramEdge {
@@ -1925,6 +1928,16 @@ message FlowSource {
   string test_text = 3;
   repeated FlowDiagnostic diagnostics = 4;
   FlowDiagram diagram = 5;
+  // Every file it loads, transitively, by path: the versions the diagram draws.
+  repeated FlowFile loaded = 6;
+}
+
+message FlowFile {
+  // `survey.star`.
+  string path = 1;
+  string text = 2;
+  // sha256 of the text.
+  string hash = 3;
 }
 
 // Create or replace a flow's source (and tests). Diagnostics never block saving; they block
@@ -1972,6 +1985,8 @@ message FlowCallView {
   uint64 started_ms = 8;
   optional uint64 finished_ms = 9;
   repeated FlowLink links = 10;
+  // The loaded file `line` is in; empty for the flow's own.
+  string path = 11;
 }
 
 message FlowTestResult {
@@ -2047,6 +2062,10 @@ message RunSummary {
   uint32 line = 18;
   // sha256 of the flow source the run is pinned to (as `RunDetail.source_hash`).
   string source_hash = 19;
+  // The loaded file `line` is in and the sha256 of the version the run pinned; empty for the
+  // flow's own.
+  string path = 20;
+  string path_hash = 21;
 }
 
 message RunsReply {

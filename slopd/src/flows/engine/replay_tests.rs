@@ -18,7 +18,7 @@ fn entry(
         },
         state,
         outcome,
-        line: None,
+        place: None,
         started_ms: 0,
         finished_ms: None,
     }

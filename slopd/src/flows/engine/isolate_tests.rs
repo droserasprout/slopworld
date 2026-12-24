@@ -165,7 +165,7 @@ async fn a_step_runs_in_a_child_and_an_over_limit_step_fails() {
         call: call.clone(),
         state: JournalState::Finished,
         outcome: Some(Outcome::Value(json!({"ok": true, "moved": false}))),
-        line: evaluation.line,
+        place: evaluation.place.clone(),
         started_ms: 1,
         finished_ms: Some(2),
     }];
@@ -425,7 +425,7 @@ async fn deep_step_inputs_fail_the_step_before_any_child() {
         call,
         state: JournalState::Finished,
         outcome: Some(Outcome::Value(deep.clone())),
-        line: Some(2),
+        place: None,
         started_ms: 1,
         finished_ms: Some(2),
     }];
@@ -517,7 +517,7 @@ async fn a_step_request_past_the_cap_fails_the_run_before_any_child() {
             },
             state: JournalState::Finished,
             outcome: Some(Outcome::Value(json!(result))),
-            line: Some(2),
+            place: None,
             started_ms: 1,
             finished_ms: Some(2),
         })

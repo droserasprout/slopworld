@@ -236,6 +236,8 @@ pub(crate) struct FlowView {
     /// What an approval covers: this text and every file it loads
     /// (`ProjectFiles::review_hash`).
     pub(crate) review_hash: String,
+    /// The files it loads, transitively, by path.
+    pub(crate) loaded: Sources,
     /// The saved tests' revision ([`tests_hash`]); empty for a pinned version.
     pub(crate) tests_hash: String,
 }
@@ -542,6 +544,37 @@ impl Flows {
                     .await)
             }
         }
+    }
+
+    /// The flow as a run follows it, read-only: its entry and the files it loads in the
+    /// versions the run pinned, whatever is saved now. 404 when there is no such run of this
+    /// flow or the store no longer has one of them.
+    pub(crate) async fn read_run(
+        &self,
+        caller: &Caller,
+        project: &str,
+        name: &str,
+        run: &str,
+    ) -> Result<FlowView> {
+        let config = self.config().await;
+        let project = resolve(&config, project)?;
+        valid_name(name)?;
+        caller.may_read(&project.id)?;
+        let gone = || {
+            FlowError::NotFound(format!(
+                "The store has no version of flow `{name}` for run {run}."
+            ))
+        };
+        let files = self
+            .files()
+            .run_files(&project.id, name, run)
+            .await?
+            .ok_or_else(gone)?;
+        let text = files.text(name).ok_or_else(gone)?.to_owned();
+        let live = self.files().live_counts(&project.id).await?;
+        Ok(self
+            .pinned_view(&config, project, &files, name, text, &live)
+            .await)
     }
 
     /// Runs the saved tests again (not from the kept results) and reads the flow.
@@ -1305,8 +1338,10 @@ impl Flows {
             .parts(&project.id, files, name, &text, test_text.as_deref(), fresh)
             .await;
         let review_hash = files.review_hash(name, &text);
+        let loaded = files.loaded(name, &text);
         FlowView {
             review_hash,
+            loaded,
             tests_hash: tests_hash(test_text.as_deref()),
             ..self
                 .finish_view(
@@ -1322,7 +1357,8 @@ impl Flows {
         }
     }
 
-    /// The pinned text, with the project's current other files (see [`Self::read`]).
+    /// The pinned text with `files` as its other files: the project's current ones
+    /// ([`Self::read`]) or those the run pinned ([`Self::read_run`]).
     async fn pinned_view(
         &self,
         config: &Config,
@@ -1336,8 +1372,10 @@ impl Flows {
             .parts(&project.id, files, name, &text, None, false)
             .await;
         let review_hash = files.review_hash(name, &text);
+        let loaded = files.loaded(name, &text);
         FlowView {
             review_hash,
+            loaded,
             ..self
                 .finish_view(config, project, name, parts, text, String::new(), live)
                 .await
@@ -1379,6 +1417,7 @@ impl Flows {
             declaration,
             // Set by the caller, which holds the project's files.
             review_hash: String::new(),
+            loaded: Sources::new(),
             tests_hash: String::new(),
         }
     }

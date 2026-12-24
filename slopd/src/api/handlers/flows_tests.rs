@@ -469,7 +469,13 @@ async fn check_reports_diagnostics_summary_and_the_diagram() {
     assert_eq!(host.path, "deliver.star");
     assert!(host.line > 0 && host.column > 0 && host.end_line >= host.line);
     let diagram = reply.diagram.expect("diagram");
-    assert_eq!(diagram, crate::flows::diagram::diagram(&DELIVER));
+    assert_eq!(
+        diagram,
+        crate::flows::diagram::diagram(
+            "deliver.star",
+            &std::collections::BTreeMap::from([("deliver.star".to_owned(), DELIVER.to_owned())])
+        )
+    );
     assert!(!diagram.nodes.is_empty());
     assert!(reply.tests.is_empty());
 }
@@ -612,7 +618,7 @@ async fn deep_nesting_is_drawn_in_the_child_and_never_parsed_by_the_daemon() {
         Extension(cap),
         headers,
         Path(("own".into(), "deep".into())),
-        Query(FlowQuery { hash: None }),
+        Query(FlowQuery::default()),
     )
     .await
     .expect("read");
@@ -810,7 +816,7 @@ async fn flow_routes_answer_with_statuses() {
             Extension(cap.clone()),
             headers.clone(),
             Path((project.to_owned(), name.to_owned())),
-            Query(FlowQuery { hash }),
+            Query(FlowQuery { hash, run: None }),
         )
     };
     let Proto(source) = read(OWN, "s", None).await.expect("by id");
@@ -938,7 +944,7 @@ async fn flow_settings_tests_and_deletes_answer_with_statuses() {
         Extension(cap.clone()),
         headers.clone(),
         Path(("own".to_owned(), "s".to_owned())),
-        Query(FlowQuery { hash: None }),
+        Query(FlowQuery::default()),
     )
     .await
     .expect_err("gone");

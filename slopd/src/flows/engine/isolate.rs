@@ -40,7 +40,7 @@ use super::check::{
     WorkspaceChecks,
 };
 use super::evaluate::{
-    Evaluation, Limits, Sources, Step, call_too_deep, evaluate_with, larger_than, too_deep,
+    Evaluation, Limits, Place, Sources, Step, call_too_deep, evaluate_with, larger_than, too_deep,
     too_deep_message,
 };
 use super::replay::Replay;
@@ -185,7 +185,7 @@ pub(crate) struct JournalRecord {
     call: Call,
     state: String,
     outcome: Option<Outcome>,
-    line: Option<u32>,
+    place: Option<Place>,
     started_ms: u64,
     finished_ms: Option<u64>,
 }
@@ -197,7 +197,7 @@ impl From<&JournalEntry> for JournalRecord {
             call: entry.call.clone(),
             state: entry.state.as_str().to_owned(),
             outcome: entry.outcome.clone(),
-            line: entry.line,
+            place: entry.place.clone(),
             started_ms: entry.started_ms,
             finished_ms: entry.finished_ms,
         }
@@ -215,7 +215,7 @@ impl TryFrom<JournalRecord> for JournalEntry {
             call: record.call,
             state,
             outcome: record.outcome,
-            line: record.line,
+            place: record.place,
             started_ms: record.started_ms,
             finished_ms: record.finished_ms,
         })
@@ -442,6 +442,7 @@ fn failed_evaluation(message: String) -> Evaluation {
         calls: 0,
         operations: 0,
         line: None,
+        place: None,
     }
 }
 

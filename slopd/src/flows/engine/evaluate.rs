@@ -95,8 +95,30 @@ pub(crate) struct Evaluation {
     /// Operations spent (statements and `range()` items).
     pub(crate) operations: u64,
     /// 1-based line in the entry file where evaluation stopped early: the suspending call of a
-    /// `Step::Next` (the journal's `line`), or the failure's line.
+    /// `Step::Next`, or the failure's line.
     pub(crate) line: Option<u32>,
+    /// Where the suspending call of a `Step::Next` itself is, in a loaded file too: the
+    /// journal's place.
+    pub(crate) place: Option<Place>,
+}
+
+/// A line of a flow's source: of its own file, or of one it loads.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Place {
+    /// The loaded file (`survey.star`); empty for the flow's own.
+    pub(crate) path: String,
+    /// 1-based.
+    pub(crate) line: u32,
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.path.is_empty() {
+            write!(f, "line {}", self.line)
+        } else {
+            write!(f, "{} line {}", self.path, self.line)
+        }
+    }
 }
 
 /// The step function of the contract: `evaluate(sources, entry, inputs, trigger_event, handler)`.
@@ -164,7 +186,7 @@ pub(crate) fn evaluate_metered(
     let ctx = FlowContext::new(&capped);
     let loader = Loader::new(sources, flow_globals(), counter, &ctx.log);
     let spent_before = counter.count();
-    let (step, line) = run(
+    let Stopped { step, line, place } = run(
         sources,
         entry,
         inputs,
@@ -183,6 +205,7 @@ pub(crate) fn evaluate_metered(
         calls: capped.calls.get(),
         operations: counter.count().saturating_sub(spent_before),
         line,
+        place,
     }
 }
 
@@ -311,7 +334,7 @@ fn run(
     ctx: &FlowContext,
     loader: &Loader,
     counter: &Arc<Operations>,
-) -> (Step, Option<u32>) {
+) -> Stopped {
     let ast = match parse(sources, entry) {
         Ok(ast) => ast,
         Err(step) => return with_line(step),
@@ -407,13 +430,24 @@ fn main_arguments<'n>(main: Value, mut inputs: Vec<&'n str>) -> Vec<&'n str> {
     inputs
 }
 
+/// A step and where evaluation stopped (`Evaluation::line`, `Evaluation::place`).
+struct Stopped {
+    step: Step,
+    line: Option<u32>,
+    place: Option<Place>,
+}
+
 /// A step and the line it stopped at, taken from the failure.
-fn with_line(step: Step) -> (Step, Option<u32>) {
+fn with_line(step: Step) -> Stopped {
     let line = match &step {
         Step::Failed { line, .. } => *line,
         Step::Next(_) | Step::Done(_) => None,
     };
-    (step, line)
+    Stopped {
+        step,
+        line,
+        place: None,
+    }
 }
 
 /// The step after evaluation stopped with an error: the context says why, never the text.
@@ -422,9 +456,27 @@ fn stopped(
     counter: &Operations,
     entry: &str,
     error: &starlark::Error,
-) -> (Step, Option<u32>) {
+) -> Stopped {
     let line = error_line(error, entry);
-    (stopped_step(ctx, counter, entry, error, line), line)
+    let step = stopped_step(ctx, counter, entry, error, line);
+    let place = matches!(step, Step::Next(_))
+        .then(|| call_place(error, entry, line))
+        .flatten();
+    Stopped { step, line, place }
+}
+
+/// Where the call that suspended evaluation is: its own span, else the entry's line.
+fn call_place(error: &starlark::Error, entry: &str, line: Option<u32>) -> Option<Place> {
+    match error.span() {
+        Some(span) if span.filename() != entry => Some(Place {
+            path: span.filename().to_owned(),
+            line: line_of(span.resolve_span().begin.line),
+        }),
+        _ => line.map(|line| Place {
+            path: String::new(),
+            line,
+        }),
+    }
 }
 
 fn stopped_step(

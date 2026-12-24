@@ -6,6 +6,7 @@ import {
   enteredFunction,
   flowFunctions,
   functionDiagram,
+  leadingFunction,
   runMarks,
   runPath,
   runsPerFunction,
@@ -126,5 +127,54 @@ describe("the way a run took", () => {
     const helper = runPath(deliver, "review", functionDiagram(deliver, "review"), review);
     expect([...helper.nodes]).toEqual(["n18"]);
     expect(helper.at).toBe("n18");
+  });
+});
+
+describe("steps in a loaded file", () => {
+  // `simplify.star`: main hands everything to `survey`, whose line 4 is main's `return` line too.
+  const lib = { function: "survey", path: "survey.star" };
+  const thin = create(FlowDiagramSchema, {
+    nodes: [
+      { id: "m", kind: "function", label: "simplify", line: 3, function: "simplify" },
+      { id: "c", kind: "call", label: "survey", line: 4, function: "simplify" },
+      { id: "r", kind: "return", label: "return survey(…)", line: 4, function: "simplify" },
+      { id: "f", kind: "function", label: "survey", line: 1, ...lib },
+      { id: "w", kind: "call", label: "worker.spawn", line: 4, ...lib },
+      { id: "a", kind: "ask", label: "ask.host", line: 6, ...lib },
+      { id: "e", kind: "return", label: "return", line: 7, ...lib },
+      { id: "s", kind: "start", label: "Simplify", line: 9 },
+    ],
+    edges: [
+      { from: "m", to: "c" },
+      { from: "c", to: "r" },
+      { from: "f", to: "w" },
+      { from: "w", to: "a" },
+      { from: "a", to: "e" },
+      { from: "s", to: "m" },
+    ],
+  });
+  const calls = [
+    { name: "worker.spawn", line: 4, path: "survey.star" },
+    { name: "worker.spawn", line: 4, path: "survey.star" },
+    { name: "ask.host", line: 6, path: "survey.star" },
+  ];
+
+  it("shows the helper first where main only hands over to it", () => {
+    expect(flowFunctions(thin)).toEqual(["simplify", "survey"]);
+    expect(leadingFunction(thin)).toBe("survey");
+    expect(leadingFunction(deliver)).toBe("deliver");
+    expect(leadingFunction(create(FlowDiagramSchema, {}))).toBe("");
+  });
+
+  it("marks a run's calls by file and line", () => {
+    const inside = runPath(thin, "survey", functionDiagram(thin, "survey"), calls);
+    expect([...inside.nodes]).toEqual(["w", "a"]);
+    expect(inside.at).toBe("a");
+    const outside = runPath(thin, "simplify", functionDiagram(thin, "simplify"), calls, "done");
+    expect([...outside.nodes]).toEqual(["s", "c", "r"]);
+    // A call journaled before files were recorded is on main's line.
+    const old = [{ name: "worker.spawn", line: 4 }];
+    expect(runPath(thin, "simplify", functionDiagram(thin, "simplify"), old).at).toBe("c");
+    expect(runPath(thin, "survey", functionDiagram(thin, "survey"), old).nodes.size).toBe(0);
   });
 });

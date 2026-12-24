@@ -272,10 +272,13 @@ export class RunsService {
     }
   }
 
-  /** The source version a run is pinned to (`RunDetail.source_hash`); 404 once the store dropped it. */
-  async source(project: string, name: string, hash: string): Promise<FlowSource | null> {
+  /**
+   * The flow as run `run` follows it: the source it is pinned to (`RunDetail.source_hash`) and the
+   * files that loads, as they were; null once the store dropped one.
+   */
+  async source(project: string, name: string, hash: string, run: string): Promise<FlowSource | null> {
     try {
-      return await this.hub.call("flow", "GET", { params: { project, name }, query: { hash }, caller: HOST });
+      return await this.hub.call("flow", "GET", { params: { project, name }, query: { hash, run }, caller: HOST });
     } catch (error) {
       if (error instanceof DaemonHttpError && error.status === 404) return null;
       throw error;

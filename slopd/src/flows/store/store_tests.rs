@@ -67,3 +67,29 @@ fn a_pending_cleanup_clears_only_at_the_generation_an_attempt_read() {
     retry_cleanup(&db, "r1", 8).expect("mark again");
     assert_eq!(pending_cleanup(&db, "r1").expect("read"), Some(0));
 }
+
+#[test]
+fn a_journal_from_before_paths_gains_the_column_once_and_keeps_its_rows() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join(FILE_NAME);
+    let db = open(&path).expect("open");
+    db.execute_batch(
+        "ALTER TABLE journal DROP COLUMN path;
+         INSERT INTO sources VALUES ('h', 'p', 'd.star', '', 0);
+         INSERT INTO runs (id, project, flow, entry, inputs, trigger, mode, status, started_ms, updated_ms)
+         VALUES ('r1', 'p', 'd', 'h', '{}', '{}', 'on', 'running', 0, 0);
+         INSERT INTO journal (run, idx, name, args, state, line, started_ms)
+         VALUES ('r1', 0, 'notify.host', '{}', 'started', 20, 0);",
+    )
+    .expect("an older journal");
+    drop(db);
+    for _ in 0..2 {
+        let db = open(&path).expect("open again");
+        let row: (Option<String>, i64) = db
+            .query_row("SELECT path, line FROM journal", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("the row");
+        assert_eq!(row, (None, 20));
+    }
+}

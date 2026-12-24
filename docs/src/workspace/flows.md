@@ -12,8 +12,10 @@ approval and live runs. Select a flow to open its page:
 - **Overview**: its steps as a diagram, and its runs.
 - **Source** and **Tests**: the flow's two files in the editor.
 
-The diagram shows one function at a time, the main one first. A step marked **›** opens the
-function it calls; any other opens its source line. On a phone the diagram is a list of
+The diagram shows one function at a time, the main one first; a main function that only calls
+another opens on that one. Functions from files the flow loads are drawn too; those that only
+prepare text or values are left out. A step marked **›** opens the function it calls; any other
+opens its source, in the loaded file where the step is there. On a phone the diagram is a list of
 steps.
 
 ## Modes

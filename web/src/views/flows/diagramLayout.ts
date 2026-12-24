@@ -9,7 +9,13 @@
 //! a diagram of the version they are pinned to (`placeRuns`): on another version the same line
 //! may hold an unrelated call.
 
-import type { FlowDiagram, FlowDiagramEdge, FlowDiagramNode, RunSummary } from "../../protocol/gen/slopworld_pb";
+import type {
+  FlowDiagram,
+  FlowDiagramEdge,
+  FlowDiagramNode,
+  FlowFile,
+  RunSummary,
+} from "../../protocol/gen/slopworld_pb";
 
 export const NODE_WIDTH = 168;
 export const NODE_HEIGHT = 30;
@@ -67,23 +73,31 @@ export interface RunPlacement {
 
 /**
  * Place live runs on a diagram of the version `diagramHash` (null for the unsaved draft's, which
- * no run follows), by each run's pinned `source_hash`. A run without one is in neither list.
+ * no run follows), by each run's pinned `source_hash`. A run without one is in neither list. A run
+ * inside a loaded file needs that file's version to be the drawn one (`loaded`) too.
  */
-export function placeRuns(runs: readonly RunSummary[], diagramHash: string | null): RunPlacement {
+export function placeRuns(
+  runs: readonly RunSummary[],
+  diagramHash: string | null,
+  loaded: readonly Pick<FlowFile, "path" | "hash">[] = [],
+): RunPlacement {
   if (diagramHash === null) return { placed: [], older: [] };
   const placed: RunSummary[] = [];
   const older: RunSummary[] = [];
   for (const run of runs) {
     if (!run.sourceHash) continue;
-    (run.sourceHash === diagramHash ? placed : older).push(run);
+    const current =
+      run.sourceHash === diagramHash &&
+      (!run.path || loaded.some(({ path, hash }) => path === run.path && hash === run.pathHash));
+    (current ? placed : older).push(run);
   }
   return { placed, older };
 }
 
 /** The node a run's current line falls on: a call, wait, ask or fail there first, else any node on that line. */
-export function nodeForLine(nodes: readonly FlowDiagramNode[], line: number): FlowDiagramNode | undefined {
+export function nodeForLine(nodes: readonly FlowDiagramNode[], line: number, path = ""): FlowDiagramNode | undefined {
   if (!line) return undefined;
-  const onLine = nodes.filter((node) => node.line === line);
+  const onLine = nodes.filter((node) => node.line === line && node.path === path);
   return onLine.find((node) => ["call", "wait", "ask", "fail"].includes(node.kind)) ?? onLine[0];
 }
 

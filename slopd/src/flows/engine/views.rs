@@ -4,6 +4,7 @@
 use anyhow::Result;
 use serde_json::{Value as Json, json};
 
+use super::evaluate::Place;
 use super::meta;
 use super::runs::{self, JournalEntry, LogLine, RunFilter, RunRow, Wait};
 use super::service::Engine;
@@ -23,8 +24,8 @@ pub(crate) struct RunView {
     pub(crate) wait: Option<Wait>,
     /// Journal entries so far.
     pub(crate) calls: usize,
-    /// Source line of the current (last) call.
-    pub(crate) line: Option<u32>,
+    /// Where the current (last) call is.
+    pub(crate) place: Option<Place>,
 }
 
 impl RunView {
@@ -203,7 +204,7 @@ fn view(db: &rusqlite::Connection, row: RunRow) -> Result<RunView> {
     let last = runs::last_entry(db, &row.id)?;
     Ok(RunView {
         calls: last.as_ref().map_or(0, |entry| entry.idx + 1),
-        line: last.and_then(|entry| entry.line),
+        place: last.and_then(|entry| entry.place),
         wait,
         row,
     })

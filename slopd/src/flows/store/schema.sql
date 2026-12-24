@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS journal (
     state TEXT NOT NULL,              -- started | finished | skipped
     outcome TEXT,                     -- JSON {"value": ..} or {"error": ".."} when finished
     line INTEGER,                     -- script line of the call, for the timeline
+    path TEXT,                        -- the loaded file `line` is in; NULL: the flow's own
     started_ms INTEGER NOT NULL,
     finished_ms INTEGER,
     PRIMARY KEY (run, idx)

@@ -125,7 +125,7 @@ impl<X: Executor + 'static> Engine<X> {
                 call: call.clone(),
                 state: JournalState::Started,
                 outcome: None,
-                line: evaluation.line,
+                place: evaluation.place.clone(),
                 started_ms: ctx.now_ms,
                 finished_ms: None,
             };

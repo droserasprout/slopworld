@@ -1,9 +1,22 @@
 //! The diagram of the spec's Deliver example and the shapes each statement makes.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
-use super::diagram;
 use crate::shared::wire::{FlowDiagram, FlowDiagramNode};
+
+/// The diagram of a flow in one file.
+fn diagram(source: &str) -> FlowDiagram {
+    drawn(&[("f.star", source)])
+}
+
+/// The diagram of `f.star` among `files`.
+fn drawn(files: &[(&str, &str)]) -> FlowDiagram {
+    let sources: BTreeMap<String, String> = files
+        .iter()
+        .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+        .collect();
+    super::diagram("f.star", &sources)
+}
 
 /// The Deliver example the API contract tests typecheck (`api/api_tests.rs`), read from that
 /// file so the two never drift apart.
@@ -274,4 +287,76 @@ fn declarations_and_triggers_make_no_nodes_and_long_labels_are_cut() {
     assert_eq!(branch.label.chars().count(), 49);
     let start = one(&diagram, "start", "T");
     assert_eq!(start.function, "");
+}
+
+/// A flow whose main hands everything to a loaded file, as `simplify.star` does.
+const THIN: &str = "load(\"lib.star\", \"TEMPLATES\", run=\"survey\")\n\ndef main(wt: Worktree):\n    return run(\n        wt=wt,\n        name=\"Thin\",\n    )\n\nflow(name=\"Thin\", on=start(), main=main)\n";
+const LIB: &str = "TEMPLATES = [\"a\"]\n\ndef title(text):\n    return text.strip()\n\ndef record(wt, text):\n    notify.host(title(text), about=wt)\n\ndef unused():\n    notify.host(\"never\")\n\ndef survey(wt, name):\n    spawned = [worker.spawn(template=t, worktree=wt) for t in TEMPLATES]\n    for w in spawned:\n        w.wait()\n    record(wt, title(name))\n    return \"done\"\n";
+
+#[test]
+fn functions_from_loaded_files_are_drawn_where_the_flow_reaches_them() {
+    let diagram = drawn(&[("f.star", THIN), ("lib.star", LIB)]);
+    let heads: Vec<(&str, &str)> = diagram
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "function")
+        .map(|node| (node.path.as_str(), node.label.as_str()))
+        .collect();
+    // `unused` is never reached; `title` only computes.
+    assert_eq!(
+        heads,
+        [("", "main"), ("lib.star", "survey"), ("lib.star", "record")]
+    );
+    // The call carries the function's own name, whatever the load calls it, and enters it.
+    let call = one(&diagram, "call", "survey");
+    assert_eq!(
+        (call.function.as_str(), call.path.as_str(), call.line),
+        ("main", "", line_of(THIN, "return run("))
+    );
+    let returns = edges_from(&diagram, &call.id);
+    assert_eq!(node(&diagram, returns[0].0).label, "return run(…)");
+    let spawn = one(&diagram, "call", "worker.spawn");
+    assert_eq!(
+        (spawn.function.as_str(), spawn.path.as_str(), spawn.line),
+        ("survey", "lib.star", line_of(LIB, "worker.spawn("))
+    );
+    assert!(diagram.nodes.iter().all(|node| node.label != "title"));
+}
+
+#[test]
+fn a_loaded_main_starts_the_diagram() {
+    let entry = "load(\"lib.star\", \"survey\")\nflow(name=\"T\", on=start(), main=survey)\n";
+    let diagram = drawn(&[("f.star", entry), ("lib.star", LIB)]);
+    let start = one(&diagram, "start", "T");
+    let head = one(&diagram, "function", "survey");
+    assert_eq!(edges_from(&diagram, &start.id), [(head.id.as_str(), "")]);
+}
+
+#[test]
+fn functions_that_share_a_name_are_told_apart() {
+    let entry = "load(\"lib.star\", \"go\")\n\ndef record():\n    notify.host(\"mine\")\n\ndef main():\n    record()\n    go()\n\nflow(name=\"T\", on=start(), main=main)\n";
+    let lib = "def record():\n    notify.host(\"theirs\")\n\ndef go():\n    record()\n";
+    let diagram = drawn(&[("f.star", entry), ("lib.star", lib)]);
+    assert_eq!(one(&diagram, "call", "record").function, "main");
+    assert_eq!(one(&diagram, "call", "lib.record").function, "go");
+    assert_eq!(one(&diagram, "function", "lib.record").path, "lib.star");
+}
+
+#[test]
+fn missing_broken_and_cyclic_loads_leave_the_flows_own_diagram() {
+    let own = |files: &[(&str, &str)]| {
+        let diagram = drawn(files);
+        assert_eq!(one(&diagram, "function", "main").path, "");
+        diagram.nodes.len()
+    };
+    assert_eq!(own(&[("f.star", THIN)]), 3);
+    assert_eq!(own(&[("f.star", THIN), ("lib.star", "def (")]), 3);
+    let back = format!("load(\"f.star\", \"main\")\n{LIB}");
+    assert!(own(&[("f.star", THIN), ("lib.star", &back)]) > 3);
+}
+
+#[test]
+fn a_file_that_only_computes_still_shows_its_functions() {
+    let diagram = diagram("def cut(text):\n    return text[:3]\n");
+    assert_eq!(one(&diagram, "function", "cut").line, 1);
 }

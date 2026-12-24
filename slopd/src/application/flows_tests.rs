@@ -706,6 +706,16 @@ async fn start_run_with(app: &Application, flow: &str, loads: BTreeMap<String, S
         .keep_source(OWN, &flow_file(flow), FLOW)
         .await
         .expect("source");
+    start_run_at(app, flow, entry, loads).await
+}
+
+/// A live run of `flow` pinning kept sources: `entry` by hash, `loads` ({path: hash}).
+async fn start_run_at(
+    app: &Application,
+    flow: &str,
+    entry: String,
+    loads: BTreeMap<String, String>,
+) -> String {
     let id = new_run_id();
     let run = NewRun {
         id: id.clone(),
@@ -859,6 +869,59 @@ async fn pinned_reads_find_identical_text_kept_under_another_flow() {
         flows.read(&host, OTHER, "b", Some(&hash(FLOW))).await,
         Err(FlowError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn a_run_is_read_with_the_files_it_pinned() {
+    const LIB: &str = "def helper():\n    notify.host(\"old\")\n";
+    const LIB_2: &str = "def helper():\n    x = 1\n    notify.host(\"new\")\n";
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    let entry = "load(\"lib.star\", \"helper\")\n\ndef main():\n    helper()\n\nflow(name=\"M\", on=start(), main=main)\n";
+    save(&app, &host, "lib", LIB, None).await.expect("lib");
+    save(&app, &host, "m", entry, None).await.expect("m");
+    let files = flows.files();
+    let pinned = files.keep_source(OWN, "m.star", entry).await.expect("m");
+    let id = start_run_at(
+        &app,
+        "m",
+        pinned,
+        BTreeMap::from([("lib.star".to_owned(), hash(LIB))]),
+    )
+    .await;
+    save(&app, &host, "lib", LIB_2, Some(&hash(LIB)))
+        .await
+        .expect("a newer lib");
+
+    let line = |view: &FlowView| {
+        let diagram = &view.report.diagram;
+        let node = diagram
+            .nodes
+            .iter()
+            .find(|node| node.label == "notify.host");
+        node.map(|node| (node.path.clone(), node.line))
+    };
+    let followed = flows.read_run(&host, OWN, "m", &id).await.expect("run");
+    assert_eq!(followed.text, entry);
+    assert_eq!(
+        followed.loaded.get("lib.star").map(String::as_str),
+        Some(LIB)
+    );
+    assert_eq!(line(&followed), Some(("lib.star".to_owned(), 2)));
+    let saved = flows.read(&host, OWN, "m", None).await.expect("saved");
+    assert_eq!(
+        saved.loaded.get("lib.star").map(String::as_str),
+        Some(LIB_2)
+    );
+    assert_eq!(line(&saved), Some(("lib.star".to_owned(), 3)));
+
+    for (flow, run) in [("lib", id.as_str()), ("m", "gone")] {
+        assert!(matches!(
+            flows.read_run(&host, OWN, flow, run).await,
+            Err(FlowError::NotFound(_))
+        ));
+    }
 }
 
 #[tokio::test]

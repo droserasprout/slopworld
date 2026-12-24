@@ -33,7 +33,7 @@ use serde_json::{Value as Json, json};
 
 use super::DEFAULT_WALL_TIME;
 use super::capacity::{self, Decision, Settled, Snapshot, WorkerCaps};
-use super::evaluate::Step;
+use super::evaluate::{Place, Step};
 use super::host::{DecisionStatus, Gone, Grant, UncertainAsk};
 use super::isolate::EvalUnavailable;
 use super::meta::{self, RunMeta};
@@ -83,10 +83,9 @@ pub(super) enum Guarded {
 }
 
 /// Which journal row a dispatch holds.
-#[derive(Clone, Copy)]
 enum Journal {
     /// A new call: journaled `started` by the dispatch.
-    New { line: Option<u32> },
+    New { place: Option<Place> },
     /// The uncertain call in flight at its index, retried: it holds its row (and a spawn its
     /// reservation, unless its worker turned out to exist) already.
     InFlight,
@@ -408,8 +407,9 @@ impl<X: Executor + 'static> Engine<X> {
 
     async fn ask_uncertain(&self, row: &RunRow, entry: &JournalEntry) -> Result<String> {
         let line = entry
-            .line
-            .map(|line| format!(", line {line}"))
+            .place
+            .as_ref()
+            .map(|place| format!(", {place}"))
             .unwrap_or_default();
         self.host
             .ask(UncertainAsk {
@@ -654,7 +654,7 @@ impl<X: Executor + 'static> Engine<X> {
             ctx.index = u32::try_from(idx).unwrap_or(u32::MAX);
             let caps = worker_caps(row, evaluation.declaration.as_ref(), &call);
             let journaled = Journal::New {
-                line: evaluation.line,
+                place: evaluation.place.clone(),
             };
             match self.dispatch(row, ctx, idx, &call, journaled, caps).await? {
                 Dispatch::Stopped => return Ok(()),
@@ -699,11 +699,11 @@ impl<X: Executor + 'static> Engine<X> {
     ) -> Result<Dispatch> {
         let (id, now, started) = (row.id.clone(), ctx.now_ms, call.clone());
         let Some(caps) = caps else {
-            let Journal::New { line } = journal else {
+            let Journal::New { place } = journal else {
                 return Ok(Dispatch::Go);
             };
             let recorded = self
-                .db(move |db| runs::record_started(db, &id, idx, &started, line, now))
+                .db(move |db| runs::record_started(db, &id, idx, &started, place.as_ref(), now))
                 .await;
             if self.stopped_by_cancel(row, recorded).await? {
                 return Ok(Dispatch::Stopped);
@@ -720,8 +720,8 @@ impl<X: Executor + 'static> Engine<X> {
         let seen = Snapshot { before, live };
         let decided = self
             .db(move |db| match journal {
-                Journal::New { line } => {
-                    capacity::decide_new(db, &id, idx, &started, line, caps, &seen, now)
+                Journal::New { place } => {
+                    capacity::decide_new(db, &id, idx, &started, place.as_ref(), caps, &seen, now)
                 }
                 Journal::InFlight => capacity::decide_retry(db, &id, idx, caps, &seen, now),
             })

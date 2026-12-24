@@ -222,6 +222,7 @@ fn link(reference: &Json) -> Option<wire::FlowLink> {
 
 pub(super) fn summary(view: &RunView) -> wire::RunSummary {
     let row = &view.row;
+    let place = view.place.clone().unwrap_or_default();
     wire::RunSummary {
         id: row.id.clone(),
         project: row.project.clone(),
@@ -239,8 +240,10 @@ pub(super) fn summary(view: &RunView) -> wire::RunSummary {
         parent: row.parent.clone(),
         calls: u32::try_from(view.calls).unwrap_or(u32::MAX),
         decision: view.decision().map(str::to_owned),
-        line: view.line.unwrap_or(0),
+        line: place.line,
         source_hash: row.entry.clone(),
+        path_hash: row.loads.get(&place.path).cloned().unwrap_or_default(),
+        path: place.path,
     }
 }
 
@@ -264,6 +267,7 @@ pub(super) fn call_view(entry: &JournalEntry, planned: bool) -> wire::FlowCallVi
             JournalState::Skipped => "skipped",
         }
     };
+    let place = entry.place.clone().unwrap_or_default();
     wire::FlowCallView {
         idx: u32::try_from(entry.idx).unwrap_or(u32::MAX),
         name: entry.call.name.clone(),
@@ -271,7 +275,8 @@ pub(super) fn call_view(entry: &JournalEntry, planned: bool) -> wire::FlowCallVi
         state: state.to_owned(),
         outcome_json,
         error,
-        line: entry.line.unwrap_or(0),
+        line: place.line,
+        path: place.path,
         started_ms: entry.started_ms,
         finished_ms: entry.finished_ms,
         links,

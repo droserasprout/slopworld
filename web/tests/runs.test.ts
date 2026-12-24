@@ -274,10 +274,10 @@ describe("runs service", () => {
       return reply(FlowSourceSchema, { text: "old text" });
     });
     const service = new RunsService(daemon.hub);
-    expect((await service.source("p1", "deliver", "abc"))?.text).toBe("old text");
+    expect((await service.source("p1", "deliver", "abc", "r1"))?.text).toBe("old text");
     expect(daemon.to("GET /api/flows/p1/deliver")[0]!.query.get("hash")).toBe("abc");
     gone = true;
-    expect(await service.source("p1", "deliver", "abc")).toBeNull();
+    expect(await service.source("p1", "deliver", "abc", "r1")).toBeNull();
   });
 
   it("dry-runs on a recorded event or on inputs", async () => {
@@ -743,6 +743,14 @@ describe("diagram layout", () => {
     expect(placed.runs.map(({ id }) => id)).toEqual(["r-new"]);
     // On the old version's diagram the old run is the one placed.
     expect(placeRuns(live, "h1").placed.map(({ id }) => id)).toEqual(["r-old"]);
+    // Inside a loaded file, that file's version counts too.
+    const inside = [
+      run("r-lib", { line: 3, sourceHash: "h2", path: "lib.star", pathHash: "l1" }),
+      run("r-lib-new", { line: 3, sourceHash: "h2", path: "lib.star", pathHash: "l2" }),
+    ];
+    const lib = placeRuns(inside, "h2", [{ path: "lib.star", hash: "l2" }]);
+    expect(lib.placed.map(({ id }) => id)).toEqual(["r-lib-new"]);
+    expect(lib.older.map(({ id }) => id)).toEqual(["r-lib"]);
     // The draft's diagram marks and flags nothing.
     expect(placeRuns(live, null)).toEqual({ placed: [], older: [] });
   });

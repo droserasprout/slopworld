@@ -28,6 +28,7 @@ use super::engine::evaluate::{Sources, sha256_hex};
 #[cfg(test)]
 use super::engine::isolate::EvalUnavailable;
 use super::engine::isolate::loads_isolated;
+use super::engine::runs;
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
 use crate::storage::target::Target;
@@ -151,6 +152,29 @@ impl ProjectFiles {
     /// parse counts as loading every other file; a load of a file that does not exist counts
     /// as `missing`, so creating it changes the hash too.
     pub(crate) fn review_hash(&self, name: &str, text: &str) -> String {
+        let mut lines = String::new();
+        for (file, text) in self.covered(name, text) {
+            let hash = text.map_or_else(|| "missing".to_owned(), sha256_hex);
+            lines.push_str(&file);
+            lines.push('\0');
+            lines.push_str(&hash);
+            lines.push('\n');
+        }
+        sha256_hex(&lines)
+    }
+
+    /// The files `name` loads, transitively, with `text` as its entry, by path.
+    pub(crate) fn loaded(&self, name: &str, text: &str) -> Sources {
+        let entry = flow_file(name);
+        self.covered(name, text)
+            .into_iter()
+            .filter(|(file, _)| *file != entry)
+            .filter_map(|(file, text)| Some((file, text?.to_owned())))
+            .collect()
+    }
+
+    /// The entry and every file it loads, transitively, with their texts (None: missing).
+    fn covered<'t>(&'t self, name: &str, text: &'t str) -> BTreeMap<String, Option<&'t str>> {
         let entry = flow_file(name);
         let text_of = |file: &str| {
             if file == entry {
@@ -173,15 +197,13 @@ impl ProjectFiles {
                 None => pending.extend(self.flows.keys().cloned()),
             }
         }
-        let mut lines = String::new();
-        for file in &covered {
-            let hash = text_of(file).map_or_else(|| "missing".to_owned(), sha256_hex);
-            lines.push_str(file);
-            lines.push('\0');
-            lines.push_str(&hash);
-            lines.push('\n');
-        }
-        sha256_hex(&lines)
+        covered
+            .into_iter()
+            .map(|file| {
+                let text = text_of(&file);
+                (file, text)
+            })
+            .collect()
     }
 
     /// Flows (other than `name`) that load `name.star`, directly or through other files. A
@@ -498,6 +520,47 @@ impl FlowFiles {
     }
 
     // ── Runs, read only (the engine owns them) ──
+
+    /// The files a run of `flow` in `project` pinned, the entry included, their loads learned.
+    /// None when there is no such run or the store no longer has one of them.
+    pub(crate) async fn run_files(
+        &self,
+        project: &str,
+        flow: &str,
+        run: &str,
+    ) -> Result<Option<ProjectFiles>> {
+        let (project, flow, run) = (project.to_owned(), flow.to_owned(), run.to_owned());
+        let pinned = self
+            .with_db(move |db| {
+                let Some(row) = runs::load_run(db, &run)? else {
+                    return Ok(None);
+                };
+                if row.project != project || row.flow != flow {
+                    return Ok(None);
+                }
+                let mut flows = Sources::new();
+                let entry = (flow_file(&flow), row.entry);
+                for (path, hash) in row.loads.into_iter().chain([entry]) {
+                    let Some(text) = runs::load_source(db, &hash)? else {
+                        return Ok(None);
+                    };
+                    flows.insert(path, text);
+                }
+                Ok(Some(flows))
+            })
+            .await?;
+        let Some(flows) = pinned else {
+            return Ok(None);
+        };
+        let mut files = ProjectFiles {
+            on_disk: flows.len(),
+            flows,
+            ..ProjectFiles::default()
+        };
+        let unknown = files.unknown(&files.flows);
+        files.loads = self.learned(&unknown).await?;
+        Ok(Some(files))
+    }
 
     /// Live runs of the project's flows: per flow, how many, and how many wait on you: on a
     /// decision, or on retry or skip of an interrupted call.

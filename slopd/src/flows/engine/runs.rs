@@ -15,7 +15,7 @@ use serde_json::Value as Json;
 
 use super::MAX_VALUE_BYTES;
 use super::capacity::{self, Settled};
-use super::evaluate::{Sources, larger_than, sha256_hex, too_large_message};
+use super::evaluate::{Place, Sources, larger_than, sha256_hex, too_large_message};
 use super::host::LiveWorker;
 use crate::flows::api::call::Call;
 use crate::flows::events::Outbox;
@@ -632,7 +632,8 @@ pub(crate) struct JournalEntry {
     pub(crate) call: Call,
     pub(crate) state: JournalState,
     pub(crate) outcome: Option<Outcome>,
-    pub(crate) line: Option<u32>,
+    /// Where the call is; a call journaled before files were recorded has the entry's line.
+    pub(crate) place: Option<Place>,
     pub(crate) started_ms: u64,
     pub(crate) finished_ms: Option<u64>,
 }
@@ -672,7 +673,8 @@ pub(crate) fn last_entry(db: &Connection, run: &str) -> Result<Option<JournalEnt
     raw.map(|raw| raw.decode(run)).transpose()
 }
 
-const JOURNAL_COLUMNS: &str = "idx, name, args, state, outcome, line, started_ms, finished_ms";
+const JOURNAL_COLUMNS: &str =
+    "idx, name, args, state, outcome, path, line, started_ms, finished_ms";
 
 /// Journal columns as stored.
 struct RawEntry {
@@ -681,6 +683,7 @@ struct RawEntry {
     args: String,
     state: String,
     outcome: Option<String>,
+    path: Option<String>,
     line: Option<i64>,
     started_ms: i64,
     finished_ms: Option<i64>,
@@ -694,9 +697,10 @@ impl RawEntry {
             args: row.get(2)?,
             state: row.get(3)?,
             outcome: row.get(4)?,
-            line: row.get(5)?,
-            started_ms: row.get(6)?,
-            finished_ms: row.get(7)?,
+            path: row.get(5)?,
+            line: row.get(6)?,
+            started_ms: row.get(7)?,
+            finished_ms: row.get(8)?,
         })
     }
 
@@ -715,7 +719,13 @@ impl RawEntry {
                 .map(|outcome| serde_json::from_str(&outcome))
                 .transpose()
                 .with_context(context)?,
-            line: self.line.and_then(|line| u32::try_from(line).ok()),
+            place: self
+                .line
+                .and_then(|line| u32::try_from(line).ok())
+                .map(|line| Place {
+                    path: self.path.unwrap_or_default(),
+                    line,
+                }),
             started_ms: unms(self.started_ms),
             finished_ms: self.finished_ms.map(unms),
         })
@@ -730,11 +740,11 @@ pub(crate) fn record_started(
     run: &str,
     idx: usize,
     call: &Call,
-    line: Option<u32>,
+    place: Option<&Place>,
     now_ms: u64,
 ) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    insert_started(&tx, run, idx, call, line, now_ms)?;
+    insert_started(&tx, run, idx, call, place, now_ms)?;
     tx.commit()?;
     Ok(())
 }
@@ -745,7 +755,7 @@ pub(super) fn insert_started(
     run: &str,
     idx: usize,
     call: &Call,
-    line: Option<u32>,
+    place: Option<&Place>,
     now_ms: u64,
 ) -> Result<()> {
     if larger_than(&call.args, MAX_VALUE_BYTES) {
@@ -768,15 +778,18 @@ pub(super) fn insert_started(
         bail!("run {run}: call {idx} is not the next journal position ({count})");
     }
     tx.execute(
-        "INSERT INTO journal (run, idx, name, args, state, line, started_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO journal (run, idx, name, args, state, path, line, started_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             run,
             i64::try_from(idx)?,
             call.name,
             serde_json::to_string(&call.args)?,
             JournalState::Started.as_str(),
-            line,
+            place
+                .map(|place| place.path.as_str())
+                .filter(|path| !path.is_empty()),
+            place.map(|place| place.line),
             ms(now_ms),
         ],
     )?;

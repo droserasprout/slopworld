@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
+use super::evaluate::Place;
 use super::host::LiveWorker;
 use super::runs::{self, Counter};
 use crate::flows::api::call::Call;
@@ -128,7 +129,7 @@ pub(crate) fn decide_new(
     run: &str,
     idx: usize,
     call: &Call,
-    line: Option<u32>,
+    place: Option<&Place>,
     caps: WorkerCaps,
     seen: &Snapshot,
     now_ms: u64,
@@ -137,7 +138,7 @@ pub(crate) fn decide_new(
     let (project, flow) = run_flow(&tx, run)?;
     bind_visible(&tx, &project, &flow, &seen.live, now_ms)?;
     let refusal = refusal(&tx, &project, &flow, caps, seen, None, now_ms)?;
-    runs::insert_started(&tx, run, idx, call, line, now_ms)?;
+    runs::insert_started(&tx, run, idx, call, place, now_ms)?;
     let decision = match refusal {
         None => {
             tx.execute(
