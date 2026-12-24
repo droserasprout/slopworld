@@ -27,6 +27,9 @@ async function setBoard(request: APIRequestContext, action: "enable-board" | "di
 
 const enableBoard = (page: Page) => setBoard(page.request, "enable-board");
 
+// A new board has six lists; a drag needs both of its ends on screen.
+const WIDE = { width: 2200, height: 900 };
+
 // Each test starts without a board; disabling keeps its cards.
 test.afterEach(({ request }) => setBoard(request, "disable-board"));
 
@@ -42,7 +45,7 @@ async function drag(page: Page, from: Locator, to: Locator, where: "top" | "cent
 }
 
 test("a right-click on a card offers the card window's actions", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);
@@ -103,7 +106,7 @@ test("a right-click on a card offers the card window's actions", async ({ page }
 });
 
 test("Ctrl-click selects cards for one change to all of them", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);
@@ -179,7 +182,7 @@ test("Ctrl-click selects cards for one change to all of them", async ({ page }) 
 });
 
 test("archived cards leave the lists, stay searchable and come back on Restore", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);
@@ -195,8 +198,8 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   const banner = window.locator(".card-archived");
   const row = (title: string) => archive.getByRole("button", { name: new RegExp(`${title}`) });
 
-  await list("Ready").getByRole("button", { name: "Add a card" }).click();
-  const entry = list("Ready").getByRole("textbox", { name: "Enter a title for this card…" });
+  await list("TODO").getByRole("button", { name: "Add a card" }).click();
+  const entry = list("TODO").getByRole("textbox", { name: "Enter a title for this card…" });
   for (const title of ["Shelved idea", "Finished chore", "Window card"]) {
     await entry.fill(title);
     await entry.press("Enter");
@@ -216,7 +219,7 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   await expect(card("Window card")).toHaveCount(0);
 
   // A whole list at once, after a confirmation.
-  await view.getByRole("button", { name: "List actions for Ready" }).click();
+  await view.getByRole("button", { name: "List actions for TODO" }).click();
   await item("Archive all cards…").click();
   await page.getByRole("dialog", { name: "Archive list" }).getByRole("button", { name: "Archive cards" }).click();
   await expect(card("Finished chore")).toHaveCount(0);
@@ -224,7 +227,7 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
   // Archived lists them, newest first, and the toolbar search narrows them.
   await archivedToggle.click();
   await expect(row("Finished chore")).toBeVisible();
-  await expect(row("Shelved idea")).toContainText("from Ready");
+  await expect(row("Shelved idea")).toContainText("from TODO");
   await view.getByRole("searchbox", { name: "Search cards" }).fill("shelved");
   await expect(row("Finished chore")).toHaveCount(0);
   await expect(row("Shelved idea")).toBeVisible();
@@ -248,13 +251,13 @@ test("archived cards leave the lists, stay searchable and come back on Restore",
     .click();
   await expect(row("Finished chore")).toHaveCount(0);
   await archivedToggle.click();
-  await expect(list("Ready").getByRole("button", { name: /Finished chore$/ })).toBeVisible();
-  await expect(list("Ready").getByRole("button", { name: /Shelved idea$/ })).toBeVisible();
+  await expect(list("TODO").getByRole("button", { name: /Finished chore$/ })).toBeVisible();
+  await expect(list("TODO").getByRole("button", { name: /Shelved idea$/ })).toBeVisible();
   await expect(card("Window card")).toHaveCount(0);
 });
 
 test("card descriptions and comments render Markdown", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);
@@ -301,7 +304,7 @@ test("card descriptions and comments render Markdown", async ({ page }) => {
 });
 
 test("the board adds, drags, searches and edits cards", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);
@@ -336,8 +339,8 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await expect(view.locator("[data-column]").first()).toHaveAttribute("aria-label", "Done");
 
   // Rename a list in place.
-  await list("Ready").getByRole("heading", { name: "Ready" }).click();
-  const rename = list("Ready").getByRole("textbox", { name: "List name" });
+  await list("TODO").getByRole("heading", { name: "TODO" }).click();
+  const rename = list("TODO").getByRole("textbox", { name: "List name" });
   await rename.fill("Up next");
   await rename.press("Enter");
   await expect(list("Up next")).toBeVisible();
@@ -412,7 +415,7 @@ async function pastePicture(target: Locator, name: string, text?: string): Promi
 }
 
 test("the card window edits priority, labels, checklist and pictures", async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize(WIDE);
   await page.goto(url());
   await expect(page.locator(".status")).toHaveText("connected");
   await enableBoard(page);

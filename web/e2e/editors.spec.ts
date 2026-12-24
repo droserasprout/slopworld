@@ -318,7 +318,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("menuitem", { name: "Project", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
-  await expect(dialog.getByRole("tab")).toHaveText(["General", "Access", "Boards", "Worktrees"]);
+  await expect(dialog.getByRole("tab")).toHaveText(["General", "Access", "Checks", "Boards", "Worktrees"]);
   await input(dialog, "Name").fill(name);
 
   // The daemon-side Browse dialog walks to the fixture and fills Directory.

@@ -22,7 +22,11 @@ export async function openCheckout(page: Page): Promise<Locator> {
 /** The fixture checkout's own files, unfolded. */
 export async function openAllFiles(page: Page): Promise<Locator> {
   const code = await openCheckout(page);
-  const all = code.getByRole("treeitem", { name: "All files", exact: true });
+  // The rows are siblings, and other projects have an All files of their own.
+  const all = code
+    .locator('.browse-heading:has-text("E2E-Checkout") ~ [role="treeitem"]')
+    .filter({ has: page.getByText("All files", { exact: true }) })
+    .first();
   await expect(all).toBeVisible();
   if ((await all.getAttribute("aria-expanded")) !== "true") await all.click();
   const files = allFiles(page);
