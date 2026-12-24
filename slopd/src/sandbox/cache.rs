@@ -280,7 +280,7 @@ pub(crate) fn validate(project: &ProjectCfg, mount: &Mount) -> Result<PathBuf> {
 /// Keep managed caches in the inventory after removal of their mounts or projects.
 /// Include explicit host directories only while the configuration lists them.
 /// Private-state controls never delete these host directories.
-pub(crate) fn inventory(projects: &[ProjectCfg], measure_sizes: bool) -> Vec<StoredState> {
+pub(crate) fn inventory(projects: &[ProjectCfg]) -> Vec<StoredState> {
     let mut out = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for project in projects {
@@ -313,7 +313,6 @@ pub(crate) fn inventory(projects: &[ProjectCfg], measure_sizes: bool) -> Vec<Sto
                 },
                 None,
                 &path,
-                measure_sizes,
             );
             entry.project = Some(project.name.clone());
             out.push(entry);
@@ -328,7 +327,7 @@ pub(crate) fn inventory(projects: &[ProjectCfg], measure_sizes: bool) -> Vec<Sto
             {
                 continue;
             }
-            let mut row = stored_entry("cache-managed", key.clone(), None, &path, measure_sizes);
+            let mut row = stored_entry("cache-managed", key.clone(), None, &path);
             row.project = projects
                 .iter()
                 .find(|p| p.id == key)

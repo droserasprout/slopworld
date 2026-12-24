@@ -137,8 +137,9 @@ fn caches_share_sources_across_worktrees_and_inventory_survives_removal() {
         source(&p, &p.mounts[0]).unwrap(),
         source(&renamed, &p.mounts[0]).unwrap()
     );
-    let quick = inventory(&[renamed.clone()], false);
-    let entries = inventory(&[renamed], true);
+    let quick = inventory(&[renamed]);
+    let measure = super::super::measure_stored_entry;
+    let entries: Vec<_> = quick.iter().cloned().map(measure).collect();
     assert_eq!((quick.len(), entries.len()), (2, 2));
     for (quick, measured) in quick.iter().zip(&entries) {
         assert_eq!(quick.path, measured.path);
@@ -162,7 +163,7 @@ fn caches_share_sources_across_worktrees_and_inventory_survives_removal() {
             .join("build-output")
             .exists()
     );
-    let orphans = inventory(&[], true);
+    let orphans: Vec<_> = inventory(&[]).into_iter().map(measure).collect();
     assert!(
         orphans
             .iter()

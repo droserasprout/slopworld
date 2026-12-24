@@ -36,12 +36,12 @@ pub(crate) fn measure_stored_entry(mut entry: StoredState) -> StoredState {
     entry
 }
 
+/// A listed entry, not yet measured (see [`measure_stored_entry`]).
 pub(crate) fn stored_entry(
     kind: &str,
     key: String,
     session: Option<String>,
     path: &Path,
-    measure_sizes: bool,
 ) -> StoredState {
     let modified = std::fs::symlink_metadata(path)
         .and_then(|m| m.modified())
@@ -55,7 +55,7 @@ pub(crate) fn stored_entry(
         session,
         project: None,
         path: path.to_string_lossy().into_owned(),
-        bytes: if measure_sizes { tree_size(path) } else { 0 },
+        bytes: 0,
         modified,
     }
 }
@@ -64,7 +64,7 @@ pub(crate) fn stored_entry(
 /// `sessions` are the owning agents, temporary workers and errands included; state none of
 /// them claims is orphaned. Listing never removes storage; application::stored_state
 /// coordinates concurrent measurement and explicit cleanup.
-pub(crate) fn stored_states(sessions: &[SessionCfg], measure_sizes: bool) -> Vec<StoredState> {
+pub(crate) fn stored_states(sessions: &[SessionCfg]) -> Vec<StoredState> {
     let root = state_root();
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(&root) else {
@@ -86,13 +86,7 @@ pub(crate) fn stored_states(sessions: &[SessionCfg], measure_sizes: bool) -> Vec
                         .find(|s| item_key.ends_with(&format!("-{}", s.state_id)))
                         .map(|s| s.name.clone())
                         .or_else(|| read_trashed_session(&item.path()).ok().map(|s| s.name));
-                    out.push(stored_entry(
-                        "trash",
-                        item_key,
-                        owner,
-                        &item.path(),
-                        measure_sizes,
-                    ));
+                    out.push(stored_entry("trash", item_key, owner, &item.path()));
                 }
             }
             continue;
@@ -108,7 +102,6 @@ pub(crate) fn stored_states(sessions: &[SessionCfg], measure_sizes: bool) -> Vec
             key,
             owner,
             &entry.path(),
-            measure_sizes,
         ));
     }
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.key.cmp(&b.key)));

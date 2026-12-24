@@ -139,6 +139,10 @@ fn failed_trash_metadata_write_restores_the_original_tree() {
     assert_eq!(fs::read_dir(trash_root()).unwrap().count(), 0);
 }
 
+fn measured(entries: Vec<StoredState>) -> Vec<StoredState> {
+    entries.into_iter().map(measure_stored_entry).collect()
+}
+
 #[test]
 fn quick_inventory_keeps_paths_and_ownership_without_tree_sizes() {
     let Some(_) = crate::test_support::isolated() else {
@@ -152,8 +156,8 @@ fn quick_inventory_keeps_paths_and_ownership_without_tree_sizes() {
     seed(&deleted);
     let expired = trash_state(&deleted, "delete").unwrap().unwrap();
     age(&expired, 15);
-    let quick = stored_states(std::slice::from_ref(&active), false);
-    let measured = stored_states(&[active], true);
+    let quick = stored_states(&[active]);
+    let measured = measured(quick.clone());
     assert!(expired.exists(), "inventory must not purge expired trash");
     assert_eq!(quick.len(), 3);
     assert_eq!(quick.len(), measured.len());
@@ -173,7 +177,7 @@ fn inventory_distinguishes_owners_orphans_and_archived_sessions() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    assert!(stored_states(&[], true).is_empty());
+    assert!(stored_states(&[]).is_empty());
     let active = session("active");
     seed(&active);
     let orphan = session("orphan");
@@ -185,7 +189,7 @@ fn inventory_distinguishes_owners_orphans_and_archived_sessions() {
     seed(&renamed);
     let renamed_trash = trash_state(&renamed, "reset").unwrap().unwrap();
     renamed.name = "after".into();
-    let entries = stored_states(&[active.clone(), renamed], true);
+    let entries = measured(stored_states(&[active.clone(), renamed]));
     assert_eq!(entries.len(), 4);
     assert_eq!(
         entries.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
@@ -316,7 +320,7 @@ fn inventory_and_deletion_do_not_follow_symlinks() {
             let path = base.join(name);
             std::os::unix::fs::symlink(&target, &path).unwrap();
             assert_eq!(tree_size(&path), fs::symlink_metadata(&path).unwrap().len());
-            let entries = stored_states(&[], true);
+            let entries = measured(stored_states(&[]));
             let row = entries
                 .iter()
                 .find(|row| row.kind == kind && row.key == name)
@@ -482,7 +486,7 @@ fn trash_inventory_ignores_linked_metadata_and_refuses_linked_root() {
     fs::create_dir_all(trash_root().join("item")).unwrap();
     std::os::unix::fs::symlink(&metadata, trash_root().join("item").join(TRASH_SESSION)).unwrap();
     std::os::unix::fs::symlink(&external, trash_root().join("link")).unwrap();
-    let entries = stored_states(&[], true);
+    let entries = measured(stored_states(&[]));
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(|row| row.session.is_none()));
     assert_eq!(
@@ -495,7 +499,7 @@ fn trash_inventory_ignores_linked_metadata_and_refuses_linked_root() {
     std::os::unix::fs::symlink(&external, trash_root()).unwrap();
     purge_trash().unwrap_err();
     empty_trash().unwrap_err();
-    assert!(stored_states(&[], true).is_empty());
+    assert!(stored_states(&[]).is_empty());
     assert!(metadata.is_file());
 }
 
@@ -593,7 +597,7 @@ fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
     let mut orphan_detached = detach_stored_state("orphan", &orphan.state_id, &[]).unwrap();
     let trash_detached = detach_trash().unwrap();
     assert!(!orphan_path.exists() && !archive.exists());
-    assert!(stored_states(&[], false).is_empty());
+    assert!(stored_states(&[]).is_empty());
     restore_stored_state(&archive.file_name().unwrap().to_string_lossy(), &[]).unwrap_err();
     assert!(retained_state_identities().unwrap().is_empty());
 
@@ -607,5 +611,5 @@ fn detached_entries_leave_inventory_at_once_and_startup_sweeps_leftovers() {
         }
         assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 0);
     }
-    assert!(stored_states(&[], false).is_empty());
+    assert!(stored_states(&[]).is_empty());
 }
