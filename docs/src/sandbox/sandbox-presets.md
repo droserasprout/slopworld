@@ -103,18 +103,19 @@ The implicit `global` preset always applies:
 | `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID` |
 | `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
 
-A switch applies its protection when off and its access when on:
+Every switch is off unless you turn it on. Off applies the protection in its column; On
+removes that protection or adds access:
 
 | Switch | Off | On |
 | --- | --- | --- |
-| SSH | nothing | [`ssh`](#ssh-agents) |
-| GPG | nothing | `gpg`: agent sockets, configuration, public keyring |
+| SSH | keys stay hidden by `global` | [`ssh`](#ssh-agents) |
+| GPG | keys stay hidden by `global` | `gpg`: agent sockets, configuration, public keyring |
 | GitHub and GitLab | `hide-forges` | `forges` |
 | Cloud | `hide-cloud` | `cloud` |
-| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | nothing |
-| Browser profiles | `hide-browsers` | nothing |
-| Startup files | `protect-startup`: shell, session, window manager, Git and tmux startup files read-only | nothing |
-| Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | nothing | the matching preset |
+| Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | all of these are visible to the agent |
+| Browser profiles | `hide-browsers` | profiles are visible to the agent |
+| Startup files | `protect-startup`: shell, session, window manager, Git and tmux startup files read-only | these files are writable |
+| Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | no access added | the matching preset |
 
 App and capability presets re-expose what they need, such as `~/.claude` and
 `ANTHROPIC_API_KEY` for `claude`. `protect-startup` covers only the paths it lists,
