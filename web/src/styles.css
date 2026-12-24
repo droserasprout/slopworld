@@ -1329,10 +1329,6 @@ select {
   background: var(--surface-3);
   font-weight: 600;
 }
-.tabbed-badge {
-  color: var(--danger);
-  font-size: var(--text-xs);
-}
 .tabbed-body {
   min-width: 0;
   min-height: 0;
