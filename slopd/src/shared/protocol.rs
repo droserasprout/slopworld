@@ -113,46 +113,6 @@ pub(crate) mod routes {
     pub(crate) const SPOTIFY_RELAY_TITLE: &str = "/media/spotify/title";
 }
 
-pub(crate) mod events {
-    pub(crate) const CAPABILITIES: &str = "capabilities";
-    pub(crate) const SESSIONS: &str = "sessions";
-    pub(crate) const PROJECTS: &str = "projects";
-    pub(crate) const LIBRARY: &str = "library";
-    pub(crate) const SCREEN: &str = "screen";
-    pub(crate) const USAGE: &str = "usage";
-    pub(crate) const AUDIO: &str = "audio";
-    pub(crate) const JUKEBOX: &str = "jukebox";
-    pub(crate) const CLIPBOARD: &str = "clipboard";
-    pub(crate) const CLIENT_PREFERENCES_CHANGED: &str = "client_preferences_changed";
-    pub(crate) const NOTIFICATION: &str = "notification";
-    pub(crate) const ATTENTION: &str = "attention";
-    pub(crate) const FILES_CHANGED: &str = "files_changed";
-    pub(crate) const HEARTBEAT: &str = "heartbeat";
-    pub(crate) const COMMAND_FAILED: &str = "command_failed";
-    pub(crate) const SESSION_TITLES: &str = "session_titles";
-    pub(crate) const FLOWS: &str = "flows";
-    pub(crate) const RUNS: &str = "runs";
-    pub(crate) const INBOX: &str = "inbox";
-}
-
-pub(crate) mod messages {
-    pub(crate) const REDRAW: &str = "redraw";
-    pub(crate) const SUB: &str = "sub";
-    pub(crate) const UNSUB: &str = "unsub";
-    pub(crate) const KEYS: &str = "keys";
-    pub(crate) const RESIZE: &str = "resize";
-    pub(crate) const SCROLL: &str = "scroll";
-    pub(crate) const MOUSE: &str = "mouse";
-    pub(crate) const PASTE: &str = "paste";
-    pub(crate) const PASTE_PROMPT: &str = "paste_prompt";
-    pub(crate) const AUDIO: &str = "audio";
-    pub(crate) const FOCUS: &str = "focus";
-    pub(crate) const DISMISS: &str = "dismiss";
-    pub(crate) const ACK: &str = "ack";
-    pub(crate) const TERMINAL_COLORS: &str = "terminal_colors";
-    pub(crate) const WATCH: &str = "watch";
-}
-
 pub(crate) mod enums {
     pub(crate) mod agent_state {
         pub(crate) const DOWN: &str = "down";

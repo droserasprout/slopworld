@@ -116,10 +116,8 @@ import {
   WorktreesReplySchema,
 } from "./slopworld_pb";
 
-export const TOKEN_HEADER = "x-slop-token";
 export const SESSION_HEADER = "x-slop-session";
 export const BROWSER_PROOF_HEADER = "x-slop-browser-proof";
-export const WS_PATH = "/ws";
 
 export const routes = {
   boards: {
@@ -669,32 +667,4 @@ export const media = {
   radioRelayTitle: "/media/radio/title",
   spotifyRelay: "/media/spotify",
   spotifyRelayTitle: "/media/spotify/title",
-} as const;
-
-export const enums = {
-  agentState: ["down", "working", "idle"] as const,
-  networkMode: ["none", "private", "host"] as const,
-  mountMode: ["ro", "rw", "cache", "hide"] as const,
-  dnsMode: ["resolved", "servers"] as const,
-  libraryKind: ["prompt", "shell", "fa"] as const,
-  libraryLink: ["project", "temp", "ask"] as const,
-  fileActionMode: ["ask", "show_result", "open_terminal", "nothing"] as const,
-  taskStatus: ["queued", "accepted", "working", "checking", "done", "failed", "canceled"] as const,
-  usageUnit: ["pct", "usd"] as const,
-  presetWarningLevel: ["none", "sensitive", "host_control"] as const,
-  notificationKind: ["turn_ended", "needs_input", "task_done", "task_failed", "session_died", "decision"] as const,
-  doctorLevel: ["ok", "warn", "fail"] as const,
-  runStatus: ["running", "waiting", "needs_you", "uncertain", "done", "failed", "cancelled"] as const,
-  flowMode: ["off", "dry_run", "on"] as const,
-  decisionState: ["open", "answered", "withdrawn", "expired"] as const,
-  flowPermission: ["deny", "project"] as const,
-};
-
-export const constants = {
-  hostIdentity: "host",
-  templateVersionQuery: "version",
-  terminalMinCols: 20,
-  terminalMaxCols: 500,
-  terminalMinRows: 5,
-  terminalMaxRows: 200,
 } as const;

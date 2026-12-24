@@ -264,12 +264,6 @@ def rust(data: dict[str, Any]) -> str:
     ]
     for name, route in (data['http']['routes'] | data['http']['media']).items():
         lines.append(f'    pub(crate) const {upper(name)}: &str = {rust_string(route["path"])};')
-    lines += ['}', '', 'pub(crate) mod events {']
-    for value in data['websocket']['events']:
-        lines.append(f'    pub(crate) const {upper(value)}: &str = {rust_string(value)};')
-    lines += ['}', '', 'pub(crate) mod messages {']
-    for value in data['websocket']['messages']:
-        lines.append(f'    pub(crate) const {upper(value)}: &str = {rust_string(value)};')
     lines += ['}', '', 'pub(crate) mod enums {']
     for enum_name, values in data['enums'].items():
         lines.append(f'    pub(crate) mod {enum_name} {{')
@@ -316,10 +310,8 @@ def typescript(data: dict[str, Any]) -> str:
         *[f'  {schema}Schema,' for schema in schemas],
         '} from "./slopworld_pb";',
         '',
-        f'export const TOKEN_HEADER = {json.dumps(data["http"]["headers"]["token"])};',
         f'export const SESSION_HEADER = {json.dumps(data["http"]["headers"]["session"])};',
         f'export const BROWSER_PROOF_HEADER = {json.dumps(data["http"]["headers"]["browser_proof"])};',
-        f'export const WS_PATH = {json.dumps(data["http"]["websocket"]["path"])};',
         '',
         'export const routes = {',
     ]
@@ -335,12 +327,6 @@ def typescript(data: dict[str, Any]) -> str:
     lines += ['} as const;', '', 'export const media = {']
     for name, route in data['http']['media'].items():
         lines.append(f'  {camel(name)}: {json.dumps(route["path"])},')
-    lines += ['} as const;', '', 'export const enums = {']
-    for enum_name, values in data['enums'].items():
-        lines.append(f'  {camel(enum_name)}: {json.dumps(values)} as const,')
-    lines += ['};', '', 'export const constants = {']
-    for name, value in data['constants'].items():
-        lines.append(f'  {camel(name)}: {json.dumps(value)},')
     lines += ['} as const;', '']
     return '\n'.join(lines)
 
