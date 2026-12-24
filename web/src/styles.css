@@ -444,70 +444,6 @@ select {
   }
 }
 
-.session-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 6px 8px;
-}
-.session-list .empty {
-  padding: 8px;
-  color: var(--fg-muted);
-}
-.session {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.session:hover {
-  background: var(--surface-2);
-}
-.session.selected {
-  background: var(--surface-3);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.state-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 5px;
-  flex: none;
-  background: var(--down);
-}
-.session.working .state-dot {
-  background: var(--working);
-  box-shadow: 0 0 6px var(--working);
-}
-.session.idle .state-dot {
-  background: var(--idle);
-}
-.session-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.session-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.session-detail {
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.session.down .session-name {
-  color: var(--fg-muted);
-}
-
 .main {
   position: relative;
   flex: 1;
@@ -1718,8 +1654,6 @@ select {
 .status-line.error,
 .field-error,
 .dialog-note.error,
-.run-error,
-.run-call-error,
 .flow-test-message,
 .inbox-refusal,
 .inbox-alert-body,

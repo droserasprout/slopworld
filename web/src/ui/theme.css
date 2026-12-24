@@ -18,9 +18,7 @@
   --space-4: calc(12px * var(--ui-scale, 1) * var(--ui-font-scale, 1));
   --space-5: calc(16px * var(--ui-scale, 1));
   --topbar-h: calc(34px * var(--ui-scale, 1));
-  --tab-h: calc(28px * var(--ui-scale, 1));
   --sidebar-w: 270px;
-  --activity-w: calc(42px * var(--ui-scale, 1));
 
   /* Dark fallbacks: SlopWorld Moss, the default dark theme. Themes set every token. */
   --bg: #1e1f15;
@@ -91,12 +89,8 @@
 /* Scale shell typography and spacing without changing canvas coordinates. */
 :root[data-density="compact"] {
   --topbar-h: calc(29px * var(--ui-scale, 1));
-  --tab-h: calc(24px * var(--ui-scale, 1));
   --space-3: calc(6px * var(--ui-scale, 1));
   --space-4: calc(9px * var(--ui-scale, 1));
-}
-:root[data-sidebar-side="right"] .app .activity {
-  order: 2;
 }
 :root[data-sidebar-side="right"] .app .sidebar {
   order: 1;

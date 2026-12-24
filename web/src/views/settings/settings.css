@@ -87,9 +87,6 @@
   color: var(--fg-muted);
   white-space: pre-wrap;
 }
-.app .activity-button.settings-button {
-  margin-block-start: auto;
-}
 
 .settings-nav button.settings-subpage {
   padding-inline-start: calc(var(--space-4) * 2.5);
@@ -257,11 +254,6 @@
 .usage-interval {
   display: block;
   width: 100%;
-}
-.settings-mono {
-  font-family: var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .kit-table-row:has(.storage-selected) > .kit-table-cell {

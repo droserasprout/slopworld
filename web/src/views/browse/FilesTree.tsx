@@ -10,13 +10,12 @@ import { HeadingRow, NoteRow } from "../../sidebar/browse/BrowseRows";
 import { FileRowActions } from "../../sidebar/browse/FileRowActions";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { TabAction } from "../../sidebar/TabAction";
+import { Icon } from "../../ui/kit/Icon";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { fileMenu, openFile } from "../files/FileMenu";
 import { openTrees, setTreeOpen } from "./codeScreen";
 import { fileIcon } from "./fileIcons";
-import "./files.css";
-import { Icon } from "../../ui/kit/Icon";
 
 /** The Dotfiles / Gitignored filter. */
 export function FilesFilter() {

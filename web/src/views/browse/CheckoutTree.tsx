@@ -31,20 +31,19 @@ import {
 import { type CheckoutHeading, checkoutHeadings } from "../../sidebar/browse/checkouts";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { fail } from "../../ui/kit/failure";
+import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
 import { editInEditor, fileActionItems, focusInFiles, openInItems, readerActions, viewFile } from "../files/FileMenu";
 import { canView } from "../files/fileTypes";
+import { FlowActivity } from "../flows/FlowActivity";
 import { commitStaged, mutateRepo, stageAll, unstageAll } from "../git/gitActions";
 import { diffAll, diffCommitted, openNodeDiff } from "../git/gitDiffs";
 import { CheckoutStatus } from "../projects/CheckoutStatus";
 import { openLandDialog } from "../projects/LandDialog";
 import { AllFiles } from "./FilesTree";
 import { fileIcon } from "./fileIcons";
-import "./files.css";
-import { Icon } from "../../ui/kit/Icon";
-import { FlowActivity } from "../flows/FlowActivity";
 
 /** Heading keys of the shown checkouts: what Fold all folds. */
 function headingKeys(app: AppContext): string[] {
