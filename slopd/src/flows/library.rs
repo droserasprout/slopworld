@@ -174,6 +174,16 @@ impl ProjectFiles {
             .collect()
     }
 
+    /// The other flows whose files the saved `name` loads, transitively, as approval sees
+    /// them ([`Self::review_hash`]).
+    pub(crate) fn loaded_flows(&self, name: &str) -> Vec<String> {
+        self.loaded(name, self.text(name).unwrap_or_default())
+            .keys()
+            .filter_map(|file| file.strip_suffix(".star"))
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The entry and every file it loads, transitively, with their texts (None: missing).
     fn covered<'t>(&'t self, name: &str, text: &'t str) -> BTreeMap<String, Option<&'t str>> {
         let entry = flow_file(name);

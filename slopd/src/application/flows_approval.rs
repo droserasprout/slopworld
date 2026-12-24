@@ -167,10 +167,8 @@ impl Flows {
             .update_cfg(ConfigMutation::Projects, move |cfg| {
                 let mut committed = Vec::new();
                 for settling in settled {
-                    let Some(settings) = project_mut(cfg, &settling.project)?
-                        .flows
-                        .get_mut(&settling.flow)
-                    else {
+                    let flows = &mut project_mut(cfg, &settling.project)?.flows;
+                    let Some(settings) = flows.get_mut(&settling.flow) else {
                         continue;
                     };
                     // Only the settings this tick read, its request included.
@@ -178,7 +176,10 @@ impl Flows {
                         continue;
                     }
                     match &settling.settle {
-                        Settle::Apply(next) => next.clone_into(settings),
+                        Settle::Apply(next) => {
+                            next.clone_into(settings);
+                            access::approve_loaded(flows, &settling.loaded);
+                        }
                         Settle::Wait | Settle::Clear { .. } => settings.approval_request = None,
                     }
                     committed.push(settling);
@@ -225,6 +226,7 @@ impl Flows {
                     flow: name.clone(),
                     decision: request.decision.clone(),
                     read: settings.clone(),
+                    loaded: files.loaded_flows(name),
                     settle,
                 });
             }
@@ -291,6 +293,8 @@ struct Settling {
     decision: String,
     /// The flow's settings as read: the commit applies only to these.
     read: FlowSettingsCfg,
+    /// The files its version loads, by flow name: what an approval of it covers too.
+    loaded: Vec<String>,
     settle: Settle,
 }
 

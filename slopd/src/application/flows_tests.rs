@@ -482,6 +482,101 @@ async fn the_users_save_of_a_loader_keeps_it_awaiting_review() {
     assert_eq!(approved.settings.approval, FlowApproval::Approved);
 }
 
+/// An agent wrote a library nothing loads yet; the user's own save adds the load.
+#[tokio::test]
+async fn the_users_load_of_an_unapproved_library_awaits_approval() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let host = Caller::Host;
+    let state = async |name: &str| {
+        let settings = settings(&app, name).await.expect("settings");
+        (settings.mode, settings.approval)
+    };
+    let turn_on = |approved_hash: Option<String>| SettingsChange {
+        mode: Some(FlowMode::On),
+        approved: approved_hash.as_ref().map(|_| true),
+        approved_hash,
+    };
+    let held = (FlowMode::Off, FlowApproval::Pending);
+    let approved = (FlowMode::On, FlowApproval::Approved);
+
+    // `deliver` is the user's and On, through `middle`.
+    let middle = "def two():\n    return 2\n";
+    let deliver = "load(\"middle.star\", \"two\")\n\ndef main():\n    return two()\n\nflow(name=\"D\", on=start(), main=main)\n";
+    for (name, text) in [("middle", middle), ("deliver", deliver)] {
+        save(&app, &host, name, text, None).await.expect(name);
+    }
+    flows
+        .set_settings(&host, "own", "deliver", turn_on(None))
+        .await
+        .expect("on");
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "lib", "def one():\n    return 1\n", None)
+        .await
+        .expect("bob's library");
+    assert_eq!(
+        state("deliver").await,
+        (FlowMode::On, FlowApproval::NotRequired)
+    );
+
+    // A new flow of the user's that loads it does not turn on without an approval.
+    let fresh = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"F\", on=start(), main=main)\n";
+    save(&app, &host, "fresh", fresh, None)
+        .await
+        .expect("fresh");
+    assert_eq!(state("fresh").await, held);
+    let refusal = refused(
+        flows
+            .set_settings(&host, "own", "fresh", turn_on(None))
+            .await,
+    );
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+
+    // Nor does a running one stay on, when the load is added below it.
+    let through = "load(\"lib.star\", _one = \"one\")\n\ndef two():\n    return _one() + 1\n";
+    save(&app, &host, "middle", through, Some(&hash(middle)))
+        .await
+        .expect("the user loads the library");
+    assert_eq!(state("middle").await, held);
+    assert_eq!(state("deliver").await, held);
+
+    // The approval covers the files `deliver` loads: its later saves ask nothing again.
+    let reviewed = review(&app, "deliver").await;
+    flows
+        .set_settings(&host, "own", "deliver", turn_on(Some(reviewed)))
+        .await
+        .expect("approved");
+    assert_eq!(state("lib").await.1, FlowApproval::Approved);
+    assert_eq!(state("middle").await.1, FlowApproval::Approved);
+    let renamed = deliver.replace("name=\"D\"", "name=\"Deliver\"");
+    save(&app, &host, "deliver", &renamed, Some(&hash(deliver)))
+        .await
+        .expect("the user's save");
+    assert_eq!(state("deliver").await, approved);
+    // `fresh` was not part of it.
+    assert_eq!(state("fresh").await, held);
+}
+
+/// The load reached the flow without a save: its file was written outside the daemon.
+#[tokio::test]
+async fn a_disk_written_load_of_an_unapproved_library_does_not_turn_on() {
+    let app = app();
+    let flows = Flows::new(&app);
+    let bob = caller(&app, "bob").await;
+    save(&app, &bob, "lib", "def one():\n    return 1\n", None)
+        .await
+        .expect("bob's library");
+    let uses = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
+    std::fs::write(flow_dir(&app).join("uses.star"), uses).expect("written on disk");
+    flows.maintain().await;
+    let on = SettingsChange {
+        mode: Some(FlowMode::On),
+        ..SettingsChange::default()
+    };
+    let refusal = refused(flows.set_settings(&Caller::Host, "own", "uses", on).await);
+    assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
+}
+
 #[tokio::test]
 async fn an_agents_save_resets_a_loader_that_does_not_parse() {
     let app = app();

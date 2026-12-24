@@ -84,12 +84,20 @@ fn an_agent_reads_and_changes_the_flows_of_its_project_when_allowed() {
 fn an_agents_save_stops_the_flow_and_its_loaders_until_the_user_approves() {
     let agent = agent(FlowAccess::Project);
     let stopped = settings(FlowMode::Off, FlowApproval::Pending);
-    assert_eq!(after_save(&agent, None), stopped, "a new flow");
+    assert_eq!(after_save(&agent, None, false), stopped, "a new flow");
     for approval in APPROVALS {
         for mode in [FlowMode::Off, FlowMode::DryRun, FlowMode::On] {
             let before = requested(&settings(mode, approval));
-            assert_eq!(after_save(&agent, Some(&before)), stopped, "{before:?}");
-            assert_eq!(after_loaded_save(&agent, &before), stopped, "{before:?}");
+            assert_eq!(
+                after_save(&agent, Some(&before), false),
+                stopped,
+                "{before:?}"
+            );
+            assert_eq!(
+                after_loaded_save(&agent, &before, false),
+                stopped,
+                "{before:?}"
+            );
         }
     }
 }
@@ -97,17 +105,21 @@ fn an_agents_save_stops_the_flow_and_its_loaders_until_the_user_approves() {
 #[test]
 fn the_users_save_keeps_mode_and_approval() {
     assert_eq!(
-        after_save(&Caller::Host, None),
+        after_save(&Caller::Host, None, false),
         settings(FlowMode::Off, FlowApproval::NotRequired)
     );
     for approval in APPROVALS {
         let before = settings(FlowMode::DryRun, approval);
-        assert_eq!(after_save(&Caller::Host, Some(&before)), before);
+        assert_eq!(after_save(&Caller::Host, Some(&before), false), before);
         // An open request to approve named the version before: any save settles it.
         let open = requested(&before);
-        assert_eq!(after_save(&Caller::Host, Some(&open)), before);
+        assert_eq!(after_save(&Caller::Host, Some(&open), false), before);
         // A save of a file it loads leaves the flow alone.
-        assert_eq!(after_loaded_save(&Caller::Host, &open), open);
+        assert_eq!(after_loaded_save(&Caller::Host, &open, false), open);
+        // Neither shows them an agent's code the flow now loads: that awaits their approval.
+        let stopped = settings(FlowMode::Off, FlowApproval::Pending);
+        assert_eq!(after_save(&Caller::Host, Some(&open), true), stopped);
+        assert_eq!(after_loaded_save(&Caller::Host, &open, true), stopped);
     }
 }
 

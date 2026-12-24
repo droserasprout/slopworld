@@ -12,12 +12,15 @@
 //!   cancels every flow of its project. Agents never reach another project's flows.
 //! - An agent's save leaves the saved flow, and every flow that loads the file, Off and
 //!   awaiting approval ([`FlowApproval::Pending`]). The user's save keeps the approval as it
-//!   was: it shows them only the flow's own file, not an agent's code it loads. Approval names
-//!   the saved version it covers.
+//!   was: it shows them only the flow's own file, not an agent's code it loads.
+//! - A flow that loads a file awaiting approval awaits approval itself, whoever wrote the
+//!   load: the user's save, or settings change, of such a flow marks it ([`loads_pending`]).
+//! - Approval names the saved version it covers: the flow and every file it loads, which it
+//!   approves too ([`approve_loaded`]).
 //! - An agent turns on (On or Dry run) without asking only a flow the user approved; otherwise
 //!   the user decides in the Inbox (`application::flows`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{
     AgentPermissions, BoardAccess, FlowAccess, FlowApproval, FlowSettingsCfg, PermissionScope,
@@ -122,11 +125,38 @@ impl AgentCaller {
     }
 }
 
+/// Whether any of the files a flow loads (`loaded`, by flow name) awaits approval.
+pub(crate) fn loads_pending(flows: &BTreeMap<String, FlowSettingsCfg>, loaded: &[String]) -> bool {
+    loaded.iter().any(|file| {
+        flows
+            .get(file)
+            .is_some_and(|settings| settings.approval == FlowApproval::Pending)
+    })
+}
+
+/// Approves the files an approved flow loads: the approval covered their code, and one left
+/// awaiting approval would hold the flow again at its next save.
+pub(crate) fn approve_loaded(flows: &mut BTreeMap<String, FlowSettingsCfg>, loaded: &[String]) {
+    for file in loaded {
+        if let Some(settings) = flows.get_mut(file)
+            && settings.approval == FlowApproval::Pending
+        {
+            settings.approval = FlowApproval::Approved;
+        }
+    }
+}
+
 /// Settings of the saved flow after `caller` saved it. `current` is None for a new flow, or a
-/// file without settings, which is the user's and Off.
-pub(crate) fn after_save(caller: &Caller, current: Option<&FlowSettingsCfg>) -> FlowSettingsCfg {
+/// file without settings, which is the user's and Off. `pending`: the saved version loads a
+/// file awaiting approval ([`loads_pending`]).
+pub(crate) fn after_save(
+    caller: &Caller,
+    current: Option<&FlowSettingsCfg>,
+    pending: bool,
+) -> FlowSettingsCfg {
     match caller {
         Caller::Agent(_) => awaiting_approval(),
+        Caller::Host if pending => awaiting_approval(),
         // The user's save counts as reviewed, like an edit outside the daemon, but shows only
         // this file, not an agent's code it loads: one awaiting approval still does. A request
         // to approve covers the version it named; the store withdraws its decision.
@@ -138,16 +168,22 @@ pub(crate) fn after_save(caller: &Caller, current: Option<&FlowSettingsCfg>) -> 
 }
 
 /// Settings of a flow that loads a file `caller` just saved: the flow's own code changed
-/// under it. The user's save changes nothing.
-pub(crate) fn after_loaded_save(caller: &Caller, current: &FlowSettingsCfg) -> FlowSettingsCfg {
+/// under it. The user's save changes nothing, unless the flow now loads a file awaiting
+/// approval (`pending`).
+pub(crate) fn after_loaded_save(
+    caller: &Caller,
+    current: &FlowSettingsCfg,
+    pending: bool,
+) -> FlowSettingsCfg {
     match caller {
         Caller::Agent(_) => awaiting_approval(),
+        Caller::Host if pending => awaiting_approval(),
         Caller::Host => current.clone(),
     }
 }
 
-/// An agent changed the flow's code: it stops, and an earlier approval, or an open request for
-/// one, covered other code.
+/// The flow runs code of an agent the user has not approved: it stops, and an earlier
+/// approval, or an open request for one, covered other code.
 fn awaiting_approval() -> FlowSettingsCfg {
     FlowSettingsCfg {
         mode: FlowMode::Off,

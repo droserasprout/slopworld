@@ -307,10 +307,11 @@ wrote it, so read what you approve, its `limits()` first.
 
 ### Approval
 
-A flow you write needs no approval. When an agent changes a flow or a file it loads, the flow
-turns Off until you read it and select **Approve** beside its source, or run
+A flow you write needs no approval, unless it loads a file an agent changed that you have not
+approved. When an agent changes a flow or a file it loads, or your own save adds such a load,
+the flow turns Off until you read it and select **Approve** beside its source, or run
 `slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints. Approval
-covers the version you saw and every file it loads: if any of them changed since you read it,
+covers the version you saw and every file it loads, and approves those too: if any of them changed since you read it,
 nothing is approved. Until then only you may dry-run the flow.
 
 An agent turns on, or to Dry run, only a flow you approved. For any other the Inbox asks you,

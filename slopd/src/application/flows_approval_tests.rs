@@ -335,6 +335,17 @@ async fn an_agents_library_edit_never_runs_unapproved() {
         (approved.mode, approved.approval),
         (FlowMode::On, FlowApproval::Approved)
     );
+    // The answer covered the library too: the user's next save asks nothing again.
+    let covered = settings(&app, "lib").await.expect("settings");
+    assert_eq!(covered.approval, FlowApproval::Approved);
+    let renamed = main.replace("name=\"Main\"", "name=\"Renamed\"");
+    let view = save(&app, &Caller::Host, "main", &renamed, Some(&hash(main)))
+        .await
+        .expect("the user's save");
+    assert_eq!(
+        (view.settings.mode, view.settings.approval),
+        (FlowMode::On, FlowApproval::Approved)
+    );
 }
 
 #[tokio::test]

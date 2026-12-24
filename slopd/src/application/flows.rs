@@ -31,7 +31,7 @@
 //!   [`Flows::hold`] (a start's commit against deletes) and
 //!   [`Flows::run_grant`] (a run within its pinned limits); runs are its own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
@@ -782,17 +782,32 @@ impl Flows {
         request.check_base(on_disk, files.test_text(name))?;
         request.check_count(files)?;
         let loaders = files.loaders_of(name);
+        // Of the saved flow and its loaders, those that load a file awaiting approval once
+        // this save is in.
+        let pending: BTreeSet<String> = loaders
+            .iter()
+            .map(String::as_str)
+            .chain([name])
+            .filter(|flow| {
+                access::loads_pending(&project.flows, &prepared.saved_files.loaded_flows(flow))
+            })
+            .map(str::to_owned)
+            .collect();
         // Plan: the files, and every settings entry the save changes.
         let changes = request.changes(&project.id, files);
 
         // Requests to approve that the save settles: the flow's own, its loaders' when an
-        // agent changed the code under them, and those of settings the commit drops below
-        // (their files are gone).
+        // agent changed the code under them or they now await approval, and those of settings
+        // the commit drops below (their files are gone).
         let present = files.names();
         let mut settled_flows = vec![name.to_owned()];
-        if matches!(caller, Caller::Agent(_)) {
-            settled_flows.extend(loaders.iter().cloned());
-        }
+        let by_agent = matches!(caller, Caller::Agent(_));
+        settled_flows.extend(
+            loaders
+                .iter()
+                .filter(|loader| by_agent || pending.contains(*loader))
+                .cloned(),
+        );
         settled_flows.extend(
             project
                 .flows
@@ -813,7 +828,8 @@ impl Flows {
                 ConfigMutation::Projects,
                 move |cfg| {
                     let project = project_mut(cfg, &project_id)?;
-                    let next = access::after_save(&caller_owned, current.as_ref());
+                    let held = pending.contains(&saved);
+                    let next = access::after_save(&caller_owned, current.as_ref(), held);
                     project.flows.insert(saved, next);
                     for loader in &loaders {
                         let settings = match project.flows.get(loader) {
@@ -825,7 +841,8 @@ impl Flows {
                             }
                             None => continue,
                         };
-                        let next = access::after_loaded_save(&caller_owned, &settings);
+                        let held = pending.contains(loader);
+                        let next = access::after_loaded_save(&caller_owned, &settings, held);
                         project.flows.insert(loader.clone(), next);
                     }
                     // Settings of files that no longer exist go with this commit.
@@ -1028,7 +1045,14 @@ impl Flows {
         if files.text(name).is_none() {
             return Err(no_flow(name));
         }
-        let current = project.flows.get(name).cloned().unwrap_or_default();
+        let stored = project.flows.get(name).cloned().unwrap_or_default();
+        // A load of a file awaiting approval that no save has marked (one written on disk)
+        // holds the flow all the same.
+        let loaded = files.loaded_flows(name);
+        let mut current = stored.clone();
+        if access::loads_pending(&project.flows, &loaded) {
+            current.approval = FlowApproval::Pending;
+        }
         caller.may_change(&project.id)?;
         let saved = self
             .saved_state_with(&config, &project, files, name, prepared.parts)
@@ -1040,12 +1064,17 @@ impl Flows {
         };
         match settled {
             Settled::Apply(next) => {
-                if next != current || !project.flows.contains_key(name) {
+                if next != stored || !project.flows.contains_key(name) {
                     let project_id = project.id.clone();
                     let flow = name.to_owned();
+                    let approved = change.approved == Some(true);
                     self.configuration()
                         .update_cfg(ConfigMutation::Projects, move |cfg| {
-                            project_mut(cfg, &project_id)?.flows.insert(flow, next);
+                            let project = project_mut(cfg, &project_id)?;
+                            project.flows.insert(flow, next);
+                            if approved {
+                                access::approve_loaded(&mut project.flows, &loaded);
+                            }
                             Ok(())
                         })
                         .await?;
@@ -1053,7 +1082,7 @@ impl Flows {
                 }
                 // The change settled any open request to approve.
                 Ok(Some(
-                    current.approval_request.map(|request| request.decision),
+                    stored.approval_request.map(|request| request.decision),
                 ))
             }
             Settled::Ask(mode) => {
@@ -1062,7 +1091,7 @@ impl Flows {
                         "only an agent's request asks the user"
                     )));
                 };
-                self.ask_approval(agent, &project, name, &current, &saved.review_hash, mode)
+                self.ask_approval(agent, &project, name, &stored, &saved.review_hash, mode)
                     .await?;
                 Ok(Some(None))
             }

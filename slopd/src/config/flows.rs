@@ -57,8 +57,9 @@ pub enum FlowApproval {
     /// Only the user wrote it.
     #[default]
     NotRequired,
-    /// An agent changed it since the user last approved it: it does not turn on. Only an
-    /// approval clears this; a save by the user shows them only the flow's own file.
+    /// An agent changed it since the user last approved it, or it loads a file awaiting
+    /// approval: it does not turn on. Only an approval clears this, its own or one of a flow
+    /// that loads it; a save by the user shows them only the flow's own file.
     Pending,
     /// The user approved the saved version.
     Approved,
