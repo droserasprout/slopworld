@@ -10,6 +10,12 @@ use crate::config::{HostTerminalCfg, SessionCfg};
 use anyhow::{Result, ensure};
 use std::{collections::HashSet, path::PathBuf};
 
+/// Decode a session document kept outside the store, by the rules saved agents load under:
+/// policy fields this version does not know are ignored.
+pub(crate) fn decode_session(text: &str) -> Result<SessionCfg> {
+    session_document::decode(&crate::shared::secret_toml::from_str(text)?)
+}
+
 impl Record for SessionCfg {
     fn id(&self) -> &str {
         &self.state_id

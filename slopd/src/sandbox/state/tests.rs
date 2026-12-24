@@ -535,6 +535,32 @@ fn identity_inventory_includes_retained_metadata_without_walking_private_content
 }
 
 #[test]
+fn trash_metadata_from_another_version_keeps_its_identity_and_restores() {
+    let Some(_) = crate::test_support::isolated() else {
+        return;
+    };
+    let archived = session("archived");
+    seed(&archived);
+    let trash = trash_state(&archived, "archived").unwrap().unwrap();
+    let metadata = trash.join(TRASH_SESSION);
+    let mut document: toml::Table =
+        toml::from_str(&fs::read_to_string(&metadata).unwrap()).unwrap();
+    document["permissions"]
+        .as_table_mut()
+        .unwrap()
+        .insert("host_commands".into(), toml::Value::Array(Vec::new()));
+    fs::write(&metadata, toml::to_string(&document).unwrap()).unwrap();
+
+    assert!(
+        retained_state_identities()
+            .unwrap()
+            .contains(&archived.state_id)
+    );
+    assert_eq!(trashed_session(key(&trash)).unwrap().name, "archived");
+    assert_eq!(restore_stored_state(key(&trash), &[]).unwrap(), "archived");
+}
+
+#[test]
 fn private_paths_cannot_escape_the_identity_root() {
     for identity in ["1111111111111111", "2222222222222222"] {
         for host in [

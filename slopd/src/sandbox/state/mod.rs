@@ -488,7 +488,8 @@ fn read_trashed_session(path: &Path) -> Result<SessionCfg> {
     );
     let text = std::fs::read_to_string(&metadata)
         .with_context(|| format!("reading {}", metadata.display()))?;
-    toml::from_str(&text).with_context(|| format!("parsing {}", metadata.display()))
+    crate::storage::sessions::decode_session(&text)
+        .with_context(|| format!("parsing {}", metadata.display()))
 }
 
 pub(crate) fn trashed_session(key: &str) -> Result<SessionCfg> {
