@@ -134,20 +134,21 @@ test("a changed file keeps the other rows and the keyboard's place in the change
   await mkdir(folder);
   try {
     await writeFile(join(folder, "one.txt"), "one\n");
-    // Staged, so Git lists the files and not the folder alone.
     const panel = await openCheckout(page);
     const head = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
     await menu(page, head, "Refresh");
     await menu(page, head, "Stage all");
-    const row = (name: string) => panel.locator(".browse-row").filter({ hasText: name });
-    const one = row("one.txt").first();
-    await expect(one).toContainText("+1");
+    const row = (text: string | RegExp) => panel.locator(".browse-row").filter({ hasText: text });
+    // Staging moves a file to a row of its own under Staged: take the row marked A there,
+    // not the untracked one a slow staging still shows.
+    const one = row(/one\.txt\s*A\s*\+1/);
+    await expect(one).toBeVisible();
     await one.focus();
     const before = await one.elementHandle();
 
     await writeFile(join(folder, "two.txt"), "two\n");
     await menu(page, head, "Stage all");
-    await expect(row("two.txt").first()).toContainText("+1");
+    await expect(row(/two\.txt\s*A\s*\+1/)).toBeVisible();
     expect(await before!.evaluate((element) => element.isConnected)).toBe(true);
 
     // An agent's edit reaches the tree on its own, with the focus still on the row.
