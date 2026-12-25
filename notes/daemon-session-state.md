@@ -1,29 +1,34 @@
 # Session state ownership
 
-`session/session_state.rs` owns activity classification, idle decay, and
-activity persistence. `views.rs` owns client projection and publication;
-`session/maintenance.rs` supplies runtime deadlines; application maintenance
-combines them with catalog polling and schedules refreshes. Capture and lifecycle owners are separate:
-[terminal capture](daemon-terminal-capture.md) and [session lifecycle](daemon-session-lifecycle.md).
+A session is Down, Working or Idle. `session/session_state.rs` classifies activity, decays
+it to Idle and persists it. `views.rs` projects and publishes it to clients.
+`session/maintenance.rs` supplies the deadlines, which application maintenance combines with
+its own polling. [Capture](daemon-terminal-capture.md) and
+[lifecycle](daemon-session-lifecycle.md) have separate owners.
 
-Activity and rendering use different content hashes. Meaningful output, application
-mouse/drag mode, alternate-screen state, and title changes update activity; cursor
-position, shape, and blink alone do not. Terminal wording does not determine state.
-The session states are Down, Working, and Idle.
+## What counts as activity
 
-Last activity time and state-transition time have separate meaning: activity can
-change without a state transition. Persisted ages use epoch time while runtime decay
-uses a monotonic clock. Capture classifications must not commit against a replaced
-run or newer frame.
+Activity and rendering use different content hashes. Meaningful output, application mouse
+and drag modes, the alternate screen and title changes are activity. Cursor position, shape
+and blink alone are not.
 
-Wire projection belongs to [protocol](protocol-wire.md), accepted config to
-[stores](daemon-config-stores.md), host recovery to [host tabs](daemon-host-terminals.md),
-worker/task consequences to [workers](daemon-workers.md), prompt delivery
-to [library](daemon-library.md), and process survival to [redeploy](daemon-redeploy.md).
+The wording on the screen never makes a session Working. It has one effect: an agent whose
+working line is still shown (`dialogs::working_line`) decays to Idle after ten minutes
+instead of ten seconds, because Claude can stop repainting in the middle of a turn. The
+limit exists so that a hung agent still becomes Idle.
 
-Existing tmux activity metadata takes precedence over disk fallback on adoption.
+The time of the last activity and the time of the last state change are separate, since
+activity can continue without a change. Persisted ages use epoch time and the runtime decay
+uses a monotonic clock. A classification must not commit against a replaced run or a newer
+frame.
 
-Live role and client flags have different meanings. `session/role.rs` owns runtime
-retention and execution identity. Only durable agents persist activity history.
-`views.rs` preserves the wire contract: all host roles project `ephemeral: true`,
-including saved shells that remain restartable after stop or exit.
+On adoption, activity in tmux metadata takes precedence over the file.
+
+## Roles
+
+`session/role.rs` owns what a session is at runtime and what it retains. Only durable agents
+persist activity history. The wire has a different meaning: `views.rs` marks every host role
+`ephemeral: true`, including saved shells that can be restarted.
+
+Titles are in [agent titles](agent-titles.md), wire projection in [wire](protocol-wire.md),
+and the consequences for tasks in [workers](daemon-workers.md).

@@ -1,46 +1,51 @@
 # Daemon library
 
-`config/library.rs` owns definitions/validation; `config/catalog.rs` prepares catalog
-transactions. `application/library.rs` owns mutations and publication. Session adapters supply guarded commits; API handlers own HTTP.
-[Agent templates](daemon-agent-templates.md) have their own catalog.
+The Library holds prompts, errands and file actions. [Library items and
+errands](../docs/src/workspace/library.md) is the user guide. [Agent
+templates](daemon-agent-templates.md) have their own catalog.
 
-## Launch and delivery
+| Module | Owns |
+| --- | --- |
+| `config/library.rs` | Definitions, validation, and which directories belong to the catalog |
+| `config/catalog.rs` | Catalog transactions |
+| `application/library.rs` | Changes and publication |
+| `prompt/` | Prompt lookup and composition |
+| `files/actions/` | Running file actions on the daemon's host |
+
+[Configuration stores](daemon-config-stores.md) owns revision checks and recovery. Ordinary
+Library operations never include root settings or workspace records. A project rename
+updates Library references in the shared transaction and still checks Library revisions.
+
+## Launching
 
 `application/launch.rs` resolves saved and explicit launches into `session/launch.rs`
-requests. `application/launch_sessions.rs` prepares configuration and host records;
-`session/errands.rs` reserves identities and publishes live state under the operation
-guard. `application/errands.rs` owns copied settings and executable/label policy.
-Validation precedes allocation. File-action scope belongs to
-`application/file_actions.rs`; planning must not allocate sessions.
+requests. `application/errands.rs` owns copied settings and the executable and label policy.
+`application/launch_sessions.rs` prepares configuration and host records.
+`session/errands.rs` reserves identities and publishes live state under the operation guard.
 
-Prompts supply reusable text; errands also require a host or template.
-Text-only Prompts need no project. File actions execute on the daemon host through
-`files/actions/`.
-`config/library.rs` owns the directory classification shared by catalog discovery and
-storage target admission.
-`prompt/` owns Library lookup and contextual composition for manual and startup input: inserted values are literal and never scanned again. Session adapters
-resolve the target project/worktree before composition. Errand launch text is
-delivered verbatim. Manual insertion does not submit; launch callers compose errand/worker prompts before delivery.
+- Validate before allocating. Planning a file action (`application/file_actions.rs`) must
+  not allocate a session.
+- Errand names are reserved against configured and live names under the session boundary.
+- An errand needs a host or a template. A text-only prompt needs no project.
+- A temporary errand disappears on stop or exit and cleans up its private state. [Saved host
+  tabs](daemon-host-terminals.md) do not.
 
-`session/delivery.rs` owns readiness and ordered prompt input. Creation may return
-before delivery; timeout withholds input. Temporary errands disappear on stop/exit
-and clean private state. Errand names are reserved against configured and live names
-under the session boundary.
-Delivery rechecks readiness at admission. Codex startup banners can enable bracketed
-paste before accepting input, so delivery also requires a cursor on the composer row.
-[Saved host tabs](daemon-host-terminals.md) have a different persistence contract.
+## Composing prompts
 
-[Configuration stores](daemon-config-stores.md) owns revision checks and recovery.
-Ordinary library operations exclude root settings and workspace records. Project
-renames update library references in the shared journaled transaction, retaining
-library revision checks. User procedures belong to
-[Library items and errands](../docs/src/workspace/library.md).
+Values inserted into a prompt are literal and are never scanned again. Session adapters
+resolve the target project and worktree first. An errand's launch text is delivered
+verbatim. Inserting a prompt by hand does not submit it. Launch callers compose errand and
+worker prompts before delivery.
+
+`session/delivery.rs` owns readiness and ordered input. Creation may return before delivery,
+and a timeout withholds the input. Delivery rechecks readiness at admission. A Codex startup
+banner can enable bracketed paste before Codex accepts input, so readiness also needs the
+cursor on the composer row.
 
 ## Timer files
 
-`config_root/timers/*.toml` is not loaded: `config::catalog::warn_retired_timers` logs one
-warning per file at startup and leaves the files on disk. A save journal an older daemon
-left mid-rename still names `timers/*.toml`: `storage::target` admits that directory for
-undo recovery only (`Purpose::Recovery`), so startup restores it before warning; no new
-commit may write there. `config/timer_trigger.rs` is the schedule and duration parser for
-flows.
+The daemon does not load `timers/*.toml` under the configuration root:
+`config::catalog::warn_retired_timers` logs a warning per file at startup and leaves them on
+disk. A save journal may still name these files, so `storage::target` admits the directory
+for undo recovery only (`Purpose::Recovery`). `config/timer_trigger.rs` parses the schedules
+and durations of flows.

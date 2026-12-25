@@ -1,34 +1,43 @@
 # Projects
 
-Projects supply working directories and shared mounts; agents own launch settings.
-`application/projects.rs` coordinates catalog policy and relocation through
-[configuration transactions](daemon-config-stores.md). Session adapters supply identity,
-attachment checks, and guards through commit or rollback. `config/resolution.rs`
-resolves launch settings; `sandbox/` constructs mounts.
+A project supplies a working directory and shared mounts; an agent owns its launch settings.
+`application/projects.rs` coordinates catalog policy and relocation through [configuration
+transactions](daemon-config-stores.md). `config/resolution.rs` resolves launch settings, and
+`sandbox/` builds the mounts ([mount safety](sandbox-isolation.md)). Session adapters supply
+identity, attachment checks and guards.
 
-Temporary mode is fixed at creation. Rename updates saved agent, host-shell, and
-library references in one transaction, checking library revisions before record writes.
-Captured definitions and mount shortcuts hold copied values, not project references.
+## Rename and removal
+
+A rename updates saved agent, host-shell and Library references in one transaction, and
+checks Library revisions before it writes a record. Captured definitions and mount shortcuts
+hold copied values, not references.
+
 Removal is blocked while any saved reference or [worktree record](daemon-worktrees.md)
-remains, including stopped sessions. Successful removal archives the [project board](project-boards.md).
-Running one-shot workers and temporary errands hold their project by name in live
-state only, so rename and removal wait until they end. Names of in-memory errand
-projects stay reserved against new and renamed projects.
+remains, including those of stopped sessions. A successful removal archives the
+[board](project-boards.md).
 
-Configured temporary projects persist until removed. Library errands use in-memory
-project records discarded with the session. Their directories follow the host's `/tmp`
-cleanup policy rather than session deletion.
+Running one-shot workers and temporary errands hold their project by name in live state
+only, so rename and removal wait until they end.
 
-The `projects` push carries the whole catalog: every project with its inspected
-checkouts (`ProjectCheckouts`, main first), so clients apply it and read nothing after a
-change or a connect. `projects::publish` only requests it: `CatalogPush` builds it
-detached, outside the caller's guards, and coalesces requests that land during a build
-into one more build, so the last push follows the last change and each push costs one
-inspection (two Git children per checkout) for all clients. The connect snapshot builds
-its own. `GET /api/projects?checkouts=true` answers the same catalog for a client's read.
+## Temporary projects
 
-Projects and worktrees allocate opaque IDs under the session boundary and worktree
-gate. Allocation accounts for retained storage and references; edits preserve identity.
-The format belongs to `storage_id.rs`. Mount safety belongs to
-[sandbox isolation](sandbox-isolation.md); editing to
-[Configuring agents](../docs/src/agents/configuring-agents.md).
+Temporary mode is fixed at creation. A configured temporary project persists until it is
+removed. A Library errand uses an in-memory project that goes with its session, and its name
+stays reserved against new and renamed projects. Their directories follow the host's `/tmp`
+cleanup, not the session.
+
+## The `projects` push
+
+The push carries the whole catalog: every project with its inspected checkouts, main first.
+Clients apply it and read nothing after a change or a connect.
+
+`projects::publish` only requests a push. `CatalogPush` builds it outside the caller's
+guards and turns the requests that arrive during a build into one more build. The last push
+therefore follows the last change, and one inspection serves every client. The connect
+snapshot builds its own. `GET /api/projects?checkouts=true` answers with the same catalog.
+
+## Identity
+
+Projects and worktrees get opaque IDs under the session boundary and the worktree gate.
+Allocation takes retained storage and references into account, and edits keep the ID.
+`storage_id.rs` owns the format.

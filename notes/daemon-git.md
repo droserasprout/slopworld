@@ -1,63 +1,83 @@
 # Daemon Git boundary
 
-`slopd/src/git/` owns host-side inspection and restricted Git execution. Inspection
-must not execute repository helpers or mutate repository/global configuration.
-Required filters or unavailable enforcement can make inspection fail. Agent launch
-policy is separate; see [sandbox](sandbox-isolation.md).
+`slopd/src/git/` owns inspection of repositories on the host and restricted Git execution.
+An inspection must never run a helper that the repository selects, and must never change
+repository or global configuration. It may therefore fail when a repository requires a
+filter, or when the restriction cannot be enforced. The policy for agents' own Git is in
+[sandbox](sandbox-isolation.md).
 
-Inspections, worktree operations and land start Git through `git/exec.rs`: the daemon
-spawns its own running image (`/proc/self/exe`) in a wrapper mode that a pre-main hook
-catches. The wrapper applies the seccomp filter (no new processes) to itself, then execs
-Git. Worktree mutations run under the same filter with no write confinement: refusing
-writes through agent-planted metadata symlinks would guard against a deliberate attack,
-which is outside the sandbox threat model. The exception is the Code screen's root-only
-actions (`git/mutation.rs`: stage, unstage, discard, commit), which start `git` directly
-and unfiltered, because they are the user's own Git and commit hooks must run. Never
-restrict a Git child with `pre_exec`: std then forks the whole daemon instead of using
-`posix_spawn`, which stalls every daemon thread for milliseconds per child and grows with
-the daemon's memory.
+## Starting Git
 
-Inspection paths are literal filesystem identities, not Git pathspec expressions.
-Unsupported UTF-8 paths fail explicitly rather than becoming replacement-character
-paths on the wire. Status parsing owns the row cap; shared process helpers bound
-stderr, and both readers remain owned by the request until child cleanup.
+Inspections, worktree operations and land start Git through `git/exec.rs`. The daemon spawns
+its own binary in a wrapper mode, which applies a seccomp filter against new processes to
+itself and then execs Git.
 
-Status requests never take `index.lock` (`GIT_OPTIONAL_LOCKS=0`): creating it can wait for
-the disk for tens of seconds under load, and blocks Git commands in the checkout meanwhile.
-Only the startup warmup saves Git's untracked cache.
+- **Never restrict a Git child with `pre_exec`.** The standard library then forks the whole
+  daemon instead of using `posix_spawn`. That stalls every daemon thread for milliseconds
+  per child, and longer as the daemon's memory grows.
+- Worktree changes run under the same filter without confining writes. Refusing writes
+  through metadata symlinks that an agent planted would guard against a deliberate attack,
+  which is outside the sandbox's threat model.
+- The Code screen's own actions (`git/mutation.rs`: stage, unstage, discard, commit) are the
+  exception. They are root-only and start `git` unfiltered, because they are the user's Git
+  and commit hooks must run.
 
-Nested repositories remain boundary rows; parent status does not recurse into their
-contents. Capped status exposes a lower-bound changed-path total and omits line
-counts, with completeness false. Optional count failure leaves status available.
+## Status
 
-`git/stamp.rs` stamps each status. The client's poll sends the stamp back; while it still
-matches, the reply carries no rows and the client does not ask for counts again. Anything
-new that the reply or its counts depend on must move the stamp, or clients keep stale rows.
+Paths are literal identities, not Git pathspecs. A path that is not UTF-8 fails explicitly
+instead of arriving with replacement characters.
 
-`git/patch.rs` serves the diff pane's bounded unified patch on a route outside the
-session boundary. Git failures carry its stderr to the pane. Untracked files must
-resolve inside the repository, and symlinks are diffed as links, never followed.
-Working-tree patches (`working`, `unstaged`) add untracked files with intent-to-add to
-a temporary copy of the index, so one diff covers them; the repository's index is
-never written.
+Status never takes `index.lock` (`GIT_OPTIONAL_LOCKS=0`). Creating that file can wait for
+the disk for tens of seconds under load, and blocks Git in the checkout meanwhile. Only the
+startup warmup saves Git's untracked cache.
 
-[Worktrees](daemon-worktrees.md) own checkout allocation/removal and metadata
-coordination. The Git UI (`web/src/views/browse/CheckoutTree.tsx`, `web/src/views/git/`) owns presentation and interpreting partial replies. Root-only POST /api/git resolves the configured checkout and verifies the expected repository root. Rust owns stage, unstage, discard and commit arguments, rename sources and current status validation.
-Mutations run the repository's hooks, so they get minutes, not seconds; a timeout sends
-SIGTERM before SIGKILL. They run in their own task, so a dropped request never kills
-a commit mid-hook. The worktree gate is held only while the checkout is resolved.
+Status parsing caps the rows. A capped status gives a lower bound of the changed paths,
+omits line counts and says it is incomplete. A failure to count lines leaves the status
+available. Nested repositories stay single rows; the parent does not look inside them.
 
-`git/watch.rs` follows a checkout so the Code screen reads status only after a change. It
-watches every folder status would look into, asking `check-ignore` which to skip, plus
-`HEAD`, the index, refs and the shared folder of a linked worktree; that folder's index is
-the main worktree's, so writes to it stay silent. `git/checkout_watches.rs` keeps one watch
-per checkout path for the whole daemon, shared by every socket that asks for it.
-Anything that can change the set of folders (ignore rules, a nested `.git`, queue
-overflow) walks the checkout again. Constant writes ask
-`check-ignore` at most every two seconds; an index change asks again about the skipped
-folders, which may hold tracked files now. Unwatched checkouts stay polled: more than 10,000
-folders, or no watches left in the kernel. Those two failures cost a walk, so the checkout
-is walked again only ten minutes later (doubling), or at once when the root is replaced.
-The registry keeps that backoff per path past the last subscriber: clients drop every
-checkout when a page is hidden and on reconnect. Its randomized test compares reading on
-reports with reading every time; `SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it.
+`git/stamp.rs` stamps each status, and the client's poll sends the stamp back. While it
+matches, the reply has no rows and the client does not ask for counts again. **Anything new
+that the reply or its counts depend on must move the stamp,** or clients keep stale rows.
+
+## Diffs
+
+`git/patch.rs` serves the diff pane's bounded patch outside the session boundary, and a
+failure carries Git's stderr to the pane. Untracked files must resolve inside the
+repository. Symlinks are diffed as links and never followed. Working-tree patches add
+untracked files with intent-to-add to a temporary copy of the index, so the repository's own
+index is never written.
+
+## Changes from the Code screen
+
+`POST /api/git` is root-only. It resolves the configured checkout, verifies the repository
+root, and builds the arguments in Rust from the current status. The worktree gate is held
+only while the checkout is resolved.
+
+These commands run the repository's hooks, so their time limit is minutes. A timeout sends
+SIGTERM before SIGKILL. Each runs in its own task, so a dropped request never kills a commit
+in the middle of a hook.
+
+## Watching a checkout
+
+`git/watch.rs` follows a checkout so that the Code screen reads status only after a change.
+`git/checkout_watches.rs` keeps one watch per checkout path for the whole daemon, shared by
+every socket.
+
+It watches every folder that status would look into, asking `check-ignore` which to skip. It
+also watches `HEAD`, the index, the refs and the shared folder of a linked worktree. The
+index in that shared folder belongs to the main worktree, so writes to it stay silent.
+
+- Anything that can change the set of folders walks the checkout again: ignore rules, a
+  nested `.git`, or a queue overflow.
+- Constant writes ask `check-ignore` at most every two seconds. An index change asks again
+  about the skipped folders, which may now hold tracked files.
+- A checkout with too many folders, or a kernel out of watches, stays polled. Finding that
+  out costs a walk, so the retry backs off from ten minutes, or happens at once when the
+  root is replaced. The backoff outlives the last subscriber, because clients drop every
+  checkout when a page is hidden and on reconnect.
+
+The randomized test compares reading on reports with reading every time.
+`SLOPWORLD_WATCH_FUZZ=SEEDSxSTEPS` lengthens it.
+
+[Worktrees](daemon-worktrees.md) own allocating and removing checkouts. The client side is
+`web/src/views/browse/CheckoutTree.tsx` and `web/src/views/git/`.

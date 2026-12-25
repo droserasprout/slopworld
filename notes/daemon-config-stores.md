@@ -1,50 +1,68 @@
 # Configuration ownership
 
-The daemon owns machine settings, workspace records, and the local endpoint
-descriptor. `slopctl endpoint add` saves remote endpoint credentials. Clients
-default to `local`; `--endpoint` selects a named endpoint for one invocation. Daemon
-edits go through APIs.
-[Paths](ops-paths.md) owns locations.
+The daemon owns machine settings, workspace records and the local endpoint descriptor.
+Changes go through its APIs; files edited offline are accepted at startup. [Runtime
+paths](ops-paths.md) owns locations, and the [compatibility policy](core-compatibility.md)
+applies to every format here.
 
-`config/` owns validation and client views; `storage/` owns records and recovery.
-`config/transactions/` owns commit and rollback. `application/configuration.rs`
-coordinates live validation, accepted state, and endpoint updates.
-`application/workspace.rs` owns transactions and the worktree mutation gate.
+| Module | Owns |
+| --- | --- |
+| `config/` | Validation and client views |
+| `config/transactions/` | Commit and rollback |
+| `storage/` | Records and recovery |
+| `application/configuration.rs` | Live validation, accepted state and endpoint updates |
+| `application/workspace.rs` | Workspace transactions and the worktree gate |
 
-`ConfigAuthority` holds accepted configuration, grants, and credential epochs under
-one lock. Startup loads workspace records once; runtime operations use accepted
-indexes. Settings and workspace files accept offline edits at startup. Independent
-[library](daemon-library.md) items support live reload: check membership and file
-revisions, recover the journal, then recheck before publication. Failed recovery
-retains the accepted catalog for retry. A changed sibling must not hide a deletion.
+`ConfigAuthority` holds the accepted configuration, grants and credential epochs under one
+lock. Startup loads workspace records once, and the running daemon uses accepted indexes.
 
-Patches preserve omitted settings; replacements preserve workspace records. Neither
-accepts inline workspace membership or library items. Unknown extensions survive
-without restoring cleared known fields. The redacted-token sentinel retains the
-secret; blank tokens fail. Only an absent settings file generates a first-start token.
-Root-authenticated API patches and `slopctl config set` may update bind and token.
-Bind changes take effect on restart; token rotation applies immediately and updates
-the local endpoint descriptor while remote peer credentials remain client-owned.
+## Settings edits
 
-Transactions bind paths to normalized roots and the settings filename. Recovery
-rejects changed mappings before writing. Startup reserves configured and recovery
-endpoints, including all usable DNS answers, before recovery. The data-root journal
-covers multi-record changes; [task batches](agent-tasks.md) commit independently.
-Recovery handles process interruption, not power-loss durability.
+- A patch keeps the settings it omits. A replacement keeps workspace records. Neither
+  accepts inline workspace membership or Library items.
+- Unknown keys survive an edit, without bringing back a known field that was cleared.
+- The redacted-token sentinel keeps the secret, and a blank token fails. Only a missing
+  settings file generates a first-start token.
+- Root API patches and `slopctl config set` may change the bind address and the token. The
+  bind takes effect on restart. Token rotation applies at once and updates the local
+  endpoint descriptor.
+- Credentials of remote daemons belong to the client and are saved by
+  `slopctl endpoint add`.
 
-Keep session/worktree guards and the persistence gate through commit, rollback,
-publication, and endpoint updates, including after requester cancellation. Announce
-changes afterward. Root and library operations cannot accept each other's revisions.
-Exclusive admission reloads before authorization under the session write guard;
-shared admission checks freshness before the read guard. Owned asynchronous work
-retains the configuration scope that authorized it.
+## Transactions
 
-`application/client_preferences.rs` owns the independent client preference
-document under the configuration root. Its shared layer and device overlays use
-one persisted revision, with atomic replacement before accepted state and the
-invalidation event publish. Saves skip the session boundary. The client owns preference JSON and overlay rules.
+A journal under the data root covers changes to several records. It binds its paths to the
+normalized roots and the settings filename, and recovery rejects a changed mapping before it
+writes. Recovery handles an interrupted process, not a power loss. [Task
+batches](agent-tasks.md#persistence) commit on their own.
 
-Use production stores and transaction owners in fixtures. See [projects](daemon-projects.md),
-[worktrees](daemon-worktrees.md), [lifecycle](daemon-session-lifecycle.md), and
-[host tabs](daemon-host-terminals.md) for record-specific rules; [Settings](ui-settings.md)
-for drafts; and [the API](../docs/src/reference/api.md) for public views.
+Before recovery, startup reserves the configured and recovery endpoints, with every usable
+DNS answer, so two daemons cannot recover the same store.
+
+Hold the session and worktree guards and the persistence gate through commit, rollback,
+publication and endpoint updates, even after the requester has gone. Announce the change
+afterward. Root and Library operations cannot accept each other's revisions.
+
+An exclusive admission reloads the configuration before it authorizes, under the session
+write guard. A shared admission checks freshness before it takes the read guard. Owned
+asynchronous work keeps the configuration scope that authorized it.
+
+## Library reload
+
+[Library](daemon-library.md) items support live reload. The reload checks membership and
+file revisions, recovers the journal, and checks again before it publishes. A failed
+recovery keeps the accepted catalog and is retried. A changed sibling must not hide a
+deletion.
+
+## Client preferences
+
+`application/client_preferences.rs` owns a separate document under the configuration root.
+Its shared layer and the device overlays use one persisted revision. The atomic replacement
+comes first, then the accepted state, then the event. Saves skip the session boundary. The
+client owns the JSON inside and the overlay rules.
+
+## Tests
+
+Use the production stores and transaction owners in fixtures. Record-specific rules are in
+[projects](daemon-projects.md), [worktrees](daemon-worktrees.md),
+[lifecycle](daemon-session-lifecycle.md) and [host tabs](daemon-host-terminals.md).

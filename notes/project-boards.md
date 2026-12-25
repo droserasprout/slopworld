@@ -1,32 +1,95 @@
 # Project boards
 
-The board store owns the SQLite transaction for each operation. The database keeps a write-ahead log, so a copy needs `boards.sqlite3-wal` too. Edits go through one writer connection; reads that archive nothing use a second, query-only connection, so they read the last commit instead of waiting for an edit's sync. A read that finds a board to archive goes to the writer. Without a write-ahead log every read uses the writer. A card belongs to its column and reaches its board through that column. Comments, activity, assignment, links, labels and checklist items follow the card ID. Labels are unique per card case-insensitively. Pictures live as BLOBs in the attachments table, so they leave with their card in the same transaction. Snapshots list metadata only; the bytes come from the attachment route, whose body limit is raised outside the buffering middleware. Priority and label changes and completed checklist items record activity; edits that change nothing record none. The store records activity in the same transaction as the card edit. Cross-column moves capture both column names at move time. Reordering within a column produces no transition. Insertions resolve the destination anchor under the write lock. Project IDs identify boards. Changing the prefix rekeys every card transactionally while relations continue to use the internal card ID. Each real key change replaces the card’s single lookup alias with its outgoing key. Prefix reservations and issuance counters survive archive deletion. Card creation advances the counter in the same transaction as insertion. Moves stay within the owning board. Task links reference assignment IDs and the task API owns their details. Card and worktree links are stored as IDs whichever writer made them: the store resolves a card by ID, key or former key on any board, and the boards handler hands it the project's checkouts (`main` and each worktree record) so a worktree resolves by ID, name or path. A new link to an unknown target or to the card itself is refused; an unlink matches every form an older link may hold and fails when nothing was linked. Card link targets resolve on every board, including boards outside a scoped agent's selection, so a refused link tells the agent that no such key exists anywhere.
+`application/boards/` stores every board in `boards.sqlite3`. No board operation controls a
+session or a worktree. See the [Board guide](../docs/src/workspace/board.md) and the [API
+contract](../docs/src/reference/api.md#project-boards).
 
-A column may hold a role (`column_roles`, one row per typed column, unique per board): backlog, ready, in_progress, review, blocked or done. Land, prime and `move-card --role` read roles; nothing guesses one from a column's name, so a board created before roles stays untyped until an Admin sets them. Setting a role another column holds is refused, never moved. New boards create Backlog, Ready, In progress, Review, Blocked and Done with their roles.
+## Boards and projects
 
-The board handler authorizes edits before any Git reads. When a move or restore into review or
-a worktree link in review needs a head, the writer rolls back and requests the
-specific ready worktrees it needs. The handler reads them outside the SQLite writer
-lock and retries, so a concurrent board edit cannot cause it to miss a new pin.
+A project ID identifies its board, and the accepted project configuration decides which
+boards exist. SQLite owns the display name, the prefix and whether the board is enabled.
+Disabling a board hides it and keeps its contents. Removing a project archives its board.
 
-An archived card keeps its column and position and carries `archived_ms`. Reads leave it out unless they ask for archived cards. When they ask, the snapshot lists it in the column's `archived_cards`, outside `cards`, so board views and drag code never meet it. Edits refuse an archived card except restore and delete, and no move may anchor before one. Mutation replies never include archived cards, so the client reads again when its catalog shows them. A catalog object records whether it was read with archived cards, and a conditional read reuses only a catalog of the same kind.
+Agent permissions combine an access level with a dynamic project selection and explicit
+board IDs. The daemon scopes reads, writes, mutation replies and reverse task lookups to
+that selection. A session lease keeps project membership stable through the commit, even if
+the client disconnects.
 
-A card's `created_ms` is set by add-card. `updated_ms` is set by schema triggers (`card_touched_*`) on activity inserts, comment edits and checklist changes, not by the `changed` stamp: key changes, review heads and reorders also mark a card changed for readers, but are not updates a person sees. An upgraded store took both times from each card's first and last timed activity, comment or picture; zero means unknown.
+A column may hold a role: backlog, ready, in_progress, review, blocked or done. Land, prime
+and `move-card --role` read roles, and nothing guesses one from a column's name. A role is
+unique on its board. Giving a column a role that another one holds is refused, never moved.
 
-Accepted project configuration owns project membership. Project Edit enables a board explicitly. SQLite owns its display name, prefix and enabled state. Disabling a board hides it and preserves its contents. Removing a project archives its active board. Saved agent permissions combine a board access level with a dynamic project selection and explicit board IDs. The daemon scopes reads, writes, mutation replies, and reverse task lookups to that selection. A session lease stabilizes project membership through board commit even if a client disconnects.
+## Cards
 
-The board and task views share ConversationReader for portraits, timestamp formatting, wrapping, and selection. The shared feed selects card transitions from board activity and takes task progress from the visible mailbox. Comment edits retain the entry ID, author and timestamp. Worktree links resolve display names from the scope catalog by worktree ID. Card links resolve archived cards and former keys too, so they keep their labels. Comments and activity carry daemon-recorded timestamps. Older entries retain an unknown time.
+- Comments, activity, assignment, links, labels, checklists and pictures follow the internal
+  card ID, so they survive a key change and leave with the card.
+- Changing the prefix rekeys every card in one transaction. Each card keeps its latest
+  outgoing key as its only alias. Prefix reservations and issued numbers survive the
+  deletion of an archive.
+- A move stays on its board. A move between columns records both column names; reordering
+  within a column records nothing. An edit that changes nothing records no activity.
+- `updated_ms` moves on activity, comment edits and checklist changes. Key changes, review
+  heads and reorders do not touch it, because they are not updates a person sees.
+- Pictures are BLOBs. Snapshots list only their metadata, and the attachment route serves
+  the bytes. That route raises its body limit outside the buffering middleware.
 
-Every transaction that changes rows bumps the persisted store revision once before commit, so an equal revision means an equal snapshot, across restarts too. The bump also stamps the new counter on each card the transaction changed (`cards.changed`): SQLite triggers on the card and every detail table mark it `-1`, and the bump replaces the mark. Position and column are not content, so a shifted or moved card is placed again without being resent; moves still change the card through their activity entry. A delta read answers an older revision of the same store and scope with every board, column and card place, and only cards stamped after it. The client keeps the rest from its held catalog and reads in full when a place names a card it does not hold, as after a board is shown again. A store from before stamps gains them with a new store identity, so no reader takes a delta across the upgrade. A scoped read's revision names the agent's visible boards, so a permission change is never answered as unchanged or as a delta.
+**Links.** Card and worktree links are stored as IDs, whoever wrote them. The store resolves
+a card by ID, key or former key on any board; the handler supplies the project's checkouts,
+so a worktree resolves by ID, name or path. A new link to an unknown target or to the card
+itself is refused. Card targets resolve outside a scoped agent's boards too, so a refusal
+tells the agent that no such key exists anywhere. Task links hold task IDs, and the task API
+owns their details.
 
-Card edits also write typed flow events into the `flow_events` outbox in the same transaction (`application/boards/outbox.rs`), so a refused or rolled-back edit leaves none; edits that change nothing write none, and payloads name cards by ID and key, never by their text. The editor's actor (host, the agent's stable identity, a flow run, the daemon) is resolved once at admission (`flow_events::admitted`) and carried in `Editor`; landing likewise carries it in `Lander` through the `worktree.landed` append and its board record, and worktree creation, removal and queued checks carry theirs in their requests (the daemon only for autonomous work), so a name reused mid-operation never takes the events over; the flow engine reads the outbox through `BoardOutbox` (see `application/flow_events`).
+**Archived cards** keep their column and position. Reads omit them unless asked, and then
+list them in `archived_cards`, outside `cards`, so board views and drag code never meet one.
+Every edit except restore and delete refuses an archived card, and no move may anchor before
+one. Mutation replies never include them, so a client that shows them reads again. A
+conditional read reuses only a catalog that was read the same way, with or without them.
 
-Flow runs' board edits carry a write token `run:index:seq` (`application/boards/once.rs`). The `flow_writes` table records it in the edit's own transaction with what the edit created, so a retried call answers the first attempt's result instead of editing again, and a refused edit records nothing. Tokens are pruned after 30 days. The HTTP handler and the flow executor share the edit application in `application/board_edits.rs`.
+**Review heads.** Entering a review-role column pins the HEAD of the card's worktree. The
+handler authorizes the edit before any Git read. When the writer finds that it needs a head,
+it rolls back and names the worktrees; the handler reads them outside the writer lock and
+retries. A concurrent edit therefore cannot make it miss a new pin.
 
-A snapshot picks its cards once, in a `WITH shown` clause built from only the filters the read sets, so a read of one card, a task's cards or a delta uses the indexes and never scans the board; every card query then joins `shown`. Summary reads leave comments and activity out and carry `comment_count`. Reads stay cheap only while card selection stays indexed: a filter written as `? IS NULL OR …` in a shared clause makes SQLite scan every card for every detail query. `slopd --perf-bench` measures full, summary, delta and one-card reads on thousand-card boards.
+## Reading and writing
 
-The web catalog holds summaries and follows deltas; an open card reads itself in full (`?card=ID`) while shown. `slopctl` reads the cards a command names, or summaries when it lists, so no command fetches every card's discussion. BoardView polls only while open. Mutations invalidate earlier reads; an edit's reply carries only the cards it touched, so the client reads the catalog again after each edit, as a delta. BoardView owns the card detail window and its selection. Selection follows the card ID across snapshots and survives navigation to a linked task. The browser’s visible viewport sets responsive canvas height when a keyboard is present.
+Each operation is one transaction, which also records its activity and its [flow
+events](flows-journal.md). Edits use one writer connection. Reads use a second, query-only
+connection, so they see the last commit instead of waiting for an edit's sync. A read that
+finds a board to archive goes to the writer, as does every read when the database has no
+write-ahead log. A copy of the database needs `boards.sqlite3-wal` too.
 
-See the [Board guide](../docs/src/workspace/board.md) and [API contract](../docs/src/reference/api.md#project-boards).
+**Revisions.** Every transaction that changes rows bumps the persisted revision once, so an
+equal revision means an equal snapshot, across restarts too. Triggers mark each changed card
+and the bump stamps it with the new counter. Position and column are not content, so a
+shifted card is placed again without being resent.
 
-Removing a task entry dismisses it across card and task feeds through the shared client preference `taskFeedDismissals`. The daemon retains task history.
+**Deltas.** A delta read answers an older revision with every board, column and card place,
+but only the cards stamped after it. The client keeps the rest, and reads in full when a
+place names a card it does not hold. A scoped read's revision names the agent's visible
+boards, so a permission change is never answered as unchanged or as a delta.
+
+**Card selection must stay indexed.** A snapshot picks its cards once, in a `WITH shown`
+clause built from only the filters that the read sets, and every other query joins `shown`.
+A shared filter such as `? IS NULL OR …` makes SQLite scan every card for every detail
+query. `slopd --perf-bench` measures the read shapes on boards of a thousand cards.
+
+**Who edited.** The editor's actor is resolved once, at admission (`flow_events::admitted`),
+and carried through the operation. Landing, worktree creation and removal, and queued checks
+carry theirs the same way. A name that is reused during an operation never takes over its
+events.
+
+**Flow runs** make their edits through `application/board_edits.rs`, as the HTTP handler
+does. Their edits carry a write token (`application/boards/once.rs`) that is recorded in the
+edit's own transaction, so a retried call gets the first attempt's result instead of editing
+again. A refused edit records no token.
+
+## Clients
+
+The web catalog holds summaries without comments and activity, and follows deltas. An open
+card reads itself in full with `?card=ID`. An edit's reply carries only the cards it
+touched, so the client reads the catalog again after it. `slopctl` reads the cards a command
+names, or summaries when it lists. No client command fetches every card's discussion.
+
+`BoardView` polls only while it is open, and owns the card window. The selection follows the
+card ID, so it survives a new snapshot and a visit to a linked task.

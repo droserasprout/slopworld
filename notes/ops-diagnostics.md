@@ -1,64 +1,77 @@
 # Diagnostics
 
-[slopctl](../docs/src/reference/slopctl.md) owns log/status commands;
-[troubleshooting](../docs/src/resources/troubleshooting.md) owns connection diagnosis.
+[slopctl](../docs/src/reference/slopctl.md) documents the log and status commands, and
+[troubleshooting](../docs/src/resources/troubleshooting.md) covers connections.
 [Capture](daemon-terminal-capture.md) owns exit evidence and reader recovery.
 
-`slopctl doctor` reports host readiness from the daemon's own environment
-(`doctor.rs`, `GET /api/doctor`): probes are read-only and time-boxed, and verdicts are pure
-functions of the gathered facts. Its exit status (1 on any `fail`) is a contract for the
-installer and container healthchecks; keep `fail` for checks that stop agents from starting
-or the daemon from being reached, and use `warn` otherwise.
+## Is the daemon healthy?
 
-The `slopd` systemd service uses `Type=simple`: readiness requires a listener, not active status.
-Its unit sets `SLOPD_LOG`; shell exports do not change the service filter. Sidecar logs
-format both Docker output streams, including stderr in JSON and combined output.
+`slopctl doctor` reports host readiness from the daemon's own environment (`doctor.rs`,
+`GET /api/doctor`). Its probes are read-only and limited in time, and its verdicts are pure
+functions of the facts gathered. The exit status is a contract with the installer and
+container health checks: 1 on any `fail`. Keep `fail` for what stops agents from starting or
+the daemon from being reached, and use `warn` for the rest.
 
-Daemon CPU mixes Tokio capture/input work and dedicated audio threads. A busy runtime
-thread cannot identify an agent. Tmux, control clients, and sandbox process trees have
-separate accounting. Pane PIDs identify agent trees; configured resource limits add
-systemd scopes that account for descendants. Unrestricted sessions lack that boundary.
+The systemd unit is `Type=simple`, so readiness means a listener, not an active unit. The
+unit sets `SLOPD_LOG`, and an export in a shell does not change it. Sidecar logs combine
+both Docker output streams, including in JSON.
 
-Every API response carries `Server-Timing` (`request_timing.rs`): `lock` (session boundary
-wait), `reload` (configuration reload), `body` (request buffering), `app` (the rest) and
-`total`. The phases are disjoint. A boundary taken in a spawned task counts as `app`.
-Requests over one second log at info under `slopd::requests`; `SLOPD_LOG=slopd::requests=debug`
-logs every request. A request dropped before its response (client timeout, closed tab,
-aborted fetch) logs as `cancelled request`, at info once it passed one second; slopctl gives
-up after 60 s, so a hang shows up there. With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
-The browser client keeps its own wall times beside these phases
-(`web/src/transport/requestTiming.ts`), on in development builds or with
-`localStorage["slopworld.requestTiming"] = "1"`, and records aborted or failed fetches with
-status 0 and an `outcome`. Read them with `slopRequests.summary()`. A
-large client-minus-server gap means network or browser connection queueing, not daemon work.
+## Slow requests
 
-Session holds of half a second or more log at info under `slopd::boundary`
-with `shared`, their owner (call site, or the owned operation's type) and, inside an API
-request, `request` (`METHOD route`); nested holds are not reported again. Every scoped
-request waits behind an exclusive hold, and behind a shared one once an exclusive caller
-queues, so check these lines first when scoped reads stall but `app` time is small.
-The unit gives `slopd` `CPUWeight=400` against the tmux service's default, which holds
-every agent. Weights only apply under CPU pressure (`/proc/pressure/cpu`).
+Every API reply carries `Server-Timing` with disjoint phases: `lock` (waiting for the
+session boundary), `reload` (configuration), `body` (buffering the request), `app`
+(everything else) and `total`. A boundary taken in a spawned task counts as `app`. See
+`request_timing.rs`.
 
-A panic hook logs every panic through tracing with its thread name. Supervision is per
-class (`fatal.rs`): a daemon-wide loop that ends, or a store lock poisoned mid-update (tasks,
-client preferences), stops serving gracefully and exits non-zero, so the service manager
-restarts the daemon and startup adopts the sessions. A panicking control reader drops its
-mirror and reattaches after the capture retry delay. Latches cleared only at a task's normal
-end (redraw queue, audio opener, Spotify feed) are cleared on unwind too. API failures carry
-the whole `anyhow` chain to the client; 5xx replies and `ack_result` failures are logged.
+- Slow requests log at info under `slopd::requests`, and `SLOPD_LOG=slopd::requests=debug`
+  logs all of them. A request dropped before its reply logs as `cancelled request`.
+  `slopctl` gives up after 60 s, so a hang shows up there.
+- With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
+- The browser client keeps its own times (`web/src/transport/requestTiming.ts`) in
+  development builds or with `localStorage["slopworld.requestTiming"] = "1"`. Read them with
+  `slopRequests.summary()`. When the client's time is much longer than the daemon's, the
+  request waited in the network or the browser.
+- Long session holds log under `slopd::boundary` with their owner. Every scoped request
+  waits behind an exclusive hold, and behind a shared one once an exclusive caller queues.
+  Look here first when scoped reads stall but `app` is small.
 
-Trace timers measure elapsed time, not thread CPU; counters measure work. Use CPU
-samples and stacks for attribution. [Redeploy](daemon-redeploy.md) owns service
-lifetimes; [sandbox](sandbox-isolation.md) owns resource limits.
+## CPU
 
-Audio health warnings cover CPAL-reported output errors and the daemon's source queue.
-PipeWire graph deadline misses can remain invisible to both; compare `pw-profiler`
-or `pw-top` counters with the daemon logs before ruling out playback glitches.
-Capture output-connection lifetime and suspend/resume when comparing runs: a fresh
-connection can behave differently from a long-lived one under the same graph quantum.
-The ignored `compares_sound_server_bridges` audio test drives both ALSA server paths
-with muted OST through the production format negotiation and queue; set
-`SLOPD_AUDIO_TEST_SOURCE` to reproduce a particular stream format. Its direct PipeWire
-output is diagnostic-only and bypasses the supported-device policy. External graph
-counters remain necessary.
+The daemon's CPU time mixes Tokio's capture and input work with dedicated audio threads, so
+a busy runtime thread does not identify an agent. Tmux, its control clients and the
+sandboxes are separate processes. A pane's PID identifies an agent's process tree. Resource
+limits add a systemd scope that accounts for descendants; a session without limits has no
+such boundary.
+
+The unit gives `slopd` a higher `CPUWeight` than the tmux service, which holds every agent.
+Weights apply only under CPU pressure (`/proc/pressure/cpu`).
+
+Trace timers measure elapsed time and not thread CPU. Counters measure work. Use CPU samples
+and stacks to attribute load.
+
+## Panics and faults
+
+A panic hook logs every panic with its thread name. What happens next depends on what broke:
+
+- When a daemon-wide loop ends, or a panic poisons a store's lock in the middle of an
+  update, the daemon stops serving and exits non-zero (`fatal.rs`). The service manager
+  restarts it, and startup adopts the sessions.
+- A control reader that panics drops its mirror and attaches again after the retry delay.
+- Latches that a task normally clears at its end (the redraw queue, the audio opener and the
+  Spotify feed) are cleared on unwind too.
+
+API failures carry the whole `anyhow` chain to the client. 5xx replies and `ack_result`
+failures are logged.
+
+## Audio
+
+Audio warnings cover output errors that CPAL reports and the daemon's own source queue.
+PipeWire can miss graph deadlines without either noticing, so compare `pw-profiler` or
+`pw-top` with the daemon's logs before you rule out glitches. When comparing runs, note how
+long the output connection has been open and whether the host was suspended: a fresh
+connection can behave differently from an old one.
+
+The ignored test `compares_sound_server_bridges` plays the soundtrack, muted, over both ALSA
+server paths through the production format negotiation and queue. `SLOPD_AUDIO_TEST_SOURCE`
+selects another source. Its direct PipeWire output is only for diagnosis and bypasses the
+supported-device policy.

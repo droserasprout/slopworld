@@ -1,10 +1,10 @@
 # Compatibility policy
 
-SlopWorld contracts support only their current format. Do not add migrations,
-historical-format fallbacks, or checks for retired storage locations. Update every
-affected participant and focused note when changing a contract. Each store owns
-schema validation and interrupted-transaction recovery.
+SlopWorld contracts support only their current format. Do not add migrations, fallbacks for
+old formats, or checks for retired storage locations. When a contract changes, update every
+participant and the note that describes it in the same change. Each store validates its own
+schema and recovers its own interrupted transactions.
 
-Concrete wire decisions belong to [wire protocol](protocol-wire.md), persistence
-decisions to [configuration stores](daemon-config-stores.md) and their focused
-catalog owners, and public route guarantees to the [API reference](../docs/src/reference/api.md).
+[Wire protocol](protocol-wire.md) owns wire decisions, [configuration
+stores](daemon-config-stores.md) and the focused catalog notes own persistence decisions,
+and the [API reference](../docs/src/reference/api.md) owns what public routes guarantee.

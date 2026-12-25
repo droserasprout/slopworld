@@ -1,53 +1,52 @@
 # Flows journal
 
-Two journals feed flows. The **event journal** records what happened in the workspace,
-for triggers and waits. The **run journal** records every call a run made, for replay
-([flows engine](flows-engine.md)).
+Two journals feed flows. The **event journal** records what happened in the workspace, for
+triggers and waits. The **run journal** records every call a run made, for replay ([flows
+engine](flows-engine.md#replay)). This note covers the event journal.
 
 ## Outboxes
 
-Events are facts, not commands. Each store appends its own, durably, after or with its
-own commit:
+Events are facts, not commands. Each store appends its own events durably.
 
-| Outbox | Where | Writers |
+| Outbox | Table | Writers |
 | --- | --- | --- |
-| `board` | `flow_events` in `boards.sqlite3` | The board store, in the edit's own transaction (`application/boards/outbox.rs`). A rolled-back edit leaves no event. |
-| `workspace` | `events` in `events.sqlite3` | Tasks after their disk sync, check runs and worktrees when final, decisions and runs (`application/flow_events/`). An append failure is logged and never fails the change. |
+| `board` | `flow_events` in `boards.sqlite3` | The board store, in the edit's own transaction. A rolled-back edit leaves no event. |
+| `workspace` | `events` in `events.sqlite3` | Tasks after their disk sync, check runs and worktrees when final, decisions and runs. |
 
-`flows/events.rs` owns the kinds, the payload encoding and the table schema;
-`application/flow_events/outbox.rs` owns the SQL shared by both tables. Each outbox has
-its own strictly increasing sequence. `FlowEvents::appended` wakes the engine after
-either grows.
+A failure to append to the workspace outbox is logged and never fails or undoes the change.
+Consumers therefore reread live state and never rely on having seen an event.
 
-## Event kinds
+`flows/events.rs` owns the event kinds, the payloads and the table schema.
+`application/flow_events/` owns the shared SQL, retention and the wake-up
+(`FlowEvents::appended`). Each outbox has its own strictly increasing sequence.
 
-`EventKind::name` is the dotted name trigger filters match: `card.created`, `card.moved`,
-`card.assigned`, `card.labeled`, `card.commented`, `card.checked`, `card.linked`,
-`card.updated`, `card.archived`, `card.removed`; `task.sent`, `task.status`,
-`task.finished`, `task.removed`; `check.finished`; `worktree.created`, `worktree.removed`,
-`worktree.landed`, `worktree.rebased`; `decision.asked`, `decision.answered`,
-`decision.withdrawn`; `run.started`, `run.finished`.
+## Payloads and filters
 
-Payloads hold identities and small values (card ID and key, column ID, name and role,
-labels), never card text or logs. A task update that keeps its status is no event.
-`filter.rs` matches a payload against a trigger; a filter it does not know never matches,
-so a newer trigger cannot fire more widely than written.
+`EventKind::name` is the dotted name that trigger filters match, such as `card.moved` or
+`task.finished`. Payloads hold identities and small values, never card text or logs. An edit
+that changes nothing and a task update that keeps its status are not events.
 
-## Positions
+`flows/filter.rs` matches a payload against a trigger, both for dispatch and for
+`wait_event`. A filter it does not know never matches, so a newer trigger cannot fire more
+widely than written.
 
-The engine keeps one read position per outbox in `flows.sqlite3` (`positions`), so events
-during downtime are handled after a restart. Each new page reads the active triggers again
-so flows enabled while draining a backlog can receive newly appended events. Reading does
-not remove events, so dry runs can replay them; retention in `application/flow_events` caps
-each outbox. Waits recheck live state to recover from missed events. Parked event waits
-keep their own scan positions in the executor (`executor/scans.rs`), seeded from their
-`WaitSpec` after a restart. At the deadline, an event wait that rejects its waking event
-scans the outboxes before timing out.
+## Read positions
+
+The engine keeps one position per outbox in `flows.sqlite3`, so events from a downtime are
+handled after a restart. Reading does not remove events, so dry runs can replay them. The
+active triggers are read again for each page, so a flow enabled while a backlog drains can
+receive new events.
+
+Parked event waits keep their own positions in the executor (`executor/scans.rs`), seeded
+from their `WaitSpec` after a restart. At its deadline, an event wait that rejects its
+waking event scans the outboxes before it times out.
 
 ## Actors and causes
 
-Every event names its `Actor`: `host`, an agent (stable identity and name), a run
-(`flow:NAME#RUN`) or `slopd`. Stores that record authors as text (board activity, task
-senders, worker parents) write the label; `Actor::run_label` parses it back into the
-event's `Cause`. The engine reads the cause's run depth to stop chains at
-`MAX_CHAIN_DEPTH` and to skip a flow's own effects.
+Every event names its actor: `host`, an agent by stable identity and name, a run
+(`flow:NAME#RUN`) or `slopd`. The actor is resolved once, when the change is admitted, so a
+name reused later never takes over an event.
+
+Stores that keep authors as text, such as board activity, write the label.
+`Actor::run_label` parses it back into the event's `Cause`. The engine reads the run depth
+from the cause to stop long chains and to skip a flow's own effects.

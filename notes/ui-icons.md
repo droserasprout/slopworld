@@ -1,20 +1,19 @@
 # UI artwork
 
-`assets/icons/manifest.toml` maps semantic action-icon slots to pinned Codicon glyphs or
-emoji. `tools/assets/web_icons.py`
-(`just generate-icons`) extracts the glyphs as SVG paths into `web/src/ui/icons/glyphs.ts`,
-with one common scale so relative glyph sizes survive. Emoji slots stay text. The icon
-font is a build input, not a runtime dependency; its source and checksums live under
-`assets/fonts/nerd-symbols/`.
+**Action icons.** `assets/icons/manifest.toml` maps semantic slots to pinned Codicon glyphs
+or emoji. `tools/assets/web_icons.py` extracts the glyphs as SVG paths into
+`web/src/ui/icons/glyphs.ts`, with one common scale so that their relative sizes survive.
+Emoji stay text. The icon font is a build input and not a runtime dependency; its source and
+checksums are in `assets/fonts/nerd-symbols/`.
 
-File icons are vendored Material Icon Theme SVGs under `assets/fileicons/`; the web
-client imports them directly and `tools/assets/fileicons.py` refetches them. Filename
-matches precede longest-extension matches.
+**File icons** are vendored Material Icon Theme SVGs in `assets/fileicons/`, imported
+directly by the client. `tools/assets/fileicons.py` fetches them again. A filename match
+wins over the longest extension match.
 
-`tools/assets/artwork.py` owns shared fitting and publication without rewriting equal
-bytes. `emoji_render.py` owns bundled Noto/Pango rendering for the icon's rose.
+**The application icon** (`assets/appicon/slopworld.png`) and the docs favicon share one
+robot-and-rose composition in memory; the favicon does not read a generated PNG.
+`emoji_render.py` draws the rose with the bundled Noto font and Pango.
+`tools/assets/artwork.py` owns fitting and publication, and does not rewrite equal bytes.
 
-The application icon (`assets/appicon/slopworld.png`) and docs favicon share the
-in-memory robot/rose composition; the favicon does not read a generated PNG. Use the
-`generate-appicon`, `generate-favicon`, and `generate-icons` just recipes;
-`generate-all` includes them.
+Use `just generate-icons`, `generate-appicon` and `generate-favicon`; `generate-all`
+includes them.

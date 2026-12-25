@@ -1,32 +1,37 @@
 # Daemon agent templates
 
-`application::AgentTemplates` owns catalog loading, mutation serialization, and
-cancellation-safe persistence/publication. Launches receive a read-only accepted
-catalog handle: committed edits appear through it and failed saves stay invisible.
-Application coordinates capture/instantiation and guarded draft registration;
-`agent_templates/` owns portable definitions and storage.
-Clients use APIs; locations belong to [configuration stores](daemon-config-stores.md).
+A template is a portable set of launch settings. `agent_templates/` owns definitions and
+storage. `application::AgentTemplates` owns catalog loading, serialized changes, and
+persistence that survives a cancelled request. Launches receive a read-only handle to the
+accepted catalog, so a committed edit appears through it and a failed save stays invisible.
 
-Templates copy launch settings once, with no source agent/project relationship, and
-name their command and sandbox presets; no definition is copied. Every launch resolves
-names against the live catalog (`config/resolution.rs`, `sandbox::presets_for`), so a
-preset edit reaches every agent at its next start. Unknown names reject the launch.
-Identity, credentials, runtime state, and project context are excluded; the destination
-supplies mounts. See [presets](daemon-presets.md).
+See the [API](../docs/src/reference/api.md#agent-templates), [client
+editors](ui-agent-templates.md) and [Configuring
+agents](../docs/src/agents/configuring-agents.md).
 
-Daemon-assigned versions reject stale edit/delete requests. Create/duplicate require
-an absent destination; deletion leaves instances intact. The committed index selects
-one generation directory. Without an index the catalog is empty, including after an
-interrupted first save; loading never scans direct files. A save keeps the committed
-and previous generations, for readers of the old index, and removes older ones.
+## What a template carries
 
-See [API](../docs/src/reference/api.md#agent-templates), [worker visibility](daemon-workers.md),
-[client editors](ui-agent-templates.md), and
-[Configuring agents](../docs/src/agents/configuring-agents.md).
+Creating an agent copies the settings once and keeps no link to the template or to a source
+agent. Identity, credentials, runtime state and project context are excluded; the
+destination supplies the mounts.
 
-Access switches (`allow`) and the app profile are portable settings and reach agents
-made from a template, its workers and captures. A worker's switches come from its
-template, never from the agent that spawned it.
+A template names its command and sandbox [presets](daemon-presets.md) and copies no
+definition. Every launch resolves the names against the live catalog
+(`config/resolution.rs`), so a preset edit reaches each agent at its next start. An unknown
+name rejects the launch.
 
-Initial Library Prompt names are portable settings; worker creation clears them.
-Content is resolved at process startup after auto-resume, rather than snapshotted.
+Access switches (`allow`) and the app profile are portable, so they reach agents and workers
+made from the template, and templates captured from an agent. A worker's switches come from
+its template, never from the agent that spawned it.
+
+Initial Library Prompt names are portable too, but creating a worker clears them. Their
+content is resolved at process startup, after auto-resume, and is never stored.
+
+## Storage
+
+Versions assigned by the daemon reject stale edits and deletes. Create and duplicate require
+that the destination does not exist. Deleting a template leaves its agents alone.
+
+The committed index selects one generation directory. Without an index the catalog is empty,
+including after an interrupted first save, and loading never scans the files directly. A
+save keeps the previous generation for readers of the old index and removes older ones.

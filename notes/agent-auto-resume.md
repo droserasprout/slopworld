@@ -1,18 +1,34 @@
 # Agent auto-resume
 
-`session.auto_resume` is opt-in and applies when slopd starts a fresh non-worker
-agent process. Adoption of an existing tmux pane does not replay it.
+`session.auto_resume` is opt-in. It applies when slopd starts a fresh process for a saved
+agent that is not a worker. Adopting a surviving tmux pane does not replay it. [Configuring
+agents](../docs/src/agents/configuring-agents.md) documents the setting and the picker.
 
-`session/lifecycle/resume.rs` gates startup replay on a Codex, Claude, or Pi command
-and a nonempty `.jsonl` transcript in that identity's private provider state.
-Discovery bounds traversal depth and entry count and ignores symlinks. Unsupported
-commands or missing history start fresh.
+## When it applies
 
-After startup settles, the daemon sends `/resume`, an input gap, and Enter. Once the
-picker has drawn a newer settled frame and earlier input has drained, a second Enter
-confirms the latest conversation. If startup never settles, the sequence is skipped
-and the keyboard hold is released. The supported CLIs share this sequence.
+`session/lifecycle/resume.rs` decides. The command must be Codex, Claude or Pi, and the
+agent's private provider state must hold a nonempty `.jsonl` transcript. Anything else
+starts fresh. Discovery bounds its depth and entry count and never follows a symlink,
+because the agent controls its own home directory.
 
-Setting and picker instructions belong to [Configuring agents](../docs/src/agents/configuring-agents.md).
-The client keyboard gate belongs to terminal input (`web/src/views/terminal/`); ordered
-input ownership belongs to [session state](daemon-session-state.md).
+A manual Resume uses the same sequence under lifecycle admission. It overrides the saved
+preference in the launch plan only, and it is refused before launch when there is no history
+to resume.
+
+## The sequence
+
+`session/delivery.rs` drives it:
+
+1. After startup settles, it types `/resume`, waits an input gap and sends Enter, which
+   opens the picker.
+2. Once a newer, nonblank frame has settled and the earlier input has drained, a second
+   Enter confirms the latest conversation. Its admission rechecks the frame and the run.
+3. The resume is complete when another frame arrives with a ready composer. A drained input
+   queue alone is not evidence that a conversation resumed.
+
+Keyboard input is held until the sequence ends. The resume and the initial Library Prompt
+share one startup deadline, which bounds that hold. On timeout the daemon dismisses the
+picker of that run, releases the input and logs a warning.
+
+Auto-resume is startup control, so it takes no part in title capture. The client's keyboard
+gate belongs to `web/src/views/terminal/`.

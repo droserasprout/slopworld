@@ -1,38 +1,49 @@
 # Agent credentials and permissions
 
 `slopd/src/credentials.rs` owns bearer identity and shared revocation state.
-`session/caps.rs` authorizes actions against the caller's current `AgentPermissions`.
-Root credentials retain administrative authority. Agent credentials supply self-access;
-manual grants and captured relationship flags cannot authorize other targets.
-Policy changes apply at the next admission or protected stream publication without
-restarting the agent. Already admitted effects retain their operation guards.
+`session/caps.rs` authorizes each action against the caller's current `AgentPermissions`,
+whose scopes `config/permissions.rs` defines. [Agent
+collaboration](../docs/src/agents/agent-collaboration.md) documents the permissions.
 
-Own-worker scope compares stable parent identity. Project scope compares the caller
-and target's accepted project, never terminal headers. Host terminals are excluded.
-Deletion excludes self. Worktree mutation checks policy and the caller's project;
-external registration remains root-only. Spawn-created checkouts use the same policy.
+## Who may act on what
 
-Root HTTP mutations drain uploads before acquiring the session boundary and recheck
-the captured root credential generation inside it. Token rotation invalidates pending
-mutations even if a later rotation restores the same token; accepted owned work retains
-the boundary through completion. Removing flow runs takes no boundary; its handler rechecks
-the credential after the upload instead. Root snapshots keep their independent read path.
+- The root credential has administrative authority. An agent credential grants access to the
+  agent itself, and its permissions decide the rest. No other flag or manual grant can
+  authorize another target.
+- "Own workers" compares stable parent identity. "Project" compares the accepted projects of
+  caller and target, never the terminal headers. Host terminals are excluded.
+- Deletion excludes the caller itself.
+- Changing a worktree needs both the permission and the caller's own project, and the same
+  policy covers checkouts created by a worker spawn. Registering an external checkout is
+  root-only.
 
-WebSockets retain the root credential generation for their whole lifetime. Command
-admission rechecks it under the session or terminal guard, and serialized publication
-rechecks it after waiting for the writer. Revocation interrupts snapshot initialization
-and commands still waiting for admission; admitted effects retain their guards through
-completion and cleanup.
+A policy change applies at the next admission or protected stream publication, without
+restarting the agent. An effect that was already admitted keeps its operation guards and
+completes.
 
-The CLI refuses HTTP redirects so bearer headers cannot reach another endpoint.
+## Rechecking the root credential
 
-Credentials live in `credentials.toml`. Launch, adoption, stop/exit, and identity
-invalidation own credential lifetime. Credentials never enter saved agent records or
-tmux snapshots. The credential store is excluded from sandbox mounts. Store writes remain private,
-and revocation propagates to previously resolved credentials.
-`ConfigAuthority` mutates a copy under a separate persist gate, writes it on a
-blocking thread, then swaps it in, so a slow disk cannot stall auth. New tokens work
-only once persisted; revocation flags are shared with the copy and apply at once.
+Token rotation must stop work that the old token started but that was not yet admitted. It
+counts as a new generation even if a later rotation restores the same token.
 
-See [workers](daemon-workers.md), [tasks](agent-tasks.md), and
-[Agent collaboration](../docs/src/agents/agent-collaboration.md).
+- Root HTTP mutations drain their upload before they take the session boundary, then recheck
+  the credential generation inside it. Accepted owned work keeps the boundary to completion.
+- Removing flow runs takes no boundary, so its handler rechecks the credential after the
+  upload.
+- Root snapshots keep their independent read path.
+- A WebSocket keeps its credential generation for life. Command admission rechecks it under
+  the session or terminal guard, and publication rechecks it after waiting for the writer.
+  Revocation interrupts snapshots and commands that still wait for admission.
+
+## Storage
+
+Credentials live in `credentials.toml`, which is private and never mounted into a sandbox.
+They never enter saved agent records or tmux snapshots. Launch, adoption, stop, exit and
+identity invalidation own a credential's lifetime.
+
+`ConfigAuthority` changes a copy under a separate persist gate, writes it on a blocking
+thread and swaps it in, so a slow disk cannot stall authentication. A new token works only
+once it is persisted. Revocation flags are shared with the copy, so a revocation applies at
+once, including to credentials that were already resolved.
+
+The CLI refuses HTTP redirects, so a bearer header cannot reach another endpoint.

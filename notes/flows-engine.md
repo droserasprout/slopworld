@@ -1,222 +1,182 @@
 # Flows engine
 
-Flows are durable Starlark programs (`slopd/src/flows/`). The user guide is
-[Flows](../docs/src/workspace/flows.md); events and outboxes are in
-[flows journal](flows-journal.md).
+A flow is a durable Starlark program (`slopd/src/flows/`).
+[Flows](../docs/src/workspace/flows.md) is the user guide, and [flows
+journal](flows-journal.md) covers events and outboxes. The headers of `flows/mod.rs` and
+`flows/engine/mod.rs` list the modules, and most modules explain their own stages. This note
+covers what spans them.
 
 ## Ownership
 
-| Module | Owns |
-| --- | --- |
-| `api/` | The typed Starlark surface: globals, namespaces, value types with strict attributes, `flow(...)` declarations, journal call names and their argument JSON. `call.rs` is the one door out: every workspace call goes through `invoke*` to a `CallHandler`. |
-| `engine/evaluate.rs` | The step function and its per-evaluation guards (operation limit, journal cap). |
-| `engine/replay.rs` | The `CallHandler` that answers from a run's journal. |
-| `engine/check.rs`, `engine/testing.rs` | The save-time check pipeline and `NAME_test.star` runs. |
-| `engine/isolate.rs` | Every evaluation of flow text in a `slopd flows-eval` child. |
-| `engine/runs.rs`, `store/` | Run tables in `flows.sqlite3`; `store` owns the schema and opening. |
-| `engine/capacity.rs` | Worker limits: the `reservations` table and every capacity decision over it, serialized per flow. |
-| `engine/service.rs` | The loop: one lane per run (steps serialized), at most 8 runs stepping, outbox reads, deadlines, 15 s re-checks, schedules, shutdown drain. |
-| `engine/step.rs`, `starts.rs`, `triggers.rs`, `actions.rs`, `dry.rs`, `views.rs` | One step; admitting a run (guards, inputs, key, caps); event and schedule dispatch; cancel/retry/skip/reassign and removing ended runs; dry runs that store nothing; run views for the routes. |
-| `engine/host.rs`, `engine/daemon.rs` | `EngineHost`, all the engine needs from the daemon (flow store, grants, outboxes, Inbox, clock); `DaemonHost` implements it, the tests fake it (`engine/harness.rs`). |
-| `exec.rs` | The engine/executor boundary: `Executor`, `RunContext`, `Checked`, `ChildRuns`. |
-| `executor/` | What each call does to the workspace, per namespace, and how each wait is re-checked. |
-| `decisions.rs` | Inbox decisions: validation, lifecycle, thread folding (a run's thread is its call site, not its journal index; a retried ask also takes its open question on the `run:<id>:<idx>` thread of earlier daemons). `application::inbox` owns notices, card activity and pushes. |
-| `diagram.rs` | The diagram, pure over the AST of the flow and the files it loads; drawn in the check's child. |
-| `filter.rs` | Whether an event matches a trigger; shared by trigger dispatch and `wait_event`. |
-| `templates.rs`, `templates/` | Built-in templates (Deliver) served in `FlowsReply.templates`, copied into projects, never linked. |
-| `library.rs` | The flow files (`<CONFIG>/flows/<project-id>/`): reads, change builders for the config journal, and the source copies kept by hash in `flows.sqlite3`. |
-| `access.rs` | Flow policy, pure: who reads and changes flows, what a save or settings change does to mode and approval, and a run's grant. |
-| `workspace.rs` | The live workspace checks of the check pipeline (templates, agents, prompts, columns). |
+- Every workspace call of a script goes through `api/call.rs` to a `CallHandler`.
+- The **engine** (`engine/`) owns replay, the run journal, waits, limits and scheduling. It
+  never touches the workspace.
+- The **executor** (`executor/`) owns what each call does to the workspace and how a wait is
+  checked again. It never writes the run journal. `exec.rs` is the only contract between the
+  two.
+- The engine reaches the daemon only through `EngineHost` (`engine/host.rs`), which tests
+  replace.
+- `application/flows.rs` coordinates the flow store: files, settings, approval and
+  publication.
 
-The executor never journals and the engine never touches the workspace: `exec.rs` is the
-only contract between them.
+A run acts as `flow:NAME#RUN`, through the same store calls and permission checks as an
+agent.
 
 ## Flow store
 
-`application/flows.rs` coordinates the store. Lock order everywhere: the session boundary
-first (shared for reads and starts, exclusive where configuration is written), then the store's
-write lock; nothing takes the boundary under the write lock, and nothing that may wait on an
-evaluation child runs under the exclusive boundary. A save, settings change or approval
-settlement prepares outside every lock (loads, checks and tests in children, kept by text);
-then save, delete, settings change and settlement each commit as one owned task
-(`Flows::exclusive`) holding the exclusive boundary and the write lock through revalidation
-(texts unchanged since preparation, or prepare again), commit and publication, so a cancelled
-request cannot release them early. Replies are built after both are released; a tick with
-only open approval requests takes neither. The router admits save and settings staged,
-holding no boundary while they prepare (the commit rechecks the credential, 401, and the
-caller, 403, under the boundary), and delete
-exclusively (`flow_request`). It commits a save's files and its settings in one config
-recovery journal (the reply is the prepared files' view), runs the
-maintenance tick (disk edits reloaded as the user's, approval requests settled) and
-serves the engine's flow reads (`engine::daemon::DaemonHost`). The engine admits a start (explicit, trigger, schedule,
-`flows.start`) or a dry run on one snapshot of the flow, read under the write lock: files,
-settings, approval and the grant that version's limits leave. The starter is
-authorized against that snapshot, a flow awaiting approval never starts On, and the run pins
-the snapshot's sources and `limits()` (run meta). A trigger start re-matches what fired (the
-event, or the schedule it carries) against that snapshot; a version that no longer declares it
-starts nothing, and the event or firing counts as consumed. The commit holds the write lock
-again (`hold`) and needs the flow to still exist, so a delete, which refuses while runs are
-live, never passes a start; the hold moves into the blocking admission, so a dropped start
-releases it only after its row is in. Each step's grant is `access::run_grant` of the pinned limits: a newer
-version of the flow never changes a live run's. A deleted file fails the run; a run with no
-pinned limits fails rather than act unnarrowed. A saved file whose check declares no flow is `Gone::Undeclared`. Check
-results are kept in memory only, so after a restart the engine's reads run checks again; a
-check that finds no free child (`CheckParts.settled` false) makes `saved` and `active` an
-`Err` (typed `EvalUnavailable`, so start, dry run, check and test answer 503), and an approval
-wait for the next tick: never a failed run, a dropped event, a paused
-schedule or a lost approval. Settings live in `ProjectCfg.flows` (mode, `approval`,
-`approval_request`), off the project and config wire views. An agent's request
-to turn on a flow that needs approval is an Inbox decision (`application/flows_approval.rs`,
-`about` a `flow` reference, `PROJECT/NAME`, which the Inbox opens on the flow page); a save
-withdraws it.
+A project's flows are files in `<CONFIG>/flows/<project-id>/`. Their mode and approval live
+in `ProjectCfg.flows`, outside the project and config views on the wire. Check results are
+kept in memory only.
+
+**Lock order.** Take the session boundary first (shared for reads and starts, exclusive to
+write configuration), then the store's write lock. Nothing takes the boundary under the
+write lock, and nothing that may wait on an evaluation child runs under the exclusive
+boundary.
+
+**Changes.** A save, a settings change or an approval prepares outside every lock, then
+commits as one owned task that checks the texts again. A save commits its files and settings
+in one recovery journal. The header of `application/flows.rs` has the details.
+
+**Starts.** A start or dry run is admitted on one snapshot of the flow: files, settings,
+approval and grant. The starter is authorized against it, and the run pins its sources and
+limits. A newer version of the flow never changes a live run. A trigger is matched again
+against the snapshot, and if that version no longer declares it, the event counts as
+consumed. The commit holds the write lock again, so it cannot pass a delete, which refuses
+while runs are live.
+
+**No free child.** A check that finds no free evaluation child is not a verdict. Requests
+answer 503 and approvals wait for the next tick. It never fails a run, drops an event,
+pauses a schedule or loses an approval. A flow whose file was deleted does fail its run, as
+does a run without pinned limits.
 
 ## Replay
 
-starlark-rust cannot suspend an evaluation, so a run never stays in the interpreter.
-`evaluate(sources, entry, inputs, event, handler)` runs `main` from the top. Each API call
-takes the next journal entry: a recorded call must match by name and arguments and answers
-its recorded outcome; the first unrecorded call stops evaluation as `Step::Next(call)`. A
-mismatch is a divergence and fails the run. Between steps a run is only rows.
+Starlark cannot suspend an evaluation, so a run never stays in the interpreter. Between
+steps it is only rows. Each step runs `main` from the top, and each API call takes the next
+journal entry. A recorded call must match by name and arguments, and returns its recorded
+outcome. The first call without an entry stops the evaluation. A mismatch is a divergence
+and fails the run.
 
-Determinism rests on Starlark (no clock, randomness, I/O; ordered dicts) and on pinning:
-a run keeps the hashes of its entry file and every `load()`ed file, and replays against
-those texts. Editing a flow never moves live runs. Each new call replays every earlier
-one, so a run costs O(n²) lookups; keep recorded results small.
+This is deterministic because Starlark has no clock, randomness or I/O, and because a run
+replays against the hashes of the files it pinned, including every `load()`ed one. Each new
+call replays all earlier ones, so a run costs O(n²) lookups: keep recorded results small.
 
-The journal places a call by file and line (`evaluate::Place`), in a loaded file too, and the
-diagram's nodes carry the same pair. They match only when both come from the same versions:
-a run's page reads the flow with `?run=ID`, which takes the entry and the loads from the run's
-pins, not from what is saved now. `Evaluation::line` stays the entry's line, for messages and
-`run_flow`.
+The journal places a call by file and line, and so do the nodes of the diagram. They match
+only when both come from the same versions, so a run's page reads the flow with `?run=ID`,
+which takes the texts from the run's pins.
 
 `print` output is kept only from evaluations that produced a new call, so replays do not
-repeat log lines.
+repeat it.
 
 ## Isolation
 
-Builtins can allocate or loop inside one operation (`[0] * 2000000000`), so no
-in-process budget bounds them. Checks, tests, steps and dry runs run in `slopd flows-eval`
-children under `RLIMIT_AS`, `RLIMIT_CPU` and a wall-clock deadline, at most
-`min(CPUs, 4)` at once. A child that hits a limit is a diagnostic or a failed step
-(`Limit`); one the host could not run is retried (`Unavailable`). Live workspace checks
-need daemon state, so the parent runs them on the call sites the child returns. The daemon
-never parses flow text: diagrams come back with the check, and what each file loads (review
-hashes, loaders) is read in a child and kept by text hash (`library.rs`).
+A Starlark builtin can allocate or loop without end inside one operation, so no budget
+inside the process can bound it. Checks, tests, steps and dry runs therefore run in
+`slopd flows-eval` children with memory, CPU and time limits (`engine/isolate.rs`). A child
+that hits a limit is a diagnostic or a failed step. One that the host could not run is
+retried.
+
+The daemon itself never parses flow text. Diagrams and the list of loaded files come back
+from a child. Checks against live workspace state run in the parent, on the call sites that
+the child returns.
 
 ## Waits
 
-A waiting call parks the run with a `WaitSpec`. The executor's `check` reads state, not
-the event that woke it: a task already finished satisfies a task wait. The engine calls
-`check` with the waking event and, on every maintenance tick, with none; event waits then
-scan the outboxes from their own positions (`executor/scans.rs`). A send with `wait=True`
-leaves the task unfinished before it returns, so the next wait cannot see the previous
-result. A timeout is the call's error and fails the run; the state is read once more first, so
-what happened while no step ran wins. An unavailable read leaves the wait parked even
-past its deadline. Interrupted checks resume under their original IDs (`Checks::requeue`)
-only while the wait has time left and the current grant allows worktrees.
+A waiting call parks the run with a `WaitSpec`.
+
+- The executor's `check` reads state, not the event that woke it, so a task that has already
+  finished satisfies a task wait. The engine also calls it on every maintenance tick without
+  an event, and event waits then scan the outboxes from their own positions.
+- A send with `wait=True` leaves the task unfinished before it returns, so the next wait
+  cannot see the previous result. It returns the task however it ends, with `ok` false
+  unless it passed ([finish gate](agent-tasks.md#finish-gate)).
+- A timeout is the call's error and fails the run. The state is read once more first, so
+  whatever happened while no step ran wins. An unavailable read keeps the wait parked, even
+  past its deadline.
+- Interrupted checks resume under their original IDs, only while the wait has time left and
+  the current grant allows worktrees.
 
 ## Uncertain calls
 
-The engine records `started` before `execute` and the outcome after, so a call runs at
-most once. A `started` entry without an outcome after a restart re-executes when the
-executor calls it repeatable (reads, waits, board edits); otherwise the run turns `uncertain`
-and an Inbox decision asks "CALL may or may not have happened" (retry, skip, cancel). Retry
-and skip also come through `POST /api/runs/:id`; both run in the run's lane. Board edits carry a write token (`RUN:INDEX:N`), so their
-retry applies once. The route withdraws the decision first; an Inbox answer stored before
-that wins and the route is refused (409). A decision wait past its deadline is the same race:
-the engine withdraws, and an answer stored first (also one a restart found unread) is the
-call's outcome instead of the timeout. A run's ask without a default carries its deadline on
-the decision too, so the Inbox expires it (unanswered, `decision.withdrawn`) in the same
-transition that would refuse a late answer; the engine also compares the stored answer time.
-An answer the engine cannot read yet leaves the wait parked. A withdrawal that fails refuses
-the route's retry or skip and keeps the wait. A retried `ask.host` waits on its question when
-that is still open. During shutdown a run stops before its next call, which stays clean to
-start again.
+The engine records `started` before a call and its outcome afterward, so a call runs at most
+once. After a crash, a `started` entry without an outcome runs again only if the executor
+calls it repeatable (reads, waits and board edits, whose [write token](project-boards.md)
+makes a retry apply once). Otherwise the run becomes `uncertain`, and an Inbox decision
+offers retry, skip or cancel. During shutdown a run stops before its next call.
 
-What one outcome changes (journal entry, wait, status, a spawn's reservation) commits in one
-transaction, so a crash never leaves a parked ask `running`. A cancel, or any end that leaves
-open reservations, writes the terminal status and a `cleanups` row together; the run's lane
-(after any call of it returned) settles those reservations against the flow's live workers,
-runs the executor's cleanup for a cancel (decisions, open tasks) and deletes the row. A
-failed cleanup bumps `attempts`, and the lane, restart and the 15 s re-check retry it.
+An answer in the Inbox can race a route or a deadline, and the answer that was stored first
+wins:
 
-A cancel ends the run under the run's lock (`Engine::run_locks`). A step holds that lock from
-its final guard (grant read, run still live, clock) until the executor's future has been
-polled once, so a call either never starts or started before the cancel returns. Effects an
-executor issues after its first suspension are not covered: the `Executor` contract has no
-"dispatched" point, so those are the cleanup's to undo.
+- `POST /api/runs/:id` withdraws the decision before a retry or skip. If an answer was
+  already stored, or the withdrawal fails, the route is refused.
+- A decision wait past its deadline is withdrawn too, and a stored answer becomes the
+  outcome instead of the timeout. An answer that cannot be read yet keeps the wait parked.
+- An ask without a default carries its deadline on the decision, so the Inbox expires it in
+  the same step that would refuse a late answer.
+- A retried `ask.host` waits on its earlier question if that is still open.
+
+## Ending a run
+
+What one outcome changes commits in one transaction. An end that leaves work behind writes
+the final status together with a `cleanups` row. The run's lane then settles worker
+reservations, withdraws questions and, for a cancel, cancels the tasks the run sent. It
+retries until all of that is done (`engine/actions.rs`).
+
+A cancel takes the run's lock. A step holds the same lock from its final checks until the
+executor's future has been polled once, so a call either never starts or had started before
+the cancel returned. Effects that an executor issues after its first suspension are not
+covered; the cleanup must undo those.
 
 ## Removing runs
 
-Ended runs stay until the user removes them (`POST /api/runs/remove`, `runs::remove_runs`). The
-route is root-only, unlike the other run routes: an agent with the `flows` permission must not
-erase the record of what its flows did. Three kinds of run are kept:
+Ended runs stay until the user removes them (`POST /api/runs/remove`). The route is
+root-only, unlike the other run routes, because an agent must not erase the record of what
+its flows did. `runs::remove_runs` keeps a run that is live, one whose cleanup is pending,
+and one whose parent is live and may still read it.
 
-- a live run;
-- an ended run with a `cleanups` row: deleting it would cascade that mark away and leave its
-  tasks and questions open;
-- a run whose `parent` is live: the parent's `run.wait` reads its row.
-
-Children of a removed run lose their `parent` and are named in its push, since their rows changed;
-its decisions stay without a run. `counters` stay, so removing runs resets no start or worker
-quota.
-
-A run's row is also what keeps its trigger from starting the flow twice. The trigger can be read
-again after the removal: another flow's failing start holds the outbox position back, or a
-schedule's mark was not saved. `fired` keeps it until the position or mark passes it.
-
-An event whose causing run was removed starts a new chain: the depth counts from 1 again.
-
-The user waits for a removal, so it must not wait for a busy disk or hold anyone else up. With a
-WAL, its commit is not synced (`store::without_sync`): a power loss may bring the runs back, with
-their triggers, and nothing else. Every other write to `flows.sqlite3` stays synced, since a run's
-journal must not go back in time. The route takes no session boundary (`root_io_routes`).
+- Removing runs resets no start or worker quota.
+- A run's row keeps its trigger from starting the flow twice. When the row goes, `fired`
+  takes over until the outbox position or schedule mark has passed that trigger.
+- An event whose causing run was removed starts a new chain, counted from 1.
+- The user waits for this route, so its commit is not synced (`store::without_sync`) and it
+  takes no session boundary. A power loss may bring the runs back, with their triggers, and
+  nothing else. Every other write to `flows.sqlite3` stays synced, because a run's journal
+  must not go back in time.
 
 ## Safety
 
-- A run acts as `flow:NAME#RUN` with full permissions in its project narrowed by the
-  flow's `limits` (`access::run_grant`), read at every step and again right before each call
-  executes and before success, after every await (grant first, clock after): the flow gone, or
-  the wall time passed, fails the run there. `host_commands` is exactly the flow's
-  `limits(host_commands=)`.
-- Flows have no owner. What bounds an agent-written flow is the user's approval: an agent's
-  save of a flow, or of a file it loads (a flow whose loads cannot all be read counts as
-  loading every file), turns it Off with `FlowApproval::Pending`, and only the
-  user approves, by review hash. The user's save or settings change of a flow that loads a
-  pending file marks it the same way, and approving a flow approves the files it loads. A load no save has marked
-  (written on disk, or older than the marking) holds the flow all the same: starts, the active
-  flows and views derive the approval from the files they read (`access::effective_settings`),
-  never from the stored settings alone. A stored Approved parent of a pending file is not
-  grandfathered: earlier daemons approved the parent alone and kept no hash of what was
-  reviewed. Approving it again changes only the loaded files' settings. The guess that an
-  unparsable file loads everything only ever holds flows; it never grants. Approvals write to
-  `ProjectFiles::resolved_loads` alone, and `access::change_settings` refuses one while a file
-  the flow reaches does not parse, for the routes and for a settled Inbox question (which then
-  raises a notice). A library without `flow()` parses, so it stays approvable. Nothing else narrows a run to its author's permissions.
-- A flow's `key` input admits one live run per value (409 `live run RUN holds key KEY`).
-- The trigger event's value and the wall-time deadline are fixed at start and kept under
-  the reserved `$engine` inputs key (`engine/meta.rs`); views and evaluation strip it.
-- `host.run` resolves the program on the daemon's PATH, runs it without a shell, refuses
-  `PATH`, loader and shell-startup variables, and caps output.
-- Chain depth (`MAX_CHAIN_DEPTH = 5`) comes from event causes; a flow ignores its own
-  effects unless `self_trigger=True`.
-- Caps: 1000 journal entries per run, one operation limit per evaluation, wall time 7 days,
-  20 live runs and 60 starts a minute per flow by default; `workers_per_day` and
-  `live_workers` fail the `worker.spawn` call that would pass them (`engine/capacity.rs`).
-  Every capacity decision of a flow runs under its lock (`Engine::flow_locks`): read the
-  open reservations, then the host's live workers, then one transaction binds live workers
-  that no reservation names to their run's open reservation (a crash cut the spawn off),
-  decides, and journals and reserves the call or records the refusal. In use = open
-  reservations + live workers + agents bound since the read, deduplicated by agent identity;
-  per day = workers charged in the last day + open reservations. A reservation is `open`
-  until its spawn's outcome or wait binds it to the agent (charging the day, once) or an
-  error, a refused retry, an end before execution or the cleanup releases it. Only live runs,
-  and ended runs with a `cleanups` row, hold open reservations. A retried uncertain spawn
-  reuses its open attempt, or opens the next one when its original worker turned out to
-  exist; its limits come from a replay that reached it.
-- Dry-run previews and recorded dry starts read with the run's grant, so an agent or a run
-  may not dry-run a flow awaiting approval; the user may.
-  Typed agent inputs to child flows resolve by stable identity within the child's scope.
-- Dry runs read for real and answer writes with placeholders; a wait on a placeholder is
-  satisfied at once (`executor/dry.rs`).
-- Card text is untrusted input to prompts and commands.
+**Approval bounds what agents write.** Flows have no owner, and a run has full permissions
+in its project, narrowed only by the flow's `limits`. So an agent's save turns the flow, and
+every flow that loads the file, Off until the user approves the exact versions.
+`flows/access.rs` states the policy. Three points are easy to break:
+
+- Whether a flow awaits approval is derived from the files it reads
+  (`access::effective_settings`), never from stored settings alone. A load that no save has
+  marked still holds the flow.
+- A file that does not parse counts as loading everything. That guess may only hold a flow,
+  never approve one, and approval is refused while a file the flow reaches does not parse.
+- Approving a flow approves the files it loads.
+
+**Grants are read late.** `access::run_grant` is read at every step, right before each call
+and before success, after every await and with the clock last. A run whose flow is gone or
+whose wall time has passed fails there.
+
+**Dry runs** read for real and answer writes with placeholders; a wait on a placeholder is
+satisfied at once. They read with the run's grant, so an agent or a run may not dry-run a
+flow that awaits approval. The user may.
+
+**Chains.** Depth comes from the causes of events and is limited by `MAX_CHAIN_DEPTH`. A
+flow ignores its own effects unless it sets `self_trigger=True`.
+
+**Limits.** `engine/mod.rs` holds the default caps on journal entries, wall time, live runs
+and starts per minute. A `key` input admits one live run per value. Worker limits are
+decided under the flow's lock from reservations, which also cover a spawn that a crash cut
+off (`engine/capacity.rs`).
+
+**Host commands.** `limits(host_commands=)` lists exactly what `host.run` may run. It
+resolves the program on the daemon's `PATH`, uses no shell, refuses `PATH`, loader and
+shell-startup variables, and caps the output.
+
+**Card text is untrusted** input to prompts and commands. The trigger event and the
+wall-time deadline live under the reserved `$engine` input, which views and evaluation
+strip. Agents passed to child flows resolve by stable identity within the child's scope.
