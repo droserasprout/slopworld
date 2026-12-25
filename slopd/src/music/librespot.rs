@@ -149,7 +149,7 @@ impl Music {
         }
         let output = crate::process::run_bounded(
             tokio::process::Command::new("librespot").arg("--version"),
-            Duration::from_secs(3),
+            crate::clock::budget(Duration::from_secs(3)),
             crate::process::CaptureLimits {
                 stdout: 4096,
                 stderr: 4096,

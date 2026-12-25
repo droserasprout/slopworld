@@ -119,7 +119,7 @@ impl Music {
         }
         let output = crate::process::run_bounded(
             tokio::process::Command::new("ncspot").arg("--version"),
-            Duration::from_secs(3),
+            crate::clock::budget(Duration::from_secs(3)),
             crate::process::CaptureLimits {
                 stdout: 4096,
                 stderr: 4096,
@@ -260,7 +260,7 @@ fn volume_commands(volume: f32) -> String {
 }
 
 async fn snapshot(socket: &Path, volume: Option<f32>) -> Result<(bool, Option<String>)> {
-    tokio::time::timeout(Duration::from_millis(250), async {
+    tokio::time::timeout(crate::clock::budget(Duration::from_millis(250)), async {
         let mut stream = tokio::net::UnixStream::connect(socket).await?;
         if let Some(volume) = volume {
             stream.write_all(volume_commands(volume).as_bytes()).await?;

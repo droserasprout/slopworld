@@ -125,7 +125,7 @@ struct Inline {
 /// The caller's two-second count budget cannot cancel blocking reads, so stop at our own
 /// deadline and report the rest as uncounted.
 fn read_all(root: &Path, paths: Vec<String>) -> Inline {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + crate::clock::budget(Duration::from_secs(2));
     let mut read = Inline {
         counted: Vec::new(),
         deferred: Vec::new(),
