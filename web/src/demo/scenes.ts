@@ -8,7 +8,7 @@
 import type { AppContext } from "../app/context";
 import { gentleTips } from "../app/tips";
 import { openSessionEditor } from "../views/agents/SessionEditor";
-import { showCodeList } from "../views/browse/codeScreen";
+import { showCheckout } from "../views/browse/codeScreen";
 import { openFileView } from "../views/readers/targets";
 import { leaveScreens } from "../views/screens";
 import { groups, type LayoutNode } from "../workspace/layout";
@@ -507,6 +507,9 @@ function openFiles({ app }: Stage): void {
   }
 }
 
+/** The Code screen with the main checkout's changes unfolded. */
+const showChanges = (app: Stage["app"]) => showCheckout(app, { key: fileScope.scope, projectId: "p-slopworld" }, "git");
+
 /** Open the working-tree diff of `path` as the Git tab does, in the preview tab. */
 function openDiff({ app }: Stage, path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
@@ -833,7 +836,7 @@ const scenes: Record<string, Scene> = {
       await replaying();
       document.querySelector(".dialog")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
-      showCodeList(app);
+      showChanges(app);
       const diff = openDiff(stage, "slopd/src/sandbox/presets.rs");
       await wait(4000);
       await replaying();
@@ -998,7 +1001,7 @@ const scenes: Record<string, Scene> = {
   git: {
     setup(stage) {
       openFiles(stage);
-      showCodeList(stage.app);
+      showChanges(stage.app);
       // A phone shows one of the two: the tree, where the changes happen.
       if (innerWidth >= 600) openDiff(stage, "slopd/src/sandbox/plan.rs");
       void ambient(stage).catch(ended);

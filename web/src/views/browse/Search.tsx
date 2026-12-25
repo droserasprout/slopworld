@@ -7,7 +7,7 @@ import type { FileTarget } from "../../app/services/files";
 import type { SearchDraft, SearchGroup } from "../../app/services/search";
 import { writeClipboard } from "../../platform/clipboard";
 import type { SearchMatch } from "../../protocol/gen/slopworld_pb";
-import { HeadingRow, NoteRow, type RowAct, RowActions } from "../../sidebar/browse/BrowseRows";
+import { HeadingRow, NoteRow, type RowAct, RowActions, useFolds } from "../../sidebar/browse/BrowseRows";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { fail } from "../../ui/kit/failure";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
@@ -200,7 +200,7 @@ export function SearchResults() {
   const groups = useValue(search.results.value);
   const loading = useValue(search.results.loading);
   const submitted = useValue(search.submitted);
-  const folds = useValue(search.folds.collapsed);
+  const folded = useFolds(search.folds);
   const list = () => groups() ?? [];
   const projects = () => {
     const byProject = new Map<string, SearchGroup[]>();
@@ -239,7 +239,7 @@ export function SearchResults() {
               <HeadingRow
                 label={first().scope.project}
                 depth={0}
-                collapsed={folds().has(key())}
+                collapsed={folded(key())}
                 mainCheckout={merged()}
                 tooltip={
                   merged()
@@ -249,7 +249,7 @@ export function SearchResults() {
                 tail={merged() ? <span class="browse-figure dim">{first().matches.length}</span> : undefined}
                 onToggle={() => search.folds.toggle(key())}
               />
-              <Show when={!folds().has(key())}>
+              <Show when={!folded(key())}>
                 <For each={entries().filter((group) => loading() || hasResults(group))}>
                   {(group) => <Checkout group={group} merged={merged()} />}
                 </For>
@@ -269,7 +269,7 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
   const {
     services: { search },
   } = useApp();
-  const folds = useValue(search.folds.collapsed);
+  const folded = useFolds(search.folds);
   const main = () => props.group.scope.worktree === "main";
   const label = () => (main() ? "main" : props.group.scope.name);
   const base = () => (props.merged ? 1 : 2);
@@ -282,14 +282,14 @@ function Checkout(props: { group: SearchGroup; merged: boolean }) {
         <HeadingRow
           label={label()}
           depth={1}
-          collapsed={folds().has(props.group.scope.key)}
+          collapsed={folded(props.group.scope.key)}
           mainCheckout={main()}
           tooltip={`${label()}\n${props.group.matches.length} matching lines`}
           tail={<span class="browse-figure dim">{props.group.matches.length}</span>}
           onToggle={() => search.folds.toggle(props.group.scope.key)}
         />
       </Show>
-      <Show when={props.merged || !folds().has(props.group.scope.key)}>
+      <Show when={props.merged || !folded(props.group.scope.key)}>
         <Show
           when={props.group.error}
           fallback={
@@ -333,7 +333,7 @@ function MoreRow(props: { count: number; depth: number; onShow: () => void }) {
 function FileMatches(props: { group: SearchGroup; file: FileResult; depth: number }) {
   const app = useApp();
   const search = app.services.search;
-  const folds = useValue(search.folds.collapsed);
+  const folded = useFolds(search.folds);
   const key = () => fileKey(props.group, props.file.path);
   const target = (): FileTarget => ({ scope: props.group.scope, path: props.file.path });
   return (
@@ -343,9 +343,9 @@ function FileMatches(props: { group: SearchGroup; file: FileResult; depth: numbe
         role="treeitem"
         tabindex="-1"
         aria-level={props.depth + 1}
-        aria-expanded={folds().has(key()) ? "false" : "true"}
+        aria-expanded={folded(key()) ? "false" : "true"}
         style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
-        title={`${props.file.path}\n${props.file.total} matching lines\n\nClick to ${folds().has(key()) ? "unfold" : "fold"}.`}
+        title={`${props.file.path}\n${props.file.total} matching lines\n\nClick to ${folded(key()) ? "unfold" : "fold"}.`}
         onClick={() => search.folds.toggle(key())}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -353,14 +353,14 @@ function FileMatches(props: { group: SearchGroup; file: FileResult; depth: numbe
         }}
       >
         <span class="browse-chevron" aria-hidden="true">
-          <Icon slot={folds().has(key()) ? "chevron_right" : "chevron_down"} />
+          <Icon slot={folded(key()) ? "chevron_right" : "chevron_down"} />
         </span>
         <span class="browse-label">{props.file.path}</span>
         <span class="browse-tail">
           <span class="browse-figure dim">{props.file.total}</span>
         </span>
       </div>
-      <Show when={!folds().has(key())}>
+      <Show when={!folded(key())}>
         <For each={props.file.matches}>
           {(match) => <MatchRow target={target()} match={match} depth={props.depth + 1} />}
         </For>

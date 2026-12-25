@@ -17,7 +17,7 @@ export interface CheckoutHeading {
   readonly mainCheckout: boolean;
 }
 
-const projectKey = (scope: BrowseScope) => `project:${scope.projectId}`;
+export const projectKey = (scope: Pick<BrowseScope, "projectId">) => `project:${scope.projectId}`;
 
 /** A checkout's label: the worktree name, and its branch unless that has the same name. */
 export function checkoutLabel(scope: BrowseScope, branch?: string): string {
@@ -67,12 +67,15 @@ export function checkoutHeadings(
   return headings;
 }
 
-/** Folded headings and directories; everything starts open. */
+/** Folded headings and directories; everything starts open, or folded with `startsFolded`. */
 export class FoldState {
-  readonly collapsed = new Value<ReadonlySet<string>>(new Set());
+  /** Keys that are not as they started. */
+  readonly toggled = new Value<ReadonlySet<string>>(new Set());
+
+  constructor(readonly startsFolded = false) {}
 
   isCollapsed(key: string): boolean {
-    return this.collapsed.get().has(key);
+    return this.toggled.get().has(key) !== this.startsFolded;
   }
 
   toggle(key: string): void {
@@ -80,20 +83,15 @@ export class FoldState {
   }
 
   set(key: string, collapsed: boolean): void {
-    const current = this.collapsed.get();
-    if (current.has(key) === collapsed) return;
-    const next = new Set(current);
-    if (collapsed) next.add(key);
-    else next.delete(key);
-    this.collapsed.set(next);
+    if (this.isCollapsed(key) !== collapsed) this.setAll([key], collapsed);
   }
 
   setAll(keys: Iterable<string>, collapsed: boolean): void {
-    const next = new Set(this.collapsed.get());
+    const next = new Set(this.toggled.get());
     for (const key of keys) {
-      if (collapsed) next.add(key);
+      if (collapsed !== this.startsFolded) next.add(key);
       else next.delete(key);
     }
-    this.collapsed.set(next);
+    this.toggled.set(next);
   }
 }

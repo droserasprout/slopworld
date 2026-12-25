@@ -41,6 +41,30 @@ button.code-heading:hover,
   gap: 2px;
   margin-inline-start: auto;
 }
+.code-switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.code-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.code-switch button:hover {
+  color: var(--fg);
+}
+.code-switch button[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--fg);
+}
 .code-back {
   display: inline-flex;
   align-items: center;
@@ -105,9 +129,6 @@ button.code-heading:hover,
 }
 .browse-step:hover {
   background: var(--surface-3);
-}
-.browse-label.git-all-files {
-  color: var(--fg-muted) !important;
 }
 .code-empty {
   margin: auto;

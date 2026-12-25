@@ -6,7 +6,7 @@ import { createEffect, For, onSettled, Show, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { baseName, type FileTarget } from "../../app/services/files";
 import type { BrowseScope } from "../../app/services/projects";
-import { HeadingRow, NoteRow } from "../../sidebar/browse/BrowseRows";
+import { HeadingRow, NoteRow, useFolds } from "../../sidebar/browse/BrowseRows";
 import { FileRowActions } from "../../sidebar/browse/FileRowActions";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { TabAction } from "../../sidebar/TabAction";
@@ -14,7 +14,6 @@ import { Icon } from "../../ui/kit/Icon";
 import { openMenu, openMenuUnder } from "../../ui/kit/overlay";
 import { useValue } from "../../ui/reactive";
 import { fileMenu, openFile } from "../files/FileMenu";
-import { openTrees, setTreeOpen } from "./codeScreen";
 import { fileIcon } from "./fileIcons";
 
 /** The Dotfiles / Gitignored filter. */
@@ -61,42 +60,12 @@ export function FilesFilter() {
 
 const INDENT = 11;
 
-/** A checkout's whole tree, folded under its changes until opened. */
+/** Every file of a checkout. */
 export function AllFiles(props: { scope: BrowseScope; depth: number }) {
-  const app = useApp();
-  const open = useValue(openTrees);
-  const shown = () => open().has(props.scope.key);
   return (
-    <>
-      <div
-        class="browse-row directory section"
-        role="treeitem"
-        tabindex="-1"
-        aria-level={props.depth + 1}
-        aria-expanded={shown() ? "true" : "false"}
-        style={{ "padding-inline-start": `calc(var(--space-2) + ${props.depth * INDENT}px)` }}
-        title="Every file of this checkout. Right-click to create one."
-        onClick={() => setTreeOpen(props.scope.key, !shown())}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          openMenu(
-            event.clientX,
-            event.clientY,
-            fileMenu(app, { scope: props.scope, path: "" }, true, { heading: true }),
-          );
-        }}
-      >
-        <span class="browse-chevron" aria-hidden="true">
-          <Icon slot={shown() ? "chevron_down" : "chevron_right"} />
-        </span>
-        <span class="browse-label git-all-files">All files</span>
-      </div>
-      <Show when={shown()}>
-        <div role="group" aria-label={`All files of ${props.scope.label}`}>
-          <Directory target={{ scope: props.scope, path: "" }} depth={props.depth} />
-        </div>
-      </Show>
-    </>
+    <div role="group" aria-label={`All files of ${props.scope.label}`}>
+      <Directory target={{ scope: props.scope, path: "" }} depth={props.depth} />
+    </div>
   );
 }
 
@@ -106,7 +75,7 @@ export function AllFiles(props: { scope: BrowseScope; depth: number }) {
 export function StorageRoot(props: { scope: BrowseScope }) {
   const app = useApp();
   const { files, projects } = app.services;
-  const collapsed = useValue(files.folds.collapsed);
+  const folded = useFolds(files.folds);
   const back = () => projects.storageFocus.set(null);
   return (
     <div class="browse-tree" role="tree" aria-label={props.scope.label} ref={keyboardRows}>
@@ -114,7 +83,7 @@ export function StorageRoot(props: { scope: BrowseScope }) {
         label={props.scope.label}
         depth={0}
         tooltip={props.scope.root}
-        collapsed={collapsed().has(props.scope.key)}
+        collapsed={folded(props.scope.key)}
         onToggle={() => files.folds.toggle(props.scope.key)}
         onMenu={(x, y) =>
           openMenu(x, y, [
@@ -124,7 +93,7 @@ export function StorageRoot(props: { scope: BrowseScope }) {
           ])
         }
       />
-      <Show when={!collapsed().has(props.scope.key)}>
+      <Show when={!folded(props.scope.key)}>
         <Directory target={{ scope: props.scope, path: "" }} depth={1} />
       </Show>
     </div>

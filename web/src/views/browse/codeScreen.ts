@@ -1,25 +1,29 @@
-//! The Code screen: a column with the open files, search and every checkout's changes and
-//! files (`CodeColumn`), beside the file on show. File panes in it carry `place: code`;
+//! The Code screen: a column with the open files, search and every checkout's files or
+//! changes (`CodeColumn`), beside the file on show. File panes in it carry `place: code`;
 //! others sit beside an agent. This module opens the screen and moves files between the two.
 
 import type { AppContext } from "../../app/context";
+import type { Layers } from "../../app/services/preferences";
 import type { BrowseScope } from "../../app/services/projects";
 import { Value } from "../../hub/value";
 import { narrowScreen } from "../../platform/narrow";
+import { projectKey } from "../../sidebar/browse/checkouts";
 import { CODE_PLACE, findPane, inCode } from "../../workspace/layout";
 import { leaveScreens } from "../screens";
 
 /** Search results replace the checkouts while on. */
 export const searching = new Value(false);
 
-/** Checkouts whose whole file tree is unfolded below their changes. */
-export const openTrees = new Value<ReadonlySet<string>>(new Set());
+/** What an unfolded checkout lists: all its files, or its changes and commits. */
+export type TreeMode = "files" | "git";
 
-export function setTreeOpen(key: string, open: boolean): void {
-  const next = new Set(openTrees.get());
-  if (open) next.add(key);
-  else next.delete(key);
-  openTrees.set(next);
+/** Device preference with the Files / Git switch. */
+const TREE_MODE = "codeTree";
+
+export const treeMode = (layers: Layers): TreeMode => (layers.device[TREE_MODE] === "files" ? "files" : "git");
+
+export function setTreeMode(app: AppContext, mode: TreeMode): void {
+  app.services.preferences.set("device", TREE_MODE, mode);
 }
 
 /** Show Code: the last file open in it, or its list when there is none or no room for both. */
@@ -43,11 +47,11 @@ export function toggleCode(app: AppContext): void {
   else if (!leaveScreens(app) && pane.view === "browse") app.workspace.close(pane.id);
 }
 
-/** Unfold a checkout and its files, so a revealed path has a row. */
-export function unfoldFiles(app: AppContext, scope: BrowseScope): void {
-  const { git } = app.services;
-  git.headings.setAll([`project:${scope.projectId}`, scope.key], false);
-  setTreeOpen(scope.key, true);
+/** Show Code with a checkout unfolded on its files or its changes. */
+export function showCheckout(app: AppContext, scope: Pick<BrowseScope, "key" | "projectId">, mode: TreeMode): void {
+  app.services.git.headings.setAll([projectKey(scope), scope.key], false);
+  setTreeMode(app, mode);
+  showCodeList(app);
 }
 
 /** The terminal a file can sit beside. */

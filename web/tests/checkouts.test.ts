@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowseScope } from "../src/app/services/projects";
-import { checkoutHeadings, checkoutLabel } from "../src/sidebar/browse/checkouts";
+import { checkoutHeadings, checkoutLabel, FoldState } from "../src/sidebar/browse/checkouts";
 
 const scope = (project: string, worktree: string, branch = ""): BrowseScope => ({
   key: `${project}/${worktree}`,
@@ -11,6 +11,20 @@ const scope = (project: string, worktree: string, branch = ""): BrowseScope => (
   name: worktree === "main" ? "Main checkout" : worktree,
   label: project,
   root: `/src/${project}/${worktree}`,
+});
+
+describe("fold state", () => {
+  it.each([false, true])("folds and unfolds keys from either start (folded: %s)", (startsFolded) => {
+    const folds = new FoldState(startsFolded);
+    expect(folds.isCollapsed("new")).toBe(startsFolded);
+    folds.toggle("a");
+    expect(folds.isCollapsed("a")).toBe(!startsFolded);
+    folds.setAll(["a", "b"], true);
+    expect([folds.isCollapsed("a"), folds.isCollapsed("b")]).toEqual([true, true]);
+    folds.setAll(["a", "b"], false);
+    expect([folds.isCollapsed("a"), folds.isCollapsed("b")]).toEqual([false, false]);
+    expect(folds.isCollapsed("new")).toBe(startsFolded);
+  });
 });
 
 describe("checkout headings", () => {

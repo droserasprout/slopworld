@@ -10,9 +10,10 @@ export async function openCode(page: Page): Promise<Locator> {
   return code;
 }
 
-/** Every checkout heading's own row, unfolded: the changes, then All files. */
-export async function openCheckout(page: Page): Promise<Locator> {
+/** The fixture checkout unfolded, on its changes unless told otherwise. */
+export async function openCheckout(page: Page, mode: "Files" | "Git" = "Git"): Promise<Locator> {
   const code = await openCode(page);
+  await code.getByRole("group", { name: "Show in checkouts" }).getByRole("button", { name: mode }).click();
   const root = code.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
   await expect(root).toBeVisible();
   if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
@@ -21,14 +22,7 @@ export async function openCheckout(page: Page): Promise<Locator> {
 
 /** The fixture checkout's own files, unfolded. */
 export async function openAllFiles(page: Page): Promise<Locator> {
-  const code = await openCheckout(page);
-  // The rows are siblings, and other projects have an All files of their own.
-  const all = code
-    .locator('.browse-heading:has-text("E2E-Checkout") ~ [role="treeitem"]')
-    .filter({ has: page.getByText("All files", { exact: true }) })
-    .first();
-  await expect(all).toBeVisible();
-  if ((await all.getAttribute("aria-expanded")) !== "true") await all.click();
+  await openCheckout(page, "Files");
   const files = allFiles(page);
   await expect(files).toBeVisible();
   return files;

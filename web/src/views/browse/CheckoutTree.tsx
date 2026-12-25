@@ -1,7 +1,8 @@
-//! The checkouts of the Code screen: each as a heading with its change
-//! counts, then Staged and Unstaged trees, and for a linked worktree ahead of the main
-//! worktree's branch a Committed tree from their merge base, and last all its files. An unfolded checkout follows the daemon's
-//! reports of changes to it: agents change working trees without telling the client.
+//! The checkouts of the Code screen: each as a heading with its change counts, folded at
+//! first. Below it are all its files, or with the switch on Git its Staged and Unstaged trees,
+//! and for a linked worktree ahead of the main worktree's branch a Committed tree from their
+//! merge base. A checkout with a heading on show follows the daemon's reports of changes to
+//! it: agents change working trees without telling the client.
 
 import type { JSX } from "@solidjs/web";
 import { createMemo, For, onSettled, Show, untrack } from "solid-js";
@@ -27,6 +28,7 @@ import {
   type RowAct,
   RowActions,
   useEmptyReason,
+  useFolds,
 } from "../../sidebar/browse/BrowseRows";
 import { type CheckoutHeading, checkoutHeadings } from "../../sidebar/browse/checkouts";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
@@ -35,32 +37,52 @@ import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { useValue } from "../../ui/reactive";
-import { editInEditor, fileActionItems, focusInFiles, openInItems, readerActions, viewFile } from "../files/FileMenu";
+import {
+  editInEditor,
+  fileActionItems,
+  fileMenu,
+  focusInFiles,
+  openInItems,
+  readerActions,
+  viewFile,
+} from "../files/FileMenu";
 import { canView } from "../files/fileTypes";
 import { FlowActivity } from "../flows/FlowActivity";
 import { commitStaged, mutateRepo, stageAll, unstageAll } from "../git/gitActions";
 import { diffAll, diffCommitted, openNodeDiff } from "../git/gitDiffs";
 import { CheckoutStatus } from "../projects/CheckoutStatus";
 import { openLandDialog } from "../projects/LandDialog";
+import { treeMode } from "./codeScreen";
 import { AllFiles } from "./FilesTree";
 import { fileIcon } from "./fileIcons";
 
-/** Heading keys of the shown checkouts: what Fold all folds. */
-function headingKeys(app: AppContext): string[] {
-  return checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true).map(({ key }) => key);
-}
+/** Headings of the selected checkouts: what Fold all folds. */
+const allHeadings = (app: AppContext) =>
+  checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true);
+
+/**
+ * The keys a heading folds. A project's only checkout shares the project's row, and keeps its
+ * fold when a worktree gives it a row of its own.
+ */
+const foldKeys = ({ key, scope }: CheckoutHeading) => (scope ? [key, scope.key] : [key]);
 
 export const checkoutFolds = {
   allFolded: () => {
-    const keys = headingKeys(currentApp());
-    return keys.length > 0 && keys.every((key) => currentApp().services.git.headings.isCollapsed(key));
+    const headings = allHeadings(currentApp());
+    return headings.length > 0 && headings.every(({ key }) => currentApp().services.git.headings.isCollapsed(key));
   },
-  setAll: (folded: boolean) => currentApp().services.git.headings.setAll(headingKeys(currentApp()), folded),
+  setAll: (folded: boolean) =>
+    currentApp().services.git.headings.setAll(allHeadings(currentApp()).flatMap(foldKeys), folded),
 };
 
 export const refreshCheckouts = ({ services: { git, projects, files } }: AppContext) => {
   for (const scope of projects.selected.get()) void git.fetch(scope);
   void projects.catalog.refresh();
+  files.refresh();
+};
+
+const refreshCheckout = ({ services: { git, files } }: AppContext, scope: BrowseScope) => {
+  void git.fetch(scope);
   files.refresh();
 };
 
@@ -71,24 +93,20 @@ export function CheckoutTree() {
   const { git, projects } = app.services;
   const scopes = useValue(projects.selected);
   const repos = useValue(git.repos);
-  const headingFolds = useValue(git.headings.collapsed);
+  const folded = useFolds(git.headings);
   const emptyReason = useEmptyReason();
   const headings = () => (repos(), checkoutHeadings(scopes(), (scope) => git.get(scope).branch || scope.branch, true));
-  const unfolded = () =>
+  // Folded checkouts too: their headings carry the change counts.
+  const shown = () =>
     headings()
-      .filter(
-        (heading) =>
-          heading.scope &&
-          !headingFolds().has(heading.key) &&
-          (!heading.parentKey || !headingFolds().has(heading.parentKey)),
-      )
-      .map((heading) => heading.scope!);
+      .filter(({ scope, parentKey }) => scope && (!parentKey || !git.headings.isCollapsed(parentKey)))
+      .map(({ scope }) => scope!);
 
   onSettled(() => {
-    // Opening the view reads every unfolded checkout again.
-    for (const scope of unfolded()) void git.fetch(scope);
-    git.follow(unfolded());
-    const stop = visiblePoll(app.hub.page, 1000, () => git.follow(unfolded()));
+    // Opening the view reads every checkout on show again.
+    for (const scope of shown()) void git.fetch(scope);
+    git.follow(shown());
+    const stop = visiblePoll(app.hub.page, 1000, () => git.follow(shown()));
     return () => {
       stop();
       git.follow([]);
@@ -104,9 +122,9 @@ export function CheckoutTree() {
       <div class="browse-tree" role="tree" aria-label="Checkouts" ref={keyboardRows}>
         <For each={headings()} keyed={(heading) => heading.key}>
           {(heading) => (
-            <Show when={!heading().parentKey || !headingFolds().has(heading().parentKey!)}>
-              <Heading heading={heading()} collapsed={headingFolds().has(heading().key)} />
-              <Show when={heading().scope && !headingFolds().has(heading().key)}>
+            <Show when={!heading().parentKey || !folded(heading().parentKey!)}>
+              <Heading heading={heading()} collapsed={folded(heading().key)} onToggled={() => git.follow(shown())} />
+              <Show when={heading().scope && !folded(heading().key)}>
                 <Checkout scope={heading().scope!} depth={heading().depth + 1} />
               </Show>
             </Show>
@@ -117,7 +135,7 @@ export function CheckoutTree() {
   );
 }
 
-function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
+function Heading(props: { heading: CheckoutHeading; collapsed: boolean; onToggled: () => void }) {
   const app = useApp();
   const git = app.services.git;
   const repos = useValue(git.repos);
@@ -131,8 +149,11 @@ function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
       mainCheckout={props.heading.mainCheckout}
       tooltip={ready() ? checkoutTooltip(repo()!) : props.heading.path || props.heading.label}
       onToggle={() => {
-        git.headings.toggle(props.heading.key);
-        if (props.heading.scope && !git.headings.isCollapsed(props.heading.key)) void git.fetch(props.heading.scope);
+        const { key, scope } = props.heading;
+        const fold = !git.headings.isCollapsed(key);
+        git.headings.setAll(foldKeys(props.heading), fold);
+        if (scope && !fold) void git.fetch(scope);
+        props.onToggled();
       }}
       onMenu={props.heading.scope ? (x, y) => openMenu(x, y, headMenu(app, props.heading.scope!)) : undefined}
       tail={repo() && ready() ? checkoutTail(repo()!) : undefined}
@@ -140,7 +161,7 @@ function Heading(props: { heading: CheckoutHeading; collapsed: boolean }) {
         props.heading.scope ? (
           <GroupActions
             acts={ready() && (repo()!.changed > 0 || !!repo()!.parent?.section) ? ["refresh", "diff"] : ["refresh"]}
-            run={(act) => (act === "diff" ? diffHeading(app, repo()!) : void git.fetch(props.heading.scope!))}
+            run={(act) => (act === "diff" ? diffHeading(app, repo()!) : refreshCheckout(app, props.heading.scope!))}
           />
         ) : undefined
       }
@@ -214,22 +235,19 @@ function bodyNote(repo: GitRepo): string | undefined {
   if (repo.loading && !repo.asked) return "Loading Git status";
   if (repo.error) return repo.error;
   if (!repo.asked) return "not read yet";
-  return repo.isRepo ? undefined : "not a git repository";
+  if (!repo.isRepo) return "not a git repository";
+  return repo.sections.length || repo.parent?.section ? undefined : "No changes";
 }
 
 function Checkout(props: { scope: BrowseScope; depth: number }) {
   const {
-    services: { git },
+    services: { git, preferences },
   } = useApp();
+  const layers = useValue(preferences.layers);
   const repos = useValue(git.repos);
   const repo = () => (repos(), git.get(props.scope));
   return (
     <>
-      <Show when={bodyNote(repo())}>
-        <NoteRow depth={props.depth} tone={repo().error ? "danger" : "faint"}>
-          {bodyNote(repo())}
-        </NoteRow>
-      </Show>
       <Show when={props.scope.worktree !== "main"}>
         <div class="git-flow-activity" style={{ "--depth": String(props.depth) }}>
           <FlowActivity
@@ -242,15 +260,21 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
           />
         </div>
       </Show>
-      <Show when={repo().isRepo && !repo().error}>
-        <For each={repo().sections} keyed={nodeKey}>
-          {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
-        </For>
-        <Show when={repo().parent?.section}>
-          {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
+      <Show when={treeMode(layers()) === "git"} fallback={<AllFiles scope={props.scope} depth={props.depth} />}>
+        <Show when={bodyNote(repo())}>
+          <NoteRow depth={props.depth} tone={repo().error ? "danger" : "faint"}>
+            {bodyNote(repo())}
+          </NoteRow>
+        </Show>
+        <Show when={repo().isRepo && !repo().error}>
+          <For each={repo().sections} keyed={nodeKey}>
+            {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
+          </For>
+          <Show when={repo().parent?.section}>
+            {(node) => <NodeRows repo={repo()} node={node()} depth={props.depth} />}
+          </Show>
         </Show>
       </Show>
-      <AllFiles scope={props.scope} depth={props.depth} />
     </>
   );
 }
@@ -263,9 +287,9 @@ function Checkout(props: { scope: BrowseScope; depth: number }) {
 function NodeRows(props: { repo: GitRepo; node: GitNode; depth: number; inSection?: boolean }) {
   const app = useApp();
   const git = app.services.git;
-  const folds = useValue(git.nodes.collapsed);
+  const folded = useFolds(git.nodes);
   const key = () => `${props.repo.scope.key}\n${nodeKey(props.node)}`;
-  const open = () => !folds().has(key());
+  const open = () => !folded(key());
   const expandable = () => props.node.section || (props.node.directory && props.node.kids.length > 0);
   const act = (action: RowAct) => runAct(app, props.repo, props.node, action);
   // Every poll replaces the repo object; rebuild the figures only when what they show changed.
@@ -521,10 +545,15 @@ function runAct(app: AppContext, repo: GitRepo, node: GitNode, action: RowAct): 
   }
 }
 
-/** The checkout heading menu. */
+/** The checkout heading menu, for what the switch shows below it. */
 function headMenu(app: AppContext, scope: BrowseScope): MenuItem[] {
   const git = app.services.git;
-  const items: MenuItem[] = [{ label: "Refresh", run: () => void git.fetch(scope) }];
+  if (treeMode(app.services.preferences.layers.get()) === "files")
+    return [
+      { label: "Refresh", run: () => refreshCheckout(app, scope) },
+      ...fileMenu(app, { scope, path: "" }, true, { heading: true }),
+    ];
+  const items: MenuItem[] = [{ label: "Refresh", run: () => refreshCheckout(app, scope) }];
   const repo = git.known(scope.key);
   if (repo) {
     items.push({

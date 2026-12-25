@@ -1,8 +1,9 @@
 # Git
 
-**Code** (**F2**) lists the changed files of every checkout in the [Project
-filter](project-worktrees.md#browse-several-checkouts). From there you can read diffs,
-stage, commit, and land a finished worktree. Git runs on the daemon's machine.
+In **Code** (**F2**), choose **Git** above the checkouts to list the changed files of every
+checkout in the [Project filter](project-worktrees.md#browse-several-checkouts). From there
+you can read diffs, stage, commit, and land a finished worktree. Git runs on the daemon's
+machine.
 
 ## Change review
 

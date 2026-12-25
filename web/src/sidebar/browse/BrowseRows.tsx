@@ -7,6 +7,7 @@ import { For, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { Icon, type IconSlot } from "../../ui/kit/Icon";
 import { useValue } from "../../ui/reactive";
+import type { FoldState } from "./checkouts";
 import "./browse.css";
 
 export type RowAct = "view" | "edit" | "diff" | "stage" | "unstage" | "discard";
@@ -134,6 +135,12 @@ export function NoteRow(props: { depth?: number; tone?: "faint" | "danger"; chil
 /** Right-aligned figures for a row or heading tail. */
 export function Figure(props: { tone: "dim" | "faint" | "yes" | "warn" | "bad"; children: JSX.Element }) {
   return <span class={["browse-figure", props.tone]}>{props.children}</span>;
+}
+
+/** Whether a key is folded, following the fold state. */
+export function useFolds(folds: FoldState): (key: string) => boolean {
+  const toggled = useValue(folds.toggled);
+  return (key) => toggled().has(key) !== folds.startsFolded;
 }
 
 /** Why the tree is empty, following every input the reason reads. */

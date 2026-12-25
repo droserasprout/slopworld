@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ErrorSchema, SessionConfigSchema, StoredStatesSchema } from "../src/protocol/gen/slopworld_pb";
-import { codeColumn, openAllFiles, openCode } from "./codeScreen";
+import { codeColumn, openAllFiles, openCheckout, openCode } from "./codeScreen";
 import { cleaned, expect, openClient, type Page, PROTOBUF, test } from "./fixtures";
 
 // Code panes with the shared code appearance and a storage folder rooted in Files.
@@ -63,7 +63,7 @@ test("a failed commit keeps the typed message, and the retry checks what the fie
   await git("add", "prompt-draft.txt");
   try {
     await page.getByRole("navigation", { name: "Screens" }).getByRole("button", { name: /^Code/ }).click();
-    const panel = page.getByRole("complementary", { name: "Code" });
+    const panel = await openCheckout(page);
     const heading = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
     await heading.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Refresh", exact: true }).click();

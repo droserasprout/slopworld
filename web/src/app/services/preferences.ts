@@ -9,7 +9,7 @@ import { DaemonHttpError } from "../../transport/types";
 
 export type Scope = "shared" | "device";
 export type PreferenceLayer = Readonly<Record<string, unknown>>;
-type Layers = Record<Scope, PreferenceLayer>;
+export type Layers = Record<Scope, PreferenceLayer>;
 
 export function object(value: unknown): PreferenceLayer {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as PreferenceLayer) : {};

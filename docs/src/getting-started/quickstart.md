@@ -54,10 +54,10 @@ be waiting for you, so look at what it says.
 
 ## Review the result
 
-1. Press **F2** to open **Code** and find your project. `hello-world.md` is listed among its
-   changes.
-2. Click it to see the diff. To see it rendered, click it under **All files**.
-3. If you like it, right-click it among the changes and choose **Stage**.
+1. Press **F2** to open **Code**, choose **Git** and unfold your project. `hello-world.md` is
+   listed among its changes.
+2. Click it to see the diff. To see it rendered, switch to **Files** and click it there.
+3. If you like it, go back to **Git**, right-click it and choose **Stage**.
 
 You can commit from the same place; see [Git](../workspace/review-changes.md).
 

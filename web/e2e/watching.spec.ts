@@ -50,21 +50,16 @@ async function quiet(seen: string[]): Promise<void> {
 const rows = (page: Page, name: string) =>
   region(page, name)
     .locator("[role=treeitem]")
-    .evaluateAll(
-      // "Git" is the changes alone: which page has All files unfolded is its own business.
-      (all, changes) =>
-        all
-          .filter((row) => !changes || !row.closest("[role=group]"))
-          .map((row) =>
-            [
-              row.getAttribute("aria-level"),
-              row.className.replace(/\b(cursor|selected|active|focused)\b/g, "").trim(),
-              row.textContent,
-            ]
-              .join(" ")
-              .replace(/\s+/g, " "),
-          ),
-      name === "Git",
+    .evaluateAll((all) =>
+      all.map((row) =>
+        [
+          row.getAttribute("aria-level"),
+          row.className.replace(/\b(cursor|selected|active|focused)\b/g, "").trim(),
+          row.textContent,
+        ]
+          .join(" ")
+          .replace(/\s+/g, " "),
+      ),
     );
 
 test("a watching browser and a polling one show the same files", async ({ page, browser }) => {

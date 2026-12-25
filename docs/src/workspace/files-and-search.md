@@ -6,9 +6,12 @@ checkouts you see.
 
 ## Browse and open files
 
-Files are under **All files** of each checkout. Click one to read it, or right-click it
-(long-press on touch) for **Edit** and the other actions. Markdown opens rendered; **View
-source** shows the text.
+Projects and checkouts start folded. Above them, **Files** lists every file of a checkout, and
+**Git** lists its [changes and commits](review-changes.md). This device remembers your choice.
+
+Choose **Files** and unfold a checkout. Click a file to read it, or right-click it (long-press
+on touch) for **Edit** and the other actions. Markdown opens rendered; **View source** shows
+the text.
 
 **Save** or Ctrl/Cmd+S writes your edits. If an agent changed the file in the meantime, copy
 your edits before you reload it.
@@ -37,9 +40,9 @@ review](review-changes.md#change-review).
 
 ## Manage files
 
-Right-click a file or folder to rename it, remove it or copy its path. Folders also have
-**New file**, **New folder** and **Shell here**. To run your own command on a file, add a
-[file action](library.md#file-actions).
+Right-click a file or folder to rename it, remove it or copy its path. Folders, and a
+checkout's heading while **Files** is on, also have **New file**, **New folder** and **Shell
+here**. To run your own command on a file, add a [file action](library.md#file-actions).
 
 ## Search workspace text
 

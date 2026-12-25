@@ -381,8 +381,9 @@ const COUNT_PASSES = 3;
 
 export class GitService {
   readonly repos = new Value<ReadonlyMap<string, GitRepo>>(new Map());
-  /** Checkout headings, then sections and directories keyed `${scope}\n${nodeKey}`. */
-  readonly headings = new FoldState();
+  /** Project and checkout headings of Code; they start folded. */
+  readonly headings = new FoldState(true);
+  /** Sections and directories of changes, keyed `${scope}\n${nodeKey}`. */
   readonly nodes = new FoldState();
   readonly busy = new Value(false);
   readonly #generation = new Map<string, number>();

@@ -1,6 +1,6 @@
 //! The Code screen's column: the open files, search, then the checkouts or the search results.
 
-import { onSettled, Show } from "solid-js";
+import { For, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
 import { visiblePoll } from "../../platform/pageVisibility";
 import { focusScreenContent } from "../../sidebar/browse/keyboardRows";
@@ -11,7 +11,7 @@ import { inCode } from "../../workspace/layout";
 import type { ViewDefinition } from "../registry";
 import type { Screen } from "../screens";
 import { CheckoutTree, checkoutFolds, refreshCheckouts } from "./CheckoutTree";
-import { searching, toggleCode } from "./codeScreen";
+import { searching, setTreeMode, type TreeMode, toggleCode, treeMode } from "./codeScreen";
 import { FilesFilter, StorageRoot } from "./FilesTree";
 import { OpenFiles } from "./OpenFiles";
 import { SearchForm, SearchResults, searchFolds } from "./Search";
@@ -22,13 +22,16 @@ const POLL_MS = 2000;
 
 export function CodeColumn() {
   const app = useApp();
-  const { files, git, projects, search, library } = app.services;
+  const { files, git, projects, search, library, preferences } = app.services;
   const active = useValue(searching);
   const storage = useValue(projects.storageFocus);
-  const checkoutsFolded = useValue(git.headings.collapsed);
-  const resultsFolded = useValue(search.folds.collapsed);
+  const checkoutsFolded = useValue(git.headings.toggled);
+  const resultsFolded = useValue(search.folds.toggled);
   const results = useValue(search.results.value);
   const scopes = useValue(projects.selected);
+  const layers = useValue(preferences.layers);
+  // A storage folder lists files whatever the switch says.
+  const mode = () => (storage() ? undefined : treeMode(layers()));
   let root!: HTMLElement;
   onSettled(() => library.items.retain());
   onSettled(() =>
@@ -46,14 +49,16 @@ export function CodeColumn() {
       <div class="code-lists">
         <OpenFiles />
         <div class="code-heading">
-          <Show when={active()} fallback={<span class="code-heading-label">Checkouts</span>}>
+          <Show when={active()} fallback={<TreeSwitch mode={mode()} />}>
             <button type="button" class="code-back" onClick={() => searching.set(false)}>
               <Icon slot="arrow_left" /> Back to checkouts
             </button>
           </Show>
           <span class="code-heading-actions">
             <Show when={!active()}>
-              <FilesFilter />
+              <Show when={mode() !== "git"}>
+                <FilesFilter />
+              </Show>
               <TabAction icon="refresh" tip="Refresh every checkout." run={() => refreshCheckouts(app)} />
             </Show>
             <FoldAction folded={folded()} setAll={folds().setAll} />
@@ -64,6 +69,35 @@ export function CodeColumn() {
         </Show>
       </div>
     </aside>
+  );
+}
+
+const MODES = [
+  { mode: "files", icon: "files", label: "Files", tip: "Show every file of the checkouts." },
+  { mode: "git", icon: "git", label: "Git", tip: "Show the changes and commits of the checkouts." },
+] as const;
+
+/** Files / Git: what the checkouts list. Neither is on over a storage folder, and either leaves it. */
+function TreeSwitch(props: { mode: TreeMode | undefined }) {
+  const app = useApp();
+  return (
+    <div class="code-switch" role="group" aria-label="Show in checkouts">
+      <For each={MODES}>
+        {({ mode, icon, label, tip }) => (
+          <button
+            type="button"
+            title={tip}
+            aria-pressed={props.mode === mode ? "true" : "false"}
+            onClick={() => {
+              app.services.projects.storageFocus.set(null);
+              setTreeMode(app, mode);
+            }}
+          >
+            <Icon slot={icon} /> {label}
+          </button>
+        )}
+      </For>
+    </div>
   );
 }
 

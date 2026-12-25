@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openAllFiles, openCode, openNotes } from "./codeScreen";
+import { allFiles, openAllFiles, openCheckout, openCode, openNotes } from "./codeScreen";
 import { expect, openClient, openHostShell, openNew, type Page, test } from "./fixtures";
 
 // Wave 3: the agent list, the Code screen and its open files, keys and the stopped grid.
@@ -226,8 +226,7 @@ test("the sidebar and palette open the corresponding preset creation forms", asy
 });
 
 test("Code lists untracked files under Unstaged for the checkout", async ({ page }) => {
-  const git = await openCode(page);
-  await expect(git.locator(".browse-heading").filter({ hasText: "E2E-Checkout" })).toBeVisible();
+  const git = await openCheckout(page);
   // No separate Untracked section: untracked files sit under Unstaged, marked "?".
   await expect(git.getByRole("treeitem").filter({ hasText: "Unstaged" })).toBeVisible();
   await expect(git.getByRole("treeitem").filter({ hasText: "Untracked" })).toHaveCount(0);
@@ -248,10 +247,35 @@ test("Search groups matches by checkout and file with line:column", async ({ pag
   await expect(search.getByText("No results.")).toBeVisible();
 });
 
+test("Code starts folded, and its switch shows files or changes", async ({ page }) => {
+  const code = await openCode(page);
+  const root = code.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
+  await expect(root).toHaveAttribute("aria-expanded", "false");
+  // A folded checkout still counts its changes.
+  await expect(root.locator(".browse-tail")).toHaveText(/\d/);
+  await root.click();
+
+  const pick = (name: string) => code.getByRole("group", { name: "Show in checkouts" }).getByRole("button", { name });
+  const section = code.getByRole("treeitem").filter({ hasText: /^Unstaged/ });
+  await expect(pick("Git")).toHaveAttribute("aria-pressed", "true");
+  await expect(section).toBeVisible();
+  await expect(allFiles(page)).toHaveCount(0);
+
+  await pick("Files").click();
+  await expect(pick("Files")).toHaveAttribute("aria-pressed", "true");
+  await expect(allFiles(page).locator(".browse-row").filter({ hasText: "editable.txt" })).toBeVisible();
+  await expect(section).toHaveCount(0);
+
+  // The device keeps the switch; the folds start over.
+  await page.reload();
+  await openCode(page);
+  await expect(pick("Files")).toHaveAttribute("aria-pressed", "true");
+  await expect(root).toHaveAttribute("aria-expanded", "false");
+});
+
 test("Code's header folds every checkout and filters dotfiles and Git-ignored files", async ({ page }) => {
-  const files = await openCode(page);
+  const files = await openCheckout(page, "Files");
   const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-  if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
 
   await files.getByRole("button", { name: "Fold all.", exact: true }).click();
   await expect(root).toHaveAttribute("aria-expanded", "false");
@@ -319,7 +343,7 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
   // The page loaded before the folder existed; list it afresh.
   await page.reload();
   await expect(page.locator(".status")).toHaveText("connected");
-  let files = await openCode(page);
+  let files = await openCheckout(page, "Files");
   const filter = files.getByRole("button", { name: /Click to (change the filters|choose which files to show)\./ });
   const dotfiles = page.getByRole("menuitemcheckbox", { name: "Dotfiles" });
   let shown: string | null = null;
@@ -329,8 +353,6 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
     shown = await dotfiles.getAttribute("aria-checked");
     if (shown !== "true") await dotfiles.click();
     await page.keyboard.press("Escape");
-    const root = files.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-    if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
     files = await openAllFiles(page);
     const dir = files.locator(".browse-row").filter({ hasText: "icon-probe" });
     await expect(dir).toBeVisible({ timeout: 60_000 });

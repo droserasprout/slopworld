@@ -13,7 +13,7 @@ import { describeError } from "../../protocol/wire";
 import { showNotice } from "../../ui/kit/notice";
 import { openTerminal } from "../agents/sessionUi";
 import { resolveCard } from "../board/boardModel";
-import { showCodeList } from "../browse/codeScreen";
+import { showCheckout } from "../browse/codeScreen";
 import { diffCommitted } from "../git/gitDiffs";
 import { openTask } from "../tasks/taskActions";
 
@@ -86,7 +86,7 @@ function openWorktree(app: AppContext, reference: string, label: string, project
     return;
   }
   projects.showProject(scope.project);
-  showCodeList(app);
+  showCheckout(app, scope, "git");
   // The Code screen reads its checkouts itself; this read only decides whether there is a diff.
   void git.fetch(scope).then(
     () => {
