@@ -400,6 +400,7 @@ def test_cli_removal_is_offline_and_never_opens_menu() -> None:
         patch.object(installer, 'release_version') as release,
         patch.object(installer, 'select_components') as menu,
         patch.object(installer, 'remove_packages') as remove,
+        patch('tools.host.release_installer.subprocess.run', side_effect=UserManager(active=False).run),
     ):
         installer.main()
     release.assert_not_called()
@@ -430,6 +431,7 @@ def test_mixed_cli_changes_install_before_removal_and_propagate_failure(failure:
         patch.object(installer, 'fetch_packages', side_effect=fetch),
         patch.object(installer, 'install_packages', side_effect=lambda *args: stage('install')),
         patch.object(installer, 'remove_packages', side_effect=lambda *args: stage('remove')),
+        patch('tools.host.release_installer.subprocess.run', side_effect=UserManager(active=False).run),
     ):
         if failure:
             with pytest.raises(OSError):
@@ -740,14 +742,18 @@ class UserManager:
         browsers: str = '',
         drop_ins: str = '',
         environment: str = '',
+        unit: str = '',
+        sessions: str = '',
     ) -> None:
         self.commands: list[list[str]] = []
         self.failing = failing
         self.state = state or ('active' if active else 'inactive')
         self.pair_failures = pair_failures
+        self.sessions = sessions
         self.answers = {
             'is-enabled': enabled,
-            'show': drop_ins,
+            '--property=FragmentPath': unit,
+            '--property=DropInPaths': drop_ins,
             'show-environment': environment,
             'web list': browsers,
         }
@@ -759,6 +765,8 @@ class UserManager:
             return subprocess.CompletedProcess(command, 1, '', 'refused')
         if 'is-active' in command:
             return subprocess.CompletedProcess(command, 0 if self.state == 'active' else 3, self.state + '\n', '')
+        if 'list-sessions' in command:
+            return subprocess.CompletedProcess(command, 0 if self.sessions else 1, self.sessions, '')
         if command[-3:] == ['enable', '--now', 'slopd.service']:
             self.state = 'active'
         for query, answer in self.answers.items():
@@ -970,3 +978,118 @@ def test_linger_flag_falls_back_to_sudo_without_prompting(tmp_path: Path) -> Non
     assert host.ran('sudo -n loginctl enable-linger ada')
     host = UserManager(failing='loginctl')
     assert not run_setup(host, installer.Setup(linger=True), tmp_path)
+
+
+PACKAGED_UNIT = '/usr/lib/systemd/user/slopd.service'
+
+
+def run_removal(
+    host: UserManager,
+    home: Path,
+    failure: BaseException | None = None,
+    manage_service: bool = True,
+    uid: int = 1000,
+) -> bool:
+    """Remove slopd with a fake package manager that logs beside the service commands."""
+
+    def remove(*arguments: object) -> None:
+        host.commands.append(['remove-packages'])
+        if failure is not None:
+            raise failure
+        (home / 'slopd.service').unlink(missing_ok=True)
+
+    with (
+        patch('tools.host.release_installer.subprocess.run', side_effect=host.run),
+        patch('tools.host.release_installer.os.geteuid', return_value=uid),
+        patch('tools.host.release_installer.shutil.which', return_value='/usr/bin/tmux'),
+        patch.dict('tools.host.release_installer.os.environ', {}, clear=True),
+        patch.object(Path, 'home', return_value=home),
+        patch.object(installer, 'remove_packages', side_effect=remove),
+    ):
+        return installer.remove_daemon(
+            installer.Host('debian', 'amd64', 'Host'), ['slopd', 'slopctl'], manage_service, True
+        )
+
+
+def enabled_unit(home: Path) -> Path:
+    """An enablement link to a unit file that the fake package manager removes."""
+    (home / 'slopd.service').touch()
+    link = home / '.config/systemd/user/default.target.wants/slopd.service'
+    link.parent.mkdir(parents=True)
+    link.symlink_to(home / 'slopd.service')
+    return link
+
+
+def test_removal_stops_the_daemon_first_and_clears_its_link(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    link = enabled_unit(tmp_path)
+    host = UserManager(unit=PACKAGED_UNIT, sessions='lead: 1 windows\nshell: 1 windows')
+    assert run_removal(host, tmp_path)
+    steps = [shlex.join(command) for command in host.commands]
+    stop, remove = steps.index('systemctl --user stop slopd.service'), steps.index('remove-packages')
+    assert stop < remove < steps.index('systemctl --user daemon-reload')
+    assert not link.is_symlink()
+    # Agents keep running; only the user stops them.
+    assert not host.ran('kill-server')
+    output = capsys.readouterr().out
+    assert 'still running in tmux: 2' in output and 'tmux -L slopworld kill-server' in output
+
+
+@pytest.mark.parametrize('failing,expected', [('', 'is running again'), ('start slopd.service', 'did not start again')])
+def test_failed_removal_starts_the_daemon_again_or_says_it_could_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], failing: str, expected: str
+) -> None:
+    link = enabled_unit(tmp_path)
+    host = UserManager(unit=PACKAGED_UNIT, failing=failing)
+    assert not run_removal(host, tmp_path, subprocess.CalledProcessError(1, ['apt']))
+    assert host.ran('systemctl --user start slopd.service')
+    assert link.exists()
+    assert expected in capsys.readouterr().out
+
+
+def test_cancelled_removal_starts_the_daemon_again(tmp_path: Path) -> None:
+    host = UserManager(unit=PACKAGED_UNIT)
+    with pytest.raises(KeyboardInterrupt):
+        run_removal(host, tmp_path, KeyboardInterrupt())
+    assert host.ran('systemctl --user start slopd.service')
+
+
+def test_failed_removal_leaves_a_stopped_daemon_stopped(tmp_path: Path) -> None:
+    host = UserManager(unit=PACKAGED_UNIT, active=False)
+    assert not run_removal(host, tmp_path, subprocess.CalledProcessError(1, ['apt']))
+    assert not host.ran('start slopd.service')
+
+
+def test_a_daemon_that_does_not_stop_is_not_removed(tmp_path: Path) -> None:
+    host = UserManager(unit=PACKAGED_UNIT, failing='stop slopd.service')
+    assert not run_removal(host, tmp_path)
+    assert not host.ran('remove-packages')
+
+
+def test_removal_leaves_a_source_installed_service_alone(tmp_path: Path) -> None:
+    link = enabled_unit(tmp_path)
+    host = UserManager(unit='/home/ada/.config/systemd/user/slopd.service')
+    assert run_removal(host, tmp_path)
+    assert link.is_symlink()
+    assert not host.ran('stop') and not host.ran('daemon-reload')
+
+
+@pytest.mark.parametrize('uid,manage_service', [(0, True), (1000, False)])
+def test_removal_by_root_or_without_service_never_touches_a_user_manager(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], uid: int, manage_service: bool
+) -> None:
+    host = UserManager(unit=PACKAGED_UNIT)
+    assert run_removal(host, tmp_path, manage_service=manage_service, uid=uid)
+    assert host.ran('remove-packages') and not host.ran('systemctl')
+    output = capsys.readouterr().out
+    assert ('systemctl --user stop slopd.service' in output) == (uid == 0)
+    assert ('kill-server' in output) == (uid == 0)
+
+
+def test_removal_without_a_user_manager_clears_the_link_and_prints_the_commands(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link = enabled_unit(tmp_path)
+    host = UserManager(failing='systemctl')
+    assert not run_removal(host, tmp_path)
+    assert host.ran('remove-packages') and not link.is_symlink()
+    assert 'systemctl --user stop slopd.service' in capsys.readouterr().out

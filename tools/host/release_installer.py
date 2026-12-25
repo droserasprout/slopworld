@@ -2,8 +2,9 @@
 
 Package managers own dependency resolution and system changes. After installing
 slopd, the installer brings up the user's service: it reloads and starts the unit,
-offers lingering, and prints the pairing link. Release packaging copies this file
-to install.py, so it must not import checkout modules.
+offers lingering, and prints the pairing link. Before removing slopd it stops the
+service. Release packaging copies this file to install.py, so it must not import
+checkout modules.
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ READY_TIMEOUT = 30.0
 # Arch mirrors drop a package as soon as a newer one replaces it, so older lists name missing files.
 STALE_LISTS_DAYS = 7
 PACMAN_LISTS = Path('/var/lib/pacman/sync')
+# Where every package puts slopd.service. A source install has its own copy under ~/.config.
+PACKAGED_UNITS = ('/usr/lib/systemd/user/', '/lib/systemd/user/')
 
 
 @dataclass(frozen=True)
@@ -483,6 +486,87 @@ def setup_daemon(setup: Setup, updated: bool, linger_directory: Path = Path('/va
     return ok
 
 
+def remove_daemon(host: Host, components: list[str], manage_service: bool, noninteractive: bool) -> bool:
+    """Remove packages that include slopd, and its user service with them; return False on failure.
+
+    The daemon stops first: once the unit file is gone, a reload by the package manager
+    drops KillMode=process, and stopping slopd could then kill agents with it. Enablement
+    changes only after the removal, so a failed one needs nothing but a start to undo.
+    """
+    root = os.geteuid() == 0
+    manage_service = manage_service and not root
+    unit = systemctl('show', '--property=FragmentPath', '--value', 'slopd.service') if manage_service else None
+    if unit and unit.stdout.strip() and not unit.stdout.startswith(PACKAGED_UNITS):
+        print(f'slopd.service is {unit.stdout.strip()}, not from the package, so it was left as it is.')
+        manage_service = False
+    state = service_state('is-active') if manage_service else ''
+    stopped = state in ('active', 'activating', 'reloading')
+    if stopped:
+        print('Stopping slopd before its package is removed. Agents and shells keep running in tmux.')
+        result = systemctl('stop', 'slopd.service')
+        if result.returncode != 0:
+            print(f'slopd did not stop: {result.stderr.strip() or result.returncode}', file=sys.stderr)
+            print('Nothing was removed. Stop it with systemctl --user stop slopd.service first.', file=sys.stderr)
+            return False
+    try:
+        remove_packages(host, components, noninteractive)
+    except (KeyboardInterrupt, subprocess.CalledProcessError) as error:
+        if stopped and systemctl('start', 'slopd.service').returncode == 0:
+            print('slopd was stopped for the removal and is running again.')
+        elif stopped:
+            print('slopd was stopped for the removal and did not start again.')
+            print_service_help()
+        if isinstance(error, KeyboardInterrupt):
+            raise
+        print(f'The packages were not removed: exit status {error.returncode}.', file=sys.stderr)
+        return False
+    print('Package changes completed.')
+    if root:
+        print("Running as root, so the user's service was not touched. As the user who ran slopd, run:")
+        print_service_cleanup()
+    elif manage_service:
+        remove_dangling_links()
+        # No answer means no user manager to ask, for example in a shell opened with su.
+        if not state or systemctl('daemon-reload').returncode != 0:
+            print('Could not reach your systemd user manager. If slopd still runs, run in a login session:')
+            print_service_cleanup()
+            return False
+    print_remaining_sessions()
+    return True
+
+
+def print_service_cleanup() -> None:
+    # `systemctl disable` refuses a unit whose file is gone, so name the link.
+    print('  systemctl --user stop slopd.service')
+    print('  rm -f ~/.config/systemd/user/default.target.wants/slopd.service')
+    print('  systemctl --user daemon-reload')
+
+
+def remove_dangling_links() -> None:
+    """Undo `systemctl --user enable` for a unit file that no longer exists."""
+    units = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'systemd/user'
+    for link in units.glob('*.wants/slopd.service'):
+        if link.is_symlink() and not link.exists():
+            link.unlink()
+            print(f'Removed {link}')
+
+
+def print_remaining_sessions() -> None:
+    """Agents outlive the daemon in tmux; stopping them stays the user's decision."""
+    socket = os.environ.get('SLOPD_TMUX_SOCKET') or 'slopworld'
+    command = ['tmux', '-L', socket]
+    if os.geteuid() == 0:
+        print('Agents and shells keep running in tmux until that user stops them:')
+    else:
+        if shutil.which('tmux') is None:
+            return
+        sessions = subprocess.run([*command, 'list-sessions'], capture_output=True, text=True, check=False)
+        if sessions.returncode != 0 or not (count := len(sessions.stdout.splitlines())):
+            return
+        print(f'Agents and shells still running in tmux: {count}. To stop them all:')
+    print(f'  {shlex.join([*command, "kill-server"])}')
+
+
 def systemctl(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['systemctl', '--user', *arguments], capture_output=True, text=True, check=False)
 
@@ -679,7 +763,7 @@ def main() -> None:
         help='Do not check for tmux 3.7 before installing slopd on Debian/Ubuntu',
     )
     parser.add_argument(
-        '--no-service', action='store_true', help='Do not reload, start or restart the slopd user service'
+        '--no-service', action='store_true', help='Do not reload, start, restart or stop the slopd user service'
     )
     linger = parser.add_mutually_exclusive_group()
     linger.add_argument(
@@ -732,8 +816,12 @@ def main() -> None:
                 if (advice := install_failure(host, error, refreshed)) is None:
                     raise
                 raise ValueError(advice) from error
-    remove_packages(host, plan.remove, explicit)
-    print('Package changes completed.')
+    if 'slopd' in plan.remove:
+        if not remove_daemon(host, plan.remove, not args.no_service, explicit):
+            sys.exit(1)
+    else:
+        remove_packages(host, plan.remove, explicit)
+        print('Package changes completed.')
     if 'slopd' in plan.install:
         setup = Setup(not args.no_service, args.linger, not args.no_pair, not explicit)
         if not setup_daemon(setup, updated='slopd' in installed):

@@ -34,27 +34,34 @@ or stop a host shell and open a new one, to move it to the new version.
 
 ## Removing
 
-1. Stop your agents and shells. They run in tmux and would otherwise outlive the daemon. You
-   can stop them all at once, and disable the daemon:
+Stop your agents and shells first. They run in tmux and outlive the daemon, and nothing below
+stops them for you. To stop them all at once:
 
-   ```sh
-   tmux -L slopworld kill-server
-   systemctl --user disable --now slopd.service
-   ```
+```sh
+tmux -L slopworld kill-server
+```
 
-   If you set `SLOPD_TMUX_SOCKET`, use its value instead of `slopworld`.
+If you set `SLOPD_TMUX_SOCKET`, use its value instead of `slopworld`.
 
-2. Remove the packages with the installer or your package manager. If you have the desktop
-   app, add `slopworld`.
+Then run the [installer](../installation/linux.md#interactive-installer) again and uncheck the
+components, or name them. If you have the desktop app, add `slopworld`.
 
-   ```sh
-   python3 install.py --remove slopd slopctl
-   sudo apt remove slopd slopctl      # Debian / Ubuntu
-   sudo pacman -R slopd slopctl       # Arch
-   sudo dnf remove slopd slopctl      # Fedora
-   ```
+```sh
+python3 install.py --remove slopd slopctl
+```
 
-3. Run `systemctl --user daemon-reload`.
+The installer also stops the daemon and removes the link that starts it at login. If you run
+it as root, it cannot do that for your user and prints the commands instead.
+
+With your package manager, disable the daemon yourself before you remove the packages:
+
+```sh
+systemctl --user disable --now slopd.service
+sudo apt remove slopd slopctl      # Debian / Ubuntu
+sudo pacman -R slopd slopctl       # Arch
+sudo dnf remove slopd slopctl      # Fedora
+systemctl --user daemon-reload
+```
 
 Your configuration, agents and boards stay on disk. To delete them too, remove the
 directories listed in [Paths and files](../reference/paths.md).

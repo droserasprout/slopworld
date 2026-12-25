@@ -263,7 +263,8 @@ python3 install.py --remove slopd slopctl
 
 Components you do not name stay as they are. `slopd` needs `slopctl`, so installing it
 installs both, and removing `slopctl` means removing both. Removal keeps your configuration
-and the dependencies.
+and the dependencies. It stops the daemon, but [not your
+agents](../maintenance/updates.md#removing).
 
 The installer answers the package manager's prompts itself and keeps existing configuration
 files. It cannot type your password, which is why `sudo -v` comes first.
@@ -273,7 +274,7 @@ files. It cannot type your password, which is why `sudo -v` comes first.
 | `--version VERSION` | Install this stable release instead of the latest |
 | `--linger` | Turn lingering on |
 | `--no-linger` | Leave lingering as it is and do not mention it |
-| `--no-service` | Do not reload, start or restart the service |
+| `--no-service` | Do not reload, start, restart or stop the service |
 | `--no-pair` | Do not print a pairing link |
 | `--no-tmux-check` | Skip the tmux version check on Debian and Ubuntu |
 
@@ -300,8 +301,12 @@ Without either lingering flag, the installer prints the command to turn it on. W
   failed to start or never ran, and prints a link while no browser is paired. A daemon that
   has run before and is now stopped or disabled stays off. The menu asks whether to start it,
   and without the menu the installer prints the command.
-- If you run it as root, it installs the packages and prints the service commands for you to
-  run as your own user.
+- Before it removes `slopd`, it stops the daemon, and starts it again if the packages cannot
+  be removed. After that it clears the link that starts the service at login. Agents and
+  shells keep running in tmux; it prints how many there are and the command to stop them. A
+  service that a source installation set up is left alone.
+- If you run it as root, it changes only the packages and prints the service commands for you
+  to run as your own user.
 - If any step fails, it exits with status 1.
 
 <a id="updating"></a>
