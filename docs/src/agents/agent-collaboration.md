@@ -1,102 +1,121 @@
 # Agent collaboration
 
-Tasks carry assignments and reports between agents; workers are agents spawned for
-one task. Saved permissions set each agent's access; host sessions use the root token.
+Agents work together through tasks. A task is an assignment with a status and a report at
+the end. You or an agent can send one to an existing agent, or start a worker for it: a new
+agent that exists for that one task.
 
 ## Worker delegation
 
-1. Save an agent with **Save as template**, or create a
-   [template](configuring-agents.md#templates) in Library.
-2. For an agent that spawns workers, enable delegation and pick allowed templates in
-   **Edit agent > Permissions**. Scoped agents use only those, in their own project;
-   the host uses any. Shell templates (`bash`, `zsh`) cannot spawn workers.
-3. Spawn, and keep the task ID:
+To start a worker yourself, right-click a project and choose **Spawn worker**, as in the
+[Quickstart](../getting-started/quickstart.md#spawn-a-worker-from-the-template). You need a
+[template](configuring-agents.md#templates) to make it from.
+
+To let an agent start workers:
+
+1. Open **Edit agent > Permissions** and enable **Allow spawning workers**.
+2. Pick the templates it may use. Shell templates such as `bash` cannot be workers.
+3. Tell the agent what to delegate. It uses the same commands as you do:
 
    ```sh
    slopctl template list --project repo
    slopctl worker spawn --project repo --template review "Review the README and report unclear setup steps. Do not edit files."
    ```
 
-4. Follow it with **Task: Open** in the command palette, or `slopctl task wait ID`.
+The command prints a task ID. `slopctl task wait ID` waits for the result, and **Task:
+Open** in the command palette shows it to you.
 
-The worker's first message tells it to run `slopctl task accept`, which prints the task
-and [how to report on it](../reference/slopctl.md#task-commands). Claude Code and Codex
-workers with the `briefing` app feature also get the
-[agent briefing](../reference/slopctl.md#agent-briefing) at start and after compaction;
-others are told to run `slopctl prime`. Its rules are in
-[Settings](../customization/settings.md#instructions). For file changes see [Git](../workspace/review-changes.md) and
-[worktrees](../workspace/project-worktrees.md#create-and-use-a-worktree). Cleanup,
-`--one-shot` and retries: [Workers and templates](../reference/slopctl.md#workers-and-templates).
+Workers that change files should get their own
+[worktree](../workspace/project-worktrees.md#create-and-use-a-worktree). An agent can start
+workers only in its own project; you can start them anywhere.
+
+A worker is told to run `slopctl task accept`, which prints the task and [how to report on
+it](../reference/slopctl.md#task-commands). Agents also get a
+[briefing](../reference/slopctl.md#agent-briefing) with the house rules, which you can
+[edit](../customization/settings.md#instructions). Claude Code and Codex read it by
+themselves when they start, if the `briefing` app feature is on. Others are told to run
+`slopctl prime`.
+
+[Workers and templates](../reference/slopctl.md#workers-and-templates) covers cleanup,
+one-shot workers and retries.
+
+### Follow-ups
+
+`slopctl task followup --id ID "Check the tests"` sends a message to the agent that has the
+task, as soon as it is ready for one. A follow-up can
+[reopen](../reference/slopctl.md#task-commands) a task that is `done` or `failed`. It does
+not work for canceled tasks, stopped workers or shell workers.
 
 ### Parent-worker access
 
-**Edit agent > Permissions** applies on Save, also to running workers and open
-connections. Templates only seed new agents.
+**Edit agent > Permissions** decides what an agent may do to others. Changes apply as soon
+as you save, also to running agents.
 
-| Permission | Scopes | Default |
+| Permission | Choices | Default |
 | --- | --- | --- |
-| Send follow-ups, Cancel tasks | Deny, Own workers, Project agents | Own workers |
-| Type in terminals; start, stop, restart; delete agents | same | Deny |
-| Manage worktrees (create, rename, remove) | Deny, Project worktrees | Deny |
-| Land worktrees (moves the base branch; needs Manage worktrees) | Deny, Project worktrees | Deny |
+| Send follow-ups, cancel tasks | Deny, Own workers, Project agents | Own workers |
+| Type in terminals; start, stop, restart; delete agents | Deny, Own workers, Project agents | Deny |
+| Manage worktrees: create, rename, remove | Deny, Project worktrees | Deny |
+| Land worktrees, which moves the main branch; needs Manage worktrees | Deny, Project worktrees | Deny |
 
-- Own workers are direct children of the parent's stable identity. Project agents
-  excludes host terminals.
-- Always allowed: reading own workers' diagnostics, own terminal and task updates, and
-  listing the project's worktrees. Never: deleting itself, or registering an external
-  checkout (root only).
-- Spawning, allowed templates and recursive spawning are separate switches, off by
-  default. A worker gets the stricter of its parent's and template's settings; editing
-  it does not change the parent.
+**Own workers** are those the agent started itself, not their workers in turn. **Project
+agents** does not include host shells.
 
-`slopctl task followup --id ID "Check the tests"` reaches a running interactive worker
-or an agent with a mailbox task, once it is ready. It can
-[reopen](../reference/slopctl.md#task-commands) a `done` or `failed` task. Canceled
-tasks, stopped workers and shell workers refuse it.
+Every agent can read its own terminal, tasks and its workers' diagnostics, and list the
+project's worktrees. No agent can delete itself or add an outside checkout as a worktree.
+
+Starting workers, the templates allowed and letting workers start their own are separate
+settings, all off by default. A worker gets the stricter of its parent's and its template's
+permissions. Editing the worker later does not change the parent.
 
 ## Task mailboxes
 
-Plan shared work on the [Board](../workspace/board.md). Hand a task to an existing
-agent with `slopctl task delegate AGENT "description"`. Arrival does not wake it; send
-a follow-up to deliver at once.
+To hand a task to an agent that already runs:
 
-- Sending a task or follow-up needs **Send follow-ups** for the recipient. Only the
-  root token sends as `host`, the user.
-- Only the recipient updates a task. **Cancel tasks** covers unfinished tasks of
-  recipients in scope; cancel never stops the process. Other rules:
-  [Task commands](../reference/slopctl.md#task-commands).
-- `slopctl task show ID` keeps every update across daemon restarts until the task is
-  removed. See [Task batch operations](../reference/api.md#task-batch-operations).
+```sh
+slopctl task delegate AGENT "description"
+```
+
+The task waits in the agent's mailbox and does not interrupt it. Send a follow-up if you
+want it noticed now. The sender needs the **Send follow-ups** permission for that agent.
+
+Only the recipient can update a task. Canceling a task does not stop the agent's process. A
+task keeps all its updates until it is removed, and `slopctl task show ID` prints them. More
+rules are under [Task commands](../reference/slopctl.md#task-commands), and the API can
+handle tasks [in batches](../reference/api.md#task-batch-operations).
+
+To plan work that is not a task yet, use the [Board](../workspace/board.md).
 
 ## Structured results
 
-A task can declare the fields its result must carry, so the sender reads values instead
-of prose:
+A task can ask for its result in named fields, so that a script or another agent can use it
+without reading prose:
 
 ```sh
 slopctl worker spawn --project repo --template review --result verdict='approve|changes' --result notes=text \
   "Review the worktree for SW-43."
 ```
 
-The worker finishes with `slopctl task finish --field verdict=changes --field notes="..." "Reviewed"`.
-A field is `text`, `int`, `bool` or one of listed choices. The daemon refuses a finish
-that misses a declared field, adds an undeclared one or has a value of the wrong kind.
-[Flows](../workspace/flows.md) declare the same with `result={...}` and read the fields.
+The worker then finishes with
+`slopctl task finish --field verdict=changes --field notes="..." "Reviewed"`.
+
+A field is `text`, `int`, `bool` or a list of choices. The daemon refuses to finish the task
+if a field is missing, unknown or of the wrong kind. [Flows](../workspace/flows.md) use the
+same fields.
 
 ## Ask the user
 
-An agent that needs your decision asks in the [Inbox](../workspace/inbox.md) with
-`slopctl decision ask` and waits with `slopctl decision wait`, instead of commenting on
-the card and moving it to Blocked. The answer comes back with any comment you wrote.
-Questions for another agent are tasks with structured results.
+An agent that needs your decision asks with `slopctl decision ask` and waits for the answer.
+The question appears in your [Inbox](../workspace/inbox.md#agents-asking).
 
 ## Credentials and connectivity
 
-Each launch gets `SLOPD_URL` and `SLOPD_TOKEN`, stored in `<DATA>/credentials.toml`.
-The token names the agent; its current policy decides access. There are no session
-grants or `ro`/`rw` scopes; host terminals and admin settings are root only.
+Every agent gets a token of its own when it starts, in `SLOPD_TOKEN`, with the daemon's
+address in `SLOPD_URL`. The token says who the agent is, and the agent's current permissions
+say what it may do. Host shells and administration use the root token instead, which can do
+everything.
 
-A token survives daemon restarts with its process. Stop, exit, failed launch, removal
-or identity replacement revokes it. Stop an agent before renaming it.
-`network = "none"` cuts the agent off from the API; see
-[Network](configuring-agents.md#network) and [Security](../sandbox/security.md).
+An agent's token survives a daemon restart. It is revoked when the agent stops, exits or is
+removed. Stop an agent before you rename it. Tokens are stored in `<DATA>/credentials.toml`.
+
+An agent with `none` as its [network](configuring-agents.md#network) cannot reach the
+daemon. For what a token protects, see the [Security model](../sandbox/security.md).

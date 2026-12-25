@@ -1,60 +1,61 @@
-# Library items and errands
+# Library and errands
 
-The Library stores prompts, shell scripts, file actions and
-[agent templates](../agents/configuring-agents.md#templates). Add items with
-**New**; right-click one to run it.
+The Library (**F6**) keeps things you use again: prompts, shell commands, file actions and
+[agent templates](../agents/configuring-agents.md#templates). Add one with **New**, and
+right-click it to run it. Running a prompt or a command from the Library is called an
+errand.
 
 <a id="library-management"></a>
 
 ## Prompt errands
 
-A prompt errand opens a temporary agent terminal with its prompt, using the
-template under **Run using**. **Run location** is a **Saved project**, **Ask when
-running**, or an empty **Temporary project**. **Run using > Reusable text only**
-drops the **Run** action, for prompts used by terminals, [flows](flows.md) and agent
-startup.
+A prompt errand starts a temporary agent and gives it the prompt. Under **Run using**, pick
+the agent template. Under **Run location**, pick a saved project, an empty temporary one, or
+**Ask when running**.
 
-Any prompt can be pasted, without Enter, from **Prompts** in an agent terminal's
-context menu.
+If you only want to reuse the text, set **Run using** to **Reusable text only**. You can
+paste any prompt into an agent's terminal from **Prompts** in its right-click menu. It is
+not sent until you press Enter. [Flows](flows.md) can use prompts too.
 
 ## Shell errands
 
-A shell errand, such as `git status --short`, runs in a temporary terminal in the
+A shell errand runs a command, such as `git status --short`, in a temporary terminal in the
 project's directory.
 
 <a id="errand-execution"></a>
 
 ## Where errands run
 
-The project supplies the working directory and mounts. **Host** runs outside the
-sandbox; a template gives its execution settings and sandbox access. Shell errands
-keep their shell; prompt errands use the template's command unless overridden.
+Pick **Host** to run outside the sandbox, or a template to run with its sandbox and
+settings. The project provides the directory and mounts. A shell errand keeps its own shell,
+and a prompt errand uses the template's command unless you override it.
 
 <a id="session-lifetime"></a>
 
-Each run copies the template once and gets a fresh private identity. Errands do
-not autostart or auto-resume.
+Each run starts fresh, with nothing left from the last one. Errands do not start with the
+daemon and do not resume.
 
 ## File actions
 
 <a id="example"></a>
 
-A file action runs a command, such as `wc -l {{ absolute_path }}`, on a path from
-the Files, Git or Search context menu, on the daemon host outside the sandbox.
-`{{ absolute_path }}` and `{{ relative_path }}` each become one quoted argument.
-A placeholder is refused inside `sh -c '…'`, `bash -c "…"` or other quoted text
-with spaces, inside `$(…)` or backquotes, or after `ssh`, `eval` or `watch`. Pass
-it to an inner shell as an argument:
+A file action adds your own command to the right-click menu of files. For example,
+`wc -l {{ absolute_path }}` counts the lines of the file you click. The other placeholder is
+`{{ relative_path }}`. The command runs on the daemon's host, outside the sandbox.
+
+**After choosing the file action** decides what you see: **Nothing**, **Show result** when
+the command ends, **Open terminal** for interactive programs, or **Ask every time**, which
+is the default.
+
+SlopWorld quotes the path, so do not put a placeholder inside quoted shell code, `$(…)` or
+backquotes, or after `ssh`, `eval` or `watch`. Such commands are refused. Pass the path to
+an inner shell as an argument instead:
 
 ```sh
 kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
 ```
 
-**After choosing the file action**: **Nothing** (silent), **Show result** (output
-at the end), **Open terminal** (interactive), or **Ask every time** (default;
-offers the last two, unsaved).
-
 ## Scheduled work
 
-Library items run when you run them. For work on a schedule, write a
+Library items run only when you run them. To run something on a schedule, write a
 [flow](flows.md) with a `schedule()` trigger.

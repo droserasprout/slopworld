@@ -1,14 +1,20 @@
 # Sandbox presets
 
+A sandbox preset is a list of paths and variables to hide from agents, or to give them. The
+defaults come from supplied presets. The switches in the agent editor, such as **SSH** or
+**Containers**, turn others on. This page describes what they contain and how to write your own.
+
 ## Edit presets
 
-Switches live under **Settings > Sandbox**, sandbox presets under
-**Settings > Sandbox > Presets**, app presets under **Settings > Commands > Apps**.
-Files default to `~/.config/slopworld/sandbox_presets/` and
-`~/.config/slopworld/app_presets/` ([overrides](../reference/paths.md)), are reread
-every two seconds, and apply at the next agent start (see
-[Applying changes](../customization/settings.md#applying-changes)). A user preset
-replaces the supplied one of the same name until deleted.
+| To edit | Go to |
+| --- | --- |
+| The switches | **Settings > Sandbox** |
+| Sandbox presets | **Settings > Sandbox > Presets**, or files in `~/.config/slopworld/sandbox_presets/` |
+| App presets | **Settings > Commands > Apps**, or files in `~/.config/slopworld/app_presets/` |
+
+A preset of yours replaces the supplied one of the same name until you delete it. The daemon
+rereads the files every two seconds, and an agent uses them at its next start. The directories
+can be [moved](../reference/paths.md).
 
 ## Example
 

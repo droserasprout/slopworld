@@ -1,13 +1,17 @@
 # Storage and caches
 
-**Settings > Storage** lists agent private state and shared caches, restores trash and
-removes unused state.
+**Settings > Storage** shows what SlopWorld keeps on the daemon's machine and lets you
+delete what you no longer need.
 
-- Private state holds an agent's tool configuration, history and file copies, apart
-  from the project. Restart reuses it; reset or delete moves it to trash
-  ([Session lifecycle](../agents/session-lifecycle.md),
-  [restore](backup-and-recovery.md#agent-private-state-recovery)).
-- Cache mounts share build data between checkouts. Removing one drops the checkout
-  links but keeps the files ([setup](../workspace/project-mounts.md#shared-cache-mounts)).
-- Projects, worktrees, mounts and credentials live elsewhere, so a reset keeps
-  project edits ([what to back up](backup-and-recovery.md#backup-contents)).
+- **Private state** is what a CLI saves for one agent: its history, configuration and copies
+  of some files. It stays when the agent restarts. When you reset or remove the agent, it
+  goes to the trash, and you can [restore
+  it](backup-and-recovery.md#agent-private-state-recovery) from there.
+- **Profiles** hold CLI settings and logins that agents share. See [Agent
+  configuration](../sandbox/sandbox-presets.md#agent-configuration).
+- **Caches** hold build files that a project's checkouts share. Removing a cache from a
+  project keeps its files. See [Shared cache
+  mounts](../workspace/project-mounts.md#shared-cache-mounts).
+
+Your projects and worktrees are not part of this, so nothing you delete here touches your
+code. [Backup contents](backup-and-recovery.md#backup-contents) lists where everything is.

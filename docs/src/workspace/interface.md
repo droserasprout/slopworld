@@ -1,76 +1,90 @@
 # Interface
 
+The window has three parts: the agent list on the left, the terminals next to it, and a top
+bar that opens everything else.
+
 ## Agents
 
-The sidebar lists agents and shells by name and terminal title; clicking the current one
-returns to the previous. Type in **Filter agents** to find one by name, title or project.
-Agents waiting for you come first, under **Needs you**; stopped ones are folded at the end
-of their project. Drag the grip to resize; **View: Toggle Sidebar** hides the list.
+The list shows your agents and shells by project, each with its name and terminal title.
+Click one to open its terminal. Click it again to go back to the previous one. Right-click a
+row for everything else you can do with it.
 
-A worker is indented under its parent and wears a hard hat in the parent's color; a
-worker of a flow, or one whose parent is gone, wears a grey one. Workers show while their
-parent or one of them is focused; otherwise the parent's row counts them. Click that line,
-or press Left and Right, to fold them.
+Agents that wait for you move to the top, under **Needs you**. Stopped ones are folded at
+the end of their project. **Filter agents** finds one by name, title or project.
 
-**New** (**Alt+N**) above the list starts an agent, a worker, a shell or a project. The
-menu's first row picks the project, and starts at the focused agent's; **+** on a
-project's heading opens the menu there. **Agent** lists your templates. Right-click a row
-for its menu. While a menu is open, the key beside an item runs it.
+Workers sit under the agent that started them and wear a hard hat in its color. They show
+while you are working with that agent or one of its workers. Otherwise the agent's row
+counts them; click the count to unfold it. A grey hat means that a [flow](flows.md) started
+the worker, or that its parent is gone.
+
+**New** above the list (**Alt+N**) starts an agent, worker, shell or project. The first row
+of its menu says in which project, and changes it. The **+** on a project's heading opens
+the same menu for that project.
+
+Drag the list's edge to resize it, or hide it with **View: Toggle Sidebar** in the command
+palette.
 
 ## Command palette
 
-The box in the top bar (**Ctrl+backquote**) finds, creates and runs. Empty, it lists the
-focused agent's actions, who needs you, what to create and where to go. Type to search
-everything, or start with a character to narrow it, as its tabs do:
+**Ctrl+backquote**, or a click on the box in the top bar, opens the palette. It finds
+agents, files and commands. Before you type, it offers what you are likely to want next:
+actions for the current agent, agents that need you, and things to create.
 
-- **@** agents and shells;
-- **+** new agents, workers, shells and projects;
-- **>** commands, recent ones first;
-- **/** [files](files-and-search.md).
+Start with a character to narrow the search:
 
-Enter opens, Escape goes back a level, as does Backspace on an empty search.
+| Start with | To find |
+| --- | --- |
+| **@** | agents and shells |
+| **+** | things to create |
+| **>** | commands |
+| **/** | [files](files-and-search.md) |
+
+Escape goes back a level, and so does Backspace when the box is empty.
 
 ## Screens
 
-The top bar opens screens over the terminals; a second click returns to them.
+The top bar opens screens over the terminals. Click the same button again to return.
 
-- **Queue** (**F8**): the [Inbox](inbox.md), and **Tasks** (**F5**), the global mailbox,
-  filtered by status, direction or agent.
-- [Board](board.md) (**F10**) and [Flows](flows.md) (**F7**).
-- **Code** (**F2**): open files, [search](files-and-search.md), and every checkout with its
-  [changes](review-changes.md) and files, scoped by the
-  [Project filter](project-worktrees.md#browse-several-checkouts).
-- [Library](library.md) (**F6**): prompts, commands and templates.
+| Screen | Key | What it is for |
+| --- | --- | --- |
+| [Queue](inbox.md) | **F8** | Questions and alerts waiting for you. Its **Tasks** tab (**F5**) lists the tasks agents work on. |
+| [Board](board.md) | **F10** | Cards for planned and current work. |
+| [Flows](flows.md) | **F7** | Automated processes and their runs. |
+| Code | **F2** | [Files, search](files-and-search.md) and [Git changes](review-changes.md) in every checkout. |
+| [Library](library.md) | **F6** | Saved prompts, commands and agent templates. |
 
-A file opened from a terminal goes beside it. **Open in Code** and **Beside AGENT** in its
-header move it. Code's **Open** list holds both kinds.
+The top bar also has provider usage, the Jukebox and
+[Settings](../customization/settings.md). You can hide the Board, usage and Jukebox buttons
+under **Settings > Appearance > Workspace**.
 
 ## Terminal
 
-Terminals share splits, with files beside them. A terminal's header names its agent or
-shell and its title, and shows its workers' faces and states; click them to open one. **…**
-or a right-click opens the agent's menu; drag the header to move the pane. A file's header
-names the file and its checkout. See
-[Input and panes](../terminals/terminal-interface.md),
-[agent shells](../terminals/agent-shells.md) and
-[Keyboard and mouse](../reference/keyboard-shortcuts.md).
+Terminals can share the window in splits, with files beside them. The header of each names
+the agent and shows the faces of its workers; click a face to open that worker. Drag the
+header to move the pane, or open the agent's menu with **…**.
+
+A file you open from a terminal appears beside it. **Open in Code** in the file's header
+moves it to the Code screen, and **Beside AGENT** moves it back.
+
+[Input and panes](../terminals/terminal-interface.md) has the details, and [Keyboard and
+mouse](../reference/keyboard-shortcuts.md) lists every shortcut.
 
 <a id="settings"></a>
+<a id="top-bar"></a>
 
-## Top bar
+## Connection
 
-The screens, the [command palette](#command-palette), provider usage, the daemon's host,
-the Jukebox and [Settings](../customization/settings.md). **Settings > Appearance >
-Workspace** hides Board, usage or the Jukebox.
+The top bar names the daemon's host, and its color shows the connection. When the connection
+is lost, the bar says so and offers **Reconnect**. Click the host to see the version.
 
-The host's colour shows the connection. A lost one is spelled out, with **Reconnect**.
-Click the host for its version, a hint or the shortcuts. A mark on its icon means a newer
-client is ready: **Update available · Reload** is the menu's first row.
+After an update, a mark appears on the host's icon. Open its menu and choose **Update
+available · Reload**.
 
 ## Phone
 
 A narrow screen shows one thing at a time. The bottom bar opens the Queue, the agent list,
-Board and Flows; its middle button opens the command palette, which leads to the rest.
-Running agents are one tap away in the strip under a terminal. The bars leave while the
-on-screen keyboard is up. The agent list shows the daemon's host and connection; the top
-bar only a lost one.
+the Board and Flows, and its middle button opens the command palette. A strip under each
+terminal switches between running agents.
+
+The bars hide while the on-screen keyboard is up. The daemon's host is at the top of the
+agent list.

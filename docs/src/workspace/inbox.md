@@ -1,49 +1,47 @@
 # Inbox
 
-**Queue** in the top bar, or **F8**, opens the Inbox: questions waiting for you, and alerts about agents and tasks. It
-groups decisions by project, newest first, with alerts below. An item leaves the Inbox
-when it is answered, resolved or dismissed, never because you saw it.
+The Inbox collects everything that waits for you: questions from agents and
+[flows](flows.md), and alerts about agents and tasks. Open it with **Queue** in the top bar
+or **F8**. It is laid out for a phone too, so you can answer a review away from your desk.
 
-The Inbox is laid out for a phone: one column and wide buttons. Answering a review from
-your phone is one of its main uses.
+Questions come first, by project, with alerts below. An item stays until you answer or
+dismiss it, or until its cause is gone. Looking at it does not remove it.
 
 ## Decisions
 
-A decision is a question to you, asked by a [flow](flows.md) run or by an agent. It has a
-title, a Markdown body, links to what it is about (a worktree, cards, a task, the run) and
-either choices or an answer field.
+A decision is a question with a few choices, or with a field for a written answer. It links
+to what it is about, such as a worktree, a card or a run.
 
-- Select a choice to answer. A choice marked **comment** needs one: write it in the field
-  above first.
-- An open question has only the field and **Send answer**.
-- A question may list **items** under its body: rows with a name, a short description, a
-  checkbox and usually a text field. Tick or clear each row and write on it, then pick a
-  choice; every row goes with the answer. A row marked **text required** needs text while
-  it is ticked. Above more than three rows, **All** ticks or clears them all.
-- The first answer wins and is kept with its author and time, on the run's timeline and as
-  activity on linked cards.
-- A run that asks again at the same step, like Deliver after **Deploy**, shows its
-  **earlier answers** in one item instead of a stack, each with its rows' ticks and text.
+Select a choice to answer. If a choice is marked **comment**, write the comment first. To
+answer an open question, write in the field and choose **Send answer**.
 
-A new decision raises a notification that stays until the decision is answered. Selecting
-it opens the decision. A run that waits for you shows **needs you**, and its page links to
-the decision with **Open the decision**.
+Some decisions list items, for example branches to delete. Tick the ones you want, add a
+note where you need to, then select a choice. All rows are sent with your answer. A row
+marked **text required** needs a note while it is ticked. **All** ticks or clears a long
+list.
+
+The first answer counts. It is saved with its author and time on the run's timeline and on
+linked cards. If a run asks again at the same step, the new question shows your **earlier
+answers**.
+
+A new decision also sends a notification, which stays until the decision is answered.
 
 ### Deadlines
 
-A decision may carry a deadline and a default choice. When the deadline passes, the
-default is the answer, recorded as such, and each item keeps its first tick and no text. A cancelled run or a removed agent withdraws its
-open decisions.
+A decision can have a deadline and a default choice. If you do not answer in time, the
+default becomes the answer and is marked as such. Items keep the ticks they started with.
+
+Decisions disappear if their run is cancelled or their agent is removed.
 
 ## Alerts
 
-Pending [notifications](../agents/notifications.md) are alerts: an agent that needs input,
-an agent that exited unexpectedly, a task you sent that failed. An alert resolves itself
-when its cause clears, or you **Dismiss** it. **Dismiss all** clears every alert.
+Alerts tell you that an agent needs input, that one exited unexpectedly, or that a task you
+sent failed. They go away when the cause does, or when you **Dismiss** them. **Dismiss all**
+clears every alert. See [Notifications](../agents/notifications.md) for what raises them.
 
 ## Answer from the command line
 
-Only you answer, with the root token:
+This needs the root token, so agents cannot answer for you.
 
 ```sh
 slopctl decision list
@@ -52,13 +50,12 @@ slopctl decision answer d-7 changes --comment "Split the migration into its own 
 slopctl decision answer d-8 go --uncheck old-ui --item-text spike-x="keep the notes"
 ```
 
-`--check KEY` and `--uncheck KEY` tick and clear items; `--item-text KEY=TEXT` writes on
-one. Items you do not name keep their first tick.
+`--check KEY` and `--uncheck KEY` change an item's tick, and `--item-text KEY=TEXT` adds a
+note. Items you do not mention stay as they are.
 
 ## Agents asking
 
-An agent with a question for you asks in the Inbox and waits, instead of commenting on a
-card and moving it to Blocked:
+An agent can ask you something and wait for the answer:
 
 ```sh
 id=$(slopctl decision ask "Which resolver should the proxy use?" \
@@ -66,10 +63,12 @@ id=$(slopctl decision ask "Which resolver should the proxy use?" \
 slopctl decision wait "$id"
 ```
 
-`--deadline 24h --default host` answers with `host` if you have not answered in a day.
-Without `--choice` the question is open and takes a written answer. Each
-`--item KEY=LABEL[::DESCRIPTION]` adds a row, ticked at first, that you can clear and
-write on; `decision wait` prints each row's tick and text with the answer. An agent reads its own
-decisions and can `withdraw` them. Questions meant for agents are tasks with
-[structured results](../agents/agent-collaboration.md#structured-results), not decisions.
-See [slopctl](../reference/slopctl.md#decisions).
+- Without `--choice`, you answer in writing.
+- `--deadline 24h --default host` answers `host` after a day without an answer.
+- `--item KEY=LABEL[::DESCRIPTION]` adds a row that you can clear or write on. It starts
+  ticked.
+
+An agent can read its own decisions and `withdraw` them. To ask another agent something,
+send it a task with a [structured
+result](../agents/agent-collaboration.md#structured-results) instead. All options are in the
+[slopctl reference](../reference/slopctl.md#decisions).

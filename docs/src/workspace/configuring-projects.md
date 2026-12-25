@@ -1,25 +1,31 @@
-# Configuring projects
+# Projects
 
-A project is the folder its agents work in, plus the extra paths they share.
+A project is a directory that agents work in, usually a Git repository.
 
 ## Project setup
 
-1. Choose **New > Project…** above the agent list, or **Add… › Project** in the command palette.
-2. On **General**, enter a name and pick a **Directory** on the daemon's machine
-   (inside the container in sidecar mode).
-3. **Save**, then [add an agent](../agents/configuring-agents.md).
+1. Choose **New > Project…** above the agent list.
+2. Enter a name and pick a **Directory**. The path is on the daemon's machine, or inside the
+   container in sidecar mode.
+3. Save, then [add an agent](../agents/configuring-agents.md).
 
 <a id="mounts"></a>
 
-Agents read and write the project directory. The **Access** tab hides or shares paths
-and sets build caches ([Project access](project-mounts.md)); **Worktrees** manages Git
-checkouts of a saved project ([Project worktrees](project-worktrees.md)).
-**Instructions** adds up to 2,000 characters to the
-[briefing](../reference/slopctl.md#agent-briefing) of every agent in the project, after
-the global [rules](../customization/settings.md#instructions).
+Agents can read and write the project directory. The project's other tabs change what they
+get:
+
+- **Access** hides paths, shares more of them and sets up build caches. See [Project
+  access](project-mounts.md).
+- **Worktrees** manages extra Git checkouts, so agents can work in parallel. See
+  [Worktrees](project-worktrees.md).
+- **Checks** lists commands that must pass before work lands. See [Project
+  checks](review-changes.md#checks).
+- **Boards** turns on the project's [board](board.md).
+- **Instructions** holds up to 2,000 characters that every agent in the project reads when
+  it starts, after the [general rules](../customization/settings.md#instructions).
 
 ## Scratch projects
 
-**Temporary - scratch space under /tmp** puts the project under `/tmp/slopworld`,
-kept as long as the machine's `/tmp` cleanup allows. It cannot be switched to or
-from regular storage later.
+For throwaway work, choose **Temporary - scratch space under /tmp**. The project lives in
+`/tmp/slopworld` until your system cleans `/tmp`. You cannot turn it into a regular project
+later, or the other way around.

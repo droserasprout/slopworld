@@ -10,6 +10,11 @@ Explain workflows, consequences, and non-obvious constraints rather than copying
 settings menus, preset values, or every field into prose. Keep exhaustive lists in
 references only when readers need them to use a contract, such as API fields or
 configuration syntax.
+Open a guide page with what the thing is and the common path. Limits, exceptions and
+recovery come after it, under their own headings. Write full sentences, one idea each, and
+link where the reader goes next rather than on every noun. The README is the exception: it
+is the map of the book, so each feature in its list links to its page, once. Edit for the reader, never to a
+size target: two passes that cut by percentage left pages short and unreadable.
 Keep short related topics together. Include the root changelog rather than copying it.
 
 `docs/theme/` owns presentation and follows the built-in palettes in `web/src/ui/themes/builtins.json`. Screenshots use

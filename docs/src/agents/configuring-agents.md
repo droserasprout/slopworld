@@ -1,51 +1,63 @@
 # Configuring agents
 
-## Project assignment
+An agent is a CLI, such as Claude Code or Codex, that SlopWorld starts in a project with
+settings you choose: which command, which sandbox, which network.
 
-Pick a project when adding an agent ([setup](../workspace/configuring-projects.md#project-setup));
-it supplies the working directory and [mounts](../workspace/project-mounts.md).
-Save and restart rules: [Settings](../customization/settings.md#applying-changes).
+<a id="project-assignment"></a>
 
 ## Agent settings
 
-Create an agent with **New > Agent**, from a template or **Custom…**. Its [command preset](../workspace/command-presets.md)
-tells the sandbox which configuration to mount: keep it selected when overriding the
-command line. **Arguments** extends the command: `args = '--model "my model"'` adds two
-arguments. See [Sandbox presets](../sandbox/sandbox-presets.md#network) for network
-and limits.
+Choose **New > Agent**, then a template or **Custom…**. Pick the
+[project](../workspace/configuring-projects.md), which provides the working directory and
+[mounts](../workspace/project-mounts.md), and a [command
+preset](../workspace/command-presets.md) for your CLI.
 
-## Templates
+If you override the command line, keep the preset selected. It tells the sandbox which
+configuration the CLI needs. To add options only, use **Arguments**: `--model "my model"`
+adds two arguments.
 
-A new agent copies the template picked in **New > Agent**. **Save as template** copies an agent's
-saved settings. Library lists templates; **New > Library item or preset > Agent template** adds one.
-
-- An agent copies its template once, with **Access** switches and app profile.
-- Presets are named and resolved at each start, with the
-  [global preset](../sandbox/sandbox-presets.md#global-preset-and-composition); an
-  unknown name fails the start.
-- Templates omit project mounts, labels, credentials and private-state identities.
-- **Session default** leaves temporary storage, autostart and auto-resume to new
-  agents' `false`. Omitted network is `private`, omitted DNS the daemon's resolver.
-  Blank limits mean no cap.
+The remaining settings have defaults that work. The ones you are most likely to change are
+the [network](#network), the switches on the **Sandbox** tab that give access to things like
+[SSH or containers](../sandbox/sandbox-presets.md#global-preset-and-composition), and the
+[permissions](agent-collaboration.md#parent-worker-access) for working with other agents.
 
 ## Preview and restart
 
-Preview shows the next start. Restart after saving to apply command, sandbox, network,
-DNS, limit or mount changes.
+The **Preview** tab shows exactly what the agent will get at its next start. A running agent
+keeps its old settings, so restart it after you save changes to its command, sandbox,
+network, limits or mounts.
 
-**Auto-resume last conversation** acts on a fresh process only, not an adopted one.
-Codex, Claude and Pi resume when they have a saved transcript; others start fresh. A
-resume that times out is dismissed and logged.
+**Auto-resume last conversation** continues the last conversation when a new process starts.
+It works for Codex, Claude and Pi if they have a saved one. Other CLIs start fresh.
+
+## Templates
+
+A template saves an agent's settings for reuse. Choose **Save as template** in an agent's
+editor, or create one in the Library. Your templates appear under **New > Agent**, and
+[workers](agent-collaboration.md#worker-delegation) are always made from one.
+
+- Changing a template does not change agents already made from it.
+- Presets are different: agents refer to them by name and read them at every start. An agent
+  does not start if one of its presets is gone.
+- A template does not contain project mounts, labels, credentials or private state.
+- A setting left at **Session default** is off for temporary storage, autostart and
+  auto-resume. The default network is `private`, with the daemon's DNS resolver. A blank
+  limit means no limit.
 
 ## Network {#network}
 
-Set **Network** in the agent editor, then restart the agent. `private`, the default,
-reaches the internet but not services on the host's `127.0.0.1`, except the daemon.
-Choose `host` for those, or `none` to cut the agent off, from the SlopWorld API too.
-Details and DNS: [Network and DNS](../sandbox/sandbox-presets.md#network).
+Set **Network** in the agent editor, then restart the agent.
+
+- `private` is the default. The agent reaches the internet, but no services on the host's
+  `127.0.0.1` except the daemon.
+- `host` shares the host's network, including those services.
+- `none` cuts the agent off completely. It cannot use `slopctl` either, so it cannot report
+  on tasks.
+
+For DNS and the details, see [Network and DNS](../sandbox/sandbox-presets.md#network).
 
 ## Workers {#workers}
 
-Workers take **Access** switches and profile from their template, not their parent.
-See [Parent-worker access](agent-collaboration.md#parent-worker-access) and
-[Worker settings](../customization/settings.md#workers).
+A worker takes its sandbox switches and profile from its template, not from the agent that
+started it. See [Parent-worker access](agent-collaboration.md#parent-worker-access). You can
+cap how many run at once in [Settings](../customization/settings.md#workers).

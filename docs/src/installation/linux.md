@@ -1,98 +1,189 @@
 # Linux
 
-Run the daemon and client on one machine, or see [Remote connection](#remote-connection)
-and, for Docker, [Sidecar mode](sidecar.md).
+This page installs the daemon on the machine where your agents will work. If that is not the
+machine you sit at, install it there and then set up a [remote
+connection](#remote-connection).
 
 ## Requirements
 
-x86_64 or ARM64 Linux with systemd user services and scopes; the daemon host can be
-headless. Arch packages are x86_64 only (on ARM64 Arch, use the [container](sidecar.md)).
-The packages pull in Bubblewrap, passt, ripgrep, Git and tmux 3.7 or newer.
+- x86_64 or ARM64 Linux with systemd. A server without a desktop is fine.
+- Arch, Debian 13 or later, Ubuntu 26.10 or later, Fedora 43, or a distribution based on one
+  of them, such as CachyOS.
+- On Debian 13, tmux from backports. [Install it first](#debian--ubuntu).
 
-## Interactive installer
+There are no Arch packages for ARM64. Use the [container](sidecar.md) there.
+
+<a id="interactive-installer"></a>
+
+## Install
+
+Run this as your normal user. It needs Python 3.10 or later and uses `sudo` for the package
+manager.
 
 ```sh
 curl -fsSL https://slopworld.space/install.py | python3 -
 ```
 
-Or run `python3 install.py` on [install.py](https://slopworld.space/install.py) from the
-[latest release](https://github.com/droserasprout/slopworld/releases/latest).
-It needs Python 3.10+ only (package `python3` on apt or dnf, `python` on pacman).
+The installer shows three components. Move with Up and Down, toggle with Space, and press
+Enter to install:
 
-- Run it as your normal user; it uses `sudo` for the package manager.
-- It picks Debian/Ubuntu, Fedora or Arch packages from the distribution and its
-  ancestry (so CachyOS works), else by finding exactly one of apt, dnf or pacman.
-- On macOS and Windows it stops; use a [remote connection](#remote-connection).
-- On Debian and Ubuntu it stops unchanged if apt cannot install tmux 3.7, and prints
-  [where to get it](#debian--ubuntu).
-- Packages are checked against the release checksums in a private `/tmp`
-  directory, removed afterwards. Checksums catch damage, not tampering; see
-  [release verification](../development/releases.md#verify-a-download).
+- `slopd` is the daemon. It brings `slopctl` with it.
+- `slopctl` is the command-line client, also useful alone on other machines.
+- `slopworld` is the optional [desktop app](#desktop-app).
 
-Keys: Up/Down, Space toggles, Enter applies, Q/Esc cancels (numbered toggles without
-terminal controls). Installed components start checked; unchecking one uninstalls it.
-`slopd` selects `slopctl`.
+It then starts the daemon and asks whether to keep it [running after you log
+out](#start-the-daemon). Say yes on a server. At the end it prints a link that opens the
+client and pairs your browser.
 
-Run it again to update; `--version VERSION` with [`--install`](#without-the-menu)
-picks a stable release.
+If the daemon does not start, the installer prints the commands that show its logs and start
+it by hand.
 
-### After installing slopd
+Run the installer again to update. Installed components are checked, and unchecking one
+removes it.
 
-1. It runs `systemctl --user daemon-reload`, then `enable --now slopd.service` on a
-   first install or `try-restart slopd.service` on an update (a stopped daemon stays
-   stopped).
-2. If [lingering](#start-the-daemon) is off, it asks to enable it, defaulting to yes
-   when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set, and falls back to `sudo` when
-   polkit refuses.
-3. On a first install, it waits up to 30 seconds for the daemon and prints a pairing
-   link.
+You can also [run it without the menu](#without-the-menu) or [install the packages
+yourself](#get-binaries).
 
-On failure it prints log commands and exits 1; a rerun repeats only what is left. As
-root it prints the service commands for your user instead.
+## Open the client
 
-### Without the menu
+The client is at `http://127.0.0.1:7717`. A browser has to be paired once. If you missed the
+installer's link, get a new one, with a six-digit code you can type instead:
 
 ```sh
-python3 install.py --install slopd
-python3 install.py --remove slopd slopctl
+slopctl web pair
 ```
 
-- Any argument but `--help` skips the menu and needs `--install` or `--remove`
-  (`--no-tui` only makes that explicit). Unnamed components stay unchanged.
-- `--install` installs or updates. `slopd` brings `slopctl`; removing `slopctl`
-  needs `slopd` removed too.
-- Removal keeps user configuration, neither purges nor removes dependencies, and
-  skips GitHub.
-- A mixed command installs, then removes, in separate transactions.
-- Package-manager prompts are accepted, keeping existing configuration. `sudo` runs with `-n`: run `sudo -v` first.
-- Lingering is not asked; while off, the command is printed.
+The link and the code work once, within five minutes. Pairing lasts 30 days and renews while
+you use it. After 15 to 30 days without use the client asks for a new code, and your panes
+and drafts stay where they were.
 
-| Flag | Effect |
-| --- | --- |
-| `--linger` | Enable lingering, using `sudo -n` if polkit refuses |
-| `--no-linger` | Leave lingering unchanged, print nothing about it |
-| `--no-service` | Skip `daemon-reload`, start and restart |
-| `--no-pair` | Print no pairing link |
-| `--no-tmux-check` | Skip the Debian/Ubuntu tmux 3.7 check |
+To sign a browser out, use **Settings > General > Paired devices**, or `slopctl web list`
+and `slopctl web revoke ID`. Each daemon port has its own pairings.
+
+### Desktop app
+
+The `slopworld` package adds the app to your desktop menu. On the daemon's machine it
+connects without pairing. To use it with another daemon, point `SLOPWORLD_ENDPOINT` at that
+daemon's [endpoint file](#remote-connection).
+
+Continue with the [Quickstart](../getting-started/quickstart.md), or read on if you need one
+of the setups below.
+
+## Start the daemon
+
+The installer does this for you. After a manual installation, run as your normal user:
 
 ```sh
-sudo -v   # headless server
-python3 install.py --install slopd --linger
+systemctl --user daemon-reload
+systemctl --user enable --now slopd.service
 ```
+
+### Keep it running after you log out
+
+The daemon and the agents belong to your login. When your last session ends, systemd stops
+them seconds later. Lingering prevents that and also starts the daemon at boot:
+
+```sh
+sudo loginctl enable-linger "$USER"
+loginctl show-user "$USER" --property=Linger   # check
+```
+
+### Help it find your agent CLIs
+
+The daemon looks in `~/.local/bin`, `~/bin` and the `PATH` of your systemd user session,
+which may differ from your shell's. Print it with `systemctl --user show-environment`. To
+add a directory, for example npm's:
+
+```sh
+mkdir -p ~/.config/environment.d
+echo 'PATH=$HOME/.npm-global/bin:$PATH' > ~/.config/environment.d/50-agent-clis.conf
+systemctl --user daemon-reload
+systemctl --user restart slopd.service
+```
+
+## Remote connection
+
+Install `slopd` and `slopctl` on the server and [start the daemon](#start-the-daemon) there
+with lingering on. The examples call the server `tank`.
+
+The daemon speaks plain HTTP, and its token lets the holder run commands on the server.
+Never send it over a network you do not fully trust. The simplest safe way is an SSH tunnel.
+
+### SSH tunnel
+
+Forward a free local port to the daemon. Here it is 7719, because 7717 is a local daemon's
+port and 7718 the sidecar's:
+
+```sh
+ssh -N -L 7719:127.0.0.1:7717 tank
+```
+
+While the tunnel is up, open `http://127.0.0.1:7719` and pair with the code from
+`slopctl web pair` on the server.
+
+### Tailscale or WireGuard
+
+`slopctl` and the desktop app can also connect over an encrypted overlay network. Make the
+daemon listen on the server's overlay address:
+
+```sh
+slopctl config set daemon.bind 100.101.102.103:7717   # on the server
+systemctl --user restart slopd.service
+```
+
+Browsers cannot pair at that address. Tunnel to it with
+`ssh -N -L 7719:100.101.102.103:7717 tank`, or use a proxy.
+
+### HTTPS proxy
+
+Put the daemon behind an HTTPS reverse proxy and set the public address in its
+[`SLOPD_WEB_URL`](../reference/environment.md), such as `https://slopworld.example.org/`.
+Pairing links then use it.
+
+- Give SlopWorld a host name of its own. Any other page on the same origin can act as a
+  paired browser and fully control the daemon.
+- On an otherwise unused origin, a path such as `/slopworld/` works if the proxy strips it.
+- Set the proxy's idle timeout above 30 seconds, for example 60 in nginx. See [Pacing and
+  liveness](../reference/api.md#pacing-and-liveness).
+
+### Browser access
+
+Browsers pair over loopback, which includes an SSH tunnel, or at the HTTPS `SLOPD_WEB_URL`.
+Plain HTTP to a LAN or overlay address is always refused.
+
+### Connect slopctl
+
+Save the server under a name on your own machine:
+
+```sh
+slopctl endpoint add tank http://127.0.0.1:7719
+slopctl --endpoint tank status
+```
+
+The first command asks for a token. It is the `token` field in the server's endpoint file,
+and `slopctl paths endpoint` on the server prints where that file is. Your copy is saved as
+`endpoints/tank.toml`, and `slopctl endpoint list` shows all of them.
+
+Behind a proxy with a path, include the path in the address, as in
+`slopctl endpoint add demo https://example.org/slopd-demo`. The proxy must strip it.
+
+`slopctl` warns when an address would send the token over plain HTTP to another machine. It
+does not warn for loopback, local and Tailscale addresses.
+
+### Standalone CLI
+
+On a CI runner or an admin machine, install only `slopctl` and set `SLOPD_URL` and
+`SLOPD_TOKEN`. The same transport rules apply. Commands that show logs read the local
+machine's logs, not the server's.
 
 ## Get binaries
 
-[Release downloads](https://github.com/droserasprout/slopworld/releases) hold three packages:
+The [release downloads](https://github.com/droserasprout/slopworld/releases) contain the
+three packages. If you installed SlopWorld from source before, run `just uninstall` in that
+checkout first, because its files take precedence over the packages.
 
-- `slopd`: daemon and user service; requires `slopctl`.
-- `slopctl`: CLI for local or remote daemons, for any machine; optional on a
-  [sidecar](sidecar.md) host.
-- `slopworld`: the [desktop app](#desktop-app), on the daemon host.
-
-After `just install` from source, run `just uninstall` in that checkout first: its
-`~/.config/systemd/user/slopd.service` and `~/.local/bin/slopctl` shadow the packages.
-
-The examples need `wget`. For the desktop app, add `slopworld` to both lists.
+Set the version once. The commands below use it, and need `wget`. For the desktop app, add
+`slopworld` to both lists.
 
 ```sh
 v={{#constant release_version}}
@@ -108,7 +199,7 @@ sudo pacman -U ./slopd-$v-x86_64.pkg.tar.zst ./slopctl-$v-x86_64.pkg.tar.zst
 
 ### Ubuntu 26.10+
 
-Older releases lack tmux 3.7.
+Older releases do not have tmux 3.7.
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -120,7 +211,7 @@ sudo apt install ./slopd-$v-$arch.deb ./slopctl-$v-$arch.deb
 
 ### Debian 13+
 
-Install tmux 3.7 from trixie-backports, then follow the Ubuntu steps:
+Debian 13 has an older tmux. Install 3.7 from backports:
 
 ```sh
 echo 'deb https://deb.debian.org/debian trixie-backports main' | sudo tee /etc/apt/sources.list.d/backports.list
@@ -128,10 +219,12 @@ sudo apt update
 sudo apt install tmux/trixie-backports
 ```
 
+Then run the installer, or follow the Ubuntu steps.
+
 ### Fedora
 
-The RPMs need Fedora 43 libraries; for another release, see
-[Fedora packages](../development/releases.md#fedora-packages).
+The packages are built for Fedora 43. For another release, see [Fedora
+packages](../development/releases.md#fedora-packages).
 
 ```sh
 arch=$(uname -m)
@@ -139,134 +232,63 @@ for p in slopd slopctl; do wget "$url/$p-$v-$arch.rpm"; done
 sudo dnf install ./slopd-$v-$arch.rpm ./slopctl-$v-$arch.rpm
 ```
 
-## Optional integrations
+After installing, [start the daemon](#start-the-daemon) and [open the
+client](#open-the-client).
 
-Packages suggest these (`optdepends` on Arch, `Suggests` on Debian and Fedora):
+### Optional packages
 
-- `rtkit`: audio scheduling.
-- `procps-ng` (`procps` on Debian/Ubuntu): process inspection fallback.
-- `ncspot`: Spotify playback, Arch only.
+`rtkit` improves audio scheduling, and `procps-ng` (`procps` on Debian and Ubuntu) is a
+fallback for inspecting processes. On Arch, `ncspot` adds Spotify playback.
 
-## Start the daemon
+## Without the menu
 
-The [installer](#after-installing-slopd) does this. Otherwise, as your normal user:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now slopd.service
-```
-
-The daemon and agents run under your systemd user manager, which stops seconds after
-your last login ends. Lingering starts it at boot instead:
+To script the installer, download [install.py](https://slopworld.space/install.py) and say
+what to install or remove:
 
 ```sh
-sudo loginctl enable-linger "$USER"
-loginctl show-user "$USER" --property=Linger   # check
+sudo -v
+python3 install.py --install slopd --linger
+python3 install.py --remove slopd slopctl
 ```
 
-Agents find CLIs on the user manager's `PATH` (`systemctl --user show-environment`)
-plus `~/.local/bin` and `~/bin`, where user-level installers such as Claude Code's
-put them. For another directory:
+Components you do not name stay as they are. `slopd` needs `slopctl`, so installing it
+installs both, and removing `slopctl` means removing both. Removal keeps your configuration
+and the dependencies.
 
-```sh
-mkdir -p ~/.config/environment.d
-echo 'PATH=$HOME/.npm-global/bin:$PATH' > ~/.config/environment.d/50-agent-clis.conf
-systemctl --user daemon-reload
-systemctl --user restart slopd.service
-```
+The installer answers the package manager's prompts itself and keeps existing configuration
+files. It cannot type your password, which is why `sudo -v` comes first.
 
-## Open the client
+| Flag | Effect |
+| --- | --- |
+| `--version VERSION` | Install this stable release instead of the latest |
+| `--linger` | Turn lingering on |
+| `--no-linger` | Leave lingering as it is and do not mention it |
+| `--no-service` | Do not reload, start or restart the service |
+| `--no-pair` | Do not print a pairing link |
+| `--no-tmux-check` | Skip the tmux version check on Debian and Ubuntu |
 
-Open `http://127.0.0.1:7717` and pair the browser once with the link or six-digit
-code (valid five minutes) from:
+Without either lingering flag, the installer prints the command to turn it on. With both
+`--install` and `--remove`, it installs first, in a separate transaction.
 
-```sh
-slopctl web pair
-```
+<a id="after-installing-slopd"></a>
 
-A pairing lasts 30 days and renews with use; after 15 to 30 idle days the client asks
-for a new code in place, keeping panes and drafts. Each daemon port pairs separately. `slopctl web list` shows paired browsers; `slopctl web revoke ID` or
-**Settings > General > Paired devices** signs one out. See
-[Browser sessions](../reference/api.md#browser-sessions).
+### What the installer does
 
-### Desktop app
-
-The `slopworld` package adds a menu entry. Like `slopctl`, the app reaches the local
-daemon through its endpoint descriptor without pairing; `SLOPWORLD_ENDPOINT` names
-another descriptor file.
-
-## Remote connection
-
-Install `slopd` and `slopctl` on the server, here SSH host `tank`, then
-[start the daemon](#start-the-daemon) there with lingering. The client needs `slopctl`.
-
-The daemon speaks plain HTTP and its token runs commands on the server. Use an
-encrypted transport:
-
-- SSH tunnel: keep the loopback bind and forward a free port, here 7719 (7717 is the
-  local daemon, 7718 the sidecar), to reach `http://127.0.0.1:7719`.
-
-  ```sh
-  ssh -N -L 7719:127.0.0.1:7717 tank
-  ```
-
-- Overlay network such as Tailscale or WireGuard, for `slopctl` and the desktop app:
-  bind to the overlay address, then use `http://100.101.102.103:7717`. Browsers cannot
-  pair at that address; see [Browser access](#browser-access).
-
-  ```sh
-  slopctl config set daemon.bind 100.101.102.103:7717   # on the server
-  systemctl --user restart slopd.service
-  ```
-
-- HTTPS reverse proxy, below.
-
-Bind to a LAN address such as `192.168.1.10` only on a fully trusted network: anyone
-watching it sees the token. `slopctl endpoint add` and
-`SLOPD_URL` warn about plain HTTP to another machine, except loopback, local and
-Tailscale addresses.
-
-On the client:
-
-```sh
-slopctl endpoint add tank http://127.0.0.1:7719
-slopctl --endpoint tank status
-```
-
-This saves `endpoints/tank.toml` (`slopctl endpoint list` shows them). The token it
-asks for is the `token` field in the server's descriptor; `slopctl paths endpoint`
-there prints its [path](../reference/paths.md).
-
-For a reverse proxy, include the path, as in `slopctl endpoint add demo
-https://example.org/slopd-demo`; the proxy strips `/slopd-demo` from `/slopd-demo/api/…`
-and `/slopd-demo/ws`. Its idle timeout must exceed 30 seconds (nginx: 60); see
-[Pacing and liveness](../reference/api.md#pacing-and-liveness).
-
-### Browser access
-
-Browsers pair only over loopback or the HTTPS `SLOPD_WEB_URL`, never plain HTTP to a
-LAN or overlay address. Either:
-
-- Open `http://127.0.0.1:7719` through the SSH tunnel; for another bind address,
-  forward it: `ssh -N -L 7719:100.101.102.103:7717 tank`.
-- Behind an HTTPS proxy, set the daemon's `SLOPD_WEB_URL`, such as
-  `https://slopworld.example.org/`, on a host name of its own: any other page or
-  daemon on that origin can act as a paired browser, with root. A path such as
-  `/slopworld/` works on an otherwise unused origin; the client resolves `api/`, `ws`,
-  `pair` and `media/` relative to its page, so the proxy strips the prefix.
-
-Then [pair](#open-the-client) with `slopctl --endpoint tank web pair`; the link uses
-`SLOPD_WEB_URL` when set.
-
-### Standalone CLI
-
-An admin machine or CI runner needs only `slopctl` with `SLOPD_URL` and `SLOPD_TOKEN`
-set, over an encrypted transport. Log commands read local logs.
-
-## Next steps
+- It picks the package format from the distribution, or from the package manager if exactly
+  one of apt, dnf and pacman is present. On macOS and Windows it stops.
+- It downloads packages to a private directory in `/tmp`, checks them against the release's
+  checksums, and deletes them afterwards. Checksums catch damage, not tampering; you can
+  [verify a download](../development/releases.md#verify-a-download).
+- On Debian and Ubuntu it stops before changing anything if apt cannot install tmux 3.7.
+- On a first installation it enables and starts `slopd.service`, then waits up to 30 seconds
+  for it. On an update it restarts the daemon only if it was running.
+- If you run it as root, it installs the packages and prints the service commands for you to
+  run as your own user.
+- If any step fails, it exits with status 1.
 
 <a id="updating"></a>
 <a id="removing"></a>
 
-Continue with the [Quickstart](../getting-started/quickstart.md). To update or remove
-SlopWorld, see [Updates and uninstallation](../maintenance/updates.md).
+## Update or remove
+
+See [Updates and uninstallation](../maintenance/updates.md).

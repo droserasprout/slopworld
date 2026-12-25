@@ -1,32 +1,39 @@
 # Input and panes
 
-Select an agent and press T, or choose **Terminal** from its context menu. With the
-window open, clicking a session switches to it; F12 toggles the window. Closing it
-leaves the session running; **Stop** ends the process. Keys, mouse and scrollback are
-listed in [Keyboard and mouse](../reference/keyboard-shortcuts.md).
+Click an agent or shell in the list, or select it and press **T**, to open its terminal.
+**F12** hides and shows the terminals. Hiding or closing one does not stop what runs in it;
+**Stop** in the agent's menu does.
 
 ## Input
 
-- Right-click a selection, **Save as**, then **Prompt**, **Shell script** or
-  **File action** to save it in the Library, or **Card** to open a board card with it
-  as the description (the session's project board and backlog preselected).
-- Pasting an image into a Codex or Claude agent uploads the clipboard PNG to the
-  session, even with a remote daemon: at most 20 MiB and 8192 pixels per side.
-  Clipboard text wins over image data. If the daemon reports a missing image mount,
-  restart the agent.
-- A program's clipboard write (OSC 52) applies at once within five seconds of your
-  input to that terminal; otherwise a notice offers **Copy**. iOS browsers always
-  show the notice.
-- Function keys navigate the workspace; Shift+F*n* sends F*n* to the program.
+Type as in any terminal. Two things differ:
+
+- SlopWorld uses the function keys itself. Hold Shift to send one to the program: Shift+F1
+  sends F1. The full list is in [Keyboard and mouse](../reference/keyboard-shortcuts.md).
+- You can paste an image into Claude Code or Codex, even if the daemon is on another
+  machine. It may be up to 20 MiB and 8192 pixels on each side. If the clipboard also holds
+  text, the text is pasted. If you see an error about a missing image mount, restart the
+  agent.
+
+Select text and right-click it for **Save as**. It can become a prompt, shell script or file
+action in the [Library](../workspace/library.md), or a card on the
+[board](../workspace/board.md).
+
+When a program copies something to your clipboard, this works at once if you typed in that
+terminal within the last five seconds. Otherwise a notice offers **Copy**. Browsers on iOS
+always show the notice.
 
 ## Panes
 
-- **Open beside** or **Open below** in the terminal menu opens a session or viewer
-  in a new pane, moving it if already open. Alt+Shift+\ and Alt+Shift+- split the
-  focused pane.
-- Drag a row from the Agents tree onto a pane to stack it, or near an edge to split.
-- Click a pane or press Alt+Shift+Arrows to focus it. Stacked panes are tabs:
-  **Next tab** and **Previous tab** are in the command palette.
-- **Close pane** leaves its session running; closing the last pane closes the window.
+You can see several terminals and files at once.
 
-The layout is saved per browser.
+- Drag an agent from the list to the edge of a pane to split it, or to the middle to add a
+  tab.
+- **Open beside** and **Open below** in a terminal's menu do the same. If the session is
+  already open somewhere, it moves.
+- Alt+Shift+\ splits the current pane to the right, and Alt+Shift+- splits it down.
+- Alt+Shift and an arrow key move between panes. **Next tab** and **Previous tab** are in
+  the command palette.
+- **Close pane** closes the pane and leaves its session running.
+
+Each browser remembers its own layout.

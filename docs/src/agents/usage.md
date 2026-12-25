@@ -1,25 +1,36 @@
 # Usage
 
-## Credentials
+SlopWorld can show how much of your Claude and Codex quota is left. It is off until you
+choose what to show.
 
-Usage is polled for every account a Claude Code or Codex profile is logged in to
-(**Settings > Storage**), re-reading the login each poll and never writing it.
-Profiles on one account share a reading. The first account (the `default` profile's,
-if logged in) gets the plain rows; others get rows labelled with their profile names.
-The host's own `~/.claude` and `~/.codex` are never read. `claude_credentials` and
-`openai_credentials` under `[daemon]` pin one login file instead.
+<a id="usage-polling"></a>
 
-## Usage polling
+## Turn it on
 
-**Settings > Integrations > Usage** lists the quota windows: Claude session, weekly
-and extra usage; Codex account windows (free plans may show only weekly). Polling is
-off for every window, including ones found later. A blank interval uses the global
-120 seconds, within provider minimums. The daemon polls only while a client is
-connected. Row names and icons are per device.
+Open **Settings > Integrations > Usage** and enable the quotas you want to see: for Claude
+the session, weekly and extra usage, and for Codex the account's windows. Free Codex plans
+may show only a weekly one.
 
-The top-bar readout (**Settings > Appearance > Workspace > Show provider usage in the
-top bar**, on by default) shows polled rows with credentials; hiding it does not stop
-polling.
+They appear in the top bar. **Settings > Appearance > Workspace > Show provider usage in the
+top bar** hides them there but does not stop the polling. Names and icons can differ on each
+of your devices.
 
-Agents read the last reading, without polling, with `slopctl usage` or
-`GET /api/usage`; see [slopctl](../reference/slopctl.md#workers-and-templates).
+SlopWorld asks the provider every 120 seconds, unless you set another interval, and only
+while a client is connected. Providers have a minimum interval.
+
+Agents can read the last known numbers with `slopctl usage`; see
+[slopctl](../reference/slopctl.md#workers-and-templates).
+
+<a id="credentials"></a>
+
+## Which accounts it reads
+
+It covers every account that a Claude Code or Codex
+[profile](../sandbox/sandbox-presets.md#agent-configuration) is logged in to. Profiles with
+the same account share one reading. The first account has plain names, and the others are
+labelled with their profile.
+
+The daemon reads the login from the profile at every poll and never changes it. It does not
+read your own `~/.claude` or `~/.codex`. To use one particular login file, set
+`claude_credentials` or `openai_credentials` under `[daemon]` in the [settings
+file](../reference/config.md).

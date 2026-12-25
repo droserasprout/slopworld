@@ -1,58 +1,73 @@
 # Project access
 
-Agents see the whole host except [hidden paths](../sandbox/security.md#what-isolation-provides).
-A project's **Access** tab changes that after an agent restart; the agent editor's
-**Preview** tab shows the result. The first row makes the project directory
-**Read-write** (default) or **Read-only**.
+An agent can use the whole host except the paths that are [hidden by
+default](../sandbox/security.md#what-isolation-provides), such as SSH keys and other
+projects. The project's **Access** tab adjusts that for all agents in the project.
+
+Changes apply when an agent restarts. The **Preview** tab in the agent editor shows the
+result before you do.
+
+The first row is the project directory itself. Agents can write there unless you set it to
+**Read-only**.
 
 <a id="hidden-paths"></a>
 
 ## Hidden paths
 
-**Hide path** takes a literal path (no wildcards), absolute or relative to the
-project, such as `.env` or `/srv/secrets`. Hidden paths read as
-empty. A path missing when the agent starts is not hidden. `/`, your
-home and the project directory cannot be hidden. Relative paths follow the
-[worktree](project-worktrees.md); worktree sessions refuse absolute paths inside
-the project directory.
+**Hide path** makes a file or directory look empty, for example `.env` or `/srv/secrets`. A
+relative path is inside the project and also applies in its
+[worktrees](project-worktrees.md).
+
+- Paths are literal. Wildcards do not work.
+- A path that does not exist when the agent starts is not hidden, even if it appears later.
+- You cannot hide `/`, your home or the project directory.
+- An agent in a worktree does not start if you hide an absolute path inside the project. Use
+  a relative one.
 
 <a id="give-agents-access-to-another-folder"></a>
 
 ## Additional paths
 
-**Add path** mounts **From** (absolute, on the daemon's machine) at **To**,
-read-only or read-write; a relative **To** is inside the checkout. The same path in
-both changes access in place.
+**Add path** makes a host directory available to agents, read-only or read-write. **From**
+is an absolute path on the daemon's machine and **To** is where agents see it. A relative
+**To** is inside the checkout. Use the same path in both to change the access of a directory
+where it is.
 
-Other projects are hidden, including worktrees added from elsewhere on disk.
-**Add project** exposes one at its original path, without its extra rows.
+Agents do not see your other projects, or their worktrees elsewhere on the disk. **Add
+project** shows them one, at its usual path, but without the extra paths of that project.
 
 ## Shared cache mounts
 
-A **Cache** mount shares build files across [worktrees](project-worktrees.md), if
-the tool tolerates other checkouts and concurrent builds (Rust `target` does not). Host caches such as `~/.cargo/registry` are already shared.
+Every worktree normally builds from scratch. A cache mount shares build files between them.
+
+Use it only for tools whose cache works for several checkouts and several builds at once.
+Rust's `target` does not. Caches in your home, such as `~/.cargo/registry`, are shared
+already.
 
 <a id="set-up-a-cache"></a>
 
 ### Cache setup
 
-Choose **Add path > Cache**. Leave **From** blank for managed storage, or give an
-absolute directory outside the project and its worktrees. Set **To** to the tool's
-cache directory. A relative **To** links the cache into every checkout, current and
-future. An absolute **To**, required in sidecar mode, mounts it only in the
-sandbox; keep it outside the original checkout.
+1. Choose **Add path > Cache**.
+2. Leave **From** blank to let SlopWorld store the cache, or enter an absolute directory
+   outside the project and its worktrees.
+3. Set **To** to the tool's cache directory. A relative path is linked into every checkout,
+   including future ones.
+
+In sidecar mode **To** must be absolute. An absolute path is mounted only inside the sandbox
+and must be outside the original checkout.
 
 <a id="if-the-destination-already-contains-files"></a>
 
 ### Cache conflicts
 
-Existing files block a cache link: move them into the cache directory named in the
-error, remove the empty destination and save. Saving also restores a missing link.
-Agents cannot start until links are right.
+If the cache directory already has files in a checkout, the link cannot be made, and agents
+do not start until it is. Move the files to the cache directory named in the error, delete
+the empty directory and save the project. Saving also restores a link that went missing.
 
 <a id="find-or-stop-sharing-a-cache"></a>
 
 ### Cache storage and removal
 
-**Settings > Storage** lists caches and sizes. Removing the row removes the links
-and keeps the files, as does removing projects, workers or worktrees.
+**Settings > Storage** lists caches and their sizes. Removing the cache row from the project
+removes the links and keeps the files. So does removing the project, a worker or a worktree.

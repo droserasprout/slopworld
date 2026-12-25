@@ -1,55 +1,61 @@
 # Security model
 
-The sandbox prevents mistakes, such as deleting the wrong files or copying a token
-into a transcript. A malicious or prompt-injected agent can escape it: run untrusted
-agents in a VM or on a machine you can wipe, and [keep backups](../maintenance/backup-and-recovery.md).
+The sandbox prevents mistakes, such as an agent deleting the wrong files or copying a token
+into a transcript. It does not contain a malicious agent, or one that was talked into
+something by text it read. Run agents you do not trust in a VM or on a machine you can wipe,
+and [keep backups](../maintenance/backup-and-recovery.md).
 
 ## What isolation provides
 
-Agents can write anywhere your account can, except:
+An agent can write anywhere your account can, except:
 
-- Hidden paths, which look empty: SSH and GnuPG keys, password stores, keyrings,
-  credential files, shell histories, cloud and forge tokens, other agents' state,
-  browser profiles, other projects, and the user runtime directory with the session bus.
-- `protect-startup` paths, read-only while the **Startup files** switch is off; see
-  the [switch table](sandbox-presets.md#global-preset-and-composition). `~/bin`,
-  `~/.local/bin` and the rest of `~/.config` stay writable, so a script there can
-  shadow a host command.
-- The daemon's configuration and data directory, which nothing can expose.
+- Hidden paths, which look empty. These are SSH and GnuPG keys, password stores, keyrings,
+  credential files, shell histories, cloud and Git hosting tokens, browser profiles, other
+  projects, the state of other agents, and the directory with your session bus.
+- Startup files such as `~/.bashrc`, which are read-only unless you turn on the **Startup
+  files** switch. The [switch table](sandbox-presets.md#global-preset-and-composition) lists
+  them.
+- The daemon's configuration and data, which no setting can expose.
 
-Hide any other secret with a preset's `hide` list or the project's
-[hidden paths](../workspace/project-mounts.md#hidden-paths). Rules resolve at start.
+An agent cannot see other agents' processes or their tokens. It also cannot reach your
+session bus to start programs on the host, unless you turn on **Desktop services**.
 
-Single-file rules (`~/.gitconfig`, `~/.claude.json`) lapse when the host replaces
-the file by rename, as `git config --global`, many editors and Claude Code do: agents
-then see the new host file writable, or keep an old profile or shared copy.
-`slopctl sandbox inspect NAME` marks these `lapsed`; restart the agent.
+## What it does not protect
 
-Agents get their own process namespace, so they cannot read other agents' tokens
-in `/proc`, and `/sys/fs/cgroup` is read-only. The session bus is hidden unless
-Desktop services is on, so agents cannot ask systemd to run host commands.
+- **Secrets it does not know about.** Add them to the project's [hidden
+  paths](../workspace/project-mounts.md#hidden-paths) or to a preset.
+- **Your home and projects.** This includes `.git` hooks and most of `~/.config`.
+- **Programs you run later.** `~/bin` and `~/.local/bin` are writable, so an agent can put a
+  script there that runs instead of a host command.
+- **Shared logins.** Agents on one [profile](sandbox-presets.md#credentials) write to the
+  same credential files. If an agent deletes the directory around them, repair the files or
+  [reset its private state](../agents/session-lifecycle.md#private-state-and-recovery).
+- **Anything behind a switch marked Host control.** Those switches let an agent run commands
+  on the host, and so read the daemon's root token. This applies to workers too. The
+  **SlopWorld control** switch hands over the root token directly, but never to workers.
 
-## What can reach host data
+[Warnings](sandbox-presets.md#access-warnings) on switches help, but they do not list every
+way a secret can leak.
 
-- Home and project directories, including `.git` hooks and config.
-- [Shared credentials](sandbox-presets.md#credentials): writes reach every sandbox
-  using them. Deleting a parent directory recursively can remove private files next
-  to them; repair them or [reset private state](../agents/session-lifecycle.md#private-state-and-recovery).
-- SlopWorld control: the root token and slopd's tmux server, which can run host
-  commands and type into any pane. Workers never get these; they get scoped
-  credentials. Other host-control switches still let a worker run host commands
-  and read the root token.
+### Files that get replaced
 
-Warnings do not list every secret exposure. [Usage polling](../agents/usage.md#usage-polling)
-reads host credentials outside the sandbox.
+Protection of a single file, such as `~/.gitconfig` or `~/.claude.json`, ends when a program
+on the host replaces the file instead of writing into it. `git config --global`, Claude Code
+and many editors do that. The agent may then write to the new file, or keep working with an
+old copy. `slopctl sandbox inspect NAME` marks such files `lapsed`. Restart the agent to fix
+it.
 
 ## Daemon API authority
 
-The root token (`daemon.token`, see [Settings file](../reference/config.md)) controls
-host sessions and configuration. Agent credentials are authorized by their saved
-permissions; see [Agent collaboration](../agents/agent-collaboration.md).
+The root token, `daemon.token` in the [settings file](../reference/config.md), controls
+everything, including shells on the host. Agents get tokens limited by their
+[permissions](../agents/agent-collaboration.md#parent-worker-access).
+
+The daemon itself reads provider logins outside the sandbox if you turn on [usage
+polling](../agents/usage.md#usage-polling).
 
 ## Limits
 
-No seccomp policy or per-agent disk quota. [Resource limits](../agents/configuring-agents.md)
-are not an isolation boundary.
+There is no system call filter and no disk quota per agent. [Resource
+limits](sandbox-presets.md#resource-limits) keep a runaway build in check but are not a
+security boundary.

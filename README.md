@@ -4,50 +4,62 @@
 
 <h1 align="center">SlopWorld</h1>
 
-SlopWorld is an IDE and terminal multiplexer for coding agents.
+SlopWorld is an IDE and terminal multiplexer for coding agents. Run as many as you like on
+your own Linux box, and keep an eye on them from a browser or your phone.
 
-- Run [agent CLIs](https://slopworld.space/docs/agents/configuring-agents.html), [shells](https://slopworld.space/docs/terminals/host-shells.html), and tools in [persistent terminal sessions](https://slopworld.space/docs/terminals/terminal.html).
-- Manage [projects](https://slopworld.space/docs/workspace/configuring-projects.html), [mounts](https://slopworld.space/docs/workspace/project-mounts.html), and [Git worktrees](https://slopworld.space/docs/workspace/project-worktrees.html) for parallel work.
-- Configure [sandboxing](https://slopworld.space/docs/sandbox/sandboxing.html) and [network access](https://slopworld.space/docs/agents/configuring-agents.html#network) per agent.
-- [Browse files](https://slopworld.space/docs/workspace/files-and-search.html#browse-and-open-files), [search code](https://slopworld.space/docs/workspace/files-and-search.html#search-workspace-text), [review diffs](https://slopworld.space/docs/workspace/review-changes.html#change-review), and [commit changes](https://slopworld.space/docs/workspace/review-changes.html#staging-and-commits).
-- [Hand off tasks](https://slopworld.space/docs/agents/agent-collaboration.html#worker-delegation) between agents and [track completion](https://slopworld.space/docs/agents/agent-collaboration.html#task-mailboxes).
-- Customize [fonts, colors](https://slopworld.space/docs/customization/settings.html), and the [UI layout](https://slopworld.space/docs/workspace/interface.html).
-- Play the [original soundtrack or internet radio](https://slopworld.space/docs/customization/jukebox.html).
+Bring any agent CLI. It gets a real terminal and keeps working after you close the tab.
+[Try the demo](https://slopworld.space/).
 
-## What's inside
+- [Git worktrees](https://slopworld.space/docs/workspace/project-worktrees.html) to keep agents out of each other's way.
+- [Sandbox](https://slopworld.space/docs/sandbox/sandboxing.html) and network settings for each agent.
+- [Files and code search](https://slopworld.space/docs/workspace/files-and-search.html), and [diffs](https://slopworld.space/docs/workspace/review-changes.html) you can stage and commit.
+- A [board](https://slopworld.space/docs/workspace/board.html) you share with the agents.
+- [Workers](https://slopworld.space/docs/agents/agent-collaboration.html) that your agents spawn for a single task.
+- [Flows](https://slopworld.space/docs/workspace/flows.html) that script the routine and leave the decisions to you.
+- An [inbox](https://slopworld.space/docs/workspace/inbox.html) for everything that waits for you.
+- [Themes, fonts](https://slopworld.space/docs/customization/settings.html) and shortcuts to fiddle with.
+- A [jukebox](https://slopworld.space/docs/customization/jukebox.html) with an original soundtrack and internet radio.
 
-- **Alacritty** for [terminal emulation](https://slopworld.space/docs/terminals/terminal-interface.html).
-- **tmux** for [multiplexing and persistent sessions](https://slopworld.space/docs/terminals/terminal.html).
-- **Bubblewrap** for [sandboxing and controlling filesystem access](https://slopworld.space/docs/sandbox/sandboxing.html).
-- **pasta** for [networking in private sandboxes](https://slopworld.space/docs/agents/configuring-agents.html#network).
-- **git** for [version control](https://slopworld.space/docs/workspace/review-changes.html) and [worktrees](https://slopworld.space/docs/workspace/project-worktrees.html).
-- **CodeMirror** for [viewing, diffing and editing files](https://slopworld.space/docs/workspace/files-and-search.html#browse-and-open-files).
-- **ripgrep** for [searching workspace text](https://slopworld.space/docs/workspace/files-and-search.html#search-workspace-text).
+## Install
 
-The Rust daemon [`slopd`](https://slopworld.space/docs/development/architecture.html) manages terminal sessions and agent sandboxes.
-The [client](https://slopworld.space/docs/workspace/interface.html) connects to it from a browser to display terminals and agent status.
-From a shell, use [`slopctl`](https://slopworld.space/docs/reference/slopctl.html) to inspect sessions, assign tasks, and follow worker progress through the [daemon’s API](https://slopworld.space/docs/reference/api.html).
+You need Linux with systemd, on x86_64 or ARM64. There are packages for Arch, Debian 13,
+Ubuntu 26.10 and Fedora 43. The installer picks the right ones:
 
-## Get started
+```sh
+curl -fsSL https://slopworld.space/install.py | python3 -
+```
 
-See the [Linux installation guide](https://slopworld.space/docs/installation/linux.html) for local and remote daemons. To run the daemon in Docker, see [experimental sidecar mode](https://slopworld.space/docs/installation/sidecar.html).
+Select `slopd`, press Enter, and open the link it prints at the end. The
+[Quickstart](https://slopworld.space/docs/getting-started/quickstart.html) takes you from
+there to a first agent. The
+[Linux guide](https://slopworld.space/docs/installation/linux.html) covers manual
+installation and connecting to a daemon on another machine.
 
-### From binaries
+Releases before 0.3.0 are a RimWorld mod with the same name and author, not this
+application.
 
-Get Arch, Debian/Ubuntu, and Fedora packages from [GitHub Releases](https://github.com/droserasprout/slopworld/releases), or use the interactive installer from the Linux installation guide.
-Install `slopd` and `slopctl` for the daemon, and `slopworld` for the desktop app.
-Releases before 0.3.0 are the earlier RimWorld mod, not this application.
+To run the daemon in Docker instead, see the experimental [sidecar mode](https://slopworld.space/docs/installation/sidecar.html).
 
 ### From source
 
-Install the [`just`](https://github.com/casey/just#installation) command runner
-and the other [build prerequisites](https://slopworld.space/docs/development/build.html#prerequisites).
+Install [`just`](https://github.com/casey/just#installation) and the other
+[build prerequisites](https://slopworld.space/docs/development/build.html#prerequisites),
+then:
 
 ```sh
 git clone https://github.com/droserasprout/slopworld.git
 cd slopworld
 just install
 ```
+
+## How it works
+
+A Rust daemon, [`slopd`](https://slopworld.space/docs/development/architecture.html), runs on the machine where the agents work. It starts them in tmux,
+builds their sandboxes and serves the client. [`slopctl`](https://slopworld.space/docs/reference/slopctl.html) controls it from a shell. Agents
+use it too, to take tasks, update the board and ask you questions.
+
+It is built on Alacritty's terminal emulator, tmux, Bubblewrap, pasta, Git, CodeMirror and
+ripgrep.
 
 ## License
 

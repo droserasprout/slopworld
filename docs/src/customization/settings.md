@@ -1,95 +1,98 @@
 # Settings
 
-Open Settings with the top-bar gear or the palette; the gear returns to your pane.
-On a phone (**Settings** in the palette) the strip under the page switches pages.
+Open Settings with the gear in the top bar, or from the command palette. **Alt+F** searches
+the settings. This page explains the ones that need explaining.
 
 ## Applying changes
 
 | Change | Applies |
 | --- | --- |
-| Most interface and audio controls | Live, saved automatically. |
-| Forms with a Save button | On Save, per form; **Discard** drops edits. |
-| Agent command, network, DNS, limits, sandbox, project mounts | Next agent start; restart a running agent. |
-| Listener address and other startup settings | After daemon restart. |
-
-Machine settings and workspace records load at startup: edit their files only with the daemon
-stopped. Library items and preset files reload live.
-
-## On exit
-
-Closing the client leaves sessions and the shared radio running.
-
-## Display
-
-**F11** (**Settings > Display > Fullscreen**) toggles fullscreen: borderless in the desktop app,
-browser fullscreen otherwise (Escape leaves unless the hint says SlopWorld keeps it).
-**Inhibit screensaver** (desktop app, on by default) keeps the screen awake.
+| Most interface and audio settings | At once. |
+| Forms with a **Save** button | When you save. |
+| An agent's command, network, limits, sandbox and mounts | When the agent restarts. |
+| The daemon's address and other startup settings | When the daemon restarts. |
 
 ## Appearance
 
-**Color mode** (**Appearance > Interface**) picks the **Dark theme** (default SlopWorld Moss) or
-**Light theme** (Adwaita Light); **System**, the default, follows the device. An imported theme
-with `appearance = "dark"` or `"light"` fills that slot; one without fills the active slot and
-is listed in both. The terminal follows the UI theme unless **Appearance > Terminal** sets one.
+**Color mode** under **Appearance > Interface** follows your device by default. **Dark
+theme** and **Light theme** set the theme for each mode. An imported theme goes into the
+slot named by its `appearance`, `"dark"` or `"light"`. Without one it goes into the slot in
+use and is listed under both.
 
-**UI font** and **Terminal font** list **This device** and **Host** fonts. Browsers list device
-fonts only with permission (Chromium: **Show this device's fonts**); **Font name** takes any
-family. **Auto** takes the first of Inter, Noto Sans, DejaVu Sans (UI) or JetBrains Mono (Nerd
-Font first), DejaVu Sans Mono, Noto Sans Mono (terminal) on this device, else on the host, else
-the system default.
+The terminal uses the same theme unless you choose another under **Appearance > Terminal**.
 
-**Appearance > Code** toggles line numbers. Highlighting runs in the client, not on the host.
+**UI font** and **Terminal font** offer the fonts of your device and of the daemon's host.
+Browsers list your device's fonts only with permission; in Chromium, choose **Show this
+device's fonts**. You can always type a name into **Font name**. **Auto** uses the first of
+these it finds, on your device and then on the host:
+
+- for the interface: Inter, Noto Sans, DejaVu Sans;
+- for the terminal: JetBrains Mono (its Nerd Font first), DejaVu Sans Mono, Noto Sans Mono.
+
+If there is none, it uses the system's default font.
+
+**Appearance > Code** turns on line numbers.
+
+## Display
+
+**F11** toggles fullscreen. In a browser, Escape leaves it too, unless a hint says
+otherwise. In the desktop app, **Inhibit screensaver** keeps the screen on; it is on by
+default.
 
 ## Date and time
 
-**General > Locale** sets formats. The **Auto** time zone is the client's, even with a remote
-daemon. It formats displayed times; a flow's `schedule()` trigger names its own zone.
+**General > Locale** sets formats and the time zone. **Auto** is the time zone of the device
+you use, not the daemon's. Scheduled [flows](../workspace/flows.md) set their own.
 
 ## Files and Git
 
-Files, Git and readers follow disk changes live. Turning off **General > Files and Git > Watch
-for changes** polls every few seconds instead, on this device.
-
-## Storage
-
-See [Storage and caches](../maintenance/storage.md) for **Settings > Storage**.
+File lists and Git changes update as files change. If that does not work on your file
+system, turn off **General > Files and Git > Watch for changes**. This device then checks
+every few seconds.
 
 ## Instructions
 
-**Settings > Agents > Instructions** edits the rules in every agent's
-[briefing](../reference/slopctl.md#agent-briefing): **Worktrees**, **Delegation**, **Board**
-and **Asking the user**. Clear a checkbox to leave a rule out.
+**Settings > Agents > Instructions** holds the rules every agent reads when it starts, as
+part of its [briefing](../reference/slopctl.md#agent-briefing): **Worktrees**,
+**Delegation**, **Board** and **Asking the user**. Edit them to change how your agents work,
+or clear a checkbox to leave a rule out.
 
-- A text has at most 1,200 characters. Blank or **Reset** returns to the built-in text,
-  which follows updates.
-- `{{ in_progress }}` and `{{ blocked }}` become the names of the board's columns with
-  those [roles](../workspace/board.md).
-- An agent without the permission for a rule gets a fixed line instead, or nothing.
-- Changes reach an agent at its next start, after compaction, or when it runs
+- Each text can have 1,200 characters. If you leave it blank or choose **Reset**, agents get
+  the built-in text, which improves with updates.
+- `{{ in_progress }}` and `{{ blocked }}` stand for the names of the board lists with those
+  [roles](../workspace/board.md#lists-and-roles).
+- An agent that lacks the permission for a rule gets a fixed line instead, or nothing.
+- Running agents see a change after they compact their conversation, or when they run
   `slopctl prime`.
 
-A project adds its own text in the
-[project editor](../workspace/configuring-projects.md#project-setup).
+For rules that apply to one project, use the **Instructions** tab of the
+[project](../workspace/configuring-projects.md#project-setup).
 
 ## Workers
 
-**Settings > Agents > Workers** sets **Most running workers** (0: no limit; see
-[slopctl](../reference/slopctl.md#workers-and-templates)).
-Delegation is set per agent in [Edit agent > Permissions](../agents/agent-collaboration.md#parent-worker-access).
+**Settings > Agents > Workers > Most running workers** limits how many workers run at once;
+0 means no limit. See [slopctl](../reference/slopctl.md#workers-and-templates). Whether an
+agent may start workers is one of its
+[permissions](../agents/agent-collaboration.md#parent-worker-access).
 
-## Notifications
+## Settings described elsewhere
 
-See [Notifications](../agents/notifications.md) for **Settings > Agents > Notifications**.
-**Decision waiting in the Inbox** switches the notification for new [decisions](../workspace/inbox.md).
+- **Settings > Agents > Notifications**: [Notifications](../agents/notifications.md).
+- **Settings > Storage**: [Storage and caches](../maintenance/storage.md).
+- **Settings > Audio**: [Jukebox](jukebox.md).
+- **Settings > Sandbox**: [Sandbox presets](../sandbox/sandbox-presets.md).
+- Flows have their mode on their own page and a permission in the agent editor; see
+  [Flows](../workspace/flows.md#permissions).
 
-## Flows
-
-Flow settings live with each flow and project, not in Settings: the mode on the flow's
-page, and the **Flows** permission in **Edit agent > Permissions**.
-See [Flows](../workspace/flows.md#permissions).
+<a id="on-exit"></a>
 
 ## Configuration file
 
-The palette's **Configuration: Edit config.toml** edits all machine settings. It hides the
-token, validates on save and keeps comments. Settings pages and `slopctl config set` change
-only their own keys. Projects, agents and host shells live elsewhere and survive a replace. See [Paths and files](../reference/paths.md#daemon-configuration).
+**Configuration: Edit config.toml** in the command palette opens the daemon's settings as
+text. It hides the token, checks the file when you save and keeps your comments. The keys
+are listed in [Settings file](../reference/config.md).
+
+The daemon reads this file only when it starts. If you edit it outside SlopWorld, stop the
+daemon first. Library items and presets are files too, and the daemon picks up changes to
+those at once. Projects, agents and shells are stored
+[separately](../reference/paths.md#daemon-configuration).

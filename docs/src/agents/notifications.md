@@ -1,36 +1,40 @@
 # Notifications
 
+SlopWorld tells you when an agent needs you, finishes or fails.
+
 ## Events
 
 | Event | When | Stays in the Inbox |
 | --- | --- | --- |
-| Agent finished a turn | An agent or worker you started went idle after at least the minimum turn length (30 seconds by default). | No |
+| Agent finished a turn | An agent you started went idle after working for at least 30 seconds. You can change the time. | No |
 | Agent needs input | An agent rang the terminal bell, usually to ask something. | Yes |
-| Agent exited unexpectedly | A saved agent's process ended without a stop request. | Yes |
-| Task you sent finished | It reached Done. | No |
-| Task you sent failed | Including a lost worker. | Yes |
-| Decision | An agent or flow asked you something in the Inbox. | Until answered, withdrawn or expired |
+| Agent exited unexpectedly | An agent's process ended and nobody stopped it. | Yes |
+| Task you sent finished | The task is done. | No |
+| Task you sent failed | The task failed, or its worker was lost. | Yes |
+| Decision | An agent or flow [asked you something](../workspace/inbox.md#decisions). | Until it is answered, withdrawn or expired |
 
-Workers that agents spawn, tasks between agents and host terminals do not notify you,
-except a worker that needs input.
+You are not notified about workers that agents start or tasks between agents, unless such a
+worker needs input. Host shells do not notify either.
 
-A pending event is an alert in the [Inbox](../workspace/inbox.md) (F8) and marks the session's sidebar row,
-across daemon restarts, until its cause clears or you dismiss it there. Looking at the
-session does not clear it. Stopping an agent, or its going back to work, clears its input
-request; starting it clears its exit notice; reopening or removing a failed task clears its
-notice. The session you are attending to (its pane focused while you use the window; after
-a minute without input the window counts as unattended) raises no progress alerts; a crash
-or failed task still alerts.
+You also get no progress notices about the session you are looking at. Crashes and failed
+tasks are always shown. After a minute without input, SlopWorld assumes that you are away.
+
+Alerts that stay in the [Inbox](../workspace/inbox.md#alerts) also mark the agent in the
+list. Looking at the agent does not clear them. They go away when you dismiss them or when
+the cause is gone: the agent works again, starts again, or its failed task is reopened or
+removed.
 
 ## Where notifications appear
 
-Workspace notices appear top right. System notifications come from the last focused
-client that can show them, while its window is in the background or unattended, or
-when workspace notices are off. A newer one replaces the session's previous one.
+While you use SlopWorld, notices appear at the top right. When its window is in the
+background or you are away, you get a system notification from the client you used last. A
+new notification replaces the previous one from the same agent.
 
 ## Settings
 
-**Settings > Agents > Notifications** holds daemon-wide switches per event and the
-minimum turn length. **This device** holds **Show alerts inside the workspace** and
-**System notifications**, the browser permission (unblock it in site settings; the
-desktop app always has it).
+**Settings > Agents > Notifications** turns each event on or off for all your devices and
+sets the minimum working time.
+
+**This device** has two more switches: **Show alerts inside the workspace** and **System
+notifications**. Browsers ask for permission for the latter. If you blocked it, allow it
+again in the browser's site settings.

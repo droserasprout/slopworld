@@ -1,50 +1,59 @@
 # Updates and uninstallation
 
-Sidecar: see [Update](../installation/sidecar.md#update). Source checkout: see
-[Build from source](../development/build.md).
+This page is about installed packages. For the others, see [updating a
+sidecar](../installation/sidecar.md#update) and [building from
+source](../development/build.md).
 
 ## Updating
 
-See the [Changelog](../resources/changelog.md). Rerun the
-[installer](../installation/linux.md#interactive-installer) and press Enter, or:
+Check the [Changelog](../resources/changelog.md), then run the
+[installer](../installation/linux.md#interactive-installer) again and press Enter. Without
+the menu:
 
 ```sh
 python3 install.py --install slopd
 ```
 
-It restarts a running daemon (`--no-service` skips that). After a
-[manual package install](../installation/linux.md#get-binaries), restart it yourself:
+It restarts the daemon if it was running. Agents and shells keep running.
+
+If you [install packages yourself](../installation/linux.md#get-binaries), restart the
+daemon afterwards:
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user try-restart slopd.service
 ```
 
-Agents and shells keep running their old processes. Restart an agent with **Agent:
-Restart** in the command palette, or **Stop** and **Start** in the agent list. **Stop**
-a host shell and open a new one.
-Open tabs mark the host in the top bar (on a phone, in the agent list) and offer
-**Update available · Reload** in its menu. They reload themselves if old client code fails
-to load, unless changes are unsaved.
+Open browser tabs show a mark on the daemon's host in the top bar, or in the agent list on a
+phone. Choose **Update available · Reload** in its menu. A tab that no longer works with the
+new version reloads by itself, unless you have unsaved changes.
+
+Agents and shells that were running still use what they were started with. Restart an agent,
+or stop a host shell and open a new one, to move it to the new version.
 
 ## Removing
 
-The daemon leaves tmux, agents and shells running. On its host, stop them from the
-sidebar or end tmux (pass `SLOPD_TMUX_SOCKET` to `-L` if set), then disable it:
+1. Stop your agents and shells. They run in tmux and would otherwise outlive the daemon. You
+   can stop them all at once, and disable the daemon:
 
-```sh
-tmux -L slopworld kill-server
-systemctl --user disable --now slopd.service
-```
+   ```sh
+   tmux -L slopworld kill-server
+   systemctl --user disable --now slopd.service
+   ```
 
-Remove the packages, adding `slopworld` for the desktop app:
+   If you set `SLOPD_TMUX_SOCKET`, use its value instead of `slopworld`.
 
-```sh
-python3 install.py --remove slopd slopctl
-sudo apt remove slopd slopctl      # Debian / Ubuntu
-sudo pacman -R slopd slopctl       # Arch
-sudo dnf remove slopd slopctl      # Fedora
-```
+2. Remove the packages with the installer or your package manager. If you have the desktop
+   app, add `slopworld`.
 
-Then run `systemctl --user daemon-reload`. Configuration and sessions stay; see
-[Paths and files](../reference/paths.md).
+   ```sh
+   python3 install.py --remove slopd slopctl
+   sudo apt remove slopd slopctl      # Debian / Ubuntu
+   sudo pacman -R slopd slopctl       # Arch
+   sudo dnf remove slopd slopctl      # Fedora
+   ```
+
+3. Run `systemctl --user daemon-reload`.
+
+Your configuration, agents and boards stay on disk. To delete them too, remove the
+directories listed in [Paths and files](../reference/paths.md).

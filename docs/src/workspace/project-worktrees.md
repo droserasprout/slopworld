@@ -1,61 +1,77 @@
-# Project worktrees
+# Worktrees
 
-Worktrees are separate checkouts of a project's repository. Several agents can
-share one; it outlives their tasks.
+A worktree is a second checkout of the same Git repository, in its own directory and on its
+own branch. Give each agent its own and they can change the same files without conflict.
+Several agents can also share one, for example a worker that writes code and one that
+reviews it.
 
 <a id="create-and-use-a-worktree"></a>
 
 ## Setup
 
-In the project's **Worktrees** tab, **Create** checks out a committed revision on
-a new branch of the same name; **Add** registers an existing checkout. The original
-is **Main**. Names are unused branch names without slashes, not **main** and not 16
-lowercase hex characters (a worktree ID's shape).
+In the project's **Worktrees** tab, choose **Create** and enter a name. You get a new branch
+with that name, starting at the committed revision you pick. The project's original checkout
+is called **Main**. To use a checkout you made yourself, choose **Add**.
 
-Pick one in **Spawn worker** or agent settings (stop the agent first). Ignore
-`.worktrees/` in Git. See [paths](../reference/paths.md) and
-[shared caches](project-mounts.md#shared-cache-mounts).
+Then pick the worktree when you spawn a worker, or in an agent's settings while it is
+stopped.
+
+Worktrees are created in `.worktrees/` in the project, so add that to `.gitignore`. A
+worktree stays when the agents that used it are gone.
+
+A name must be a new branch name without slashes. `main` is taken, and so is anything that
+looks like a worktree ID (16 lowercase hex characters).
+
+Related: [shared caches](project-mounts.md#shared-cache-mounts) and
+[paths](../reference/paths.md).
 
 ## Renaming
 
-**Rename** moves a managed worktree's directory, not its branch, once attached
-sessions are gone and no check, land or rebase uses it. External checkouts cannot be renamed.
+**Rename** moves the worktree's directory and leaves its branch alone. It has to wait until
+no session is attached and no check, land or rebase is running there. A checkout you added
+yourself cannot be renamed.
 
 <a id="remove-a-worktree"></a>
 
 ## Removal
 
-[Land](review-changes.md#land) merges and removes in one step. Otherwise **Remove** a
-managed checkout, or **Unregister** an external one (its files stay). **Main** cannot be
-removed; remove worktrees before their project.
+If the work is finished, [land it](review-changes.md#land): that merges the branch and
+removes the worktree in one step.
 
-**Remove** deletes the checkout and keeps its branch and cache data. It is refused unless:
+Otherwise choose **Remove**. It deletes the checkout but keeps the branch and any cache. To
+protect your work, it refuses unless:
 
-- no session is attached, stopped workers and host shells included (this also applies to
-  **Unregister**);
-- the checkout has no uncommitted, untracked or ignored files (`git clean -fdX` deletes
-  ignored ones, such as build output and an ignored `.env`);
-- a local branch contains its current commit;
+- no session is attached, including stopped workers and host shells;
+- there are no uncommitted, untracked or ignored files. `git clean -fdX` deletes the ignored
+  ones, such as build output, but also an ignored `.env`;
+- a local branch contains the current commit;
 - its cache links are unchanged.
 
-`slopctl worktree remove` takes names, IDs or quoted globs:
+A checkout you added has **Unregister** instead, which leaves its files alone. It also needs
+all sessions detached. **Main** cannot be removed, and a project can be removed only after
+its worktrees.
+
+### From a shell
+
+`slopctl worktree remove` takes names, IDs or quoted patterns:
 
 ```sh
 slopctl worktree remove 'agent-*' --project repo --delete-files --delete-branch
 ```
 
-- `--delete-files`: delete an external checkout's files and Git registration.
-- `--delete-branch`: delete its checked-out branch; another local branch must
-  contain its commits. An external checkout also needs `--delete-files`.
-- `--force`: discard uncommitted and extra files, a Git worktree lock, and commits
-  no other local branch contains.
+- `--delete-branch` also deletes the branch, if another local branch has its commits. For a
+  checkout you added, it needs `--delete-files`.
+- `--delete-files` deletes the files and Git registration of a checkout you added. It needs
+  the root token.
+- `--force` throws away uncommitted and extra files, a Git worktree lock, and commits that
+  no other local branch has. It needs the root token.
 
-`--delete-files` and `--force` need the root token. Attached sessions and
-submodules still block removal; failures exit nonzero.
+Nothing overrides attached sessions or submodules. The command exits nonzero if any removal
+fails.
 
 <a id="browse-several-checkouts"></a>
 
 ## Browsing
 
-Files, Git, Search and the file palette show every checkout of the projects in
-the shared **Project** filter; Library has its own filter.
+Code, search and the command palette cover every checkout of the projects selected in the
+**Project** filter. The Library has a filter of its own.

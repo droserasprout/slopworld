@@ -1,18 +1,24 @@
 # Host shells
 
-Host shells run on the daemon host, outside sandboxes (in sidecar mode, in the
-container). Open one with **New > Host shell**. The menu's first row picks the
-project directory or `~`.
+A host shell is a normal shell on the daemon's machine, outside any sandbox. In sidecar mode
+it runs in the container. Like agents, it keeps running when you close the client.
+
+Open one with **New > Host shell**. The first row of the menu picks the project whose
+directory it starts in, or `~`.
+
+You can choose among the shells listed in `/etc/shells`. Set the default under
+**Settings > Commands > Defaults > User shell**.
 
 ## Stop, restart, or remove a shell
 
-- **Stop** ends a project shell and keeps its row for the next start.
-- **Remove**, or exiting the shell yourself (`exit`, Ctrl-D), ends it and deletes the row.
-- The `~` shell's row disappears whenever it ends.
-- Shells killed by a signal, such as the hangup at logout, keep their rows. After a
-  reboot or daemon restart, saved project shells start again if autostart is on (the
-  default), otherwise they return stopped.
+**Stop** ends a project's shell but keeps its row, so you can start it again. **Remove**,
+`exit` or Ctrl-D ends the shell and deletes the row. A shell in `~` always disappears when
+it ends.
+
+A shell that was killed, for example when you logged out, keeps its row. After a reboot,
+project shells start again by themselves unless you turn autostart off.
 
 ## Label a shell
 
-Rows show the terminal title. **Edit label** sets a fixed one; clear it to restore the title.
+The row shows the terminal's title. **Edit label** sets a name of your own, and an empty
+label brings the title back.
