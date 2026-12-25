@@ -41,8 +41,14 @@ const WIDE = { width: 2200, height: 900 };
 // Each test starts without a board; disabling keeps its cards.
 test.afterEach(({ request }) => setBoard(request, "disable-board"));
 
+const board = (page: Page) => page.getByRole("region", { name: "Board", exact: true });
+
+/** The board saves one change at a time and takes no other until the last one is saved. */
+const saved = (page: Page) => expect(board(page)).toHaveAttribute("aria-busy", "false");
+
 /** Drag with real pointer moves, in steps, as a person would. */
 async function drag(page: Page, from: Locator, to: Locator, where: "top" | "center" = "center"): Promise<void> {
+  await saved(page);
   const start = (await from.boundingBox())!;
   const end = (await to.boundingBox())!;
   await page.mouse.move(start.x + start.width / 2, start.y + Math.min(12, start.height / 2));
@@ -58,7 +64,9 @@ async function openBoard(page: Page, size = WIDE) {
   await openClient(page);
   await setBoard(page.request, "enable-board");
   await page.keyboard.press("F10");
-  const view = page.getByRole("region", { name: "Board", exact: true });
+  const view = board(page);
+  // Every locator action waits for the last change; a raw mouse, touch or key press needs `saved`.
+  await page.addLocatorHandler(view.and(page.locator('[aria-busy="true"]')), () => saved(page));
   return {
     view,
     list: (name: string) => view.getByRole("region", { name, exact: true }),
@@ -278,7 +286,7 @@ test("Ctrl+click on a card key in a terminal opens the card, an archived one in 
     await expect(async () => {
       await canvas.hover({ position: { x: 4, y: 200 } });
       await canvas.hover({ position });
-      await expect(underline).toHaveAttribute("title", new RegExp(`^${key} Printed card`), { timeout: 500 });
+      await expect(underline).toHaveAttribute("title", new RegExp(`^${key} Printed card`), { timeout: 2_000 });
     }).toPass();
     await canvas.click({ position, modifiers: ["Control"] });
     await expect(window).toHaveAccessibleName(`Card ${key}`);
@@ -552,6 +560,7 @@ test.describe("on a touchscreen", () => {
     const card = view.getByRole("button", { name: new RegExp(`^E2E-\\d+ ${title}$`) });
     await expect(card).toBeVisible();
 
+    await saved(page);
     const lists = view.locator(".board-lists");
     expect(await lists.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
     await lists.evaluate((element) => {

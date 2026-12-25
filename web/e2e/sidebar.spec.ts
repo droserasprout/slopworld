@@ -37,10 +37,16 @@ test("the Agents tree lists loose shells first and folds projects", async ({ pag
   expect(firstHead).toBeGreaterThan(0);
   expect(labels.slice(0, firstHead).every((kind) => kind === "row")).toBe(true);
 
+  // Device preferences save after a short debounce; let the fold reach the daemon.
+  const stored = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname.startsWith("/api/client/preferences/") &&
+      !!response.request().postDataBuffer()?.includes("sidebarFolds"),
+  );
   await head.click();
   await expect(head).toHaveAttribute("aria-expanded", "false");
-  // Device preferences save after a short debounce; let the fold reach the daemon.
-  await page.waitForTimeout(1_000);
+  expect((await stored).ok()).toBe(true);
   await page.reload();
   await expect(tree(page).getByRole("treeitem").filter({ hasText: "E2E-Checkout" })).toHaveAttribute(
     "aria-expanded",
@@ -54,6 +60,7 @@ test("the Agents tree lists loose shells first and folds projects", async ({ pag
 });
 
 test("sidebar keys act on the cursor row and Alt+1 selects by position", async ({ page }) => {
+  await expect(row(page, "E2E-Shell")).toBeVisible();
   await tree(page).focus();
   await page.keyboard.press("Home");
   // Walk to the fixture shell, then open its label dialog with L.
@@ -326,7 +333,7 @@ test("Files rows take the catalog icon: names before the longest extension, dotf
     if ((await root.getAttribute("aria-expanded")) !== "true") await root.click();
     files = await openAllFiles(page);
     const dir = files.locator(".browse-row").filter({ hasText: "icon-probe" });
-    await expect(dir).toBeVisible({ timeout: 10_000 });
+    await expect(dir).toBeVisible({ timeout: 60_000 });
     await expect(dir.locator("img.browse-file-icon")).toHaveAttribute("src", await url("folder-base"));
     if ((await dir.getAttribute("aria-expanded")) !== "true") await dir.click();
     for (const [name, icon] of Object.entries(cases)) {
@@ -353,7 +360,7 @@ test("on a narrow screen the bottom bar opens the agent list and the screens", a
   // The list covers the workspace; picking an agent shows it with the running ones below.
   await bar.getByRole("button", { name: "Agents" }).click();
   await expect(sidebar).toBeVisible();
-  expect((await sidebar.boundingBox())!.width).toBe(390);
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(390);
   await row(page, "E2E-Shell").click();
   await expect(sidebar).toBeHidden();
   await expect(page.locator(".topbar-context")).toContainText("E2E-Shell");

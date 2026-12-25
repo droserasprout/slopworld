@@ -62,11 +62,16 @@ test("a found file has the sidebar's hover buttons", async ({ page }) => {
   const row = dialog.locator(".palette-item").filter({ hasText: "needleFile.txt" });
   const edit = row.getByRole("button", { name: "Open this file in an editor." });
   await expect(edit).toBeHidden();
-  const before = await row.boundingBox();
+  // The size alone: more results may still land above the row and move it.
+  const size = async () => {
+    const box = (await row.boundingBox())!;
+    return [box.width, box.height];
+  };
+  const before = await size();
   await row.hover();
   await expect(edit).toBeVisible();
   await expect(row.getByRole("button", { name: "View this file." })).toBeVisible();
-  expect(await row.boundingBox()).toEqual(before);
+  expect(await size()).toEqual(before);
 
   // The button acts instead of the row, and the palette closes.
   await edit.click();

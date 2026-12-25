@@ -30,6 +30,22 @@ function reads(page: Page): string[] {
   return seen;
 }
 
+/** Until a page has sent no read for longer than any poll waits; a polling page never gets there. */
+async function quiet(seen: string[]): Promise<void> {
+  let count = -1;
+  let since = Date.now();
+  await expect
+    .poll(
+      () => {
+        if (seen.length !== count) since = Date.now();
+        count = seen.length;
+        return Date.now() - since;
+      },
+      { message: "idle reads while watching", timeout: 60_000, intervals: [200] },
+    )
+    .toBeGreaterThan(6_500);
+}
+
 /** Rows as drawn: name, counts, marks and nesting. */
 const rows = (page: Page, name: string) =>
   region(page, name)
@@ -65,7 +81,7 @@ test("a watching browser and a polling one show the same files", async ({ page, 
 
   const context = await browser.newContext();
   const polling = await context.newPage();
-  polling.setDefaultTimeout(15_000);
+  polling.setDefaultTimeout(60_000);
   try {
     const pages = [page, polling];
     const [watchingReads, pollingReads] = [reads(page), reads(polling)];
@@ -106,16 +122,15 @@ test("a watching browser and a polling one show the same files", async ({ page, 
         polling
           .waitForRequest((request) => new URL(request.url()).pathname === "/api/git")
           .then((request) => request.response());
-      await Promise.all([agree(15_000), polled]);
+      await Promise.all([agree(60_000), polled]);
       await page.waitForTimeout(name === "Git" ? 500 : 3_000);
-      await agree(3_000);
+      await agree(20_000);
     }
 
-    await page.waitForTimeout(7_000);
+    await quiet(watchingReads);
     watchingReads.length = pollingReads.length = 0;
-    await page.waitForTimeout(6_000);
+    await expect.poll(() => pollingReads.length, { message: "idle reads while polling" }).toBeGreaterThan(4);
     expect(watchingReads, "idle reads while watching").toEqual([]);
-    expect(pollingReads.length, "idle reads while polling").toBeGreaterThan(4);
 
     await writeFile(at("docs/added.md"), "# Added\n");
     await same("add a file", "Files", /added\.md/);
@@ -134,7 +149,7 @@ test("a watching browser and a polling one show the same files", async ({ page, 
     for (const each of pages)
       await expect(
         each.locator(".pane-host:not(.hidden) .reader-body").getByRole("heading", { name: "Changed" }),
-      ).toBeVisible({ timeout: 12_000 });
+      ).toBeVisible();
     await rename(at("docs"), at("away"));
     await rename(at("away"), at("docs"));
     await same("move a folder away and back", "Files", /renamed\.md/);
@@ -175,10 +190,7 @@ test("a watching browser and a polling one show the same files", async ({ page, 
     // And the flag back on arms the other page too.
     await runPaletteCommand(polling, "Settings: General");
     await polling.getByRole("checkbox", { name: "Watch for changes" }).check();
-    await polling.waitForTimeout(7_000);
-    pollingReads.length = 0;
-    await polling.waitForTimeout(6_000);
-    expect(pollingReads, "idle reads once watching").toEqual([]);
+    await quiet(pollingReads);
   } finally {
     await context.close();
   }

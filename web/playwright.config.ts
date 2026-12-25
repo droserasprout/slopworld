@@ -11,6 +11,10 @@ const specs = readdirSync(new URL("./e2e", import.meta.url))
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
+  // Limits only end a hung test: a busy CI runner takes several times as long as a desktop,
+  // and a tight limit would make a passing test a race against the clock.
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
   // Specs share the machine with their daemons and browsers; override with --workers.
   workers: 4,
   // A committed `test.only` would run one test and report the whole suite green.

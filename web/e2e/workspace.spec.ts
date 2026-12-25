@@ -6,7 +6,16 @@ import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import type { AppContext } from "../src/app/context";
 import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
-import { cleaned, expect, openClient, openHostShell, type Page, runPaletteCommand, test } from "./fixtures";
+import {
+  cleaned,
+  expect,
+  type Locator,
+  openClient,
+  openHostShell,
+  type Page,
+  runPaletteCommand,
+  test,
+} from "./fixtures";
 
 declare global {
   interface Window {
@@ -91,6 +100,23 @@ function terminalInput(page: Page) {
   return page.getByRole("textbox", { name: `Terminal input for ${process.env.SLOPWORLD_E2E_SESSION}` });
 }
 
+/** The text once it has stopped changing: the shell may still print its prompt below. */
+async function settledText(locator: Locator): Promise<string> {
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const now = (await locator.textContent()) ?? "";
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [1_000] },
+    )
+    .toBe(true);
+  return last;
+}
+
 async function openShell(page: Page): Promise<string> {
   await sessionButton(page, shellName).click();
   await expect(terminalInput(page)).toBeFocused();
@@ -140,7 +166,7 @@ async function controlDaemon(action: "start" | "stop") {
       },
     );
     req.on("error", reject);
-    req.setTimeout(20_000, () => req.destroy(new Error(`Daemon ${action} timed out`)));
+    req.setTimeout(90_000, () => req.destroy(new Error(`Daemon ${action} timed out`)));
     req.end();
   });
 }
@@ -202,7 +228,7 @@ test("splitting and closing panes keep the surviving terminal mounted where it w
   await input.press("Shift+PageUp");
   const badge = page.getByRole("button", { name: /history/ });
   await expect(badge).toBeVisible();
-  const reading = await badge.textContent();
+  const reading = await settledText(badge);
   const canvas = page.locator(".terminal-canvas");
   await canvas.evaluate((element) => element.setAttribute("data-probe", "kept"));
 
@@ -213,7 +239,7 @@ test("splitting and closing panes keep the surviving terminal mounted where it w
   await runPaletteCommand(page, "Pane: Close pane");
   await expect(page.locator(".group")).toHaveCount(1);
   await expect(page.locator(".terminal-canvas[data-probe=kept]")).toHaveCount(1);
-  await expect(badge).toHaveText(reading!);
+  await expect(badge).toHaveText(reading);
   await expect(input).toBeFocused();
 });
 
@@ -332,13 +358,13 @@ test("a terminal closed while reading history reopens at the same place", async 
   await input.press("Shift+PageUp");
   const badge = page.getByRole("button", { name: /history/ });
   await expect(badge).toBeVisible();
-  const reading = await badge.textContent();
+  const reading = await settledText(badge);
 
   // Close the pane: the hub drops the subscription and keeps the reading position.
   await runPaletteCommand(page, "Pane: Close pane");
   await expect(terminalInput(page)).toHaveCount(0);
   await sessionButton(page, shellName).click();
-  await expect(badge).toHaveText(reading!);
+  await expect(badge).toHaveText(reading);
   await badge.click();
   await expect(badge).toBeHidden();
 });
@@ -403,7 +429,6 @@ while True:
 `;
 
 test("a layout change asks the daemon to redraw, which nudges only alternate-screen panes", async ({ page }) => {
-  test.setTimeout(60_000);
   const dir = dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!);
   const script = join(dir, "winch-probe.py");
   const logs = { alt: join(dir, "winch-alt.log"), inline: join(dir, "winch-inline.log") };
@@ -438,18 +463,16 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
     await paletteCommand(page, "Workspace: Open jukebox");
     await expect(page.locator(".pane-host:not(.hidden) canvas.terminal-canvas")).toHaveCount(0);
     // Covering a pane may resize it once more; wait until both probes are quiet.
-    let settled = "";
+    let last = "";
+    let since = Date.now();
     await expect
-      .poll(
-        async () => {
-          const now = JSON.stringify([await read("alt"), await read("inline")]);
-          const quiet = now === settled;
-          settled = now;
-          return quiet;
-        },
-        { intervals: [500] },
-      )
-      .toBe(true);
+      .poll(async () => {
+        const now = JSON.stringify([await read("alt"), await read("inline")]);
+        if (now !== last) since = Date.now();
+        last = now;
+        return Date.now() - since;
+      })
+      .toBeGreaterThan(3_000);
     const alt = await read("alt");
     const [, cols, rows] = alt.at(-1)!.split(" ").map(Number);
     const before = { alt: alt.length, inline: (await read("inline")).length };
@@ -473,12 +496,11 @@ test("a layout change asks the daemon to redraw, which nudges only alternate-scr
 });
 
 test("a saved project shell starts again with the daemon when its tmux session is gone", async ({ page }) => {
-  test.setTimeout(60_000);
   const shell = await openProjectShell(page);
   const tmux = (...args: string[]) =>
     promisify(execFile)("tmux", ["-L", "e2e", ...args], {
       env: { ...process.env, TMUX_TMPDIR: process.env.SLOPWORLD_E2E_ROOT! },
-      timeout: 5_000,
+      timeout: 30_000,
     });
   const pid = async () => (await tmux("display-message", "-p", "-t", `=${shell}:`, "#{pane_pid}")).stdout.trim();
   try {
@@ -493,7 +515,7 @@ test("a saved project shell starts again with the daemon when its tmux session i
     }
     await expect(page.locator(".status")).toHaveText("connected");
     // Host tabs autostart by default (`autostart_host_terminals`).
-    await expect.poll(async () => await pid().catch(() => ""), { timeout: 15_000 }).toMatch(/^\d+$/);
+    await expect.poll(async () => await pid().catch(() => ""), { timeout: 60_000 }).toMatch(/^\d+$/);
     expect(await pid()).not.toBe(first);
     const input = page.getByRole("textbox", { name: `Terminal input for ${shell}` });
     await expect(input).toBeVisible();

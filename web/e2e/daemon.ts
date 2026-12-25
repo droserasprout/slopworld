@@ -49,7 +49,7 @@ export async function stop(service: Service | undefined) {
   const { child, closed } = service;
   // A daemon with active WebSockets may still be draining after SIGTERM.
   if (child.kill("SIGTERM")) {
-    const force = setTimeout(() => child.kill("SIGKILL"), 1_500);
+    const force = setTimeout(() => child.kill("SIGKILL"), 15_000);
     try {
       await closed;
     } finally {
@@ -76,7 +76,7 @@ export async function ready(
     const { child } = service;
     if (!child.pid || child.exitCode !== null || child.signalCode !== null) break;
     try {
-      const response = await fetch(url, { headers, signal: AbortSignal.timeout(500) });
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(5_000) });
       await response.body?.cancel();
       if (response.ok && (await owned())) return;
     } catch {
@@ -137,7 +137,7 @@ function post(socketPath: string, path: string): Promise<void> {
 
 async function writeCheckout(checkout: string, env: NodeJS.ProcessEnv): Promise<string> {
   await mkdir(checkout);
-  await run("git", ["init", "--quiet", checkout], { env, timeout: 5_000 });
+  await run("git", ["init", "--quiet", checkout], { env, timeout: 30_000 });
   const editFile = join(checkout, "editable.txt");
   await writeFile(editFile, "original\nsecond line\n");
   // Markdown opens in the native reader; text files open in a code pane.
@@ -209,7 +209,7 @@ async function protobufPost(url: string, token: string, body: Uint8Array): Promi
     method: "POST",
     headers: { "x-slop-token": token, "content-type": "application/x-protobuf" },
     body: Buffer.from(body),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(60_000),
   });
   return [response, new Uint8Array(await response.arrayBuffer())];
 }
@@ -246,7 +246,7 @@ export async function startSpecDaemon(): Promise<() => Promise<void>> {
     SLOPD_TMUX_SOCKET: "e2e",
     TMUX_TMPDIR: root,
   };
-  const tmux = (...args: string[]) => run("tmux", ["-L", "e2e", ...args], { env, timeout: 5_000 });
+  const tmux = (...args: string[]) => run("tmux", ["-L", "e2e", ...args], { env, timeout: 30_000 });
   const socket = join(root, "control.sock");
   let daemon: Service | undefined;
   let front: Awaited<ReturnType<typeof startFront>> | undefined;

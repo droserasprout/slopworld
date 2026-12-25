@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { fromBinary } from "@bufbuild/protobuf";
 import { LibraryItemSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 import { codeColumn, openAllFiles, openCheckout } from "./codeScreen";
@@ -118,7 +120,7 @@ test("Search opens a match in its own code pane at the line and jumps within it"
     });
   const current = page.locator(".pane-host:not(.hidden) .cm-activeLine");
   await search.locator(".search-match").filter({ hasText: "open task" }).click();
-  await expect.poll(reader, { timeout: 15_000 }).toEqual([{ id: expect.any(String), line: "4" }]);
+  await expect.poll(reader, { timeout: 60_000 }).toEqual([{ id: expect.any(String), line: "4" }]);
   await expect(current).toContainText("open task");
   const [first] = await reader();
 
@@ -136,9 +138,11 @@ test("a changed file keeps the other rows and the keyboard's place in the change
     await writeFile(join(folder, "one.txt"), "one\n");
     const panel = await openCheckout(page);
     const head = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-    await menu(page, head, "Refresh");
-    await menu(page, head, "Stage all");
     const row = (text: string | RegExp) => panel.locator(".browse-row").filter({ hasText: text });
+    await menu(page, head, "Refresh");
+    // The menu offers Stage all once the file has been read.
+    await expect(row(/one\.txt\s*\?/)).toBeVisible();
+    await menu(page, head, "Stage all");
     // Staging moves a file to a row of its own under Staged: take the row marked A there,
     // not the untracked one a slow staging still shows.
     const one = row(/one\.txt\s*A\s*\+1/);
@@ -154,15 +158,12 @@ test("a changed file keeps the other rows and the keyboard's place in the change
     // An agent's edit reaches the tree on its own, with the focus still on the row.
     await one.focus();
     await writeFile(join(folder, "three.txt"), "three\n");
-    await expect(row("three.txt").first()).toBeVisible({ timeout: 15_000 });
+    await expect(row("three.txt").first()).toBeVisible({ timeout: 60_000 });
     await expect(one).toBeFocused();
     expect(await before!.evaluate((element) => element === document.activeElement)).toBe(true);
   } finally {
     await rm(folder, { recursive: true, force: true });
-    const panel = await openCheckout(page);
-    const head = panel.locator(".browse-heading").filter({ hasText: "E2E-Checkout" });
-    await menu(page, head, "Refresh");
-    await menu(page, head, "Unstage all");
+    await promisify(execFile)("git", ["reset", "--quiet"], { cwd: checkout() });
   }
 });
 
@@ -212,7 +213,7 @@ test("the ~ host shell is temporary: stopping it removes its row", async ({ page
   // A shell stops without a confirm; the ~ shell is temporary, so its row goes with it.
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Stop/ }).click();
-  await expect(row).toHaveCount(0, { timeout: 15_000 });
+  await expect(row).toHaveCount(0, { timeout: 60_000 });
 });
 
 test("Library Run starts a host session shown as a compact row under its project", async ({ page }) => {
@@ -238,7 +239,7 @@ test("Library Run starts a host session shown as a compact row under its project
     await entries.getByRole("treeitem", { name: "e2e-errand", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Run", exact: true }).click();
     const errand = agents(page).getByRole("treeitem", { name: /^e2e-errand/ });
-    await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 15_000 });
+    await expect(errand).toHaveClass(/role-(shell|errand)/, { timeout: 60_000 });
     await expect(errand).toHaveAttribute("aria-level", "2");
     await expect(page.getByRole("textbox", { name: "Terminal input for e2e-errand" })).toBeFocused();
   } finally {
@@ -274,7 +275,7 @@ test("Library Run of an Ask item can start the errand in a temporary project", a
     await scratch.click();
 
     await expect(page.getByRole("textbox", { name: /^Terminal input for e2e-scratch/ })).toBeFocused({
-      timeout: 15_000,
+      timeout: 60_000,
     });
     const sessions = fromBinary(
       SessionsReplySchema,

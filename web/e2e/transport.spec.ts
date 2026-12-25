@@ -49,7 +49,7 @@ test("the browser negotiates the daemon's deflate protocol and stays connected o
       type Feed = { live: { get(): { lines: string[] } | null } };
       return (window as unknown as { probe: Feed }).probe.live.get()?.lines.join("\n") ?? "";
     });
-  await expect.poll(screen, { timeout: 15_000 }).toMatch(/fixture-ready|e2e>/);
+  await expect.poll(screen, { timeout: 60_000 }).toMatch(/fixture-ready|e2e>/);
   const after = await sockets();
   expect(after).toHaveLength(1);
   expect(after[0]!.messages).toBeGreaterThan(socket!.messages);

@@ -58,7 +58,7 @@ test("a run inside a loaded file is drawn and marked there", async ({ page }) =>
   try {
     const read = async () =>
       fromBinary(RunDetailSchema, await (await page.request.get(`${url()}/api/runs/${id}`, { headers })).body());
-    await expect.poll(async () => (await read()).run?.status, { timeout: 20_000 }).toBe("needs_you");
+    await expect.poll(async () => (await read()).run?.status, { timeout: 60_000 }).toBe("needs_you");
     expect((await read()).calls.map(({ name, path, line }) => [name, path, line])).toEqual([
       ["notify.host", "e2e_lib.star", 5],
       ["ask.host", "e2e_lib.star", 6],
@@ -116,7 +116,7 @@ test("runs are cancelled, removed and cleared, and the flow deleted, from their 
   const start = async (how: string, reaches: string) => {
     const body = protobuf(FlowStartSchema, { inputsJson: JSON.stringify({ how }) }, host);
     const { id } = fromBinary(RunSummarySchema, await post(`flows/${project}/${name}/start`, body));
-    await expect.poll(() => status(id), { timeout: 20_000 }).toBe(reaches);
+    await expect.poll(() => status(id), { timeout: 60_000 }).toBe(reaches);
     return id;
   };
   await post("flows", protobuf(FlowSaveSchema, { project, name, text: ASKING }, host));
@@ -132,7 +132,8 @@ test("runs are cancelled, removed and cleared, and the flow deleted, from their 
   const flowRow = flows.locator(".flows-row", { hasText: "E2E menus" });
   try {
     await page.keyboard.press("F7");
-    // A flow with a live run cannot be deleted.
+    // A flow with a live run cannot be deleted. The menu knows the runs the page has read.
+    await expect(row(live)).toBeVisible();
     await flowRow.click({ button: "right" });
     await expect(item("Delete flow")).toBeDisabled();
     await page.screenshot({ path: test.info().outputPath("flow-menu.png") });

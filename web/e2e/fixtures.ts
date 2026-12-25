@@ -110,6 +110,48 @@ export async function keepSharedPreferences(page: Page): Promise<() => Promise<v
   };
 }
 
+/**
+ * `SLOPWORLD_E2E_STRESS=1` makes a hidden race likely to show: the page runs at a quarter of
+ * its speed, and every API request waits up to a second, half of them before the daemon sees
+ * it and half with the reply already made. A test that only passes on a fast machine fails here.
+ */
+const STRESS = !!process.env.SLOPWORLD_E2E_STRESS;
+const STRESS_CPU_RATE = 4;
+const STRESS_DELAY_MS = 1_000;
+
+async function stressPage(page: Page): Promise<void> {
+  // A page that closes at once has nothing left to slow down.
+  const session = await page
+    .context()
+    .newCDPSession(page)
+    .catch(() => undefined);
+  await session?.send("Emulation.setCPUThrottlingRate", { rate: STRESS_CPU_RATE }).catch(() => undefined);
+}
+
+async function stressContext(context: BrowserContext): Promise<void> {
+  context.on("page", (page) => void stressPage(page));
+  await context.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const late = Math.random() < 0.5;
+      const wait = () => new Promise((done) => setTimeout(done, Math.random() * STRESS_DELAY_MS));
+      try {
+        if (!late) {
+          await wait();
+          await route.fallback();
+          return;
+        }
+        const response = await route.fetch({ timeout: 0 });
+        await wait();
+        await route.fulfill({ response });
+      } catch {
+        // The page aborted the request or closed, or the daemon is down: fail it as the network would.
+        await route.abort().catch(() => undefined);
+      }
+    },
+  );
+}
+
 // Specs assert HTTP and socket statuses themselves.
 const NETWORK = [/^Failed to load resource:/, /^WebSocket connection to .* failed/];
 
@@ -125,7 +167,7 @@ export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" 
         await cleanup();
       }
     },
-    { scope: "worker", auto: true, timeout: 90_000 },
+    { scope: "worker", auto: true, timeout: 180_000 },
   ],
   strictReads: ["fail", { option: true }],
   pageErrors: [
@@ -148,10 +190,12 @@ export const test = base.extend<{ pageErrors: PageErrors; strictReads: "report" 
         watched.on("page", watchPage);
       };
       watchContext(context);
+      if (STRESS) await stressContext(context);
       const newContext = browser.newContext;
       browser.newContext = async function (this: typeof browser, ...args: Parameters<typeof newContext>) {
         const created = await newContext.apply(this, args);
         watchContext(created);
+        if (STRESS) await stressContext(created);
         return created;
       };
       try {

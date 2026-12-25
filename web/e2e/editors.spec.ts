@@ -1,7 +1,7 @@
 // Agent, template, worker and project editors against the private daemon.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
@@ -223,6 +223,9 @@ test("the agent editor saves every tab and reopens with the saved values", async
 
 test("a template saves, reloads, creates an agent and spawns a worker that leaves on exit", async ({ page }) => {
   const template = "editor-worker-template";
+  // It runs in the project's checkout until the test creates the file.
+  const done = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "one-shot-done");
+  const untilDone = `python3 -c 'import os, time; [time.sleep(0.2) for _ in iter(lambda: os.path.exists("one-shot-done"), True)]'`;
   await openNew(page, "~");
   await page.getByRole("menuitem", { name: /^Library/ }).click();
   await page.getByRole("menuitem", { name: "Agent template" }).click();
@@ -233,7 +236,7 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await expect(dialog.getByRole("status")).toContainText("Enter a template name.");
   await input(dialog, "Template name").fill(template);
   await input(dialog, "Description").fill("short worker");
-  await input(dialog, "Command line override").fill("python3 -c 'import time; time.sleep(8)'");
+  await input(dialog, "Command line override").fill(untilDone);
   // Templates keep a tri-state per flag: Session default / Enabled / Disabled.
   await pick(page, dialog, "Persistent /tmp", "Enabled");
   // The fixture daemon has no private-network helper (pasta); host network starts anywhere.
@@ -266,14 +269,14 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await page.getByRole("menuitem", { name: "Create agent" }).click();
   const agent = page.getByRole("dialog", { name: "New agent" });
   await expect(agent.getByText(`Template: ${template}. This agent copies its settings once.`)).toBeVisible();
-  await expect(input(agent, "Command line override")).toHaveValue("python3 -c 'import time; time.sleep(8)'");
+  await expect(input(agent, "Command line override")).toHaveValue(untilDone);
   await expect(agent.getByRole("checkbox", { name: "Persistent /tmp" })).toBeChecked();
   await input(agent, "Name").fill("editor-from-template");
   await pick(page, agent, "Project", project);
   await agent.getByRole("button", { name: "Save", exact: true }).click();
   await expect(agent).toHaveCount(0);
   expect(await savedSession(page, "editor-from-template")).toMatchObject({
-    cmd: "python3 -c 'import time; time.sleep(8)'",
+    cmd: untilDone,
     persistentTmp: true,
   });
 
@@ -289,7 +292,7 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await pick(page, spawn, "Worktree", "Main checkout");
   await expect(input(spawn, "Base revision")).toHaveCount(0);
   // The daemon appends the task text to the command line; `sh -c` ignores it.
-  await input(spawn, "Task").fill("Exit after eight seconds.");
+  await input(spawn, "Task").fill("Exit once the file is there.");
   await spawn.getByRole("checkbox", { name: "Keep worker after exit" }).uncheck();
   await spawn.getByRole("button", { name: /^(Spawn|Spawn worker|Save)$/ }).click();
   await expect(spawn).toHaveCount(0);
@@ -299,7 +302,12 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await expect(oneShot).not.toHaveClass(/\bdown\b/);
   await page.waitForTimeout(3_000);
   await expect(oneShot).toBeVisible();
-  await expect(row(page, "editor-one-shot")).toHaveCount(0, { timeout: 25_000 });
+  try {
+    await writeFile(done, "");
+    await expect(oneShot).toHaveCount(0, { timeout: 60_000 });
+  } finally {
+    await rm(done, { force: true });
+  }
 });
 
 test("the project editor saves mounts, a board and worktrees, and previews a temporary directory", async ({ page }) => {
@@ -406,18 +414,18 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   await expect(create).toHaveCount(0);
   const rows = edit.getByRole("row");
   const feature = rows.filter({ hasText: "feature" });
-  await expect(feature).toBeVisible({ timeout: 15_000 });
-  await expect(feature.getByRole("button", { name: "Rename" })).toBeEnabled({ timeout: 15_000 });
+  await expect(feature).toBeVisible({ timeout: 60_000 });
+  await expect(feature.getByRole("button", { name: "Rename" })).toBeEnabled({ timeout: 60_000 });
   await feature.getByRole("button", { name: "Rename" }).click();
   const rename = page.getByRole("dialog", { name: "Rename worktree" });
   await input(rename, "Name").fill("renamed");
   await rename.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(rename).toHaveCount(0);
   const renamed = rows.filter({ hasText: "renamed" });
-  await expect(renamed).toBeVisible({ timeout: 15_000 });
+  await expect(renamed).toBeVisible({ timeout: 60_000 });
   await renamed.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog", { name: "Remove worktree" }).getByRole("button", { name: "Remove worktree" }).click();
-  await expect(renamed).toHaveCount(0, { timeout: 15_000 });
+  await expect(renamed).toHaveCount(0, { timeout: 60_000 });
   // An external checkout is registered, then unregistered with its files kept.
   const external = join(root, "editor-external");
   await git("worktree", "add", "--quiet", "--detach", external);
@@ -436,7 +444,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
     .getByRole("dialog", { name: "Unregister worktree" })
     .getByRole("button", { name: "Unregister worktree" })
     .click();
-  await expect(outside).toHaveCount(0, { timeout: 15_000 });
+  await expect(outside).toHaveCount(0, { timeout: 60_000 });
   expect(existsSync(join(external, "README"))).toBe(true);
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
@@ -451,7 +459,7 @@ test("the project editor saves mounts, a board and worktrees, and previews a tem
   const temp = page.getByRole("dialog", { name: "New project" });
   await temp.getByRole("checkbox", { name: /^Temporary/ }).check();
   await input(temp, "Name").fill("Editor-Scratch");
-  await expect(temp.locator("output.input")).toContainText("/tmp", { timeout: 10_000 });
+  await expect(temp.locator("output.input")).toContainText("/tmp", { timeout: 60_000 });
   await temp.getByRole("button", { name: "Cancel" }).click();
 });
 

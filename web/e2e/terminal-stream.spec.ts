@@ -13,12 +13,15 @@ let shell = "";
 const session = () => shell;
 
 // An ink-like inline renderer: static lines scroll into history above a dynamic
-// block that is erased and redrawn in place on every tick.
+// block that is erased and redrawn in place on every tick. It runs until the test has seen
+// enough and creates the stop file: a slow page draws only a few of the frames.
 const SCRIPT = String.raw`
-import sys, time
+import os, sys, time
+stop = sys.argv[1]
 out = sys.stdout
 dyn = 0
-for tick in range(600):
+for tick in range(6000):
+    if tick >= 600 and os.path.exists(stop): break
     if dyn: out.write("\x1b[%dA\r\x1b[J" % dyn)
     for k in range(tick % 3):
         out.write("static %d.%d %s\n" % (tick, k, "same" if tick % 5 else "x" * (tick % 40)))
@@ -26,7 +29,7 @@ for tick in range(600):
     for l in lines: out.write(l + "\n")
     dyn = len(lines)
     out.flush()
-    time.sleep(0.004)
+    time.sleep(0.004 if tick < 600 else 0.02)
 out.write("stream-done\n")
 `;
 
@@ -44,8 +47,9 @@ async function openOwnShell(page: Page) {
 test("an inline UI streaming below a history reader keeps rows in place and the reader in history", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const script = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "stream.py");
+  const stop = `${script}.stop`;
   await writeFile(script, SCRIPT);
   try {
     await openClient(page);
@@ -120,10 +124,11 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
     );
 
     const input = terminalInput(page);
-    await input.pressSequentially(`python3 ${script}`);
+    await input.pressSequentially(`python3 ${script} ${stop}`);
     await input.press("Enter");
     // Read a little above the live screen while it streams, then deeper. Each scroll
     // starts from where the reader was: streaming must not send it back to live.
+    await expect.poll(() => Math.max(0, ...rows.keys()), { timeout: 60_000 }).toBeGreaterThan(200);
     let position = 0;
     for (const by of [3, 2, 5, 10]) {
       await page.waitForTimeout(250);
@@ -137,6 +142,11 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
       expect(next.before, "the reader stayed in history while output streamed").toBeGreaterThanOrEqual(position);
       position = next.after;
     }
+    const seenSeqs = () => page.evaluate(() => [...(window as unknown as { seen: Map<string, unknown> }).seen.keys()]);
+    await expect
+      .poll(async () => (await seenSeqs()).filter((seq) => truth.has(seq)).length, { timeout: 60_000 })
+      .toBeGreaterThan(30);
+    await writeFile(stop, "");
     await expect
       .poll(() => [...truth.values()].some((lines) => lines.some((line) => line.includes("stream-done"))), {
         timeout: 60_000,
@@ -182,6 +192,7 @@ test("an inline UI streaming below a history reader keeps rows in place and the 
     expect(compared).toBeGreaterThan(20);
   } finally {
     await rm(script, { force: true });
+    await rm(stop, { force: true });
     if (shell) await cleaned(await page.request.delete(`${process.env.SLOPWORLD_E2E_URL}/api/sessions/${shell}`));
   }
 });

@@ -127,17 +127,18 @@ test("the image reader fits, shows its size, and toggles to 100%", async ({ page
 
 test("an open reader follows its file: reloads on change and closes when it is gone", async ({ page }) => {
   const file = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "docs", "live.md");
+  // The first check sets the baseline; let it pass before the change.
+  const baseline = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/files/stat");
   await openDoc(page, "live.md");
   const doc = body(page).locator(".markdown-reader");
   await expect(doc.getByRole("heading", { name: "Live" })).toBeVisible();
   try {
-    // The first check sets the baseline; let it pass before the change.
-    await page.waitForTimeout(6_000);
+    await (await baseline).finished();
     await writeFile(file, "# Changed\n");
-    await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 15_000 });
+    await expect(doc.getByRole("heading", { name: "Changed" })).toBeVisible({ timeout: 60_000 });
     await unlink(file);
     await expect(codeColumn(page).locator(".open-file").filter({ hasText: "live.md" })).toHaveCount(0, {
-      timeout: 15_000,
+      timeout: 60_000,
     });
   } finally {
     await writeFile(file, "# Live\n");
@@ -297,7 +298,7 @@ test("a file over the read limit opens as its head, read-only", async ({ page })
   const visible = page.locator(".pane-host:not(.hidden)");
   // Reading and laying out 8 MiB takes most of the default 5 s on a runner with few CPUs.
   const notice = visible.getByRole("status").filter({ hasText: "larger than 8 MiB" });
-  await expect(notice).toBeVisible({ timeout: 20_000 });
+  await expect(notice).toBeVisible({ timeout: 60_000 });
   const editor = visible.locator(".cm-content");
   await expect(editor).toHaveAttribute("contenteditable", "false");
   // 8 MiB holds 83,886 whole 100-byte lines; the last one is whole.
@@ -317,23 +318,25 @@ test("Files and readers follow the disk without polling it", async ({ page }) =>
   const docs = join(dirname(process.env.SLOPWORLD_E2E_EDIT_FILE!), "docs");
   const added = join(docs, "added.md");
   const reads: string[] = [];
+  let lastRead = Date.now();
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname === "/api/browse" || pathname === "/api/files/stat") reads.push(pathname);
+    if (pathname === "/api/browse" || pathname === "/api/files/stat") {
+      reads.push(pathname);
+      lastRead = Date.now();
+    }
   });
   await openDoc(page, "live.md");
-  // The reader's first check comes within five seconds and arms its watch.
-  await page.waitForTimeout(8_000);
+  // The reader's first check arms its watch. Polling would read again every five seconds.
+  await expect.poll(() => Date.now() - lastRead, { timeout: 60_000 }).toBeGreaterThan(8_000);
   reads.length = 0;
-  await page.waitForTimeout(8_000);
-  expect(reads).toEqual([]);
   const row = allFiles(page).locator(".browse-row").filter({ hasText: "added.md" });
   try {
     await writeFile(added, "# Added\n");
-    await expect(row).toBeVisible({ timeout: 2_000 });
+    await expect(row).toBeVisible();
   } finally {
     await unlink(added);
   }
-  await expect(row).toHaveCount(0, { timeout: 4_000 });
+  await expect(row).toHaveCount(0);
   expect(reads.length).toBeLessThanOrEqual(4);
 });

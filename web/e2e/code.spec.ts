@@ -15,7 +15,7 @@ const git = (...args: string[]) =>
   promisify(execFile)(
     "git",
     ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", ...args],
-    { cwd: checkout(), timeout: 5_000 },
+    { cwd: checkout(), timeout: 30_000 },
   );
 
 test.beforeEach(async ({ page }) => {
@@ -38,11 +38,13 @@ async function openInFiles(page: Page, name: string) {
 test("code panes follow the shared line-number setting", async ({ page }) => {
   await openInFiles(page, "editable.txt");
   const pane = page.locator(".pane-host:not(.hidden) .code-reader");
-  await expect(pane.locator(".cm-content")).toContainText("second line", { timeout: 15_000 });
+  await expect(pane.locator(".cm-content")).toContainText("second line", { timeout: 60_000 });
   await expect(pane.locator(".cm-lineNumbers")).toBeVisible();
   const settings = await codeSettings(page);
   const numbers = settings.getByRole("checkbox", { name: "Show line numbers" });
   try {
+    // An unread setting shows unchecked, and unchecking that does nothing.
+    await expect(numbers).toBeChecked();
     await numbers.uncheck();
     await settings.getByRole("button", { name: "Save" }).click();
     await (await openCode(page)).locator(".open-file").filter({ hasText: "editable.txt" }).click();
@@ -133,7 +135,7 @@ test("Storage Explore roots Code at the folder until Show projects", async ({ pa
         StoredStatesSchema,
         await (await page.request.get(`${base()}/api/state?sizes=false`)).body(),
       ).entries.find((each) => each.kind === "active" && each.session === name && each.path);
-    await expect.poll(entry, { timeout: 15_000 }).toBeTruthy();
+    await expect.poll(entry, { timeout: 60_000 }).toBeTruthy();
     const { path, project } = (await entry())!;
     await writeFile(join(path, "probe-note.txt"), "stored note\n");
 
@@ -152,7 +154,7 @@ test("Storage Explore roots Code at the folder until Show projects", async ({ pa
     await expect(heading).toContainText(project ?? name);
     await files.locator(".browse-row").filter({ hasText: "probe-note.txt" }).click();
     await expect(page.locator(".pane-host:not(.hidden) .cm-content")).toContainText("stored note", {
-      timeout: 15_000,
+      timeout: 60_000,
     });
 
     await heading.click({ button: "right" });

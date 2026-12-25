@@ -149,7 +149,8 @@ test("the SlopWorld mark's menu and Help: Hint show the persona core's bubble", 
   await page.getByRole("menuitem", { name: "Hint", exact: true }).click();
   await expect(bubble).toBeVisible();
   await expect(bubble).not.toHaveText("");
-  await expect(bubble).toBeHidden({ timeout: 15000 });
+  // Up to four tips, three seconds each.
+  await expect(bubble).toBeHidden({ timeout: 60_000 });
   await palette(page, "Help: Hint");
   await expect(bubble).toBeVisible();
   const box = (await bubble.boundingBox())!;
