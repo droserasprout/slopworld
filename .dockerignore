@@ -32,6 +32,7 @@ web/*
 !web/index.html
 !web/tsconfig.json
 !web/vite.config.ts
+!web/hoverStyles.ts
 !web/src/
 !web/src/**
 !web/tests/

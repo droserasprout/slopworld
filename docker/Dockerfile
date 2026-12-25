@@ -12,7 +12,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY shared/loading-tips.txt /build/shared/
 COPY assets/fileicons /build/assets/fileicons
-COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/index.html web/tsconfig.json web/vite.config.ts web/hoverStyles.ts ./
 COPY web/src-tauri/tauri.conf.json ./src-tauri/tauri.conf.json
 COPY web/src ./src
 COPY web/tests ./tests
