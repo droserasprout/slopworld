@@ -15,6 +15,9 @@ if (backdrop) {
   document.body.classList.add("bg");
   if (params.has("focus"))
     document.body.style.setProperty("--focus", params.get("focus") + "%");
+  // On phones the page's headline takes the sky left of the tower: the moon hangs right of it.
+  if (view?.name === "hollow" && parent.matchMedia("(max-width: 760px)").matches)
+    view.moon = 394;
 }
 canvas.width = W;
 canvas.height = H;

@@ -49,7 +49,7 @@ export function paintOverlook(view, brush) {
   const { w, h, x: tx, dy, ground } = view;
   const hollow = view.name === "hollow",
     bridge = view.name === "crossing";
-  const moon = tx - Math.min(0.17 * w, 105);
+  const moon = view.moon ?? tx - Math.min(0.17 * w, 105);
   const dark = "#101a14",
     tree = "#17251e";
   const tau = 2 * Math.PI;

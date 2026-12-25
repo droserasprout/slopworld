@@ -1,10 +1,15 @@
-// Round markers with an icon and a name chip on figures in the scene, which is cropped to cover its box around
-// the hero's --focus (bottom-aligned, like the scene's ?bg mode). Markers and clouds
-// are drawn in the scene's own pixels, never smaller than MIN_U.
+// Round markers with an icon and a name chip (none on phones) on figures in the scene, which
+// is cropped to cover its box around the hero's --focus, moved as far as it takes to keep
+// every pin in view (bottom-aligned, like the scene's ?bg mode). Markers and clouds are
+// drawn in the scene's own pixels, within MIN_U and MAX_U.
 const scene = document.querySelector(".scene");
 const hero = document.querySelector(".hero");
 const pins = [...document.querySelectorAll(".pins [data-x]")];
 const MIN_U = 1.5;
+const MAX_U = 3;
+const phone = matchMedia("(max-width: 760px)");
+/** The least room between a pin and the scene's side: half a marker, and the gap a chip keeps. */
+const edge = (u) => (phone.matches ? 20 : 11 * u + 9);
 /** Scene pixels between a figure and the bottom of its marker. */
 const LIFT = 14;
 // A pin with data-lift sets its own, for a figure tucked under something.
@@ -126,18 +131,15 @@ function cloud(canvas, bw, bh, tx, seed, below) {
 /** The scene's crop: scale, scene pixels per art pixel, and where its origin lands. */
 let view;
 
-/** Puts a pin at scene pixel (sx, sy), hidden outside the crop, and lays out its cloud. */
+/** Puts a pin at scene pixel (sx, sy), hidden above or below the crop, and lays out its cloud. */
 function put(pin, i, sx, sy) {
   const { s, u, left, top } = view;
-  const x = left + sx * s;
+  // The narrowest phones cannot fit them all: the outer markers stay at the edge.
+  const x = Math.min(Math.max(left + sx * s, edge(u)), scene.clientWidth - edge(u));
   const y = top + sy * s;
   pin.style.setProperty("--x", x + "px");
   pin.style.setProperty("--y", y + "px");
-  pin.hidden =
-    x < scene.offsetLeft ||
-    x > scene.offsetLeft + scene.clientWidth ||
-    y < scene.offsetTop ||
-    y > scene.offsetTop + scene.clientHeight;
+  pin.hidden = y < scene.offsetTop || y > scene.offsetTop + scene.clientHeight;
   if (pin.hidden) return;
 
   const lift = Number(pin.dataset.lift ?? LIFT);
@@ -170,10 +172,12 @@ function put(pin, i, sx, sy) {
   text.style.top = textTop * u + "px";
 }
 
-/** The name chip beside the marker, on its right unless that runs off the hero. */
+/** The name chip beside the marker, on its right unless that runs off the hero. Phones have
+ * no room for them: the cloud names the pin. */
 function layTag(pin, x, lift) {
   const { u } = view;
   let tag = pin.querySelector(".tag");
+  if (phone.matches) return tag?.remove();
   if (!tag) {
     tag = document.createElement("span");
     tag.className = "tag";
@@ -208,17 +212,36 @@ function layTag(pin, x, lift) {
 /** Chips laid out so far in this pass, as hero boxes. */
 let laid = new Map();
 
+/** The focus nearest to `focus` whose crop holds every pin, or centres them if none does. */
+function fit(s, u, sw, focus) {
+  const spare = 912 * s - sw;
+  if (spare <= 0) return focus;
+  const xs = pins.map((pin) => pin.dataset.x * s);
+  const least = (Math.max(...xs) + edge(u) - sw) / spare;
+  const most = (Math.min(...xs) - edge(u)) / spare;
+  const wanted = least > most ? (least + most) / 2 : Math.min(Math.max(focus, least), most);
+  return Math.min(Math.max(wanted, 0), 1);
+}
+
+/** CSS pixels per art pixel: whole device pixels where that is close, for even squares. */
+function artPixel(s) {
+  const u = Math.min(Math.max(s, MIN_U), MAX_U);
+  const whole = Math.round(u * devicePixelRatio) / devicePixelRatio;
+  return Math.abs(whole - u) < u / 5 ? whole : u;
+}
+
 function place() {
   laid = new Map();
-  const focus = Number(getComputedStyle(hero).getPropertyValue("--focus")) / 100;
-  scene.contentDocument?.body?.style.setProperty("--focus", focus * 100 + "%");
   const sw = scene.clientWidth;
   const sh = scene.clientHeight;
   if (!sw || !sh) return;
   const s = Math.max(sw / 912, sh / 392);
+  const u = artPixel(s);
+  const focus = fit(s, u, sw, Number(getComputedStyle(hero).getPropertyValue("--focus")) / 100);
+  scene.contentDocument?.body?.style.setProperty("--focus", focus * 100 + "%");
   view = {
     s,
-    u: Math.max(s, MIN_U),
+    u,
     left: scene.offsetLeft + (sw - 912 * s) * focus,
     top: scene.offsetTop + sh - 392 * s,
   };
@@ -293,7 +316,7 @@ ICONS["3"] = [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###."];
 ICONS["4"] = ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."];
 const steps = [...document.querySelectorAll(".scenes button")];
 function drawSteps() {
-  const u = matchMedia("(max-width: 760px)").matches ? 1.25 : 1.5;
+  const u = phone.matches ? 1.25 : 1.5;
   steps.forEach((button, i) => {
     const canvas = button.querySelector(".n");
     marker(canvas, button.getAttribute("aria-pressed") === "true", String(i + 1));
@@ -302,7 +325,7 @@ function drawSteps() {
   });
 }
 new MutationObserver(drawSteps).observe(document.querySelector(".scenes"), { subtree: true, attributeFilter: ["aria-pressed"] });
-matchMedia("(max-width: 760px)").addEventListener("change", drawSteps);
+phone.addEventListener("change", drawSteps);
 drawSteps();
 
 // Once the scene is up, the markers hop one after another, in whole art pixels like the

@@ -24,10 +24,12 @@ import { Workspace } from "../workspace/workspace";
 import "../ui/theme.css";
 import "../styles.css";
 import { answerFontCatalog, DemoDaemon } from "./daemon";
+import { holdOuterPage } from "./embed";
 import { answerJukebox, ostPlayback } from "./ost";
 import { runScene } from "./scenes";
 import { World } from "./world";
 
+holdOuterPage();
 answerFontCatalog();
 const daemon = new DemoDaemon();
 const world = new World(daemon);
@@ -48,6 +50,8 @@ bindNotifications(app, {
   watch: () => undefined,
   show: () => undefined,
 });
+// A little smaller than the client's own default: the frame is smaller than a window.
+services.preferences.set("device", "uiScale", 0.95);
 applyAppearance(services.preferences);
 installTouchMenus();
 bindVisualViewport();

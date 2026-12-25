@@ -29,7 +29,7 @@ body {
   background: #11150f;
   color: var(--fg);
   font:
-    16px / 1.5 Grotesk,
+    15px / 1.5 Grotesk,
     sans-serif;
 }
 a,
@@ -44,14 +44,14 @@ p {
   margin: 0;
 }
 .wrap {
-  width: min(92%, 1360px);
+  width: min(92%, 1280px);
   margin-inline: auto;
 }
 nav {
   display: flex;
   align-items: center;
-  gap: 28px;
-  height: 76px;
+  gap: 26px;
+  height: 72px;
   font-weight: 500;
   position: relative;
 }
@@ -67,11 +67,11 @@ nav a:not(.install):hover {
   align-items: center;
   gap: 9px;
   margin-right: auto;
-  font: 700 18px Jet;
+  font: 700 17px Jet;
   letter-spacing: -0.04em;
 }
 .brand svg {
-  width: 32px;
+  width: 30px;
   color: var(--accent-lit);
   shape-rendering: crispEdges;
 }
@@ -80,7 +80,7 @@ nav a:not(.install):hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 16px;
+  padding: 8px 15px;
   border-radius: 5px;
   font-weight: 700;
 }
@@ -99,7 +99,7 @@ nav a:not(.install):hover {
   border-color: var(--fg-muted);
 }
 .i {
-  width: 17px;
+  width: 16px;
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -116,7 +116,7 @@ nav a:not(.install):hover {
    current one: the page's, not the client's. Gold and hard shadows as on the pins. */
 .demo {
   --gold: #dcc465;
-  --demo-h: clamp(520px, 46vw, 760px);
+  --demo-h: clamp(500px, 43vw, 715px);
   position: relative;
 }
 /* Over the demo until its first scene is on screen (demo.js), so it does not build up
@@ -168,12 +168,12 @@ nav a:not(.install):hover {
   background: none;
   color: var(--fg-muted);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
 }
 .scenes button {
   gap: 6px;
   padding: 0;
-  font: 15px Jet;
+  font: 14px Jet;
   color: #f0e8c8d9;
   text-shadow: 0 1px 3px #000, 0 0 8px #0b110fcc;
 }
@@ -264,9 +264,9 @@ footer a {
   overflow: clip;
   width: 100%;
   aspect-ratio: 912 / 392;
-  min-height: 560px;
+  min-height: 530px;
   /* Wide screens crop the sky, so the demo bar stays on the first screen. */
-  max-height: max(560px, 86svh);
+  max-height: max(530px, 84svh);
   /* Until the scene draws: its sky and forest, roughly. */
   background: linear-gradient(#121e20, #273d3d 18%, #4d5a4c 30%, #384b41 46%, #17251e 66%, #11150f);
 }
@@ -292,7 +292,7 @@ footer a {
 }
 h1 {
   font-weight: 600;
-  font-size: clamp(30px, 3.2vw, 52px);
+  font-size: clamp(28px, 3vw, 49px);
   line-height: 1.06;
   letter-spacing: -0.03em;
   max-width: 16em;
@@ -301,7 +301,7 @@ h1 {
 .intro p {
   max-width: 30em;
   margin-top: 14px;
-  font-size: clamp(15px, 1.15vw, 18px);
+  font-size: clamp(15px, 1.08vw, 17px);
   color: var(--fg);
   text-shadow: 0 1px 4px #000;
 }
@@ -335,8 +335,6 @@ main {
   }
   .hero {
     --sky: 290px;
-    /* Moves the moon off the headline. */
-    --focus: 54;
     aspect-ratio: auto;
     min-height: 0;
     max-height: none;
@@ -353,7 +351,7 @@ main {
   }
   /* Fills the sky under the nav; grows rather than overlaps if the text is enlarged. */
   h1 {
-    font-size: 25px;
+    font-size: clamp(21px, 6.6vw, 25px);
     max-width: 7.6em;
     min-height: calc(var(--sky) - 52px);
   }
@@ -482,14 +480,15 @@ main {
 .bubble > span {
   position: absolute;
   display: grid;
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(100vw - 48px, 60em);
   padding: 1px 4px 2px;
-  font-size: 12.5px;
+  font-size: max(12.5px, var(--u) * 6);
   line-height: 1.35;
   color: var(--fg);
 }
 .bubble b {
-  font: 12px Jet;
+  font: 0.96em Jet;
   color: var(--accent-lit);
 }
 .pins li:hover .bubble,
@@ -500,9 +499,15 @@ main {
 .pins li.shut:not(.open) .bubble {
   visibility: hidden;
 }
-/* The Jukebox cloud holds a Play it! link: it keeps the pointer, so hover lasts the way up. */
-.pins [data-ost] .bubble {
+/* The Jukebox cloud holds a Play it! link: it keeps the pointer, so hover lasts the way up.
+   Under a finger only the link does, so the pins the cloud covers can still be tapped. */
+.pins .play {
   pointer-events: auto;
+}
+@media (hover: hover) {
+  .pins [data-ost] .bubble {
+    pointer-events: auto;
+  }
 }
 .pins .bubble .play {
   justify-self: start;
@@ -548,7 +553,7 @@ main {
   top: 50%;
   translate: 0 -52%;
   white-space: nowrap;
-  font: 12px Jet;
+  font: max(12px, var(--u) * 5.7) Jet;
   color: var(--accent-fg);
 }
 .pins li > button {
