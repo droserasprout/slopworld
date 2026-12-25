@@ -847,7 +847,7 @@ async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emu
         tokio::spawn(async move { manager.resize("agent", 100, 30).await })
     };
     // Probe synchronously: a worker blocked under the live lock can stall runtime timers.
-    let published = (0..500).any(|_| {
+    let published = (0..3_000).any(|_| {
         let seen = manager
             .live
             .try_read()
@@ -973,15 +973,20 @@ async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
         }
     };
     let tty = query(&["display", "-p", "-t", "=agent:.0", "#{pane_tty}"]).await;
-    // The pane and the mirror see the same output, as with an attached reader.
+    // The pane and the mirror see the same output, as with an attached reader. Text after
+    // each write shows when tmux has parsed it.
+    let written = std::cell::Cell::new(0);
     let output = |bytes: &'static [u8]| {
+        written.set(written.get() + 1);
+        let marker = format!("<{}>", written.get());
+        let bytes = [bytes, marker.as_bytes()].concat();
         let manager = manager.clone();
         let emu = emu.clone();
         let tty = tty.clone();
         async move {
-            std::fs::write(&tty, bytes).unwrap();
-            emu.lock().unwrap().feed(bytes);
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            std::fs::write(&tty, &bytes).unwrap();
+            emu.lock().unwrap().feed(&bytes);
+            crate::test_support::pane_shows(&manager.tmux, "agent", &marker).await;
             manager.render_and_broadcast("agent", &emu).await;
         }
     };

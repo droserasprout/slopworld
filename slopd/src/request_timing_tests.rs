@@ -25,6 +25,7 @@ async fn measuring_outside_a_request_only_awaits() {
 #[tokio::test]
 async fn nested_phases_are_not_counted_twice() {
     let phases = Arc::new(Phases::default());
+    let started = Instant::now();
     CURRENT
         .scope(phases.clone(), async {
             measure(Phase::Reload, async {
@@ -34,13 +35,18 @@ async fn nested_phases_are_not_counted_twice() {
             .await;
         })
         .await;
+    let total = crate::clock::duration_us(started.elapsed());
     let lock = phases.lock_us.load(Ordering::Relaxed);
     let reload = phases.reload_us.load(Ordering::Relaxed);
     let step = crate::clock::duration_us(STEP);
     assert!(lock >= step, "lock {lock}");
     assert!(reload >= step, "reload {reload}");
-    // Without subtraction, reload would include the nested lock wait as well.
-    assert!(reload < lock + step, "reload {reload} lock {lock}");
+    // Without subtraction, reload would include the nested lock wait as well, and the two
+    // would add up to more than the time that passed.
+    assert!(
+        lock + reload <= total,
+        "lock {lock} reload {reload} total {total}"
+    );
 }
 
 #[test]

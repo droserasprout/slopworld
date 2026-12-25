@@ -818,10 +818,10 @@ async fn queued_auto_resume_submits_current_run_and_publishes_completion() {
     let capture = manager.clone();
     let consumer = tokio::spawn(async move {
         let mut actual = Vec::new();
-        let mut opened = false;
+        let mut opened = None;
         while let Some(input) = rx.recv().await {
             if let Input::Fence(done) = input.command {
-                if opened {
+                if opened.is_some() {
                     let mut emu = crate::emu::SessionEmu::new(80, 24);
                     emu.feed(b"restored conversation> ");
                     capture.apply_frame("worker", emu.render()).await;
@@ -835,11 +835,13 @@ async fn queued_auto_resume_submits_current_run_and_publishes_completion() {
                 assert!(rx.try_recv().is_err());
                 let mut emu = crate::emu::SessionEmu::new(80, 24);
                 emu.feed(b"Resume session: saved conversation");
+                opened = Some(tokio::time::Instant::now());
                 capture.apply_frame("worker", emu.render()).await;
-                tokio::time::sleep(ENTER_GAP * 2).await;
-                assert!(rx.try_recv().is_err(), "picker must settle before Enter");
-                opened = true;
             } else {
+                assert!(
+                    opened.is_none_or(|opened| opened.elapsed() >= SETTLE_TIME),
+                    "picker must settle before Enter"
+                );
                 actual.push(input);
             }
         }

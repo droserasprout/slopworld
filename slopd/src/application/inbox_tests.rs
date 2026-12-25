@@ -743,12 +743,12 @@ async fn a_late_answer_publishes_the_expiry_it_lost_to() {
     let inbox = Inbox::new(&app);
     let request = AskRequest {
         about: vec![Reference::parse(&format!("card:{key}")).unwrap()],
-        deadline_ms: Some(unix_ms() + 50),
+        deadline_ms: Some(unix_ms() + 1_500),
         default_choice: Some("wait".into()),
         ..question("Deploy?")
     };
     let asked = inbox.ask(request, Viewer::Any).await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1_600)).await;
     let late = inbox
         .answer(
             &asked.id,

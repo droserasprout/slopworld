@@ -213,6 +213,25 @@ pub(crate) fn write_executable(path: &std::path::Path, script: &str, mode: u32) 
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// Waits until `text` is on the pane's screen: tmux has parsed everything written before it.
+pub(crate) async fn pane_shows(tmux: &crate::tmux::Tmux, name: &str, text: &str) {
+    let shown = async {
+        while !tmux
+            .capture(name, 0)
+            .await
+            .unwrap()
+            .lines
+            .iter()
+            .any(|line| line.contains(text))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), shown)
+        .await
+        .unwrap_or_else(|_| panic!("{name} never showed {text}"));
+}
+
 pub(crate) fn fixture(tag: &str) -> Fixture {
     let dir = std::env::temp_dir().join(format!("slopd-{tag}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();

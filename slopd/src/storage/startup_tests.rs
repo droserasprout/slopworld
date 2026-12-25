@@ -74,6 +74,13 @@ async fn endpoint_exclusion_precedes_supported_transaction_recovery() {
     assert!(!recoverable.binding.journal().unwrap().exists());
 }
 
+/// The 10,000 ports from `first`, begun at a place of this process's own: suites running at
+/// once (another worktree's, say) must not pick the port this test frees and binds again.
+fn suite_ports(first: u16) -> impl Iterator<Item = u16> {
+    let start = u16::try_from(std::process::id() % 10_000).unwrap();
+    (0..10_000).map(move |step| first + (start + step) % 10_000)
+}
+
 #[tokio::test]
 async fn supported_undo_can_narrow_a_wildcard_bind_without_self_conflict() {
     // Sibling tests spawn children, which can briefly inherit a listener across
@@ -84,7 +91,7 @@ async fn supported_undo_can_narrow_a_wildcard_bind_without_self_conflict() {
     let f = Fixture::new();
     // Keep the deliberate release/rebind away from sibling tests' ephemeral ports.
     let mut selected = None;
-    for port in 10_000..20_000 {
+    for port in suite_ports(10_000) {
         if let Ok(listener) = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await {
             selected = Some(listener);
             break;
@@ -165,7 +172,7 @@ async fn hostname_and_numeric_alias_share_reservations_through_recovery() {
     // Stay outside the ephemeral range used by concurrent HTTP fixtures and
     // the separate fixed-port range used by the wildcard recovery test.
     let mut selected = None;
-    for port in 20_000..30_000 {
+    for port in suite_ports(20_000) {
         if let Ok(listener) = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await {
             selected = Some(listener);
             break;

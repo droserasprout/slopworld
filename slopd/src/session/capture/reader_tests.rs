@@ -726,7 +726,18 @@ async fn reattached_mirror_neither_loses_nor_repeats_output_around_its_snapshot(
         )
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Enough numbers to check the seam against, however slowly the shell counts.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let lines = manager.tmux.capture(name, 0).await.unwrap().lines;
+            if lines.iter().any(|line| line.contains("20")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the counter never reached 20");
 
     // Output keeps arriving while the snapshot is taken; the seam must be continuous.
     let Subscription {

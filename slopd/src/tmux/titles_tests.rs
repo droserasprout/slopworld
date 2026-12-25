@@ -113,7 +113,12 @@ async fn a_title_mark_goes_stale_at_the_next_title_tmux_sees() {
 
     // Write to the pane's tty, so tmux parses the sequence as application output.
     let target = format!("={name}:.0");
+    // Text after each sequence shows when tmux has parsed it.
+    let written = std::cell::Cell::new(0);
     let emit = |sequence: &'static str| {
+        written.set(written.get() + 1);
+        let marker = format!("<{}>", written.get());
+        let tmux = &tmux;
         let path = socket.path.clone();
         let target = target.clone();
         async move {
@@ -123,8 +128,8 @@ async fn a_title_mark_goes_stale_at_the_next_title_tmux_sees() {
                 .await
                 .unwrap();
             let tty = String::from_utf8(tty.stdout).unwrap();
-            std::fs::write(tty.trim(), sequence).unwrap();
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            std::fs::write(tty.trim(), format!("{sequence}{marker}")).unwrap();
+            crate::test_support::pane_shows(tmux, name, &marker).await;
         }
     };
 

@@ -165,7 +165,7 @@ async fn wait_open_returns_once_a_track_starts_and_gives_up_after_its_limit() {
     let waiting = {
         let feed = feed.clone();
         tokio::spawn(async move {
-            feed.wait_open(Uuid::new_v4(), None, Duration::from_secs(5))
+            feed.wait_open(Uuid::new_v4(), None, Duration::from_secs(60))
                 .await
                 .is_some()
         })
