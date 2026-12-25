@@ -6,20 +6,7 @@ import type { ConfigField } from "../ConfigPage";
 import { options } from "../controls";
 import type { Fields } from "../draft";
 import { lines, PresetEditor } from "../PresetEditor";
-
-const lists = [
-  ["requires", "Required presets"],
-  ["hide", "Hidden paths"],
-  ["ro", "Read-only paths"],
-  ["rw", "Writable paths"],
-  ["dev", "Device binds"],
-  ["private", "Private paths"],
-  ["seed", "Seed paths"],
-  ["shared", "Shared paths"],
-  ["skip", "Excluded paths"],
-  ["hideEnv", "Hidden environment variables"],
-  ["env", "Re-exposed environment variables"],
-] as const;
+import { sandboxLists as lists } from "./sandboxLists";
 
 /** One `NAME=value` per line, each name once: a repeated name would keep only its last value. */
 export function setenvError(text: string): string | undefined {

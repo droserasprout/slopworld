@@ -10,15 +10,13 @@ import {
   WorktreeSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { FilterSelection } from "../src/sidebar/filterSelection";
+import { firstLine, rowDetails, rowTooltip, sharedMounts } from "../src/sidebar/library/libraryDetails";
 import {
   buildSections,
   CATEGORY,
-  firstLine,
   type LibraryInputs,
   NO_PROJECT,
   projectFilterLabel,
-  projectSummary,
-  rowDetails,
   runnable,
 } from "../src/sidebar/library/libraryModel";
 
@@ -111,29 +109,89 @@ describe("library sections", () => {
 });
 
 describe("library details", () => {
+  const fact = (details: ReturnType<typeof rowDetails>, label: string) =>
+    details.facts.find((each) => each.label === label)?.values;
+
   it("labels buttons by what the entry can do", () => {
     const prompt = rowDetails({ kind: "item", item: item({ name: "p", text: "hello\nworld" }) });
-    expect([prompt.primary, prompt.secondary, prompt.lines.at(-1)]).toEqual(["Edit", "Copy text", "hello ..."]);
+    expect([prompt.primary, prompt.secondary]).toEqual(["Edit", undefined]);
     const ask = rowDetails({ kind: "item", item: item({ name: "a", host: true, link: "ask" }) });
     expect([ask.primary, ask.secondary]).toEqual(["Choose a project", "Edit"]);
-    expect(ask.lines).toContain("Runs with: Host");
+    expect([fact(ask, "Runs in"), fact(ask, "Runs with")]).toEqual([["A project you choose"], ["Host"]]);
     const fa = rowDetails({ kind: "item", item: item({ name: "f", kind: "fa", command: "x", mode: "show_result" }) });
-    expect([fa.primary, fa.secondary, fa.lines[2]]).toEqual(["Edit", undefined, "Host · Show result"]);
+    expect([fa.primary, fa.secondary, fact(fa, "Afterwards")]).toEqual(["Edit", undefined, ["Show result"]]);
     const preset = rowDetails({ kind: "sandbox", preset: inputs().sandboxPresets[0]! });
-    expect([preset.secondary, preset.more, preset.lines.at(-1)]).toEqual([
+    expect([preset.secondary, preset.more, fact(preset, "Exposes")]).toEqual([
       "Remove",
       false,
-      "Provides: SlopWorld tmux socket",
+      ["SlopWorld tmux socket"],
     ]);
   });
 
-  it("knows runnable entries and project summaries", () => {
+  it("gives each entry's text whole, in its own syntax", () => {
+    const prompt = rowDetails({ kind: "item", item: item({ name: "p", text: "hello\nworld" }) });
+    expect(prompt.content).toEqual({ label: "Prompt", text: "hello\nworld", syntax: "markdown" });
+    // A shell item's line is its text; its command overrides the shell.
+    const shell = rowDetails({
+      kind: "item",
+      item: item({ name: "s", kind: "shell", host: true, text: "make", command: "zsh" }),
+    });
+    expect(shell.content).toEqual({ label: "Command", text: "make", syntax: "shell" });
+    expect(fact(shell, "Shell")).toEqual(["zsh"]);
+    const fa = rowDetails({ kind: "item", item: item({ name: "f", kind: "fa", command: "wc -l" }) });
+    expect(fa.content).toEqual({ label: "Command", text: "wc -l", syntax: "shell" });
+    expect(rowDetails({ kind: "item", item: item({ name: "e", text: " " }) }).content).toBeUndefined();
+  });
+
+  it("shows what a template launches with, and only what it sets", () => {
+    const template = create(AgentTemplateSchema, {
+      name: "review",
+      description: "Reads diffs",
+      defaults: {
+        command: "codex",
+        sandbox: ["git", "rust"],
+        allow: { ssh: true, gpu: false },
+        network: "private",
+        limits: { memoryMb: 512 },
+        workers: { enabled: true, allTemplates: true },
+      },
+    });
+    const details = rowDetails({ kind: "template", template });
+    expect(details.description).toBe("Reads diffs");
+    expect(Object.fromEntries(details.facts.map(({ label, values }) => [label, values]))).toEqual({
+      Command: ["codex"],
+      "Sandbox presets": ["git", "rust"],
+      "Access allowed": ["ssh"],
+      "Access denied": ["gpu"],
+      Network: ["Private network"],
+      Limits: ["Memory (MiB): 512"],
+      Workers: ["Any template"],
+    });
+    const bare = rowDetails({ kind: "template", template: create(AgentTemplateSchema, { name: "bare" }) });
+    expect(bare.facts).toEqual([{ label: "Command", values: ["Daemon default"] }]);
+  });
+
+  it("lists shared mounts without the project directory", () => {
+    expect(sharedMounts(inputs().projects[0]!.project)).toEqual(["/data"]);
+    const project = create(ProjectSchema, {
+      dir: "/x/",
+      mounts: [
+        { from: "/x", to: "" },
+        { from: "/a", to: "/b", mode: "ro" },
+        { from: "", to: "/x/target", mode: "cache" },
+        { from: "", to: "/x/.env", mode: "hide" },
+      ],
+    });
+    expect(sharedMounts(project)).toEqual(["/a → /b (read-only)", "/x/target (cache)", "/x/.env (hidden)"]);
+  });
+
+  it("knows runnable entries and cuts hover text to first lines", () => {
     expect(runnable(item({ kind: "shell" }))).toBe(true);
     expect(runnable(item({ agentTemplate: "codex" }))).toBe(true);
     expect(runnable(item({}))).toBe(false);
     expect(runnable(item({ kind: "timer", host: true }))).toBe(false);
-    expect(projectSummary(inputs().projects[0]!.project)).toBe("1 shared mount");
-    expect(projectSummary(create(ProjectSchema, { dir: "/x", temp: true }))).toBe("temporary, no extra mounts");
     expect(firstLine("a\r\nb")).toBe("a ...");
+    const row = buildSections(inputs({ kind: CATEGORY.prompts }))[0]!.rows[0]!;
+    expect(rowTooltip(row)).toBe("Alpha\nPrompt\nProject: web\nfirst ...");
   });
 });

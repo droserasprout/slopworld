@@ -6,6 +6,7 @@ import { writeClipboard } from "../../platform/clipboard";
 import type { AgentTemplate, LibraryItem, Project } from "../../protocol/gen/slopworld_pb";
 import { type LibraryTarget, runnable } from "../../sidebar/library/libraryModel";
 import { fail } from "../../ui/kit/failure";
+import { showNotice } from "../../ui/kit/notice";
 import { type MenuItem, openMenu } from "../../ui/kit/overlay";
 import { confirmDialog } from "../../ui/kit/prompts";
 import { openHostShell } from "../agents/SessionDialogs";
@@ -230,12 +231,8 @@ export function primaryAction(app: AppContext, target: LibraryTarget): void {
 export function secondaryAction(app: AppContext, target: LibraryTarget): void {
   switch (target.kind) {
     case "item":
+      // Entries that do not run have Edit as their primary button.
       if (runnable(target.item)) editLibraryItem(target.item);
-      else if ((target.item.kind ?? "prompt") === "prompt") {
-        void writeClipboard(app.hub.transport.kind, "clipboard", target.item.text ?? "").catch((error) =>
-          fail("Copy text", error),
-        );
-      }
       return;
     case "template":
       openTemplateEditor(target.template);
@@ -253,6 +250,13 @@ export function secondaryAction(app: AppContext, target: LibraryTarget): void {
       removePreset(app, "app_presets", target.preset.name ?? "", target.preset.source);
       return;
   }
+}
+
+export function copyEntryText(app: AppContext, text: string): void {
+  void writeClipboard(app.hub.transport.kind, "clipboard", text).then(
+    () => showNotice("Text copied"),
+    (error) => fail("Copy text", error),
+  );
 }
 
 export function openRowMenu(app: AppContext, target: LibraryTarget, at?: { x: number; y: number }): void {

@@ -1,13 +1,14 @@
 //! Markdown text to safe DOM, and the steps every view runs over it: read-only task
 //! boxes and lazily coloured fences. `MarkdownPreview` (files) and `MarkdownText`
-//! (board cards and comments) each decide what links and images may reach.
+//! (board cards, comments and Library prompts) each decide what links and images may reach.
 
 import { noteFailedImport } from "../../app/bundleUpdates";
 import { renderMarkdown } from "./markdown";
 import { sanitizeMarkdown } from "./sanitize";
 
-export function markdownFragment(text: string): DocumentFragment | string {
-  return sanitizeMarkdown(renderMarkdown(text));
+/** `verbatim` shows HTML tags as text and keeps every line break. */
+export function markdownFragment(text: string, verbatim = false): DocumentFragment | string {
+  return sanitizeMarkdown(renderMarkdown(text, verbatim));
 }
 
 /** `[ ]` / `[x]` markers from the parser become read-only checkboxes. */

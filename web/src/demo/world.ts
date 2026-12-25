@@ -276,8 +276,8 @@ function card(key: string, title: string, extra: CardInit = {}): CardInit {
 const libraryItems: LibraryInit[] = [
   { name: "Review instructions", kind: "prompt", text: "Review the changes for correctness and missing tests." },
   { name: "Explain this project", kind: "prompt", agentTemplate: "review", text: "Read the README and summarize it." },
-  { name: "Working tree status", kind: "shell", host: true, project: "slopworld", command: "git status --short" },
-  { name: "Count lines", kind: "fa", command: "wc -l {{ absolute_path }}", mode: "show" },
+  { name: "Working tree status", kind: "shell", host: true, project: "slopworld", text: "git status --short" },
+  { name: "Count lines", kind: "fa", command: "wc -l {{ absolute_path }}", mode: "show_result" },
 ];
 
 /** Refuse a request as the daemon does: the client shows `message`. */

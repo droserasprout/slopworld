@@ -9,16 +9,14 @@ import { Value } from "../../hub/value";
 import { HeadingRow, NoteRow } from "../../sidebar/browse/BrowseRows";
 import { keyboardRows } from "../../sidebar/browse/keyboardRows";
 import { FilterSelection } from "../../sidebar/filterSelection";
+import { hasMenu, rowTooltip } from "../../sidebar/library/libraryDetails";
 import {
   buildSections,
   CATEGORY_ORDER,
-  hasMenu,
   type LibraryRow,
   MAIN_CATEGORIES,
   NO_PROJECT,
   projectFilterLabel,
-  rowDetails,
-  rowTooltip,
 } from "../../sidebar/library/libraryModel";
 import { TabAction } from "../../sidebar/TabAction";
 import { Button, TextInput } from "../../ui/kit/Fields";
@@ -30,7 +28,8 @@ import { useValue } from "../../ui/reactive";
 import { focusOnRequest } from "../browse/CodeColumn";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { type Screen, toggleScreen } from "../screens";
-import { openRowMenu, primaryAction, secondaryAction } from "./libraryActions";
+import { LibraryDetails } from "./LibraryDetails";
+import { openRowMenu } from "./libraryActions";
 import "../../sidebar/browse/browse.css";
 import "../../sidebar/library/library.css";
 
@@ -305,59 +304,15 @@ function LibraryView(props: ViewProps) {
           </Show>
         </div>
       </div>
-      <Show when={selectedRow()} keyed fallback={<p class="library-hint">Pick an entry to read, run or edit it.</p>}>
-        {(row) => <LibraryDetails row={row} />}
-      </Show>
+      {/* A refresh hands over new row objects: the pane is rebuilt, and its scroll lost, only for another entry. */}
+      <For
+        each={selectedRow() ? [selectedRow()!] : []}
+        keyed={(row) => row.key}
+        fallback={<p class="library-hint">Pick an entry to read, run or edit it.</p>}
+      >
+        {(row) => <LibraryDetails row={row()} onBack={() => selectedKey.set(null)} />}
+      </For>
     </section>
-  );
-}
-
-/** The text an entry holds, whole. */
-function entryText(row: LibraryRow): string {
-  const { target } = row;
-  if (target.kind === "item") return (target.item.kind === "fa" ? target.item.command : target.item.text) ?? "";
-  return target.kind === "template" ? (target.template.description ?? "") : "";
-}
-
-function LibraryDetails(props: { row: LibraryRow }) {
-  const app = useApp();
-  const details = () => rowDetails(props.row.target);
-  const text = () => entryText(props.row);
-  /** The lines under the name; the text has its own block. */
-  const facts = () => details().lines.slice(1, text() ? -1 : undefined);
-  return (
-    <div class="library-details" aria-label={`Details: ${props.row.label}`} role="region">
-      <button type="button" class="code-back library-back" onClick={() => selectedKey.set(null)}>
-        <Icon slot="arrow_left" /> Library
-      </button>
-      <h2>{details().lines[0]}</h2>
-      <div class="library-facts">
-        <For each={facts()}>{(line) => <p>{line}</p>}</For>
-      </div>
-      <Show when={text()}>
-        <pre class="library-text">{text()}</pre>
-      </Show>
-      <div class="library-detail-row">
-        <Button kind="primary" onClick={() => primaryAction(app, props.row.target)}>
-          {details().primary}
-        </Button>
-        <Show when={details().secondary}>
-          <Button onClick={() => secondaryAction(app, props.row.target)}>{details().secondary}</Button>
-        </Show>
-        <Show when={details().more}>
-          <Button
-            kind="plain"
-            title="More actions"
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              openRowMenu(app, props.row.target, { x: rect.left, y: rect.bottom });
-            }}
-          >
-            <Icon slot="ellipsis" />
-          </Button>
-        </Show>
-      </div>
-    </div>
   );
 }
 

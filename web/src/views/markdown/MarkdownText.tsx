@@ -1,9 +1,9 @@
-//! Compact Markdown for short texts outside a checkout: board card descriptions and
-//! comments. Web and mail links open outside the app; nothing else in the text
+//! Compact Markdown for short texts outside a checkout: board card descriptions,
+//! comments and Library prompts. Web and mail links open outside the app; nothing else in the text
 //! navigates, and images never load (there is no checkout to read them from).
 
 import type { JSX } from "@solidjs/web";
-import { createEffect, onSettled } from "solid-js";
+import { createEffect, onSettled, untrack } from "solid-js";
 import { useApp } from "../../app/context";
 import { openUrl } from "../../terminal/links";
 import { showNotice } from "../../ui/kit/notice";
@@ -11,8 +11,14 @@ import { resolveReference } from "./markdown";
 import { drawTasks, highlightCode, markdownFragment } from "./render";
 import "./markdown.css";
 
-export function MarkdownText(props: { text: string; class?: string }): JSX.Element {
+export function MarkdownText(props: {
+  text: string;
+  class?: string;
+  /** Show HTML tags as text and keep every line break; read once. */
+  verbatim?: boolean;
+}): JSX.Element {
   const app = useApp();
+  const verbatim = untrack(() => props.verbatim);
   let root!: HTMLDivElement;
   let stopCode: (() => void) | undefined;
 
@@ -20,7 +26,7 @@ export function MarkdownText(props: { text: string; class?: string }): JSX.Eleme
     () => props.text,
     (text) => {
       stopCode?.();
-      root.replaceChildren(markdownFragment(text));
+      root.replaceChildren(markdownFragment(text, verbatim));
       drawTasks(root);
       inertImages(root);
       stopCode = highlightCode(root);

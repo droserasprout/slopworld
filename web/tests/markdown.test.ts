@@ -9,6 +9,13 @@ describe("Markdown rendering", () => {
     );
   });
 
+  it("keeps a prompt's tags and line breaks visible", () => {
+    const html = renderMarkdown("<task>\nfirst\nsecond\n</task>\n\n- [x] done", true);
+    expect(html).toContain("&lt;task&gt;<br>\nfirst<br>\nsecond<br>\n&lt;/task&gt;");
+    expect(html).toContain('<span data-task="done"></span>');
+    expect(renderMarkdown("first\nsecond")).toBe("<p>first\nsecond</p>\n");
+  });
+
   it("renders nested lists, tables with alignment, and strikethrough", () => {
     const html = renderMarkdown("- a\n  - b\n\n| x | y |\n|:-|-:|\n| 1 | 2 |\n\n~~gone~~");
     expect(html).toContain("<ul>\n<li>a\n<ul>\n<li>b</li>");

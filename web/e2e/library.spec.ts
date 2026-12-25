@@ -17,7 +17,7 @@ test("the Library screen groups, searches, filters, details and deletes entries"
       project: "",
       host: false,
       agentTemplate: "",
-      text: "E2E reusable text\nsecond line",
+      text: "# E2E reusable text\n\n<task>\nsecond line\n</task>",
     }),
   );
   expect(created.ok(), await created.text()).toBe(true);
@@ -57,12 +57,23 @@ test("the Library screen groups, searches, filters, details and deletes entries"
   await page.getByRole("button", { name: /Showing .* in Library/ }).click({ button: "middle" });
   await expect(row("E2E-Checkout")).toBeVisible();
 
-  // Selecting a reusable prompt shows its details with Edit and Copy text.
+  // Selecting a reusable prompt shows its Markdown, or its source, with Edit and Copy text.
   await row("e2e-note").click();
   const details = page.getByRole("region", { name: "Details: e2e-note" });
-  await expect(details).toContainText("second line");
+  await expect(details.getByRole("heading", { name: "E2E reusable text" })).toBeVisible();
+  await expect(details).toContainText("<task>");
+  await details.getByRole("button", { name: "Source" }).click();
+  await expect(details).toContainText("# E2E reusable text");
+  await details.getByRole("button", { name: "Formatted" }).click();
+  await expect(details).not.toContainText("# E2E reusable text");
   await expect(details.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(details.getByRole("button", { name: "Copy text" })).toBeVisible();
+
+  // Another entry shows its own labelled facts.
+  await row("E2E-Checkout").click();
+  const project = page.getByRole("region", { name: "Details: E2E-Checkout" });
+  await expect(project.getByRole("term").filter({ hasText: "Directory" })).toBeVisible();
+  await expect(details).toBeHidden();
 
   await row("e2e-note").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete" }).click();

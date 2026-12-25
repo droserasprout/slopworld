@@ -5,6 +5,9 @@ The Library (**F6**) keeps things you use again: prompts, shell commands, file a
 right-click it to run it. Running a prompt or a command from the Library is called an
 errand.
 
+Click an entry to read it. A prompt is shown formatted, with its tags and line breaks kept;
+**Source** shows the text exactly as an agent gets it. **Copy text** copies the whole text.
+
 <a id="library-management"></a>
 
 ## Prompt errands

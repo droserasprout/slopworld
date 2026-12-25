@@ -32,7 +32,13 @@ vi.mock("../src/views/settings/PresetEditor", () => ui);
 vi.mock("../src/views/settings/SettingsView", () => ui);
 vi.mock("../src/views/library/LibraryEditor", () => ui);
 
-import { openRowMenu, primaryAction, runItem, secondaryAction } from "../src/views/library/libraryActions";
+import {
+  copyEntryText,
+  openRowMenu,
+  primaryAction,
+  runItem,
+  secondaryAction,
+} from "../src/views/library/libraryActions";
 import { tick } from "./support";
 
 function setup() {
@@ -182,13 +188,23 @@ describe("Library detail buttons", () => {
     expect(ui.editLibraryItem).toHaveBeenLastCalledWith(text);
   });
 
-  it("copy a prompt's text as the second choice, and edit what runs", async () => {
+  it("copy an entry's text, and report a refused clipboard", async () => {
     const { app } = setup();
-    ui.writeClipboard.mockRejectedValue(new Error("denied"));
-    secondaryAction(app, target({ kind: "item", item: item({ text: "hi" }) }));
+    ui.writeClipboard.mockResolvedValueOnce(undefined);
+    copyEntryText(app, "hi");
     expect(ui.writeClipboard).toHaveBeenCalledWith("browser", "clipboard", "hi");
     await tick();
+    expect(ui.fail).not.toHaveBeenCalled();
+    ui.writeClipboard.mockRejectedValueOnce(new Error("denied"));
+    copyEntryText(app, "hi");
+    await tick();
     expect(ui.fail).toHaveBeenCalledWith("Copy text", expect.any(Error));
+  });
+
+  it("edit, as the second choice, only what runs", () => {
+    const { app } = setup();
+    secondaryAction(app, target({ kind: "item", item: item({ text: "hi" }) }));
+    expect(ui.editLibraryItem).not.toHaveBeenCalled();
     const script = item({ kind: "shell" });
     secondaryAction(app, target({ kind: "item", item: script }));
     expect(ui.editLibraryItem).toHaveBeenLastCalledWith(script);
