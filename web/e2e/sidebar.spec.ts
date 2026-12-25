@@ -261,12 +261,16 @@ test("Code starts folded, and its switch shows files or changes", async ({ page 
   await expect(section).toBeVisible();
   await expect(allFiles(page)).toHaveCount(0);
 
+  const saved = page.waitForResponse(
+    (reply) => reply.request().method() === "PUT" && reply.url().includes("/api/client/preferences/"),
+  );
   await pick("Files").click();
   await expect(pick("Files")).toHaveAttribute("aria-pressed", "true");
   await expect(allFiles(page).locator(".browse-row").filter({ hasText: "editable.txt" })).toBeVisible();
   await expect(section).toHaveCount(0);
 
   // The device keeps the switch; the folds start over.
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await openCode(page);
   await expect(pick("Files")).toHaveAttribute("aria-pressed", "true");
