@@ -3,9 +3,7 @@
 //! permissions and project; `shared/briefing.rs` holds the texts, and `slopctl prime` fills
 //! the column placeholders and lays the briefing out.
 
-use crate::config::{
-    AgentPermissions, BoardAccess, InstructionBlock, InstructionsCfg, ProjectCfg, WorkerPolicy,
-};
+use crate::config::{AgentPermissions, BoardAccess, InstructionBlock, InstructionsCfg, ProjectCfg};
 use crate::shared::briefing::{ASKING, BOARD, DELEGATION, Rule, WORKTREES};
 use crate::shared::wire;
 
@@ -16,7 +14,6 @@ pub(crate) enum Reader<'a> {
     Agent {
         worker: bool,
         permissions: &'a AgentPermissions,
-        workers: &'a WorkerPolicy,
         /// The agent's project, when it has one.
         project: Option<&'a ProjectCfg>,
     },
@@ -40,12 +37,7 @@ impl Reader<'_> {
 
     fn delegation(&self) -> Access {
         match self {
-            Self::Agent { workers, .. }
-                if !(workers.enabled
-                    && (workers.all_templates || !workers.templates.is_empty())) =>
-            {
-                Access::Without
-            }
+            Self::Agent { permissions, .. } if !permissions.spawn.allowed() => Access::Without,
             _ => Access::Granted,
         }
     }
@@ -60,7 +52,10 @@ impl Reader<'_> {
             return Access::Granted;
         };
         let project = project.map(|project| project.id.as_str());
-        if permissions.seen_boards(project).is_empty() {
+        if permissions
+            .seen_boards(project)
+            .is_some_and(|boards| boards.is_empty())
+        {
             return Access::LeftOut;
         }
         match permissions.board_access {

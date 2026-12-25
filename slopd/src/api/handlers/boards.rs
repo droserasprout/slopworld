@@ -83,7 +83,7 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                             .filter(|reference| !reference.is_empty())
                             .map(str::to_owned)
                             .collect(),
-                        visible: scope.as_ref().map(|(permissions, project)| {
+                        visible: scope.as_ref().and_then(|(permissions, project)| {
                             permissions.seen_boards(project.as_deref())
                         }),
                     };

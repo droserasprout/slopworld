@@ -1,6 +1,5 @@
 use super::*;
 use crate::config::{DnsConfig, Limits};
-use std::collections::BTreeSet;
 
 fn template(name: &str) -> AgentTemplate {
     serde_json::from_value(serde_json::json!({
@@ -17,17 +16,6 @@ fn template(name: &str) -> AgentTemplate {
         }
     }))
     .unwrap()
-}
-
-#[test]
-fn worker_policy_round_trips_exact_template_names() {
-    let config = crate::config::WorkerPolicy {
-        templates: BTreeSet::from(["review".to_string(), "team-review".to_string()]),
-        ..Default::default()
-    };
-    let loaded: crate::config::WorkerPolicy =
-        toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
-    assert_eq!(loaded.templates, config.templates);
 }
 
 #[test]
@@ -112,7 +100,6 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             Caller::Agent {
                 permissions: Default::default(),
                 identity: "parent-id".into(),
-                policy: Default::default(),
                 project: " ".into(),
             },
             "repo",
@@ -124,7 +111,6 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             Caller::Agent {
                 permissions: Default::default(),
                 identity: "parent-id".into(),
-                policy: Default::default(),
                 project: "other".into(),
             },
             "repo",
@@ -142,7 +128,6 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             &Caller::Agent {
                 permissions: Default::default(),
                 identity: "parent-id".into(),
-                policy: Default::default(),
                 project: " repo ".into()
             },
             " ",
@@ -162,7 +147,6 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
         let context = Caller::Agent {
             permissions: Default::default(),
             identity: "parent-id".into(),
-            policy: Default::default(),
             project: own.into(),
         };
         let resolved = project(&cfg, "caller", &context, requested, ProjectScope::All);
@@ -171,7 +155,7 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
 }
 
 #[test]
-fn template_policy_checks_identity_scope_and_exact_allowlist_before_lookup() {
+fn a_template_lookup_checks_the_caller_and_its_spawn_permission_first() {
     let templates = vec![template("review"), template("team-review")];
     for (context, requested, expected) in [
         (Caller::Root, "", "needs a template"),
@@ -179,19 +163,11 @@ fn template_policy_checks_identity_scope_and_exact_allowlist_before_lookup() {
         (Caller::HostTerminal, "review", "host terminal"),
         (
             Caller::Agent {
-                permissions: Default::default(),
+                permissions: AgentPermissions {
+                    spawn: ProjectScope::Deny,
+                    ..Default::default()
+                },
                 identity: "parent-id".into(),
-                policy: Default::default(),
-                project: "other".into(),
-            },
-            "review",
-            "cannot use project",
-        ),
-        (
-            Caller::Agent {
-                permissions: Default::default(),
-                identity: "parent-id".into(),
-                policy: Default::default(),
                 project: "repo".into(),
             },
             "team-review",
@@ -199,11 +175,11 @@ fn template_policy_checks_identity_scope_and_exact_allowlist_before_lookup() {
         ),
         (Caller::Root, "deleted", "no such agent template"),
     ] {
-        let error = super::template("caller", &context, "repo", requested, &templates).unwrap_err();
+        let error = super::template("caller", &context, requested, &templates).unwrap_err();
         assert!(error.to_string().contains(expected), "{error:#}");
     }
     assert_eq!(
-        super::template("caller", &Caller::Root, "repo", "team-review", &templates)
+        super::template("caller", &Caller::Root, "team-review", &templates)
             .unwrap()
             .name,
         "team-review"
@@ -424,29 +400,35 @@ fn shell_templates_cannot_spawn_workers() {
 }
 
 #[test]
-fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default() {
-    use crate::config::{ProjectCfg, WorkerPolicy};
+fn a_worker_spawns_as_far_as_its_template_and_parent_allow() {
+    use crate::config::ProjectCfg;
+    use ProjectScope::{All, Deny, Project};
     let cfg = Config {
-        projects: vec![ProjectCfg::at("repo", "/tmp")],
+        projects: vec![
+            ProjectCfg::at("repo", "/tmp"),
+            ProjectCfg::at("other", "/tmp"),
+        ],
         ..Default::default()
     };
-    let mut worker_template = template("review");
-    worker_template.defaults.workers.enabled = true;
-    let templates = vec![worker_template];
-    let prepare_with = |policy: WorkerPolicy| {
+    let spawn = |own: Option<ProjectScope>, template_spawn: ProjectScope, project: &str| {
+        let mut worker_template = template("review");
+        worker_template.defaults.permissions.spawn = template_spawn;
+        let caller = own.map_or(Caller::Root, |spawn| Caller::Agent {
+            permissions: AgentPermissions {
+                spawn,
+                ..Default::default()
+            },
+            project: "repo".into(),
+            identity: "stable-parent".into(),
+        });
         prepare(
             &cfg,
-            &Caller::Agent {
-                permissions: Default::default(),
-                project: "repo".into(),
-                identity: "stable-parent".into(),
-                policy,
-            },
-            &templates,
+            &caller,
+            &[worker_template],
             WorkerRequest {
                 name: String::new(),
                 caller: "parent".into(),
-                project: "repo".into(),
+                project: project.into(),
                 template: "review".into(),
                 body: "review".into(),
                 durable: true,
@@ -455,51 +437,37 @@ fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default
                 run: None,
             },
         )
+        .map(|prepared| prepared.session)
     };
-    let first = prepare_with(WorkerPolicy {
-        enabled: true,
-        ..Default::default()
-    })
-    .unwrap()
-    .session;
-    assert_eq!(first.parent_id, "stable-parent");
-    assert!(!first.workers.enabled);
-    let policy = WorkerPolicy {
-        enabled: true,
-        recursive: true,
-        all_templates: false,
-        templates: ["review".into()].into(),
-    };
-    let second = prepare_with(policy.clone()).unwrap().session;
-    assert!(second.workers.enabled);
+    for (own, template_spawn, expected) in [
+        (Some(Project), Project, Project),
+        (Some(Project), Deny, Deny),
+        (Some(Project), All, Project),
+        (Some(All), All, All),
+        // The user's workers take the template's word for it.
+        (None, Project, Project),
+        (None, Deny, Deny),
+    ] {
+        let worker = spawn(own, template_spawn, "repo").unwrap();
+        assert_eq!(
+            worker.permissions,
+            AgentPermissions {
+                spawn: expected,
+                land: Deny,
+                ..Default::default()
+            },
+            "{own:?} {template_spawn:?}"
+        );
+    }
     assert_eq!(
-        second.permissions,
-        crate::config::AgentPermissions {
-            land: ProjectScope::Deny,
-            ..Default::default()
-        },
-        "worker authority is its own policy"
+        spawn(Some(Project), Project, "").unwrap().parent_id,
+        "stable-parent"
     );
-    assert!(!second.workers.all_templates);
-    assert_eq!(second.workers.templates, policy.templates);
-    assert!(
-        !first.workers.enabled,
-        "later policy cannot rewrite an existing relationship"
-    );
-    assert!(
-        prepare_with(WorkerPolicy {
-            enabled: false,
-            ..policy.clone()
-        })
-        .is_err()
-    );
-    assert!(
-        prepare_with(WorkerPolicy {
-            templates: Default::default(),
-            ..policy
-        })
-        .is_err()
-    );
+    let elsewhere = spawn(Some(All), Project, "other").unwrap();
+    assert_eq!(elsewhere.project, "other");
+    for (own, project) in [(Deny, "repo"), (Project, "other"), (Deny, "other")] {
+        spawn(Some(own), Project, project).unwrap_err();
+    }
 }
 
 #[tokio::test]
@@ -640,11 +608,6 @@ fn worker_takes_the_template_switches_and_profile_whoever_spawns_it() {
             permissions: Default::default(),
             project: "repo".into(),
             identity: "stable-parent".into(),
-            policy: crate::config::WorkerPolicy {
-                enabled: true,
-                all_templates: true,
-                ..Default::default()
-            },
         },
         &templates,
         request(),

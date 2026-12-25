@@ -117,7 +117,7 @@ impl Tmux {
             session: self
                 .query_option(name, WORKER_CONFIG)
                 .await?
-                .and_then(|value| serde_json::from_str(&value).ok()),
+                .and_then(|value| saved_session(&value).ok().map(Box::new)),
             project: self.query_option(name, WORKER_PROJECT).await?,
             worktree: self.query_option(name, WORKER_WORKTREE).await?,
             parent: self
@@ -156,7 +156,7 @@ impl Tmux {
         // session state. A failed query cannot authorize any adoption decision.
         self.query_option(name, TEMPORARY_AGENT_CONFIG)
             .await?
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .map(|value| saved_session(&value))
             .transpose()
     }
 
@@ -168,6 +168,13 @@ impl Tmux {
     pub(crate) async fn image_mount_state(&self, name: &str) -> Option<String> {
         self.option(name, IMAGE_MOUNT_STATE).await
     }
+}
+
+/// A snapshot may come from the daemon before an upgrade.
+fn saved_session(value: &str) -> Result<SessionCfg> {
+    let mut record = serde_json::from_str(value)?;
+    crate::config::AgentPermissions::upgrade_record(&mut record);
+    Ok(serde_json::from_value(record)?)
 }
 
 // Activity state and its age.

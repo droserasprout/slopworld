@@ -22,11 +22,11 @@
 //! - An agent turns on (On or Dry run) without asking only a flow the user approved; otherwise
 //!   the user decides in the Inbox (`application::flows`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::config::{
-    AgentPermissions, BoardAccess, FlowApproval, FlowSettingsCfg, PermissionScope, ProjectScope,
-    WorkerPolicy,
+    AgentPermissions, BoardAccess, BoardScope, FlowApproval, FlowSettingsCfg, PermissionScope,
+    ProjectScope,
 };
 use crate::flows::api::decl::LimitsSpec;
 use crate::flows::engine::host::Grant;
@@ -332,23 +332,13 @@ pub(crate) fn run_grant(limits: &LimitsSpec) -> Grant {
                 .board
                 .as_deref()
                 .map_or(BoardAccess::Admin, board_limit),
-            own_project_board: true,
-            visible_boards: BTreeSet::new(),
+            boards: BoardScope::Project,
+            spawn: ProjectScope::Project,
             worktrees: ProjectScope::Project,
             land: ProjectScope::Project,
             flows: ProjectScope::Project,
         },
         host_commands: limits.host_commands.clone(),
-    }
-}
-
-/// The worker policy a run spawns with: every template.
-pub(crate) fn run_workers() -> WorkerPolicy {
-    WorkerPolicy {
-        enabled: true,
-        all_templates: true,
-        recursive: true,
-        ..WorkerPolicy::default()
     }
 }
 

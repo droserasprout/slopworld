@@ -181,8 +181,8 @@ impl std::error::Error for SpawnRefused {}
 /// Create the task and child session as one operation.
 /// The daemon saves the task before it starts the worker.
 /// A failed start leaves a failed, queryable task and, when requested, a stopped session.
-/// Root callers can choose any project. Scoped agents can use only their own project.
-/// The daemon checks that the selected template is allowed before it creates the worker.
+/// Root callers can choose any project. Scoped agents need the `spawn` permission, which
+/// also says whether they may choose another project than their own.
 /// Takes the session boundary per stage, so credentials are rechecked at each admission.
 pub(crate) async fn spawn_worker(
     State(m): State<App>,
@@ -197,14 +197,21 @@ pub(crate) async fn spawn_worker(
     let from = task_principal(&cap, &headers)?;
     let generation = generation.map(|g| g.0.0);
     let new_worktree = q.new_worktree;
+    let project = q.project.clone();
     let admit = || async {
         if !m.config_authority.still_admits(&cap, generation) {
             return Err(SpawnRefused(StatusCode::UNAUTHORIZED, "capability revoked").into());
         }
-        if new_worktree && !m.sessions.worktree_scope(&cap).await.allowed() {
-            return Err(
-                SpawnRefused(StatusCode::FORBIDDEN, "Worktree management is denied.").into(),
-            );
+        if new_worktree {
+            let scope = m.sessions.worktree_scope(&cap).await;
+            let reached = Workers::new(&m)
+                .project_in_scope(&from, &project, scope)
+                .await;
+            if !scope.allowed() || reached.is_err() {
+                return Err(
+                    SpawnRefused(StatusCode::FORBIDDEN, "Worktree management is denied.").into(),
+                );
+            }
         }
         Ok(())
     };
@@ -269,7 +276,7 @@ pub(crate) async fn spawn_worker(
 }
 
 /// Spawns waiting for a worker slot. Root acting as host sees every project; an agent
-/// sees its own project's entries.
+/// sees its own project's entries and its own workers elsewhere.
 pub(crate) async fn worker_queue(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
@@ -299,7 +306,11 @@ pub(crate) async fn worker_queue(
             .worker_queue
             .snapshot()
             .into_iter()
-            .filter(|entry| project.as_ref().is_none_or(|own| *own == entry.project))
+            .filter(|entry| {
+                project
+                    .as_ref()
+                    .is_none_or(|own| *own == entry.project || entry.parent == caller)
+            })
             .map(|entry| wire::QueuedWorker {
                 task: entry.task,
                 session: entry.session,
@@ -492,12 +503,7 @@ pub(crate) async fn set_agent_permissions(
         q.permissions
             .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Worker permissions are required."))?,
     )?;
-    let policy = q.workers.map(domain).transpose()?;
-    super::ack_result(
-        Workers::new(&m)
-            .set_access(&name, &q.task_id, access, policy)
-            .await,
-    )
+    super::ack_result(Workers::new(&m).set_access(&name, &q.task_id, access).await)
 }
 
 pub(crate) async fn cancel_tasks(

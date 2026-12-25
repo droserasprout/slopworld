@@ -11,22 +11,13 @@ fn project() -> ProjectCfg {
 }
 
 /// An agent allowed everything the rules mention.
-fn allowed() -> (AgentPermissions, WorkerPolicy) {
-    (
-        AgentPermissions {
-            worktrees: crate::config::ProjectScope::Project,
-            ..Default::default()
-        },
-        WorkerPolicy {
-            enabled: true,
-            ..Default::default()
-        },
-    )
+fn allowed() -> AgentPermissions {
+    AgentPermissions::default()
 }
 
 fn agent_briefing(
     settings: &InstructionsCfg,
-    (permissions, workers): &(AgentPermissions, WorkerPolicy),
+    permissions: &AgentPermissions,
     project: Option<&ProjectCfg>,
 ) -> wire::BriefingReply {
     briefing(
@@ -34,7 +25,6 @@ fn agent_briefing(
         &Reader::Agent {
             worker: true,
             permissions,
-            workers,
             project,
         },
     )
@@ -49,7 +39,7 @@ fn texts(reply: &wire::BriefingReply) -> Vec<(&str, &str)> {
 }
 
 /// What `id` prints for an agent with `access`, under settings that customize every rule.
-fn custom_text(id: &str, access: &(AgentPermissions, WorkerPolicy)) -> Option<String> {
+fn custom_text(id: &str, access: &AgentPermissions) -> Option<String> {
     let block = || InstructionBlock {
         enabled: true,
         text: "Custom.".into(),
@@ -95,16 +85,12 @@ fn missing_permissions_replace_even_custom_rules_with_the_fixed_line() {
 
     let mut access = allowed();
     assert_eq!(custom_text(WORKTREES.id, &access), custom);
-    access.0.worktrees = crate::config::ProjectScope::Deny;
+    access.worktrees = crate::config::ProjectScope::Deny;
     assert_eq!(custom_text(WORKTREES.id, &access), without(&WORKTREES));
 
     let mut access = allowed();
     assert_eq!(custom_text(DELEGATION.id, &access), custom);
-    access.1.all_templates = false;
-    assert_eq!(custom_text(DELEGATION.id, &access), without(&DELEGATION));
-    access.1.templates.insert("reviewer".into());
-    assert_eq!(custom_text(DELEGATION.id, &access), custom);
-    access.1.enabled = false;
+    access.spawn = crate::config::ProjectScope::Deny;
     assert_eq!(custom_text(DELEGATION.id, &access), without(&DELEGATION));
 
     for (level, expected) in [
@@ -114,11 +100,9 @@ fn missing_permissions_replace_even_custom_rules_with_the_fixed_line() {
         (BoardAccess::Off, None),
     ] {
         let mut access = allowed();
-        access.0.board_access = level;
+        access.board_access = level;
         assert_eq!(custom_text(BOARD.id, &access), expected, "{level:?}");
-        access.0.own_project_board = false;
-        assert_eq!(custom_text(BOARD.id, &access), None, "{level:?}");
-        access.0.visible_boards.insert("0000000000000002".into());
+        access.boards = crate::config::BoardScope::All;
         assert_eq!(custom_text(BOARD.id, &access), expected, "{level:?}");
     }
 }

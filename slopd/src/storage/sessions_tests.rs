@@ -92,8 +92,7 @@ async fn board_permission_edits_and_clearing_survive_record_reload() {
     for permissions in [
         AgentPermissions {
             board_access: BoardAccess::Read,
-            own_project_board: false,
-            visible_boards: ["shared".into()].into(),
+            boards: crate::config::BoardScope::All,
             land: crate::config::ProjectScope::All,
             ..Default::default()
         },
@@ -413,14 +412,12 @@ async fn worker_relationship_and_portable_policy_survive_record_reload() {
     child.worker = true;
     child.parent = "parent".into();
     child.parent_id = SECOND.into();
-    child.workers.enabled = false;
-    child.workers.all_templates = false;
-    child.workers.templates.insert("review".into());
+    child.permissions.spawn = crate::config::ProjectScope::Deny;
     f.change(|values| values.push(child.clone())).await.unwrap();
     f.reload().await.unwrap();
     let recovered = f.value(FIRST);
     assert_eq!(recovered.parent_id, SECOND);
-    assert_eq!(recovered.workers, child.workers);
+    assert_eq!(recovered.permissions, child.permissions);
 }
 
 #[tokio::test]
@@ -431,7 +428,7 @@ async fn nested_extensions_survive_repeated_clearing() {
     f.change(|rows| rows.push(value)).await.unwrap();
     let path = f.path(FIRST);
     let mut raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    for field in ["limits", "workers", "dns"] {
+    for field in ["limits", "permissions", "dns"] {
         raw[field]
             .as_table_mut()
             .unwrap()
@@ -446,7 +443,7 @@ async fn nested_extensions_survive_repeated_clearing() {
         f.reload().await.unwrap();
         let raw: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw["limits"].as_table().unwrap().len(), 1);
-        for field in ["limits", "workers", "dns"] {
+        for field in ["limits", "permissions", "dns"] {
             assert_eq!(raw[field]["future"].as_str(), Some(field));
         }
     }

@@ -270,16 +270,10 @@ async fn spawnable_catalog_filters_policy_and_enforces_agent_project() {
     cfg.sessions.push(SessionCfg {
         name: "caller".into(),
         project: "own".into(),
-        workers: crate::config::WorkerPolicy {
-            enabled: true,
-            all_templates: false,
-            templates: ["enabled".into()].into(),
-            ..Default::default()
-        },
         ..Default::default()
     });
     let m = crate::application::test_application(cfg);
-    for name in ["enabled", "disabled"] {
+    for name in ["review", "tests"] {
         save_template(
             State(m.clone()),
             Extension(Cap::Root),
@@ -292,32 +286,34 @@ async fn spawnable_catalog_filters_policy_and_enforces_agent_project() {
         grantor: "caller".into(),
         revoked: Default::default(),
     });
-    let catalog = list_spawnable_templates(
-        State(m.clone()),
-        Extension(cap.clone()),
-        Default::default(),
-        Query(SpawnableTemplatesQuery::default()),
-    )
-    .await
-    .unwrap()
-    .0;
-    assert_eq!(catalog.project.as_deref(), Some("own"));
-    assert_eq!(catalog.templates.len(), 1);
-    assert_eq!(catalog.templates[0].name, "enabled");
-    assert_eq!(
+    let offered_to_caller = |project: &str| {
         list_spawnable_templates(
             State(m.clone()),
-            Extension(cap),
+            Extension(cap.clone()),
             Default::default(),
             Query(SpawnableTemplatesQuery {
-                project: "other".into()
-            })
+                project: project.into(),
+            }),
         )
-        .await
-        .unwrap_err()
-        .0,
+    };
+    let catalog = offered_to_caller("").await.unwrap().0;
+    assert_eq!(catalog.project.as_deref(), Some("own"));
+    assert_eq!(catalog.templates.len(), 2);
+    assert_eq!(
+        offered_to_caller("other").await.unwrap_err().0,
         StatusCode::BAD_REQUEST
     );
+    for (spawn, project, offered) in [
+        (ProjectScope::Deny, "own", 0),
+        (ProjectScope::All, "other", 2),
+    ] {
+        m.config_authority.write().await.sessions[0]
+            .permissions
+            .spawn = spawn;
+        m.sessions.sync_from_config().await;
+        let catalog = offered_to_caller(project).await.unwrap().0;
+        assert_eq!(catalog.templates.len(), offered, "{spawn:?}");
+    }
     for project in ["", "other"] {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("x-slop-session", "host".parse().unwrap());

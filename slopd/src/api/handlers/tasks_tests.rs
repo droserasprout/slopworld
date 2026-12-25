@@ -1112,7 +1112,7 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
     let workers = Workers::new(&manager);
     assert!(
         workers
-            .set_access("child", "previous-task", AgentPermissions::default(), None)
+            .set_access("child", "previous-task", AgentPermissions::default())
             .await
             .unwrap_err()
             .to_string()
@@ -1126,7 +1126,6 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
                 worktrees: crate::config::ProjectScope::Project,
                 ..Default::default()
             },
-            None,
         )
         .await
         .unwrap();
@@ -1146,7 +1145,7 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
     );
     assert!(
         workers
-            .set_access("legacy", "legacy-task", AgentPermissions::default(), None)
+            .set_access("legacy", "legacy-task", AgentPermissions::default())
             .await
             .unwrap_err()
             .to_string()

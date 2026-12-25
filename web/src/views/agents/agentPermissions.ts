@@ -5,6 +5,24 @@ import type { SessionDraft } from "../../app/services/sessions";
 import type { Segment } from "../../ui/kit/Segmented";
 
 type Permissions = NonNullable<SessionDraft["permissions"]>;
+export type PermissionKey =
+  | "boardAccess"
+  | "boards"
+  | "followup"
+  | "cancel"
+  | "terminal"
+  | "lifecycle"
+  | "delete"
+  | "spawn"
+  | "worktrees"
+  | "land"
+  | "flows";
+interface PermissionField {
+  readonly key: PermissionKey;
+  readonly label: string;
+  readonly options: readonly Segment[];
+  readonly tip?: string;
+}
 
 const agents: readonly Segment[] = [
   { value: "deny", label: "Deny" },
@@ -17,32 +35,48 @@ const projects: readonly Segment[] = [
   { value: "project", label: "Project", tip: "Only in its own project" },
   { value: "all", label: "All", tip: "In every project" },
 ];
-const boards: readonly Segment[] = ["Off", "Read", "Write", "Admin"].map((label) => ({
+const access: readonly Segment[] = ["Off", "Read", "Write", "Admin"].map((label) => ({
   value: label.toLowerCase(),
   label,
 }));
 
-export const permissionFields = [
-  { key: "boardAccess", label: "Board access", options: boards },
+const boards: readonly Segment[] = projects.filter(({ value }) => value !== "deny");
+
+/** The rows of the Permissions tab, in order. */
+export const permissionFields: readonly PermissionField[] = [
+  { key: "boardAccess", label: "Board access", options: access },
+  { key: "boards", label: "Visible boards", options: boards },
   { key: "followup", label: "Send follow-ups", options: agents },
   { key: "cancel", label: "Cancel tasks", options: agents },
   { key: "terminal", label: "Type in terminals", options: agents },
   { key: "lifecycle", label: "Start, stop or restart agents", options: agents },
   { key: "delete", label: "Delete agents", options: agents },
+  { key: "spawn", label: "Spawn workers", options: projects, tip: "Workers get no more than this agent’s permissions" },
   { key: "worktrees", label: "Manage worktrees", options: projects },
-  { key: "land", label: "Land worktrees (moves the base branch)", options: projects },
-  { key: "flows", label: "Flows (write, change, start and cancel)", options: projects },
-] as const;
-export type PermissionKey = (typeof permissionFields)[number]["key"];
+  {
+    key: "land",
+    label: "Land worktrees",
+    options: projects,
+    tip: "Moves the base branch. Needs Manage worktrees; workers never get it",
+  },
+  {
+    key: "flows",
+    label: "Manage flows",
+    options: projects,
+    tip: "Write, change, start and cancel. A changed flow stays off until you approve it",
+  },
+];
 
 /** What a new agent or template gets. */
 const newAgent: Record<PermissionKey, string> = {
   boardAccess: "write",
+  boards: "project",
   followup: "project_agents",
   cancel: "project_agents",
   terminal: "project_agents",
   lifecycle: "project_agents",
   delete: "project_agents",
+  spawn: "project",
   worktrees: "project",
   land: "project",
   flows: "project",
@@ -56,6 +90,7 @@ const unstated: Record<PermissionKey, string> = {
   terminal: "deny",
   lifecycle: "deny",
   delete: "deny",
+  spawn: "deny",
   worktrees: "deny",
   land: "deny",
   flows: "deny",

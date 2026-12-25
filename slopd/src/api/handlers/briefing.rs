@@ -25,7 +25,6 @@ pub(crate) async fn get_briefing(
     let reader = Reader::Agent {
         worker: agent.worker,
         permissions: &agent.permissions,
-        workers: &agent.workers,
         project: config.project(&agent.project),
     };
     Ok(Proto(briefing(settings, &reader)))

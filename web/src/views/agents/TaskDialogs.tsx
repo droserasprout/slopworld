@@ -8,6 +8,7 @@ import { useDaemonRequest } from "../../ui/kit/request";
 import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
+import { permissionLevel } from "./agentPermissions";
 import { canCreateWorktree, ProjectField, useResource, WorktreeField } from "./forms";
 import { openTerminal, showActionError } from "./sessionUi";
 import { workerRequest } from "./workerDraft";
@@ -60,12 +61,9 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       .filter((agent) => !agent.host && agent.project === project())
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const available = () => {
-    const policy = callers().find((agent) => agent.name === caller())?.launch?.workers;
-    return (templates() ?? [])
-      .filter(
-        ({ name }) => !caller() || (!!policy?.enabled && (policy.allTemplates || policy.templates.includes(name))),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const permissions = callers().find((agent) => agent.name === caller())?.launch?.permissions;
+    if (caller() && permissionLevel(permissions ?? {}, "spawn") === "deny") return [];
+    return [...(templates() ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   };
   const selection = () => template() ?? available()[0]?.name ?? "";
   const newWorktree = () => worktree() === "@new";

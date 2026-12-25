@@ -28,20 +28,18 @@ fn template(name: &str) -> AgentTemplate {
 }
 
 #[tokio::test]
-async fn worker_policy_keeps_template_names_distinct() {
+async fn an_agent_that_may_spawn_uses_any_template() {
+    let agent = |name: &str, spawn| {
+        let mut agent = SessionCfg::named(name).in_project("repo");
+        agent.permissions.spawn = spawn;
+        agent
+    };
     let manager = crate::session::test_manager(Config {
         projects: vec![ProjectCfg::at("repo", "/tmp")],
-        sessions: vec![SessionCfg {
-            name: "caller".into(),
-            project: "repo".into(),
-            workers: crate::config::WorkerPolicy {
-                enabled: true,
-                all_templates: false,
-                templates: ["team-review".into()].into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }],
+        sessions: vec![
+            agent("caller", crate::config::ProjectScope::Project),
+            agent("denied", crate::config::ProjectScope::Deny),
+        ],
         ..Default::default()
     });
     manager
@@ -51,55 +49,20 @@ async fn worker_policy_keeps_template_names_distinct() {
         .write()
         .await
         .templates = vec![template("review"), template("team-review")];
-
-    assert_eq!(
-        manager
-            .spawnable_worker_template(crate::tasks::HOST, "repo", "team-review")
+    for caller in [crate::tasks::HOST, "caller"] {
+        for requested in ["review", "team-review"] {
+            let found = manager.spawnable_worker_template(caller, requested).await;
+            assert_eq!(found.unwrap().name, requested);
+        }
+        let error = manager
+            .spawnable_worker_template(caller, "deleted")
             .await
-            .unwrap()
-            .name,
-        "team-review"
-    );
-    assert_eq!(
-        manager
-            .spawnable_worker_template("caller", "repo", "team-review")
-            .await
-            .unwrap()
-            .name,
-        "team-review"
-    );
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no such agent template"), "{error}");
+    }
     let error = manager
-        .spawnable_worker_template("caller", "repo", "review")
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("cannot spawn workers"), "{error}");
-
-    manager
-        .application
-        .templates
-        .store_for_test()
-        .write()
-        .await
-        .templates
-        .retain(|template| template.name != "team-review");
-    let error = manager
-        .spawnable_worker_template(crate::tasks::HOST, "repo", "team-review")
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("no such agent template"), "{error}");
-
-    assert_eq!(
-        manager
-            .spawnable_worker_template(crate::tasks::HOST, "repo", "review")
-            .await
-            .unwrap()
-            .name,
-        "review"
-    );
-    let error = manager
-        .spawnable_worker_template("caller", "repo", "review")
+        .spawnable_worker_template("denied", "review")
         .await
         .unwrap_err()
         .to_string();
@@ -1418,11 +1381,6 @@ async fn add_agent_caller(manager: &Arc<SessionRuntime>) {
             name: "caller".into(),
             project: "repo".into(),
             state_id: "caller-identity".into(),
-            workers: crate::config::WorkerPolicy {
-                enabled: true,
-                all_templates: true,
-                ..Default::default()
-            },
             ..Default::default()
         });
 }
@@ -1476,25 +1434,19 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A recursive agent parent and a template that delegates recursively, with one running
+/// An agent parent and a template that may both spawn, with one running
 /// worker filling the single slot and a durable agent-spawned worker queued behind it.
 async fn queued_behind_running_with_delegation(
     manager: &Arc<SessionRuntime>,
     workers: &Workers,
     parent: crate::config::AgentPermissions,
 ) -> (WorkerSpawn, WorkerSpawn) {
-    let recursive = crate::config::WorkerPolicy {
-        enabled: true,
-        recursive: true,
-        ..Default::default()
-    };
     // A durable worker's record needs a persisted parent with a real identity.
     manager
         .edits()
         .add(SessionCfg {
             name: "caller".into(),
             project: "repo".into(),
-            workers: recursive.clone(),
             permissions: parent,
             ..Default::default()
         })
@@ -1508,7 +1460,8 @@ async fn queued_behind_running_with_delegation(
         .await
         .templates[0]
         .defaults
-        .workers = recursive;
+        .permissions
+        .spawn = crate::config::ProjectScope::Project;
     let running = workers
         .create_worker(worker_request(
             false,
@@ -1549,22 +1502,16 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
         queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
-    assert!(before.workers.enabled);
+    assert!(before.permissions.spawn.allowed());
 
     // Root restricts the waiting worker; then its parent loses follow-up permission.
     let mut permissions = AgentPermissions {
         board_access: BoardAccess::Read,
+        spawn: crate::config::ProjectScope::Deny,
         ..before.permissions
     };
-    let mut policy = before.workers;
-    policy.enabled = false;
     workers
-        .set_access(
-            &queued.session,
-            &queued.task.id,
-            permissions.clone(),
-            Some(policy.clone()),
-        )
+        .set_access(&queued.session, &queued.task.id, permissions.clone())
         .await
         .unwrap();
     let denied = crate::config::PermissionScope::Deny;
@@ -1585,10 +1532,8 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
     permissions.followup = denied;
     let started = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(started.permissions, permissions);
-    assert_eq!(started.workers, policy);
     let saved = persisted_worker(&manager, &started.state_id).await;
     assert_eq!(saved.permissions, permissions);
-    assert_eq!(saved.workers, policy);
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1605,47 +1550,34 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
         queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.permissions.board_access, BoardAccess::Write);
-    assert!(before.workers.recursive && before.workers.all_templates);
+    assert!(before.permissions.spawn.allowed());
 
     // Root edits settings unrelated to what the template narrows next.
     let mut permissions = AgentPermissions {
         followup: crate::config::PermissionScope::Deny,
         ..before.permissions
     };
-    let mut policy = before.workers;
-    policy.recursive = false;
     workers
-        .set_access(
-            &queued.session,
-            &queued.task.id,
-            permissions.clone(),
-            Some(policy.clone()),
-        )
+        .set_access(&queued.session, &queued.task.id, permissions.clone())
         .await
         .unwrap();
-    // The template turns board access off and limits delegation to one template; the
-    // parent still allows both.
-    let allowlist: std::collections::BTreeSet<String> = ["review".to_owned()].into();
+    // The template turns board access and spawning off; the parent still allows both.
     {
         let mut store = manager.application.templates.store_for_test().write().await;
         let defaults = &mut store.templates[0].defaults;
         defaults.permissions.board_access = BoardAccess::Off;
-        defaults.workers.all_templates = false;
-        defaults.workers.templates.clone_from(&allowlist);
+        defaults.permissions.spawn = crate::config::ProjectScope::Deny;
     }
     manager.stop(&running.session).await.unwrap();
     workers.dispatch_queued().await;
 
     assert!(manager.tmux.exists(&queued.session).await);
     permissions.board_access = BoardAccess::Off;
-    policy.all_templates = false;
-    policy.templates = allowlist;
+    permissions.spawn = crate::config::ProjectScope::Deny;
     let started = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(started.permissions, permissions);
-    assert_eq!(started.workers, policy);
     let saved = persisted_worker(&manager, &started.state_id).await;
     assert_eq!(saved.permissions, permissions);
-    assert_eq!(saved.workers, policy);
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1691,80 +1623,6 @@ async fn root_spawned_workers_start_without_the_templates_land_grant_queued_or_n
     }
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
-}
-
-/// Queue a worker under a parent that shows it its own project board by `before`, revoke
-/// that board in the worker editor, switch the parent to `after`, and check the started
-/// and persisted worker still cannot see it.
-async fn own_board_revocation_survives_a_parent_route_switch(
-    before: fn(&str) -> crate::config::AgentPermissions,
-    after: fn(&str) -> crate::config::AgentPermissions,
-) {
-    let Some(_) = isolated_worker_runtime() else {
-        return;
-    };
-    let (manager, root, workers) = capped_worker_fixture(1).await;
-    let project = manager.config().await.project("repo").unwrap().id.clone();
-    let (running, queued) =
-        queued_behind_running_with_delegation(&manager, &workers, before(&project)).await;
-    let mut saved = manager.session_cfg(&queued.session).await.unwrap();
-    assert!(saved.permissions.sees_board(&project, Some(&project)));
-
-    saved.permissions.own_project_board = false;
-    saved.permissions.visible_boards.remove(&project);
-    workers
-        .set_access(&queued.session, &queued.task.id, saved.permissions, None)
-        .await
-        .unwrap();
-    manager
-        .config_authority
-        .write()
-        .await
-        .sessions
-        .iter_mut()
-        .find(|session| session.name == "caller")
-        .unwrap()
-        .permissions = after(&project);
-    manager.stop(&running.session).await.unwrap();
-    workers.dispatch_queued().await;
-
-    assert!(manager.tmux.exists(&queued.session).await);
-    let started = manager.session_cfg(&queued.session).await.unwrap();
-    assert!(!started.permissions.sees_board(&project, Some(&project)));
-    let persisted = persisted_worker(&manager, &started.state_id).await;
-    assert!(!persisted.permissions.sees_board(&project, Some(&project)));
-    manager.stop(&queued.session).await.unwrap();
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-fn own_board_by_checkbox(_: &str) -> crate::config::AgentPermissions {
-    crate::config::AgentPermissions::default()
-}
-
-fn own_board_by_grant(project: &str) -> crate::config::AgentPermissions {
-    crate::config::AgentPermissions {
-        own_project_board: false,
-        visible_boards: [project.to_owned()].into(),
-        ..Default::default()
-    }
-}
-
-#[tokio::test]
-async fn queued_own_board_revocation_survives_a_parent_switch_to_an_explicit_grant() {
-    Box::pin(own_board_revocation_survives_a_parent_route_switch(
-        own_board_by_checkbox,
-        own_board_by_grant,
-    ))
-    .await;
-}
-
-#[tokio::test]
-async fn queued_own_board_revocation_survives_a_parent_switch_to_the_checkbox() {
-    Box::pin(own_board_revocation_survives_a_parent_route_switch(
-        own_board_by_grant,
-        own_board_by_checkbox,
-    ))
-    .await;
 }
 
 /// A flow `spawner` in `repo`, with one worker running and a one-shot worker its run spawned
@@ -1967,16 +1825,7 @@ async fn a_worker_waiting_on_its_queued_child_frees_the_slot_for_it() {
         .await
         .unwrap();
     workers
-        .set_access(
-            &parent.session,
-            &parent.task.id,
-            Default::default(),
-            Some(crate::config::WorkerPolicy {
-                enabled: true,
-                all_templates: true,
-                ..Default::default()
-            }),
-        )
+        .set_access(&parent.session, &parent.task.id, Default::default())
         .await
         .unwrap();
     let child = workers

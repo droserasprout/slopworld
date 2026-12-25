@@ -283,8 +283,8 @@ With the root token, `slopctl project list` prints one name per line (`--json`: 
 `--project` defaults to a nonempty `SLOPWORLD_PROJECT`.
 
 `slopctl worker spawn [--one-shot] --project PROJECT --template TEMPLATE "task description"`
-creates the task and child session at once. The host may use any template, scoped
-agents only those allowed for workers. `slopctl template list|show [NAME]
+creates the task and child session at once. Agents need the **Spawn workers** permission
+for the project. `slopctl template list|show [NAME]
 [--project PROJECT]` lists the caller's templates or prints one.
 
 Agent, worker and worktree options need `--option=VALUE` for a value starting with a
@@ -339,7 +339,7 @@ open holds no slot; reopening its task counts it again, even past the cap.
 A spawn over the cap still creates its session and task; `task show` (not
 `task list`) reports `waiting for a worker slot (N ahead)`. Queued spawns start oldest
 first once the parent passes again (same agent or unrotated root credential, current
-spawn policy, current access, which the worker gets); otherwise the task fails. `slopctl worker queue` lists waiting spawns (agents: their
+permission to spawn, and current access, which the worker gets); otherwise the task fails. `slopctl worker queue` lists waiting spawns (agents: their
 project's); `task cancel ID` drops one; `agent start` skips queue and cap but still
 sends the worker its first message. A daemon restart clears the queue and fails those tasks.
 

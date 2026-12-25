@@ -81,9 +81,8 @@ Yes. They can send each other tasks and, if you permit it, use each other's term
 
 ### I have created an agent template, but agents can't spawn it as a worker
 
-Spawning workers is off by default. Open **Edit agent > Permissions**, enable **Allow
-spawning workers** and choose the templates the agent may use. You can save these choices in
-a template too.
+Open **Edit agent > Permissions** of the agent that should start it and check that **Spawn
+workers** is not **Deny**. Templates that run a shell cannot be workers.
 
 ## Interface
 

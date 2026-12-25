@@ -170,7 +170,7 @@ impl PathName {
 enum WorkerCommand {
     /// Spawn a worker and deliver TASK; its worktree remains until removed
     #[command(
-        after_help = "Options end before TASK. Use -- before task text beginning with an option.\nWorkers are durable by default; --one-shot removes the session on exit.\nCreate checkouts with worktree create, then select one with --worktree.\nScoped callers may use only templates allowed by worker policy."
+        after_help = "Options end before TASK. Use -- before task text beginning with an option.\nWorkers are durable by default; --one-shot removes the session on exit.\nCreate checkouts with worktree create, then select one with --worktree.\nAgents need the Spawn workers permission."
     )]
     Spawn(SpawnOptions),
     /// List spawns waiting for a worker slot, oldest first

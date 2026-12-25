@@ -356,14 +356,6 @@ async fn card_references_follow_the_agents_board_permissions() {
                 ..Default::default()
             },
         ),
-        (
-            "hidden",
-            "cccccccccccccccc",
-            crate::config::AgentPermissions {
-                own_project_board: false,
-                ..Default::default()
-            },
-        ),
     ] {
         cfg.sessions.push(SessionCfg {
             name: name.into(),
@@ -406,11 +398,9 @@ async fn card_references_follow_the_agents_board_permissions() {
         about: vec![format!("card:{key}")],
         ..asking("")
     };
-    for denied in ["off", "hidden"] {
-        let refused = ask(&m, scoped(denied), about()).await.unwrap_err();
-        assert_eq!(refused.0, StatusCode::BAD_REQUEST);
-        assert!(!format!("{refused:?}").contains("Secret plan"));
-    }
+    let refused = ask(&m, scoped("off"), about()).await.unwrap_err();
+    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+    assert!(!format!("{refused:?}").contains("Secret plan"));
     let Proto(seen) = ask(&m, scoped("reader"), about()).await.unwrap();
     assert_eq!(seen.about[0].label, "Secret plan");
 }

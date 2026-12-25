@@ -865,7 +865,8 @@ async fn agents_name_cards_only_on_boards_they_may_read() {
         about: vec![Reference::new(RefKind::Card, key.clone())],
         ..question("Deploy?")
     };
-    let ask_as = |permissions: crate::config::AgentPermissions| {
+    const OTHER: &str = "fedcba9876543210";
+    let ask_as = |permissions: crate::config::AgentPermissions, project: &'static str| {
         let request = request();
         let inbox = &inbox;
         async move {
@@ -875,25 +876,20 @@ async fn agents_name_cards_only_on_boards_they_may_read() {
                     Viewer::Agent {
                         identity: "x",
                         permissions: &permissions,
-                        project: P1,
+                        project,
                     },
                 )
                 .await
         }
     };
     let defaults = crate::config::AgentPermissions::default;
-    // Board access off, or its own board hidden: the card answers as missing, title unread.
-    for denied in [
-        crate::config::AgentPermissions {
-            board_access: crate::config::BoardAccess::Off,
-            ..defaults()
-        },
-        crate::config::AgentPermissions {
-            own_project_board: false,
-            ..defaults()
-        },
-    ] {
-        let refused = ask_as(denied).await;
+    let off = crate::config::AgentPermissions {
+        board_access: crate::config::BoardAccess::Off,
+        ..defaults()
+    };
+    // Board access off, or another project's board: the card answers as missing, title unread.
+    for (denied, project) in [(off, P1), (defaults(), OTHER)] {
+        let refused = ask_as(denied, project).await;
         assert!(
             matches!(&refused, Err(DecisionError::Invalid(message))
                 if message == &format!("No card `{key}` in this project.")),
@@ -901,18 +897,16 @@ async fn agents_name_cards_only_on_boards_they_may_read() {
         );
     }
     assert!(app.services.decisions.open().await.unwrap().is_empty());
-    // A read grant for the board, or the default own board, shows it.
+    // Reading every board, or the default own board, shows it.
     let granted = crate::config::AgentPermissions {
-        own_project_board: false,
         board_access: crate::config::BoardAccess::Read,
-        visible_boards: [P1.to_owned()].into(),
+        boards: crate::config::BoardScope::All,
         ..defaults()
     };
-    assert_eq!(ask_as(granted).await.unwrap().about[0].label, "Secret plan");
-    assert_eq!(
-        ask_as(defaults()).await.unwrap().about[0].label,
-        "Secret plan"
-    );
+    for (allowed, project) in [(granted, OTHER), (defaults(), P1)] {
+        let asked = ask_as(allowed, project).await.unwrap();
+        assert_eq!(asked.about[0].label, "Secret plan");
+    }
 }
 
 #[tokio::test]

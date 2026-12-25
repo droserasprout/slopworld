@@ -5,6 +5,7 @@ import type { SessionView } from "../protocol/gen/slopworld_pb";
 import { openPaletteAt } from "../ui/CommandPalette";
 import type { IconSlot } from "../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../ui/kit/overlay";
+import { permissionLevel } from "../views/agents/agentPermissions";
 import { openHostShell } from "../views/agents/SessionDialogs";
 import {
   openAgentFromTemplate,
@@ -79,7 +80,9 @@ export function newEntries(app: AppContext, project: string): CreationEntry[] {
   const lead = focusedAgent(app);
   // An agent that may not spawn workers would leave the dialog without a template to pick.
   const parent =
-    lead && !lead.host && lead.project === project && lead.launch?.workers?.enabled ? lead.name : undefined;
+    lead && !lead.host && lead.project === project && permissionLevel(lead.launch?.permissions, "spawn") !== "deny"
+      ? lead.name
+      : undefined;
   return [
     { label: "Agent", icon: "agents", chord: "A", children: () => agentEntries(app, project) },
     {

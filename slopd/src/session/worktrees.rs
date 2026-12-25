@@ -8,13 +8,6 @@ use std::collections::HashMap;
 
 impl SessionRuntime {
     /// Capture the caller's checkout selection while its request keeps identity stable.
-    pub(crate) async fn caller_worktree(&self, caller: &str) -> String {
-        self.session_cfg(caller)
-            .await
-            .map(|session| session.worktree)
-            .unwrap_or_default()
-    }
-
     /// Read the accepted index under session/worktree operation guards.
     pub(crate) fn worktree_records(&self) -> Store {
         self.worktrees.snapshot()

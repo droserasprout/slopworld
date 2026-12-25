@@ -1,5 +1,5 @@
 //! Current agent authority. Credentials identify callers; this policy selects their targets.
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,7 +34,7 @@ pub enum BoardAccess {
     Admin,
 }
 
-/// Whose worktrees or flows an agent may act on.
+/// The projects an agent may act on, for what belongs to a project: worktrees, flows, workers.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectScope {
@@ -60,19 +60,14 @@ impl ProjectScope {
     }
 }
 
-/// Saved records may hold `worktrees` and `land` as switches: on means the agent's project.
-fn scope_or_switch<'de, D: Deserializer<'de>>(value: D) -> Result<ProjectScope, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Value {
-        Switch(bool),
-        Scope(ProjectScope),
-    }
-    Ok(match Value::deserialize(value)? {
-        Value::Switch(true) => ProjectScope::Project,
-        Value::Switch(false) => ProjectScope::Deny,
-        Value::Scope(scope) => scope,
-    })
+/// Whose boards `board_access` applies to.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardScope {
+    /// The board of the agent's own project.
+    #[default]
+    Project,
+    All,
 }
 
 /// `Default` is what a new agent gets. A record or request that names only some permissions
@@ -86,13 +81,13 @@ pub struct AgentPermissions {
     pub lifecycle: PermissionScope,
     pub delete: PermissionScope,
     pub board_access: BoardAccess,
-    pub own_project_board: bool,
-    pub visible_boards: std::collections::BTreeSet<String>,
+    pub boards: BoardScope,
+    /// The projects the agent may start workers in, from any template. A worker spawns in
+    /// turn as far as its own template and its parent both allow.
+    pub spawn: ProjectScope,
     /// Create, rename and remove worktrees, and run their checks.
-    #[serde(deserialize_with = "scope_or_switch")]
     pub worktrees: ProjectScope,
     /// Land worktrees, which moves the project's base branch. Never inherited.
-    #[serde(deserialize_with = "scope_or_switch")]
     pub land: ProjectScope,
     pub flows: ProjectScope,
 }
@@ -106,8 +101,8 @@ impl Default for AgentPermissions {
             lifecycle: PermissionScope::ProjectAgents,
             delete: PermissionScope::ProjectAgents,
             board_access: BoardAccess::Write,
-            own_project_board: true,
-            visible_boards: Default::default(),
+            boards: BoardScope::Project,
+            spawn: ProjectScope::Project,
             worktrees: ProjectScope::Project,
             land: ProjectScope::Project,
             flows: ProjectScope::Project,
@@ -124,6 +119,7 @@ impl AgentPermissions {
             terminal: PermissionScope::Deny,
             lifecycle: PermissionScope::Deny,
             delete: PermissionScope::Deny,
+            spawn: ProjectScope::Deny,
             worktrees: ProjectScope::Deny,
             land: ProjectScope::Deny,
             flows: ProjectScope::Deny,
@@ -131,13 +127,45 @@ impl AgentPermissions {
         }
     }
 
-    /// Makes a saved record without permissions state none, so reading it back takes
-    /// [`Self::unstated`] rather than what a new agent gets.
-    pub(crate) fn state_in_record(record: &mut toml::Value) {
-        if let Some(table) = record.as_table_mut() {
-            table
-                .entry("permissions")
-                .or_insert_with(|| toml::Value::Table(Default::default()));
+    /// Reads what `record`, a saved agent, worker or template defaults, says about permissions
+    /// in the current terms. A record without any states none, so it takes [`Self::unstated`]
+    /// rather than what a new agent gets. Settings that no longer exist never widen into the
+    /// ones that replaced them, but for the choice of templates, which is dropped.
+    pub(crate) fn upgrade_record(record: &mut serde_json::Value) {
+        use serde_json::{Value, json};
+        let Some(record) = record.as_object_mut() else {
+            return;
+        };
+        let workers = record.remove("workers");
+        let Some(permissions) = record
+            .entry("permissions")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return;
+        };
+        for key in ["worktrees", "land"] {
+            if let Some(Value::Bool(on)) = permissions.get(key) {
+                let scope = if *on { "project" } else { "deny" };
+                permissions.insert(key.into(), scope.into());
+            }
+        }
+        let own_board = permissions.remove("own_project_board");
+        permissions.remove("visible_boards");
+        if own_board == Some(Value::Bool(false)) && !permissions.contains_key("boards") {
+            permissions.insert("board_access".into(), "off".into());
+        }
+        let flag = |workers: &Value, key: &str| workers.get(key).and_then(Value::as_bool);
+        let spawned = workers.is_some_and(|workers| {
+            let some_template = flag(&workers, "all_templates") != Some(false)
+                || workers
+                    .get("templates")
+                    .and_then(Value::as_array)
+                    .is_some_and(|names| !names.is_empty());
+            flag(&workers, "enabled") == Some(true) && some_template
+        });
+        if spawned && !permissions.contains_key("spawn") {
+            permissions.insert("spawn".into(), "project".into());
         }
     }
 
@@ -147,31 +175,20 @@ impl AgentPermissions {
     }
 
     pub(crate) fn sees_board(&self, board: &str, project: Option<&str>) -> bool {
-        self.visible_boards.contains(board) || (self.own_project_board && project == Some(board))
+        self.boards == BoardScope::All || project == Some(board)
     }
 
-    /// The boards `sees_board` admits, for a store read that filters by them.
-    pub(crate) fn seen_boards(&self, project: Option<&str>) -> Vec<String> {
-        let mut boards: Vec<String> = self.visible_boards.iter().cloned().collect();
-        if self.own_project_board
-            && let Some(project) = project
-        {
-            boards.push(project.to_owned());
+    /// The boards `sees_board` admits, for a store read that filters by them; `None` for every
+    /// board.
+    pub(crate) fn seen_boards(&self, project: Option<&str>) -> Option<Vec<String>> {
+        match self.boards {
+            BoardScope::All => None,
+            BoardScope::Project => Some(project.map(str::to_owned).into_iter().collect()),
         }
-        boards
     }
 
-    pub(crate) fn intersect(self, ceiling: &Self, project: &str) -> Self {
-        // Scoped spawns stay in the parent project. An explicit grant on one side
-        // can overlap the dynamic project checkbox on the other side.
-        let visible_boards = self
-            .visible_boards
-            .union(&ceiling.visible_boards)
-            .filter(|id| {
-                self.sees_board(id, Some(project)) && ceiling.sees_board(id, Some(project))
-            })
-            .cloned()
-            .collect();
+    /// What a worker with these permissions may do below a parent with `ceiling`.
+    pub(crate) fn intersect(self, ceiling: &Self) -> Self {
         Self {
             followup: self.followup.min(ceiling.followup),
             cancel: self.cancel.min(ceiling.cancel),
@@ -179,8 +196,8 @@ impl AgentPermissions {
             lifecycle: self.lifecycle.min(ceiling.lifecycle),
             delete: self.delete.min(ceiling.delete),
             board_access: self.board_access.min(ceiling.board_access),
-            own_project_board: self.own_project_board && ceiling.own_project_board,
-            visible_boards,
+            boards: self.boards.min(ceiling.boards),
+            spawn: self.spawn.min(ceiling.spawn),
             worktrees: self.worktrees.min(ceiling.worktrees),
             // A spawned worker never lands, whatever its template or parent allows: it
             // would otherwise merge its own work into the base branch.

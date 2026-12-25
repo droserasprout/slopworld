@@ -80,47 +80,6 @@ export function Selector<T>(props: {
   );
 }
 
-export interface MultiChoice {
-  readonly label: string;
-  selected(): boolean;
-  toggle(): void;
-}
-
-/**
- * Several independent toggles behind one control. The summary lists the checked
- * labels, or "None"; Space toggles without closing.
- */
-export function MultiSelect(props: {
-  choices: () => readonly MultiChoice[];
-  summary?: () => string | undefined;
-  disabled?: boolean;
-  label?: string;
-}) {
-  const summary = () =>
-    props.summary?.() ??
-    (props
-      .choices()
-      .filter((choice) => choice.selected())
-      .map((choice) => choice.label)
-      .join(", ") ||
-      "None");
-  return (
-    <MenuButton
-      text={summary()}
-      title={summary()}
-      label={props.label}
-      disabled={props.disabled}
-      items={() =>
-        props.choices().map((choice) => ({
-          label: choice.label,
-          checked: () => choice.selected(),
-          run: () => choice.toggle(),
-        }))
-      }
-    />
-  );
-}
-
 /**
  * Opens `items` under itself on mouse down, like a native select, so a press on an
  * open menu closes it instead of reopening. Enter, Space and Down open it from the

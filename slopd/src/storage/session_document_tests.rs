@@ -50,6 +50,7 @@ fn document_field_metadata_covers_complete_serde_models() {
         AGENT,
         &[
             "storage_order",
+            "workers",
             "intent",
             "reader_label",
             "reader_path",
@@ -62,9 +63,11 @@ fn document_field_metadata_covers_complete_serde_models() {
         ],
     );
     check::<crate::config::HostTerminalCfg>(HOST, &["storage_order"]);
-    check::<crate::config::AgentPermissions>(nested("permissions"), &[]);
+    check::<crate::config::AgentPermissions>(
+        nested("permissions"),
+        &["own_project_board", "visible_boards"],
+    );
     check::<crate::config::Limits>(nested("limits"), &[]);
-    check::<crate::config::WorkerPolicy>(nested("workers"), &[]);
     check::<crate::config::DnsConfig>(nested("dns"), &[]);
 }
 

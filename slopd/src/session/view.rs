@@ -63,7 +63,6 @@ pub struct SessionTitle {
 /// Command selection and effective settings for launching the session.
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionLaunchView {
-    pub workers: crate::config::WorkerPolicy,
     #[serde(default)]
     pub permissions: crate::config::AgentPermissions,
     // Configured command selection and resolved preset.

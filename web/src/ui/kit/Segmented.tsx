@@ -16,6 +16,8 @@ let groups = 0;
  */
 export function Segmented(props: {
   label: string;
+  /** Shown over the label. */
+  tip?: string;
   value: () => string;
   options: readonly Segment[];
   onChange: (value: string) => void;
@@ -23,7 +25,9 @@ export function Segmented(props: {
   const name = `segmented-${++groups}`;
   return (
     <div class="segmented-row" role="radiogroup" aria-label={props.label}>
-      <span class="segmented-label">{props.label}</span>
+      <span class="segmented-label" title={props.tip}>
+        {props.label}
+      </span>
       <div class="segmented">
         <For each={props.options}>
           {(option) => (

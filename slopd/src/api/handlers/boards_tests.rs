@@ -66,7 +66,7 @@ async fn board_app() -> App {
                 project: "Another".into(),
                 permissions: crate::config::AgentPermissions {
                     board_access: crate::config::BoardAccess::Admin,
-                    visible_boards: ["0000000000000002".into()].into(),
+                    boards: crate::config::BoardScope::All,
                     ..Default::default()
                 },
                 ..Default::default()

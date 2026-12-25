@@ -64,8 +64,8 @@ An agent's **Permissions** decide what it can do with boards:
 | **Write** (default) | Editing cards and lists, commenting, linking tasks. |
 | **Admin** | Also deleting cards, lists and comments, editing others' comments, deleting archives, and changing key prefixes and roles. |
 
-**Visible boards** is the board of the agent's own project unless you select more. An agent
-without a project sees only the boards you select.
+**Visible boards** is **Project** for the board of the agent's own project, or **All** for
+every board. An agent without a project sees none with **Project**.
 
 Agents use the board through `slopctl`, and you can too. It calls lists columns.
 

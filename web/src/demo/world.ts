@@ -255,14 +255,14 @@ export function agent(
       resumeSupported: true,
       sandbox: [command, "rust"],
       limits: { cpuPct: 400, memoryMb: 8192 },
-      workers: { enabled: true, templates: ["review", "tests"] },
       permissions: {
         followup: "project_agents",
         cancel: "project_agents",
         terminal: "own_workers",
         lifecycle: "own_workers",
         boardAccess: "write",
-        ownProjectBoard: true,
+        boards: "project",
+        spawn: "project",
         worktrees: "project",
         flows: "project",
       },
@@ -382,7 +382,6 @@ function launchOf(config: ConfigInit): NonNullable<SessionInit["launch"]> {
     persistentTmp: config.persistentTmp ?? false,
     resumeSupported: !!command,
     args: config.args,
-    workers: config.workers,
     permissions: config.permissions,
     initialPrompt: config.initialPrompt ?? "",
   };
@@ -402,7 +401,6 @@ function configOf(session: SessionInit): ConfigInit {
     limits: launch.limits,
     autostart: launch.autostart,
     autoResume: launch.autoResume,
-    workers: launch.workers,
     permissions: launch.permissions,
     ...(session.worker ? { worker: true, parent: session.worker.parent, taskId: session.worker.taskId } : {}),
   };
@@ -1320,7 +1318,7 @@ export class World {
     });
     daemon.change("agentPermissions", ({ params, request }) => {
       const name = params.name ?? "";
-      const change = { workers: request.workers, permissions: request.permissions } as ConfigInit;
+      const change = { permissions: request.permissions } as ConfigInit;
       this.configs = this.configs.map((each) =>
         each.name === name ? { ...each, ...given(change) } : each,
       ) as ConfigInit[];

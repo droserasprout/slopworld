@@ -223,9 +223,6 @@ pub struct SessionCfg {
     #[serde(default)]
     pub initial_prompt: String,
 
-    /// Spawning settings are independent of current CLI/API permissions.
-    #[serde(default)]
-    pub workers: super::WorkerPolicy,
     #[serde(default)]
     pub permissions: super::AgentPermissions,
 
@@ -298,7 +295,6 @@ impl Default for SessionCfg {
             autostart: false,
             auto_resume: false,
             initial_prompt: String::new(),
-            workers: super::WorkerPolicy::default(),
             permissions: super::AgentPermissions::default(),
             parent_id: String::new(),
             worker: false,

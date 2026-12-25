@@ -142,12 +142,13 @@ message AgentPermissions {
   optional string terminal = 3;
   optional string lifecycle = 4;
   optional string delete = 5;
-  reserved 6, 7, 8, 9, 13;
+  reserved 6, 7, 8, 9, 11, 12, 13;
   optional string board_access = 10;
-  optional bool own_project_board = 11;
-  repeated string visible_boards = 12;
-  // `deny`, `project` (the agent's own project) or `all` (every project), here and in `land`
-  // and `flows`.
+  // Boards `board_access` applies to: `project` (the agent's own, default) or `all`.
+  optional string boards = 18;
+  // `deny`, `project` (the agent's own project) or `all` (every project), here and in
+  // `worktrees`, `land` and `flows`. Workers may be spawned from any template.
+  optional string spawn = 19;
   optional string worktrees = 16;
   // Land worktrees: move the project's base branch. Never inherited by spawned workers.
   optional string land = 17;
@@ -158,23 +159,12 @@ message AgentPermissions {
 }
 
 message AgentPermissionsReq {
-  reserved 1;
-  reserved 4;
-  WorkerPolicy workers = 2;
+  reserved 1, 2, 4;
   AgentPermissions permissions = 5;
   string task_id = 3;
 }
 message WorkerFollowupReq {
   string body = 1;
-}
-
-message WorkerPolicy {
-  optional bool enabled = 1;
-  repeated string templates = 2;
-  optional bool all_templates = 3;
-  reserved 4;
-  reserved 6;
-  optional bool recursive = 5;
 }
 
 message SessionConfig {
@@ -203,7 +193,7 @@ message SessionConfig {
   optional string task_id = 18;
   optional string worktree = 19;
   optional string args = 20;
-  WorkerPolicy workers = 21;
+  reserved 21;
   AgentPermissions permissions = 24;
   string initial_prompt = 23;
 }
@@ -263,7 +253,7 @@ message SessionLaunchView {
   bool auto_resume = 12;
   bool resume_supported = 19;
   optional string args = 13;
-  WorkerPolicy workers = 14;
+  reserved 14;
   AgentPermissions permissions = 18;
   string initial_prompt = 16;
   string state_id = 17;
@@ -433,7 +423,7 @@ message AgentTemplateDefaults {
   optional bool autostart = 9;
   optional bool auto_resume = 10;
   optional string args = 11;
-  WorkerPolicy workers = 12;
+  reserved 12;
   AgentPermissions permissions = 17;
   string initial_prompt = 14;
 }

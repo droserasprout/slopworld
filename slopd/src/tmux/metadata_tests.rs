@@ -195,3 +195,23 @@ async fn startup_buffers_of_ended_panes_are_pruned_and_named_ones_kept() {
     assert!(buffers.lines().any(|line| line == own));
     assert!(!buffers.lines().any(|line| line == ended));
 }
+
+#[test]
+fn a_running_workers_snapshot_from_before_an_upgrade_is_read() {
+    use crate::config::{BoardScope, ProjectScope};
+    let snapshot = r#"{"name":"child","worker":true,
+        "workers":{"enabled":true,"templates":[],"all_templates":true,"recursive":true},
+        "permissions":{"followup":"own_workers","own_project_board":true,"visible_boards":["b"],
+            "worktrees":true,"land":false}}"#;
+    let session = saved_session(snapshot).unwrap();
+    assert!(session.worker);
+    assert_eq!(session.permissions.spawn, ProjectScope::Project);
+    assert_eq!(session.permissions.worktrees, ProjectScope::Project);
+    assert_eq!(session.permissions.land, ProjectScope::Deny);
+    assert_eq!(session.permissions.boards, BoardScope::Project);
+    let current = serde_json::to_string(&session).unwrap();
+    assert_eq!(
+        saved_session(&current).unwrap().permissions,
+        session.permissions
+    );
+}

@@ -10,23 +10,21 @@ To start a worker yourself, right-click a project and choose **Spawn worker**, a
 [Quickstart](../getting-started/quickstart.md#spawn-a-worker-from-the-template). You need a
 [template](configuring-agents.md#templates) to make it from.
 
-To let an agent start workers:
+An agent can start workers too, unless **Spawn workers** under **Edit agent > Permissions**
+is **Deny**. Tell it what to delegate. It uses the same commands as you do:
 
-1. Open **Edit agent > Permissions** and enable **Allow spawning workers**.
-2. Pick the templates it may use. Shell templates such as `bash` cannot be workers.
-3. Tell the agent what to delegate. It uses the same commands as you do:
+```sh
+slopctl template list --project repo
+slopctl worker spawn --project repo --template review "Review the README and report unclear setup steps. Do not edit files."
+```
 
-   ```sh
-   slopctl template list --project repo
-   slopctl worker spawn --project repo --template review "Review the README and report unclear setup steps. Do not edit files."
-   ```
+It may use any template, except shell ones such as `bash`, which cannot be workers.
 
 The command prints a task ID. `slopctl task wait ID` waits for the result, and **Task:
 Open** in the command palette shows it to you.
 
 Workers that change files should get their own
-[worktree](../workspace/project-worktrees.md#create-and-use-a-worktree). An agent can start
-workers only in its own project, even with **All** permissions; you can start them anywhere.
+[worktree](../workspace/project-worktrees.md#create-and-use-a-worktree).
 
 A worker is told to run `slopctl task accept`, which prints the task and [how to report on
 it](../reference/slopctl.md#task-commands). Agents also get a
@@ -52,11 +50,14 @@ as you save, also to running agents.
 
 | Permission | Choices | Default |
 | --- | --- | --- |
+| [Board access](../workspace/board.md#work-with-an-agent) | Off, Read, Write, Admin | Write |
+| Visible boards | Project, All | Project |
 | Send follow-ups, cancel tasks | Deny, Own workers, Project, All | Project |
 | Type in terminals; start, stop, restart; delete agents | Deny, Own workers, Project, All | Project |
+| Spawn workers | Deny, Project, All | Project |
 | Manage worktrees: create, rename, remove, run checks | Deny, Project, All | Project |
 | Land worktrees, which moves the main branch; needs Manage worktrees | Deny, Project, All | Project |
-| [Flows](../workspace/flows.md#permissions): write, change, start, cancel | Deny, Project, All | Project |
+| [Manage flows](../workspace/flows.md#permissions): write, change, start, cancel | Deny, Project, All | Project |
 
 **Own workers** are those the agent started itself, not their workers in turn. **Project**
 is the agent's own project, and **All** every project. Neither includes host shells.
@@ -68,9 +69,10 @@ each other, and **All** only for an agent you trust with every project.
 Every agent can read its own terminal, tasks and its workers' diagnostics, and list the
 project's worktrees. No agent can delete itself or add an outside checkout as a worktree.
 
-Starting workers, the templates allowed and letting workers start their own are separate
-settings, all off by default. A worker gets the stricter of its parent's and its template's
-permissions, and never the one to land. Editing the worker later does not change the parent.
+A worker gets the stricter of its parent's and its template's permissions, and never the one
+to land. So it can start workers of its own only if its template allows that too. Set
+**Spawn workers** to **Deny** in a template whose workers should not. Editing the worker
+later does not change the parent.
 
 ## Task mailboxes
 

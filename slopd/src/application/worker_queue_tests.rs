@@ -25,10 +25,7 @@ fn queued(task: &str) -> QueuedStart {
             options: Default::default(),
             run: None,
         },
-        granted: QueuedAccess {
-            permissions: Default::default(),
-            workers: Default::default(),
-        },
+        granted: Default::default(),
         worktree: None,
     }
 }

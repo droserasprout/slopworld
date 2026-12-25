@@ -8,7 +8,6 @@ fn template() -> AgentTemplate {
         description: "Review changes".into(),
         defaults: AgentTemplateDefaults {
             permissions: Default::default(),
-            workers: Default::default(),
             command: Some("bash".into()),
             cmd: None,
             args: None,
@@ -325,25 +324,21 @@ fn portable_worker_policy_copies_without_relationship_identity() {
         parent_id: "stable-parent".into(),
         ..Default::default()
     };
-    source.workers.enabled = false;
-    source.workers.all_templates = false;
-    source.workers.templates.insert("review".into());
     source.permissions = crate::config::WorkerAccess::none().into();
     let template = AgentTemplate::capture("policy".into(), String::new(), &source).unwrap();
     let encoded = toml::to_string(&template).unwrap();
     let restored: AgentTemplate = toml::from_str(&encoded).unwrap();
     let child = restored.instantiate("copy".into(), "repo".into());
-    assert_eq!(child.workers, source.workers);
     assert_eq!(child.permissions, source.permissions);
     assert!(child.parent_id.is_empty());
     assert!(!child.worker);
     let mut overrides = child.clone();
-    overrides.workers.enabled = true;
+    overrides.permissions.spawn = crate::config::ProjectScope::Project;
     let mut edited = child;
     restored.apply_overrides(&mut edited, &overrides);
-    assert!(edited.workers.enabled);
+    assert!(edited.permissions.spawn.allowed());
     assert!(
-        !restored.defaults.workers.enabled,
+        !restored.defaults.permissions.spawn.allowed(),
         "template is a copy, not a live reference"
     );
 }

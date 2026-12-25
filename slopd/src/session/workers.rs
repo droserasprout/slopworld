@@ -205,7 +205,6 @@ impl SessionRuntime {
                 "Worker identity changed"
             );
             live.cfg.permissions.clone_from(&session.permissions);
-            live.cfg.workers = session.workers.clone();
         }
         Ok(())
     }
@@ -223,7 +222,6 @@ impl SessionRuntime {
                 Some(session) => workers::Caller::Agent {
                     project: session.project,
                     identity: session.state_id,
-                    policy: session.workers,
                     permissions: session.permissions,
                 },
                 None => workers::Caller::Missing,

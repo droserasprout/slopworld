@@ -68,13 +68,11 @@ impl SessionRuntime {
     pub(crate) async fn spawnable_worker_template(
         &self,
         caller: &str,
-        project: &str,
         requested: &str,
     ) -> Result<crate::agent_templates::AgentTemplate> {
         crate::application::workers::template(
             caller,
             &self.worker_caller(caller).await,
-            project,
             requested,
             &self.application.templates.list().await,
         )

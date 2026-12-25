@@ -18,7 +18,7 @@ const agent = (name: string, init: SessionInit = {}) =>
   create(SessionViewSchema, {
     name,
     project: "p",
-    launch: { agent: "claude", workers: { enabled: true } },
+    launch: { agent: "claude", permissions: { spawn: "project" } },
     runtime: { alive: true, state: "idle" },
     ...init,
   });

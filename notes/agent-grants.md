@@ -17,13 +17,15 @@ collaboration](../docs/src/agents/agent-collaboration.md) documents the permissi
 - A worktree or flow action resolves the project it names within the caller's scope and
   rechecks both before it commits. Landing takes the narrower of `worktrees` and `land`.
   Registering an external checkout is root-only.
-- Spawning stays in the caller's project whatever its scopes. The checkout it creates needs
-  `worktrees` too.
+- A spawn takes the `spawn` scope. The checkout it creates needs `worktrees` to reach that
+  project too.
 
 `AgentPermissions::default` is what a new agent gets. A record or request that states some
 permissions takes the missing ones from `AgentPermissions::unstated`, so an omission, or a
 client that does not know a field, never grants. The client's editor mirrors both in
 `views/agents/agentPermissions.ts` and always states every permission.
+`AgentPermissions::upgrade_record` reads saved agents, templates and tmux snapshots with
+older permission fields, and the next write drops those.
 
 A policy change applies at the next admission or protected stream publication, without
 restarting the agent. An effect that was already admitted keeps its operation guards and

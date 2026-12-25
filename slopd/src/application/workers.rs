@@ -1,12 +1,12 @@
 //! Worker policy and checkout/task/session orchestration, including cancellation rollback
 //! and admission under the running-worker cap (`worker_queue.rs` holds the waiting spawns).
 //! Session owns caller facts, identity reservation, registration and lifecycle guards.
-use super::worker_queue::{QueuedAccess, QueuedKey, QueuedStart};
+use super::worker_queue::{QueuedKey, QueuedStart};
 use super::worktrees::WorktreeRequest;
 use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
 use crate::config::transactions::ConfigMutation;
-use crate::config::{Config, NetworkMode, ProjectScope, SessionCfg};
+use crate::config::{AgentPermissions, Config, NetworkMode, ProjectScope, SessionCfg};
 use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
@@ -85,7 +85,7 @@ pub(crate) struct RunCaller {
     /// The limits the run pinned: a queued spawn's grant is read within these, as the run's
     /// own steps read it.
     pub limits: Option<crate::flows::api::decl::LimitsSpec>,
-    pub permissions: crate::config::AgentPermissions,
+    pub permissions: AgentPermissions,
 }
 
 /// A queued run spawn's grant could not be read now (its flow's check found no free child,
@@ -142,7 +142,6 @@ impl RunCaller {
         Caller::Agent {
             project: self.project.clone(),
             identity: self.label.clone(),
-            policy: crate::flows::access::run_workers(),
             permissions: self.permissions.clone(),
         }
     }
@@ -154,8 +153,7 @@ pub(crate) enum Caller {
     Agent {
         project: String,
         identity: String,
-        policy: crate::config::WorkerPolicy,
-        permissions: crate::config::AgentPermissions,
+        permissions: AgentPermissions,
     },
     HostTerminal,
     Missing,
@@ -214,7 +212,6 @@ pub(crate) fn project(
 pub(crate) fn template(
     caller: &str,
     context: &Caller,
-    project: &str,
     requested: &str,
     templates: &[AgentTemplate],
 ) -> Result<AgentTemplate> {
@@ -227,16 +224,9 @@ pub(crate) fn template(
         Caller::HostTerminal => {
             bail!("A host terminal cannot own a worker. Choose an agent caller.")
         }
-        Caller::Agent {
-            project: own,
-            policy,
-            ..
-        } => {
-            if own.trim() != project {
-                bail!("Caller {caller} cannot use project {project}.");
-            }
-            if !policy.allows(requested) {
-                bail!("This agent cannot spawn workers from template {requested}.");
+        Caller::Agent { permissions, .. } => {
+            if !permissions.spawn.allowed() {
+                bail!("This agent cannot spawn workers: it needs the Spawn workers permission.");
             }
         }
     }
@@ -247,110 +237,46 @@ pub(crate) fn template(
         .ok_or_else(|| anyhow!("no such agent template: {requested}"))
 }
 
-/// Limit a worker's own access to what its parent agent may hand down now.
-fn cap_by_parent(
-    session: &mut SessionCfg,
-    permissions: &crate::config::AgentPermissions,
-    policy: &crate::config::WorkerPolicy,
-    project: &str,
-) {
-    session.permissions = std::mem::take(&mut session.permissions).intersect(permissions, project);
-    session.workers.enabled &= policy.recursive;
-    session.workers.recursive &= policy.recursive;
-    if !policy.all_templates {
-        session.workers.templates = if session.workers.all_templates {
-            policy.templates.clone()
-        } else {
-            session
-                .workers
-                .templates
-                .intersection(&policy.templates)
-                .cloned()
-                .collect()
-        };
-        session.workers.all_templates = false;
-    }
-}
-
 /// The access a queued worker starts with. `fresh` is what a spawn gets now from the
 /// template and the parent. Each setting the worker editor changed during the wait (it
 /// differs from the queued `granted` access) keeps the saved value, capped by `fresh`, so
 /// an edit can only narrow current policy; every other setting takes `fresh`.
 fn keep_queued_edits(
-    granted: &QueuedAccess,
-    saved: &SessionCfg,
-    mut fresh: SessionCfg,
-    project: &str,
-) -> SessionCfg {
-    fn pick<T: PartialEq + Clone>(saved: &T, granted: &T, fresh: &T) -> T {
-        (if saved == granted { fresh } else { saved }).clone()
+    granted: &AgentPermissions,
+    saved: &AgentPermissions,
+    fresh: &AgentPermissions,
+) -> AgentPermissions {
+    fn pick<T: PartialEq + Copy>(saved: T, granted: T, fresh: T) -> T {
+        if saved == granted { fresh } else { saved }
     }
-    let crate::config::AgentPermissions {
+    let AgentPermissions {
         followup,
         cancel,
         terminal,
         lifecycle,
         delete,
         board_access,
-        own_project_board: _,
-        visible_boards: _,
+        boards,
+        spawn,
         worktrees,
         land,
         flows,
-    } = &saved.permissions;
-    let (g, f) = (&granted.permissions, &fresh.permissions);
-    // Seeing the worker's own project board is one setting with two routes, the dynamic
-    // checkbox and an explicit grant, and the parent may switch routes during the wait.
-    // Merge it apart from the other boards so an edit to it survives the switch.
-    let sees_own =
-        |access: &crate::config::AgentPermissions| access.sees_board(project, Some(project));
-    let other_boards = |access: &crate::config::AgentPermissions| {
-        let mut boards = access.visible_boards.clone();
-        boards.remove(project);
-        boards
-    };
-    let edited = crate::config::AgentPermissions {
-        followup: pick(followup, &g.followup, &f.followup),
-        cancel: pick(cancel, &g.cancel, &f.cancel),
-        terminal: pick(terminal, &g.terminal, &f.terminal),
-        lifecycle: pick(lifecycle, &g.lifecycle, &f.lifecycle),
-        delete: pick(delete, &g.delete, &f.delete),
-        board_access: pick(board_access, &g.board_access, &f.board_access),
-        own_project_board: pick(&sees_own(&saved.permissions), &sees_own(g), &sees_own(f)),
-        visible_boards: pick(
-            &other_boards(&saved.permissions),
-            &other_boards(g),
-            &other_boards(f),
-        ),
-        worktrees: pick(worktrees, &g.worktrees, &f.worktrees),
-        land: pick(land, &g.land, &f.land),
-        flows: pick(flows, &g.flows, &f.flows),
-    };
-    fresh.permissions = edited.intersect(f, project);
-
-    let crate::config::WorkerPolicy {
-        enabled,
-        templates,
-        all_templates,
-        recursive,
-    } = &saved.workers;
-    let g = &granted.workers;
-    let f = &mut fresh.workers;
-    let edited_enabled = pick(enabled, &g.enabled, &f.enabled);
-    let edited_recursive = pick(recursive, &g.recursive, &f.recursive);
-    f.enabled &= edited_enabled;
-    f.recursive &= edited_recursive;
-    // The template allowlist is one setting: the edited selection within the current one.
-    let edited_allowlist = *all_templates != g.all_templates || *templates != g.templates;
-    if edited_allowlist && !*all_templates {
-        f.templates = if f.all_templates {
-            templates.clone()
-        } else {
-            templates.intersection(&f.templates).cloned().collect()
-        };
-        f.all_templates = false;
+    } = *saved;
+    let (g, f) = (granted, fresh);
+    AgentPermissions {
+        followup: pick(followup, g.followup, f.followup),
+        cancel: pick(cancel, g.cancel, f.cancel),
+        terminal: pick(terminal, g.terminal, f.terminal),
+        lifecycle: pick(lifecycle, g.lifecycle, f.lifecycle),
+        delete: pick(delete, g.delete, f.delete),
+        board_access: pick(board_access, g.board_access, f.board_access),
+        boards: pick(boards, g.boards, f.boards),
+        spawn: pick(spawn, g.spawn, f.spawn),
+        worktrees: pick(worktrees, g.worktrees, f.worktrees),
+        land: pick(land, g.land, f.land),
+        flows: pick(flows, g.flows, f.flows),
     }
-    fresh
+    .intersect(fresh)
 }
 
 pub(crate) fn prepare(
@@ -381,9 +307,12 @@ pub(crate) fn prepare(
     if caller.is_empty() {
         bail!("a worker needs a caller identity");
     }
-    // Spawning stays in the caller's project, whatever else it may reach.
-    let project = project(cfg, &caller, context, &requested, ProjectScope::Project)?;
-    let template = template(&caller, context, &project, name.trim(), templates)?;
+    let scope = match context {
+        Caller::Agent { permissions, .. } => permissions.spawn,
+        Caller::Root | Caller::HostTerminal | Caller::Missing => ProjectScope::All,
+    };
+    let project = project(cfg, &caller, context, &requested, scope)?;
+    let template = template(&caller, context, name.trim(), templates)?;
     let mut session =
         worker_session_from_template(&template, "worker-validation".into(), &project, &caller);
     let p = cfg
@@ -391,16 +320,15 @@ pub(crate) fn prepare(
         .ok_or_else(|| anyhow!("no such worker project: {project}"))?;
     if let Caller::Agent {
         identity,
-        policy,
         permissions,
         ..
     } = context
     {
         session.parent_id.clone_from(identity);
-        cap_by_parent(&mut session, permissions, policy, &p.id);
+        // No more than the parent may do itself now.
+        session.permissions = std::mem::take(&mut session.permissions).intersect(permissions);
     } else {
         session.parent_id = crate::tasks::HOST.into();
-        session.workers.enabled = false;
     }
     // Workers must reach the task API; their template supplies execution settings.
     if cfg.network_of(&session, p) == NetworkMode::None {
@@ -839,10 +767,7 @@ impl Workers {
                 template: request.template.trim().to_owned(),
                 durable,
                 queued_ms: crate::clock::unix_ms(),
-                granted: QueuedAccess {
-                    permissions: session.permissions.clone(),
-                    workers: session.workers.clone(),
-                },
+                granted: session.permissions.clone(),
                 request,
                 worktree: None,
             };
@@ -894,8 +819,7 @@ impl Workers {
         &self,
         name: &str,
         expected_task: &str,
-        permissions: crate::config::AgentPermissions,
-        policy: Option<crate::config::WorkerPolicy>,
+        permissions: AgentPermissions,
     ) -> Result<()> {
         let owner = self.clone();
         let name = name.to_owned();
@@ -915,9 +839,6 @@ impl Workers {
                     "Worker relationship changed. Reload the worker before editing access."
                 );
                 session.permissions.clone_from(&permissions);
-                if let Some(policy) = policy {
-                    session.workers = policy;
-                }
                 if owner
                     .configuration()
                     .config()
@@ -934,7 +855,6 @@ impl Workers {
                                 .find(|s| s.state_id == session.state_id)
                                 .context("Worker identity changed")?;
                             saved.permissions = permissions;
-                            saved.workers = session.workers.clone();
                             Ok(())
                         })
                         .await?;
@@ -952,7 +872,8 @@ impl Workers {
             .await
     }
 
-    /// The project `caller` spawns workers in: its own, or the one the user names.
+    /// The project `caller` acts in unless it may reach others: its own, or the one the user
+    /// names.
     pub(crate) async fn worker_project(&self, caller: &str, requested: &str) -> Result<String> {
         self.project_in_scope(caller, requested, ProjectScope::Project)
             .await
@@ -1290,15 +1211,14 @@ impl Workers {
         sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
-        let next = keep_queued_edits(&entry.granted, session, current.session, &project.id);
-        if next.permissions != session.permissions || next.workers != session.workers {
-            self.set_access(
-                &session.name,
-                &session.task_id,
-                next.permissions,
-                Some(next.workers),
-            )
-            .await?;
+        let next = keep_queued_edits(
+            &entry.granted,
+            &session.permissions,
+            &current.session.permissions,
+        );
+        if next != session.permissions {
+            self.set_access(&session.name, &session.task_id, next)
+                .await?;
         }
         Ok(())
     }

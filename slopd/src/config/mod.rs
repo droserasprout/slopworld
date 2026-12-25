@@ -1,6 +1,6 @@
 //! Configuration module, project/session lookups, and configured-path resolution.
 mod permissions;
-pub use permissions::{AgentPermissions, BoardAccess, PermissionScope, ProjectScope};
+pub use permissions::{AgentPermissions, BoardAccess, BoardScope, PermissionScope, ProjectScope};
 
 mod accepted;
 pub(crate) use accepted::DaemonSettings;
@@ -13,8 +13,8 @@ mod flows;
 mod library;
 mod model;
 pub(crate) mod timer_trigger;
-mod worker_policy;
-pub use worker_policy::{WorkerAccess, WorkerPolicy};
+mod worker_access;
+pub use worker_access::WorkerAccess;
 mod persistence;
 mod resolution;
 mod sandbox;

@@ -154,7 +154,6 @@ describe("library details", () => {
         allow: { ssh: true, gpu: false },
         network: "private",
         limits: { memoryMb: 512 },
-        workers: { enabled: true, allTemplates: true },
       },
     });
     const details = rowDetails({ kind: "template", template });
@@ -167,7 +166,6 @@ describe("library details", () => {
       Network: ["Private network"],
       Limits: ["Memory (MiB): 512"],
       Permissions: ["Default"],
-      Workers: ["Any template"],
     });
     const bare = rowDetails({ kind: "template", template: create(AgentTemplateSchema, { name: "bare" }) });
     expect(bare.facts).toEqual([
@@ -176,7 +174,7 @@ describe("library details", () => {
     ]);
   });
 
-  it("names every permission a template changes, its DNS servers and its workers' reach", () => {
+  it("names every permission a template changes, and its DNS servers", () => {
     const template = create(AgentTemplateSchema, {
       name: "lead",
       defaults: {
@@ -190,30 +188,28 @@ describe("library details", () => {
           lifecycle: "deny",
           delete: "own_workers",
           boardAccess: "admin",
-          ownProjectBoard: true,
-          visibleBoards: ["a", "b"],
-          worktrees: true,
-          land: true,
+          boards: "all",
+          spawn: "project",
+          worktrees: "all",
+          land: "deny",
           flows: "project",
         },
-        workers: { enabled: true, allTemplates: false, templates: ["review"], recursive: true },
       },
     });
     const switches = [create(SandboxSwitchSchema, { id: "forges", label: "GitHub and GitLab" })];
     const details = rowDetails({ kind: "template", template }, { presets: [], switches });
     expect(fact(details, "Permissions")).toEqual([
       "Board access: Admin",
-      "Sees 2 other boards",
+      "Visible boards: All",
+      "Send follow-ups: Own workers",
       "Cancel tasks: Deny",
-      "Type in terminals: Project agents",
+      "Start, stop or restart agents: Deny",
       "Delete agents: Own workers",
-      "Manage worktrees",
-      "Land worktrees (moves the base branch)",
-      "Flows: Allow",
+      "Manage worktrees: All",
+      "Land worktrees: Deny",
     ]);
     expect(fact(details, "Access allowed")).toEqual(["GitHub and GitLab"]);
     expect(fact(details, "DNS servers")).toEqual(["9.9.9.9"]);
-    expect(fact(details, "Workers")).toEqual(["review", "Workers can spawn workers"]);
   });
 
   it("warns about a sandbox preset by its level, and by what it requires", () => {

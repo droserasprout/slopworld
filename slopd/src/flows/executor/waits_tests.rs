@@ -430,12 +430,6 @@ async fn an_event_shows_only_what_the_run_may_read() {
     assert_eq!(event.kind, "card.moved");
     assert!(event.card.is_none());
     assert_eq!(event.details, json!({}));
-    // Nor does one that may read boards but not this one.
-    let mut elsewhere = fixture.ctx();
-    elsewhere.permissions.own_project_board = false;
-    let event = super::event_value(app, &elsewhere, &moved).await.unwrap();
-    assert!(event.card.is_none());
-    assert_eq!(event.details, json!({}));
 }
 
 #[tokio::test]

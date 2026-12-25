@@ -123,20 +123,6 @@ async fn board_permissions_bound_reads_and_writes() {
         )
         .await;
     assert!(refused.contains("board_access: write"), "{refused}");
-
-    ctx.permissions.board_access = BoardAccess::Write;
-    ctx.permissions.own_project_board = false;
-    let hidden = fixture
-        .error(&ctx, "card.get", json!({"key": card.key}))
-        .await;
-    assert!(
-        hidden.contains(&format!("no card {}", card.key)),
-        "{hidden}"
-    );
-    let refused = fixture
-        .error(&ctx, "card.create", json!({"title": "Nope"}))
-        .await;
-    assert!(refused.contains("own_project_board"), "{refused}");
 }
 
 #[tokio::test]

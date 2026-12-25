@@ -9,11 +9,13 @@ const levels = (permissions: Parameters<typeof permissionLevel>[0]) =>
 test("a new agent reaches its project", () => {
   expect(levels(undefined)).toEqual({
     boardAccess: "write",
+    boards: "project",
     followup: "project_agents",
     cancel: "project_agents",
     terminal: "project_agents",
     lifecycle: "project_agents",
     delete: "project_agents",
+    spawn: "project",
     worktrees: "project",
     land: "project",
     flows: "project",
@@ -32,6 +34,7 @@ test("a permission left out beside others is narrow", () => {
     boardAccess: "read",
     followup: "own_workers",
     delete: "deny",
+    spawn: "deny",
     worktrees: "deny",
     land: "deny",
     flows: "deny",

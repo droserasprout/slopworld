@@ -61,7 +61,7 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
           cmd: "/bin/sleep 600",
           network: "host",
           autostart: false,
-          workers: { enabled: true, templates: [template] },
+          permissions: { spawn: "project" },
         }),
       ),
     );

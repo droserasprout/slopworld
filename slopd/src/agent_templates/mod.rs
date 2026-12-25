@@ -61,8 +61,6 @@ pub(crate) struct AgentTemplate {
 #[serde(deny_unknown_fields)]
 pub(crate) struct AgentTemplateDefaults {
     #[serde(default)]
-    pub(crate) workers: crate::config::WorkerPolicy,
-    #[serde(default)]
     pub permissions: crate::config::AgentPermissions,
     /// The command preset's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,7 +291,6 @@ impl AgentTemplate {
             version: 0,
             description,
             defaults: AgentTemplateDefaults {
-                workers: source.workers.clone(),
                 permissions: source.permissions.clone(),
                 command,
                 cmd: source.cmd.clone(),
@@ -320,7 +317,6 @@ impl AgentTemplate {
         SessionCfg {
             name,
             project,
-            workers: defaults.workers.clone(),
             permissions: defaults.permissions.clone(),
             initial_prompt: defaults.initial_prompt.clone(),
             command: defaults.command.clone().unwrap_or_default(),
@@ -341,7 +337,6 @@ impl AgentTemplate {
 
     /// Apply the form's portable fields. Exclude identity, label, state, hierarchy, and project mount fields.
     pub(crate) fn apply_overrides(&self, session: &mut SessionCfg, overrides: &SessionCfg) {
-        session.workers = overrides.workers.clone();
         session.permissions.clone_from(&overrides.permissions);
         session.command.clone_from(&overrides.command);
         session.cmd.clone_from(&overrides.cmd);

@@ -24,7 +24,6 @@ use super::{deadline, done, dry, nothing, project, require};
 use crate::application::Application;
 use crate::application::workers::{RunCaller, WorkerCheckout, WorkerRequest, Workers};
 use crate::config::{BoardAccess, SessionCfg};
-use crate::flows::access::run_workers;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
 use crate::flows::exec::{Checked, Executed, RunContext};
@@ -391,11 +390,8 @@ pub(super) async fn authorize(app: &Application, ctx: &RunContext, call: &Call) 
             cancellable(app, ctx, &args.task).await?;
         }
         "worker.spawn" => {
-            let args: SpawnArgs = decode(call)?;
-            require(
-                run_workers().allows(&args.template),
-                &format!("workers: {}", args.template),
-            )?;
+            decode::<SpawnArgs>(call)?;
+            require(ctx.permissions.spawn.allowed(), "spawn")?;
         }
         _ => {}
     }

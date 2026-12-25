@@ -8,6 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde_json::json;
 
+use crate::config::ProjectScope;
 use crate::credentials::Cap;
 
 use super::super::types::{
@@ -49,7 +50,7 @@ pub(crate) async fn list_templates(
     reply(json!({ "templates": templates, "project": project }))
 }
 
-/// Scoped discovery exposes only definitions allowed by the calling agent policy. A
+/// Scoped discovery exposes definitions only to an agent that may spawn workers. A
 /// caller's project is the default context. Root callers may provide one or omit it to inspect
 /// the complete catalog. The response uses the same template shape as the root catalog
 /// so agents and the CLI cannot grow a second definition parser.
@@ -62,22 +63,24 @@ pub(crate) async fn list_spawnable_templates(
     let caller = super::task_principal(&cap, &headers)?;
     let project = query.project.trim();
     if caller != crate::tasks::HOST || !project.is_empty() {
+        let spawn = if caller == crate::tasks::HOST {
+            ProjectScope::All
+        } else {
+            m.sessions
+                .session_cfg(&caller)
+                .await
+                .map_or(ProjectScope::Deny, |s| s.permissions.spawn)
+        };
         let project = Workers::new(&m)
-            .worker_project(&caller, project)
+            .project_in_scope(&caller, project, spawn)
             .await
             .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
-        let policy = m
-            .sessions
-            .session_cfg(&caller)
-            .await
-            .map(|s| s.workers)
-            .unwrap_or_default();
         let config = m.sessions.config().await;
         return reply(json!({
             "templates": m.services.templates.list()
                 .await
                 .into_iter()
-                .filter(|template| caller == crate::tasks::HOST || policy.allows(&template.name))
+                .filter(|_| spawn.allowed())
                 // Worker spawn refuses shell templates; do not offer them.
                 .filter(|template| !config.runs_shell(&template.instantiate(String::new(), project.clone())))
                 .collect::<Vec<_>>(),

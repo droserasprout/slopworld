@@ -374,12 +374,6 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
         sessions: vec![SessionCfg {
             name: "caller".into(),
             project: "repo".into(),
-            workers: crate::config::WorkerPolicy {
-                enabled: true,
-                all_templates: false,
-                templates: ["review".into()].into(),
-                ..Default::default()
-            },
             ..Default::default()
         }],
         ..Default::default()
@@ -394,17 +388,6 @@ async fn scoped_worker_catalog_is_allowlisted_and_project_scoped() {
         .application
         .templates
         .create(template)
-        .await
-        .unwrap();
-    let excluded: crate::agent_templates::AgentTemplate =
-        serde_json::from_value(serde_json::json!({
-            "name": "excluded", "defaults": {"cmd": "echo excluded"}
-        }))
-        .unwrap();
-    manager
-        .application
-        .templates
-        .create(excluded)
         .await
         .unwrap();
     let token = manager.mint_grant("caller".into()).await.unwrap();

@@ -777,7 +777,11 @@ impl Worktrees {
             .project(project)
             .ok_or_else(|| anyhow!("unknown project"))?;
         let selected = if revision.is_empty() && caller != crate::tasks::HOST {
-            self.app.sessions.caller_worktree(caller).await
+            // The caller's checkout is a base only for its own project.
+            match self.app.sessions.session_cfg(caller).await {
+                Some(session) if session.project == project.name => session.worktree,
+                _ => String::new(),
+            }
         } else {
             String::new()
         };

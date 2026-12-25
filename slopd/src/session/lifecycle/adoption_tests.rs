@@ -621,7 +621,7 @@ fn temporary_worker_recovery_keeps_captured_relationship_and_delegation_policy()
         parent_id: "1111111111111111".into(),
         ..Default::default()
     };
-    child.workers.enabled = false;
+    child.permissions.spawn = crate::config::ProjectScope::Deny;
     let snapshot: SessionCfg =
         serde_json::from_str(&serde_json::to_string(&child).unwrap()).unwrap();
     let metadata = crate::tmux::WorkerMetadata {
@@ -635,7 +635,7 @@ fn temporary_worker_recovery_keeps_captured_relationship_and_delegation_policy()
     };
     let recovered = recovered_worker_cfg(&Config::default(), "child", &metadata).unwrap();
     assert_eq!(recovered.parent_id, child.parent_id);
-    assert_eq!(recovered.workers, child.workers);
+    assert_eq!(recovered.permissions, child.permissions);
     assert!(recovered.daemon_token.is_none());
 }
 

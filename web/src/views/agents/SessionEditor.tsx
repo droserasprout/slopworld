@@ -115,7 +115,7 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
           ...(props.project ? { project: props.project } : {}),
         }
       : kind === "worker"
-        ? { workers: source.launch?.workers, permissions: source.launch?.permissions }
+        ? { permissions: source.launch?.permissions }
         : null,
   );
   onSettled(() => {
@@ -151,15 +151,9 @@ function SessionEditor(props: FormOptions & { close: () => void }) {
 
 function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: SessionDraft; close: () => void }) {
   const app = useApp();
-  const { launchCatalog, library, boards, sessions } = app.services;
-  const templates = useResource(launchCatalog.templates);
+  const { launchCatalog, library, sessions } = app.services;
   const presets = useResource(launchCatalog.presets);
   const prompts = useResource(library.items);
-  // Watched, not just held: no push refreshes the catalog, so only the board poll
-  // brings another client's project or board changes to the Visible boards choices.
-  onSettled(() => boards.watch());
-  const boardCatalog = useValue(boards.catalog.value);
-  const boardError = useValue(boards.catalog.error);
   const presetsError = useValue(launchCatalog.presets.error);
   const capabilities = useValue(app.hub.capabilities);
   // The form owns its draft from here on; the loaded value seeds it once.
@@ -263,7 +257,6 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
         await sessions.savePermissions(source, {
           taskId: source.worker?.taskId,
           permissions: draft().permissions ?? {},
-          workers: draft().workers ?? {},
         });
       } else if (isTemplate) {
         if (!draft().name?.trim()) throw new Error("Enter a template name.");
@@ -359,14 +352,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
           />
         </Match>
         <Match when={tab() === "permissions"}>
-          <AgentPermissionsForm
-            draft={draft()}
-            patch={patch}
-            boards={boardCatalog()?.boards ?? []}
-            boardError={boardError()}
-            templates={templates() ?? []}
-            recipe={isTemplate}
-          />
+          <AgentPermissionsForm draft={draft()} patch={patch} />
         </Match>
         <Match when={tab() === "preview"}>
           <PreviewTab request={previewBody} />

@@ -13,11 +13,11 @@ struct TemplateIndex {
 }
 
 fn saved_template(text: &str) -> Result<AgentTemplate> {
-    let mut record: toml::Value = toml::from_str(text)?;
+    let mut record = serde_json::to_value(toml::from_str::<toml::Value>(text)?)?;
     if let Some(defaults) = record.get_mut("defaults") {
-        crate::config::AgentPermissions::state_in_record(defaults);
+        crate::config::AgentPermissions::upgrade_record(defaults);
     }
-    Ok(record.try_into()?)
+    Ok(serde_json::from_value(record)?)
 }
 
 impl AgentTemplateStore {

@@ -1,7 +1,7 @@
 # Task-owned workers
 
 A worker is an agent that a spawn creates for one task. `application/workers.rs` owns
-project and template policy, the checkout and its rollback, and the coordination of task and
+project and template checks, the checkout and its rollback, and the coordination of task and
 startup. `session/workers.rs` supplies caller identity, name reservations and live
 registration. `application/worker_tasks.rs` authorizes follow-ups and cancellation. Board
 assignments are independent of spawning.
@@ -12,19 +12,19 @@ record, and `web/src/sidebar/tree/` for how the client nests workers.
 
 ## Who may spawn what
 
-Root may use any registered project and template. A scoped caller stays in its own project
-and uses the templates its policy allows. Host terminals cannot own workers. A template that
+Root may use any registered project and template. An agent's `spawn` permission decides which
+projects it may spawn in, with any template. Host terminals cannot own workers. A template that
 runs a shell (`Config::runs_shell`) cannot spawn one, because the shell would run the
 worker's prompt as code.
 
-Delegation is opt-in per agent or template (`config/worker_policy.rs`). The caller's policy
-controls spawning. The child's template may narrow the inherited delegation, permissions and
-template selection. The spawn captures the parent's state ID and the child's first policy,
-and the worker gets a fresh identity and [credentials](agent-grants.md).
+A worker gets its template's permissions, capped by its parent's, so it can spawn in turn only
+if both allow that. For a root spawn the template alone decides. The spawn captures the
+parent's state ID and the child's first permissions, and the worker gets a fresh identity and
+[credentials](agent-grants.md).
 
 Permission edits apply to running workers at once; the parent's identity stays as captured.
-The root-only worker editor changes the worker's own permissions and spawning policy, and
-compares the task ID to reject a stale editor. Durable workers store the change in
+The root-only worker editor changes the worker's own permissions, and compares the task
+ID to reject a stale editor. Durable workers store the change in
 configuration, one-shot workers in a tmux snapshot without credentials.
 
 ## Spawning
@@ -65,8 +65,8 @@ it every tick, and then again under it.
   removed entry leaves from anywhere in the queue; only the head starts.
 - The wait has no limit, so dispatch rechecks everything: the parent by identity, since its
   name may have been reused; the root credential's generation, for a root spawn; and the
-  current policy. A refusal, or a parent that is gone, fails the task.
-- The worker starts with access computed from the current policy. A setting that the worker
+  current permissions. A refusal, or a parent that is gone, fails the task.
+- The worker starts with access computed from the current permissions. One that the worker
   editor changed during the wait keeps its edited value, capped by that access, so an edit
   can only narrow it.
 - `agent start` on a queued worker bypasses the cap, and dispatch then delivers its first

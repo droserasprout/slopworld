@@ -34,6 +34,7 @@ pub(super) const AGENT: &[&str] = &[
     "autostart",
     "auto_resume",
     "initial_prompt",
+    // Also read by the upgrade only.
     "workers",
     "permissions",
     "parent_id",
@@ -52,7 +53,6 @@ pub(super) const AGENT: &[&str] = &[
 ];
 const LIMITS: &[&str] = &["memory_mb", "pids", "nofile", "cpu_pct"];
 const DNS: &[&str] = &["mode", "servers"];
-const WORKERS: &[&str] = &["enabled", "templates", "all_templates", "recursive"];
 const PERMISSIONS: &[&str] = &[
     "followup",
     "cancel",
@@ -60,6 +60,9 @@ const PERMISSIONS: &[&str] = &[
     "lifecycle",
     "delete",
     "board_access",
+    "boards",
+    "spawn",
+    // Read by `AgentPermissions::upgrade_record`, and left out of the next write.
     "own_project_board",
     "visible_boards",
     "worktrees",
@@ -93,11 +96,6 @@ const NESTED_FIELDS: &[NestedField] = &[
         name: "limits",
         known: LIMITS,
         shape: ExtensionShape::RetainedTable,
-    },
-    NestedField {
-        name: "workers",
-        known: WORKERS,
-        shape: ExtensionShape::Table,
     },
     NestedField {
         name: "dns",
@@ -143,8 +141,9 @@ pub(super) fn decode(raw: &toml::Value) -> Result<SessionCfg> {
     for field in NESTED_FIELDS {
         field.retain_modeled(&mut modeled);
     }
-    AgentPermissions::state_in_record(&mut modeled);
-    Ok(modeled.try_into()?)
+    let mut record = serde_json::to_value(modeled)?;
+    AgentPermissions::upgrade_record(&mut record);
+    Ok(serde_json::from_value(record)?)
 }
 
 pub(super) fn prepare(

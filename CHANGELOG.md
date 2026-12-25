@@ -13,7 +13,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Changed
 
 - New agents and templates may act on every agent, worktree and flow of their project. Existing ones keep their permissions.
-- The Permissions tab of the agent editor shows every level of a permission, one click each.
+- The Permissions tab of the agent editor is one list with every level of a permission, one click each.
+- **Spawn workers** is a permission like the others. It replaces the list of allowed templates and the switch for nested workers: a worker can start its own if its template's permission allows it.
+- An agent sees the board of its own project or all boards. An agent that had other boards selected now sees its project's.
 
 ## [0.3.0] - 2026-12-25
 

@@ -200,8 +200,6 @@ impl Fixture {
                 lifecycle: PermissionScope::ProjectAgents,
                 delete: PermissionScope::Deny,
                 board_access: BoardAccess::Admin,
-                own_project_board: true,
-                visible_boards: Default::default(),
                 worktrees: crate::config::ProjectScope::Project,
                 land: crate::config::ProjectScope::Project,
                 ..AgentPermissions::default()

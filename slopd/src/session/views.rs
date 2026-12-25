@@ -55,7 +55,6 @@ impl SessionRuntime {
                             .unwrap_or_else(|| p.map(|p| p.dir.clone()).unwrap_or_default())
                     },
                     launch: SessionLaunchView {
-                        workers: l.cfg.workers.clone(),
                         permissions: l.cfg.permissions.clone(),
                         command: l.cfg.command.clone(),
                         command_preset: cfg.command_name(&l.cfg),

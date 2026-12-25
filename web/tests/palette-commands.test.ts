@@ -438,9 +438,9 @@ describe("New", () => {
     const context = app as unknown as AppContext;
     const worker = (project: string) => pick(newEntries(context, project), "Worker");
     sessions.set([
-      agent("lead", "idle", { launch: { agent: "claude", workers: { enabled: true } } }),
+      agent("lead", "idle", { launch: { agent: "claude", permissions: { spawn: "project" } } }),
       agent("hand", "idle", { worker: { enabled: true, parent: "lead" } }),
-      agent("alone", "idle"),
+      agent("alone", "idle", { launch: { agent: "claude", permissions: { spawn: "deny" } } }),
     ]);
     workspace.open("terminal", { session: "hand" });
     expect(worker("p").detail).toBe("for lead");

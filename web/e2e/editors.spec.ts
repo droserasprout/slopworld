@@ -136,11 +136,8 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await segment(dialog, "Type in terminals", "All").check();
   await segment(dialog, "Delete agents", "Deny").check();
   await segment(dialog, "Manage worktrees", "All").check();
-  await expect(selector(dialog, "Available templates")).toBeDisabled();
-  await dialog.getByRole("checkbox", { name: "Allow spawning workers" }).check();
-  await expect(dialog.getByText("Applies to new workers. Edit existing workers separately.")).toBeVisible();
-  await expect(dialog.getByText("Workers use the stricter limits of their parent and template.")).toBeVisible();
-  await dialog.getByRole("checkbox", { name: "Allow workers to spawn workers" }).check();
+  await segment(dialog, "Visible boards", "All").check();
+  await segment(dialog, "Spawn workers", "Deny").check();
 
   await dialog.getByRole("tab", { name: "Preview" }).click();
   const preview = dialog.locator(".agent-preview");
@@ -162,7 +159,6 @@ test("the agent editor saves every tab and reopens with the saved values", async
     network: "host",
     dns: { mode: "servers", servers: ["1.1.1.1", "9.9.9.9"] },
     limits: { memoryMb: 512, pids: 256 },
-    workers: { enabled: true, recursive: true },
   });
   expect(saved?.permissions).toMatchObject({
     boardAccess: "read",
@@ -170,6 +166,8 @@ test("the agent editor saves every tab and reopens with the saved values", async
     delete: "deny",
     // Untouched rows save the default they showed.
     followup: "project_agents",
+    boards: "all",
+    spawn: "deny",
     worktrees: "all",
     land: "project",
     flows: "project",
@@ -190,7 +188,7 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await edit.getByRole("tab", { name: "Permissions" }).click();
   await expect(segment(edit, "Board access", "Read")).toBeChecked();
   await expect(segment(edit, "Type in terminals", "All")).toBeChecked();
-  await expect(edit.getByRole("checkbox", { name: "Allow workers to spawn workers" })).toBeChecked();
+  await expect(segment(edit, "Spawn workers", "Deny")).toBeChecked();
   // The fixture daemon cannot apply per-agent limits (no user systemd scope); clear them to start it.
   await edit.getByRole("tab", { name: "Resource limits" }).click();
   await input(edit, "Memory (MiB)").fill("");
@@ -261,7 +259,7 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await dialog.getByRole("tab", { name: "Sandbox" }).click();
   await pick(page, dialog, "Network", /^Host network/);
   await dialog.getByRole("tab", { name: "Permissions" }).click();
-  await expect(dialog.getByText("New agents copy these permissions.")).toBeVisible();
+  await expect(segment(dialog, "Spawn workers", "Project")).toBeChecked();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 

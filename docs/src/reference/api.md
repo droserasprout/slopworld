@@ -342,8 +342,8 @@ IPv4 servers.
 
 ### Agent templates
 
-Template routes need root except `GET /api/templates/spawnable` (worker-enabled
-templates of the caller's project; root may name or omit a project).
+Template routes need root except `GET /api/templates/spawnable` (templates
+that can be workers in the caller's project; root may name or omit a project).
 `GET /api/templates` returns user definitions; `?project` adds validated project
 context without filtering.
 

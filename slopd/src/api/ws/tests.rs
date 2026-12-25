@@ -225,7 +225,6 @@ fn view(name: &str) -> SessionView {
         dir: String::new(),
         launch: SessionLaunchView {
             permissions: Default::default(),
-            workers: Default::default(),
             command: String::new(),
             command_preset: String::new(),
             cmd: None,

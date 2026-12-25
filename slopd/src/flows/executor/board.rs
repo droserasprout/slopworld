@@ -36,7 +36,7 @@ pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) ->
 /// permissions show.
 pub(super) struct Boards {
     projects: Vec<(String, String)>,
-    visible: Vec<String>,
+    visible: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -203,7 +203,7 @@ impl Boards {
                 Read {
                     cards,
                     summary: true,
-                    visible: Some(self.visible.clone()),
+                    visible: self.visible.clone(),
                     ..Read::default()
                 },
             )
@@ -253,9 +253,6 @@ impl Boards {
         kind: &str,
         target: &str,
     ) -> Result<Vec<Placed>> {
-        if !self.visible.contains(&ctx.project) {
-            return Ok(Vec::new());
-        }
         let catalog = app
             .services
             .boards
@@ -276,7 +273,6 @@ impl Boards {
 
     /// The run's project board, its columns only.
     async fn project_board(&self, app: &Application, ctx: &RunContext) -> Result<Vec<Column>> {
-        require(self.visible.contains(&ctx.project), "own_project_board")?;
         // A reference that names no card reads the columns alone.
         let catalog = self.read(app, vec![String::from("\u{0}")]).await?;
         catalog
@@ -314,7 +310,10 @@ impl Boards {
             !action.host_only() && ctx.permissions.board_access >= action.access(),
             "board_access",
         )?;
-        require(self.visible.contains(&edit.board), "visible_boards")?;
+        require(
+            ctx.permissions.sees_board(&edit.board, Some(&ctx.project)),
+            "boards",
+        )?;
         let token = format!("{}:{}:{}", ctx.run, ctx.index, sequence);
         *sequence += 1;
         let editor = Editor::new(ctx.actor.clone(), Vec::new());

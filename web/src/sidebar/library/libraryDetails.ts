@@ -10,9 +10,8 @@ import type {
   Project,
   SandboxPreset,
   SandboxSwitch,
-  WorkerPolicy,
 } from "../../protocol/gen/slopworld_pb";
-import { DEFAULT_BOARD_ACCESS, flowScopes, permissionFields, scopes } from "../../views/agents/permissionFields";
+import { permissionFields, permissionLevel } from "../../views/agents/agentPermissions";
 import { limitFields, limitKeys } from "../../views/agents/sessionDraft";
 import { sandboxLists } from "../../views/settings/pages/sandboxLists";
 import { presetWarning } from "../../views/settings/presetWarnings";
@@ -112,35 +111,13 @@ function itemDetails(item: LibraryItem): RowDetails {
   };
 }
 
-/** Permissions other than what an agent gets by default, under the editor's names. */
+/** Permissions other than what a new agent gets, under the editor's names. */
 function permissionLines(permissions: AgentPermissions | undefined): string[] {
-  if (!permissions) return [];
-  const label = (choices: readonly { value: string; label: string }[], value: string) =>
-    choices.find((choice) => choice.value === value)?.label ?? value;
-  const board = permissions.boardAccess || DEFAULT_BOARD_ACCESS;
-  const others = permissions.visibleBoards.length;
-  const flows = permissions.flows || "deny";
-  return [
-    ...(board === DEFAULT_BOARD_ACCESS ? [] : [`Board access: ${board[0]!.toUpperCase()}${board.slice(1)}`]),
-    ...(permissions.ownProjectBoard === false ? ["Does not see its project's board"] : []),
-    ...(others ? [`Sees ${others} other board${others === 1 ? "" : "s"}`] : []),
-    ...permissionFields.flatMap(({ key, label: name, fallback }) => {
-      const value = permissions[key] || fallback;
-      return value === fallback ? [] : [`${name}: ${label(scopes, value)}`];
-    }),
-    ...(permissions.worktrees ? ["Manage worktrees"] : []),
-    ...(permissions.land ? ["Land worktrees (moves the base branch)"] : []),
-    ...(flows === "deny" ? [] : [`Flows: ${label(flowScopes, flows)}`]),
-  ];
-}
-
-function workerLines(workers: WorkerPolicy | undefined): string[] {
-  if (!workers?.enabled) return [];
-  const templates = (workers.allTemplates ?? true) ? ["Any template"] : workers.templates;
-  return [
-    ...(templates.length ? templates : ["No template"]),
-    ...(workers.recursive ? ["Workers can spawn workers"] : []),
-  ];
+  return permissionFields.flatMap(({ key, label, options }) => {
+    const level = permissionLevel(permissions, key);
+    if (level === permissionLevel(undefined, key)) return [];
+    return [`${label}: ${options.find(({ value }) => value === level)?.label ?? level}`];
+  });
 }
 
 function templateDetails(template: AgentTemplate, catalog: DetailsCatalog): RowDetails {
@@ -175,7 +152,6 @@ function templateDetails(template: AgentTemplate, catalog: DetailsCatalog): RowD
         defaults?.persistentTmp ? "Keeps /tmp" : "",
       ]),
       ...fact("Permissions", permissions.length ? permissions : "Default"),
-      ...fact("Workers", workerLines(defaults?.workers)),
     ],
     primary: "Create agent",
     secondary: "Edit",
