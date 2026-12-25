@@ -7,7 +7,7 @@ import { Sessions } from "../src/app/services/sessions";
 import { Value } from "../src/hub/value";
 import type { Project, SessionView } from "../src/protocol/gen/slopworld_pb";
 import { fakeHub } from "./fake-hub";
-import { tick } from "./support";
+import { deferred, tick } from "./support";
 
 const deny = () => Promise.reject(new Error("denied"));
 
@@ -464,6 +464,59 @@ describe("session changes", () => {
     await expect(removing).rejects.toThrow();
     await expect(labelling).rejects.toThrow("onnection");
     expect(calls).toHaveLength(1);
+  });
+
+  it("stops the run that a restart ahead of it started", async () => {
+    const reply = deferred<object>();
+    const { sessions, state, routes } = setup({ "POST sessionRestart": () => reply.promise });
+    const restarting = sessions.action(session(), "restart");
+    const stopping = sessions.action(session(), "stop");
+    state.sessions.set([session({ runtime: { alive: true, runId: 2n } })]);
+    reply.resolve({});
+    await Promise.all([restarting, stopping]);
+    expect(routes()).toEqual(["POST sessionRestart", "POST sessionStop"]);
+    // Asked for on a run that is already gone, with nothing ahead of it.
+    await expect(sessions.action(session(), "stop")).rejects.toThrow("has changed");
+  });
+
+  it("does not act on an agent recreated while the action waited", async () => {
+    const reply = deferred<object>();
+    const { sessions, state, routes } = setup({ "POST sessionRestart": () => reply.promise });
+    const restarting = sessions.action(session(), "restart");
+    const stopping = sessions.action(session(), "stop");
+    state.sessions.set([session({ launch: { stateId: "other" } })]);
+    reply.resolve({});
+    await restarting;
+    await expect(stopping).rejects.toThrow("has changed");
+    expect(routes()).toEqual(["POST sessionRestart"]);
+  });
+
+  it("a waiting change gives up when the connection changes under a stuck call", async () => {
+    const { sessions, state, calls, reconnect } = setup({ "DELETE session": () => new Promise<object>(() => {}) });
+    void sessions.remove(session());
+    const labelling = sessions.label(session(), "x");
+    reconnect();
+    state.status.set({ kind: "connected" });
+    await expect(labelling).rejects.toThrow("onnection");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a waiting change gives up after a while, and later ones keep their place", async () => {
+    const reply = deferred<object>();
+    const { sessions, state, routes } = setup({ "DELETE session": () => reply.promise });
+    const timers: (() => void)[] = [];
+    state.clock.setTimeout = ((run: () => void) => timers.push(run)) as never;
+    const removing = sessions.remove(session());
+    const labelling = sessions.label(session(), "x");
+    timers[0]!();
+    await expect(labelling).rejects.toThrow("still running");
+    const resetting = sessions.resetState(session());
+    await tick();
+    expect(routes()).toEqual(["DELETE session"]);
+    reply.resolve({});
+    await Promise.all([removing, resetting]);
+    expect(routes()).toEqual(["DELETE session", "POST sessionStateReset"]);
+    expect(sessions.busy("a")).toBe(false);
   });
 
   it("a resume waits for a run other than the one it replaces", async () => {

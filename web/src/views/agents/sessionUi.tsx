@@ -6,6 +6,7 @@ import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError, splitGuide } from "../../protocol/wire";
 import { resumableAgent } from "../../sidebar/agents/agentModel";
 import { fail } from "../../ui/kit/failure";
+import { showNotice } from "../../ui/kit/notice";
 import { openDialog } from "../../ui/kit/overlay";
 import { showAlert } from "../../ui/kit/prompts";
 import { groups } from "../../workspace/layout";
@@ -77,6 +78,9 @@ export function runSessionAction(app: AppContext, session: SessionView, action: 
     if (fresh) runSessionAction(app, fresh, action);
   };
   if (action !== "stop" && !ensureProfile(app, session, retry)) return;
+  if (app.services.sessions.busy(session.name)) {
+    showNotice(`${action} of ${session.name} waits for the change before it.`);
+  }
   void app.services.sessions
     .action(session, action)
     .then((result) => {

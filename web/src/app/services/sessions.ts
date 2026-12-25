@@ -24,6 +24,9 @@ const actionRoutes = {
   resume: "sessionResume",
 } as const;
 
+/** How long a change waits for earlier ones to the same session. */
+const TURN_LIMIT_MS = 30_000;
+
 export class Sessions {
   /** The operation each session name waits behind; it settles without a value or an error. */
   readonly #editing = new Map<string, Promise<void>>();
@@ -97,8 +100,10 @@ export class Sessions {
 
   async action(session: SessionView, action: SessionAction): Promise<SessionView | undefined> {
     const generation = requireConnection(this.hub);
+    this.#assertIdentity(session, true);
     return this.#edit(generation, [session.name], async () => {
-      this.#assertIdentity(session, true);
+      // An operation this one waited for may have replaced the run, so only the agent must match.
+      const replaced = this.#assertIdentity(session).runtime;
       await this.hub.call(actionRoutes[action], "POST", { params: { name: session.name } });
       if (action === "resume") {
         return this.#awaitSession(
@@ -107,7 +112,7 @@ export class Sessions {
           (entry) =>
             entry.runtime?.alive === true &&
             entry.launch?.stateId === session.launch?.stateId &&
-            (!session.runtime?.alive || entry.runtime.runId !== session.runtime.runId),
+            (!replaced?.alive || entry.runtime.runId !== replaced.runId),
         );
       }
       await this.hub.refreshSessions(generation);
@@ -171,7 +176,7 @@ export class Sessions {
     });
   }
 
-  #assertIdentity(session: SessionView, matchRun = false): void {
+  #assertIdentity(session: SessionView, matchRun = false): SessionView {
     const current = this.find(session.name);
     if (
       !current ||
@@ -180,6 +185,7 @@ export class Sessions {
     ) {
       throw new Error("The session has changed. Select it again to retry.");
     }
+    return current;
   }
 
   /**
@@ -193,17 +199,54 @@ export class Sessions {
       finish = resolve;
     });
     for (const name of names) this.#editing.set(name, done);
-    try {
-      if (before.length) {
-        await Promise.all(before);
-        requireConnection(this.hub, generation);
-      }
-      return await work();
-    } finally {
-      // A later operation on the name has taken its place.
+    const release = () => {
+      // A later operation on the name may have taken its place.
       for (const name of names) if (this.#editing.get(name) === done) this.#editing.delete(name);
       finish();
+    };
+    if (before.length) {
+      const earlier = Promise.all(before);
+      try {
+        await this.#turn(generation, earlier);
+      } catch (error) {
+        // Later operations still wait for the ones this one gave up on.
+        void earlier.then(release);
+        throw error;
+      }
     }
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  /** Waits for `earlier`, but not past the connection or `TURN_LIMIT_MS`: daemon calls have no timeout. */
+  #turn(generation: number, earlier: Promise<unknown>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const settle = (check: () => void) => {
+        offStatus();
+        this.hub.clock.clearTimeout(timer);
+        try {
+          check();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      const connected = () => void requireConnection(this.hub, generation);
+      const offStatus = this.hub.status.subscribe(() => {
+        if (this.hub.generation !== generation) settle(connected);
+      });
+      const timer = this.hub.clock.setTimeout(
+        () =>
+          settle(() => {
+            throw new Error("Another operation is still running for this session, so this change was not made.");
+          }),
+        TURN_LIMIT_MS,
+      );
+      void earlier.then(() => settle(connected));
+    });
   }
 
   /**
