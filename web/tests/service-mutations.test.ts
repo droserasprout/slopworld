@@ -444,13 +444,26 @@ describe("session changes", () => {
     expect(calls).toEqual([]);
   });
 
-  it("runs one change per session at a time and frees it after a failure", async () => {
-    const { sessions } = setup({ "DELETE session": deny });
+  it("runs changes to one session in the order asked, past a failure", async () => {
+    const { sessions, routes } = setup({ "DELETE session": deny });
     const removing = sessions.remove(session());
+    const labelling = sessions.label(session(), "x");
+    const other = sessions.label(session({ name: "a" }), "y");
     expect(sessions.busy("a")).toBe(true);
-    await expect(sessions.label(session(), "x")).rejects.toThrow("still running");
     await expect(removing).rejects.toThrow("denied");
+    await Promise.all([labelling, other]);
+    expect(routes()).toEqual(["DELETE session", "PUT sessionLabel", "PUT sessionLabel"]);
     expect(sessions.busy("a")).toBe(false);
+  });
+
+  it("drops a waiting change when the connection it was asked on is gone", async () => {
+    const { sessions, calls, hub } = setup({ "DELETE session": deny });
+    const removing = sessions.remove(session());
+    const labelling = sessions.label(session(), "x");
+    (hub as { generation: number }).generation++;
+    await expect(removing).rejects.toThrow();
+    await expect(labelling).rejects.toThrow("onnection");
+    expect(calls).toHaveLength(1);
   });
 
   it("a resume waits for a run other than the one it replaces", async () => {

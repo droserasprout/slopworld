@@ -342,7 +342,7 @@ function BoardView(props: ViewProps) {
   };
 
   return (
-    <section class="board-view" aria-label="Board" ref={view}>
+    <section class="board-view" aria-label="Board" aria-busy={busy() ? "true" : "false"} ref={view}>
       <Show
         when={board()}
         fallback={

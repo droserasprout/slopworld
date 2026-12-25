@@ -25,7 +25,8 @@ const actionRoutes = {
 } as const;
 
 export class Sessions {
-  readonly #editing = new Set<string>();
+  /** The operation each session name waits behind; it settles without a value or an error. */
+  readonly #editing = new Map<string, Promise<void>>();
 
   constructor(readonly hub: Hub) {}
 
@@ -60,7 +61,7 @@ export class Sessions {
   async create(body: SessionDraft, template?: string): Promise<SessionView> {
     const generation = requireConnection(this.hub);
     const name = body.name ?? "";
-    return this.#edit([name], async () => {
+    return this.#edit(generation, [name], async () => {
       if (template) {
         const reply = await this.hub.call("templateCreate", "POST", {
           params: { name: template },
@@ -76,7 +77,7 @@ export class Sessions {
   async update(source: SessionView, body: SessionDraft, handoff: (name: string) => void): Promise<void> {
     const generation = requireConnection(this.hub);
     const name = body.name ?? source.name;
-    await this.#edit([source.name, name], async () => {
+    await this.#edit(generation, [source.name, name], async () => {
       this.#assertIdentity(source);
       await this.hub.call("sessionUpdate", "PUT", { params: { name: source.name }, body });
       if (name === source.name) {
@@ -96,7 +97,7 @@ export class Sessions {
 
   async action(session: SessionView, action: SessionAction): Promise<SessionView | undefined> {
     const generation = requireConnection(this.hub);
-    return this.#edit([session.name], async () => {
+    return this.#edit(generation, [session.name], async () => {
       this.#assertIdentity(session, true);
       await this.hub.call(actionRoutes[action], "POST", { params: { name: session.name } });
       if (action === "resume") {
@@ -161,7 +162,7 @@ export class Sessions {
 
   async #change(session: SessionView, call: () => Promise<unknown>): Promise<void> {
     const generation = requireConnection(this.hub);
-    await this.#edit([session.name], async () => {
+    await this.#edit(generation, [session.name], async () => {
       this.#assertIdentity(session);
       await call();
       requireConnection(this.hub, generation);
@@ -181,15 +182,27 @@ export class Sessions {
     }
   }
 
-  async #edit<T>(names: string[], work: () => Promise<T>): Promise<T> {
-    if (names.some((name) => this.#editing.has(name))) {
-      throw new Error("Another operation is still running for this session.");
-    }
-    for (const name of names) this.#editing.add(name);
+  /**
+   * Operations on one session run in the order they were asked for. The catalog often shows
+   * an operation's result before its reply arrives, so the next one may be asked for already.
+   */
+  async #edit<T>(generation: number, names: string[], work: () => Promise<T>): Promise<T> {
+    const before = names.flatMap((name) => this.#editing.get(name) ?? []);
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    for (const name of names) this.#editing.set(name, done);
     try {
+      if (before.length) {
+        await Promise.all(before);
+        requireConnection(this.hub, generation);
+      }
       return await work();
     } finally {
-      for (const name of names) this.#editing.delete(name);
+      // A later operation on the name has taken its place.
+      for (const name of names) if (this.#editing.get(name) === done) this.#editing.delete(name);
+      finish();
     }
   }
 
