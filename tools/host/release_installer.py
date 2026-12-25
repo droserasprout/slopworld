@@ -476,8 +476,11 @@ def setup_daemon(setup: Setup, updated: bool, linger_directory: Path = Path('/va
         print('Running as root, so the user service was not set up. As your normal user, run:')
         print('  systemctl --user daemon-reload\n  systemctl --user enable --now slopd.service')
         return True
-    ok = start_service(updated, setup.interactive) if setup.service else True
-    ok = offer_linger(setup, linger_directory) and ok
+    started = start_service(updated, setup.interactive) if setup.service else True
+    ok = offer_linger(setup, linger_directory) and started
+    if not started:
+        print_next_steps(failed=True)
+        return False
     running = systemctl('is-active', '--quiet', 'slopd.service').returncode == 0
     paired = running and setup.pair and pair_browser(updated)
     if running and setup.pair:
@@ -623,20 +626,93 @@ def run_service_step(*arguments: str) -> bool:
 
 
 def start_service(updated: bool, interactive: bool = False) -> bool:
+    """Start or restart slopd and wait for its answer; a daemon that is off on purpose is no failure."""
     if not run_service_step('daemon-reload'):
         return False
+    since = int(time.time())
     if updated and service_state('is-active') in ('active', 'reloading'):
         # Only moves the daemon to the new binary; whether it is enabled stays as it was.
-        if not run_service_step('try-restart', 'slopd.service'):
+        if not run_service_step('try-restart', 'slopd.service') or not wait_until_ready(since):
             return False
         print('slopd restarted on the new version.')
         return True
     if updated and not should_start(interactive):
         return True
-    if not run_service_step('enable', '--now', 'slopd.service'):
+    if not run_service_step('enable', '--now', 'slopd.service') or not wait_until_ready(since):
         return False
     print('slopd is enabled and started; it starts again at each login.')
     return True
+
+
+def wait_until_ready(since: int) -> bool:
+    """Wait until the daemon that systemd just started answers; otherwise say why it did not.
+
+    The unit is Type=simple, so systemd reports a start before slopd has opened its port,
+    and Restart=on-failure keeps trying a daemon that exits. Another slopd that holds the
+    port may answer in its place. So the same process must be there for two answers.
+    """
+    print('Waiting for slopd to answer…', flush=True)
+    deadline = time.monotonic() + READY_TIMEOUT
+    answered, error = '', ''
+    processes = set()
+    restarting = False
+    while True:
+        shown = systemctl('show', '--property=ActiveState', '--property=MainPID', 'slopd.service').stdout
+        unit = dict(line.split('=', 1) for line in shown.splitlines() if '=' in line)
+        state, process = unit.get('ActiveState', ''), unit.get('MainPID', '')
+        # systemd gave up, or slopd exited without an error: no restart will follow.
+        if state in ('failed', 'inactive'):
+            print('slopd did not start: it exited.')
+            break
+        # A simple service is activating only while it waits for its next restart.
+        restarting = restarting or state == 'activating'
+        previous, answered = answered, ''
+        if state == 'active':
+            processes.add(process)
+            output, error = run_slopctl('web', 'list')
+            if output is not None:
+                if process == previous:
+                    return True
+                answered = process
+        if time.monotonic() >= deadline:
+            if state == 'active' and not restarting and len(processes) == 1:
+                print(f'slopd did not answer within {READY_TIMEOUT:.0f} seconds{f": {error}" if error else "."}')
+            elif restarting or processes:
+                print(f'slopd did not start within {READY_TIMEOUT:.0f} seconds: it keeps exiting.')
+            else:
+                print(f'slopd did not start within {READY_TIMEOUT:.0f} seconds.')
+            break
+        time.sleep(1)
+    if reason := daemon_error(since):
+        print(f'Its last error: {reason}')
+    print_service_help()
+    return False
+
+
+def daemon_error(since: int) -> str | None:
+    """The error slopd last exited with, from the user journal; None where that is not readable."""
+    query = ['journalctl', '--user', '--unit', 'slopd.service', '--since', f'@{since}']
+    try:
+        journal = subprocess.run(
+            [*query, '--output', 'cat', '--quiet', '--no-pager', '--lines', '100'],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        ).stdout.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    # slopd prints "Error: ...", then "Caused by:" with one indented line for each cause.
+    start = max((index for index, line in enumerate(journal) if line.startswith('Error: ')), default=None)
+    if start is None:
+        return None
+    parts = [journal[start].removeprefix('Error: ').strip()]
+    for line in journal[start + 1 :]:
+        if line.startswith(' ') and line.strip():
+            parts.append(re.sub(r'^[0-9]+: ', '', line.strip()))
+        elif line.strip() and line.strip() != 'Caused by:':
+            break
+    return ': '.join(parts)
 
 
 def print_service_help() -> None:
@@ -691,15 +767,26 @@ def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None
     )
 
 
+def run_slopctl(*arguments: str) -> tuple[str | None, str]:
+    """Ask this machine's daemon once; return slopctl's output, or None and its error."""
+    # These two select another daemon, and a shell may export them for a remote one.
+    environment = {name: value for name, value in os.environ.items() if name not in ('SLOPD_URL', 'SLOPD_TOKEN')}
+    try:
+        result = subprocess.run(
+            ['slopctl', *arguments], capture_output=True, text=True, check=False, env=environment, timeout=10
+        )
+    except subprocess.TimeoutExpired:
+        return None, 'no reply'
+    return (result.stdout.strip(), '') if result.returncode == 0 else (None, result.stderr.strip())
+
+
 def ask_daemon(*arguments: str, timeout: float = READY_TIMEOUT) -> tuple[str | None, str]:
     """Run slopctl until the API answers; return its output, or None and the last error."""
     deadline = time.monotonic() + timeout
     while True:
-        result = subprocess.run(['slopctl', *arguments], capture_output=True, text=True, check=False)
-        if result.returncode == 0:
-            return result.stdout.strip(), ''
-        if time.monotonic() >= deadline:
-            return None, result.stderr.strip()
+        output, error = run_slopctl(*arguments)
+        if output is not None or time.monotonic() >= deadline:
+            return output, error
         time.sleep(1)
 
 
@@ -723,12 +810,15 @@ def pair_browser(updated: bool = False) -> bool:
     return True
 
 
-def print_next_steps(running: bool, paired: bool) -> None:
+def print_next_steps(running: bool = False, paired: bool = False, failed: bool = False) -> None:
     print('\nNext steps:')
-    if not running:
-        print('  Start slopd: systemctl --user enable --now slopd.service')
-    if not (running and paired):
-        print('  Pair a browser: slopctl web pair, then open the printed link')
+    if failed:
+        print('  Fix the problem above, then run this installer again to finish the setup')
+    else:
+        if not running:
+            print('  Start slopd: systemctl --user enable --now slopd.service')
+        if not (running and paired):
+            print('  Pair a browser: slopctl web pair, then open the printed link')
     print(f'  Quickstart: {DOCS}/getting-started/quickstart.html')
     print('  Daemon logs: slopctl logs')
 

@@ -744,7 +744,16 @@ class UserManager:
         environment: str = '',
         unit: str = '',
         sessions: str = '',
+        after_start: tuple[str, ...] = ('active',),
+        journal: str = '',
     ) -> None:
+        self.now = 0.0
+        # What systemd reports, look after look, once a start or restart returned 0. Each
+        # "active" after another state is a new process.
+        self.after_start = after_start
+        self.looks = 0
+        self.process = 1
+        self.journal = journal
         self.commands: list[list[str]] = []
         self.failing = failing
         self.state = state or ('active' if active else 'inactive')
@@ -767,8 +776,16 @@ class UserManager:
             return subprocess.CompletedProcess(command, 0 if self.state == 'active' else 3, self.state + '\n', '')
         if 'list-sessions' in command:
             return subprocess.CompletedProcess(command, 0 if self.sessions else 1, self.sessions, '')
-        if command[-3:] == ['enable', '--now', 'slopd.service']:
-            self.state = 'active'
+        if command[-3:] == ['enable', '--now', 'slopd.service'] or 'try-restart' in command:
+            self.state = self.after_start[0]
+        if '--property=ActiveState' in command:
+            previous, self.state = self.state, self.after_start[self.looks % len(self.after_start)]
+            self.looks += 1
+            self.process += self.state == 'active' != previous
+            shown = f'ActiveState={self.state}\nMainPID={self.process if self.state == "active" else 0}\n'
+            return subprocess.CompletedProcess(command, 0, shown, '')
+        if command[0] == 'journalctl':
+            return subprocess.CompletedProcess(command, 0, self.journal, '')
         for query, answer in self.answers.items():
             if query in command or text == f'slopctl {query}':
                 return subprocess.CompletedProcess(command, 0, answer + '\n', '')
@@ -778,6 +795,9 @@ class UserManager:
                 return subprocess.CompletedProcess(command, 1, '', 'Connection refused')
             return subprocess.CompletedProcess(command, 0, 'http://127.0.0.1:7717/pair#code=123456\n', '')
         return subprocess.CompletedProcess(command, 0, '', '')
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
 
     def ran(self, text: str) -> bool:
         return any(text in shlex.join(command) for command in self.commands)
@@ -802,7 +822,8 @@ def run_setup(
         patch('tools.host.release_installer.os.getuid', return_value=1000),
         patch('tools.host.release_installer.pwd.getpwuid') as user,
         patch('tools.host.release_installer.shutil.which', return_value='/usr/bin/sudo'),
-        patch('tools.host.release_installer.time.sleep'),
+        patch('tools.host.release_installer.time.sleep', side_effect=host.sleep),
+        patch('tools.host.release_installer.time.monotonic', side_effect=lambda: host.now),
         patch.dict('tools.host.release_installer.os.environ', environ or {}, clear=True),
     ):
         user.return_value.pw_name = 'ada'
@@ -899,8 +920,8 @@ def test_menu_asks_before_starting_a_daemon_that_was_off(tmp_path: Path, answer:
 
 def test_an_update_the_daemon_does_not_survive_is_reported_once(tmp_path: Path) -> None:
     host = UserManager(failing='slopctl web list')
-    with patch('tools.host.release_installer.time.monotonic', side_effect=[0.0, 31.0]):
-        assert not run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    assert not run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    assert host.now == installer.READY_TIMEOUT
     assert not host.ran('slopctl web pair')
 
 
@@ -922,8 +943,103 @@ def test_pairing_waits_for_the_api_then_gives_up(tmp_path: Path) -> None:
     assert run_setup(host, installer.Setup(linger=False), tmp_path)
     assert sum(command[:3] == ['slopctl', 'web', 'pair'] for command in host.commands) == 3
     host = UserManager(pair_failures=10**6)
-    with patch('tools.host.release_installer.time.monotonic', side_effect=[0.0, 10.0, 31.0]):
-        assert not run_setup(host, installer.Setup(linger=False), tmp_path)
+    assert not run_setup(host, installer.Setup(linger=False), tmp_path)
+
+
+ADDRESS_IN_USE = """slopd.service: Scheduled restart job, restart counter is at 1.
+Error: reserving daemon endpoint 127.0.0.1:7717 (127.0.0.1:7717); another daemon may already be running
+Caused by:
+    Address already in use (os error 98)
+slopd.service: Main process exited, code=exited, status=1/FAILURE
+"""
+
+
+@pytest.mark.parametrize('updated', [False, True])
+@pytest.mark.parametrize('pair', [False, True])
+@pytest.mark.parametrize(
+    'after_start,seconds,expected',
+    [
+        # Restart=on-failure keeps trying: systemd never calls that failed.
+        (('activating',), 30, 'keeps exiting'),
+        # Another slopd holds the port and answers whenever ours has just been started.
+        (('active', 'activating'), 30, 'did not start within'),
+        (('active', 'failed'), 1, 'did not start: it exited'),
+        (('failed',), 0, 'did not start: it exited'),
+        (('inactive',), 0, 'did not start: it exited'),
+    ],
+)
+def test_a_start_that_systemd_accepts_but_the_daemon_does_not_survive_fails(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    after_start: tuple[str, ...],
+    seconds: int,
+    expected: str,
+    pair: bool,
+    updated: bool,
+) -> None:
+    host = UserManager(after_start=after_start, journal=ADDRESS_IN_USE)
+    assert not run_setup(host, installer.Setup(linger=False, pair=pair), tmp_path, updated=updated)
+    assert host.ran('try-restart' if updated else 'enable --now')
+    # systemd's word ends the wait early only when no restart will follow.
+    assert int(host.now) == seconds
+    output = capsys.readouterr().out
+    assert expected in output and 'journalctl --user -u slopd.service' in output
+    assert 'another daemon may already be running: Address already in use (os error 98)\n' in output
+    assert 'is enabled and started' not in output and 'restarted on the new version' not in output
+    steps = output.split('Next steps:')[1]
+    assert 'run this installer again' in steps
+    assert 'Start slopd' not in steps and 'Pair a browser' not in steps
+    assert not host.ran('slopctl web pair')
+
+
+def test_a_running_daemon_that_never_answers_fails_without_pairing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    host = UserManager(failing='slopctl web list')
+    assert not run_setup(host, installer.Setup(linger=False, pair=False), tmp_path)
+    output = capsys.readouterr().out
+    assert 'slopd did not answer within 30 seconds: refused' in output
+    assert 'Its last error' not in output
+
+
+def test_a_daemon_that_starts_at_the_second_try_succeeds(tmp_path: Path) -> None:
+    host = UserManager(after_start=('activating', 'activating', *['active'] * 40))
+    assert run_setup(host, installer.Setup(linger=False), tmp_path)
+    assert host.now < installer.READY_TIMEOUT
+
+
+@pytest.mark.parametrize(
+    'journal,expected',
+    [
+        (ADDRESS_IN_USE + ADDRESS_IN_USE.replace('98', '99'), '(os error 99)'),
+        ('Error: bad config\n\nCaused by:\n    0: line 3\n    1: expected a string\n', 'line 3: expected a string'),
+        ('INFO slopd: listening\n', None),
+        ('', None),
+    ],
+)
+def test_the_last_daemon_error_comes_from_the_journal(journal: str, expected: str | None) -> None:
+    with patch(
+        'tools.host.release_installer.subprocess.run', return_value=subprocess.CompletedProcess([], 0, journal, '')
+    ):
+        error = installer.daemon_error(0)
+    assert error is None if expected is None else (error is not None and error.endswith(expected))
+
+
+def test_a_missing_or_stuck_journal_does_not_hide_the_failure() -> None:
+    for problem in (FileNotFoundError('journalctl'), subprocess.TimeoutExpired('journalctl', 5)):
+        with patch('tools.host.release_installer.subprocess.run', side_effect=problem):
+            assert installer.daemon_error(0) is None
+
+
+def test_the_local_daemon_is_asked_even_when_the_shell_selects_a_remote_one() -> None:
+    with (
+        patch.dict('tools.host.release_installer.os.environ', {'SLOPD_URL': 'https://tank', 'HOME': '/home/ada'}),
+        patch(
+            'tools.host.release_installer.subprocess.run', side_effect=subprocess.TimeoutExpired('slopctl', 10)
+        ) as run,
+    ):
+        assert installer.run_slopctl('web', 'list') == (None, 'no reply')
+    assert 'SLOPD_URL' not in run.call_args.kwargs['env'] and 'HOME' in run.call_args.kwargs['env']
 
 
 def test_root_never_touches_a_user_manager(tmp_path: Path) -> None:
