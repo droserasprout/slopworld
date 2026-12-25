@@ -59,16 +59,24 @@ const fallback = [...PREFERRED_FONTS.terminal, "Noto Color Emoji"];
 const isEmojiFamily = (name: string) => /emoji/i.test(name);
 const nativeFallbacks = new Map<string, Promise<readonly string[]>>();
 
+// Quote font names and escape CSS string delimiters.
+const quoted = (names: readonly string[]) =>
+  names.map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`);
+
+/**
+ * A CSS font stack ending in `generic`, then the emoji families. Emoji fonts carry the
+ * ASCII digits, so before the generic one they would draw digits while a text face loads.
+ */
+export function fontStack(names: readonly string[], ...generic: readonly string[]): string {
+  const text = names.filter((name) => !isEmojiFamily(name));
+  return [...quoted(text), ...generic, ...quoted(names.filter(isEmojiFamily))].join(", ");
+}
+
 /** The terminal's font at `size`: the resolved families (`resolveFont`), then the defaults. */
 export function terminalFontSpec(size: number, resolved: readonly string[] = []): FontSpec {
   const names = [...new Set([...resolved, ...fallback].filter(Boolean))];
-  // Quote font names and escape CSS string delimiters.
-  const quote = (list: readonly string[]) =>
-    list
-      .map((name) => `"${name.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"`)
-      .join(", ");
-  const family = `${quote(names)}, monospace`;
-  return { size, family, emoji: `${quote(names.filter(isEmojiFamily))}, ${family}` };
+  const family = fontStack(names, "monospace");
+  return { size, family, emoji: `${quoted(names.filter(isEmojiFamily)).join(", ")}, ${family}` };
 }
 
 export function systemFontFallbacks(host: ClipboardHost, family: string): Promise<readonly string[]> {

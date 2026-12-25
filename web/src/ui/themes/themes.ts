@@ -3,6 +3,7 @@
 import { object, type PreferenceLayer, type PreferencesService } from "../../app/services/preferences";
 import { Value } from "../../hub/value";
 import { fontChoice, liveFontSources, resolveFont } from "../../platform/fontSources";
+import { fontStack } from "../../platform/fonts";
 import { defaultTheme, type Rgb, type Theme } from "../../terminal/theme";
 import builtins from "./builtins.json";
 
@@ -264,11 +265,7 @@ export function applyAppearance(preferences: PreferencesService): void {
     fontIdentity = identity;
     const request = ++fontRevision;
     const apply = (names: readonly string[]) => {
-      if (names.length)
-        root.style.setProperty(
-          "--font-ui",
-          `${names.map((name) => JSON.stringify(name)).join(", ")}, system-ui, sans-serif`,
-        );
+      if (names.length) root.style.setProperty("--font-ui", fontStack(names, "system-ui", "sans-serif"));
       else root.style.removeProperty("--font-ui");
     };
     const choice = fontChoice(font, preferences.hub.transport.kind);

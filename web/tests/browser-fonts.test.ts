@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browserFontFallbacks, defaultTerminalSize, terminalFontSpec } from "../src/platform/fonts";
+import { browserFontFallbacks, defaultTerminalSize, fontStack, terminalFontSpec } from "../src/platform/fonts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,7 +42,7 @@ it("registers the daemon's ordered coverage and eagerly loads only the primary f
     descriptors: { unicodeRange: "U+1f600" },
   });
   const spec = terminalFontSpec(14, [...chain, "Selected Font"]);
-  expect(spec.family).toMatch(new RegExp(`^"${alias(primary)}", "${alias(fallback)}", "Selected Font"`));
+  expect(spec.family).toMatch(new RegExp(`^"${alias(primary)}", "Selected Font"`));
   // The daemon's emoji face leads emoji presentation; its alias keeps that role.
   expect(alias(fallback)).toBe(`slop-emoji-${fallback.hash}`);
   expect(spec.emoji).toMatch(new RegExp(`^"${alias(fallback)}", "Noto Color Emoji", "${alias(primary)}"`));
@@ -71,6 +71,17 @@ it("drops a stale catalog and retries an unavailable catalog after reconnect", a
   expect(await browserFontFallbacks("New family", 3)).toEqual([]);
   expect(get).toHaveBeenCalledTimes(3);
   expect(add).not.toHaveBeenCalled();
+});
+
+// Emoji fonts carry 0-9, so ahead of the generic family they draw digits while a text face loads.
+it("puts emoji families after the generic ones", () => {
+  const emoji = alias(fallback);
+  expect(fontStack([alias(primary), emoji, "Inter"], "system-ui", "sans-serif")).toBe(
+    `"${alias(primary)}", "Inter", system-ui, sans-serif, "${emoji}"`,
+  );
+  expect(terminalFontSpec(14, ["Mono", emoji]).family).toMatch(
+    new RegExp(`^"Mono", .*, monospace, "${emoji}", "Noto Color Emoji"$`),
+  );
 });
 
 describe("default terminal size", () => {
