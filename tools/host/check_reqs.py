@@ -17,6 +17,21 @@ def commands(label: str, *names: str, required: bool = True) -> int:
     return report(f'{label} ({", ".join(names)})', found, required=required)
 
 
+def library(label: str, name: str) -> int:
+    found = next((str(Path(root) / name) for root in ('/usr/lib', '/usr/lib64') if (Path(root) / name).is_file()), None)
+    if found is None and shutil.which('ldconfig'):
+        cache = subprocess.run(['ldconfig', '-p'], capture_output=True, text=True, check=False).stdout
+        found = next(
+            (
+                line.rsplit(' => ', 1)[1]
+                for line in cache.splitlines()
+                if line.split() and line.split()[0] == name and ' => ' in line
+            ),
+            None,
+        )
+    return report(f'{label} ({name})', found)
+
+
 def main() -> int:
     missing = 0
 
@@ -35,25 +50,8 @@ def main() -> int:
     missing += commands('workspace search', 'rg')
     missing += commands('Git view', 'git')
     missing += commands('default shell', 'bash')
-    library = next(
-        (
-            str(Path(root) / 'libasound.so.2')
-            for root in ('/usr/lib', '/usr/lib64')
-            if (Path(root) / 'libasound.so.2').is_file()
-        ),
-        None,
-    )
-    if library is None and shutil.which('ldconfig'):
-        cache = subprocess.run(['ldconfig', '-p'], capture_output=True, text=True, check=False).stdout
-        library = next(
-            (
-                line.rsplit(' => ', 1)[1]
-                for line in cache.splitlines()
-                if line.split() and line.split()[0] == 'libasound.so.2' and ' => ' in line
-            ),
-            None,
-        )
-    missing += report('daemon audio backend (libasound.so.2)', library)
+    missing += library('daemon audio backend', 'libasound.so.2')
+    missing += library('terminal font fallback', 'libfontconfig.so.1')
     missing += commands('agent CLI (one of)', 'claude', 'codex', 'opencode', 'pi')
 
     print('Optional: integrations')

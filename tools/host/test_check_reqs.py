@@ -29,7 +29,8 @@ def test_a_headless_host_with_the_declared_dependencies_passes(
 ) -> None:
     monkeypatch.setattr(shutil, 'which', lambda name: f'/usr/bin/{name}' if name in DECLARED else None)
     real_is_file = Path.is_file
-    monkeypatch.setattr(Path, 'is_file', lambda path: path.name == 'libasound.so.2' or real_is_file(path))
+    libraries = ('libasound.so.2', 'libfontconfig.so.1')
+    monkeypatch.setattr(Path, 'is_file', lambda path: path.name in libraries or real_is_file(path))
     assert check_reqs.main() == 0
     output = capsys.readouterr().out
     assert 'wl-paste' not in output

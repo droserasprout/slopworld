@@ -69,7 +69,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         git \
         less \
-        libasound2t64 libdbus-1-3 \
+        libasound2t64 libdbus-1-3 libfontconfig1 \
         openssh-client \
         passt \
         procps \

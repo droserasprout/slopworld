@@ -16,7 +16,7 @@ For packages see [Linux installation](../installation/linux.md); for a container
 - just 1.58+ (`cargo install just --locked` works).
 - Python 3.12+ and uv.
 - tmux 3.7+ (CI and the sidecar use Debian Forky's).
-- Fontconfig (`libfontconfig.so.1`), for terminal font fallback.
+- Fontconfig (`libfontconfig.so.1`) and at least one font, for terminal font fallback.
 - For the book and releases, the pinned [mdBook setup](contributing.md#documentation).
 
 ## Build and install

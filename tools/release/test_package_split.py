@@ -82,9 +82,11 @@ def test_native_packages_have_disjoint_files_and_role_dependencies(
         binary.unlink()
     assert not owned['slopd'] & owned['slopctl']
     assert 'slopctl' in metadata['slopd'] and 'tmux' in metadata['slopd']
+    # Opened at run time, so dependency scanners cannot add it: Debian names the library itself.
+    assert ('libfontconfig1' if distribution == 'debian' else 'fontconfig') in metadata['slopd']
     # Descriptions may mention a daemon, so check dependency lines rather than all metadata.
     cli_dependencies = [line for line in metadata['slopctl'].splitlines() if line.startswith(('Depends:', 'Requires:'))]
-    assert not any(name in line for line in cli_dependencies for name in ('slopd', 'tmux'))
+    assert not any(name in line for line in cli_dependencies for name in ('slopd', 'tmux', 'fontconfig'))
 
 
 @pytest.mark.parametrize('distribution', ['arch', 'debian', 'fedora'])
@@ -151,6 +153,10 @@ def test_arch_source_metadata_exposes_each_products_dependencies(tmp_path: Path,
     assert set(sections) == {product + suffix for product in staging.NATIVE_PRODUCTS}
     assert 'depends = slopctl' + suffix in sections['slopd' + suffix]
     assert 'depends = tmux>=3.7' in sections['slopd' + suffix]
+    # fontconfig alone installs no font on Arch.
+    assert {'depends = fontconfig', 'depends = ttf-font'} <= {
+        line.strip() for line in sections['slopd' + suffix].splitlines()
+    }
     assert 'depends = slopd' not in sections['slopctl' + suffix]
 
 

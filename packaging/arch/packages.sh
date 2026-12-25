@@ -1,7 +1,9 @@
 # Shared runtime metadata and payload ownership for native source/release packages.
 _slopd_desc="SlopWorld session daemon"
-_slopd_depends=('gcc-libs' 'glibc' 'alsa-lib' 'bash' 'bubblewrap' 'dbus' 'git'
-  'passt' 'ripgrep' 'systemd' 'tmux>=3.7')
+# slopd opens libfontconfig at run time, so no tool finds this dependency. Arch's fontconfig
+# brings no font, and slopd cannot offer browsers a fallback font without one.
+_slopd_depends=('gcc-libs' 'glibc' 'alsa-lib' 'bash' 'bubblewrap' 'dbus' 'fontconfig' 'git'
+  'passt' 'ripgrep' 'systemd' 'tmux>=3.7' 'ttf-font')
 _slopd_optional=('rtkit: audio scheduling' 'ncspot: Spotify playback'
   'procps-ng: process inspection')
 _slopctl_desc="Command-line client for local or remote SlopWorld daemons"
