@@ -40,7 +40,8 @@ out](#start-the-daemon). Say yes on a server. At the end it prints a link that o
 client and pairs your browser.
 
 If the daemon does not start, the installer prints the commands that show its logs and start
-it by hand.
+it by hand. When you have fixed the cause, you can also run the installer again: it starts the
+daemon and prints the link.
 
 Run the installer again to update. Installed components are checked, and unchecking one
 removes it.
@@ -294,7 +295,11 @@ Without either lingering flag, the installer prints the command to turn it on. W
   missing or a week old. If pacman cannot install the packages, nothing changes: run
   `sudo pacman -Syu`, then the installer again.
 - On a first installation it enables and starts `slopd.service`, then waits up to 30 seconds
-  for it. On an update it restarts the daemon only if it was running.
+  for it. On an update it restarts the daemon if it was running.
+- If an earlier run did not finish, the next one does: it enables and starts a daemon that
+  failed to start or never ran, and prints a link while no browser is paired. A daemon that
+  has run before and is now stopped or disabled stays off. The menu asks whether to start it,
+  and without the menu the installer prints the command.
 - If you run it as root, it installs the packages and prints the service commands for you to
   run as your own user.
 - If any step fails, it exits with status 1.

@@ -14,7 +14,8 @@ the menu:
 python3 install.py --install slopd
 ```
 
-It restarts the daemon if it was running. Agents and shells keep running.
+It restarts the daemon if it was running. Agents and shells keep running. A daemon you stopped
+or disabled stays off unless you say otherwise.
 
 If you [install packages yourself](../installation/linux.md#get-binaries), restart the
 daemon afterwards:

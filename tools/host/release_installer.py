@@ -465,19 +465,21 @@ def setup_daemon(setup: Setup, updated: bool, linger_directory: Path = Path('/va
     """Start, keep and pair the user's slopd; return False when a step failed.
 
     Every step is safe to repeat: a fresh install enables and starts the unit, an
-    update restarts it only when it runs, and lingering is offered only while off.
+    update restarts it when it runs and finishes a setup that failed before, and
+    lingering and pairing are offered only while missing.
     """
     if os.geteuid() == 0:
         # A user service belongs to the account that runs it, never to root.
         print('Running as root, so the user service was not set up. As your normal user, run:')
         print('  systemctl --user daemon-reload\n  systemctl --user enable --now slopd.service')
         return True
-    ok = start_service(updated) if setup.service else True
+    ok = start_service(updated, setup.interactive) if setup.service else True
     ok = offer_linger(setup, linger_directory) and ok
     running = systemctl('is-active', '--quiet', 'slopd.service').returncode == 0
-    if running and setup.pair and not updated:
-        ok = pair_browser() and ok
-    print_next_steps(running, paired=setup.pair and not updated)
+    paired = running and setup.pair and pair_browser(updated)
+    if running and setup.pair:
+        ok = paired and ok
+    print_next_steps(running, paired)
     return ok
 
 
@@ -485,22 +487,71 @@ def systemctl(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['systemctl', '--user', *arguments], capture_output=True, text=True, check=False)
 
 
-def start_service(updated: bool) -> bool:
-    # An update never changes whether the unit is enabled: a user who disabled
-    # it keeps it disabled, and a running daemon moves to the new binary.
-    steps = [('daemon-reload',), ('try-restart', 'slopd.service') if updated else ('enable', '--now', 'slopd.service')]
-    for arguments in steps:
-        print(f'Running systemctl --user {shlex.join(arguments)}', flush=True)
-        result = systemctl(*arguments)
-        if result.returncode != 0:
-            print(f'systemctl failed: {result.stderr.strip() or result.returncode}')
-            print_service_help()
+def service_state(query: str) -> str:
+    """Answer `is-active` or `is-enabled` with systemd's word; empty when it gave none."""
+    return systemctl(query, 'slopd.service').stdout.strip()
+
+
+def daemon_ran_before() -> bool:
+    """Whether slopd ever started for this user, or may have where this installer cannot see."""
+    home = Path.home()
+    config = Path(os.environ.get('XDG_CONFIG_HOME') or home / '.config') / 'slopworld'
+    data = Path(os.environ.get('XDG_DATA_HOME') or home / '.local/share') / 'slopworld'
+    # The daemon writes config.toml at its first start. slopctl alone writes only endpoints/.
+    if (config / 'config.toml').exists() or data.exists():
+        return True
+    # Drop-ins and SLOPD_ variables can move both directories, and only a user who
+    # already arranged this service has them.
+    drop_ins = systemctl('show', '--property=DropInPaths', '--value', 'slopd.service').stdout.strip()
+    return bool(drop_ins) or 'SLOPD_' in systemctl('show-environment').stdout or 'SLOPD_CONFIG_ROOT' in os.environ
+
+
+def should_start(interactive: bool) -> bool:
+    """Decide whether an update starts a daemon that is not running.
+
+    A setup that never finished is finished. A daemon that has run and is now off was
+    probably turned off on purpose, which looks the same from here, so ask or say how.
+    """
+    enabled, active = service_state('is-enabled'), service_state('is-active')
+    if enabled.startswith('masked'):
+        print('slopd is masked, so it was left off.')
+        return False
+    # systemd was told to run it and could not: the start failed, nobody stopped it.
+    if enabled.startswith('enabled') and active in ('failed', 'activating'):
+        return True
+    if not daemon_ran_before():
+        return True
+    state = 'stopped' if enabled.startswith('enabled') else 'disabled'
+    if interactive:
+        return input(f'slopd is {state}. Enable and start it? [y/N] ').strip().lower() in ('y', 'yes')
+    print(f'slopd is {state}, so it was left off. To enable and start it:')
+    print('  systemctl --user enable --now slopd.service')
+    return False
+
+
+def run_service_step(*arguments: str) -> bool:
+    print(f'Running systemctl --user {shlex.join(arguments)}', flush=True)
+    result = systemctl(*arguments)
+    if result.returncode != 0:
+        print(f'systemctl failed: {result.stderr.strip() or result.returncode}')
+        print_service_help()
+    return result.returncode == 0
+
+
+def start_service(updated: bool, interactive: bool = False) -> bool:
+    if not run_service_step('daemon-reload'):
+        return False
+    if updated and service_state('is-active') in ('active', 'reloading'):
+        # Only moves the daemon to the new binary; whether it is enabled stays as it was.
+        if not run_service_step('try-restart', 'slopd.service'):
             return False
-    if updated:
-        running = systemctl('is-active', '--quiet', 'slopd.service').returncode == 0
-        print('slopd restarted on the new version.' if running else 'slopd is not running; nothing to restart.')
-    else:
-        print('slopd is enabled and started; it starts again at each login.')
+        print('slopd restarted on the new version.')
+        return True
+    if updated and not should_start(interactive):
+        return True
+    if not run_service_step('enable', '--now', 'slopd.service'):
+        return False
+    print('slopd is enabled and started; it starts again at each login.')
     return True
 
 
@@ -556,20 +607,36 @@ def linger_hint(directory: Path = Path('/var/lib/systemd/linger')) -> str | None
     )
 
 
-def pair_browser(timeout: float = READY_TIMEOUT) -> bool:
-    """Print a pairing link once the API answers; a failed attempt issues no code."""
+def ask_daemon(*arguments: str, timeout: float = READY_TIMEOUT) -> tuple[str | None, str]:
+    """Run slopctl until the API answers; return its output, or None and the last error."""
     deadline = time.monotonic() + timeout
     while True:
-        result = subprocess.run(['slopctl', 'web', 'pair'], capture_output=True, text=True, check=False)
+        result = subprocess.run(['slopctl', *arguments], capture_output=True, text=True, check=False)
         if result.returncode == 0:
-            print('\nPair a browser: open this link within five minutes, or enter the code in the client.')
-            print(result.stdout.rstrip())
-            return True
+            return result.stdout.strip(), ''
         if time.monotonic() >= deadline:
-            print(f'slopd did not answer within {timeout:.0f} seconds: {result.stderr.strip()}')
-            print_service_help()
-            return False
+            return None, result.stderr.strip()
         time.sleep(1)
+
+
+def pair_browser(updated: bool = False) -> bool:
+    """Print a pairing link once the API answers; a failed attempt issues no code.
+
+    An update prints one only while no browser is paired: the run before it may have
+    failed before it got here.
+    """
+    output, error = ask_daemon('web', 'list') if updated else ('', '')
+    if output:
+        return True
+    if output is not None:
+        output, error = ask_daemon('web', 'pair')
+    if output is None:
+        print(f'slopd did not answer within {READY_TIMEOUT:.0f} seconds: {error}')
+        print_service_help()
+        return False
+    print('\nPair a browser: open this link within five minutes, or enter the code in the client.')
+    print(output)
+    return True
 
 
 def print_next_steps(running: bool, paired: bool) -> None:

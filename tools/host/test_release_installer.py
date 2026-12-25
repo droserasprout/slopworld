@@ -730,11 +730,27 @@ def test_old_or_missing_pacman_lists_are_announced(tmp_path: Path, days: int | N
 class UserManager:
     """Record user-manager commands and answer them like a fresh host."""
 
-    def __init__(self, failing: str = '', active: bool = True, pair_failures: int = 0) -> None:
+    def __init__(
+        self,
+        failing: str = '',
+        active: bool = True,
+        pair_failures: int = 0,
+        state: str = '',
+        enabled: str = 'enabled',
+        browsers: str = '',
+        drop_ins: str = '',
+        environment: str = '',
+    ) -> None:
         self.commands: list[list[str]] = []
         self.failing = failing
-        self.active = active
+        self.state = state or ('active' if active else 'inactive')
         self.pair_failures = pair_failures
+        self.answers = {
+            'is-enabled': enabled,
+            'show': drop_ins,
+            'show-environment': environment,
+            'web list': browsers,
+        }
 
     def run(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.commands.append(command)
@@ -742,7 +758,12 @@ class UserManager:
         if self.failing and self.failing in text:
             return subprocess.CompletedProcess(command, 1, '', 'refused')
         if 'is-active' in command:
-            return subprocess.CompletedProcess(command, 0 if self.active else 3, '', '')
+            return subprocess.CompletedProcess(command, 0 if self.state == 'active' else 3, self.state + '\n', '')
+        if command[-3:] == ['enable', '--now', 'slopd.service']:
+            self.state = 'active'
+        for query, answer in self.answers.items():
+            if query in command or text == f'slopctl {query}':
+                return subprocess.CompletedProcess(command, 0, answer + '\n', '')
         if command[:3] == ['slopctl', 'web', 'pair']:
             if self.pair_failures:
                 self.pair_failures -= 1
@@ -760,8 +781,14 @@ def run_setup(
     linger: Path,
     updated: bool = False,
     environ: dict[str, str] | None = None,
+    ran_before: bool = True,
 ) -> bool:
+    home = linger / 'home'
+    if ran_before:
+        (home / '.config/slopworld').mkdir(parents=True, exist_ok=True)
+        (home / '.config/slopworld/config.toml').touch()
     with (
+        patch.object(Path, 'home', return_value=home),
         patch('tools.host.release_installer.subprocess.run', side_effect=host.run),
         patch('tools.host.release_installer.os.geteuid', return_value=1000),
         patch('tools.host.release_installer.os.getuid', return_value=1000),
@@ -787,11 +814,86 @@ def test_fresh_install_enables_starts_and_pairs(tmp_path: Path, capsys: pytest.C
     assert not host.ran('loginctl')
 
 
-def test_update_restarts_only_a_running_daemon_and_skips_pairing(tmp_path: Path) -> None:
-    host = UserManager()
+@pytest.mark.parametrize('enabled', ['enabled', 'disabled'])
+def test_update_restarts_a_running_daemon_and_skips_pairing(tmp_path: Path, enabled: str) -> None:
+    host = UserManager(enabled=enabled, browsers='4f2a  Firefox')
     assert run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
     assert host.ran('systemctl --user try-restart slopd.service')
-    assert not host.ran('enable') and not host.ran('slopctl web pair')
+    assert not host.ran('enable --now') and not host.ran('slopctl web pair')
+
+
+@pytest.mark.parametrize(
+    'state,enabled,ran_before',
+    [
+        # The unit was enabled, but its first start failed or is retried.
+        ('failed', 'enabled', True),
+        ('activating', 'enabled', True),
+        # Enabling itself failed, for example without a user bus, or root installed the packages.
+        ('inactive', 'disabled', False),
+        ('inactive', 'enabled', False),
+    ],
+)
+def test_rerun_finishes_a_setup_that_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], state: str, enabled: str, ran_before: bool
+) -> None:
+    host = UserManager(state=state, enabled=enabled)
+    assert run_setup(host, installer.Setup(linger=False), tmp_path, updated=True, ran_before=ran_before)
+    assert host.ran('enable --now slopd.service')
+    assert 'pair#code=123456' in capsys.readouterr().out
+
+
+def test_rerun_after_failed_pairing_prints_a_link(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    host = UserManager()
+    assert run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    assert 'pair#code=123456' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    'enabled,word', [('disabled', 'disabled'), ('enabled', 'stopped'), ('masked', 'masked'), ('', 'disabled')]
+)
+def test_update_leaves_a_daemon_the_user_turned_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], enabled: str, word: str
+) -> None:
+    host = UserManager(active=False, enabled=enabled)
+    with patch('builtins.input') as prompt:
+        assert run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    prompt.assert_not_called()
+    assert not host.ran('enable --now') and not host.ran('restart') and not host.ran('slopctl')
+    output = capsys.readouterr().out
+    assert f'slopd is {word}' in output
+    assert 'systemctl --user enable --now slopd.service' in output
+
+
+@pytest.mark.parametrize('trace', ['data', 'drop-in', 'environment', 'shell'])
+def test_a_daemon_that_may_have_run_elsewhere_is_not_started_unasked(tmp_path: Path, trace: str) -> None:
+    host = UserManager(
+        active=False,
+        enabled='disabled',
+        drop_ins='/home/ada/.config/systemd/user/slopd.service.d/root.conf' if trace == 'drop-in' else '',
+        environment='SLOPD_CONFIG_ROOT=/srv/slop' if trace == 'environment' else '',
+    )
+    if trace == 'data':
+        (tmp_path / 'home/.local/share/slopworld').mkdir(parents=True)
+    environ = {'SLOPD_CONFIG_ROOT': '/srv/slop'} if trace == 'shell' else {}
+    setup = installer.Setup(linger=False)
+    assert run_setup(host, setup, tmp_path, updated=True, environ=environ, ran_before=False)
+    assert not host.ran('enable --now')
+
+
+@pytest.mark.parametrize('answer,started', [('y', True), ('', False), ('n', False)])
+def test_menu_asks_before_starting_a_daemon_that_was_off(tmp_path: Path, answer: str, started: bool) -> None:
+    host = UserManager(active=False, enabled='disabled')
+    with patch('builtins.input', return_value=answer) as prompt:
+        assert run_setup(host, installer.Setup(linger=False, interactive=True), tmp_path, updated=True)
+    assert 'slopd is disabled' in prompt.call_args.args[0]
+    assert host.ran('enable --now slopd.service') == started
+
+
+def test_an_update_the_daemon_does_not_survive_is_reported_once(tmp_path: Path) -> None:
+    host = UserManager(failing='slopctl web list')
+    with patch('tools.host.release_installer.time.monotonic', side_effect=[0.0, 31.0]):
+        assert not run_setup(host, installer.Setup(linger=False), tmp_path, updated=True)
+    assert not host.ran('slopctl web pair')
 
 
 def test_skipped_service_and_pairing_run_nothing_but_the_state_check(tmp_path: Path) -> None:
