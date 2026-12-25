@@ -40,6 +40,8 @@ class TestDaemon implements Transport {
   sessions: SessionInit[] = [];
   nextCatalog?: Promise<Uint8Array>;
   nextUpdate?: Promise<Uint8Array>;
+  /** Refuses the next create; `sessions` says whether the agent was saved before that. */
+  createError?: Error;
   workerFailure = false;
   usage = create(UsageSnapshotSchema);
   calls: string[] = [];
@@ -47,7 +49,10 @@ class TestDaemon implements Transport {
   async http(method: HttpMethod, path: string): Promise<Uint8Array> {
     this.calls.push(`${method} ${path}`);
     if (path === "/api/sessions") {
-      if (method === "POST") return ack;
+      if (method === "POST") {
+        if (this.createError) throw this.createError;
+        return ack;
+      }
       if (this.nextCatalog) {
         const reply = this.nextCatalog;
         this.nextCatalog = undefined;
@@ -152,7 +157,10 @@ describe("session handoffs", () => {
     older.resolve(catalogBytes([]));
     await tick();
 
-    expect(handoff).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "fresh" }));
+    expect(handoff).toHaveBeenCalledExactlyOnceWith({
+      session: expect.objectContaining({ name: "fresh" }),
+      started: true,
+    });
     expect(hub.sessions.get().map(({ name }) => name)).toEqual(["fresh"]);
     expect(clock.timers.size).toBe(timers);
   });
@@ -163,7 +171,30 @@ describe("session handoffs", () => {
     await tick();
     daemon.sessions = [agent("derived", "new")];
     daemon.pushSessions();
-    await expect(launch).resolves.toEqual(expect.objectContaining({ name: "derived" }));
+    await expect(launch).resolves.toMatchObject({ session: { name: "derived" } });
+  });
+
+  it("leaves a new agent's start to the caller unless the daemon autostarts it", async () => {
+    const { daemon, sessions } = await setup();
+    const stopped = { name: "plain", launch: { stateId: "new" }, runtime: { alive: false } };
+    daemon.sessions = [stopped, { ...stopped, name: "auto" }];
+    expect((await sessions.create({ name: "plain" })).started).toBe(false);
+    // The catalog may not show the daemon's start yet; a second one would be refused.
+    expect((await sessions.create({ name: "auto", autostart: true })).started).toBe(true);
+  });
+
+  it("keeps an autostart agent that was saved but did not start", async () => {
+    const { daemon, sessions } = await setup();
+    daemon.createError = new Error("claude is not installed");
+    await expect(sessions.create({ name: "auto", autostart: true })).rejects.toThrow("not installed");
+
+    daemon.sessions = [{ name: "auto", launch: { stateId: "new" }, runtime: { alive: false } }];
+    await expect(sessions.create({ name: "auto", autostart: true })).resolves.toMatchObject({
+      session: { name: "auto" },
+      started: false,
+    });
+    // Now the name is taken, so an error means that nothing was saved.
+    await expect(sessions.create({ name: "auto", autostart: true })).rejects.toThrow("not installed");
   });
 
   it("a launch that never appears rejects after the grace period and leaves no subscribers or timers", async () => {

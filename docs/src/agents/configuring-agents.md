@@ -10,7 +10,9 @@ settings you choose: which command, which sandbox, which network.
 Choose **New > Agent**, then a template or **Custom…**. Pick the
 [project](../workspace/configuring-projects.md), which provides the working directory and
 [mounts](../workspace/project-mounts.md), and a [command
-preset](../workspace/command-presets.md) for your CLI.
+preset](../workspace/command-presets.md) for your CLI. When you save a new agent or a
+duplicate, it starts and its terminal opens. If it cannot start, it is still saved, and its
+terminal has buttons to edit it and to start it again.
 
 If you override the command line, keep the preset selected. It tells the sandbox which
 configuration the CLI needs. To add options only, use **Arguments**: `--model "my model"`

@@ -61,19 +61,35 @@ export class Sessions {
     return draft;
   }
 
-  async create(body: SessionDraft, template?: string): Promise<SessionView> {
+  /**
+   * Saves a new agent. The daemon starts one with autostart itself, so `started` says
+   * whether the caller still has to.
+   */
+  async create(body: SessionDraft, template?: string): Promise<{ session: SessionView; started: boolean }> {
     const generation = requireConnection(this.hub);
     const name = body.name ?? "";
     return this.#edit(generation, [name], async () => {
-      if (template) {
-        const reply = await this.hub.call("templateCreate", "POST", {
-          params: { name: template },
-          body: { name, project: body.project, overrides: body },
-        });
-        return this.#awaitSession(generation, reply.session || name);
+      const taken = !!this.find(name);
+      let created = name;
+      try {
+        if (template) {
+          const reply = await this.hub.call("templateCreate", "POST", {
+            params: { name: template },
+            body: { name, project: body.project, overrides: body },
+          });
+          created = reply.session || name;
+        } else await this.hub.call("sessionCreate", "POST", { body });
+      } catch (error) {
+        // An autostart agent is saved before it starts, and its failed start fails this request.
+        if (!body.autostart || taken) throw error;
+        await this.hub.refreshSessions(generation);
+        requireConnection(this.hub, generation);
+        const session = this.find(name);
+        if (!session) throw error;
+        return { session, started: false };
       }
-      await this.hub.call("sessionCreate", "POST", { body });
-      return this.#awaitSession(generation, name);
+      const session = await this.#awaitSession(generation, created);
+      return { session, started: !!body.autostart || session.runtime?.alive === true };
     });
   }
 

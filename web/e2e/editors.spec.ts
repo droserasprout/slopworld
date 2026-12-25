@@ -27,7 +27,9 @@ import {
 const run = promisify(execFile);
 const base = () => process.env.SLOPWORLD_E2E_URL!;
 const project = "E2E-Checkout";
-const row = (page: Page, session: string) => page.locator(`.node-tree [data-session="${session}"]`);
+/** An agent's row in its project; one that exited has another under "Needs you". */
+const row = (page: Page, session: string) =>
+  page.locator(`.node-tree [data-session="${session}"]:not([id^="tree-row-attention"])`);
 
 test.beforeEach(async ({ page }) => {
   await openClient(page);
@@ -46,6 +48,9 @@ test.afterAll(async ({ request }) => {
     "editor-from-template",
     "editor-one-shot",
     "editor-submit",
+    "editor-autostart",
+    "editor-refused",
+    "editor-refused-autostart",
   ]) {
     await call("post", `/api/sessions/${name}/stop`, 409);
     await call("delete", `/api/sessions/${name}`);
@@ -85,6 +90,16 @@ const segment = (scope: Locator, label: string, option: string) =>
 async function savedSession(page: Page, name: string) {
   const reply = fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body());
   return reply.values?.session.find((session) => session.name === name);
+}
+
+/** The paths of the page's start requests, as they are sent. */
+function startRequests(page: Page): string[] {
+  const starts: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "POST" && /^\/api\/sessions\/[^/]+\/start$/.test(pathname)) starts.push(pathname);
+  });
+  return starts;
 }
 
 test("the agent editor saves every tab and reopens with the saved values", async ({ page }) => {
@@ -146,9 +161,12 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await dialog.getByRole("button", { name: "Refresh preview" }).click();
   await expect(preview).toBeVisible();
 
+  // The new agent starts, but the fixture daemon cannot apply per-agent limits (no user systemd
+  // scope), so its process exits at once.
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(row(page, name)).toBeVisible();
+  await expect(page.getByRole("group", { name: `${name} is stopped` })).toBeVisible();
+  await expect(row(page, name)).toHaveClass(/\bdown\b/);
 
   const saved = await savedSession(page, name);
   expect(saved).toMatchObject({
@@ -189,13 +207,14 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await expect(segment(edit, "Board access", "Read")).toBeChecked();
   await expect(segment(edit, "Type in terminals", "All")).toBeChecked();
   await expect(segment(edit, "Spawn workers", "Deny")).toBeChecked();
-  // The fixture daemon cannot apply per-agent limits (no user systemd scope); clear them to start it.
+  // Clear the limits to start it. Saving an edit does not start the agent.
   await edit.getByRole("tab", { name: "Resource limits" }).click();
   await input(edit, "Memory (MiB)").fill("");
   await input(edit, "Max processes and threads").fill("");
   await edit.getByRole("button", { name: "Save", exact: true }).click();
   await expect(edit).toHaveCount(0);
   expect((await savedSession(page, name))?.limits).toBeUndefined();
+  await expect(row(page, name)).toHaveClass(/\bdown\b/);
 
   // Start it and open its terminal.
   await row(page, name).click({ button: "right" });
@@ -653,6 +672,7 @@ test("agent and project editors lock while saving and keep the form after a fail
   await page.getByRole("menuitem", { name: "Agent", exact: true }).click();
   await page.getByRole("menuitem", { name: /^Custom/ }).click();
   const agent = page.getByRole("dialog", { name: "New agent" });
+  const starts = startRequests(page);
   await input(agent, "Name").fill("editor-submit");
   await pick(page, agent, "Project", project);
   await input(agent, "Command line override").fill("/bin/sleep 600");
@@ -665,7 +685,10 @@ test("agent and project editors lock while saving and keep the form after a fail
     input(agent, "Name"),
     "editor-submit",
   );
-  await expect(row(page, "editor-submit")).toBeVisible();
+  // The new agent starts once, after the save that succeeded, and its terminal takes the keyboard.
+  await expect(page.getByRole("textbox", { name: "Terminal input for editor-submit" })).toBeFocused();
+  await expect(row(page, "editor-submit")).not.toHaveClass(/\bdown\b/);
+  expect(starts).toEqual(["/api/sessions/editor-submit/start"]);
   expect(await savedSession(page, "editor-submit")).toMatchObject({ project, cmd: "/bin/sleep 600" });
 
   await openNew(page, "~");
@@ -685,3 +708,55 @@ test("agent and project editors lock while saving and keep the form after a fail
     fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body()).values?.project ?? [];
   expect(projects.map(({ name }) => name)).toContain("Submit-Project");
 });
+
+test("the daemon starts a new agent that starts with it, and the client does not start it again", async ({ page }) => {
+  const name = "editor-autostart";
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Agent", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Custom/ }).click();
+  const dialog = page.getByRole("dialog", { name: "New agent" });
+  const starts = startRequests(page);
+  await input(dialog, "Name").fill(name);
+  await pick(page, dialog, "Project", project);
+  await input(dialog, "Command line override").fill("/bin/sleep 600");
+  await dialog.getByRole("checkbox", { name: "Start with the daemon" }).check();
+  await dialog.getByRole("tab", { name: "Sandbox" }).click();
+  await pick(page, dialog, "Network", /^Host network/);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: `Terminal input for ${name}` })).toBeFocused();
+  await expect(row(page, name)).not.toHaveClass(/\bdown\b/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(starts).toEqual([]);
+});
+
+for (const autostart of [false, true]) {
+  const how = autostart ? "the daemon starts" : "the client starts";
+  test(`a new agent that ${how} stays saved when its start is refused`, async ({ page, pageErrors }) => {
+    const name = autostart ? "editor-refused-autostart" : "editor-refused";
+    pageErrors.allow(/status of 4\d\d/);
+    await openNew(page, "~");
+    await page.getByRole("menuitem", { name: "Agent", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Custom/ }).click();
+    const dialog = page.getByRole("dialog", { name: "New agent" });
+    await input(dialog, "Name").fill(name);
+    await pick(page, dialog, "Project", project);
+    await input(dialog, "Command line override").fill("no-such-agent-cli");
+    if (autostart) await dialog.getByRole("checkbox", { name: "Start with the daemon" }).check();
+    await dialog.getByRole("tab", { name: "Sandbox" }).click();
+    await pick(page, dialog, "Network", /^Host network/);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+
+    // The save worked: the form is gone, so nothing invites saving the agent a second time.
+    const failed = page.getByRole("dialog", { name: "Session failed to start" });
+    await expect(failed).toContainText(`Could not start '${name}'`);
+    await expect(dialog).toHaveCount(0);
+    await failed.getByRole("button", { name: "OK" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Its pane offers Start and Edit, and it is in the list once.
+    const stopped = page.getByRole("group", { name: `${name} is stopped` });
+    await expect(stopped.getByRole("button", { name: /^Start/ })).toBeEnabled();
+    await expect(row(page, name)).toHaveCount(1);
+    await expect(row(page, name)).toHaveClass(/\bdown\b/);
+    expect(await savedSession(page, name)).toMatchObject({ project, cmd: "no-such-agent-cli", autostart });
+  });
+}

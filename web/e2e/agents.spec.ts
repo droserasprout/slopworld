@@ -170,11 +170,10 @@ test("Agents groups and filters workers, runs session actions, and trashes a dup
     const copy = page.getByRole("dialog", { name: `Copy of '${name}'` });
     await copy.getByRole("button", { name: "Save", exact: true }).click();
     const duplicate = row(page, name + "-2");
+    // Saving a copy starts it, and a private home exists after the first launch.
     await expect(duplicate).toBeVisible();
-    // A private home exists after the first launch.
-    await duplicate.click({ button: "right" });
-    await menu.getByRole("menuitem", { name: "Start" }).click();
     await expect(duplicate).not.toHaveClass(/\bdown\b/);
+    await expect(page.getByRole("textbox", { name: `Terminal input for ${name}-2` })).toBeFocused();
     await duplicate.click({ button: "right" });
     await menu.getByRole("menuitem", { name: "Stop" }).click();
     await expect(duplicate).toHaveClass(/\bdown\b/);

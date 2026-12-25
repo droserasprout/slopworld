@@ -36,7 +36,7 @@ import {
   templateRequest,
   templateSettings,
 } from "./sessionDraft";
-import { openTerminal, retargetTerminals } from "./sessionUi";
+import { openTerminal, retargetTerminals, startNewAgent } from "./sessionUi";
 import "../settings/settings.css";
 import "./agents.css";
 
@@ -251,7 +251,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
     event.preventDefault();
     if (!canSave()) return;
     void save.run(async () => {
-      const generation = requireConnection(app.hub);
+      requireConnection(app.hub);
       const source = props.source;
       if (isWorker && source) {
         await sessions.savePermissions(source, {
@@ -267,9 +267,10 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
         if (source && editing) {
           await sessions.update(source, saved, (next) => retargetTerminals(app, source.name, next));
         } else {
-          const created = await sessions.create(saved, props.template?.name);
-          requireConnection(app.hub, generation);
-          openTerminal(app, created.name);
+          const { session, started } = await sessions.create(saved, props.template?.name);
+          // The agent is saved now, so a failed start has its own alert and does not fail the save.
+          if (started) openTerminal(app, session.name);
+          else startNewAgent(app, session);
         }
       }
     }, props.close);

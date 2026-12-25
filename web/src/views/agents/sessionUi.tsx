@@ -74,12 +74,25 @@ function ensureProfile(app: AppContext, session: SessionView, next: () => void):
   return false;
 }
 
-export function runSessionAction(app: AppContext, session: SessionView, action: SessionAction): void {
+/**
+ * Starts an agent the user just saved. Its terminal opens either way: the list folds stopped
+ * agents, so one that could not start would otherwise seem lost.
+ */
+export function startNewAgent(app: AppContext, session: SessionView): void {
+  runSessionAction(app, session, "start", () => openTerminal(app, session.name));
+}
+
+export function runSessionAction(
+  app: AppContext,
+  session: SessionView,
+  action: SessionAction,
+  onStartFailed?: () => void,
+): void {
   if (action === "resume" && (!resumableAgent(session) || app.services.sessions.busy(session.name))) return;
   const retry = () => {
     // The refreshed view no longer reports the profile missing.
     const fresh = app.services.sessions.find(session.name);
-    if (fresh) runSessionAction(app, fresh, action);
+    if (fresh) runSessionAction(app, fresh, action, onStartFailed);
   };
   if (action !== "stop" && !ensureProfile(app, session, retry)) return;
   if (app.services.sessions.busy(session.name)) {
@@ -94,6 +107,7 @@ export function runSessionAction(app: AppContext, session: SessionView, action: 
     .catch((error) => {
       if (action === "stop") showActionError(`Could not stop ${session.name}`, error);
       else {
+        onStartFailed?.();
         // Some errors, such as a missing agent CLI, end with the docs page that fixes them.
         const { text, guide } = splitGuide(describeError(error));
         showAlert({
