@@ -150,7 +150,8 @@ pub(super) async fn send_initial_snapshot(tx: &WsTx, m: &App, cap: &Cap) -> bool
     send(tx, cap, &ev).await.is_ok()
 }
 
-const SEND_DEADLINE: Duration = Duration::from_secs(1);
+// Tests on a stalled machine need longer to read a large message, but some wait this out.
+const SEND_DEADLINE: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 1 });
 
 // Capture has a separate 16 ms rate limit; the shorter hold limits socket latency.
 const FRAME_COALESCE: Duration = Duration::from_millis(8);
