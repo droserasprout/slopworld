@@ -1,3 +1,75 @@
+/* The book in the landing page's clothes (site/site.css): SlopWorld Moss, Grotesk and Jet,
+   and its pixel art, drawn by tools/assets/docs_art.mjs. Presentation only. */
+
+/* Moss: web/src/ui/themes/builtins.json owns the palette, site.css the page's ground. */
+.slopworld, html:not(.js) {
+    --lead: #f0e8c8;
+    --gold: #dcc465;
+    --accent: #97993f;
+    --accent-lit: #b8bb5c;
+    --accent-fg: #14150a;
+    --surface: #16170e;
+    --surface-1: #26281d;
+    --surface-3: #303226;
+    --line: #ffffff24;
+
+    --bg: #11150f;
+    --fg: #d6ceb2;
+    --sidebar-bg: #16170e;
+    --sidebar-fg: #d6ceb2;
+    --sidebar-non-existant: #dcc465;
+    --sidebar-active: #f0e8c8;
+    --sidebar-spacer: #ffffff24;
+    --sidebar-header-border-color: #97993f;
+    --scrollbar: #ffffff47;
+    --icons: #f0e8c8a6;
+    --icons-hover: #f0e8c8;
+    --links: #b8bb5c;
+    --inline-code-color: #dcc465;
+    --theme-popup-bg: #303226;
+    --theme-popup-border: #ffffff24;
+    --theme-hover: #ffffff1a;
+    --quote-bg: #26281d;
+    --quote-border: #97993f;
+    --warning-border: #f0cf6a;
+    --table-border-color: #ffffff24;
+    --table-header-bg: #26281d;
+    --table-alternate-bg: #ffffff08;
+    --searchbar-border-color: #97993f;
+    --searchbar-bg: #11150f;
+    --searchbar-fg: #f0e8c8;
+    --searchbar-shadow-color: #97993f;
+    --searchresults-header-fg: #f0e8c8a6;
+    --searchresults-border-color: #ffffff24;
+    --searchresults-li-bg: #ffffff1a;
+    --search-mark-bg: #5a5426;
+    --color-scheme: dark;
+    --copy-button-filter: invert(70%);
+    --copy-button-filter-hover: invert(100%);
+    --footnote-highlight: #383a29;
+    --overlay-bg: #0000008c;
+    --blockquote-note-color: #85afc7;
+    --blockquote-tip-color: #a3bf70;
+    --blockquote-important-color: #bc96b8;
+    --blockquote-warning-color: #f0cf6a;
+    --blockquote-caution-color: #ec7181;
+}
+
+:root {
+    --content-max-width: 820px;
+    --header: 60px;
+    /* CSS pixels per art pixel in the markers, as on the landing page's steps. */
+    --u: 1.5px;
+    --mono-font: Jet, monospace;
+    --code-font-size: 0.9em;
+    /* mdBook keeps this much above an anchor; its own menu bar is hidden. */
+    --menu-bar-height: var(--header);
+}
+
+html {
+    font-family: Grotesk, Jet, sans-serif;
+}
+
 /* Match the client's thin scrollbars. */
 html, .sidebar-scrollbox {
     scrollbar-width: thin;
@@ -14,59 +86,558 @@ html, .sidebar-scrollbox {
     display: none;
 }
 
-.page {
-    margin-block-start: 0;
+:is(a, button, label, input):focus-visible {
+    outline: 2px solid var(--accent-lit);
+    outline-offset: 2px;
 }
 
-.floating-book-controls {
+/* Header: the landing page's navigation. */
+.book-header {
     position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    right: max(20px, env(safe-area-inset-right));
+    inset: 0 0 auto;
     z-index: 102;
+    box-sizing: border-box;
+    height: var(--header);
+    padding-inline: max(18px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-right));
     display: flex;
-    gap: 4px;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 1px solid var(--line);
+    background: #121b18;
+    color: var(--lead);
+    font-size: 1.5rem;
+    font-weight: 500;
+}
+
+.book-header a {
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.book-header .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font: 700 1.7rem Jet;
+    letter-spacing: -0.04em;
+}
+
+.brand svg {
+    width: 30px;
+    color: var(--accent-lit);
+    shape-rendering: crispEdges;
+}
+
+/* A gold name chip, like the scene's pins: lit rim, shaded underside, hard shadow. */
+.book-header .chip {
+    padding: 1px 9px 2px;
+    border: solid #0b110f;
+    border-width: 2px 0;
+    background: var(--gold);
+    box-shadow:
+        inset 0 2px #e4d28d,
+        inset 0 -2px #a4934c,
+        2px 0 #0b110f,
+        -2px 0 #0b110f,
+        2px 4px #0b110fb3;
+    color: var(--accent-fg);
+    font: 1.3rem/1.3 Jet;
+}
+
+.book-header .chip:hover {
+    background: var(--lead);
+}
+
+.book-header .github:hover {
+    color: #fff;
+}
+
+.book-header .install {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 700;
+}
+
+.book-header .install:hover {
+    background: var(--accent-lit);
+}
+
+.install svg {
+    width: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 #mdbook-sidebar-toggle,
-#mdbook-search-toggle,
-pre > .buttons button {
+#mdbook-search-toggle {
+    box-sizing: border-box;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 34px;
+    min-width: 34px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: #11150fb0;
+    color: var(--icons);
+    font: 1.4rem Grotesk;
+    cursor: pointer;
+}
+
+#mdbook-search-toggle {
+    padding-inline: 11px 7px;
+}
+
+#mdbook-search-toggle kbd {
+    margin-inline-start: 14px;
+}
+
+#mdbook-sidebar-toggle:hover,
+#mdbook-search-toggle:hover,
+#mdbook-search-toggle[aria-expanded="true"] {
+    border-color: var(--icons);
+    color: var(--icons-hover);
+}
+
+html:not(.js) :is(#mdbook-search-toggle, .hauler) {
+    display: none;
+}
+
+/* The trail between the brand and the links: gold up to the hauler, who walks it as the
+   page scrolls (slopworld.js). */
+.trail {
+    --x: 0px;
+    --frame: 0;
+    position: relative;
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+    margin-inline: 10px;
+}
+
+.js .trail::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 11px;
+    height: 3px;
+    background: linear-gradient(var(--gold) 0 0) 0 / calc(var(--x) + 20px) 100% no-repeat #dcc46533;
+    box-shadow: 2px 2px 0 #0b110fb3;
+}
+
+.hauler {
+    position: absolute;
+    left: 0;
+    bottom: 11px;
+    width: 44px;
+    height: 38px;
+    background: url("../images/theme/hauler.webp") calc(var(--frame) * -44px) 0;
+    image-rendering: pixelated;
+    transform: translateX(var(--x));
+}
+
+.hauler.back {
+    transform: translateX(var(--x)) scaleX(-1);
+}
+
+/* Search opens under its button. */
+#mdbook-search-wrapper {
+    --searchbar-margin-block-start: 0px;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: max(18px, env(safe-area-inset-right));
+    box-sizing: border-box;
+    width: min(600px, 100vw - 36px);
+    max-height: calc(100dvh - var(--header) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-1);
+    box-shadow: 0 10px 32px #0008;
+    color: var(--fg);
+    font-weight: 400;
+}
+
+#mdbook-search-wrapper a {
+    white-space: normal;
+    color: var(--links);
+}
+
+#mdbook-searchbar {
+    box-sizing: border-box;
+    height: 38px;
+    padding: 4px 12px;
+    border-radius: 5px;
+    font: 1.5rem Grotesk;
+}
+
+#mdbook-searchbar-outer .spinner-wrapper {
+    padding: 7px;
+}
+
+ul#mdbook-searchresults {
+    margin-bottom: 0;
+    padding: 0;
+}
+
+ul#mdbook-searchresults li {
+    padding: 6px 8px;
+    border-radius: 5px;
+}
+
+ul#mdbook-searchresults span.teaser {
+    margin-inline: 0;
+    font-size: 1.3rem;
+}
+
+.searchresults-outer {
+    border: 0;
+}
+
+/* Contents. */
+.sidebar {
+    top: var(--header);
+    z-index: 101;
+    border-inline-end: 1px solid var(--line);
+    font-size: 1.45rem;
+}
+
+.sidebar .sidebar-scrollbox {
+    padding: 14px 12px 28px;
+}
+
+.chapter {
+    margin: 0;
+}
+
+.chapter li.chapter-item {
+    margin: 0;
+    line-height: 1.35;
+}
+
+/* Section names. */
+.chapter > li > .chapter-link-wrapper > span {
+    margin: 16px 8px 5px;
+    font: 1.25rem Jet;
+}
+
+.chapter .section {
+    padding-inline-start: 0;
+    line-height: 1.35;
+}
+
+.chapter li a {
+    flex: 1;
+    padding: 4px 8px 4px 20px;
+    border-radius: 5px;
+}
+
+.chapter li a:hover {
+    background: var(--theme-hover);
+}
+
+.chapter li a.active {
+    background:
+        linear-gradient(var(--gold) 0 0) 8px 50% / 5px 5px no-repeat,
+        var(--theme-hover);
+    font-weight: 500;
+}
+
+/* mdBook adds current-page headings separately from SUMMARY.md chapters. */
+.chapter .on-this-page {
+    display: none;
+}
+
+/* The scene above the chapter: a crop at whole pixels with the section's figure at --sx,
+   --sy (in the scene's own pixels) standing on its right, fading into the page. */
+.page-wrapper {
+    position: relative;
+    padding-top: var(--header);
+}
+
+.scene {
+    --k: 2px;
+    --sx: 505;
+    --sy: 118;
+    --band: 182px;
+    container-type: inline-size;
+    position: absolute;
+    /* Under the sidebar's resize handle too. */
+    inset: var(--header) 0 auto calc(0px - var(--sidebar-resize-indicator-width));
+    height: var(--band);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.scene::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    --w: max(912 * var(--k), 100cqw);
+    background: url("../images/theme/scene.webp") no-repeat;
+    background-size: var(--w) auto;
+    background-position:
+        clamp(100cqw - var(--w), 80cqw - var(--w) * var(--sx) / 912, 0px)
+        calc(var(--band) * 0.42 - var(--w) * var(--sy) / 912);
+    image-rendering: pixelated;
+}
+
+.scene::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(#11150f00 40%, #11150f 92%),
+        linear-gradient(90deg, #11150fb3, #11150f00 60%);
+}
+
+/* The moon by default; then who is at work where. */
+[data-section="getting-started"] .scene { --sx: 335; --sy: 322; }
+[data-section="installation"] .scene { --sx: 579; --sy: 284; }
+[data-section="workspace"] .scene { --sx: 782; --sy: 272; }
+[data-section="terminals"] .scene { --sx: 640; --sy: 132; }
+[data-section="agents"] .scene { --sx: 478; --sy: 322; }
+[data-section="sandbox"] .scene { --sx: 662; --sy: 222; }
+[data-section="customization"] .scene { --sx: 700; --sy: 132; }
+[data-section="maintenance"] .scene { --sx: 570; --sy: 318; }
+
+[data-section="introduction"] .scene {
+    --band: clamp(250px, 30vw, 400px);
+}
+
+/* The whole picture, cropped like the live scene that covers it (?bg in afterhours). */
+[data-section="introduction"] .scene::before {
+    background-size: cover;
+    background-position: 66% 100%;
+}
+
+[data-section="introduction"] .scene::after {
+    background: linear-gradient(#11150f00 70%, #11150f);
+}
+
+.scene iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    transition: opacity 0.4s ease-out;
+}
+
+.scene iframe.ready {
+    opacity: 1;
+}
+
+/* Text. The chapter's title stands in the scene. */
+.page {
+    position: relative;
+    margin-block-start: 0;
+    padding-top: 88px;
+}
+
+[data-section="introduction"] .page {
+    padding-top: calc(clamp(250px, 30vw, 400px) - 84px);
+}
+
+.content {
+    container-type: inline-size;
+    padding-bottom: 20px;
+    font-size: 1.6rem;
+}
+
+/* Contain screenshots within the chapter, including short final sections. */
+.content main {
+    display: flow-root;
+}
+
+.content :is(p, ul, ol) {
+    line-height: 1.55;
+    margin-block: 0.8em;
+}
+
+.content :is(ul, ol) {
+    padding-inline-start: 1.5em;
+}
+
+.content li {
+    margin-block: 0.25em;
+}
+
+.content li > :is(p, ul, ol) {
+    margin-block: 0.35em;
+}
+
+.content ul {
+    list-style: square;
+}
+
+.content li::marker {
+    color: var(--gold);
+}
+
+.content :is(strong, h1, h2, h3, h4, h5, h6),
+.content .header:is(:link, :visited) {
+    color: var(--lead);
+}
+
+.content :is(h1, h2, h3, h4, h5, h6) {
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin-block: 1.7em 0.5em;
+}
+
+.content h1 {
+    min-height: 1.2em;
+    margin-block: 0 0.75em;
+    font-size: clamp(3rem, 5cqw, 4rem);
+    letter-spacing: -0.03em;
+    text-shadow: 0 2px 0 #0a0f0c, 0 0 14px #11150f;
+}
+
+.content h2 { font-size: 2.4rem; }
+.content h3 { font-size: 1.9rem; }
+.content :is(h4, h5, h6) { font-size: 1.6rem; }
+
+/* mdBook marks the heading a link led to with a character in the margin. */
+.content :is(h1, h2, h3, h4, h5, h6):target::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    margin-inline: -18px 10px;
+    vertical-align: middle;
+    background: var(--gold);
+    box-shadow: 2px 2px 0 #0b110f;
+}
+
+.content a:not(.header) {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+
+.content a:not(.header):hover {
+    color: #d3d67a;
+    text-decoration-color: currentColor;
+}
+
+/* Steps: numbered gold markers joined by a line, like the landing page's demo scenes. */
+.content main ol:not(.footnote-definition, li ol) {
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+.content main ol:not(.footnote-definition, li ol) > li {
+    position: relative;
+    min-height: calc(21 * var(--u));
+    margin-block: 0;
+    padding: 3px 0 12px 44px;
+}
+
+.content main ol:not(.footnote-definition, li ol) > li::before {
+    content: counter(list-item);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(21 * var(--u));
+    text-align: center;
+    background: url("../images/theme/markers.webp") 0 0 / auto 100% no-repeat;
+    image-rendering: pixelated;
+    filter: drop-shadow(var(--u) var(--u) 0 #0b110fb3);
+    color: #0b110f;
+    font: 700 1.3rem / calc(21 * var(--u)) Jet;
+}
+
+.content main ol:not(.footnote-definition, li ol) > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: calc(10.5 * var(--u) - 1.5px);
+    top: calc(21 * var(--u) + 1px);
+    bottom: 1px;
+    width: 3px;
+    background: #dcc46559;
+}
+
+.content main ol:not(.footnote-definition, li ol) > li > p:first-child {
+    margin-block-start: 0;
+}
+
+/* Code. */
+.content :not(pre) > code.hljs {
+    padding: 0.1em 0.3em;
+    border-radius: 4px;
+    background: var(--surface-1);
+}
+
+.content pre {
+    margin-block: 1em;
+    line-height: 1.5;
+}
+
+.content pre > code {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 1.35rem;
+    scrollbar-width: thin;
+}
+
+/* Custom themes use mdBook's light highlighter; override it within this theme with Moss's
+   terminal colors. */
+.slopworld .hljs, html:not(.js) .hljs {
+    background: var(--surface);
+    color: #d6ceb2;
+}
+.slopworld :is(.hljs-comment, .hljs-quote) { color: #968b72; }
+.slopworld :is(.hljs-variable, .hljs-template-variable, .hljs-attribute,
+    .hljs-attr, .hljs-tag, .hljs-name, .hljs-regexp, .hljs-link,
+    .hljs-selector-id, .hljs-selector-class) { color: #8abfaa; }
+.slopworld :is(.hljs-number, .hljs-meta, .hljs-built_in, .hljs-builtin-name,
+    .hljs-literal, .hljs-type, .hljs-params) { color: #dcc465; }
+.slopworld :is(.hljs-string, .hljs-symbol, .hljs-bullet) { color: #a3bf70; }
+.slopworld :is(.hljs-title, .hljs-section) { color: #85afc7; }
+.slopworld :is(.hljs-keyword, .hljs-selector-tag) { color: #bc96b8; }
+.slopworld .hljs-addition { color: #a3bf70; background: #26281d; }
+.slopworld .hljs-deletion { color: #ea6f7f; background: #5c1a24eb; }
+
+pre > .buttons {
+    display: flex;
+    gap: 4px;
+    top: 7px;
+    right: 7px;
+    padding: 0;
+}
+
+pre > .buttons button,
+pre > .buttons button.clip-button {
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 30px;
     height: 30px;
+    margin: 0;
     padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--surface-3);
     font-size: 1.3rem;
     line-height: 1;
-    border: 1px solid var(--table-border-color);
-    border-radius: 4px;
-    background: var(--bg);
-    color: var(--icons);
-    cursor: pointer;
-}
-
-#mdbook-sidebar-toggle:hover,
-#mdbook-search-toggle:hover,
-#mdbook-search-toggle[aria-expanded="true"],
-pre > .buttons button:hover {
-    color: var(--icons-hover);
-}
-
-pre > .buttons {
-    display: flex;
-    gap: 4px;
-    top: 4px;
-    right: 4px;
-    padding: 0;
-}
-
-pre > .buttons button {
-    margin: 0;
-}
-
-pre > .buttons button.clip-button {
-    padding: 0;
 }
 
 /* mdBook's clipboard SVG has fixed dimensions independent of font-size. */
@@ -82,185 +653,62 @@ pre:focus-within > .buttons {
     opacity: 1;
 }
 
-#mdbook-sidebar-toggle:focus-visible,
-#mdbook-search-toggle:focus-visible,
-pre > .buttons button:focus-visible {
-    outline: 2px solid var(--links);
-    outline-offset: 2px;
+kbd {
+    padding: 3px 6px;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    background: var(--surface-3);
+    box-shadow: none;
+    color: var(--lead);
+    font-size: 1.2rem;
+    line-height: 1.1;
 }
 
-/* Keep the chapter navigation hit areas while scaling their arrow icons. */
-.nav-chapters {
-    font-size: 1.3rem;
-}
-
-#mdbook-search-wrapper {
-    --searchbar-margin-block-start: 0px;
-    padding-block-start: 8px;
-    padding-right: 72px;
-}
-
-#mdbook-searchbar {
-    box-sizing: border-box;
-    height: 30px;
-    padding: 4px 8px;
-    font-size: 1.4rem;
-    line-height: 20px;
-}
-
-#mdbook-searchbar-outer .spinner-wrapper {
-    padding: 3px;
-}
-
-html:not(.js) #mdbook-search-toggle {
-    display: none;
-}
-
-@media print {
-    .floating-book-controls {
-        display: none;
-    }
-}
-
-/* Compact book layout applies to every color theme. */
-:root {
-    --content-max-width: 880px;
-}
-
-.content {
+/* Tables. */
+.content table {
+    margin: 0;
+    border: 1px solid var(--line);
     font-size: 1.5rem;
 }
 
-.content :is(p, ul, ol) {
-    line-height: 1.4;
-    margin-block: 0.7em;
-}
-
-.content :is(ul, ol) {
-    padding-inline-start: 1.6em;
-}
-
-.content li > :is(p, ul, ol) {
-    margin-block: 0.3em;
-}
-
-.content :is(h1, h2, h3, h4, h5, h6) {
-    line-height: 1.25;
-    margin-block: 1.4em 0.5em;
-}
-
-.content h1 {
-    font-size: 1.8em;
-    margin-block-start: 0.7em;
-}
-
-.content h2 { font-size: 1.4em; }
-.content h3 { font-size: 1.15em; }
-
-.content pre {
-    line-height: 1.35;
-    margin-block: 0.8em;
-}
-
-.content pre > code {
-    padding: 0.8rem;
-}
-
 .content :is(td, th) {
-    padding: 3px 10px;
-    line-height: 1.35;
+    padding: 7px 12px;
+    border: 0;
+    line-height: 1.45;
+    text-align: start;
+    vertical-align: top;
 }
 
-.content blockquote {
-    margin-block: 0.8em;
-    padding-inline: 12px;
+.content th {
+    color: var(--gold);
+    font: 1.25rem/1.45 Jet;
+}
+
+.content tbody tr {
+    border-top: 1px solid var(--line);
 }
 
 /* Ordinary quotations use a quiet text rail; tagged callouts keep their colors. */
-.content blockquote:not(.blockquote-tag) {
-    background-color: color-mix(in srgb, var(--fg) 4%, transparent);
-    border-block: none;
-    border-inline-start: 2px solid color-mix(in srgb, var(--fg) 28%, transparent);
+.content blockquote {
+    margin: 1em 0;
+    padding: 4px 16px;
+    border-block: 0;
+    border-inline-start: 3px solid var(--quote-border);
+    border-radius: 0 8px 8px 0;
 }
 
-.chapter li.chapter-item {
-    line-height: 1.35;
-    margin-block-start: 0.35em;
+.content blockquote.blockquote-tag {
+    border-inline-start-color: currentColor;
+    background: color-mix(in srgb, currentColor 9%, var(--bg));
 }
 
-/* mdBook adds current-page headings separately from SUMMARY.md chapters. */
-.chapter .on-this-page {
-    display: none;
+.content blockquote.blockquote-tag > :not(.blockquote-tag-title) {
+    color: var(--fg);
 }
 
-/* SlopWorld Walnut: web/src/ui/themes/builtins.json owns the palette. */
-.slopworld, html:not(.js) {
-    --bg: #2a1c0f;
-    --fg: #d3cbb8;
-    --sidebar-bg: #332416;
-    --sidebar-fg: #d3cbb8;
-    --sidebar-non-existant: #a79c87;
-    --sidebar-active: #e0b64a;
-    --sidebar-spacer: #ffffff24;
-    --sidebar-header-border-color: #a97c39;
-    --scrollbar: #ffffff47;
-    --icons: #a79c87;
-    --icons-hover: #efe7d4;
-    --links: #86a9c4;
-    --inline-code-color: #e0b64a;
-    --theme-popup-bg: #3e2e1f;
-    --theme-popup-border: #ba8f5be6;
-    --theme-hover: #ffffff0f;
-    --quote-bg: #332416;
-    --quote-border: #a97c39;
-    --warning-border: #f8c65a;
-    --table-border-color: #ffffff24;
-    --table-header-bg: #3e2e1f;
-    --table-alternate-bg: #ffffff08;
-    --searchbar-border-color: #a97c39;
-    --searchbar-bg: #211408;
-    --searchbar-fg: #d3cbb8;
-    --searchbar-shadow-color: #17120a;
-    --searchresults-header-fg: #a79c87;
-    --searchresults-border-color: #ffffff24;
-    --searchresults-li-bg: #332416;
-    --search-mark-bg: #4b341e;
-    --color-scheme: dark;
-    --copy-button-filter: invert(70%);
-    --copy-button-filter-hover: invert(100%);
-    --footnote-highlight: #4b341e;
-    --overlay-bg: #0000008c;
-    --blockquote-note-color: #91bdd8;
-    --blockquote-tip-color: #7bbd67;
-    --blockquote-important-color: #dcb5cf;
-    --blockquote-warning-color: #f8c65a;
-    --blockquote-caution-color: #ea6f7f;
-}
-
-/* Custom themes use mdBook's light highlighter; override it within this theme. */
-.slopworld .hljs, html:not(.js) .hljs {
-    background: #211408;
-    color: #d3cbb8;
-}
-.slopworld :is(.hljs-comment, .hljs-quote) { color: #a79c87; }
-.slopworld :is(.hljs-variable, .hljs-template-variable, .hljs-attribute,
-    .hljs-attr, .hljs-tag, .hljs-name, .hljs-regexp, .hljs-link,
-    .hljs-selector-id, .hljs-selector-class) { color: #dc6876; }
-.slopworld :is(.hljs-number, .hljs-meta, .hljs-built_in, .hljs-builtin-name,
-    .hljs-literal, .hljs-type, .hljs-params) { color: #e0b64a; }
-.slopworld :is(.hljs-string, .hljs-symbol, .hljs-bullet) { color: #9bb066; }
-.slopworld :is(.hljs-title, .hljs-section) { color: #7b9ebd; }
-.slopworld :is(.hljs-keyword, .hljs-selector-tag) { color: #ae87b3; }
-.slopworld .hljs-addition { color: #9bb066; background: #332416; }
-.slopworld .hljs-deletion { color: #ea6f7f; background: #5c1a24eb; }
-
-.content {
-    container-type: inline-size;
-}
-
-/* Contain screenshots within the chapter, including short final sections. */
-.content main {
-    display: flow-root;
+/* Screenshots. */
+.content img {
+    border-radius: 8px;
 }
 
 .content img[align="right"],
@@ -288,3 +736,209 @@ html:not(.js) #mdbook-search-toggle {
     }
 }
 
+/* The Introduction is the README: the header already has its logo, and its feature list
+   becomes cards with the pins' markers. */
+[data-section="introduction"] main > p[align="center"] {
+    display: none;
+}
+
+[data-section="introduction"] main > h1 {
+    font-size: clamp(3.4rem, 6cqw, 4.8rem);
+    text-align: start;
+}
+
+[data-section="introduction"] main > ul:first-of-type {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+    gap: 10px;
+    margin-block: 1.5em;
+    padding: 0;
+    list-style: none;
+}
+
+[data-section="introduction"] main > ul:first-of-type > li {
+    position: relative;
+    min-height: 44px;
+    margin: 0;
+    padding: 13px 14px 13px 58px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: 1.5rem;
+    line-height: 1.4;
+}
+
+[data-section="introduction"] main > ul:first-of-type > li::before {
+    content: "";
+    position: absolute;
+    left: 13px;
+    top: 14px;
+    width: calc(21 * var(--u));
+    height: calc(21 * var(--u));
+    background: url("../images/theme/markers.webp") calc(var(--m, 0) * -21 * var(--u)) 0 / auto 100% no-repeat;
+    image-rendering: pixelated;
+    filter: drop-shadow(var(--u) var(--u) 0 #0b110fb3);
+}
+
+/* Places in the sheet: MARKERS in tools/assets/docs_art.mjs. */
+main > ul > li:has([href*="/project-worktrees"]) { --m: 1; }
+main > ul > li:has([href*="/sandboxing"]) { --m: 2; }
+main > ul > li:has([href*="/files-and-search"]) { --m: 3; }
+main > ul > li:has([href*="/board"]) { --m: 4; }
+main > ul > li:has([href*="/agent-collaboration"]) { --m: 5; }
+main > ul > li:has([href*="/flows"]) { --m: 6; }
+main > ul > li:has([href*="/inbox"]) { --m: 7; }
+main > ul > li:has([href*="/settings"]) { --m: 8; }
+main > ul > li:has([href*="/jukebox"]) { --m: 9; }
+
+/* The chapters before and after. mdBook's arrow keys follow .nav-chapters. */
+.chapter-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    max-width: var(--content-max-width);
+    margin: 24px auto 0;
+    padding: 0 20px 56px;
+}
+
+.nav-chapters {
+    position: static;
+    flex: 1 1 200px;
+    display: block;
+    min-width: 0;
+    max-width: none;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: 1.6rem;
+    font-weight: 600;
+    text-align: start;
+}
+
+.nav-chapters.previous {
+    margin: 0;
+}
+
+.nav-chapters.next {
+    text-align: end;
+}
+
+.nav-chapters,
+.nav-chapters:visited {
+    color: var(--lead);
+}
+
+.nav-chapters:hover {
+    border-color: var(--icons);
+    background: var(--surface-1);
+}
+
+.nav-chapters small {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--gold);
+    font: 1.2rem Jet;
+}
+
+/* The shortcuts window. */
+#mdbook-help-popup {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-1);
+}
+
+@media (max-width: 860px) {
+    .trail::before,
+    .hauler,
+    #mdbook-search-toggle :is(span:not(.fa-svg), kbd) {
+        display: none;
+    }
+
+    #mdbook-search-toggle {
+        padding: 0;
+    }
+}
+
+@media (max-width: 760px) {
+    :root {
+        --header: 52px;
+    }
+
+    .book-header {
+        gap: 10px;
+        padding-inline: 12px;
+    }
+
+    .book-header .install {
+        display: none;
+    }
+
+    .scene {
+        --k: 1.5px;
+        --band: 146px;
+    }
+
+    .page {
+        padding-top: 66px;
+    }
+
+    .content pre > code {
+        font-size: 1.25rem;
+    }
+}
+
+@media (max-width: 440px) {
+    .book-header .github {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hauler {
+        display: none;
+    }
+}
+
+/* Browsers leave backgrounds out of print: dark ink instead of cream. */
+@media print {
+    .slopworld, html:not(.js) {
+        --lead: #14150a;
+        --fg: #26281d;
+        --bg: #fff;
+        --links: #55571c;
+        --line: #0003;
+        --surface: #fff;
+        --surface-1: #f4f1e4;
+        --surface-3: #f4f1e4;
+        --quote-bg: #fff;
+        --table-header-bg: #f4f1e4;
+        --table-alternate-bg: #fff;
+        --color-scheme: light;
+    }
+
+    .content h1 {
+        text-shadow: none;
+    }
+
+    .content th {
+        color: inherit;
+    }
+
+    .slopworld .hljs,
+    .slopworld .hljs span {
+        background: none;
+        color: #26281d;
+    }
+
+    .book-header,
+    .scene,
+    .chapter-links {
+        display: none;
+    }
+
+    .page-wrapper,
+    .page {
+        padding-top: 0 !important;
+    }
+}

@@ -27,6 +27,11 @@ generate-appicon:
 generate-favicon:
     uv run --locked --extra assets python -m tools.assets.favicon
 
+# Redraw the book's pixel art from the landing page's scene and pins (needs client-install)
+[group('generate')]
+generate-docs-art:
+    cd web && node ../tools/assets/docs_art.mjs
+
 # Generate third-party attributions for the desktop and web About page
 [group('generate')]
 generate-client-attributions:

@@ -1,0 +1,18 @@
+/* The landing page's fonts, linked from site/fonts; this file replaces mdBook's own. */
+@font-face {
+    font-family: Grotesk;
+    src: url("{{ resource "fonts/spacegrotesk-400-700.woff2" }}");
+    font-weight: 400 700;
+    font-display: swap;
+}
+@font-face {
+    font-family: Jet;
+    src: url("{{ resource "fonts/jetbrains-mono-regular.woff2" }}");
+    font-display: swap;
+}
+@font-face {
+    font-family: Jet;
+    src: url("{{ resource "fonts/jetbrains-mono-bold.woff2" }}");
+    font-weight: 700;
+    font-display: swap;
+}

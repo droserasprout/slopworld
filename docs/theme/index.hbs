@@ -1,4 +1,4 @@
-{{!-- Based on mdBook v0.5.4 index.hbs; adds the SlopWorld theme, floats search outside the hidden menu, and omits mobile chapter buttons. --}}
+{{!-- Based on mdBook v0.5.4 index.hbs; adds the SlopWorld theme and the landing page's header, with search in it instead of the hidden menu, a scene above each chapter, and titled chapter links under it at every width. --}}
 <!DOCTYPE HTML>
 <html lang="{{ language }}" class="{{ default_theme }} sidebar-visible" dir="{{ text_direction }}">
     <head>
@@ -18,7 +18,7 @@
 
         <meta name="description" content="{{ description }}">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="theme-color" content="#ffffff">
+        <meta name="theme-color" content="#11150f">
 
         {{#if favicon_svg}}
         <link rel="icon" href="{{ resource "favicon.svg" }}">
@@ -59,6 +59,10 @@
         {{#if search_js}}
             window.path_to_searchindex_js = "{{ resource "searchindex.js" }}";
         {{/if}}
+        </script>
+        <!-- The chapter's section picks its part of the scene (slopworld.css) -->
+        <script>
+            document.documentElement.dataset.section = "{{ path }}".replace(/^(index|introduction)\.md$/, "introduction").split("/")[0];
         </script>
         <!-- Start loading toc.js asap -->
         <script src="{{ resource "toc.js" }}"></script>
@@ -126,6 +130,47 @@
             }
         </script>
 
+        <header class="book-header">
+            <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                {{fa "solid" "bars"}}
+            </label>
+            <a class="brand" aria-label="SlopWorld home" href="https://slopworld.space/">
+                <svg width="30" viewBox="0 0 22 20" fill="currentColor" aria-hidden="true">
+                    <path d="M10 8V6H6V5H4V2h5v1h2v2h1V2h2V1h5v3h-2v1h-3v1h-2v2Z"/>
+                    <path fill-rule="evenodd" d="M1 7H21V20H1ZM3 9V18H19V9Z"/>
+                    <path d="M5 10h2v1h1v1h2v2H8v1H7v1H5v-2h2v-2H5Zm6 5h5v1h-5Z"/>
+                </svg><span>SlopWorld</span>
+            </a>
+            <a class="chip" href="{{ path_to_root }}index.html">Docs</a>
+            <!-- How far down the page you are: slopworld.js walks the hauler along it -->
+            <div class="trail" aria-hidden="true"><span class="hauler"></span></div>
+            {{#if search_enabled}}
+            <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                {{fa "solid" "magnifying-glass"}}<span>Search</span><kbd>/</kbd>
+            </button>
+            {{/if}}
+            <a class="github" href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
+            <a class="install" href="{{ path_to_root }}installation/linux.html"><svg width="16" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install</a>
+
+            {{#if search_enabled}}
+            <div id="mdbook-search-wrapper" class="hidden">
+                <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                    <div class="search-wrapper">
+                        <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                        <div class="spinner-wrapper">
+                            {{fa "solid" "spinner" "fa-spin"}}
+                        </div>
+                    </div>
+                </form>
+                <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                    <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                    <ul id="mdbook-searchresults">
+                    </ul>
+                </div>
+            </div>
+            {{/if}}
+        </header>
+
         <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
             <!-- populated by js -->
             <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
@@ -137,19 +182,9 @@
             </div>
         </nav>
 
-        <div class="floating-book-controls">
-            <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
-                {{fa "solid" "bars"}}
-            </label>
-            {{#if search_enabled}}
-            <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
-                {{fa "solid" "magnifying-glass"}}
-            </button>
-            {{/if}}
-        </div>
-
         <div id="mdbook-page-wrapper" class="page-wrapper">
 
+            <div class="scene" aria-hidden="true"></div>
             <div class="page">
                 {{> header}}
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
@@ -191,24 +226,6 @@
                     </div>
                 </div>
 
-                {{#if search_enabled}}
-                <div id="mdbook-search-wrapper" class="hidden">
-                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
-                        <div class="search-wrapper">
-                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
-                            <div class="spinner-wrapper">
-                                {{fa "solid" "spinner" "fa-spin"}}
-                            </div>
-                        </div>
-                    </form>
-                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
-                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
-                        <ul id="mdbook-searchresults">
-                        </ul>
-                    </div>
-                </div>
-                {{/if}}
-
                 <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
                 <script>
                     const sidebarButton = document.getElementById('mdbook-sidebar-toggle');
@@ -236,24 +253,16 @@
                 </div>
             </div>
 
-            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+            <nav class="chapter-links" aria-label="Page navigation">
                 {{#if previous}}
-                    <a rel="prev" href="{{ path_to_root }}{{previous.link}}" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
-                        {{#if (eq ../text_direction "rtl")}}
-                        {{fa "solid" "angle-right"}}
-                        {{else}}
-                        {{fa "solid" "angle-left"}}
-                        {{/if}}
+                    <a rel="prev" href="{{ path_to_root }}{{previous.link}}" class="nav-chapters previous" aria-keyshortcuts="Left">
+                        <small>← Previous</small> {{previous.title}}
                     </a>
                 {{/if}}
 
                 {{#if next}}
-                    <a rel="next prefetch" href="{{ path_to_root }}{{next.link}}" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
-                        {{#if (eq text_direction "rtl")}}
-                        {{fa "solid" "angle-left"}}
-                        {{else}}
-                        {{fa "solid" "angle-right"}}
-                        {{/if}}
+                    <a rel="next prefetch" href="{{ path_to_root }}{{next.link}}" class="nav-chapters next" aria-keyshortcuts="Right">
+                        <small>Next →</small> {{next.title}}
                     </a>
                 {{/if}}
             </nav>

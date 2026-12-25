@@ -25,10 +25,19 @@ owns the overview and is included by `docs/src/introduction.md`, where
 
 ## Theme and pictures
 
-`docs/theme/` owns presentation and follows the built-in palettes in
-`web/src/ui/themes/builtins.json`. Rebase `index.hbs` when mdBook is upgraded and update the
-workflow's pin with it, or the override will hide fixes in the upstream template. Details of
-the cursor and scrollbar stay beside their stylesheet and script.
+`docs/theme/` owns presentation and follows the landing page: `site/site.css` for type and
+controls, and SlopWorld Moss in `web/src/ui/themes/builtins.json` for colors. Its fonts and
+the Introduction's live scene are links into `site/`.
+
+The still art in `docs/src/images/theme/` is drawn by the landing's own code. Run
+`just generate-docs-art` after changing `site/afterhours/` or the markers in `site/pins.js`.
+`slopworld.css` picks each section's part of the scene by its directory name, and a new
+section shows the moon until it has one. The Introduction's cards are the README's first
+list, with icons matched by link.
+
+Rebase `index.hbs` when mdBook is upgraded and update the workflow's pin with it, or the
+override will hide fixes in the upstream template. Details of the cursor and scrollbar stay
+beside their stylesheet and script.
 
 Screenshots are right-aligned images before their text, and `.screenshot-stack` groups them.
 Keep the PNG originals, generate JPEG copies with `just docs-images`, and reference the
